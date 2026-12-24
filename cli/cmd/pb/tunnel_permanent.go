@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func previewMakePermanentCommand() *cobra.Command {
+func tunnelMakePermanentCommand() *cobra.Command {
 	command := &cobra.Command{Use: "make-permanent <tunnel>", Short: "Keep a temporary tunnel: same link, no time limit", Args: commandArgs(cobra.ExactArgs(1)), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(command *cobra.Command, args []string) error {
 			name, _ := command.Flags().GetString("name")
@@ -20,24 +20,32 @@ func previewMakePermanentCommand() *cobra.Command {
 					return localArgumentError(err.Error())
 				}
 			}
-			out, err := makePreviewPermanent(command.Context(), command, args[0], name)
+			client, ctx, err := tunnelClient(command)
 			if err != nil {
 				return err
 			}
-			return tunnelOutput(command, out, permanentPreviewText(out.Tunnel))
+			id, err := tunnelDependenciesOf(ctx).resolve(ctx, client, args[0])
+			if err != nil {
+				return err
+			}
+			out, err := makeTunnelPermanent(ctx, command, id, name)
+			if err != nil {
+				return err
+			}
+			return tunnelOutput(command, out, permanentTunnelText(out.Tunnel))
 		}}
 	command.Flags().String("name", "", "name of the tunnel it becomes (default: the first part of its address)")
 	command.Flags().Bool("json", false, "print the tunnel it became as JSON")
 	return command
 }
 
-// makePreviewPermanent turns the temporary tunnel into a lasting one in place, for the command and every screen.
-func makePreviewPermanent(ctx context.Context, command *cobra.Command, id, name string) (api.TunnelMutation, error) {
+// makeTunnelPermanent turns the temporary tunnel into a lasting one in place, for the command and every screen.
+func makeTunnelPermanent(ctx context.Context, command *cobra.Command, id, name string) (api.TunnelMutation, error) {
 	client, err := tunnelDependenciesOf(ctx).client(command)
 	if err != nil {
 		return api.TunnelMutation{}, err
 	}
-	lease, err := client.GetTunnelLease(ctx, id)
+	tunnel, err := client.GetTunnelV1(ctx, id)
 	if err != nil {
 		return api.TunnelMutation{}, err
 	}
@@ -46,11 +54,11 @@ func makePreviewPermanent(ctx context.Context, command *cobra.Command, id, name 
 		return api.TunnelMutation{}, err
 	}
 	return retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-		return client.MakeLeasePermanent(ctx, lease, name, key)
+		return client.MakeTunnelPermanent(ctx, tunnel, name, key)
 	})
 }
 
-func permanentPreviewText(tunnel api.Tunnel) string {
+func permanentTunnelText(tunnel api.Tunnel) string {
 	return fmt.Sprintf("The link is permanent now, as tunnel %s: %s\nIts address, access and domains stay the same, and it has no time limit. Manage it with `pb tunnel show %s`.", tunnel.Name, tunnelAddress(tunnel), tunnel.Name)
 }
 
@@ -72,29 +80,29 @@ func isSharedFile(target string) bool { return strings.HasPrefix(target, "file:/
 
 // becameTunnel reports whether the tunnel was made lasting. The watch may not have seen it yet when something else ended
 // the command (Ctrl+C, too, so ctx may be canceled): the first call asks the server.
-func (c *previewDomainLeaseClient) becameTunnel(ctx context.Context, previewID string) bool {
+func (c *temporaryDomainLeaseClient) becameTunnel(ctx context.Context, tunnelID string) bool {
 	if !c.permanent.Load() && !c.askedPermanent {
 		c.askedPermanent = true
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_, _ = c.Get(ctx, previewID)
+		_, _ = c.Get(ctx, tunnelID)
 	}
 	return c.permanent.Load()
 }
 
-// endPermanentPreview is how `pb preview` ends once its temporary tunnel became a lasting one: the watch of the lease, the owner
+// endPermanentTunnel is how `pb preview` ends once its temporary tunnel became a lasting one: the watch of the lease, the owner
 // session, the domains or Ctrl+C may end it first, so every end asks the server once.
-func endPermanentPreview(command *cobra.Command, leases *previewDomainLeaseClient, previewID string, said, jsonOutput bool, ended error) error {
+func endPermanentTunnel(command *cobra.Command, leases *temporaryDomainLeaseClient, tunnelID string, said, jsonOutput bool, ended error) error {
 	if said {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), 5*time.Second)
 	defer cancel()
-	if !leases.becameTunnel(command.Context(), previewID) {
+	if !leases.becameTunnel(command.Context(), tunnelID) {
 		return ended
 	}
-	name := previewID
-	if tunnel, err := leases.client.GetTunnelV1(ctx, previewID); err == nil {
+	name := tunnelID
+	if tunnel, err := leases.client.GetTunnelV1(ctx, tunnelID); err == nil {
 		name = tunnel.Name
 	}
 	writer := command.OutOrStdout()

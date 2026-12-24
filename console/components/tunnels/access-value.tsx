@@ -35,10 +35,8 @@ import { useShellState } from "@/lib/use-shell-state"
 
 /** The people one list lets in, set for every web route of the link: nobody but its owner, or everybody. */
 async function setLists(queryClient: QueryClient, link: Tunnel, audience: "owner" | "public") {
-  const routes = link.lease
-    ? [link.lease.route_id]
-    : (await queryClient.fetchQuery(routesQuery(link.id))).filter((route) => route.protocol === "http").map((route) => route.id)
-  for (const routeId of routes) {
+  const routes = (await queryClient.fetchQuery(routesQuery(link.id))).filter((route) => route.protocol === "http")
+  for (const { id: routeId } of routes) {
     const target = { id: link.id, routeId }
     const policy = await queryClient.fetchQuery({ ...viewerPolicyQuery(target), staleTime: 0 })
     if (policy.configured && policy.audience !== audience)

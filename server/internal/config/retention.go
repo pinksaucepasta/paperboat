@@ -29,7 +29,7 @@ type Retention struct {
 	// UserMachines.ExpiredAccessSessionRetention (7 days), and a machine may report that operation's end 7 days late
 	// (usermachines.OfflineAuditRetention). A day more is enough.
 	EndedAccessSessions time.Duration `json:"ended_access_sessions"`
-	// EndedPublications: a temporary tunnel after it ended (`pb preview list --all` and the console's ended filter show it
+	// EndedPublications: a temporary tunnel after it ended (`pb tunnel list --state ended` and the console's ended filter show it
 	// until then), and a tunnel, tunnel route or tunnel domain after it was deleted (past its quarantine), and a DNS
 	// publication after its records were withdrawn.
 	EndedPublications time.Duration `json:"ended_publications"`

@@ -12,8 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 )
 
-// covR2SetupSeedPreviewRegistration plants a registration for machineID at serverURL.
-func covR2SetupSeedPreviewRegistration(t *testing.T, stateRoot, machineID, serverURL string) {
+// covR2SetupSeedTemporaryRegistration plants a registration for machineID at serverURL.
+func covR2SetupSeedTemporaryRegistration(t *testing.T, stateRoot, machineID, serverURL string) {
 	t.Helper()
 	store, err := identity.Open(identity.Config{StateRoot: stateRoot})
 	if err != nil {
@@ -35,68 +35,68 @@ func covR2SetupSeedPreviewRegistration(t *testing.T, stateRoot, machineID, serve
 	}
 }
 
-func covR2SetupAssertPreviewNotConfigured(t *testing.T, carrier tunnellease.Carrier, err error) {
+func covR2SetupAssertTemporaryNotConfigured(t *testing.T, carrier tunnellease.Carrier, err error) {
 	t.Helper()
 	if carrier != nil {
 		t.Fatalf("carrier=%#v, want nil", carrier)
 	}
-	if !errors.Is(err, ErrPreviewMachineNotConfigured) {
-		t.Fatalf("err=%v, want ErrPreviewMachineNotConfigured", err)
+	if !errors.Is(err, ErrTemporaryMachineNotConfigured) {
+		t.Fatalf("err=%v, want ErrTemporaryMachineNotConfigured", err)
 	}
-	if err.Error() != ErrPreviewMachineNotConfigured.Error() {
-		t.Fatalf("err=%q, want %q", err.Error(), ErrPreviewMachineNotConfigured.Error())
+	if err.Error() != ErrTemporaryMachineNotConfigured.Error() {
+		t.Fatalf("err=%q, want %q", err.Error(), ErrTemporaryMachineNotConfigured.Error())
 	}
 }
 
-func TestCovR2SetupProductionPreviewCarrierRefusesUnconfiguredMachine(t *testing.T) {
+func TestCovR2SetupProductionTemporaryCarrierRefusesUnconfiguredMachine(t *testing.T) {
 	const machineID = "machine_1"
 	target := tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}
 
 	t.Run("nil context", func(t *testing.T) {
 		root := t.TempDir()
 		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
-		covR2SetupSeedPreviewRegistration(t, root, machineID, "https://api.example.test")
+		covR2SetupSeedTemporaryRegistration(t, root, machineID, "https://api.example.test")
 		//lint:ignore SA1012 This test verifies that a nil context is refused.
-		carrier, err := newProductionPreviewCarrier(nil, target, machineID, "owner_session_01")
-		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
+		carrier, err := newProductionTemporaryCarrier(nil, target, machineID, "owner_session_01")
+		covR2SetupAssertTemporaryNotConfigured(t, carrier, err)
 	})
 
 	t.Run("mismatched machine", func(t *testing.T) {
 		root := t.TempDir()
 		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
-		covR2SetupSeedPreviewRegistration(t, root, "machine_other", "https://api.example.test")
-		carrier, err := newProductionPreviewCarrier(context.Background(), target, machineID, "owner_session_01")
-		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
+		covR2SetupSeedTemporaryRegistration(t, root, "machine_other", "https://api.example.test")
+		carrier, err := newProductionTemporaryCarrier(context.Background(), target, machineID, "owner_session_01")
+		covR2SetupAssertTemporaryNotConfigured(t, carrier, err)
 	})
 
 	t.Run("no registration", func(t *testing.T) {
 		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", t.TempDir())
-		carrier, err := newProductionPreviewCarrier(context.Background(), target, machineID, "owner_session_01")
-		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
+		carrier, err := newProductionTemporaryCarrier(context.Background(), target, machineID, "owner_session_01")
+		covR2SetupAssertTemporaryNotConfigured(t, carrier, err)
 	})
 
 	t.Run("relative state root", func(t *testing.T) {
 		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "relative-state-root")
-		carrier, err := newProductionPreviewCarrier(context.Background(), target, machineID, "owner_session_01")
-		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
+		carrier, err := newProductionTemporaryCarrier(context.Background(), target, machineID, "owner_session_01")
+		covR2SetupAssertTemporaryNotConfigured(t, carrier, err)
 	})
 
 	t.Run("non-https registration", func(t *testing.T) {
 		root := t.TempDir()
 		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
-		covR2SetupSeedPreviewRegistration(t, root, machineID, "http://api.example.test")
-		carrier, err := newProductionPreviewCarrier(context.Background(), target, machineID, "owner_session_01")
-		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
+		covR2SetupSeedTemporaryRegistration(t, root, machineID, "http://api.example.test")
+		carrier, err := newProductionTemporaryCarrier(context.Background(), target, machineID, "owner_session_01")
+		covR2SetupAssertTemporaryNotConfigured(t, carrier, err)
 	})
 }
 
-func TestCovR2SetupProductionPreviewCarrierBuildsForMatchingRegistration(t *testing.T) {
+func TestCovR2SetupProductionTemporaryCarrierBuildsForMatchingRegistration(t *testing.T) {
 	const machineID = "machine_1"
 	root := t.TempDir()
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
-	covR2SetupSeedPreviewRegistration(t, root, machineID, "https://api.example.test")
+	covR2SetupSeedTemporaryRegistration(t, root, machineID, "https://api.example.test")
 
-	carrier, err := newProductionPreviewCarrier(context.Background(), tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, machineID, "owner_session_01")
+	carrier, err := newProductionTemporaryCarrier(context.Background(), tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, machineID, "owner_session_01")
 	if err != nil {
 		t.Fatalf("err=%v, want nil", err)
 	}

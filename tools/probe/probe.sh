@@ -226,7 +226,7 @@ for _ in \$(seq 50); do p=\$(sed -n 's/^Serving HTTP on .* port \\([0-9]*\\) .*/
 }
 held_side= held_id= # the temporary still to be stopped
 temporary_stop() {
-  [ -z "$held_id" ] || on "$held_side" "$pb preview stop $held_id --json" >/dev/null 2>&1
+  [ -z "$held_id" ] || on "$held_side" "$pb tunnel delete $held_id --json" >/dev/null 2>&1
   held_id=
 }
 ws_result() {

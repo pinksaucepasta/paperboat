@@ -13,9 +13,9 @@ import (
 const accessKeyParameter = "paperboat-access-token"
 
 // accessKeyCommand manages the keys scripts and webhooks open a link with that is not open to anyone.
-func accessKeyCommand(kind string) *cobra.Command {
+func accessKeyCommand() *cobra.Command {
 	root := &cobra.Command{Use: "key", Short: "Manage access keys, for scripts and webhooks that can't sign in"}
-	list := &cobra.Command{Use: "list <" + kind + ">", Short: "List access keys", Args: commandArgs(cobra.ExactArgs(1)),
+	list := &cobra.Command{Use: "list <tunnel>", Short: "List access keys", Args: commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			link, err := keyedLinkOf(command, args[0])
 			if err != nil {
@@ -28,9 +28,9 @@ func accessKeyCommand(kind string) *cobra.Command {
 			if keys == nil {
 				keys = []api.AccessKey{}
 			}
-			return tunnelOutput(command, map[string]any{"items": keys}, accessKeysText(kind, args[0], keys))
+			return tunnelOutput(command, map[string]any{"items": keys}, accessKeysText(args[0], keys))
 		}}
-	create := &cobra.Command{Use: "create <" + kind + "> <name>", Short: "Create an access key and show it once", Args: commandArgs(cobra.ExactArgs(2)),
+	create := &cobra.Command{Use: "create <tunnel> <name>", Short: "Create an access key and show it once", Args: commandArgs(cobra.ExactArgs(2)),
 		RunE: func(command *cobra.Command, args []string) error {
 			link, err := keyedLinkOf(command, args[0])
 			if err != nil {
@@ -46,7 +46,7 @@ func accessKeyCommand(kind string) *cobra.Command {
 				WebhookURL string `json:"webhook_url"`
 			}{key, webhook}, fmt.Sprintf("Access key %s: %s\nCopy it now. You won't see it again.\n\nFor a script:   curl -H 'Paperboat-Access-Token: %s' %s\nFor a webhook:  %s", key.Name, key.Secret, key.Secret, link.url, webhook))
 		}}
-	remove := &cobra.Command{Use: "delete <" + kind + "> <key>", Short: "Delete an access key, by name or ID", Args: commandArgs(cobra.ExactArgs(2)),
+	remove := &cobra.Command{Use: "delete <tunnel> <key>", Short: "Delete an access key, by name or ID", Args: commandArgs(cobra.ExactArgs(2)),
 		RunE: func(command *cobra.Command, args []string) error {
 			link, err := keyedLinkOf(command, args[0])
 			if err != nil {
@@ -68,7 +68,7 @@ func accessKeyCommand(kind string) *cobra.Command {
 				}
 				return tunnelOutput(command, map[string]string{"id": key.ID, "name": key.Name, "state": "deleted"}, "Deleted the access key "+key.Name)
 			}
-			return errors.New("there is no access key " + args[1] + "; `pb " + kind + " key list " + args[0] + "` shows them")
+			return errors.New("there is no access key " + args[1] + "; `pb tunnel key list " + args[0] + "` shows them")
 		}}
 	remove.Flags().BoolP("yes", "y", false, "delete without asking")
 	for _, command := range []*cobra.Command{list, create, remove} {
@@ -98,9 +98,9 @@ func keyedLinkOf(command *cobra.Command, selector string) (keyedLink, error) {
 	return keyedLink{client, id, strings.TrimSuffix(tunnel.StableEndpoint, "/")}, err
 }
 
-func accessKeysText(kind, link string, keys []api.AccessKey) string {
+func accessKeysText(link string, keys []api.AccessKey) string {
 	if len(keys) == 0 {
-		return "No access keys. Create one with `pb " + kind + " key create " + link + " <name>`."
+		return "No access keys. Create one with `pb tunnel key create " + link + " <name>`."
 	}
 	lines := make([]string, len(keys))
 	for i, key := range keys {

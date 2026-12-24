@@ -80,6 +80,10 @@ func resolveTunnelSelector(ctx context.Context, client *api.Client, value string
 					return id, nil
 				}
 			}
+			// The list leaves out temporary tunnels that ended; their ID still names them.
+			if tunnel, err := client.GetTunnelV1(ctx, value); err == nil {
+				return tunnel.ID, nil
+			}
 			// a typed refusal, not a bare error: a bare one reaches the user as "could not finish the command, run pb doctor"
 			return "", &api.APIError{Status: http.StatusNotFound, Code: "tunnel_not_found", ServerMessage: "The tunnel was not found (tunnel_not_found). Run `pb tunnel list` to see your tunnels."}
 		}

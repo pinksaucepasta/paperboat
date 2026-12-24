@@ -26,27 +26,27 @@ import (
 	"golang.org/x/term"
 )
 
-func previewInteractiveTerminal(command *cobra.Command) bool {
+func temporaryInteractiveTerminal(command *cobra.Command) bool {
 	input, ok := command.InOrStdin().(*os.File)
 	output, outOK := command.OutOrStdout().(*os.File)
 	return ok && outOK && term.IsTerminal(int(input.Fd())) && term.IsTerminal(int(output.Fd()))
 }
 
-type previewConsoleResult struct {
+type temporaryConsoleResult struct {
 	action, output string
 	err            error
 }
-type previewConsoleStatus struct {
+type temporaryConsoleStatus struct {
 	lease api.TunnelLease
 	err   error
 }
-type previewConsoleEnded struct{ err error }
-type previewConsoleTick struct{}
-type previewConsoleFailureClass struct {
+type temporaryConsoleEnded struct{ err error }
+type temporaryConsoleTick struct{}
+type temporaryConsoleFailureClass struct {
 	cause, errorType, stage, code, outcome string
 	errno, httpStatus                      int
 }
-type previewConsoleModel struct {
+type temporaryConsoleModel struct {
 	ctx           context.Context
 	lease         tunnellease.Lease
 	target        tunnellease.LeaseTarget
@@ -55,7 +55,7 @@ type previewConsoleModel struct {
 	status        string
 	pollError     string
 	polls         int // status polls applied; part of layoutKey (domain rows change the content)
-	lastPollFault *previewConsoleFailureClass
+	lastPollFault *temporaryConsoleFailureClass
 	pollObserved  bool
 	domainStatus  []api.TunnelDomain
 	browserGate   string // the Free plan's browser sign-in line, from the server's effective_access
@@ -65,40 +65,40 @@ type previewConsoleModel struct {
 	prompt        string
 	busy          bool
 	stopped       bool
-	outcome       previewConsoleResult
+	outcome       temporaryConsoleResult
 	perform       func(string, string) tea.Cmd
 	poll          func() tea.Msg
 	ended         <-chan error
 }
 
-func (m previewConsoleModel) Init() tea.Cmd {
-	return tea.Batch(selector.RequestBackground(), m.poll, func() tea.Msg { return previewConsoleEnded{<-m.ended} })
+func (m temporaryConsoleModel) Init() tea.Cmd {
+	return tea.Batch(selector.RequestBackground(), m.poll, func() tea.Msg { return temporaryConsoleEnded{<-m.ended} })
 }
 
 // layoutKey holds everything the viewport content and the header/footer height
 // depend on; scrolling, mouse and tick messages leave it unchanged.
-type previewConsoleLayoutKey struct {
+type temporaryConsoleLayoutKey struct {
 	width, height, polls             int
 	state, status, pollError, prompt string
 }
 
-func (m previewConsoleModel) layoutKey() previewConsoleLayoutKey {
-	return previewConsoleLayoutKey{m.width, m.height, m.polls, m.lease.State, m.status, m.pollError, m.prompt}
+func (m temporaryConsoleModel) layoutKey() temporaryConsoleLayoutKey {
+	return temporaryConsoleLayoutKey{m.width, m.height, m.polls, m.lease.State, m.status, m.pollError, m.prompt}
 }
 
 // Update lays the viewport out only when something it shows changed, so a mouse move
 // or a tick never re-wraps the whole body; View never mutates the model.
-func (m previewConsoleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m temporaryConsoleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	before := m.layoutKey()
 	next, cmd := m.update(msg)
-	if updated, ok := next.(previewConsoleModel); ok && updated.width > 0 && updated.layoutKey() != before {
+	if updated, ok := next.(temporaryConsoleModel); ok && updated.width > 0 && updated.layoutKey() != before {
 		updated.prepareViewport()
 		next = updated
 	}
 	return next, cmd
 }
 
-func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m temporaryConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.BackgroundColorMsg:
 		selector.ObserveBackground(v)
@@ -112,14 +112,14 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.view.SetHeight(max(1, m.height-1))
 		m.input.SetWidth(max(1, m.width-4))
 		return m, nil
-	case previewConsoleEnded:
+	case temporaryConsoleEnded:
 		m.stopped = true
 		m.outcome.err = v.err
 		return m, tea.Quit
-	case previewConsoleStatus:
+	case temporaryConsoleStatus:
 		if v.err != nil {
-			fault, reportable := previewConsoleFault(m.ctx, "control_request", "control_request_failed", v.err)
-			class := previewConsoleFailureClass{cause: fault.Cause, errorType: fault.ErrorType, stage: fault.Stage, code: fault.Code, outcome: fault.Outcome, errno: fault.Errno, httpStatus: fault.HTTPStatus}
+			fault, reportable := temporaryConsoleFault(m.ctx, "control_request", "control_request_failed", v.err)
+			class := temporaryConsoleFailureClass{cause: fault.Cause, errorType: fault.ErrorType, stage: fault.Stage, code: fault.Code, outcome: fault.Outcome, errno: fault.Errno, httpStatus: fault.HTTPStatus}
 			changed := m.lastPollFault == nil || *m.lastPollFault != class
 			if changed {
 				m.lastPollFault = &class
@@ -131,7 +131,7 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				fault = errorreport.Current().ObserveFailure(m.ctx, "paperboat-cli", "preview", "control_request", "control_request_failed", v.err)
 				m.pollObserved = true
 			}
-			m.pollError = previewConsoleFailureText("Status unavailable: "+userFacingError(v.err), fault, m.pollObserved)
+			m.pollError = temporaryConsoleFailureText("Status unavailable: "+userFacingError(v.err), fault, m.pollObserved)
 		} else {
 
 			m.polls++
@@ -142,13 +142,13 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastPollFault = nil
 			m.pollObserved = false
 		}
-		return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return previewConsoleTick{} })
-	case previewConsoleTick:
+		return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return temporaryConsoleTick{} })
+	case temporaryConsoleTick:
 		return m, m.poll
-	case previewConsoleResult:
+	case temporaryConsoleResult:
 		m.busy = false
 		if v.err != nil {
-			fault, reportable := previewConsoleFault(m.ctx, "command", "command_failed", v.err)
+			fault, reportable := temporaryConsoleFault(m.ctx, "command", "command_failed", v.err)
 			observed := false
 			if reportable && errorreport.HTTPAttemptObserved(v.err) {
 				observed = true
@@ -156,7 +156,7 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				fault = errorreport.Current().ObserveFailure(m.ctx, "paperboat-cli", "preview", "command", "command_failed", v.err)
 				observed = true
 			}
-			m.status = previewConsoleFailureText(userFacingError(v.err), fault, observed)
+			m.status = temporaryConsoleFailureText(userFacingError(v.err), fault, observed)
 			return m, nil
 		}
 		if v.action == "copy" {
@@ -209,7 +209,7 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		open, background, tunnel, stop, leave := m.bindings()
 		switch {
-		case v.String() == previewConsoleCopy:
+		case v.String() == temporaryConsoleCopy:
 			m.busy = true
 			return m, m.perform("copy", "")
 		case key.Matches(v, stop, leave):
@@ -233,9 +233,9 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.view, cmd = m.view.Update(msg)
 	return m, cmd
 }
-func (m previewConsoleModel) panelsContent() string {
+func (m temporaryConsoleModel) panelsContent() string {
 	lifetime := lifetimeLabel(lifetimeStopped)
-	if m.lease.UserDeadline != nil && time.Until(*m.lease.UserDeadline) < previewUntilStoppedTTL-24*time.Hour {
+	if m.lease.UserDeadline != nil && time.Until(*m.lease.UserDeadline) < temporaryUntilStoppedTTL-24*time.Hour {
 		lifetime = "Until " + m.lease.UserDeadline.Local().Format(time.RFC1123)
 	}
 	ui := preferences.FromContext(m.ctx).TUI
@@ -254,7 +254,7 @@ func (m previewConsoleModel) panelsContent() string {
 			fmt.Fprintf(&b, "  How long          %s\n", lifetime)
 		case "domains":
 			for _, domain := range m.domainStatus {
-				_ = writePreviewDomainStatus(&b, domain)
+				_ = writeTemporaryDomainStatus(&b, domain)
 			}
 			if len(m.domains) > 0 && len(m.domainStatus) == 0 {
 				fmt.Fprintf(&b, "  Domains           %s (checking…)\n", strings.Join(m.domains, ", "))
@@ -262,9 +262,9 @@ func (m previewConsoleModel) panelsContent() string {
 		}
 	}
 
-	return previewConsoleText(b.String())
+	return temporaryConsoleText(b.String())
 }
-func (m previewConsoleModel) content() string {
+func (m temporaryConsoleModel) content() string {
 	ui := preferences.FromContext(m.ctx).TUI
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n  PAPERBOAT TUNNEL\n\n  %s\n\n  Status            %s\n", m.lease.Endpoint, m.lease.State)
@@ -285,16 +285,16 @@ func (m previewConsoleModel) content() string {
 	if m.status != "" {
 		fmt.Fprintf(&b, "  %s\n\n", m.status)
 	}
-	keys := previewConsoleKeys(m.ctx)
+	keys := temporaryConsoleKeys(m.ctx)
 	fmt.Fprintf(&b, "  c copy link   %s open browser   %s keep in background   %s make permanent   %s stop\n  Runs in this terminal: Esc / Ctrl+C ends it.\n", keys["tunnel_open"], keys["tunnel_background"], keys["tunnel_permanent"], keys["tunnel_stop"])
-	content := previewConsoleText(b.String())
+	content := temporaryConsoleText(b.String())
 	if ui.Density == "compact" {
 		content = strings.TrimLeft(strings.ReplaceAll(content, "\n\n", "\n"), "\n")
 	}
 	return content
 }
 
-func previewConsoleFault(ctx context.Context, stage, code string, err error) (errorreport.Fault, bool) {
+func temporaryConsoleFault(ctx context.Context, stage, code string, err error) (errorreport.Fault, bool) {
 	fault := errorreport.ProjectFault(ctx, "paperboat-cli", "preview", stage, code, err)
 	kind := classifyCommandFailure(err).kind
 	switch kind {
@@ -304,17 +304,17 @@ func previewConsoleFault(ctx context.Context, stage, code string, err error) (er
 	return fault, true
 }
 
-func previewConsoleFailureText(message string, fault errorreport.Fault, observed bool) string {
+func temporaryConsoleFailureText(message string, fault errorreport.Fault, observed bool) string {
 	if observed && supportref.Valid(fault.SupportReference) {
 		return message + " Support reference: " + fault.SupportReference + "."
 	}
 	return message
 }
 
-// previewConsoleCopy copies the link; the other keys can be changed in Settings.
-const previewConsoleCopy = "c"
+// temporaryConsoleCopy copies the link; the other keys can be changed in Settings.
+const temporaryConsoleCopy = "c"
 
-func previewConsoleKeys(ctx context.Context) map[string]string {
+func temporaryConsoleKeys(ctx context.Context) map[string]string {
 	keys := map[string]string{"tunnel_open": "o", "tunnel_background": "b", "tunnel_permanent": "t", "tunnel_stop": "s"}
 	for action, key := range preferences.FromContext(ctx).TUI.Keys {
 		if _, ok := keys[action]; ok && key != "" {
@@ -325,13 +325,13 @@ func previewConsoleKeys(ctx context.Context) map[string]string {
 }
 
 // bindings are the console's keys: Update matches them and the footer is drawn from them.
-func (m previewConsoleModel) bindings() (open, background, tunnel, stop, leave key.Binding) {
-	keys := previewConsoleKeys(m.ctx)
+func (m temporaryConsoleModel) bindings() (open, background, tunnel, stop, leave key.Binding) {
+	keys := temporaryConsoleKeys(m.ctx)
 	bind := func(action, desc string) key.Binding { return selector.Hint(keys[action], desc, keys[action]) }
 	return bind("tunnel_open", "open"), bind("tunnel_background", "background"), bind("tunnel_permanent", "make permanent"), bind("tunnel_stop", "stop"), selector.Leave(m.ctx, "stop")
 }
 
-func (m previewConsoleModel) frame() ([]string, []string) {
+func (m temporaryConsoleModel) frame() ([]string, []string) {
 	header := []string{"PAPERBOAT TUNNEL", m.lease.Endpoint, "Status  " + m.lease.State}
 	footer := []string{}
 	if m.browserGate != "" {
@@ -350,14 +350,14 @@ func (m previewConsoleModel) frame() ([]string, []string) {
 		footer = append(footer, "Name: "+m.input.View(), "Keeps this link without a time limit, also after a restart.")
 	}
 	open, background, tunnel, stop, leave := m.bindings()
-	actions := selector.Footer(0, selector.Hint(previewConsoleCopy, "copy link", previewConsoleCopy), open, background, tunnel, stop)
+	actions := selector.Footer(0, selector.Hint(temporaryConsoleCopy, "copy link", temporaryConsoleCopy), open, background, tunnel, stop)
 	footer = append(footer, strings.Split(ansi.Wrap(actions, max(1, m.width), ""), "\n")...)
 	footer = append(footer, selector.Footer(m.width, leave, selector.Move(m.ctx, "scroll"), selector.Hint("PgUp/PgDn", "page", "pgup", "pgdown")))
 	for i := range header {
-		header[i] = ansi.Truncate(previewConsoleLine(header[i]), m.width, "…")
+		header[i] = ansi.Truncate(temporaryConsoleLine(header[i]), m.width, "…")
 	}
 	for i := range footer {
-		footer[i] = ansi.Truncate(previewConsoleLine(footer[i]), m.width, "…")
+		footer[i] = ansi.Truncate(temporaryConsoleLine(footer[i]), m.width, "…")
 	}
 	// Tiny terminals prioritize the status and safety control over optional data.
 	if len(header)+len(footer) > m.height {
@@ -371,24 +371,24 @@ func (m previewConsoleModel) frame() ([]string, []string) {
 	}
 	return header, footer
 }
-func (m *previewConsoleModel) prepareViewport() {
+func (m *temporaryConsoleModel) prepareViewport() {
 	header, footer := m.frame()
 	m.view.SetWidth(m.width)
 	m.view.SetHeight(max(0, m.height-len(header)-len(footer)))
 	content := m.panelsContent()
 	if m.status != "" {
-		content += "\n" + previewConsoleText(m.status) + "\n"
+		content += "\n" + temporaryConsoleText(m.status) + "\n"
 	}
 	if m.pollError != "" {
-		content += "\n" + previewConsoleText(m.pollError) + "\n"
+		content += "\n" + temporaryConsoleText(m.pollError) + "\n"
 	}
 	if preferences.FromContext(m.ctx).TUI.Density != "compact" {
 		content = "\n" + content
 	}
 	m.view.SetContent(ansi.Hardwrap(content, m.width, true))
 }
-func (m previewConsoleModel) View() tea.View { return tea.NewView(m.render()) }
-func (m previewConsoleModel) render() string {
+func (m temporaryConsoleModel) View() tea.View { return tea.NewView(m.render()) }
+func (m temporaryConsoleModel) render() string {
 	if m.width == 0 {
 		return m.content()
 	}
@@ -407,11 +407,11 @@ func (m previewConsoleModel) render() string {
 	return strings.Join(lines, "\n")
 }
 
-func previewConsoleLine(value string) string {
-	return strings.NewReplacer("\n", " ", "\t", " ").Replace(previewConsoleText(value))
+func temporaryConsoleLine(value string) string {
+	return strings.NewReplacer("\n", " ", "\t", " ").Replace(temporaryConsoleText(value))
 }
 
-func previewConsoleText(value string) string {
+func temporaryConsoleText(value string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
 			return r
@@ -423,18 +423,18 @@ func previewConsoleText(value string) string {
 	}, ansi.Strip(value))
 }
 
-func runPreviewConsole(command *cobra.Command, lease tunnellease.Lease, target tunnellease.LeaseTarget, visibility string, domains []string, client *api.Client, ended <-chan error, background func(context.Context, time.Duration) (time.Time, error)) (previewConsoleResult, error) {
+func runTemporaryConsole(command *cobra.Command, lease tunnellease.Lease, target tunnellease.LeaseTarget, visibility string, domains []string, client *api.Client, ended <-chan error, background func(context.Context, time.Duration) (time.Time, error)) (temporaryConsoleResult, error) {
 	ctx, cancel := context.WithCancel(command.Context())
 	var workers sync.WaitGroup
-	var lastAction previewConsoleResult
+	var lastAction temporaryConsoleResult
 	defer func() { cancel(); workers.Wait() }()
 	perform := func(action, value string) tea.Cmd {
 		// Launch tracked work now; cancellation cannot discard a pending command.
 		workers.Add(1)
-		resultCh := make(chan previewConsoleResult, 1)
+		resultCh := make(chan temporaryConsoleResult, 1)
 		go func() {
 			defer workers.Done()
-			result := previewConsoleResult{action: action}
+			result := temporaryConsoleResult{action: action}
 			switch action {
 			case "copy":
 				result.output = "Link copied."
@@ -445,21 +445,21 @@ func runPreviewConsole(command *cobra.Command, lease tunnellease.Lease, target t
 				result.err = hostDependenciesOf(ctx).openBrowser(lease.Endpoint)
 			case "background":
 				ttl, err := time.ParseDuration(value)
-				if err != nil || ttl <= 0 || ttl > previewMaximumTTL {
+				if err != nil || ttl <= 0 || ttl > temporaryMaximumTTL {
 					result.err = errors.New("Enter a positive duration up to 24h, for example 30m or 2h.")
 					break
 				}
 				deadline, err := background(ctx, ttl)
 				result.err = err
 				if err == nil {
-					result.output = fmt.Sprintf("Runs in the background until %s: %s\nStop with: pb preview stop %s\n", deadline.Local().Format(time.RFC1123), lease.Endpoint, lease.ID)
+					result.output = fmt.Sprintf("Runs in the background until %s: %s\nStop with: pb tunnel delete %s\n", deadline.Local().Format(time.RFC1123), lease.Endpoint, lease.ID)
 				}
 			case "tunnel":
 				var out api.TunnelMutation
 				if result.err = validateTunnelCreateName(value); result.err != nil {
 					result.err = localArgumentError(result.err.Error())
-				} else if out, result.err = makePreviewPermanent(ctx, command, lease.ID, value); result.err == nil {
-					result.output = permanentPreviewText(out.Tunnel) + "\n"
+				} else if out, result.err = makeTunnelPermanent(ctx, command, lease.ID, value); result.err == nil {
+					result.output = permanentTunnelText(out.Tunnel) + "\n"
 				}
 			}
 			lastAction = result
@@ -478,24 +478,24 @@ func runPreviewConsole(command *cobra.Command, lease tunnellease.Lease, target t
 		pollCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		defer stop()
 		value, err := client.GetTunnelLease(pollCtx, lease.ID)
-		return previewConsoleStatus{value, err}
+		return temporaryConsoleStatus{value, err}
 	}
 	input := textinput.New()
 	input.CharLimit = 63
-	model := previewConsoleModel{ctx: ctx, lease: lease, target: target, visibility: visibility, domains: domains, input: input, view: viewport.New(viewport.WithWidth(80), viewport.WithHeight(23)), width: 80, height: 24, perform: perform, poll: poll, ended: ended}
+	model := temporaryConsoleModel{ctx: ctx, lease: lease, target: target, visibility: visibility, domains: domains, input: input, view: viewport.New(viewport.WithWidth(80), viewport.WithHeight(23)), width: 80, height: 24, perform: perform, poll: poll, ended: ended}
 	model.prepareViewport() // Update lays out only on changes; an unchanged 80x24 resize must not leave it empty
 	result, err := tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(command.InOrStdin()), tea.WithOutput(command.OutOrStdout())).Run()
 	cancel()
 	workers.Wait()
 	if err != nil && !errors.Is(err, tea.ErrProgramKilled) {
-		return previewConsoleResult{}, err
+		return temporaryConsoleResult{}, err
 	}
-	if final, ok := result.(previewConsoleModel); ok {
+	if final, ok := result.(temporaryConsoleModel); ok {
 		// Cancellation cannot hide a durable resource created just before exit.
 		if final.outcome.action == "" && (lastAction.action == "tunnel" || final.stopped && lastAction.err != nil) {
 			return lastAction, nil
 		}
 		return final.outcome, nil
 	}
-	return previewConsoleResult{}, err
+	return temporaryConsoleResult{}, err
 }

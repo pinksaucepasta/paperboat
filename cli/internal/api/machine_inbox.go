@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -239,23 +240,16 @@ func (c *Client) ShareMachineInboxFile(ctx context.Context, machineID, fileID, a
 	if !ValidMachineInboxFileID(fileID) {
 		return "", fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
 	}
-	key, err := NewTunnelLeaseIdempotencyKey()
-	if err != nil {
-		return "", err
-	}
-	var response tunnelLeaseCreateResponse
+	var response TunnelMutation
 	body := map[string]any{"access_mode": strings.ToLower(accessMode), "expires_at": expiresAt.UTC()}
-	if err := c.doRequestMeta(ctx, http.MethodPost, machineInboxPath(machineID)+"/"+fileID+"/share", body, &response, http.Header{"Idempotency-Key": {key}}, true, nil); err != nil {
+	if err := c.doRequestMeta(ctx, http.MethodPost, machineInboxPath(machineID)+"/"+fileID+"/share", body, &response, http.Header{"Idempotency-Key": {"operation_" + uuid.NewString()}}, true, nil); err != nil {
 		return "", err
 	}
-	if response.Lease != nil {
-		if err := validateTunnelLease(*response.Lease); err != nil {
-			return "", err
-		}
-		return response.Lease.ID, nil
+	if response.Tunnel.Schema != "" {
+		return response.Tunnel.ID, validateTunnel(response.Tunnel)
 	}
-	if response.Operation == nil || validateOperation(response.Operation, tunnelv1.Kind, response.Operation.ResourceID) != nil {
-		return "", fmt.Errorf("%w: share response has neither lease nor operation", ErrTunnelLeaseInvalid)
+	if err := validateOperation(&response.Operation, tunnelv1.Kind, response.Operation.ResourceID); err != nil {
+		return "", err
 	}
 	return response.Operation.ResourceID, nil
 }

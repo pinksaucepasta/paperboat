@@ -29,7 +29,7 @@ Do these without asking. Only the person gets access. Names and ports here are e
 Then tell them in one or two lines: the link or where the file is, that only they can open it (signed in to Paperboat, also
 on their phone), and when it ends.
 
-- Do it once, not at every change. A temporary tunnel shows the app as it is now, so look in `pb preview list --json` first. If this
+- Do it once, not at every change. A temporary tunnel shows the app as it is now, so look in `pb tunnel list --json` first. If this
   computer already has one for that port, give the same link again.
 - Leave the app and the link running when you finish: the person has yet to open it, and the link ends by itself. A task of
   your session often ends with the session, and then the link is dead. So start the app detached, on Windows with
@@ -40,7 +40,7 @@ on their phone), and when it ends.
   ```
 
   If your session stops everything when it ends, tell them how to start the app again; the link then works again.
-- Stop both when the person is done: `pb preview stop tunnel_abc123`.
+- Stop both when the person is done: `pb tunnel delete tunnel_abc123`.
 - Leave it out for a short answer, for a server you run only for a test, when they asked for a Markdown file, when your own
   app already shows them the page, and when they said no before.
 - `pb send` waits until the file has arrived. Run it in the background; a phone gets it when Paperboat is open on it.

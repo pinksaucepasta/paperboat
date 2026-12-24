@@ -7,6 +7,7 @@ import {
   PushPinIcon,
   PlayIcon,
   ShieldWarningIcon,
+  StopIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react"
 import Link from "next/link"
@@ -27,6 +28,7 @@ import {
   tunnelQuery,
   type Tunnel,
 } from "@/lib/tunnels"
+import { BindingDns } from "@/components/domains/dns-records"
 import { Detail } from "@/components/detail"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
@@ -39,10 +41,9 @@ import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
-import { TemporaryTunnelDetails } from "@/components/tunnels/temporary-tunnel"
 import { TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
-import { TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
+import { endedAt, TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
 import { TunnelViewers } from "@/components/tunnels/viewer-access"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -73,8 +74,6 @@ export function TunnelPage({ id }: { id: string }) {
           </div>
         ) : !tunnel ? (
           <LinkPageSkeleton titled details={["Forwards to", "Created", "Ends", "ID"]} />
-        ) : isTemporary(tunnel) ? (
-          <TemporaryTunnelDetails tunnel={tunnel} />
         ) : (
           <Loaded tunnel={tunnel} />
         )}
@@ -84,12 +83,15 @@ export function TunnelPage({ id }: { id: string }) {
 }
 
 /**
- * A lasting tunnel, laid out like a machine's Overview: who and where it serves, the hostnames
- * it publishes (Cloudflare's "public hostnames"), and deletion.
+ * A tunnel, laid out like a machine's Overview: who and where it serves, the hostnames it publishes (Cloudflare's
+ * "public hostnames"), and deletion. A temporary one has its address as its title, is stopped instead of paused or
+ * deleted, and once it ended only its facts are left.
  */
 function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const router = useRouter()
-  const { toggle, keep, paused, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
+  const { toggle, makePermanent, keeping, paused, over, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
+  const temporary = isTemporary(tunnel)
+  const gone = temporary && over
   const address = tunnelAddress(tunnel)
   const routes = useApiQuery(routesQuery(tunnel.id)) // the same query as TunnelHostnames below
   const hostnames = routes.data?.filter((route) => !isPortRoute(route)) ?? []
@@ -101,71 +103,116 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
   return (
     <>
       <LinkHeader
-        title={<TunnelTitle tunnel={tunnel} />}
-        link={(web || !listed) && <AddressValue tunnel={tunnel} />}
+        title={!temporary && <TunnelTitle tunnel={tunnel} />}
+        link={
+          !temporary ? (
+            (web || !listed) && <AddressValue tunnel={tunnel} />
+          ) : (
+            <h1 className="text-xl font-semibold">
+              {gone || !address ? (
+                <span className="font-mono break-all text-muted-foreground">{hostOf(address) || "Ended tunnel"}</span>
+              ) : (
+                <LinkAddress href={address} />
+              )}
+            </h1>
+          )
+        }
         state={
           <>
-            <TunnelStatus tunnel={tunnel} named />
-            <OnMachine id={tunnel.created_by_host_id} />
-            {tunnel.expires_at && (
+            {gone ? "Ended" : <TunnelStatus tunnel={tunnel} named />}
+            {temporary ? (
               <>
                 <span aria-hidden>·</span>
                 <span>
-                  ends <Time iso={tunnel.expires_at} relative />
+                  <span className="font-mono text-code">{originLabel(tunnel.target)}</span>{" "}
+                  <OnMachine id={tunnel.created_by_host_id} />
+                </span>
+              </>
+            ) : (
+              <OnMachine id={tunnel.created_by_host_id} />
+            )}
+            {!gone && (tunnel.expires_at || temporary) && (
+              <>
+                <span aria-hidden>·</span>
+                <span>
+                  {tunnel.expires_at ? (
+                    <>
+                      ends <Time iso={tunnel.expires_at} relative />
+                    </>
+                  ) : (
+                    "until stopped"
+                  )}
                 </span>
               </>
             )}
           </>
         }
       >
-        <Button variant="secondary" size="lg" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
-          {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
-          {paused ? "Resume" : "Pause"}
-        </Button>
-        {tunnel.expires_at && (
-          <Button variant="secondary" size="lg" onClick={() => keep.mutate()} disabled={keep.isPending}>
-            <PushPinIcon data-icon="inline-start" />
-            Make permanent
-          </Button>
+        {!gone && (
+          <>
+            {temporary ? (
+              <Button variant="secondary" size="lg" onClick={openDelete}>
+                <StopIcon data-icon="inline-start" />
+                Stop
+              </Button>
+            ) : (
+              <Button variant="secondary" size="lg" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
+                {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
+                {paused ? "Resume" : "Pause"}
+              </Button>
+            )}
+            {makePermanent && (
+              <Button variant="secondary" size="lg" onClick={makePermanent} disabled={keeping}>
+                <PushPinIcon data-icon="inline-start" />
+                Make permanent
+              </Button>
+            )}
+            {isWebAddress(address) && (
+              <Button
+                variant="secondary"
+                size="lg"
+                render={<Link href={`/tunnels/${encodeURIComponent(tunnel.id)}/inspect`} />}
+                nativeButton={false}
+              >
+                <MagnifyingGlassIcon data-icon="inline-start" />
+                See requests
+              </Button>
+            )}
+            {address && (web || !listed) && <LinkActions href={address} command={isPrivatePort(tunnel)} />}
+          </>
         )}
-        {isWebAddress(address) && (
-          <Button
-            variant="secondary"
-            size="lg"
-            render={<Link href={`/tunnels/${encodeURIComponent(tunnel.id)}/inspect`} />}
-            nativeButton={false}
-          >
-            <MagnifyingGlassIcon data-icon="inline-start" />
-            See requests
-          </Button>
-        )}
-        {address && (web || !listed) && <LinkActions href={address} command={isPrivatePort(tunnel)} />}
       </LinkHeader>
 
-      <HealthNotice tunnel={tunnel} />
-      <FloodNotice tunnel={tunnel} />
+      {temporary && <TemporaryHostnames tunnel={tunnel} over={over} />}
 
-      {/* A TCP or UDP address has no hostnames, and nobody signs in to it: both are a website's. */}
-      {web && (
+      {!gone && (
         <>
-          <TunnelHostnames tunnel={tunnel} />
-          <Section title="Who can open it">
-            <AccessValue link={tunnel} />
-            <TunnelViewers tunnel={tunnel} />
-          </Section>
+          <HealthNotice tunnel={tunnel} />
+          <FloodNotice tunnel={tunnel} />
+
+          {/* A TCP or UDP address has no hostnames, and nobody signs in to it: both are a website's. */}
+          {web && (
+            <>
+              {!temporary && <TunnelHostnames tunnel={tunnel} />}
+              <Section title="Who can open it">
+                <AccessValue link={tunnel} />
+                <TunnelViewers tunnel={tunnel} />
+              </Section>
+            </>
+          )}
+          {listed && <TunnelPorts tunnel={tunnel} rows={ports} />}
+
+          <AccessKeys link={tunnel} />
+
+          <IpRules id={tunnel.id} />
+
+          <ShareWithTeam
+            id={tunnel.id}
+            ownerTeam={tunnel.owner_team_id}
+            attached={tunnel.attached_team_ids}
+          />
         </>
       )}
-      {listed && <TunnelPorts tunnel={tunnel} rows={ports} />}
-
-      <AccessKeys link={tunnel} />
-
-      <IpRules id={tunnel.id} />
-
-      <ShareWithTeam
-        id={tunnel.id}
-        ownerTeam={tunnel.owner_team_id}
-        attached={tunnel.attached_team_ids}
-      />
 
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />
@@ -184,21 +231,67 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           <Detail label="Created">
             <Time iso={tunnel.created_at} />
           </Detail>
-          <Detail label="Ends">{tunnel.expires_at ? <Time iso={tunnel.expires_at} /> : "Never"}</Detail>
+          <Detail label={gone ? "Ended" : "Ends"}>
+            {gone ? (
+              <Time iso={endedAt(tunnel)} />
+            ) : tunnel.expires_at ? (
+              <Time iso={tunnel.expires_at} />
+            ) : temporary ? (
+              "When stopped"
+            ) : (
+              "Never"
+            )}
+          </Detail>
           <Detail label="ID" mono copy={tunnel.id}>
             {tunnel.id}
           </Detail>
         </dl>
       </section>
 
-      <DangerZone
-        title="Delete tunnel"
-        description={web ? "Its address and public hostnames stop working for good." : "Its address stops working for good."}
-        action="Delete"
-        onAction={openDelete}
-      />
+      {!temporary && (
+        <DangerZone
+          title="Delete tunnel"
+          description={web ? "Its address and public hostnames stop working for good." : "Its address stops working for good."}
+          action="Delete"
+          onAction={openDelete}
+        />
+      )}
       {dialogs}
     </>
+  )
+}
+
+const domainStates: Record<string, string> = {
+  ready: "Ready",
+  conflict: "Needs attention",
+  dns_error: "Needs attention",
+  tls_error: "Needs attention",
+  expired: "Expired",
+  quarantined: "Blocked",
+}
+
+/** The hostnames a temporary tunnel was made with: they go with it, so they are only listed. */
+function TemporaryHostnames({ tunnel, over }: { tunnel: Tunnel; over: boolean }) {
+  if (!tunnel.domains?.length) return null
+  return (
+    <Section title="Domains">
+      {tunnel.domains.map((domain) => (
+        <div
+          key={domain.id}
+          className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm"
+        >
+          {over ? (
+            <span className="min-w-0 truncate font-mono text-code text-muted-foreground">{domain.hostname}</span>
+          ) : (
+            <LinkAddress href={`https://${domain.hostname}`} className="text-code" />
+          )}
+          <span className="flex shrink-0 items-center gap-3 text-muted-foreground">
+            <BindingDns hostname={domain.hostname} />
+            {domainStates[domain.state] ?? "Setting up"}
+          </span>
+        </div>
+      ))}
+    </Section>
   )
 }
 

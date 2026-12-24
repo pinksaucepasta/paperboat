@@ -74,7 +74,7 @@ func (a *delayedPublicationAuthority) Run(ctx context.Context, _ tunnellease.Lea
 	return ctx.Err()
 }
 
-func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) {
+func TestTemporaryManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) {
 	registry, err := tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: t.Context().Done()})
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) 
 	origin := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer origin.Close()
 	authority := &delayedPublicationAuthority{publishAfter: 35 * time.Second}
-	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
+	apiServer := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels" {
 			owner := requestLease(body)["owner_session_id"].(string)
 			target := body["origin"].(map[string]any)
@@ -151,19 +151,19 @@ func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) 
 		t.Fatal(err)
 	}
 	client := api.New(apiServer.URL, config.Credential{AccessToken: "client_token"}, apiServer.Client())
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
-	command := previewCobraCommandV1()
+	command := temporaryCommand()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{origin.URL, "--background", "--ttl", "5m", "--json"})
 	started := time.Now()
-	err = command.ExecuteContext(context.WithValue(t.Context(), previewDependenciesKey{}, deps))
+	err = command.ExecuteContext(context.WithValue(t.Context(), tunnelDependenciesKey{}, deps))
 	authority.mu.Lock()
 	renewals, stops, lease := authority.renewals, authority.stops, authority.lease
 	authority.mu.Unlock()

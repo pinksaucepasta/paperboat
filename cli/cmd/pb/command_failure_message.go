@@ -115,9 +115,9 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		}
 	}
 	if boundedErrorWalk(err, func(e error) bool { return e == tunnellease.ErrOwnerSessionLeaseLimit }) {
-		return previewSessionLimitMessage
+		return temporarySessionLimitMessage
 	}
-	if boundedErrorWalk(err, func(e error) bool { return e == ErrPreviewOwnerSessionUnavailable }) && failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {
+	if boundedErrorWalk(err, func(e error) bool { return e == ErrTemporaryOwnerSessionUnavailable }) && failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {
 		return "The local Paperboat service did not keep the tunnel open: it did not answer in time or is restarting. Retry; if this continues, run `pb doctor`."
 	}
 	if preference, ok := soleCommandOwner(err).(preferenceLoadFailure); ok {
@@ -499,9 +499,9 @@ func nativeLaunchMessage(launch managedssh.NativeLaunchError) string {
 	return "The native SSH or transfer tool could not start. Check that the required tool is installed and executable, then retry; run `pb ssh doctor` to check SSH setup."
 }
 
-// previewSessionLimitMessage names the limit the local service hit: temporary tunnels this computer keeps open (the daemon's own
+// temporarySessionLimitMessage names the limit the local service hit: temporary tunnels this computer keeps open (the daemon's own
 // cap, separate from the plan limit the server enforces), so a user at the cap is not told the service is restarting.
-const previewSessionLimitMessage = "This computer already keeps the most temporary tunnels open that its Paperboat service allows. Stop one you no longer need (pb preview stop), then retry."
+const temporarySessionLimitMessage = "This computer already keeps the most temporary tunnels open that its Paperboat service allows. Stop one you no longer need (pb tunnel delete), then retry."
 
 // Commands that `pb exec` runs on a Mac have no login session, so the login keychain reads as locked to them.
 const credentialStoreRecovery = "On macOS the login keychain is locked or out of reach here (commands run by `pb exec` cannot use it): run the command in the Mac's own Terminal or in an SSH session whose keychain is unlocked (`security unlock-keychain`)."

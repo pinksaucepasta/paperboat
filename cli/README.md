@@ -40,7 +40,7 @@ pb config path|show          # inspect the local config
 pb preview 3000              # publish a local port (pb 3000 does the same)
 pb preview unix:///tmp/app.sock # publish a local Unix socket
 pb preview 3000 --private    # only you can open it (--allow EMAIL adds people)
-pb preview access TUNNEL --allow ana@example.com # add or remove people later (pb tunnel access does the same)
+pb tunnel access TUNNEL --allow ana@example.com # add or remove people later
 ```
 
 Flags may appear before or after the environment name.
@@ -68,7 +68,7 @@ Screens need a terminal. Scripts use the commands with `--json`; without a termi
 listens on here and the links you already have. Enter makes a link and copies it; Tab sets who can open it,
 how long it lives and a permanent name on one screen. With `pb preview PORT` in a terminal, `o` opens the URL, `c`
 copies it, `b` hands the temporary tunnel to the daemon, `t` makes it permanent, and `s` or Ctrl+C stops it. Both keep the URL: a permanent
-one becomes a tunnel with the same access and custom domains and no time limit, as `pb preview make-permanent TUNNEL` does. Redirected and JSON output do not start a screen.
+one becomes a tunnel with the same access and custom domains and no time limit, as `pb tunnel make-permanent TUNNEL` does. Redirected and JSON output do not start a screen.
 
 ## Make the CLI yours
 
@@ -223,7 +223,7 @@ Use `pb team invitations` to discover invitations received by your account and
 invitation with `pb team invitation ID`; accept with `pb team accept ID`, or cancel
 with `pb team cancel-invite TEAM ID`. The Teams home menu provides these actions.
 
-Use `pb preview list` or `pb preview status <tunnel>` to inspect temporary tunnels;
+Use `pb tunnel list` or `pb tunnel show <tunnel>` to inspect temporary tunnels;
 `stop` and `delete` both withdraw one. Background ownership defaults to 30 minutes and is
 capped at 24 hours; it keeps the same URL through a daemon or host-service restart and is
 not restored after reboot. `--domain` attaches a verified

@@ -169,7 +169,7 @@ func (s AuthenticatedMachineSource) ListCompletionItems(ctx context.Context, mac
 	var partial error
 	var wait sync.WaitGroup
 	wait.Go(func() {
-		leases, partial = leaseCompletionItems(ctx, client, machines, maximumCompletionItems-len(items))
+		leases, partial = tunnelCompletionItems(ctx, client, machines, maximumCompletionItems-len(items))
 	})
 	// One catalog page for the caller's own sessions on every machine, stored rows only: listing
 	// each machine separately cost N requests per daemon per refresh (O(N²) across an account).

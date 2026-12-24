@@ -5,9 +5,9 @@
   2. `pb daemon restart` (the user daemon): the same URL serves again and the lease stays ready
   3. the local app stops: the lease becomes origin_unavailable and the URL stops serving it
   4. the app returns on the same port: the lease is ready again and the URL serves the marker
-  5. `preview stop` ends it: state stopped and the URL no longer serves
+  5. `tunnel delete` ends it: state stopped and the URL no longer serves
   6. Linux, Windows: a second background temporary tunnel survives a restart of the host service (an update
-     restarts it): the same URL serves again and the lease stays ready; `preview stop` ends it
+     restarts it): the same URL serves again and the lease stays ready; `tunnel delete` ends it
 """
 import json
 from pathlib import Path
@@ -49,7 +49,7 @@ def wait_for(check, what):
 
 
 def state(identifier):
-    return invoke(PB, 'preview', 'status', identifier, '--json', timeout=30)['lease']['state']
+    return invoke(PB, 'tunnel', 'show', identifier, '--json', timeout=30)['lease']['state']
 
 
 def main():
@@ -82,7 +82,7 @@ def main():
             wait_for(lambda: state(identifier) == 'ready' and marker in body(endpoint), 'ready again after the app returned')
             result['origin_recovers'] = True
 
-            stopped = invoke(PB, 'preview', 'stop', identifier, '--json', timeout=60)
+            stopped = invoke(PB, 'tunnel', 'delete', identifier, '--json', timeout=60)
             receipt_value(stopped, 'stopped', identifier)
             identifier_stopped, identifier = identifier, None
             assert state(identifier_stopped) == 'stopped', 'stop did not persist the stopped state'
@@ -97,7 +97,7 @@ def main():
                 time.sleep(5)
                 wait_for(lambda: marker in body(endpoint) and state(identifier) == 'ready', 'the same URL after a host-service restart')
                 result['host_restart'] = 'survived'
-                stopped = invoke(PB, 'preview', 'stop', identifier, '--json', timeout=60)
+                stopped = invoke(PB, 'tunnel', 'delete', identifier, '--json', timeout=60)
                 receipt_value(stopped, 'stopped', identifier)
                 identifier_stopped, identifier = identifier, None
                 wait_for(lambda: marker not in body(endpoint), 'the second temporary tunnel to stop serving')
@@ -107,7 +107,7 @@ def main():
         finally:
             try:
                 if identifier is not None:
-                    invoke(PB, 'preview', 'stop', identifier, '--json', timeout=60)
+                    invoke(PB, 'tunnel', 'delete', identifier, '--json', timeout=60)
             except BaseException:
                 if primary_error is None:
                     raise

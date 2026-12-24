@@ -33,7 +33,7 @@ def refused(t, result, what):
 
 
 def temporaries(t, machine):
-    return common.pb_json(t, machine, 'preview', 'list', '--json', timeout=60).get('items') or []
+    return [item for item in common.pb_json(t, machine, 'tunnel', 'list', '--json', timeout=60).get('items') or [] if item.get('lease')]
 
 
 def synced(machine, root, name):

@@ -83,7 +83,7 @@ def main():
         finally:
             for identifier in created:
                 try:
-                    invoke(PB, 'preview', 'stop', identifier, '--json', timeout=60)
+                    invoke(PB, 'tunnel', 'delete', identifier, '--json', timeout=60)
                 except Exception:
                     pass
             stop_origin()

@@ -32,7 +32,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestParsePreviewTarget(t *testing.T) {
+func TestParseTemporaryTarget(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   string
@@ -65,10 +65,10 @@ func TestParsePreviewTarget(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := parsePreviewTarget(test.input)
+			got, err := parseTemporaryTarget(test.input)
 			if test.invalid || test.posixPath && runtime.GOOS == "windows" {
-				if err == nil || !errors.Is(err, ErrPreviewInvalidTarget) {
-					t.Fatalf("error = %v, want ErrPreviewInvalidTarget", err)
+				if err == nil || !errors.Is(err, ErrTemporaryInvalidTarget) {
+					t.Fatalf("error = %v, want ErrTemporaryInvalidTarget", err)
 				}
 				return
 			}
@@ -82,11 +82,11 @@ func TestParsePreviewTarget(t *testing.T) {
 	}
 }
 
-func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
+func TestTemporaryCommandSurfaceAndHelp(t *testing.T) {
 	root := newRootCommand()
-	previewCommand, remaining, err := root.Find([]string{"preview"})
-	if err != nil || len(remaining) != 0 || previewCommand == root {
-		t.Fatalf("temporary tunnel lookup command=%v remaining=%v err=%v", previewCommand, remaining, err)
+	temporaryCommandOf, remaining, err := root.Find([]string{"preview"})
+	if err != nil || len(remaining) != 0 || temporaryCommandOf == root {
+		t.Fatalf("temporary tunnel lookup command=%v remaining=%v err=%v", temporaryCommandOf, remaining, err)
 	}
 	for _, child := range []string{"list", "stop"} {
 		entry, remaining, err := root.Find([]string{"preview", child})
@@ -101,12 +101,12 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 		}
 	}
 	for _, flagName := range []string{"public", "private", "team", "allow", "ttl", "background", "domain", "json"} {
-		if previewCommand.Flags().Lookup(flagName) == nil {
+		if temporaryCommandOf.Flags().Lookup(flagName) == nil {
 			t.Fatalf("temporary tunnel missing --%s", flagName)
 		}
 	}
 	for _, removed := range []string{"name", "machine", "indefinite", "detach", "listen-port"} {
-		if previewCommand.Flags().Lookup(removed) != nil {
+		if temporaryCommandOf.Flags().Lookup(removed) != nil {
 			t.Fatalf("temporary tunnel exposes removed --%s", removed)
 		}
 	}
@@ -151,25 +151,25 @@ func TestHostHeaderFlagIsValidatedBeforeAnythingStarts(t *testing.T) {
 			command.SetErr(io.Discard)
 			command.SetArgs(append(slices.Clone(start), args...))
 			err := command.Execute()
-			if err == nil || !errors.Is(err, ErrPreviewInvalidTarget) || !strings.Contains(err.Error(), "--host-header") {
-				t.Errorf("%v, %s: err = %v, want ErrPreviewInvalidTarget naming --host-header", start, name, err)
+			if err == nil || !errors.Is(err, ErrTemporaryInvalidTarget) || !strings.Contains(err.Error(), "--host-header") {
+				t.Errorf("%v, %s: err = %v, want ErrTemporaryInvalidTarget naming --host-header", start, name, err)
 			}
 		}
 	}
 }
 
 // G-48: a refused temporary tunnel ttl or target is told to the user, not "could not finish the command".
-func TestPreviewRefusalsNameTheirLimit(t *testing.T) {
+func TestTemporaryRefusalsNameTheirLimit(t *testing.T) {
 	for _, test := range []struct {
 		args []string
 		kind error
 		want string
 	}{
-		{[]string{"3000", "--ttl", "25h"}, ErrPreviewInvalidDuration, "ttl must not exceed 24h"},
-		{[]string{"70000"}, ErrPreviewInvalidTarget, "port must be between 1 and 65535"},
-		{[]string{"ftp://localhost:21"}, ErrPreviewInvalidTarget, "unsupported target scheme"},
+		{[]string{"3000", "--ttl", "25h"}, ErrTemporaryInvalidDuration, "ttl must not exceed 24h"},
+		{[]string{"70000"}, ErrTemporaryInvalidTarget, "port must be between 1 and 65535"},
+		{[]string{"ftp://localhost:21"}, ErrTemporaryInvalidTarget, "unsupported target scheme"},
 	} {
-		command := previewCobraCommandV1()
+		command := temporaryCommand()
 		command.SetOut(io.Discard)
 		command.SetErr(io.Discard)
 		command.SetArgs(test.args)
@@ -183,11 +183,11 @@ func TestPreviewRefusalsNameTheirLimit(t *testing.T) {
 	}
 }
 
-func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testing.T) {
+func TestTemporaryForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testing.T) {
 	var requestsMu sync.Mutex
 	var requests []string
 	var ownerSessionID string
-	server := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
+	server := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		requestsMu.Lock()
 		requests = append(requests, r.Method+" "+r.URL.Path)
 		requestsMu.Unlock()
@@ -201,11 +201,11 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 				t.Fatalf("create access_mode = %#v", body["access_mode"])
 			}
 			ownerSessionID = requestLease(body)["owner_session_id"].(string)
-			return previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X2NsaV8x:1"`, http.StatusOK
+			return temporaryCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X2NsaV8x:1"`, http.StatusOK
 		case http.MethodGet + " /v1/tunnels/prv_cli_1": // was it made permanent?
 			return nil, "", http.StatusNotFound
 		case http.MethodDelete + " /v1/tunnels/prv_cli_1":
-			value := previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "stopped")
+			value := temporaryCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"] = "released"
 			value["edge_state"] = "down"
 			return value, `"ptv1:tunnel:cHJ2X2NsaV8x:2"`, http.StatusOK
@@ -217,23 +217,23 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 	defer server.Close()
 
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
-	carrier := &cliPreviewCarrier{ready: make(chan struct{})}
+	carrier := &cliTemporaryCarrier{ready: make(chan struct{})}
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	command := previewCobraCommandV1()
-	var output lockedPreviewWriter
+	command := temporaryCommand()
+	var output lockedTemporaryWriter
 	command.SetOut(&output)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000", "--json"})
 	result := make(chan error, 1)
-	go func() { result <- command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps)) }()
+	go func() { result <- command.ExecuteContext(context.WithValue(ctx, tunnelDependenciesKey{}, deps)) }()
 	select {
 	case <-carrier.ready:
 	case <-time.After(30 * time.Second):
@@ -276,9 +276,9 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 	}
 }
 
-func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *testing.T) {
+func TestTemporaryForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *testing.T) {
 	var leaseOwner string
-	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
+	apiServer := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		switch r.Method + " " + r.URL.Path {
 		case http.MethodPost + " /v1/tunnels":
 			owner, ok := requestLease(body)["owner_session_id"].(string)
@@ -286,11 +286,11 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 				t.Fatalf("create was not bound to a hostd-minted owner session: %#v", requestLease(body)["owner_session_id"])
 			}
 			leaseOwner = owner
-			return previewCommandLease("prv_owner_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X293bmVyXzE:1"`, http.StatusOK
+			return temporaryCommandLease("prv_owner_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X293bmVyXzE:1"`, http.StatusOK
 		case http.MethodGet + " /v1/tunnels/prv_owner_1": // was it made permanent?
 			return nil, "", http.StatusNotFound
 		case http.MethodDelete + " /v1/tunnels/prv_owner_1":
-			value := previewCommandLease("prv_owner_1", "machine_cli", leaseOwner, "local_lease", "http", "127.0.0.1:3000", "stopped")
+			value := temporaryCommandLease("prv_owner_1", "machine_cli", leaseOwner, "local_lease", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"], value["edge_state"] = "released", "down"
 			return value, `"ptv1:tunnel:cHJ2X293bmVyXzE:2"`, http.StatusOK
 		default:
@@ -318,7 +318,7 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 	}
 	apiClient := api.New(apiServer.URL, config.Credential{AccessToken: "test-token"}, apiServer.Client())
 	carrier := &productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.carrier = func(_ context.Context, _ tunnellease.LeaseTarget, _, ownerID string) (tunnellease.Carrier, error) {
@@ -330,13 +330,13 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 
 	ctx, cancel := context.WithCancel(context.Background())
-	command := previewCobraCommandV1()
-	var output lockedPreviewWriter
+	command := temporaryCommand()
+	var output lockedTemporaryWriter
 	command.SetOut(&output)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000"})
 	done := make(chan error, 1)
-	go func() { done <- command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps)) }()
+	go func() { done <- command.ExecuteContext(context.WithValue(ctx, tunnelDependenciesKey{}, deps)) }()
 	var ownerID string
 	select {
 	case ownerID = <-carrier.owner:
@@ -374,8 +374,8 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 	}
 }
 
-func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testing.T) {
-	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
+func TestTemporaryBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testing.T) {
+	apiServer := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnels" {
 			t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
 		}
@@ -385,10 +385,10 @@ func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testi
 			t.Fatalf("missing background deadline: %#v", body)
 		}
 		deadline, err := time.Parse(time.RFC3339Nano, expires)
-		if err != nil || time.Until(deadline) < previewUntilStoppedTTL-time.Minute || time.Until(deadline) > previewUntilStoppedTTL+time.Minute {
+		if err != nil || time.Until(deadline) < temporaryUntilStoppedTTL-time.Minute || time.Until(deadline) > temporaryUntilStoppedTTL+time.Minute {
 			t.Fatalf("default background deadline=%q err=%v", expires, err)
 		}
-		value := previewCommandLease("prv_background_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")
+		value := temporaryCommandLease("prv_background_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")
 		value["lease_deadline"], value["user_deadline"] = expires, expires
 		return value, `"ptv1:tunnel:cHJ2X2JhY2tncm91bmRfMQ:1"`, http.StatusOK
 	})
@@ -411,18 +411,18 @@ func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testi
 	}
 	apiClient := api.New(apiServer.URL, config.Credential{AccessToken: "test-token"}, apiServer.Client())
 	carrier := &backgroundOwnerLeaseCarrier{productionOwnerLeaseCarrier: productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}}
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
-	command := previewCobraCommandV1()
+	command := temporaryCommand()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000", "--background"})
-	if err := command.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err != nil {
+	if err := command.ExecuteContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps)); err != nil {
 		t.Fatal(err)
 	}
 	if ownerHandler.count(http.MethodPost) != 1 || ownerHandler.count(http.MethodDelete) != 0 {
@@ -438,8 +438,8 @@ func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testi
 	}
 }
 
-func TestPreviewBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *testing.T) {
-	apiServer := newPreviewCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
+func TestTemporaryBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *testing.T) {
+	apiServer := newTemporaryCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels" {
 			return map[string]any{"error": map[string]string{"code": "tunnel_unavailable"}}, "", http.StatusServiceUnavailable
 		}
@@ -466,18 +466,18 @@ func TestPreviewBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *tes
 	}
 	apiClient := api.New(apiServer.URL, config.Credential{AccessToken: "test-token"}, apiServer.Client())
 	carrier := &productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
-	command := previewCobraCommandV1()
+	command := temporaryCommand()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000", "--background", "--ttl", "30m"})
-	if err := command.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err == nil {
+	if err := command.ExecuteContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps)); err == nil {
 		t.Fatal("temporary tunnel create unexpectedly succeeded")
 	}
 	if ownerHandler.count(http.MethodPost) != 1 || ownerHandler.count(http.MethodDelete) != 1 {
@@ -487,14 +487,14 @@ func TestPreviewBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *tes
 
 // An app that is not running yet does not stop pb preview, as the console publishes the same
 // temporary tunnel: the CLI says so in one line and publishes, and the daemon keeps the temporary tunnel.
-func TestPreviewWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
-	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
+func TestTemporaryWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
+	apiServer := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnels" {
 			t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
 		}
 		owner, _ := requestLease(body)["owner_session_id"].(string)
 		expires, _ := body["expires_at"].(string)
-		value := previewCommandLease("prv_no_app_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")
+		value := temporaryCommandLease("prv_no_app_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")
 		value["lease_deadline"], value["user_deadline"] = expires, expires
 		return value, `"ptv1:tunnel:cHJ2X25vX2FwcF8x:1"`, http.StatusOK
 	})
@@ -518,19 +518,19 @@ func TestPreviewWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 	}
 	apiClient := api.New(apiServer.URL, config.Credential{AccessToken: "test-token"}, apiServer.Client())
 	carrier := &backgroundOwnerLeaseCarrier{productionOwnerLeaseCarrier: productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1), originErr: errors.New("connection refused")}}
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
-	command := previewCobraCommandV1()
+	command := temporaryCommand()
 	command.SetOut(io.Discard)
 	var progress bytes.Buffer
 	command.SetErr(&progress)
 	command.SetArgs([]string{"3000", "--background", "--ttl", "30m"})
-	if err := command.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err != nil {
+	if err := command.ExecuteContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps)); err != nil {
 		t.Fatalf("temporary tunnel without a running app = %v", err)
 	}
 	if !strings.Contains(progress.String(), "Nothing answers on port 3000 yet; the address shows 'App not responding' until your app starts.") {
@@ -541,14 +541,14 @@ func TestPreviewWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 	}
 }
 
-func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing.T) {
-	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
+func TestTemporaryForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing.T) {
+	apiServer := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		switch r.Method + " " + r.URL.Path {
 		case http.MethodPost + " /v1/tunnels":
 			owner := requestLease(body)["owner_session_id"].(string)
-			return previewCommandLease("prv_owner_2", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X293bmVyXzI:1"`, http.StatusOK
+			return temporaryCommandLease("prv_owner_2", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X293bmVyXzI:1"`, http.StatusOK
 		case http.MethodDelete + " /v1/tunnels/prv_owner_2":
-			value := previewCommandLease("prv_owner_2", "machine_cli", "session_unused", "local_lease", "http", "127.0.0.1:3000", "stopped")
+			value := temporaryCommandLease("prv_owner_2", "machine_cli", "session_unused", "local_lease", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"], value["edge_state"] = "released", "down"
 			return value, `"ptv1:tunnel:cHJ2X293bmVyXzI:2"`, http.StatusOK
 		case http.MethodGet + " /v1/tunnels/prv_owner_2": // was it made permanent?
@@ -580,20 +580,20 @@ func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing
 	}
 	apiClient := api.New(apiServer.URL, config.Credential{AccessToken: "test-token"}, apiServer.Client())
 	carrier := &productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
-	command := previewCobraCommandV1()
+	command := temporaryCommand()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000"})
 	started := make(chan error, 1)
 	go func() {
-		started <- command.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps))
+		started <- command.ExecuteContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps))
 	}()
 	select {
 	case <-carrier.ready:
@@ -602,7 +602,7 @@ func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing
 	}
 	select {
 	case err := <-started:
-		if !errors.Is(err, ErrPreviewOwnerSessionUnavailable) {
+		if !errors.Is(err, ErrTemporaryOwnerSessionUnavailable) {
 			t.Fatalf("heartbeat result = %v", err)
 		}
 	case <-time.After(4 * time.Second):
@@ -613,9 +613,9 @@ func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing
 	}
 }
 
-func TestPreviewListAndStopUseCanonicalLeaseClient(t *testing.T) {
-	server := newPreviewCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
-		lease := previewCommandLease("prv_cli_2", "machine_cli", "session_cli", "foreground", "https", "localhost:8443", "ready")
+func TestTemporaryListAndStopUseCanonicalLeaseClient(t *testing.T) {
+	server := newTemporaryCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
+		lease := temporaryCommandLease("prv_cli_2", "machine_cli", "session_cli", "foreground", "https", "localhost:8443", "ready")
 		switch r.Method + " " + r.URL.Path {
 		case http.MethodGet + " /v1/tunnels":
 			if r.URL.Query().Get("limit") != "100" {
@@ -636,15 +636,15 @@ func TestPreviewListAndStopUseCanonicalLeaseClient(t *testing.T) {
 	})
 	defer server.Close()
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 
-	list := previewCobraCommandV1()
+	list := temporaryCommand()
 	var listOutput bytes.Buffer
 	list.SetOut(&listOutput)
 	list.SetErr(io.Discard)
 	list.SetArgs([]string{"list", "--json"})
-	if err := list.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err != nil {
+	if err := list.ExecuteContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps)); err != nil {
 		t.Fatal(err)
 	}
 	var page api.TunnelLeasePage
@@ -652,12 +652,12 @@ func TestPreviewListAndStopUseCanonicalLeaseClient(t *testing.T) {
 		t.Fatalf("list output=%q page=%#v err=%v", listOutput.String(), page, err)
 	}
 
-	stop := previewCobraCommandV1()
+	stop := temporaryCommand()
 	var stopOutput bytes.Buffer
 	stop.SetOut(&stopOutput)
 	stop.SetErr(io.Discard)
 	stop.SetArgs([]string{"stop", "prv_cli_2", "--json"})
-	if err := stop.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err != nil {
+	if err := stop.ExecuteContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps)); err != nil {
 		t.Fatal(err)
 	}
 	var stopped api.TunnelLease
@@ -668,9 +668,9 @@ func TestPreviewListAndStopUseCanonicalLeaseClient(t *testing.T) {
 
 // pb preview list shows active temporary tunnels; --all adds the ended ones the server keeps for 30 days; an explicit
 // --state wins.
-func TestPreviewListShowsActiveUnlessAll(t *testing.T) {
+func TestTemporaryListShowsActiveUnlessAll(t *testing.T) {
 	var states []string
-	server := newPreviewCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
+	server := newTemporaryCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
 		if r.Method+" "+r.URL.Path != http.MethodGet+" /v1/tunnels" {
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
@@ -679,14 +679,14 @@ func TestPreviewListShowsActiveUnlessAll(t *testing.T) {
 	})
 	defer server.Close()
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	for _, args := range [][]string{{"list", "--json"}, {"list", "--all", "--json"}, {"list", "--state", "stopped", "--json"}} {
-		list := previewCobraCommandV1()
+		list := temporaryCommand()
 		list.SetOut(io.Discard)
 		list.SetErr(io.Discard)
 		list.SetArgs(args)
-		if err := list.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err != nil {
+		if err := list.ExecuteContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps)); err != nil {
 			t.Fatal(args, err)
 		}
 	}
@@ -695,7 +695,7 @@ func TestPreviewListShowsActiveUnlessAll(t *testing.T) {
 	}
 }
 
-type cliPreviewCarrier struct {
+type cliTemporaryCarrier struct {
 	ready chan struct{}
 	once  sync.Once
 }
@@ -788,7 +788,7 @@ func (t *failOwnerHeartbeatTransport) putsCount() int {
 	return t.puts
 }
 
-func (c *cliPreviewCarrier) Run(ctx context.Context, lease tunnellease.Lease, ready func(tunnellease.Lease) error) error {
+func (c *cliTemporaryCarrier) Run(ctx context.Context, lease tunnellease.Lease, ready func(tunnellease.Lease) error) error {
 	lease.State, lease.AllocationState, lease.EdgeState, lease.OriginState = "ready", "ready", "ready", "ready"
 	if err := ready(lease); err != nil {
 		return err
@@ -798,36 +798,36 @@ func (c *cliPreviewCarrier) Run(ctx context.Context, lease tunnellease.Lease, re
 	return nil
 }
 
-func (*cliPreviewCarrier) Close(context.Context) error { return nil }
+func (*cliTemporaryCarrier) Close(context.Context) error { return nil }
 
-type lockedPreviewWriter struct {
+type lockedTemporaryWriter struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
 }
 
-func (w *lockedPreviewWriter) Write(value []byte) (int, error) {
+func (w *lockedTemporaryWriter) Write(value []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.buf.Write(value)
 }
 
-func (w *lockedPreviewWriter) Len() int {
+func (w *lockedTemporaryWriter) Len() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.buf.Len()
 }
 
-func (w *lockedPreviewWriter) Bytes() []byte {
+func (w *lockedTemporaryWriter) Bytes() []byte {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return append([]byte(nil), w.buf.Bytes()...)
 }
 
-func (w *lockedPreviewWriter) String() string {
+func (w *lockedTemporaryWriter) String() string {
 	return string(w.Bytes())
 }
 
-func newPreviewCommandServer(t *testing.T, handler func(*http.Request, map[string]any) (any, string, int)) *httptest.Server {
+func newTemporaryCommandServer(t *testing.T, handler func(*http.Request, map[string]any) (any, string, int)) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
@@ -881,7 +881,7 @@ func requestLease(body map[string]any) map[string]any {
 	return lease
 }
 
-func previewCommandLease(id, machine, session, ownerSessionKind, scheme, address, state string) leaseDocument {
+func temporaryCommandLease(id, machine, session, ownerSessionKind, scheme, address, state string) leaseDocument {
 	// Every response for a lease must preserve server-owned immutable timestamps.
 	now := time.Date(2099, time.January, 2, 3, 4, 5, 0, time.UTC)
 	return leaseDocument{
@@ -905,7 +905,7 @@ func TestTeamAndPrivateAudienceFlagsAreMutuallyExclusive(t *testing.T) {
 	}
 }
 
-func TestPreviewDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
+func TestTemporaryDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
 	for _, firstResponse := range []struct {
 		name       string
 		status     int
@@ -936,7 +936,7 @@ func TestPreviewDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
 					return
 				}
 				w.Header().Set("ETag", `"ptv1:tunnel:cHJ2X2RvbWFpbnM:1"`)
-				_ = json.NewEncoder(w).Encode(map[string]any{"data": previewDomainCommandLease(time.Now().UTC().Truncate(time.Second), "ready", "session_cli")})
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": temporaryDomainCommandLease(time.Now().UTC().Truncate(time.Second), "ready", "session_cli")})
 			}))
 			defer server.Close()
 
@@ -948,7 +948,7 @@ func TestPreviewDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
 			restore := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) {
 				faults = append(faults, fault)
 			})
-			err := observePreviewDomainChanges(ctx, client, "prv_domains", []string{"app.example.com"}, func(api.TunnelDomain) error { return nil })
+			err := observeTemporaryDomainChanges(ctx, client, "prv_domains", []string{"app.example.com"}, func(api.TunnelDomain) error { return nil })
 			restore()
 			if err != nil {
 				t.Fatalf("poll did not recover: %v", err)
@@ -989,35 +989,35 @@ func TestPreviewDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
 	}
 }
 
-func TestPreviewOwnerSessionMissingFileKeepsCauseWithoutPath(t *testing.T) {
+func TestTemporaryOwnerSessionMissingFileKeepsCauseWithoutPath(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
 
-	_, err := newProductionPreviewOwnerSessionClient()
-	if !errors.Is(err, ErrPreviewOwnerSessionUnavailable) || !errors.Is(err, os.ErrNotExist) {
+	_, err := newProductionTemporaryOwnerSessionClient()
+	if !errors.Is(err, ErrTemporaryOwnerSessionUnavailable) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing owner-session state error = %v, want stable sentinel and filesystem cause", err)
 	}
-	if err.Error() != ErrPreviewOwnerSessionUnavailable.Error() || strings.Contains(err.Error(), root) {
+	if err.Error() != ErrTemporaryOwnerSessionUnavailable.Error() || strings.Contains(err.Error(), root) {
 		t.Fatalf("missing owner-session state exposed its path: %q", err.Error())
 	}
 }
 
-type previewEarlyCloseCarrier struct {
-	cliPreviewCarrier
+type temporaryEarlyCloseCarrier struct {
+	cliTemporaryCarrier
 	closeErr   error
 	closeCalls int
 }
 
-func (c *previewEarlyCloseCarrier) Close(context.Context) error {
+func (c *temporaryEarlyCloseCarrier) Close(context.Context) error {
 	c.closeCalls++
 	return c.closeErr
 }
 
-func TestPreviewReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T) {
+func TestTemporaryReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T) {
 	progressErr := errors.New("PRIVATE_PROGRESS_WRITER_FAILURE")
 	closeErr := errors.New("PRIVATE_CARRIER_CLOSE_FAILURE")
-	carrier := &previewEarlyCloseCarrier{cliPreviewCarrier: cliPreviewCarrier{ready: make(chan struct{})}, closeErr: closeErr}
-	deps := defaultPreviewDependencies()
+	carrier := &temporaryEarlyCloseCarrier{cliTemporaryCarrier: cliTemporaryCarrier{ready: make(chan struct{})}, closeErr: closeErr}
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) {
 		return api.New("http://127.0.0.1", config.Credential{}, nil), nil
 	}
@@ -1026,11 +1026,11 @@ func TestPreviewReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T
 		return carrier, nil
 	}
 
-	command := previewCobraCommandV1()
-	command.SetContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps))
+	command := temporaryCommand()
+	command.SetContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps))
 	command.SetOut(io.Discard)
-	command.SetErr(&previewDomainFailWriter{err: progressErr})
-	err := runPreviewWithDomains(command, tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, "", time.Minute, false, false, nil, nil)
+	command.SetErr(&temporaryDomainFailWriter{err: progressErr})
+	err := runTemporaryWithDomains(command, tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, "", time.Minute, false, false, nil, nil)
 	if !errors.Is(err, progressErr) || !errors.Is(err, closeErr) {
 		t.Fatalf("progress failure = %v, want writer and carrier-close causes", err)
 	}
@@ -1042,34 +1042,34 @@ func TestPreviewReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T
 	}
 }
 
-func TestPreviewLinkOpensAtTheTargetPath(t *testing.T) {
+func TestTemporaryLinkOpensAtTheTargetPath(t *testing.T) {
 	target := tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000", Path: "/admin?x=1"}
-	if got := previewLink("https://p.example.test/", target); got != "https://p.example.test/admin?x=1" {
+	if got := temporaryLink("https://p.example.test/", target); got != "https://p.example.test/admin?x=1" {
 		t.Fatalf("link = %q", got)
 	}
-	if got := previewLink("https://p.example.test/", tunnellease.LeaseTarget{}); got != "https://p.example.test/" {
+	if got := temporaryLink("https://p.example.test/", tunnellease.LeaseTarget{}); got != "https://p.example.test/" {
 		t.Fatalf("link without a path = %q", got)
 	}
 }
 
-func TestFormatPreviewTargetShowsTheHostHeader(t *testing.T) {
-	if got := formatPreviewTarget(tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000", HostHeader: "app.example.test"}); got != "http://127.0.0.1:3000 (Host: app.example.test)" {
+func TestFormatTemporaryTargetShowsTheHostHeader(t *testing.T) {
+	if got := formatTemporaryTarget(tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000", HostHeader: "app.example.test"}); got != "http://127.0.0.1:3000 (Host: app.example.test)" {
 		t.Fatalf("target with a host header = %q", got)
 	}
-	if got := formatPreviewTarget(tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}); got != "http://127.0.0.1:3000" {
+	if got := formatTemporaryTarget(tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}); got != "http://127.0.0.1:3000" {
 		t.Fatalf("plain target = %q", got)
 	}
 }
 
-type previewCompletionSource []localapi.CompletionItem
+type temporaryCompletionSource []localapi.CompletionItem
 
-func (s previewCompletionSource) Completions(context.Context) (localapi.CompletionSnapshot, error) {
+func (s temporaryCompletionSource) Completions(context.Context) (localapi.CompletionSnapshot, error) {
 	return localapi.CompletionSnapshot{Schema: localapi.CompletionSchemaV1, ObservedAt: time.Now().UTC(), Items: s}, nil
 }
 
 // pb preview stop <TAB> offered nothing: one server list call took ~1.7 s against a 200 ms completion deadline.
 // It reads the daemon's cached live temporary tunnels instead and never calls the server.
-func TestPreviewStopCompletionReadsTheDaemonCache(t *testing.T) {
+func TestTemporaryStopCompletionReadsTheDaemonCache(t *testing.T) {
 	root := commandRuntimeTestRoot(t)
 	runtimeRoot := filepath.Join(root, "runtime")
 	if err := os.Mkdir(runtimeRoot, 0o700); err != nil {
@@ -1079,7 +1079,7 @@ func TestPreviewStopCompletionReadsTheDaemonCache(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
 	t.Setenv("XDG_RUNTIME_DIR", runtimeRoot)
 	t.Setenv("TMPDIR", runtimeRoot)
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { t.Fatal("completion called the server"); return nil, nil }
 	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
 	if err != nil {
@@ -1094,7 +1094,7 @@ func TestPreviewStopCompletionReadsTheDaemonCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.Completions = previewCompletionSource{
+	config.Completions = temporaryCompletionSource{
 		{Kind: "tunnel", Value: "prv_cli_3", Description: "ready"},
 		{Kind: "tunnel", Value: "prv_other", Description: "ready"},
 		{Kind: "machine", Value: "prv_cli_machine", Description: "online"},
@@ -1110,8 +1110,8 @@ func TestPreviewStopCompletionReadsTheDaemonCache(t *testing.T) {
 	waitForCommandSocket(t, paths.SocketPath)
 
 	command := &cobra.Command{}
-	command.SetContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps))
-	if values, _ := previewStopCompletion(command, nil, "prv_cli"); len(values) != 1 || values[0] != "prv_cli_3\tready" {
+	command.SetContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps))
+	if values, _ := temporaryStopCompletion(command, nil, "prv_cli"); len(values) != 1 || values[0] != "prv_cli_3\tready" {
 		t.Fatalf("completion = %q", values)
 	}
 }

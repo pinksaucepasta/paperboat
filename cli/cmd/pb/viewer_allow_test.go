@@ -199,18 +199,18 @@ func TestTunnelCreateAllowRerunSavesTheListTheFirstRunCouldNot(t *testing.T) {
 	}
 }
 
-func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdout string, runErr error) {
+func allowTemporaryRun(t *testing.T, refuse bool) (requests []string, stderr, stdout string, runErr error) {
 	t.Helper()
 	var mu sync.Mutex
 	var ownerSessionID string
 	saved := api.ViewerPolicy{}
 	const policy = "/v1/browser-access/policies/tunnel/prv_cli_1/rte_prv_cli_1_default"
 	lease := func(state string) leaseDocument {
-		value := previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", state)
+		value := temporaryCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", state)
 		value["access_mode"] = "private"
 		return value
 	}
-	server := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
+	server := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		mu.Lock()
 		defer mu.Unlock()
 		requests = append(requests, r.Method+" "+r.URL.Path)
@@ -242,23 +242,23 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 	})
 	defer server.Close()
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.isTerminal = func(*cobra.Command) bool { return false }
-	carrier := &cliPreviewCarrier{ready: make(chan struct{})}
+	carrier := &cliTemporaryCarrier{ready: make(chan struct{})}
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	command := previewCobraCommandV1()
-	var out, errOut lockedPreviewWriter
+	command := temporaryCommand()
+	var out, errOut lockedTemporaryWriter
 	command.SetOut(&out)
 	command.SetErr(&errOut)
 	command.SetArgs([]string{"3000", "--allow", "*@company.test"})
 	result := make(chan error, 1)
-	go func() { result <- command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps)) }()
+	go func() { result <- command.ExecuteContext(context.WithValue(ctx, tunnelDependenciesKey{}, deps)) }()
 	deadline := time.After(30 * time.Second)
 	for !refuse && out.Len() == 0 {
 		select {
@@ -283,8 +283,8 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 	return slices.Clone(requests), string(errOut.Bytes()), string(out.Bytes()), runErr
 }
 
-func TestPreviewAllowPublishesAPrivatePreviewWithItsList(t *testing.T) {
-	requests, stderr, stdout, err := allowPreviewRun(t, false)
+func TestTemporaryAllowPublishesAPrivateTemporaryWithItsList(t *testing.T) {
+	requests, stderr, stdout, err := allowTemporaryRun(t, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,10 +296,10 @@ func TestPreviewAllowPublishesAPrivatePreviewWithItsList(t *testing.T) {
 	}
 }
 
-func TestPreviewAllowFailureStopsThePreviewAndNeverPrintsItsAddress(t *testing.T) {
-	requests, _, stdout, err := allowPreviewRun(t, true)
+func TestTemporaryAllowFailureStopsTheTemporaryAndNeverPrintsItsAddress(t *testing.T) {
+	requests, _, stdout, err := allowTemporaryRun(t, true)
 	var rejection commandRejection
-	if !errors.As(err, &rejection) || rejection.reason != commandRejectPreviewAllowList {
+	if !errors.As(err, &rejection) || rejection.reason != commandRejectTemporaryAllowList {
 		t.Fatalf("error = %v", err)
 	}
 	if strings.Contains(stdout, "tunnel.example.test") {

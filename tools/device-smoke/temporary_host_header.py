@@ -6,7 +6,7 @@ A disposable enrolled machine (--machine-cmd, a command prefix such as
 dev server with a host allow-list (Vite, Django ALLOWED_HOSTS), answers 403 to any Host but ALLOWED_HOST.
 Checks: a plain temporary tunnel is refused by the origin (403, the visitor's own host reaches it); the same origin behind
 `--host-header ALLOWED_HOST` answers 200 and sees that Host; a malformed value, a value with a port and a value on a unix
-target are refused before anything starts; `preview status --json` names the header.
+target are refused before anything starts; `tunnel show --json` names the header.
 Everything it creates it removes again. Usage: temporary_host_header.py --machine-cmd '<prefix>' [--pb /usr/local/bin/pb]
 """
 import argparse
@@ -73,14 +73,14 @@ def main():
         code, value = pb('preview', ORIGIN_PORT, '--background', '--ttl', '30m', *flags, '--json', timeout=200)
         if code != 0:
             raise Failure('preview %s: %s' % (' '.join(flags), str(value)[:300]))
-        ident = value.get('id') or (value.get('preview') or {}).get('id')
+        ident = value.get('id')
         url = find_url(value)
         if not ident or not url:
             raise Failure('temporary tunnel receipt lacks an id or URL: ' + json.dumps(value)[:200])
 
         def stop():
-            pb('preview', 'stop', ident, '--json')
-            pb('preview', 'delete', ident, '--json')
+            pb('tunnel', 'delete', ident, '--json')
+            pb('tunnel', 'delete', ident, '--json')
         cleanup.append(stop)
         return ident, url
 
@@ -116,9 +116,9 @@ def main():
             raise Failure('named temporary tunnel: HTTP %d %r' % (status, body[:80]))
 
     def shown():
-        code, value = pb('preview', 'status', ids['named'], '--json')
+        code, value = pb('tunnel', 'show', ids['named'], '--json')
         if code != 0 or ALLOWED_HOST not in json.dumps(value):
-            raise Failure('preview status does not name the header: %s' % json.dumps(value)[:200])
+            raise Failure('tunnel show does not name the header: %s' % json.dumps(value)[:200])
 
     def refusals():
         for bad in ('bad host', ALLOWED_HOST + ':8080', 'a/b', 'user@host'):
@@ -137,7 +137,7 @@ def main():
         cleanup.append(lambda: run(remote(machine, ['sh', '-c', 'pkill -f /tmp/ph-origin.py; rm -f /tmp/ph-origin.py']), 30))
         for label, function in (('a plain temporary tunnel: the origin refuses the visitor\'s Host (403)', plain),
                                 ('--host-header: the origin sees the named Host and answers 200', named),
-                                ('preview status names the header', shown),
+                                ('tunnel show names the header', shown),
                                 ('a malformed value, a port, a path, credentials and a unix target are refused', refusals)):
             step(label, function)
     except Exception as error:  # noqa: BLE001

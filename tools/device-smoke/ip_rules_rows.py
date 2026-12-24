@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C280 / C281: `pb tunnel ip-rules` and `pb preview ip-rules` against the edge, from two real source addresses.
+"""C280 / C281: `pb tunnel ip-rules` of a lasting and a temporary tunnel against the edge, from two real source addresses.
 
 A disposable enrolled machine (reached through --machine-cmd, a command prefix such as
 `ssh Linux test VM sudo -n docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 small-t1`) runs origin_proxy_matrix/app.py
@@ -178,16 +178,15 @@ def main():
             cleanup.append(delete)
         else:
             created = good('preview', ORIGIN_PORT, '--background', '--ttl', '30m', timeout=200)
-            resource['id'] = created.get('id') or (created.get('preview') or {}).get('id')
+            resource['id'] = created.get('id')
             resource['url'] = find_url(created)
             if not resource['id'] or not resource['url']:
                 raise Failure('temporary tunnel receipt lacks an id or an https URL: ' + json.dumps(created)[:200])
 
             def stop():
-                pb('preview', 'stop', resource['id'], '--json')
-                pb('preview', 'delete', resource['id'], '--json')
+                pb('tunnel', 'delete', resource['id'], '--json')
             cleanup.append(stop)
-        group = ['preview' if args.kind == 'temporary' else 'tunnel', 'ip-rules', resource['id']]
+        group = ['tunnel', 'ip-rules', resource['id']]
         url = resource['url']
         addresses = {}
 

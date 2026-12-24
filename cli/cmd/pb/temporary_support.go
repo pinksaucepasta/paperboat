@@ -25,33 +25,33 @@ import (
 var (
 	// These sentinels let callers and tests branch on a stable failure class
 	// without depending on the human-readable detail appended to the error.
-	ErrPreviewInvalidTarget           = errors.New("invalid temporary tunnel target")
-	ErrPreviewInvalidDuration         = errors.New("invalid temporary tunnel duration")
-	ErrPreviewCarrierUnavailable      = errors.New("temporary tunnel carrier unavailable")
-	ErrPreviewMachineNotConfigured    = errors.New("temporary tunnel machine is not configured")
-	ErrPreviewOwnerSessionUnavailable = errors.New("temporary tunnel owner session unavailable")
+	ErrTemporaryInvalidTarget           = errors.New("invalid temporary tunnel target")
+	ErrTemporaryInvalidDuration         = errors.New("invalid temporary tunnel duration")
+	ErrTemporaryCarrierUnavailable      = errors.New("temporary tunnel carrier unavailable")
+	ErrTemporaryMachineNotConfigured    = errors.New("temporary tunnel machine is not configured")
+	ErrTemporaryOwnerSessionUnavailable = errors.New("temporary tunnel owner session unavailable")
 )
 
-// previewCarrierFactory is the narrow runtime composition seam. TRK-10 owns
+// temporaryCarrierFactory is the narrow runtime composition seam. TRK-10 owns
 // the foreground session lifecycle and TRK-14 owns carrier implementations;
 // the CLI must not invent a fake ready state when the runtime has not attached
 // a production carrier yet.
-type previewCarrierFactory func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error)
+type temporaryCarrierFactory func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error)
 
-func productionPreviewClient(command *cobra.Command) (*api.Client, error) {
+func productionTunnelClientForCommand(command *cobra.Command) (*api.Client, error) {
 	return backendClient(actionContext(command, nil))
 }
 
-type previewFailureError struct {
+type temporaryFailureError struct {
 	message string
 	causes  []error
 }
 
-func (e previewFailureError) Error() string { return e.message }
+func (e temporaryFailureError) Error() string { return e.message }
 
-func (e previewFailureError) Unwrap() []error { return e.causes }
+func (e temporaryFailureError) Unwrap() []error { return e.causes }
 
-func previewFailure(message string, causes ...error) error {
+func temporaryFailure(message string, causes ...error) error {
 	filtered := make([]error, 0, len(causes))
 	for _, cause := range causes {
 		if cause != nil {
@@ -67,7 +67,7 @@ func previewFailure(message string, causes ...error) error {
 	if len(filtered) == 1 && errors.As(filtered[0], &refusal) {
 		return fmt.Errorf("%s: %w", message, filtered[0])
 	}
-	return previewFailureError{message: message, causes: filtered}
+	return temporaryFailureError{message: message, causes: filtered}
 }
 
 // onlyCause reports whether every leaf of err is target, so a refusal never
@@ -93,7 +93,7 @@ func onlyCause(err, target error) bool {
 	return errors.Is(err, target)
 }
 
-func closePreviewCarrier(ctx context.Context, carrier tunnellease.Carrier, primary error) error {
+func closeTemporaryCarrier(ctx context.Context, carrier tunnellease.Carrier, primary error) error {
 	if carrier == nil {
 		return primary
 	}
@@ -102,52 +102,52 @@ func closePreviewCarrier(ctx context.Context, carrier tunnellease.Carrier, prima
 		return primary
 	}
 	if primary == nil {
-		return previewFailure("temporary tunnel carrier cleanup failed", closeErr)
+		return temporaryFailure("temporary tunnel carrier cleanup failed", closeErr)
 	}
-	return previewFailure("temporary tunnel setup failed and carrier cleanup was incomplete", primary, closeErr)
+	return temporaryFailure("temporary tunnel setup failed and carrier cleanup was incomplete", primary, closeErr)
 }
 
 const (
-	previewMaximumTTL = 24 * time.Hour
-	// previewUntilStoppedTTL is the deadline of a background temporary tunnel started without --ttl:
-	// like `tailscale serve --bg` it runs until `pb preview stop` (the ceiling only bounds the lease).
-	previewUntilStoppedTTL = tunnellease.BackgroundLeaseMaximumTTL
+	temporaryMaximumTTL = 24 * time.Hour
+	// temporaryUntilStoppedTTL is the deadline of a background temporary tunnel started without --ttl:
+	// like `tailscale serve --bg` it runs until `pb tunnel delete` (the ceiling only bounds the lease).
+	temporaryUntilStoppedTTL = tunnellease.BackgroundLeaseMaximumTTL
 )
 
-func newProductionPreviewCarrier(ctx context.Context, target tunnellease.LeaseTarget, machineID, ownerSessionID string) (tunnellease.Carrier, error) {
+func newProductionTemporaryCarrier(ctx context.Context, target tunnellease.LeaseTarget, machineID, ownerSessionID string) (tunnellease.Carrier, error) {
 	if ctx == nil {
-		return nil, previewFailure(ErrPreviewMachineNotConfigured.Error(), ErrPreviewMachineNotConfigured)
+		return nil, temporaryFailure(ErrTemporaryMachineNotConfigured.Error(), ErrTemporaryMachineNotConfigured)
 	}
 	// The daemon serves the tunnel, like every tunnel of this machine; a command only watches its lease on the server.
 	_ = target
 	_ = ownerSessionID
-	stateRoot, err := previewRuntimeStateRoot()
+	stateRoot, err := localRuntimeStateRoot()
 	if err != nil {
-		return nil, previewFailure(ErrPreviewMachineNotConfigured.Error(), ErrPreviewMachineNotConfigured, err)
+		return nil, temporaryFailure(ErrTemporaryMachineNotConfigured.Error(), ErrTemporaryMachineNotConfigured, err)
 	}
 	store, err := runtimeIdentityStore()
 	if err != nil {
-		return nil, previewFailure(ErrPreviewMachineNotConfigured.Error(), ErrPreviewMachineNotConfigured, err)
+		return nil, temporaryFailure(ErrTemporaryMachineNotConfigured.Error(), ErrTemporaryMachineNotConfigured, err)
 	}
 	registration, err := store.Registration()
 	if err != nil || registration.ServerURL == "" || registration.MachineID != machineID {
 		if err == nil {
 			err = errors.New("registered machine does not match selected machine")
 		}
-		return nil, previewFailure(ErrPreviewMachineNotConfigured.Error(), ErrPreviewMachineNotConfigured, err)
+		return nil, temporaryFailure(ErrTemporaryMachineNotConfigured.Error(), ErrTemporaryMachineNotConfigured, err)
 	}
 	auth, err := machinecontrol.NewSource(machinecontrol.Config{ControlURL: registration.ServerURL, StateRoot: stateRoot})
 	if err != nil {
-		return nil, previewFailure(ErrPreviewMachineNotConfigured.Error(), ErrPreviewMachineNotConfigured, err)
+		return nil, temporaryFailure(ErrTemporaryMachineNotConfigured.Error(), ErrTemporaryMachineNotConfigured, err)
 	}
 	carrier, err := tunnellease.NewLeaseObserverCarrier(tunnellease.LeaseObserverCarrierConfig{MachineAuth: auth})
 	if err != nil {
-		return nil, previewFailure(ErrPreviewCarrierUnavailable.Error(), ErrPreviewCarrierUnavailable, err)
+		return nil, temporaryFailure(ErrTemporaryCarrierUnavailable.Error(), ErrTemporaryCarrierUnavailable, err)
 	}
 	return carrier, nil
 }
 
-func previewRuntimeStateRoot() (string, error) {
+func localRuntimeStateRoot() (string, error) {
 	stateRoot := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	if stateRoot == "" {
 		var err error
@@ -162,14 +162,14 @@ func previewRuntimeStateRoot() (string, error) {
 	return stateRoot, nil
 }
 
-func newProductionPreviewOwnerSessionClient() (*tunnellease.LocalOwnerSessionClient, error) {
+func newProductionTemporaryOwnerSessionClient() (*tunnellease.LocalOwnerSessionClient, error) {
 	listen, token, err := readLocalRuntimeEndpoint()
 	if err != nil {
-		return nil, previewFailure(ErrPreviewOwnerSessionUnavailable.Error(), ErrPreviewOwnerSessionUnavailable, err)
+		return nil, temporaryFailure(ErrTemporaryOwnerSessionUnavailable.Error(), ErrTemporaryOwnerSessionUnavailable, err)
 	}
 	client, err := tunnellease.NewLocalOwnerSessionClient("http://"+listen, token, nil)
 	if err != nil {
-		return nil, previewFailure(ErrPreviewOwnerSessionUnavailable.Error(), ErrPreviewOwnerSessionUnavailable, err)
+		return nil, temporaryFailure(ErrTemporaryOwnerSessionUnavailable.Error(), ErrTemporaryOwnerSessionUnavailable, err)
 	}
 	return client, nil
 }
@@ -179,7 +179,7 @@ var errLocalRuntimeDescriptorInvalid = errors.New("local runtime descriptor is i
 // readLocalRuntimeEndpoint reads the running hostd's loopback control address and token, the one way temporary tunnel owner
 // sessions and private tunnel access reach it.
 func readLocalRuntimeEndpoint() (listenAddress, token string, err error) {
-	stateRoot, err := previewRuntimeStateRoot()
+	stateRoot, err := localRuntimeStateRoot()
 	if err != nil {
 		return "", "", err
 	}

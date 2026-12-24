@@ -373,27 +373,27 @@ def t_manage(team, o, m, oid):
         started = o.pb('--workspace', team.id, 'preview', str(port), '--team', '--background', '--ttl', '15m', '--json', timeout=180)
         assert started.rc == 0, 'temporary tunnel: ' + (started.text + started.errtext)[-300:]
         value = json.loads(started.text)
-        temporary = value.get('id') or (value.get('preview') or {}).get('id')
+        temporary = value.get('id')
         assert temporary, 'no temporary tunnel id in ' + started.text[-200:]
 
         def listed(kind, ident):
             done = m.pb('--workspace', team.id, kind, 'list', '--json', timeout=120)
             return done.rc == 0 and any(x.get('id') == ident for x in json.loads(done.text).get('items', []))
         assert listed('tunnel', tunnel), 'the member does not list the team tunnel with tunnel_manage'
-        assert listed('preview', temporary), 'the member does not list the team temporary tunnel with tunnel_manage'
+        assert listed('tunnel', temporary), 'the member does not list the team temporary tunnel with tunnel_manage'
         for action in ('pause', 'resume'):
             done = m.pb('--workspace', team.id, 'tunnel', action, tunnel, '--json', timeout=120)
             assert done.rc == 0, 'member tunnel %s: %s' % (action, (done.text + done.errtext)[-300:])
-        done = m.pb('--workspace', team.id, 'preview', 'stop', temporary, '--json', timeout=120)
-        assert done.rc == 0, 'member preview stop: ' + (done.text + done.errtext)[-300:]
+        done = m.pb('--workspace', team.id, 'tunnel', 'delete', temporary, '--json', timeout=120)
+        assert done.rc == 0, 'member tunnel delete: ' + (done.text + done.errtext)[-300:]
         team.revoke(oid, 'tunnel_manage')
         time.sleep(3)
-        assert not listed('tunnel', tunnel) and not listed('preview', temporary), 'the member still lists both tunnels after the management grant was revoked'
+        assert not listed('tunnel', tunnel) and not listed('tunnel', temporary), 'the member still lists both tunnels after the management grant was revoked'
         return 'member (%s) listed, paused, resumed the team tunnel and stopped the team temporary tunnel of the %s machine; revoking the grant hid both' % (m.os, o.os)
     finally:
         team.share(oid)  # restores the full grant for the next step
         if temporary:
-            o.pb('--workspace', team.id, 'preview', 'delete', temporary, '--json')
+            o.pb('--workspace', team.id, 'tunnel', 'delete', temporary, '--json')
         if tunnel:
             from xplat_tunnel import confirm_delete
             confirm_delete(o, tunnel)

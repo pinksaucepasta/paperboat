@@ -1,4 +1,4 @@
-"""G-16: pb preview publishes a local port; Ctrl+C takes the URL down; pb preview list agrees."""
+"""G-16: pb preview publishes a local port; Ctrl+C takes the URL down; pb tunnel list agrees."""
 import re
 import shlex
 
@@ -15,14 +15,14 @@ GATEWAY_IP = '127.100.0.1'  # splitdns.BrowserGatewayIP: the loopback address ev
 
 
 def leases(t, machine):
-    return common.pb_json(t, machine, 'preview', 'list', '--json', timeout=60).get('items') or []
+    return common.pb_json(t, machine, 'tunnel', 'list', '--json', timeout=60).get('items') or []
 
 
 @golden('G-16', title='pb preview: public URL serves, Ctrl+C stops it, list agrees', platforms=P.HOSTS,
         asserts=['`pb preview <port>` prints a public https URL that returns the local server body',
-                 '`pb preview list` shows exactly that temporary tunnel as ready',
+                 '`pb tunnel list` shows exactly that temporary tunnel as ready',
                  'after Ctrl+C the URL stops serving the body within 60 s',
-                 '`pb preview list` no longer shows it as active',
+                 '`pb tunnel list` no longer shows it as active',
                  'with the local app stopped, the public URL answers 502 `origin_refused` naming the dead app, '
                  'never the body: a typed answer, not an untyped server fault',
                  'the local access pages of the machine load: the bare local domain and <machine>.<local domain> are the '
@@ -46,8 +46,8 @@ def run(t):
         url = process.expect(r'https://[A-Za-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?=[/\s\x1b])', 180)[0]
         t.note('temporary_url', url)
         listed = [p['id'] for p in leases(t, machine) if (p.get('stable_endpoint') or '').rstrip('/') == url]
-        t.check(len(listed) == 1, f'pb preview list has {len(listed)} temporary tunnels at the printed address')
-        common.access_key(t, machine, 'preview', listed[0], url)
+        t.check(len(listed) == 1, f'pb tunnel list has {len(listed)} temporary tunnels at the printed address')
+        common.access_key(t, machine, listed[0], url)
 
     if t.broken('origin-down'):
         machine.stop_http(port)
@@ -55,7 +55,7 @@ def run(t):
     with t.step('the public URL returns the local body'):
         t.wait_until(common.serves(url + '/', body), SERVE_BOUND, f'{url} to return the origin body', interval=3)
 
-    with t.step('pb preview list shows it ready'):
+    with t.step('pb tunnel list shows it ready'):
         mine = [lease for lease in leases(t, machine) if str(lease.get('stable_endpoint', '')).rstrip('/') == url]
         t.equal(len(mine), 1, 'temporary tunnels with this URL')
         t.equal(mine[0]['lease'].get('state'), 'ready', 'temporary tunnel state')
@@ -74,7 +74,7 @@ def run(t):
         process.wait(60)
         t.wait_until(common.gone(url + '/', body), STOP_BOUND, f'{url} to stop serving after Ctrl+C', interval=3)
 
-    with t.step('pb preview list agrees it ended'):
+    with t.step('pb tunnel list agrees it ended'):
         def ended():
             still = [lease for lease in leases(t, machine) if lease.get('id') == identity]
             assert not still or still[0]['lease'].get('state') in ('stopped', 'expired'), f'still listed as {still[0]["lease"].get("state")}'

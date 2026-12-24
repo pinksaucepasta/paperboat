@@ -413,9 +413,9 @@ RUN_ID=owned
 on() {
   shift
   case "$*" in
-    *'preview stop '*)
+    *'tunnel delete '*)
       printf '%s' "$*" > "$STOP_COMMAND"
-      printf '{"schema":"paperboat.tunnel/v1","kind":"tunnel","id":"%s","lease":{"state":"%s"}}\n' "$STOP_ID" "$STOP_STATE"
+      printf '{"tunnel":{"schema":"paperboat.tunnel/v1","kind":"tunnel","id":"%s","lease":{"state":"%s"}}}\n' "$STOP_ID" "$STOP_STATE"
       return "$STOP_EXIT" ;;
     *'--background'*)
       printf '%s\n' '{"schema":"paperboat.tunnel/v1","kind":"tunnel","id":"temporary_owned","stable_endpoint":"https://tunnel.example.test","lease":{"state":"ready"}}'
@@ -432,7 +432,7 @@ exit "$FAILED"
                                                  STOP_COMMAND=str(stopped), STOP_EXIT=str(stop_exit), STOP_ID=stop_id, STOP_STATE=stop_state, CREATE_EXIT=str(create_exit)),
                                         capture_output=True, text=True, timeout=10)
                 self.assertTrue(stopped.exists(), 'temporary tunnel lease was left active')
-                self.assertIn('preview stop temporary_owned --json', stopped.read_text())
+                self.assertIn('tunnel delete temporary_owned --json', stopped.read_text())
                 self.assertEqual(result.returncode, int(stop_exit != 0 or stop_id != "temporary_owned" or stop_state != "stopped" or create_exit != 0), result.stdout + result.stderr)
                 self.assertIn('temporary:linux', result.stdout)
 

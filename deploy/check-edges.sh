@@ -45,7 +45,7 @@ cleanup() {
 	touch "$work/stop"
 	for edge in "$@"; do on "${edge%%=*}" "touch $stopfile" >/dev/null 2>&1 || true; done
 	wait || true
-	[ -n "${id:-}" ] && probe "pb preview stop $id >/dev/null 2>&1" || true
+	[ -n "${id:-}" ] && probe "pb tunnel delete $id >/dev/null 2>&1" || true
 	probe 'kill $(cat /tmp/pb-gate-origin.pid) 2>/dev/null; rm -f /tmp/pb-gate-origin.pid' || true
 	for edge in "$@"; do on "${edge%%=*}" "rm -f $stopfile" >/dev/null 2>&1 || true; done
 	rm -rf "$work"

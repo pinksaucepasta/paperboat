@@ -60,38 +60,38 @@ def main():
         identity = lease['id']
         url = lease['stable_endpoint']
 
-        invoke(binary, 'preview', 'inspect', identity, '--enable', '--body', '--raw', '--json', timeout=30)
+        invoke(binary, 'tunnel', 'inspect', identity, '--enable', '--body', '--raw', '--json', timeout=30)
 
         secret = 'PB_INSPECT_' + uuid.uuid4().hex
         body = json.dumps({'note': secret})
         if fetch(url + '/hello?x=1')[0] != 200 or fetch(url + '/submit', 'POST', body.encode())[0] != 200:
             raise RuntimeError('the origin did not answer through the temporary')
-        page = invoke(binary, 'preview', 'inspect', identity, '--json', timeout=30)
+        page = invoke(binary, 'tunnel', 'inspect', identity, '--json', timeout=30)
         post = [r for r in page['records'] if r['method'] == 'POST' and '/submit' in r['url']]
         get = [r for r in page['records'] if r['method'] == 'GET' and '/hello' in r['url']]
         if len(post) != 1 or len(get) != 1 or post[0]['response_status'] != 200 or get[0]['response_status'] != 200:
             seen = [(r['method'], r['url'].split('?')[0][-12:], r['response_status'], r['state']) for r in page['records']]
             raise RuntimeError('capture list did not show the GET and POST with their statuses: ' + repr(seen))
-        record = invoke(binary, 'preview', 'inspect', identity, '--id', post[0]['id'], '--json', timeout=30)
+        record = invoke(binary, 'tunnel', 'inspect', identity, '--id', post[0]['id'], '--json', timeout=30)
         if record['id'] != post[0]['id'] or secret not in record['request_body']:
             raise RuntimeError('capture show did not return the retained request body')
 
         Origin.seen.clear()
-        invoke(binary, 'preview', 'replay', identity, post[0]['id'], '--json', timeout=60)
+        invoke(binary, 'tunnel', 'replay', identity, post[0]['id'], '--json', timeout=60)
         if Origin.seen != [('POST', '/submit', body)]:
             raise RuntimeError('replay did not repeat exactly the retained request at the origin')
 
-        purged = invoke(binary, 'preview', 'inspect', identity, '--purge', '--json', timeout=30)
+        purged = invoke(binary, 'tunnel', 'inspect', identity, '--purge', '--json', timeout=30)
         if purged.get('purged') != 'true':
             raise RuntimeError('purge was not acknowledged')
         # A purged resource has no capture policy: enable again before reading.
-        invoke(binary, 'preview', 'inspect', identity, '--enable', '--json', timeout=30)
-        if invoke(binary, 'preview', 'inspect', identity, '--json', timeout=30)['records']:
+        invoke(binary, 'tunnel', 'inspect', identity, '--enable', '--json', timeout=30)
+        if invoke(binary, 'tunnel', 'inspect', identity, '--json', timeout=30)['records']:
             raise RuntimeError('purge left captures behind')
-        invoke(binary, 'preview', 'inspect', identity, '--disable', '--json', timeout=30)
+        invoke(binary, 'tunnel', 'inspect', identity, '--disable', '--json', timeout=30)
         fetch(url + '/after-disable')
-        invoke(binary, 'preview', 'inspect', identity, '--enable', '--json', timeout=30)
-        if invoke(binary, 'preview', 'inspect', identity, '--json', timeout=30)['records']:
+        invoke(binary, 'tunnel', 'inspect', identity, '--enable', '--json', timeout=30)
+        if invoke(binary, 'tunnel', 'inspect', identity, '--json', timeout=30)['records']:
             raise RuntimeError('a disabled temporary tunnel kept capturing')
     except Exception as error:
         failure = error
@@ -99,7 +99,7 @@ def main():
     finally:
         try:
             if identity:
-                invoke(binary, 'preview', 'stop', identity, '--json', timeout=30)
+                invoke(binary, 'tunnel', 'delete', identity, '--json', timeout=30)
         except Exception as error:
             if failure is None:
                 raise

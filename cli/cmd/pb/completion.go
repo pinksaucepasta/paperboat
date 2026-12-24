@@ -45,9 +45,11 @@ func configureShellCompletion(root *cobra.Command) {
 			}
 		}
 	}
-	for _, child := range []string{"stop", "make-permanent"} {
-		if command, _, err := root.Find([]string{"preview", child}); err == nil && command != nil {
-			command.ValidArgsFunction = previewStopCompletion
+	if tunnel, _, err := root.Find([]string{"tunnel"}); err == nil && tunnel != nil {
+		for _, command := range tunnel.Commands() {
+			if strings.Contains(command.Use, " <tunnel>") {
+				command.ValidArgsFunction = tunnelCompletion
+			}
 		}
 	}
 	if command, _, err := root.Find([]string{"send"}); err == nil && command != nil {
@@ -129,6 +131,15 @@ func attachSessionCompletion(command *cobra.Command, args []string, toComplete s
 
 func sessionsForEnvironmentCompletion(command *cobra.Command, environment, toComplete string) ([]string, cobra.ShellCompDirective) {
 	return localCompletion(command, "session", environment, toComplete)
+}
+
+// tunnelCompletion reads the daemon's cached live tunnels: one server list call took ~1.7 s, far past the shell
+// completion deadline, so <TAB> never offered anything.
+func tunnelCompletion(command *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if len(args) > 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	return localCompletion(command, "tunnel", "", toComplete)
 }
 
 func localCompletion(command *cobra.Command, kind, environment, prefix string) ([]string, cobra.ShellCompDirective) {

@@ -7,7 +7,7 @@ const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM 
 const context = await browser.newContext({ storageState: process.env.STATE })
 // WORKSPACE selects a team for the call, as the console's workspace switcher does
 if (process.env.WORKSPACE) await context.addCookies([{ name: "pb-workspace", value: process.env.WORKSPACE, url: origin }])
-// A preview stop needs the lease's current ETag (428 if_match_required without one): read it first.
+// A tunnel delete needs the lease's current ETag (428 if_match_required without one): read it first.
 const headers = { origin, "content-type": "application/json", "idempotency-key": crypto.randomUUID() }
 if (method === "DELETE" && /^\/v1\/temporaries\/[^/?]+$/.test(path)) {
   const etag = (await context.request.fetch(`${origin}/api${path}`, { headers: { origin } })).headers()["etag"]

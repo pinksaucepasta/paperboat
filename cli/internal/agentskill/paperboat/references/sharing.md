@@ -15,8 +15,8 @@ A temporary tunnel serves a port of the computer that `pb preview` runs on.
 
 ```sh
 pb preview 3000 --private --ttl 8h --background --json
-pb preview list --json
-pb preview stop tunnel_abc123
+pb tunnel list --json
+pb tunnel delete tunnel_abc123
 ```
 
 - `--background` returns when the link is ready. Without it the command runs until it is stopped.
@@ -25,7 +25,7 @@ pb preview stop tunnel_abc123
 - The person opens a private link in any browser, also on their phone, signed in to the same Paperboat account.
 - For an app on another machine, run it there: `pb exec homelab -- pb preview 3000 --private --ttl 8h --background --json`.
 - If a dev server refuses the public host name, add `--host-header localhost`.
-- `pb preview make-permanent tunnel_abc123 --name web` keeps the same link for good.
+- `pb tunnel make-permanent tunnel_abc123 --name web` keeps the same link for good.
 
 ## Tunnels
 
@@ -46,7 +46,7 @@ pb tunnel delete web --yes
 `--private` is only the person. Ask before every one of these:
 
 ```sh
-pb preview access tunnel_abc123 private --allow ana@example.com
+pb tunnel access tunnel_abc123 private --allow ana@example.com
 pb tunnel access web team
 pb tunnel access web public
 ```

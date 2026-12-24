@@ -41,7 +41,7 @@ func TestStandingRuleAdmitsExecWithoutHostRefresh(t *testing.T) {
 	serverConfig := testConfiguration(now, 1, serverBinding, clientBinding, "accept")
 	serverConfig.Peers[0].Scopes = []tailnet.NetworkScope{
 		{ResourceKind: "machine_access", ResourceID: "machine_host", ResourceGeneration: 1, Capability: "exec", Direction: "accept", Port: tailnet.NetworkPort, ExpiresAt: 0},
-		// The owner's standing inspector rule (server: owner only): pb preview inspect asked one host refresh per
+		// The owner's standing inspector rule (server: owner only): pb tunnel inspect asked one host refresh per
 		// request, which a budgeted host could not give in time (Linux test machine 2026-10-27, 10 of 10 end_of_stream).
 		{ResourceKind: "machine_access", ResourceID: "machine_host", ResourceGeneration: 1, Capability: "inspector", Direction: "accept", Port: tailnet.NetworkPort, ExpiresAt: 0},
 	}

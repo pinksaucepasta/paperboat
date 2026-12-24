@@ -198,7 +198,7 @@ def main():
                 result['tunnel_same_url'] = True
                 def ready_endpoint():
                     try:
-                        return receipt_value(invoke(PB, 'preview', 'status', temporary_id, '--json', timeout=30), 'stable_endpoint')
+                        return receipt_value(invoke(PB, 'tunnel', 'show', temporary_id, '--json', timeout=30), 'stable_endpoint')
                     except (ValueError, KeyError, RuntimeError):
                         return None
                 wait_for(lambda: ready_endpoint() == temporary_url, 'the temporary tunnel lease to report ready on the same URL')
@@ -218,7 +218,7 @@ def main():
             raise
         finally:
             for step in (
-                lambda: invoke(PB, 'preview', 'stop', temporary_id, '--json', timeout=60) if temporary_id else None,
+                lambda: invoke(PB, 'tunnel', 'delete', temporary_id, '--json', timeout=60) if temporary_id else None,
                 lambda: peer(args.peer, 'rm -f ~/Paperboat/Inbox/%s-*.bin' % prefix, 60),
             ):
                 try:

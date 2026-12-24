@@ -249,7 +249,7 @@ var publicAPIMessages = map[string]string{
 	"tunnel_limit_reached":            "This workspace's plan limit for running tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"tunnel_ended":                    "This tunnel has ended or has no time limit any more (`pb tunnel list`). Share the app again with `pb preview` or `pb tunnel create`.",
 	"tunnel_not_permanent":            "This one cannot be made permanent: a shared file always ends, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
-	"tunnel_temporary":                "This tunnel is temporary: its name, address and route go with it. Keep it with `pb preview make-permanent <tunnel>`, then change it.",
+	"tunnel_temporary":                "This tunnel is temporary: its name, address and route go with it. Keep it with `pb tunnel make-permanent <tunnel>`, then change it.",
 	"tunnel_name_conflict":            "A tunnel with this name already exists. Choose another name.",
 	"conflict":                        "The resource state changed. Refresh it and try again.",
 	"send_mode_changed":               "The recipient's team changed how it receives files during this send. Retry the transfer.",

@@ -2,13 +2,11 @@ package api
 
 import (
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -98,38 +96,6 @@ func validateTunnelLeaseCreateInput(input TunnelLeaseCreateRequest) error {
 	return nil
 }
 
-func validateMutationLease(lease TunnelLease, idempotencyKey string) error {
-	if err := validateTunnelLeaseIdempotencyKey(idempotencyKey); err != nil {
-		return err
-	}
-	if err := validateTunnelLease(lease); err != nil {
-		return err
-	}
-	if strings.TrimSpace(lease.ETag) == "" {
-		return ErrTunnelLeaseETagRequired
-	}
-	if _, err := tunnelLeaseETag(lease.ID, lease.ETag); err != nil {
-		return err
-	}
-	return nil
-}
-
-// validateTunnelLeaseIdempotencyKey keeps mutation keys stable across the
-// client/server boundary. Header values containing whitespace, controls, or
-// non-ASCII text are rejected instead of being silently trimmed or rewritten,
-// which would make the server's idempotency fingerprint ambiguous.
-func validateTunnelLeaseIdempotencyKey(value string) error {
-	if value == "" || value != strings.TrimSpace(value) || len(value) > 256 {
-		return errors.New("tunnel lease idempotency key is required")
-	}
-	for _, r := range value {
-		if r > unicode.MaxASCII || unicode.IsControl(r) || unicode.IsSpace(r) {
-			return errors.New("tunnel lease idempotency key is invalid")
-		}
-	}
-	return nil
-}
-
 func validateTunnelLease(lease TunnelLease) error {
 	if !validTunnelID(lease.ID) || !validTunnelID(lease.AccountID) || !validTunnelID(lease.ActorID) || !validTunnelID(lease.OwnerMachineID) || !validTunnelID(lease.OwnerSessionID) || !validLeaseOwnerSessionKind(lease.OwnerSessionKind) {
 		return fmt.Errorf("%w: required identity fields are missing", ErrTunnelLeaseInvalid)
@@ -140,7 +106,7 @@ func validateTunnelLease(lease TunnelLease) error {
 	if lease.AccessMode != "public" && lease.AccessMode != "private" && lease.AccessMode != "team" {
 		return fmt.Errorf("%w: unsupported access mode", ErrTunnelLeaseInvalid)
 	}
-	if err := validateTunnelTarget(lease.Target); err != nil {
+	if err := ValidateTunnelTarget(lease.Target); err != nil {
 		return err
 	}
 	switch lease.EndpointState {
@@ -168,10 +134,10 @@ func validateTunnelLease(lease TunnelLease) error {
 	if !validTunnelLeaseState(lease.State) {
 		return fmt.Errorf("%w: lease state is invalid", ErrTunnelLeaseInvalid)
 	}
-	if lease.ETag != "" {
-		if _, err := tunnelLeaseETag(lease.ID, lease.ETag); err != nil {
-			return err
-		}
+	if generation, err := tunnelLeaseETag(lease.ID, lease.ETag); err != nil {
+		return err
+	} else if generation != lease.Generation {
+		return fmt.Errorf("%w: lease ETag is of another generation", ErrTunnelLeaseInvalid)
 	}
 	if err := validateLeaseDomainSummaries(lease); err != nil {
 		return err
@@ -184,23 +150,8 @@ func validLeaseHTTPSURL(value string) bool {
 	return err == nil && endpoint.Scheme == "https" && endpoint.Hostname() != "" && endpoint.User == nil && endpoint.Opaque == "" && endpoint.RawQuery == "" && endpoint.Fragment == "" && (endpoint.Path == "" || endpoint.Path == "/") && (endpoint.RawPath == "" || endpoint.RawPath == "/")
 }
 
-// sameTunnelLeaseIdentity ignores the access mode: its owner may change who can open a running temporary tunnel.
-func sameTunnelLeaseIdentity(left, right TunnelLease) bool {
-	return left.ID == right.ID &&
-		left.AccountID == right.AccountID && left.ActorID == right.ActorID &&
-		left.OwnerMachineID == right.OwnerMachineID && left.OwnerSessionID == right.OwnerSessionID && left.OwnerSessionKind == right.OwnerSessionKind &&
-		left.Target == right.Target &&
-		left.CreatedAt.Equal(right.CreatedAt) && equalLeaseOptionalTime(left.UserDeadline, right.UserDeadline)
-}
-
-func equalLeaseOptionalTime(left, right *time.Time) bool {
-	if left == nil || right == nil {
-		return left == nil && right == nil
-	}
-	return left.Equal(*right)
-}
-
-func validateTunnelTarget(target TunnelTarget) error {
+// ValidateTunnelTarget checks the service a temporary tunnel leads to.
+func ValidateTunnelTarget(target TunnelTarget) error {
 	scheme := strings.ToLower(strings.TrimSpace(target.Scheme))
 	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "unix" && scheme != "tcp" && scheme != "file" {
 		return fmt.Errorf("%w: target scheme is unsupported", ErrTunnelLeaseInvalid)

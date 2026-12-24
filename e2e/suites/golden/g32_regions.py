@@ -517,10 +517,10 @@ def publish(t, origin, port):
     t.cleanup(lambda: confirmed(t, origin, 'tunnel', 'delete', identity), f'tunnel {identity}')
     temporary = common.pb_json(t, origin, 'preview', f'http://127.0.0.1:{port}', '--background', '--ttl', '30m',
                              '--json', timeout=240)
-    t.cleanup(lambda: origin.pb('preview', 'stop', temporary['id'], timeout=90).ok(), f'temporary tunnel {temporary["id"]}')
-    urls = {'tunnel': (identity, created['tunnel']['stable_endpoint']), 'preview': (temporary['id'], temporary['stable_endpoint'])}
+    t.cleanup(lambda: origin.pb('tunnel', 'delete', temporary['id'], timeout=90).ok(), f'temporary tunnel {temporary["id"]}')
+    urls = {'tunnel': (identity, created['tunnel']['stable_endpoint']), 'temporary tunnel': (temporary['id'], temporary['stable_endpoint'])}
     for kind, (item, url) in urls.items():
-        common.access_key(t, origin, kind, item, url)
+        common.access_key(t, origin, item, url)
     return {kind: url.split('://', 1)[1].split('/')[0] for kind, (_, url) in urls.items()}
 
 

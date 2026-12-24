@@ -36,7 +36,8 @@ func (c *Client) RenewTunnelLeases(ctx context.Context, items []TunnelLeaseRenew
 	if len(items) == 0 || len(items) > MaxTunnelLeaseRenewals {
 		return nil, fmt.Errorf("%w: a batch renews 1 to %d temporary tunnels", ErrTunnelLeaseInvalid, MaxTunnelLeaseRenewals)
 	}
-	if err := validateTunnelLeaseIdempotencyKey(batchKey); err != nil {
+	header, err := mutationHeaders("", batchKey)
+	if err != nil {
 		return nil, err
 	}
 	for _, item := range items {
@@ -53,9 +54,9 @@ func (c *Client) RenewTunnelLeases(ctx context.Context, items []TunnelLeaseRenew
 			Error    json.RawMessage `json:"error"`
 		} `json:"results"`
 	}
-	err := c.doRequestMeta(ctx, http.MethodPost, "/v1/tunnel-lease-renewals", struct {
+	err = c.doTunnelRequest(ctx, http.MethodPost, "/v1/tunnel-lease-renewals", struct {
 		Renewals []TunnelLeaseRenewal `json:"renewals"`
-	}{items}, &response, http.Header{"Idempotency-Key": []string{batchKey}, "Accept-Encoding": []string{"identity"}}, true, nil)
+	}{items}, &response, header, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -87,9 +88,6 @@ func renewalResult(item TunnelLeaseRenewal, status int, etag string, tunnel, err
 	if err := validateTunnelLease(renewed); err != nil {
 		return TunnelLeaseRenewalResult{Err: err}
 	}
-	if _, err := tunnelLeaseETag(renewed.ID, renewed.ETag); err != nil {
-		return TunnelLeaseRenewalResult{Err: err}
-	}
 	if renewed.ID != item.TunnelID || renewed.OwnerSessionID != item.OwnerSessionID {
 		return TunnelLeaseRenewalResult{Err: errors.Join(ErrTunnelLeaseInvalid, errors.New("renewal changed lease identity"))}
 	}
@@ -102,14 +100,13 @@ func (c *Client) EndTunnelLease(ctx context.Context, tunnelID string, generation
 	if !validTunnelID(tunnelID) || generation < 1 {
 		return ErrTunnelLeaseInvalid
 	}
-	if err := validateTunnelLeaseIdempotencyKey(idempotencyKey); err != nil {
+	etag := fmt.Sprintf(`"ptv1:%s:%s:%d"`, tunnelv1.Kind, base64.RawURLEncoding.EncodeToString([]byte(tunnelID)), generation)
+	header, err := requiredTunnelMutationHeaders(etag, idempotencyKey)
+	if err != nil {
 		return err
 	}
-	etag := fmt.Sprintf(`"ptv1:%s:%s:%d"`, tunnelv1.Kind, base64.RawURLEncoding.EncodeToString([]byte(tunnelID)), generation)
-	var ended json.RawMessage
-	err := c.doRequestMeta(WithHostProof(ctx), http.MethodDelete, "/v1/tunnels/"+url.PathEscape(tunnelID), nil, &ended, http.Header{
-		"If-Match": []string{etag}, "Idempotency-Key": []string{idempotencyKey}, "Accept-Encoding": []string{"identity"}, tunnelv1.EndLeaseHeader: []string{"1"},
-	}, true, nil)
+	header.Set(tunnelv1.EndLeaseHeader, "1")
+	err = c.doTunnelRequest(WithHostProof(ctx), http.MethodDelete, "/v1/tunnels/"+url.PathEscape(tunnelID), nil, nil, header, nil)
 	var refusal *APIError
 	if errors.As(err, &refusal) && refusal.Status == http.StatusNotFound {
 		return nil

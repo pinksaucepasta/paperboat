@@ -129,7 +129,7 @@ def t_temporary(dev):
                 time.sleep(4)
             raise AssertionError('temporary tunnel does not serve the marker: %r' % out[-1])
         finally:
-            dev.pb('preview', 'stop', ident.group(1), '--json', timeout=60)
+            dev.pb('tunnel', 'delete', ident.group(1), '--json', timeout=60)
             kill_fixtures(dev)
 
 

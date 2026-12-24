@@ -3,31 +3,24 @@ package tunnellease
 import (
 	"context"
 	cryptorand "crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/shared/base64url"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
-	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 const (
-	TunnelSchemaV1                  = "paperboat.tunnel/v1"
 	TunnelLeaseDefaultRenewInterval = 10 * time.Second
 	// TunnelLeaseBackgroundRenewInterval: a background temporary tunnel (host-owned local lease with a deadline) survives 5 minutes
 	// without a renewal on the server (tunnellease.DefaultBackgroundOwnerGrace), so a minute still leaves four attempts. At 10 s
@@ -310,7 +303,6 @@ func Start(ctx context.Context, config SessionConfig) (*Session, error) {
 		cancel()
 		return nil, errors.Join(err, cleanupErr)
 	}
-	lease.Generation = leaseGenerationForID(lease.ID, lease.ETag)
 	return startSession(ctx, config, lease), nil
 }
 
@@ -407,53 +399,22 @@ func validateSessionConfig(config SessionConfig) error {
 }
 
 func validateLeaseTarget(target LeaseTarget) error {
-	scheme := strings.ToLower(strings.TrimSpace(target.Scheme))
-	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "unix" && scheme != "tcp" && scheme != "file" {
-		return fmt.Errorf("%w: target scheme %q is unsupported", ErrSessionInvalid, target.Scheme)
-	}
-	if strings.TrimSpace(target.Address) == "" || len(target.Address) > 512 || strings.ContainsAny(target.Address, "\r\n") {
-		return fmt.Errorf("%w: target address is invalid", ErrSessionInvalid)
-	}
-	if target.HostHeader != "" && (scheme != "http" && scheme != "https" && scheme != "h2c" || !connectorprotocol.ValidOriginHostName(target.HostHeader)) {
-		return fmt.Errorf("%w: target host header is invalid", ErrSessionInvalid)
+	if err := api.ValidateTunnelTarget(target.wire()); err != nil {
+		return fmt.Errorf("%w: %w", ErrSessionInvalid, err)
 	}
 	return nil
 }
 
+// validateSessionLease checks that the lease is the one this session asked for; its document was checked when it was read.
 func validateSessionLease(lease Lease, config SessionConfig, now time.Time) error {
-	if !validLeaseID(lease.ID) || !validLeaseID(lease.AccountID) || !validLeaseID(lease.ActorID) {
-		return fmt.Errorf("%w: server returned an invalid lease identity", ErrSessionInvalid)
-	}
-	if !validLeaseID(lease.OwnerMachineID) || !validLeaseID(lease.OwnerSessionID) || lease.OwnerMachineID != config.OwnerMachineID || lease.OwnerSessionID != config.OwnerSessionID || lease.OwnerSessionKind != config.OwnerSessionKind {
+	if lease.OwnerMachineID != config.OwnerMachineID || lease.OwnerSessionID != config.OwnerSessionID || lease.OwnerSessionKind != config.OwnerSessionKind {
 		return fmt.Errorf("%w: server returned a lease for a different owner", ErrSessionInvalid)
 	}
 	if lease.Target != config.Target {
 		return fmt.Errorf("%w: server changed the lease target", ErrSessionInvalid)
 	}
-	if lease.AccessMode != "public" && lease.AccessMode != "private" && lease.AccessMode != "team" {
-		return fmt.Errorf("%w: access mode is invalid", ErrSessionInvalid)
-	}
-	switch lease.EndpointState {
-	case "ready":
-		if !validLeaseHTTPSURL(lease.Endpoint) {
-			return fmt.Errorf("%w: server returned an invalid HTTPS endpoint", ErrSessionInvalid)
-		}
-	case "ended":
-		if lease.Endpoint != "" || lease.State != "owner_disconnected" && lease.State != "expired" && lease.State != "stopped" {
-			return fmt.Errorf("%w: an ended lease must have no endpoint and a terminal state", ErrSessionInvalid)
-		}
-	case "custom_domain_not_ready":
-		if lease.Endpoint != "" || lease.State == "ready" {
-			return fmt.Errorf("%w: unavailable custom domain must have no endpoint and cannot be ready", ErrSessionInvalid)
-		}
-	default:
-		return fmt.Errorf("%w: server returned an invalid endpoint state", ErrSessionInvalid)
-	}
-	if strings.TrimSpace(lease.ETag) == "" {
-		return fmt.Errorf("%w: server returned no lease ETag", ErrSessionInvalid)
-	}
-	if leaseGenerationForID(lease.ID, lease.ETag) < 1 {
-		return fmt.Errorf("%w: server returned an invalid lease ETag", ErrSessionInvalid)
+	if lease.ID == "" || lease.ETag == "" || lease.Generation < 1 {
+		return fmt.Errorf("%w: server returned a lease without its version", ErrSessionInvalid)
 	}
 	// A foreground lease (no user deadline) outlives a sleep: after a wake the local clock is past its deadline until
 	// the first renew reaches the server, and only the server decides when it ended.
@@ -472,24 +433,7 @@ func validateSessionLease(lease Lease, config SessionConfig, now time.Time) erro
 			return fmt.Errorf("%w: lease exceeds the requested maximum duration", ErrSessionInvalid)
 		}
 	}
-	if !validLeaseState(lease.State) {
-		return fmt.Errorf("%w: server returned an invalid lease state", ErrSessionInvalid)
-	}
 	return nil
-}
-
-func validLeaseHTTPSURL(value string) bool {
-	endpoint, err := url.Parse(value)
-	return err == nil && endpoint.Scheme == "https" && endpoint.Hostname() != "" && endpoint.User == nil && endpoint.Opaque == "" && endpoint.RawQuery == "" && endpoint.Fragment == "" && (endpoint.Path == "" || endpoint.Path == "/") && (endpoint.RawPath == "" || endpoint.RawPath == "/")
-}
-
-func validLeaseState(value string) bool {
-	switch value {
-	case "connecting", "ready", "origin_unavailable", "owner_disconnected", "expired", "stopped":
-		return true
-	default:
-		return false
-	}
 }
 
 func validLeaseID(value string) bool {
@@ -620,12 +564,11 @@ func (s *Session) markReady(lease Lease) error {
 		return fmt.Errorf("%w: carrier reported readiness before the address answers", ErrSessionInvalid)
 	}
 	if lease.ETag == "" {
-		lease.ETag = current.ETag
+		lease.ETag, lease.Generation = current.ETag, current.Generation
 	}
 	if lease.CreateOperationID == "" {
 		lease.CreateOperationID = current.CreateOperationID
 	}
-	lease.Generation = leaseGenerationForID(lease.ID, lease.ETag)
 	if err := validateSessionLease(lease, s.config, s.config.Now()); err != nil {
 		return err
 	}
@@ -803,26 +746,6 @@ func newSessionIdempotencyKey(source io.Reader) (string, error) {
 	return "operation_" + id.String(), nil
 }
 
-func leaseGenerationForID(id, etag string) int64 {
-	value := strings.TrimSpace(etag)
-	if len(value) < 2 || value[0] != '"' || value[len(value)-1] != '"' {
-		return 0
-	}
-	parts := strings.Split(strings.Trim(value, `"`), ":")
-	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != tunnelv1.Kind {
-		return 0
-	}
-	decoded, err := base64url.Decode(parts[2])
-	if err != nil || string(decoded) != id || base64.RawURLEncoding.EncodeToString(decoded) != parts[2] {
-		return 0
-	}
-	generation, err := strconv.ParseInt(parts[3], 10, 64)
-	if err != nil || generation < 1 {
-		return 0
-	}
-	return generation
-}
-
 const (
 	OwnerSessionLocalLease  = "local_lease"
 	OwnerSessionForeground  = "foreground"
@@ -848,7 +771,7 @@ const LeasePublicationTimeout = 2 * time.Minute
 // cloudflared and Tailscale serve, a dead local app does not hold the URL back: visitors see "App not responding" until it
 // starts, and the CLI says so.
 func isPublishedLease(lease Lease) bool {
-	return (lease.State == "ready" || lease.State == "origin_unavailable") && lease.EndpointState == "ready" && validLeaseHTTPSURL(lease.Endpoint)
+	return (lease.State == "ready" || lease.State == "origin_unavailable") && lease.EndpointState == "ready"
 }
 
 // sameLeaseIdentity ignores the access mode: a tunnel's owner may change who can open it while it runs.

@@ -32,7 +32,7 @@ def redacted(value):
 
 
 # C102 (tunnel domain instructions) and C105 (tunnel domain verify) are gone: hostnames inherit their
-# workspace domain's verification. C123 (tunnel stop) is gone: `pb preview stop` ends a temporary tunnel.
+# workspace domain's verification. C123 (tunnel stop) is gone: `pb tunnel delete` ends a temporary tunnel.
 ROWS = [f'C{i:03d}' for i in range(98, 123) if i not in (102, 105)] + ['C242', 'C279']
 
 

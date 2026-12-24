@@ -21,7 +21,7 @@ new_temporary() { # new_temporary: a fresh background temporary of a marker orig
   ID=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("data",d)["id"])' "$json") || return 1
   PHOST=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("data",d)["stable_endpoint"].split("//")[1])' "$json")
 }
-stop_temporary() { X "/usr/local/bin/pb preview stop $ID --json >/dev/null 2>&1" || true; }
+stop_temporary() { X "/usr/local/bin/pb tunnel delete $ID --json >/dev/null 2>&1" || true; }
 DIAG=$ROOT/tools/device-smoke/results/diagnostics; (umask 077; mkdir -p "$DIAG")
 step() { # step NAME COMMAND...
   local name=$1 out; shift
@@ -38,7 +38,7 @@ started inspector-hold && step inspector-hold env HOLD=${HOLD:-300} node "$ROOT/
 stop_temporary
 started inspector-restart && step inspector-restart env \
   RESTART_CMD="ssh $HOST '$DOCKER exec $CT systemctl restart paperboatd.service'" \
-  STOP_CMD="ssh $HOST \"$DOCKER exec -u $CT_USER -w $CT_HOME -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CT /usr/local/bin/pb preview stop <id> --json\" >/dev/null" \
+  STOP_CMD="ssh $HOST \"$DOCKER exec -u $CT_USER -w $CT_HOME -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CT /usr/local/bin/pb tunnel delete <id> --json\" >/dev/null" \
   node "$ROOT/console/scripts/check-tunnel-inspector-restart.mjs" "$ID" "$PHOST"
 stop_temporary
 exit $FAILED

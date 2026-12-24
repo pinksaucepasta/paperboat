@@ -80,7 +80,7 @@ func TestCollectTunnelHostDiagnosticsUsesLoopbackNoProxyAndStrictBounds(t *testi
 		_, _ = w.Write(responseBody)
 	}))
 	t.Cleanup(server.Close)
-	// Root ignores PAPERBOAT_RUNTIME_STATE_ROOT (statedir.UserOverride in previewRuntimeStateRoot), so the test uses
+	// Root ignores PAPERBOAT_RUNTIME_STATE_ROOT (statedir.UserOverride in localRuntimeStateRoot), so the test uses
 	// statedir's own runtime directory under a test base: the same for root and a login user.
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
 	t.Setenv(localtestroot.EnvName, t.TempDir())

@@ -1,7 +1,7 @@
 // Browser check for F17-06: restart the machine's runtime with the inspector page open; the page notices, reconnects,
 // keeps its rows without duplicates and shows the next request; then the tunnel is stopped and the page says so.
 // usage: ORIGIN=<console origin> STATE=<playwright storage state of the owner> RESTART_CMD='<restarts the runtime on the machine>'
-//        STOP_CMD='<pb preview stop <id> on the machine>' node check-tunnel-inspector-restart.mjs <tunnelId> <tunnelHost>
+//        STOP_CMD='<pb tunnel delete <id> on the machine>' node check-tunnel-inspector-restart.mjs <tunnelId> <tunnelHost>
 // ESM ignores NODE_PATH: PW_MODULE is the path of playwright-core's index.mjs when it is not installed next to this file.
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 import { execSync } from "node:child_process"
@@ -57,7 +57,7 @@ const stop = await page.evaluate(async () => {
   }
   return { stopped: false, deniedMs: deniedAt ? Date.now() - deniedAt : 0, afterMs: 90000 }
 })
-pass("after pb preview stop the page says Tunnel ended", stop.stopped, `${stop.afterMs} ms after the stop`)
+pass("after pb tunnel delete the page says Tunnel ended", stop.stopped, `${stop.afterMs} ms after the stop`)
 pass("a refused grant after the stop does not show Not allowed for long", stop.deniedMs < 3000, `Not allowed shown ${stop.deniedMs} ms`)
 await browser.close()
 process.exit(steps.every(Boolean) ? 0 : 1)

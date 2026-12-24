@@ -13,7 +13,7 @@ import (
 )
 
 func TestTunnelCreateMissingNamePromptsBeforeNetwork(t *testing.T) {
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.isTerminal = func(*cobra.Command) bool { return true }
 	accepted := false
 	sentinel := errors.New("network boundary reached")
@@ -38,12 +38,12 @@ func TestTunnelCreateMissingNamePromptsBeforeNetwork(t *testing.T) {
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"--port", "3000"})
-	if err := command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps)); !errors.Is(err, sentinel) {
+	if err := command.ExecuteContext(context.WithValue(ctx, tunnelDependenciesKey{}, deps)); !errors.Is(err, sentinel) {
 		t.Fatalf("accepted name did not reach real workflow: %v", err)
 	}
 }
 func TestTunnelCreateMissingNameCancelAndAutomation(t *testing.T) {
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.isTerminal = func(*cobra.Command) bool { return true }
 	calls := 0
 	base := withTunnelDependencies(t.Context(), func(tunnel *tunnelDependencies) {
@@ -57,7 +57,7 @@ func TestTunnelCreateMissingNameCancelAndAutomation(t *testing.T) {
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"--port", "3000"})
-	if err := command.ExecuteContext(context.WithValue(base, previewDependenciesKey{}, deps)); err != nil {
+	if err := command.ExecuteContext(context.WithValue(base, tunnelDependenciesKey{}, deps)); err != nil {
 		t.Fatalf("cancel was not clean: %v", err)
 	}
 	if calls != 1 {
@@ -72,7 +72,7 @@ func TestTunnelCreateMissingNameCancelAndAutomation(t *testing.T) {
 		command.SetOut(io.Discard)
 		command.SetErr(io.Discard)
 		command.SetArgs(test.args)
-		if err := command.ExecuteContext(context.WithValue(base, previewDependenciesKey{}, deps)); !errors.Is(err, errUsage) {
+		if err := command.ExecuteContext(context.WithValue(base, tunnelDependenciesKey{}, deps)); !errors.Is(err, errUsage) {
 			t.Fatalf("missing typed usage error: %v", err)
 		}
 	}
@@ -93,7 +93,7 @@ func TestTunnelCreateWithoutNameGeneratesOneForAutomation(t *testing.T) {
 		terminal bool
 		args     []string
 	}{{false, []string{"--port", "3000"}}, {true, []string{"--port", "3000", "--json"}}} {
-		deps := defaultPreviewDependencies()
+		deps := defaultTunnelDependencies()
 		deps.isTerminal = func(*cobra.Command) bool { return test.terminal }
 		base := withTunnelDependencies(t.Context(), func(tunnel *tunnelDependencies) {
 			tunnel.client = func(*cobra.Command) (*api.Client, error) { return nil, sentinel }
@@ -103,7 +103,7 @@ func TestTunnelCreateWithoutNameGeneratesOneForAutomation(t *testing.T) {
 		command.SetOut(io.Discard)
 		command.SetErr(io.Discard)
 		command.SetArgs(test.args)
-		if err := command.ExecuteContext(context.WithValue(base, previewDependenciesKey{}, deps)); !errors.Is(err, sentinel) {
+		if err := command.ExecuteContext(context.WithValue(base, tunnelDependenciesKey{}, deps)); !errors.Is(err, sentinel) {
 			t.Fatalf("%v: err = %v, want the generated name to reach the network", test.args, err)
 		}
 	}
@@ -132,7 +132,7 @@ func TestTunnelCreateLocalMistakesAreShortUsageErrors(t *testing.T) {
 			command.SetOut(io.Discard)
 			command.SetErr(io.Discard)
 			command.SetArgs(args)
-			err := command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, defaultPreviewDependencies()))
+			err := command.ExecuteContext(context.WithValue(ctx, tunnelDependenciesKey{}, defaultTunnelDependencies()))
 			if err == nil || classifyCommandFailure(err).kind != commandUsage {
 				t.Fatalf("error %v is not a usage error", err)
 			}

@@ -386,12 +386,12 @@ def t_low_port(dev):
     bind = dev.run([py(dev), '-c', "import socket\ns = socket.socket()\ntry:\n    s.bind(('127.0.0.1', %d))\n    print('a listener may bind it')\nexcept OSError as e:\n    print('bind refused: ' + e.strerror)" % port]).text.strip()
     done = dev.pb('preview', str(port), '--background', '--ttl', '5m', timeout=180)
     text = done.text + done.errtext
-    ident = re.search(r'temporary_[0-9a-f-]{36}', text) or re.search(r'"id"\s*:\s*"([^"]+)"', dev.pb('preview', 'list', '--json').text)
+    ident = re.search(r'temporary_[0-9a-f-]{36}', text) or re.search(r'"id"\s*:\s*"([^"]+)"', dev.pb('tunnel', 'list', '--json').text)
     try:
         assert done.rc == 0 and ('Nothing answers on port %d' % port) in text, 'temporary tunnel of port %d: %s' % (port, text[-300:])
     finally:
         if ident:
-            dev.pb('preview', 'stop', ident.group(0) if ident.group(0).startswith('temporary_') else ident.group(1), '--json', timeout=60)
+            dev.pb('tunnel', 'delete', ident.group(0) if ident.group(0).startswith('temporary_') else ident.group(1), '--json', timeout=60)
     return 'port %d (%s): "Nothing answers on port %d yet; the address shows App not responding until your app starts"' % (port, bind, port)
 
 
@@ -423,7 +423,7 @@ def t_temporary(dev):
             detail.append(deny_rule(dev, 'preview', ident.group(1), url, marker))
             return '; '.join(detail)
         finally:
-            dev.pb('preview', 'stop', ident.group(1), '--json', timeout=60)
+            dev.pb('tunnel', 'delete', ident.group(1), '--json', timeout=60)
             kill_fixtures(dev)
 
 

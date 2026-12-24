@@ -179,6 +179,7 @@ const temporary = (id, name, { lease, ...over } = {}) =>
     created_at: ago(15 * minute),
     expires_at: ahead(45 * minute),
     domains: [],
+    summary_code: lease?.state ?? "ready",
     ...over,
     lease: {
       route_id: `rte_tunnel_${id}_default`,
@@ -187,9 +188,6 @@ const temporary = (id, name, { lease, ...over } = {}) =>
       deadline: ahead(45 * minute),
       last_renewed_at: ago(minute),
       state: "ready",
-      allocation_state: "ready",
-      edge_state: "ready",
-      origin_state: "ready",
       endpoint_state: "ready",
       ...lease,
     },
@@ -206,7 +204,7 @@ const temporaries = [
     created_by_host_id: "m3",
     target: { scheme: "http", address: "localhost:8080" },
     expires_at: ahead(7 * hour),
-    lease: { state: "origin_unavailable", origin_state: "unavailable" },
+    lease: { state: "origin_unavailable" },
   }),
 ]
 /** A shared Inbox file, opened by its address only (/tunnels/tunnel_file): it cannot be made permanent. */
@@ -257,6 +255,9 @@ const route = (id, host, over = {}) =>
     etag: '"1"',
     ...over,
   })
+/** The one route a temporary tunnel is made with. */
+const leasedRoute = (row) =>
+  route(row.lease.route_id, { type: "managed_exact", hostname: row.stable_endpoint.slice(8) }, { tunnel_id: row.id, origin: { ...row.target, preserve_host: false } })
 const routes = [
   route("r1", { type: "managed_exact", hostname: "grafana.tunnel.example.test" }),
   route(
@@ -1378,8 +1379,10 @@ function answer(path, url, scenario, wrote) {
     return { subdomain, available: true, ...fresh }
   }
   if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...state.temporaries, sharedFile, ...endedTemporaries, ...manyTunnels, ...manyTemporaries].find((row) => row.id === m[1]))
-  if ((m = path.match(/^tunnels\/([^/]+)\/routes$/)))
-    return { items: routes.filter((row) => row.tunnel_id === m[1]), next_cursor: "", total: 2 }
+  if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) {
+    const leased = [...state.temporaries, sharedFile].find((row) => row.id === m[1] && row.lease.state !== "stopped")
+    return { items: leased ? [leasedRoute(leased)] : routes.filter((row) => row.tunnel_id === m[1]), next_cursor: "", total: 2 }
+  }
   if ((m = path.match(/^tunnels\/([^/]+)\/domains$/)))
     return paged(
       routeDomains.filter((row) => row.tunnel_id === m[1]),
@@ -1505,13 +1508,7 @@ function change(method, path, body) {
       }
     const made = { ...row, name: body.name, expires_at: null, lease: undefined, domains: undefined }
     tunnels.unshift(made)
-    routes.push(
-      route(
-        row.lease.route_id,
-        { type: "managed_exact", hostname: row.stable_endpoint.slice(8) },
-        { tunnel_id: made.id, origin: { ...row.target, preserve_host: false } },
-      ),
-    )
+    routes.push(leasedRoute(row))
     state.temporaries = state.temporaries.filter((each) => each !== row)
     return made
   }
@@ -1610,7 +1607,7 @@ function change(method, path, body) {
   if ((m = path.match(/^tunnels\/([^/]+?)(?:\/(pause|resume))?$/))) {
     const row = [...tunnels, ...state.temporaries].find((each) => each.id === m[1])
     if (method === "PATCH") return Object.assign(row, body)
-    if (method === "DELETE" && row?.lease) return Object.assign(row, { stable_endpoint: "", lease: { ...row.lease, state: "stopped", endpoint_state: "ended" } })
+    if (method === "DELETE" && row?.lease) return Object.assign(row, { stable_endpoint: "", summary_code: "stopped", lease: { ...row.lease, state: "stopped", endpoint_state: "ended" } })
     if (method === "POST") return Object.assign(row, { desired_state: m[2] === "pause" ? "paused" : "active" })
   }
   if ((m = path.match(/^tunnels\/([^/]+)\/routes(?:\/([^/]+))?$/))) {

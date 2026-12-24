@@ -366,12 +366,12 @@ def main():
         temporary = None
         code, value = parse(*owner_raw('preview', port, '--background', '--private', '--ttl', '15m', '--json', timeout=180))
         if isinstance(value, dict):
-            temporary = value.get('id') or (value.get('preview') or {}).get('id')
+            temporary = value.get('id')
         if not temporary:
             raise Failure(f'could not start the throwaway temporary tunnel: {value}')
         def stop():
-            owner_raw('preview', 'stop', temporary, '--json')
-            owner_raw('preview', 'delete', temporary, '--json')
+            owner_raw('tunnel', 'delete', temporary, '--json')
+            owner_raw('tunnel', 'delete', temporary, '--json')
         cleanup.append(stop)
         owner('team', 'attach', team, 'preview', temporary, '--generation', generation())
         owner('team', 'grant', team, member_id, 'preview', temporary, 'use', '--generation', generation())

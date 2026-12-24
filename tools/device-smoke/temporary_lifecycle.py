@@ -78,7 +78,7 @@ def start_foreground(binary, arguments, root):
     """Run `pb preview ... --json` in the foreground and return (first receipt with an endpoint, stop function).
 
     stop() sends SIGINT on Unix; Windows has no console signal to a hidden process, so its process tree is killed
-    and the caller's `pb preview stop` removes the lease."""
+    and the caller's `pb tunnel delete` removes the lease."""
     device = winhost.device()
     if device:
         scratch = device.temp_dir('pb-preview-foreground')
@@ -172,7 +172,7 @@ def main():
                 stop()
             try:
                 if lease is not None:
-                    invoke(binary, 'preview', 'stop', lease['id'], '--json', timeout=30)
+                    invoke(binary, 'tunnel', 'delete', lease['id'], '--json', timeout=30)
             except Exception as error:
                 if failure is None:
                     raise

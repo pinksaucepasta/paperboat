@@ -151,7 +151,7 @@ for _ in $(seq 50); do p=$(sed -n 's/^Serving HTTP on .* port \\([0-9]*\\) .*/\\
 
 def stop_temporary(cfg, temporary):
     try:  # a temporary tunnel it cannot stop ends at its TTL; the run's result is already decided
-        on_machine(cfg, f"{cfg.pb} preview stop {shlex.quote(temporary['id'])} --json")
+        on_machine(cfg, f"{cfg.pb} tunnel delete {shlex.quote(temporary['id'])} --json")
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         print(f"temporary tunnel {temporary['id']} was not stopped: {error}", file=sys.stderr)
 

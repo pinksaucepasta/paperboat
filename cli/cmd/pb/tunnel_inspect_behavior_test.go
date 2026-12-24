@@ -201,7 +201,7 @@ func TestTunnelReplayShowsSideEffects(t *testing.T) {
 	}
 }
 
-func TestPreviewAliasExposesSameInspectorControls(t *testing.T) {
+func TestTemporaryAliasExposesSameInspectorControls(t *testing.T) {
 	client, fixture := newInspectorTestServer(t, http.StatusOK, inspectorTestRouteJSON)
 	var hits atomic.Int32
 	daemon := inspectorTestDaemon(t, func(writer http.ResponseWriter, request *http.Request) {
@@ -214,7 +214,7 @@ func TestPreviewAliasExposesSameInspectorControls(t *testing.T) {
 		_, _ = fmt.Fprint(writer, `{"schema":"paperboat.inspector/v1","kind":"capture_page","resource_id":"tunnel_01","records":[],"next_cursor":""}`)
 	})
 	ctx := wireInspectorTestClients(daemon, client)
-	temporary := previewCobraCommandV1()
+	temporary := temporaryCommand()
 	var output strings.Builder
 	temporary.SetOut(&output)
 	temporary.SetErr(&output)
@@ -230,8 +230,8 @@ func TestPreviewAliasExposesSameInspectorControls(t *testing.T) {
 	}
 }
 
-func TestPreviewAndTunnelCommandTrees(t *testing.T) {
-	for path, root := range map[string]func() *cobra.Command{"tunnel": tunnelCobraCommandV1, "preview": previewCobraCommandV1} {
+func TestTemporaryAndTunnelCommandTrees(t *testing.T) {
+	for path, root := range map[string]func() *cobra.Command{"tunnel": tunnelCobraCommandV1, "preview": temporaryCommand} {
 		for _, child := range []string{"inspect", "replay"} {
 			if command, _, err := root().Find([]string{child}); err != nil || command == nil {
 				t.Fatalf("%s %s missing: %v", path, child, err)

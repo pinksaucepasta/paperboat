@@ -34,7 +34,7 @@ export function Starting({
   const now = useNow(1_000)
   const query = useQuery({ ...tunnelQuery(id), refetchInterval: tunnelPoll(1_000, true) })
   const data = query.data && isTemporary(query.data) ? query.data : undefined
-  const failed = data && (["expired", "stopped"].includes(data.lease.state) || data.lease.allocation_state === "failed")
+  const failed = data && ["expired", "stopped"].includes(data.lease.state)
 
   if (data && isRouting(data)) {
     return (
@@ -44,7 +44,7 @@ export function Starting({
         who={whoCanOpen(data)}
         note={note}
         waiting={
-          port !== undefined && data.lease.origin_state === "unavailable"
+          port !== undefined && data.lease.state === "origin_unavailable"
             ? `Nothing answers on port ${port} on ${machineName} yet. Start your app and reload.`
             : undefined
         }

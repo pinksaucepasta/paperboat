@@ -10,7 +10,7 @@ with median and p95 in seconds.
 
   returns   the command printed the link
   serves    every edge has answered with the app's page
-  stops     the last page any edge still gave arrived this long after `pb preview stop` / `pb tunnel delete` began
+  stops     the last page any edge still gave arrived this long after `pb tunnel delete` began
   gap       the longest time between two answers of an edge around a restart of Paperboat (0.2 is no gap)
   back      that gap's end, counted from the start of the restart command
 
@@ -115,7 +115,7 @@ class Link:
             raise
 
     def remove(self):
-        pb(*(["preview", "stop", self.id] if self.kind == "preview" else ["tunnel", "delete", self.name, "--yes"]), "--json")
+        pb(*(["tunnel", "delete", self.id] if self.kind == "preview" else ["tunnel", "delete", self.name, "--yes"]), "--json")
 
     def stop(self):
         began = time.monotonic()

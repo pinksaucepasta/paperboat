@@ -143,7 +143,7 @@ def inspector_refusals(m, owner_state, stranger_state, prefix):
                 step('inspector-stranger', stranger in (403, 404), 'another account is refused (HTTP %s %s)' % (stranger, code(stranger_body))),
                 step('inspector-signed-out', anonymous in (401, 403), 'a signed-out request is refused (HTTP %s)' % anonymous)]
     finally:
-        m.at(prefix, '%s preview stop %s --json' % (f.PB, temporary), check=False, timeout=120)
+        m.at(prefix, '%s tunnel delete %s --json' % (f.PB, temporary), check=False, timeout=120)
 
 
 def console_temporaries(m):
@@ -425,7 +425,7 @@ def console_tunnels(m):
     made = json.loads(m.at(prefix, '%s preview 18088 --background --ttl 30m --json' % f.PB, timeout=180).stdout)
     temporary = (made.get('data') or made)['id']
     results.append(node_check(m, 'check-ip-rules.mjs', state=state, env={'TUNNEL': tunnel, 'TEMPORARY': temporary}, timeout=900))
-    m.at(prefix, '%s preview stop %s --json' % (f.PB, temporary), check=False, timeout=120)
+    m.at(prefix, '%s tunnel delete %s --json' % (f.PB, temporary), check=False, timeout=120)
     return console_rows.verdict('console-tunnels', results)
 
 
@@ -637,7 +637,7 @@ def console_access_login(m):
         result = console_rows.script(m, 'access-login', 'console_access_login.mjs', made['stable_endpoint'], state=state,
                                      env={'STRANGER_STATE': stranger, 'MARKER': 'console-row'}, timeout=600)
     finally:
-        m.at(prefix, '%s preview stop %s --json' % (f.PB, made['id']), check=False, timeout=120)
+        m.at(prefix, '%s tunnel delete %s --json' % (f.PB, made['id']), check=False, timeout=120)
     return console_rows.verdict('console-access-login', [result])
 
 

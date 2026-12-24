@@ -35,10 +35,10 @@ type shareLink struct {
 	here          bool       // the app runs on this computer
 }
 
-func previewShareLink(lease api.TunnelLease, machineID string) shareLink {
+func temporaryShareLink(lease api.TunnelLease, machineID string) shareLink {
 	link := shareLink{temporary: true, id: lease.ID, url: lease.Endpoint, access: lease.AccessMode, effective: lease.EffectiveAccess, state: lease.State, here: lease.OwnerMachineID == machineID,
-		target: formatPreviewTarget(tunnellease.LeaseTarget{Scheme: lease.Target.Scheme, Address: lease.Target.Address, HostHeader: lease.Target.HostHeader})}
-	if lease.UserDeadline != nil && time.Until(*lease.UserDeadline) < previewUntilStoppedTTL-24*time.Hour {
+		target: formatTemporaryTarget(tunnellease.LeaseTarget{Scheme: lease.Target.Scheme, Address: lease.Target.Address, HostHeader: lease.Target.HostHeader})}
+	if lease.UserDeadline != nil && time.Until(*lease.UserDeadline) < temporaryUntilStoppedTTL-24*time.Hour {
 		link.deadline = lease.UserDeadline
 	}
 	return link
@@ -46,7 +46,7 @@ func previewShareLink(lease api.TunnelLease, machineID string) shareLink {
 
 func shareLinkOf(tunnel api.Tunnel, machineID string) shareLink {
 	if lease, err := tunnel.Leased(); err == nil {
-		return previewShareLink(lease, machineID)
+		return temporaryShareLink(lease, machineID)
 	}
 	return tunnelShareLink(tunnel)
 }
@@ -264,7 +264,7 @@ func shareTypedRows(value string) []selector.Item {
 	if scheme, address, err := splitTunnelOrigin(value); err == nil && scheme == "udp" {
 		return []selector.Item{udp(value, address)}
 	}
-	target, err := parsePreviewTarget(value)
+	target, err := parseTemporaryTarget(value)
 	if err != nil {
 		return nil
 	}
@@ -280,7 +280,7 @@ func targetLabel(target tunnellease.LeaseTarget) string {
 	if host, port, err := net.SplitHostPort(target.Address); err == nil && target.Scheme == "http" && host == "127.0.0.1" && target.Path == "" {
 		return "port " + port
 	}
-	return formatPreviewTarget(target) + target.Path
+	return formatTemporaryTarget(target) + target.Path
 }
 
 // actionShare is the one screen for links: the apps running here, and every link there is. Enter on an app
@@ -466,7 +466,7 @@ func createShareLink(command *cobra.Command, options shareOptions) (shareLink, e
 		if err := json.Unmarshal([]byte(text), &lease); err != nil {
 			return shareLink{}, fmt.Errorf("read the new link: %w", err)
 		}
-		return previewShareLink(lease, lease.OwnerMachineID), nil
+		return temporaryShareLink(lease, lease.OwnerMachineID), nil
 	}
 	var created tunnelCreateOutput
 	if err := json.Unmarshal([]byte(text), &created); err != nil {

@@ -246,34 +246,10 @@ func (c *Client) doRequestMetaLimited(ctx context.Context, method, path string, 
 	if err != nil {
 		return err
 	}
-	machineToken := ""
-	if c.signsAsMachine(ctx, method, req.URL.Path) {
-		token, err := c.machineAuth.Token(ctx)
-		machineToken = token
-		if err != nil {
-			return fmt.Errorf("machine authentication token: %w", err)
-		}
-		if strings.TrimSpace(token) == "" {
-			return errors.New("machine authentication token is empty")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("X-Paperboat-Machine-Identity", token)
-		operationID := strings.TrimSpace(req.Header.Get("Idempotency-Key"))
-		if operationID == "" {
-			return errors.New("machine-authenticated mutation requires Idempotency-Key")
-		}
-		// Machine proofs use the canonical route path verified by the server.
-		// Workspace selection remains authenticated in the exact signed JSON body.
-		proof, err := c.machineAuth.Proof(ctx, operationID, method, req.URL.Path, encodedBody)
-		if err != nil || len(proof) == 0 {
-			if err == nil {
-				err = errors.New("empty machine proof")
-			}
-			return fmt.Errorf("machine authentication proof: %w", err)
-		}
-		req.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
+	machineToken, err := c.signRequest(req, encodedBody)
+	if err != nil {
+		return err
 	}
-
 	resp, err := c.send(req)
 	if err != nil {
 		var lost *ResponseLostError
@@ -333,6 +309,39 @@ func (c *Client) doRequestMetaLimited(ctx context.Context, method, path string, 
 		return &ResponseDecodeError{Err: err}
 	}
 	return nil
+}
+
+// signRequest adds this machine's credential and its proof of the body when the request is made as the machine, and
+// returns the credential it used.
+func (c *Client) signRequest(req *http.Request, encodedBody []byte) (string, error) {
+	ctx := req.Context()
+	if !c.signsAsMachine(ctx, req.Method, req.URL.Path) {
+		return "", nil
+	}
+	token, err := c.machineAuth.Token(ctx)
+	if err != nil {
+		return "", fmt.Errorf("machine authentication token: %w", err)
+	}
+	if strings.TrimSpace(token) == "" {
+		return "", errors.New("machine authentication token is empty")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Paperboat-Machine-Identity", token)
+	operationID := strings.TrimSpace(req.Header.Get("Idempotency-Key"))
+	if operationID == "" {
+		return "", errors.New("machine-authenticated mutation requires Idempotency-Key")
+	}
+	// Machine proofs use the canonical route path verified by the server.
+	// Workspace selection remains authenticated in the exact signed JSON body.
+	proof, err := c.machineAuth.Proof(ctx, operationID, req.Method, req.URL.Path, encodedBody)
+	if err != nil {
+		return "", fmt.Errorf("machine authentication proof: %w", err)
+	}
+	if len(proof) == 0 {
+		return "", errors.New("machine authentication proof is empty")
+	}
+	req.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
+	return token, nil
 }
 
 // apiEnvelope is the shared response body: data on success, error otherwise.

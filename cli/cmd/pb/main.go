@@ -594,7 +594,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	logout.Flags().Bool("json", false, "print JSON")
 	root.AddCommand(logout)
 	root.AddCommand(configCobraCommand())
-	root.AddCommand(previewCobraCommandV1())
+	root.AddCommand(temporaryCommand())
 	root.AddCommand(tunnelCobraCommandV1())
 	root.AddCommand(domainCobraCommand())
 	root.AddCommand(portCobraCommand(), discoverCobraCommand(), wakeCobraCommand(), exitCobraCommand())

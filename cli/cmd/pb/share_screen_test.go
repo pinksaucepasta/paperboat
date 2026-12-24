@@ -28,7 +28,7 @@ func shareOutput(t *testing.T) func([]string) (string, error) {
 		var value any
 		switch {
 		case args[0] == "preview" && slices.Contains(args, "--json"):
-			value = previewCommandLease("tunnel_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
+			value = temporaryCommandLease("tunnel_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 			access := "public"
 			for _, mode := range []string{"private", "team"} {
 				if slices.Contains(args, "--"+mode) {
@@ -135,7 +135,7 @@ func TestShareFormRefusesBadValues(t *testing.T) {
 }
 
 // A new lifetime or address is a new link: it is made first, then the old one stops.
-func TestChangingAPreviewsLifetimeReplacesItsLink(t *testing.T) {
+func TestChangingATemporarysLifetimeReplacesItsLink(t *testing.T) {
 	link := shareLink{temporary: true, id: "tunnel_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: true}
 	script := &menuScript{t: t, output: shareOutput(t), steps: []menuStep{{pick: "change"}, {cycle: []string{"lifetime"}, pick: "submit"}}}
 	if err := linkMenu(script.command(t.Context()), link); !errors.Is(err, selector.ErrCanceled) {
@@ -148,7 +148,7 @@ func TestChangingAPreviewsLifetimeReplacesItsLink(t *testing.T) {
 }
 
 // Who can open a temporary tunnel changes in place, from any computer of its owner; another computer offers only that.
-func TestChangingWhoCanOpenAPreviewKeepsItsLink(t *testing.T) {
+func TestChangingWhoCanOpenATemporaryKeepsItsLink(t *testing.T) {
 	for _, here := range []bool{true, false} {
 		asked := ""
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -157,7 +157,7 @@ func TestChangingWhoCanOpenAPreviewKeepsItsLink(t *testing.T) {
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			asked = r.Method + " " + r.URL.Path + " " + body.AccessMode
-			lease := previewCommandLease("tunnel_old", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
+			lease := temporaryCommandLease("tunnel_old", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 			lease["access_mode"] = body.AccessMode
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("ETag", `"ptv1:tunnel:cHJldmlld19vbGQ:2"`)
@@ -226,7 +226,7 @@ func TestShareScreenPagesLinksAndFindsTheAppsOwnLink(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		data := map[string]any{"items": []any{}, "total": 0}
 		if r.URL.Path == "/v1/tunnels" {
-			lease := previewCommandLease("tunnel_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
+			lease := temporaryCommandLease("tunnel_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 			data = map[string]any{"items": []any{lease}, "next_cursor": "two", "total": 2}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
@@ -235,9 +235,9 @@ func TestShareScreenPagesLinksAndFindsTheAppsOwnLink(t *testing.T) {
 	client := func(*cobra.Command) (*api.Client, error) {
 		return api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client()), nil
 	}
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = client
-	ctx := withTunnelDependencies(context.WithValue(t.Context(), previewDependenciesKey{}, deps), func(d *tunnelDependencies) { d.client = client })
+	ctx := withTunnelDependencies(context.WithValue(t.Context(), tunnelDependenciesKey{}, deps), func(d *tunnelDependencies) { d.client = client })
 	command := (&menuScript{t: t}).command(ctx)
 	data := shareData{services: []machineservices.Service{{Port: 22}, {Port: 5432}, {Port: 3000}, {Port: 40123}}, names: map[uint16]string{3000: "node"}}
 	if err := data.loadLinks(command.Context(), command, false); err != nil {

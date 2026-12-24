@@ -46,10 +46,10 @@ func hostHeaderFlag(command *cobra.Command, scheme string) (string, error) {
 		return "", nil
 	}
 	if !connectorprotocol.ValidOriginHostName(host) {
-		return "", previewInvalid(ErrPreviewInvalidTarget, "--host-header must be a bare host name (no port)")
+		return "", temporaryInvalid(ErrTemporaryInvalidTarget, "--host-header must be a bare host name (no port)")
 	}
 	if scheme != "http" && scheme != "https" && scheme != "h2c" {
-		return "", previewInvalid(ErrPreviewInvalidTarget, "--host-header is for http, https and h2c targets")
+		return "", temporaryInvalid(ErrTemporaryInvalidTarget, "--host-header is for http, https and h2c targets")
 	}
 	return strings.ToLower(host), nil
 }
@@ -69,11 +69,11 @@ func chosenAccess(command *cobra.Command, allowed []string) string {
 }
 
 // whoCanOpenLine says who can open a link that has just been made.
-func whoCanOpenLine(kind, id, mode, effective string) string {
+func whoCanOpenLine(id, mode, effective string) string {
 	who := "anyone with the link"
 	switch {
 	case effective == tunnelv1.EffectiveAccessSignInFree:
-		who = "only you. Add people with `pb " + kind + " access " + id + " --allow EMAIL`"
+		who = "only you. Add people with `pb tunnel access " + id + " --allow EMAIL`"
 	case mode == "private":
 		who = "only you"
 	case mode == "team":
@@ -82,9 +82,8 @@ func whoCanOpenLine(kind, id, mode, effective string) string {
 	return "Who can open it: " + who
 }
 
-// linkAccess is who can open one tunnel, as `pb preview access` and `pb tunnel access` print it.
+// linkAccess is who can open one tunnel, as `pb tunnel access` prints it.
 type linkAccess struct {
-	Kind       string   `json:"-"` // the command it was asked with, for the hints
 	ID         string   `json:"id"`
 	AccessMode string   `json:"access_mode"`
 	SignIn     bool     `json:"browser_sign_in_required"` // a public link on Free
@@ -111,7 +110,7 @@ func (a linkAccess) text() string {
 	return "Who can open it: anyone with the link"
 }
 
-func linkAccessCommand(kind string) *cobra.Command {
+func linkAccessCommand() *cobra.Command {
 	command := &cobra.Command{Use: "access <tunnel> [public|private|team]", Short: "Show or change who can open this tunnel",
 		Args: commandArgs(linkAccessArgs), SilenceUsage: true, SilenceErrors: true, RunE: func(command *cobra.Command, args []string) error {
 			add, err := accessListFlag(command, viewerAllowFlag)
@@ -130,7 +129,7 @@ func linkAccessCommand(kind string) *cobra.Command {
 			if mode == "team" && len(add)+len(remove) > 0 {
 				return localArgumentError("a team link takes grants, not emails: leave --allow and --remove out")
 			}
-			access, err := readLinkAccess(command, kind, args[0], route)
+			access, err := readLinkAccess(command, args[0], route)
 			if err != nil {
 				return err
 			}
@@ -153,9 +152,7 @@ func linkAccessCommand(kind string) *cobra.Command {
 		}}
 	command.Flags().StringSlice(viewerAllowFlag, nil, "also let these people in, after signing in: email addresses or *@domain (comma-separated or repeatable)")
 	command.Flags().StringSlice("remove", nil, "take these people off the list (comma-separated or repeatable)")
-	if kind == "tunnel" {
-		command.Flags().String("route", "", "route ID or name whose people to change (needed when the tunnel has several HTTP routes)")
-	}
+	command.Flags().String("route", "", "route ID or name whose people to change (needed when the tunnel has several HTTP routes)")
 	command.Flags().Bool("json", false, "print who can open it as JSON")
 	return command
 }
@@ -191,13 +188,13 @@ func accessListFlag(command *cobra.Command, name string) ([]string, error) {
 
 // readLinkAccess finds the link, its browser route and the people on that route's list. A tunnel with several HTTP
 // routes has a list per route, so one must be named before its people are shown or changed.
-func readLinkAccess(command *cobra.Command, kind, selector, routeSelector string) (linkAccess, error) {
+func readLinkAccess(command *cobra.Command, selector, routeSelector string) (linkAccess, error) {
 	client, err := tunnelDependenciesOf(command.Context()).client(command)
 	if err != nil {
 		return linkAccess{}, err
 	}
 	ctx := command.Context()
-	out := linkAccess{Kind: kind, People: []string{}}
+	out := linkAccess{People: []string{}}
 	id, err := tunnelDependenciesOf(ctx).resolve(ctx, client, selector)
 	if err != nil {
 		return out, err
@@ -272,7 +269,7 @@ func changeLinkMode(command *cobra.Command, access linkAccess, mode string) (lin
 	if _, err := patchTunnel(command, access.ID, api.TunnelPatchInput{AccessMode: &mode}); err != nil {
 		return access, err
 	}
-	return readLinkAccess(command, access.Kind, access.ID, access.RouteID)
+	return readLinkAccess(command, access.ID, access.RouteID)
 }
 
 // openToEveryone takes the list off a public link, so anyone with it can open it in a browser again.
@@ -295,10 +292,7 @@ func changeLinkPeople(command *cobra.Command, access linkAccess, add, remove []s
 		return access, err
 	}
 	if access.RouteID == "" {
-		if access.Kind == "tunnel" {
-			return access, localArgumentError("name one HTTP route with --route: each has its own people (`pb tunnel route list " + access.ID + "`)")
-		}
-		return access, localArgumentError("only a web tunnel that is still open has a list of people")
+		return access, localArgumentError("name one HTTP route with --route: each has its own people (`pb tunnel route list " + access.ID + "`)")
 	}
 	for attempt := 0; ; attempt++ {
 		input, err := access.withPeople(add, remove)
@@ -322,7 +316,7 @@ func changeLinkPeople(command *cobra.Command, access linkAccess, add, remove []s
 
 // withPeople is the policy that saves the changed list. Taking the last person off never opens a link to everyone.
 func (a linkAccess) withPeople(add, remove []string) (api.ViewerPolicyInput, error) {
-	private := "`pb " + a.Kind + " access " + a.ID + " private"
+	private := "`pb tunnel access " + a.ID + " private"
 	switch {
 	case a.AccessMode == "team":
 		return api.ViewerPolicyInput{}, localArgumentError("teammates you grant access open this link; for a list of emails make it private first: " + private + "`")
@@ -346,7 +340,7 @@ func (a linkAccess) withPeople(add, remove []string) (api.ViewerPolicyInput, err
 	input := api.ViewerPolicyInput{Audience: api.ViewerAudienceSpecificEmails, AllowedEmails: people, ExpectedGeneration: a.policy.Generation}
 	if len(people) == 0 {
 		if a.AccessMode == "public" && !a.SignIn {
-			return api.ViewerPolicyInput{}, localArgumentError("this is the last person on the list; name who can open it instead: " + private + "` or `pb " + a.Kind + " access " + a.ID + " public`")
+			return api.ViewerPolicyInput{}, localArgumentError("this is the last person on the list; name who can open it instead: " + private + "` or `pb tunnel access " + a.ID + " public`")
 		}
 		input.Audience, input.AllowedEmails = api.ViewerAudienceOwner, nil
 	}

@@ -145,13 +145,13 @@ def temporary_and_tunnel(t, rigged, env):
     temporary_id = temporary['id']
     temporary_url = temporary['stable_endpoint'].rstrip('/')
     live_temporary = [temporary_id]
-    t.cleanup(lambda: live_temporary and common.pb_json(t, rigged, 'preview', 'stop', live_temporary[0], '--json',
+    t.cleanup(lambda: live_temporary and common.pb_json(t, rigged, 'tunnel', 'delete', live_temporary[0], '--json',
                                                       timeout=120, env=env), f'temporary tunnel {temporary_id}')
-    common.access_key(t, rigged, 'preview', temporary_id, temporary_url, env=env)
+    common.access_key(t, rigged, temporary_id, temporary_url, env=env)
     if t.broken('origin-down'):
         rigged.stop_http(port)
     t.wait_until(common.serves(temporary_url + '/', body), SERVE_BOUND, f'{temporary_url} to serve', interval=3)
-    common.pb_json(t, rigged, 'preview', 'stop', temporary_id, '--json', timeout=120, env=env)
+    common.pb_json(t, rigged, 'tunnel', 'delete', temporary_id, '--json', timeout=120, env=env)
     live_temporary.clear()
     t.wait_until(common.gone(temporary_url + '/', body), STOP_BOUND, f'{temporary_url} to stop', interval=3)
 
@@ -162,7 +162,7 @@ def temporary_and_tunnel(t, rigged, env):
     live_tunnel = [tun_id]
     t.cleanup(lambda: live_tunnel and common.pb_json(t, rigged, 'tunnel', 'delete', live_tunnel[0], '--yes', '--json',
                                                      timeout=150, env=env), f'tunnel {tun_id}')
-    common.access_key(t, rigged, 'tunnel', tun_id, tun_url, env=env)
+    common.access_key(t, rigged, tun_id, tun_url, env=env)
     t.wait_until(common.serves(tun_url + '/', body), SERVE_BOUND, f'{tun_url} to serve', interval=3)
     common.pb_json(t, rigged, 'tunnel', 'delete', tun_id, '--yes', '--json', timeout=150, env=env)
     live_tunnel.clear()

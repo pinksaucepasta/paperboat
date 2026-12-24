@@ -97,7 +97,7 @@ export const isRouting = ({ lease }: TemporaryTunnel) => lease.state === "ready"
 
 /**
  * How often to re-read a tunnel: closely while its address moves, which settles within seconds, and `false` once a
- * temporary one ended (expired, stopped, failed) and, with `untilReady`, once it is ready. A page that is not shown never
+ * temporary one ended (expired, stopped) and, with `untilReady`, once it is ready. A page that is not shown never
  * polls: the query client leaves refetchIntervalInBackground off.
  */
 export function tunnelPoll(ms: number, untilReady = false) {
@@ -105,10 +105,7 @@ export function tunnelPoll(ms: number, untilReady = false) {
     const tunnel = query.state.data
     if (tunnel?.address_change?.state === "moving") return 3_000
     if (!tunnel || !isTemporary(tunnel)) return ms
-    const settled =
-      ["expired", "stopped"].includes(tunnel.lease.state) ||
-      tunnel.lease.allocation_state === "failed" ||
-      (untilReady && isRouting(tunnel))
+    const settled = ["expired", "stopped"].includes(tunnel.lease.state) || (untilReady && isRouting(tunnel))
     return settled ? false : ms
   }
 }

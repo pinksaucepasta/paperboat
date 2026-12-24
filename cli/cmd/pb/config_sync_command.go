@@ -458,7 +458,7 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 	if err != nil {
 		return err
 	}
-	stateRoot, err := previewRuntimeStateRoot()
+	stateRoot, err := localRuntimeStateRoot()
 	if err != nil {
 		return err
 	}

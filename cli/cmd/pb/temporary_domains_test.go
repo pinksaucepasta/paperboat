@@ -21,7 +21,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T) {
+func TestTemporaryCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	var mu sync.Mutex
 	var createDomains []string
@@ -47,11 +47,11 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels":
 			createDomains = append([]string(nil), body.Domains...)
 			ownerSessionID = body.Lease.OwnerSessionID
-			value = previewDomainCommandLease(now, "connecting", ownerSessionID)
+			value = temporaryDomainCommandLease(now, "connecting", ownerSessionID)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/tunnels/prv_domains":
-			value = previewDomainCommandLease(now, "ready", ownerSessionID)
+			value = temporaryDomainCommandLease(now, "ready", ownerSessionID)
 		case r.Method == http.MethodDelete && r.URL.Path == "/v1/tunnels/prv_domains":
-			value = previewDomainCommandLease(now, "stopped", ownerSessionID)
+			value = temporaryDomainCommandLease(now, "stopped", ownerSessionID)
 			value["allocation_state"], value["edge_state"] = "released", "down"
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
@@ -66,24 +66,24 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 	defer server.Close()
 
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
-	carrier := &cliPreviewCarrier{ready: make(chan struct{})}
+	carrier := &cliTemporaryCarrier{ready: make(chan struct{})}
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	command := previewCobraCommandV1()
-	var output lockedPreviewWriter
+	command := temporaryCommand()
+	var output lockedTemporaryWriter
 	command.SetOut(&output)
-	var errorOutput lockedPreviewWriter
+	var errorOutput lockedTemporaryWriter
 	command.SetErr(&errorOutput)
 	command.SetArgs([]string{"3000", "--domain", "BÜCHER.Example.", "--domain", "APP.Example.com.", "--json"})
 	result := make(chan error, 1)
-	go func() { result <- command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps)) }()
+	go func() { result <- command.ExecuteContext(context.WithValue(ctx, tunnelDependenciesKey{}, deps)) }()
 
 	select {
 	case <-carrier.ready:
@@ -169,7 +169,7 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 	}
 }
 
-func previewDomainCommandLease(now time.Time, state, ownerSessionID string) leaseDocument {
+func temporaryDomainCommandLease(now time.Time, state, ownerSessionID string) leaseDocument {
 	lease := leaseDocument{
 		"id": "prv_domains", "account_id": "acct_cli", "actor_id": "actor_cli",
 		"owner_machine_id": "machine_cli", "owner_session_id": ownerSessionID, "owner_session_kind": "foreground",
@@ -195,7 +195,7 @@ func previewDomainCommandLease(now time.Time, state, ownerSessionID string) leas
 	return lease
 }
 
-func TestObservePreviewDomainsDoesNotReportReadyBeforeCertificate(t *testing.T) {
+func TestObserveTemporaryDomainsDoesNotReportReadyBeforeCertificate(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	var mu sync.Mutex
 	getCalls := 0
@@ -207,9 +207,9 @@ func TestObservePreviewDomainsDoesNotReportReadyBeforeCertificate(t *testing.T) 
 		getCalls++
 		call := getCalls
 		mu.Unlock()
-		value := previewDomainCommandLease(now, "ready", "session_cli")
+		value := temporaryDomainCommandLease(now, "ready", "session_cli")
 		if call == 1 {
-			value = previewDomainCommandLease(now, "connecting", "session_cli")
+			value = temporaryDomainCommandLease(now, "connecting", "session_cli")
 			domains := value["domains"].([]map[string]any)
 			domains[0]["state"] = "waiting_dns"
 			domains[0]["certificate"].(map[string]any)["state"] = "issuing"
@@ -221,11 +221,11 @@ func TestObservePreviewDomainsDoesNotReportReadyBeforeCertificate(t *testing.T) 
 	defer server.Close()
 
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
-	writer := &previewDomainTestWriter{first: make(chan struct{})}
+	writer := &temporaryDomainTestWriter{first: make(chan struct{})}
 	done := make(chan struct{})
 	go func() {
-		observePreviewDomainChanges(context.Background(), client, "prv_domains", []string{"app.example.com"}, func(domain api.TunnelDomain) error {
-			return writePreviewDomainStatus(writer, domain)
+		observeTemporaryDomainChanges(context.Background(), client, "prv_domains", []string{"app.example.com"}, func(domain api.TunnelDomain) error {
+			return writeTemporaryDomainStatus(writer, domain)
 		})
 		close(done)
 	}()
@@ -249,14 +249,14 @@ func TestObservePreviewDomainsDoesNotReportReadyBeforeCertificate(t *testing.T) 
 	}
 }
 
-type previewDomainTestWriter struct {
+type temporaryDomainTestWriter struct {
 	mu    sync.Mutex
 	buf   bytes.Buffer
 	once  sync.Once
 	first chan struct{}
 }
 
-func (w *previewDomainTestWriter) Write(value []byte) (int, error) {
+func (w *temporaryDomainTestWriter) Write(value []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	n, err := w.buf.Write(value)
@@ -264,29 +264,29 @@ func (w *previewDomainTestWriter) Write(value []byte) (int, error) {
 	return n, err
 }
 
-func (w *previewDomainTestWriter) String() string {
+func (w *temporaryDomainTestWriter) String() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.buf.String()
 }
 
-type previewDomainFailWriter struct {
+type temporaryDomainFailWriter struct {
 	writes int
 	err    error
 }
 
-func (w *previewDomainFailWriter) Write(p []byte) (int, error) {
+func (w *temporaryDomainFailWriter) Write(p []byte) (int, error) {
 	w.writes++
 	if w.writes > 1 {
 		return 0, w.err
 	}
 	return len(p), nil
 }
-func TestPreviewDomainJSONOutputFailureStopsSession(t *testing.T) {
+func TestTemporaryDomainJSONOutputFailureStopsSession(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	var mu sync.Mutex
 	stopped := false
-	server := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
+	server := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		state, owner := "ready", "session_cli"
 		if r.Method == http.MethodPost {
 			state = "connecting"
@@ -298,7 +298,7 @@ func TestPreviewDomainJSONOutputFailureStopsSession(t *testing.T) {
 			mu.Unlock()
 			state = "stopped"
 		}
-		value := previewDomainCommandLease(now, state, owner)
+		value := temporaryDomainCommandLease(now, state, owner)
 		value["domains"] = value["domains"].([]map[string]any)[:1]
 		if state == "stopped" {
 			value["allocation_state"], value["edge_state"] = "released", "down"
@@ -307,21 +307,21 @@ func TestPreviewDomainJSONOutputFailureStopsSession(t *testing.T) {
 	})
 	defer server.Close()
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
-		return &cliPreviewCarrier{ready: make(chan struct{})}, nil
+		return &cliTemporaryCarrier{ready: make(chan struct{})}, nil
 	}
 	sentinel := errors.New("domain output failed")
-	output := &previewDomainFailWriter{err: sentinel}
-	command := previewCobraCommandV1()
+	output := &temporaryDomainFailWriter{err: sentinel}
+	command := temporaryCommand()
 	command.SetOut(output)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000", "--domain", "app.example.com", "--json"})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	err := command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps))
+	err := command.ExecuteContext(context.WithValue(ctx, tunnelDependenciesKey{}, deps))
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("output failure was lost: %v", err)
 	}
@@ -335,7 +335,7 @@ func TestPreviewDomainJSONOutputFailureStopsSession(t *testing.T) {
 
 // A domain waiting on the user's DNS used to be re-read every 500 ms until it was ready; unchanged
 // reads now back off.
-func TestObservePreviewDomainsBacksOffWhileNothingChanges(t *testing.T) {
+func TestObserveTemporaryDomainsBacksOffWhileNothingChanges(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	var mu sync.Mutex
 	getCalls := 0
@@ -347,7 +347,7 @@ func TestObservePreviewDomainsBacksOffWhileNothingChanges(t *testing.T) {
 		mu.Lock()
 		getCalls++
 		mu.Unlock()
-		value := previewDomainCommandLease(now, "connecting", "session_cli")
+		value := temporaryDomainCommandLease(now, "connecting", "session_cli")
 		domains := value["domains"].([]map[string]any)
 		domains[0]["state"] = "waiting_dns"
 		domains[0]["certificate"].(map[string]any)["state"] = "issuing"
@@ -359,7 +359,7 @@ func TestObservePreviewDomainsBacksOffWhileNothingChanges(t *testing.T) {
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
 	ctx, cancel := context.WithTimeout(context.Background(), 3200*time.Millisecond)
 	defer cancel()
-	if err := observePreviewDomainChanges(ctx, client, "prv_domains", []string{"app.example.com"}, func(api.TunnelDomain) error { return nil }); err != nil {
+	if err := observeTemporaryDomainChanges(ctx, client, "prv_domains", []string{"app.example.com"}, func(api.TunnelDomain) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()

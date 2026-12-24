@@ -8,7 +8,7 @@ here with the fixture's values in its environment, then removes the fixture by e
   tunnel           origin + tunnel                                            PORT TUNNEL_ID TUNNEL_NAME
   restart-service  restart the Paperboat service (Linux: systemctl restart paperboatd.service); no COMMAND
   block, unblock   cut every running pb.exe off the network with a firewall rule, and remove the rule; no COMMAND
-  stop-temporary ID  pb preview stop ID on the device; no COMMAND
+  stop-temporary ID  pb tunnel delete ID on the device; no COMMAND
 """
 import json
 import os
@@ -43,7 +43,7 @@ def main():
         device.ps(fixture, ONCE[fixture], timeout=120)
         return 0
     if fixture == 'stop-temporary':
-        pb(device, 'preview', 'stop', command[0])
+        pb(device, 'tunnel', 'delete', command[0])
         return 0
     with device.origin('paperboat console fixture') as port:
         values, undo = {'PORT': str(port)}, None
@@ -51,7 +51,7 @@ def main():
             if fixture == 'preview':
                 made = pb(device, 'preview', str(port), '--background', '--ttl', '30m')
                 values.update(TEMPORARY_ID=made['id'], TEMPORARY_HOST=made['stable_endpoint'].split('//')[1])
-                undo = lambda: device.run([device.pb_exe, 'preview', 'stop', made['id'], '--json'])
+                undo = lambda: device.run([device.pb_exe, 'tunnel', 'delete', made['id'], '--json'])
             elif fixture == 'tunnel':
                 name = 'final-win-%d' % time.time()
                 made = pb(device, 'tunnel', 'create', name, '--port', str(port), '--wait', '--timeout', '90s')['tunnel']

@@ -385,7 +385,7 @@ func TestAccessTunnelHeartbeatIntervalLeavesTwoMissedBeatsBeforeTheTTL(t *testin
 
 // Temporary tunnel owner sessions and private tunnel access read hostd's endpoint with one loader; the access copy once
 // accepted port 0, which the temporary tunnel copy refused.
-func TestLocalRuntimeEndpointIsReadOneWayForPreviewAndAccess(t *testing.T) {
+func TestLocalRuntimeEndpointIsReadOneWayForTemporaryAndAccess(t *testing.T) {
 	for _, test := range []struct {
 		listen string
 		valid  bool
@@ -398,12 +398,12 @@ func TestLocalRuntimeEndpointIsReadOneWayForPreviewAndAccess(t *testing.T) {
 		atomicfiletest.WriteOwnerOnly(t, filepath.Join(runtimeDir, "worker-local.json"), []byte(`{"schema":"paperboat.worker-local/v1","listen_address":"`+test.listen+`"}`))
 		atomicfiletest.WriteOwnerOnly(t, filepath.Join(runtimeDir, "local-control-token"), []byte("local-token\n"))
 		_, accessErr := newProductionAccessTunnelRuntime()
-		_, previewErr := newProductionPreviewOwnerSessionClient()
-		if test.valid && (accessErr != nil || previewErr != nil) {
-			t.Fatalf("%s: access=%v temporary tunnel=%v", test.listen, accessErr, previewErr)
+		_, temporaryErr := newProductionTemporaryOwnerSessionClient()
+		if test.valid && (accessErr != nil || temporaryErr != nil) {
+			t.Fatalf("%s: access=%v temporary tunnel=%v", test.listen, accessErr, temporaryErr)
 		}
-		if !test.valid && (!errors.Is(accessErr, ErrAccessTunnelUnavailable) || !errors.Is(previewErr, ErrPreviewOwnerSessionUnavailable)) {
-			t.Fatalf("%s accepted: access=%v temporary tunnel=%v", test.listen, accessErr, previewErr)
+		if !test.valid && (!errors.Is(accessErr, ErrAccessTunnelUnavailable) || !errors.Is(temporaryErr, ErrTemporaryOwnerSessionUnavailable)) {
+			t.Fatalf("%s accepted: access=%v temporary tunnel=%v", test.listen, accessErr, temporaryErr)
 		}
 	}
 }

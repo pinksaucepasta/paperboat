@@ -9434,32 +9434,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/tunnels/{tunnel_id}/readiness": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tunnel_id: components["parameters"]["TunnelID"];
-            };
-            cookie?: never;
-        };
-        /**
-         * Read a temporary tunnel's readiness as its owner machine
-         * @description Machine-only read of the temporary tunnel and its strong ETag, including connecting, ready and terminal states. Send the renewable machine identity as bearer and X-Paperboat-Machine-Identity, and a fresh X-Paperboat-Machine-Proof bound to GET, this exact path, empty body and current installation. No Idempotency-Key or If-Match is required. The signed machine must own this exact tunnel; no user session or other machine grant substitutes. Responses are never cached.
-         */
-        get: operations["get_v1_tunnels_tunnel_id_readiness"];
-        put?: never;
-        /**
-         * Report a temporary tunnel's readiness
-         * @description The owner machine reports real edge and origin readiness for a temporary tunnel it was asked to serve. Send the renewable machine identity as the bearer and X-Paperboat-Machine-Identity, and bind X-Paperboat-Machine-Proof to the exact method, path, body, installation generation, and server create operation. Idempotency-Key is the server create operation ID. Browser sessions cannot complete this generation CAS.
-         */
-        post: operations["post_v1_tunnels_tunnel_id_readiness"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/tunnel-lease-renewals": {
         parameters: {
             query?: never;
@@ -12244,16 +12218,6 @@ export interface components {
             correlation_id: string;
             support_reference?: string;
         };
-        TunnelReadinessRequest: {
-            owner_machine_id: string;
-            owner_session_id: string;
-            /** @enum {string} */
-            allocation_state: "pending" | "ready" | "failed" | "released";
-            /** @enum {string} */
-            edge_state: "pending" | "ready" | "degraded" | "down";
-            /** @enum {string} */
-            origin_state: "unknown" | "ready" | "unavailable";
-        };
         Tunnel: {
             /** @constant */
             schema: "paperboat.tunnel/v1";
@@ -12331,13 +12295,7 @@ export interface components {
             /** Format: date-time */
             last_renewed_at: string;
             /** @enum {string} */
-            state: "allocating" | "connecting" | "ready" | "origin_unavailable" | "owner_disconnected" | "expired" | "stopped";
-            /** @enum {string} */
-            allocation_state: "pending" | "ready" | "failed" | "released";
-            /** @enum {string} */
-            edge_state: "pending" | "ready" | "degraded" | "down";
-            /** @enum {string} */
-            origin_state: "unknown" | "ready" | "unavailable";
+            state: "connecting" | "ready" | "origin_unavailable" | "owner_disconnected" | "expired" | "stopped";
             /**
              * @description ready: stable_endpoint is its address. custom_domain_not_ready: on the workspace's own edges, no custom domain is verified yet. ended: the lease ended (stopped, expired or its owner disconnected). The last two have no address.
              * @enum {string}
@@ -12345,8 +12303,6 @@ export interface components {
             endpoint_state: "ready" | "custom_domain_not_ready" | "ended";
             /** @description Its one route. */
             route_id: string;
-            /** @description The tunnel was made permanent; the lease only serves until every edge serves the tunnel itself. */
-            permanent?: boolean;
         };
         TunnelPage: {
             items: components["schemas"]["Tunnel"][];
@@ -41049,82 +41005,6 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
-        };
-    };
-    get_v1_tunnels_tunnel_id_readiness: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Durable host identity credential used with the signed machine proof. */
-                "X-Paperboat-Machine-Identity": components["parameters"]["MachineIdentity"];
-                /** @description Strict unpadded base64url proof over the exact request body and idempotency key. */
-                "X-Paperboat-Machine-Proof": components["parameters"]["MachineProof"];
-            };
-            path: {
-                tunnel_id: components["parameters"]["TunnelID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The tunnel and its strong ETag. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TunnelResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_tunnels_tunnel_id_readiness: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "If-Match": components["parameters"]["IfMatch"];
-                /** @description Durable host identity credential used with the signed machine proof. */
-                "X-Paperboat-Machine-Identity": components["parameters"]["MachineIdentity"];
-                /** @description Strict unpadded base64url proof over the exact request body and idempotency key. */
-                "X-Paperboat-Machine-Proof": components["parameters"]["MachineProof"];
-            };
-            path: {
-                tunnel_id: components["parameters"]["TunnelID"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TunnelReadinessRequest"];
-            };
-        };
-        responses: {
-            /** @description The tunnel after the report. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TunnelResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            412: components["responses"]["Error"];
-            428: components["responses"]["Error"];
         };
     };
     post_v1_tunnel_lease_renewals: {

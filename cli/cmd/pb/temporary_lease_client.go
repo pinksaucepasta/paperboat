@@ -17,10 +17,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
-// previewDomainLeaseClient adds requested aliases to the canonical lease
+// temporaryDomainLeaseClient adds requested aliases to the canonical lease
 // create payload and carries the server's projected public URL through the
 // temporary tunnel session. The server owns alias IDs, readiness, and endpoint changes.
-type previewDomainLeaseClient struct {
+type temporaryDomainLeaseClient struct {
 	*tunnellease.APILeaseClient
 	client  *api.Client
 	domains []string
@@ -30,40 +30,40 @@ type previewDomainLeaseClient struct {
 	askedPermanent bool // becameTunnel asked the server (the command's own goroutine only)
 }
 
-// errPreviewMadePermanent ends the watch of a temporary tunnel that became a lasting one; endPermanentPreview turns it into a clean end.
-var errPreviewMadePermanent = errors.New("the temporary tunnel was made permanent")
+// errTunnelMadePermanent ends the watch of a temporary tunnel that became a lasting one; endPermanentTunnel turns it into a clean end.
+var errTunnelMadePermanent = errors.New("the temporary tunnel was made permanent")
 
-func (c *previewDomainLeaseClient) Create(ctx context.Context, request tunnellease.LeaseRequest) (tunnellease.Lease, error) {
+func (c *temporaryDomainLeaseClient) Create(ctx context.Context, request tunnellease.LeaseRequest) (tunnellease.Lease, error) {
 	if c == nil || c.client == nil {
 		return tunnellease.Lease{}, errors.New("temporary tunnel domain lease client is unavailable")
 	}
 	return c.CreateWithDomains(ctx, request, c.domains)
 }
 
-func (c *previewDomainLeaseClient) Get(ctx context.Context, previewID string) (tunnellease.Lease, error) {
+func (c *temporaryDomainLeaseClient) Get(ctx context.Context, tunnelID string) (tunnellease.Lease, error) {
 	if c == nil || c.client == nil {
 		return tunnellease.Lease{}, errors.New("temporary tunnel domain lease client is unavailable")
 	}
-	lease, err := c.APILeaseClient.Get(ctx, previewID)
+	lease, err := c.APILeaseClient.Get(ctx, tunnelID)
 	if errors.Is(err, tunnelv1.ErrNotLeased) {
 		c.permanent.Store(true)
-		return tunnellease.Lease{}, errPreviewMadePermanent
+		return tunnellease.Lease{}, errTunnelMadePermanent
 	}
 	return lease, err
 }
 
 // WaitMachineEvents lets the foreground observer wait for the temporary tunnel's owner machine topics instead
 // of polling the lease.
-func (c *previewDomainLeaseClient) WaitMachineEvents(ctx context.Context, machineID string, known map[string]int64) (map[string]int64, error) {
+func (c *temporaryDomainLeaseClient) WaitMachineEvents(ctx context.Context, machineID string, known map[string]int64) (map[string]int64, error) {
 	if c == nil || c.client == nil {
 		return nil, errors.New("temporary tunnel domain lease client is unavailable")
 	}
 	return c.client.WaitMachineEvents(ctx, machineID, known)
 }
 
-var _ tunnellease.LeaseChangeWaiter = (*previewDomainLeaseClient)(nil)
+var _ tunnellease.LeaseChangeWaiter = (*temporaryDomainLeaseClient)(nil)
 
-func observePreviewDomainChanges(ctx context.Context, client *api.Client, previewID string, requested []string, observe func(api.TunnelDomain) error) error {
+func observeTemporaryDomainChanges(ctx context.Context, client *api.Client, tunnelID string, requested []string, observe func(api.TunnelDomain) error) error {
 	if ctx == nil || client == nil || observe == nil {
 		return errors.New("temporary tunnel domain observer is not configured")
 	}
@@ -79,11 +79,11 @@ func observePreviewDomainChanges(ctx context.Context, client *api.Client, previe
 	reportedFailure := false
 	var failureContext context.Context
 	// Domain progress does not move an event topic, so a domain that waits on the user's DNS backs off
-	// to one read per previewDomainPollMax; any observed change reads at the fast interval again.
-	delay := previewDomainPollMin
+	// to one read per temporaryDomainPollMax; any observed change reads at the fast interval again.
+	delay := temporaryDomainPollMin
 	for {
 		changed := false
-		lease, err := client.GetTunnelLease(ctx, previewID)
+		lease, err := client.GetTunnelLease(ctx, tunnelID)
 		if err == nil {
 			if hadFailure {
 				if reporter := errorreport.Current(); reporter != nil {
@@ -102,21 +102,21 @@ func observePreviewDomainChanges(ctx context.Context, client *api.Client, previe
 			terminal := true
 			ready := true
 			for _, hostname := range requested {
-				domain, ok := previewDomainByHostname(lease.Domains, hostname)
+				domain, ok := temporaryDomainByHostname(lease.Domains, hostname)
 				if !ok {
 					terminal = false
 					ready = false
 					continue
 				}
-				key := previewDomainObservationKey(domain)
+				key := temporaryDomainObservationKey(domain)
 				if seen[hostname] != key {
 					seen[hostname] = key
 					changed = true
 					if err := observe(domain); err != nil {
-						return previewFailure("temporary tunnel domain status output failed", err)
+						return temporaryFailure("temporary tunnel domain status output failed", err)
 					}
 				}
-				if previewDomainReady(domain) {
+				if temporaryDomainReady(domain) {
 					continue
 				}
 				ready = false
@@ -143,10 +143,10 @@ func observePreviewDomainChanges(ctx context.Context, client *api.Client, previe
 			}
 		}
 		if changed {
-			delay = previewDomainPollMin
+			delay = temporaryDomainPollMin
 		}
 		timer := time.NewTimer(delay)
-		delay = min(delay*2, previewDomainPollMax)
+		delay = min(delay*2, temporaryDomainPollMax)
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
@@ -157,11 +157,11 @@ func observePreviewDomainChanges(ctx context.Context, client *api.Client, previe
 }
 
 const (
-	previewDomainPollMin = 500 * time.Millisecond
-	previewDomainPollMax = 15 * time.Second
+	temporaryDomainPollMin = 500 * time.Millisecond
+	temporaryDomainPollMax = 15 * time.Second
 )
 
-func previewDomainByHostname(domains []api.TunnelDomain, hostname string) (api.TunnelDomain, bool) {
+func temporaryDomainByHostname(domains []api.TunnelDomain, hostname string) (api.TunnelDomain, bool) {
 	for _, domain := range domains {
 		if domain.Hostname == hostname {
 			return domain, true
@@ -170,11 +170,11 @@ func previewDomainByHostname(domains []api.TunnelDomain, hostname string) (api.T
 	return api.TunnelDomain{}, false
 }
 
-func previewDomainReady(domain api.TunnelDomain) bool {
+func temporaryDomainReady(domain api.TunnelDomain) bool {
 	return domain.State == "ready" && domain.Certificate.State == "ready"
 }
 
-func previewDomainObservationKey(domain api.TunnelDomain) string {
+func temporaryDomainObservationKey(domain api.TunnelDomain) string {
 	data, _ := json.Marshal(struct {
 		State       string                     `json:"state"`
 		DNS         tunnelv1.DomainDNS         `json:"dns"`
@@ -183,15 +183,15 @@ func previewDomainObservationKey(domain api.TunnelDomain) string {
 	return string(data)
 }
 
-func writePreviewDomainJSON(writer io.Writer, previewID string, domain api.TunnelDomain) error {
+func writeTemporaryDomainJSON(writer io.Writer, tunnelID string, domain api.TunnelDomain) error {
 	return writeCLIJSON(writer, struct {
 		Event    string           `json:"event"`
 		TunnelID string           `json:"tunnel_id"`
 		Domain   api.TunnelDomain `json:"domain"`
-	}{"domain_status", previewID, domain})
+	}{"domain_status", tunnelID, domain})
 }
 
-func writePreviewDomainStatus(writer io.Writer, domain api.TunnelDomain) error {
+func writeTemporaryDomainStatus(writer io.Writer, domain api.TunnelDomain) error {
 	_, err := fmt.Fprintf(writer, "Domain %s: state=%s certificate=%s\n", domain.Hostname, domain.State, domain.Certificate.State)
 	return err
 }

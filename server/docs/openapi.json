@@ -4613,55 +4613,6 @@
           }
         }
       },
-      "TunnelReadinessRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "owner_machine_id",
-          "owner_session_id",
-          "allocation_state",
-          "edge_state",
-          "origin_state"
-        ],
-        "properties": {
-          "owner_machine_id": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 128
-          },
-          "owner_session_id": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 128
-          },
-          "allocation_state": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "ready",
-              "failed",
-              "released"
-            ]
-          },
-          "edge_state": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "ready",
-              "degraded",
-              "down"
-            ]
-          },
-          "origin_state": {
-            "type": "string",
-            "enum": [
-              "unknown",
-              "ready",
-              "unavailable"
-            ]
-          }
-        }
-      },
       "Tunnel": {
         "type": "object",
         "additionalProperties": false,
@@ -4947,9 +4898,6 @@
           "deadline",
           "last_renewed_at",
           "state",
-          "allocation_state",
-          "edge_state",
-          "origin_state",
           "endpoint_state",
           "route_id"
         ],
@@ -4978,39 +4926,12 @@
           "state": {
             "type": "string",
             "enum": [
-              "allocating",
               "connecting",
               "ready",
               "origin_unavailable",
               "owner_disconnected",
               "expired",
               "stopped"
-            ]
-          },
-          "allocation_state": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "ready",
-              "failed",
-              "released"
-            ]
-          },
-          "edge_state": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "ready",
-              "degraded",
-              "down"
-            ]
-          },
-          "origin_state": {
-            "type": "string",
-            "enum": [
-              "unknown",
-              "ready",
-              "unavailable"
             ]
           },
           "endpoint_state": {
@@ -5025,10 +4946,6 @@
           "route_id": {
             "type": "string",
             "description": "Its one route."
-          },
-          "permanent": {
-            "type": "boolean",
-            "description": "The tunnel was made permanent; the lease only serves until every edge serves the tunnel itself."
           }
         }
       },
@@ -69844,148 +69761,6 @@
           }
         },
         "operationId": "post_v1_tunnels_tunnel_id_make_permanent"
-      }
-    },
-    "/v1/tunnels/{tunnel_id}/readiness": {
-      "parameters": [
-        {
-          "$ref": "#/components/parameters/TunnelID"
-        }
-      ],
-      "post": {
-        "summary": "Report a temporary tunnel's readiness",
-        "description": "The owner machine reports real edge and origin readiness for a temporary tunnel it was asked to serve. Send the renewable machine identity as the bearer and X-Paperboat-Machine-Identity, and bind X-Paperboat-Machine-Proof to the exact method, path, body, installation generation, and server create operation. Idempotency-Key is the server create operation ID. Browser sessions cannot complete this generation CAS.",
-        "security": [
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "tunnels:write"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          },
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          },
-          {
-            "$ref": "#/components/parameters/MachineIdentity"
-          },
-          {
-            "$ref": "#/components/parameters/MachineProof"
-          },
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TunnelReadinessRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The tunnel after the report.",
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ETag"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TunnelResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "412": {
-            "$ref": "#/components/responses/Error"
-          },
-          "428": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "post_v1_tunnels_tunnel_id_readiness"
-      },
-      "get": {
-        "summary": "Read a temporary tunnel's readiness as its owner machine",
-        "description": "Machine-only read of the temporary tunnel and its strong ETag, including connecting, ready and terminal states. Send the renewable machine identity as bearer and X-Paperboat-Machine-Identity, and a fresh X-Paperboat-Machine-Proof bound to GET, this exact path, empty body and current installation. No Idempotency-Key or If-Match is required. The signed machine must own this exact tunnel; no user session or other machine grant substitutes. Responses are never cached.",
-        "security": [
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machine:connect"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/MachineIdentity"
-          },
-          {
-            "$ref": "#/components/parameters/MachineProof"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The tunnel and its strong ETag.",
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ETag"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TunnelResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "get_v1_tunnels_tunnel_id_readiness"
       }
     },
     "/v1/tunnel-lease-renewals": {

@@ -84,7 +84,7 @@ func (e *e2eCore) assertAccessKey() {
 			}
 			var made key
 			if err := json.Unmarshal([]byte(out), &made); err != nil || made.Secret == "" {
-				return fmt.Errorf("pb preview key create printed no key: %v", err)
+				return fmt.Errorf("pb tunnel key create printed no key: %v", err)
 			}
 			keys = append(keys, made)
 		}

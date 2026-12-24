@@ -12,6 +12,10 @@ export const ended = ({ lease, expires_at }: TemporaryTunnel, now: number) =>
   lease.state === "owner_disconnected" ||
   Date.parse(expires_at ?? lease.deadline) < now
 
+/** Whether a tunnel ended by itself, or a temporary one was stopped. */
+export const isOver = (tunnel: Tunnel, now: number) =>
+  isTemporary(tunnel) ? ended(tunnel, now) : Boolean(tunnel.expires_at) && Date.parse(tunnel.expires_at!) < now
+
 /** When an ended temporary tunnel stopped: its last renewal. */
 export const endedAt = (tunnel: TemporaryTunnel) => tunnel.lease.last_renewed_at
 
@@ -37,6 +41,12 @@ export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string }
       return { healthy: true, label: "Live" }
     case "pending":
       return { healthy: false, label: "Connecting" }
+    case "connecting": // a temporary one
+      return { healthy: false, label: "Starting" }
+    case "origin_unavailable":
+      return { healthy: false, label: "App not responding" }
+    case "owner_disconnected":
+      return { healthy: false, label: "Machine disconnected" }
     case "route_unavailable":
     case "origin_unreachable":
       return { healthy: false, label: "Can’t reach the service" }
@@ -46,6 +56,7 @@ export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string }
       return { healthy: false, label: "Region is down" }
     case "custom_domain_required":
       return { healthy: false, label: "Needs a domain" }
+    case "stopped":
     case "expired":
     case "tunnel_expired":
       return { healthy: false, label: "Ended" }
@@ -53,18 +64,6 @@ export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string }
       // A state this console doesn't know yet: plain words, never the server's code.
       return { healthy: false, label: "Not ready" }
   }
-}
-
-/**
- * Whether a temporary tunnel answers. The address only works once the edge route and the machine's
- * connection are both ready, and then only while the app on the machine is listening.
- */
-function temporaryState({ lease }: TemporaryTunnel): { healthy: boolean; label: string } {
-  if (lease.state === "owner_disconnected") return { healthy: false, label: "Machine disconnected" }
-  if (lease.state === "origin_unavailable") return { healthy: false, label: "App not responding" }
-  if (lease.state !== "ready") return { healthy: false, label: "Starting" }
-  if (lease.edge_state === "down" || lease.edge_state === "degraded") return { healthy: false, label: "Edge trouble" }
-  return { healthy: true, label: "Live" }
 }
 
 function Status({ healthy, label }: { healthy: boolean; label: string }) {
@@ -82,6 +81,5 @@ export const TunnelStatus = ({ tunnel, named }: { tunnel: Tunnel; named?: boolea
   const region = named && tunnel.desired_state !== "paused" && tunnel.summary_code === "region_down" && tunnel.region?.name
   return <Status healthy={healthy} label={region ? `The region ${region} is down` : label} />
 }
-export const TemporaryStatus = ({ tunnel }: { tunnel: TemporaryTunnel }) => <Status {...temporaryState(tunnel)} />
-/** The status of a temporary tunnel that is over. */
+/** The status of a tunnel that is over. */
 export const EndedStatus = () => <Status healthy={false} label="Ended" />

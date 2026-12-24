@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify preview list/status, exact stop/delete, and the declared TTL."""
+"""Verify that `pb tunnel` lists, shows and deletes a temporary tunnel, and its declared TTL."""
 import argparse
 import json
 import time
@@ -28,27 +28,26 @@ def main():
             return lease
 
         try:
-            for command in ['stop', 'delete']:
-                lease = create('5m')
-                identity = lease['id']
-                status = invoke(binary, 'preview', 'status', identity, '--json', timeout=20)
-                if status['id'] != identity or status['lease']['state'] != 'ready':
-                    raise RuntimeError('preview status did not identify the ready resource')
-                page = invoke(binary, 'preview', 'list', '--q', identity, '--json', timeout=20)
-                if [item['id'] for item in page['items']] != [identity]:
-                    raise RuntimeError('filtered preview list did not retain its exact resource')
-                stopped = invoke(binary, 'preview', command, identity, '--json', timeout=20)
-                receipt_value(stopped, 'stopped', identity)
-                status = invoke(binary, 'preview', 'status', identity, '--json', timeout=20)
-                if status['lease']['state'] != 'stopped':
-                    raise RuntimeError('preview stop/delete did not persist its documented stopped state')
-                owned.remove(identity)
+            lease = create('5m')
+            identity = lease['id']
+            status = invoke(binary, 'tunnel', 'show', identity, '--json', timeout=20)
+            if status['id'] != identity or status['lease']['state'] != 'ready':
+                raise RuntimeError('tunnel show did not identify the ready resource')
+            page = invoke(binary, 'tunnel', 'list', '--q', identity, '--json', timeout=20)
+            if [item['id'] for item in page['items']] != [identity]:
+                raise RuntimeError('filtered tunnel list did not retain its exact resource')
+            stopped = invoke(binary, 'tunnel', 'delete', identity, '--json', timeout=20)
+            receipt_value(stopped, 'stopped', identity)
+            status = invoke(binary, 'tunnel', 'show', identity, '--json', timeout=20)
+            if status['lease']['state'] != 'stopped':
+                raise RuntimeError('tunnel delete did not persist its documented stopped state')
+            owned.remove(identity)
             lease = create('60s')
             deadline = receipt_timestamp(lease['expires_at']).timestamp()
             if deadline - time.time() > 60:
                 raise RuntimeError('temporary tunnel extended its requested TTL')
             while time.time() < deadline + 30:
-                status = invoke(binary, 'preview', 'status', lease['id'], '--json', timeout=20)
+                status = invoke(binary, 'tunnel', 'show', lease['id'], '--json', timeout=20)
                 if status['lease']['state'] == 'expired':
                     owned.remove(lease['id'])
                     break
@@ -61,7 +60,7 @@ def main():
         finally:
             try:
                 for identity in owned:
-                    invoke(binary, 'preview', 'stop', identity, '--json', timeout=20)
+                    invoke(binary, 'tunnel', 'delete', identity, '--json', timeout=20)
             except Exception as error:
                 if failure is None:
                     raise

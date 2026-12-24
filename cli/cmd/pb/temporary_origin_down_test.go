@@ -16,7 +16,7 @@ func (f originCheckerFunc) CheckOrigin(ctx context.Context, target tunnellease.L
 	return f(ctx, target)
 }
 
-func TestPreviewOriginDownNamesAddressAndReason(t *testing.T) {
+func TestTemporaryOriginDownNamesAddressAndReason(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -32,14 +32,14 @@ func TestPreviewOriginDownNamesAddressAndReason(t *testing.T) {
 		return err
 	})
 	var out bytes.Buffer
-	if err := writePreviewOriginDown(context.Background(), &out, dial, target); err != nil {
+	if err := writeTemporaryOriginDown(context.Background(), &out, dial, target); err != nil {
 		t.Fatal(err)
 	}
 	if got := out.String(); !strings.Contains(got, "Your app at "+address+" isn't answering (connection refused)") {
 		t.Fatalf("message = %q", got)
 	}
 	out.Reset()
-	if err := writePreviewOriginDown(context.Background(), &out, originCheckerFunc(func(context.Context, tunnellease.LeaseTarget) error { return nil }), target); err != nil || out.Len() != 0 {
+	if err := writeTemporaryOriginDown(context.Background(), &out, originCheckerFunc(func(context.Context, tunnellease.LeaseTarget) error { return nil }), target); err != nil || out.Len() != 0 {
 		t.Fatalf("an app that answers again must print nothing: %q %v", out.String(), err)
 	}
 }

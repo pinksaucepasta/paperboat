@@ -298,7 +298,7 @@ func validateObservedLease(expected, observed Lease) error {
 	if !sameLeaseIdentity(expected, observed) {
 		return fmt.Errorf("%w: lease identity changed", ErrLeaseObserverBinding)
 	}
-	if observed.Generation < expected.Generation || leaseGenerationForID(observed.ID, observed.ETag) != observed.Generation {
+	if observed.Generation < expected.Generation {
 		return fmt.Errorf("%w: lease generation regressed", ErrLeaseObserverBinding)
 	}
 	return nil

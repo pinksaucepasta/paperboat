@@ -533,7 +533,7 @@ func TestTunnelV1RefusesRedirects(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	client := New(server.URL, config.Credential{AccessToken: "client-token"}, server.Client())
-	if _, err := client.GetTunnelV1(context.Background(), "tun_1"); !errors.Is(err, ErrTunnelRedirect) {
+	if _, err := client.GetTunnelV1(context.Background(), "tun_1"); !errors.Is(err, ErrRedirected) {
 		t.Fatalf("redirect error = %v", err)
 	}
 	if redirected != 0 {

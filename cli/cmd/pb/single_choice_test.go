@@ -127,9 +127,9 @@ func TestNoScreenOffersASingleChoice(t *testing.T) {
 			}
 			client := emptyAccountServer(t, data)
 			backend := func(*cobra.Command) (*api.Client, error) { return client, nil }
-			temporary := defaultPreviewDependencies()
+			temporary := defaultTunnelDependencies()
 			temporary.client = backend
-			command.SetContext(context.WithValue(command.Context(), previewDependenciesKey{}, temporary))
+			command.SetContext(context.WithValue(command.Context(), tunnelDependenciesKey{}, temporary))
 			command.SetContext(withTunnelDependencies(command.Context(), func(d *tunnelDependencies) { d.client = backend }))
 			command.SetContext(withHomeDependencies(command.Context(), func(d *homeDependencies) { d.backend = backend }))
 			view := homeView{loaded: true, favorites: favoriteSet{}, machines: test.machines}

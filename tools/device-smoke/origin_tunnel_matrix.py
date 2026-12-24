@@ -264,7 +264,7 @@ class Lab:
         if self.args.kind == 'temporary':
             if flags:
                 raise RuntimeError('a temporary tunnel has no origin TLS options: %s' % ' '.join(flags))
-            self.pb('preview', 'stop', route, timeout=120)
+            self.pb('tunnel', 'delete', route, timeout=120)
             host, _ = self.temporary(origin)
             self.moved_host = host
             time.sleep(4)
@@ -391,7 +391,7 @@ class Lab:
                 print('cleanup: tunnel %s not deleted: %s' % (name, exc), file=sys.stderr)
         for identity in self.temporaries:
             try:
-                self.inside(self.args.pb, 'preview', 'stop', identity, '--json', check=False, timeout=120)
+                self.inside(self.args.pb, 'tunnel', 'delete', identity, '--json', check=False, timeout=120)
             except Exception as exc:
                 print('cleanup: preview %s not stopped: %s' % (identity, exc), file=sys.stderr)
         if self.args.windows:

@@ -24,6 +24,8 @@ def receipt_timestamp(value):
 
 
 def receipt_value(receipt, field, expected_id=None):
+    if field == 'stopped' and isinstance(receipt, dict):
+        receipt = receipt.get('tunnel')  # `pb tunnel delete` answers a change: the tunnel and its operation
     if not isinstance(receipt, dict) or receipt.get('schema') != 'paperboat.tunnel/v1' or receipt.get('kind') != 'tunnel' \
             or not isinstance(receipt.get('lease'), dict):
         raise ValueError('missing canonical temporary tunnel resource')

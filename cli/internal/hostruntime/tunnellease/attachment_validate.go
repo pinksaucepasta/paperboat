@@ -15,26 +15,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
-
-func validateAttachmentTarget(target LeaseTarget) error {
-	if len(target.Scheme) == 0 || len(target.Scheme) > 32 || len(target.Address) == 0 || len(target.Address) > 512 || hasAttachmentControl(target.Scheme) || hasAttachmentControl(target.Address) {
-		return fmt.Errorf("%w: invalid attachment target", ErrAttachmentBinding)
-	}
-	switch strings.ToLower(target.Scheme) {
-	case "http", "https", "h2c", "tcp", "unix":
-		return nil
-	case "file":
-		if !inbox.ValidFileID(target.Address) {
-			return fmt.Errorf("%w: invalid inbox file id", ErrAttachmentBinding)
-		}
-		return nil
-	default:
-		return fmt.Errorf("%w: unsupported attachment target scheme", ErrAttachmentBinding)
-	}
-}
 
 // edgeTunnelEndpoint reports whether value is an edge carrier tunnel entry (scheme wss); one that
 // carriertunnel.ParseURL refuses for the edge target is an invalid admission.
@@ -89,15 +71,6 @@ func validAttachmentID(value string) bool {
 		}
 	}
 	return true
-}
-
-func hasAttachmentControl(value string) bool {
-	for _, char := range value {
-		if char < 0x20 || char == 0x7f {
-			return true
-		}
-	}
-	return false
 }
 
 func rejectAttachmentDuplicateFields(data []byte) error {

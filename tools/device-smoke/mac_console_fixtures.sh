@@ -39,7 +39,7 @@ temporary-up)
   echo "$id" >"$D/temporary.id"
   echo "TEMPORARY_ID=$id"; echo "TEMPORARY_HOST=$(jf 'd["stable_endpoint"].split("//")[1]' <<<"$json")" ;;
 temporary-down)
-  [ -f "$D/temporary.id" ] && "$PB" preview stop "$(cat "$D/temporary.id")" --json >/dev/null 2>&1
+  [ -f "$D/temporary.id" ] && "$PB" tunnel delete "$(cat "$D/temporary.id")" --json >/dev/null 2>&1
   rm -f "$D/temporary.id"; origin_down temporary-origin ;;
 tunnel-up)
   origin_up $PORT_T tunnel-origin || exit 1

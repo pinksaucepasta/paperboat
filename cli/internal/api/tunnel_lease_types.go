@@ -1,9 +1,7 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
@@ -36,31 +34,4 @@ type LeaseOwner struct {
 // MaxLeaseDomains bounds the custom domains of one temporary tunnel; the server decides which are allowed.
 const MaxLeaseDomains = 8
 
-var (
-	ErrTunnelLeaseInvalid      = errors.New("invalid temporary tunnel")
-	ErrTunnelLeaseETagRequired = errors.New("temporary tunnel ETag is required")
-)
-
-type tunnelLeaseCreateResponse struct {
-	Lease     *TunnelLease
-	Operation *TunnelOperation
-}
-
-// UnmarshalJSON takes either answer to a create: the tunnel, or the operation still making it.
-func (r *tunnelLeaseCreateResponse) UnmarshalJSON(raw []byte) error {
-	var discriminator struct {
-		Kind string `json:"kind"`
-	}
-	if err := json.Unmarshal(raw, &discriminator); err != nil {
-		return err
-	}
-	switch discriminator.Kind {
-	case tunnelv1.Kind:
-		r.Lease = new(TunnelLease)
-		return decodeTunnelLease(raw, r.Lease)
-	case "operation":
-		r.Operation = new(TunnelOperation)
-		return decodeTunnelLease(raw, r.Operation)
-	}
-	return fmt.Errorf("%w: unexpected response kind %q", ErrTunnelLeaseInvalid, discriminator.Kind)
-}
+var ErrTunnelLeaseInvalid = errors.New("invalid temporary tunnel")

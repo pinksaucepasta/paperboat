@@ -616,7 +616,7 @@ def run_business(c, a):
             c.api('DELETE', '/v1/teams/%s/audit-streams/%s' % (a.team, kind))
         for tid in tunnels:
             if tid:
-                c.pb('preview', 'stop', tid)
+                c.pb('tunnel', 'delete', tid)
         c.run(['bash', '-c', 'for f in .f19serve.pid .f19forward.pid; do [ -f $f ] && kill $(cat $f); done; rm -f f19recv.jsonl f19recv.fail .f19sig .f19hdr .f19*.pid'])
         c.pb('api-token', 'revoke', token, '--yes', '--workspace', a.team)
         c.run(['rm', '-f', '.f19tok', '.f19helper.py', '.f19api'])

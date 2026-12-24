@@ -89,8 +89,8 @@ def run(t):
         t.note('edges_reporting_to_api', len(here))
     marker = f'PB_G62_{t.unique("body")}'
     urls = {}
-    live = {'preview': [], 'tunnel': []}
-    t.cleanup(lambda: live['preview'] and machine.pb('preview', 'delete', live['preview'][0], timeout=90),
+    live = {'temporary': [], 'tunnel': []}
+    t.cleanup(lambda: live['temporary'] and machine.pb('tunnel', 'delete', live['temporary'][0], timeout=90),
               'delete the temporary')
     t.cleanup(lambda: live['tunnel'] and tunnel_row.confirmed(t, machine, 'tunnel', 'delete', live['tunnel'][0]),
               'delete the tunnel')
@@ -98,9 +98,9 @@ def run(t):
         port = machine.serve_http(marker)
     with t.step('a temporary tunnel and a public tunnel serve'):
         temporary = common.pb_json(t, machine, 'preview', str(port), '--background', '--ttl', '30m', '--json', timeout=180)
-        live['preview'].append(temporary['id'])
-        urls['preview'] = (temporary.get('url') or temporary.get('stable_endpoint') or '').rstrip('/') + '/'
-        t.check(urls['preview'].startswith('https://'), f'pb preview gave no https address: {sorted(temporary)}')
+        live['temporary'].append(temporary['id'])
+        urls['temporary'] = (temporary.get('url') or temporary.get('stable_endpoint') or '').rstrip('/') + '/'
+        t.check(urls['temporary'].startswith('https://'), f'pb preview gave no https address: {sorted(temporary)}')
         created = common.pb_json(t, machine, 'tunnel', 'create', t.unique('g62tun'), '--port', str(port),
                                  '--ttl', '1h', '--wait', '--timeout', '90s', '--json', timeout=180)
         live['tunnel'].append(created['tunnel']['id'])
@@ -156,9 +156,9 @@ def run(t):
         problems = served_problems(seen, 'after the control server is back')
         t.check(not problems, '; '.join(problems))
     with t.step('deleting the temporary tunnel drops it on the edge and leaves the tunnel serving', independent=True):
-        common.pb_json(t, machine, 'preview', 'delete', live['preview'][0], '--json', timeout=90)
-        live['preview'].clear()
-        t.wait_until(gone_status(urls['preview']), DROP_BOUND, 'the deleted temporary tunnel to answer 404', interval=2)
+        common.pb_json(t, machine, 'tunnel', 'delete', live['temporary'][0], '--json', timeout=90)
+        live['temporary'].clear()
+        t.wait_until(gone_status(urls['temporary']), DROP_BOUND, 'the deleted temporary tunnel to answer 404', interval=2)
         t.wait_until(common.serves(urls['tunnel'], marker), 30, 'the tunnel to keep serving', interval=2)
     with t.step('deleting the tunnel drops it on the edge', independent=True):
         tunnel_row.confirmed(t, machine, 'tunnel', 'delete', live['tunnel'][0])

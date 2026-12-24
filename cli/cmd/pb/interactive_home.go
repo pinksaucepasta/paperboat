@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 
@@ -233,7 +232,7 @@ func runHomeChild(ctx context.Context, parent *cobra.Command, args []string, inp
 
 // homeProgress names what a command run from a menu is doing, when it takes long enough to show.
 func homeProgress(args []string) string {
-	if args[0] == "preview" && !slices.Contains([]string{"stop", "status"}, args[1]) || args[0] == "tunnel" && args[1] == "create" {
+	if args[0] == "preview" || args[0] == "tunnel" && args[1] == "create" {
 		return "Making the link"
 	}
 	return "Running pb " + strings.Join(args[:min(2, len(args))], " ")

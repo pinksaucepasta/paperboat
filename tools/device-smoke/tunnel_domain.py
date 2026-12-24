@@ -5,7 +5,7 @@ Runs on an enrolled Linux machine. A workspace domain in the given DNS zone is a
 its records written through the fixtures endpoint (token file, zone name from the command line) and
 verified; a durable tunnel then serves a hostname under it over HTTPS, the domain refuses removal
 while used, and hostname and domain are removed. Before that `pb preview
---background` starts a temporary tunnel and `pb preview stop` ends it. Everything created (tunnel, domain,
+--background` starts a temporary tunnel and `pb tunnel delete` ends it. Everything created (tunnel, domain,
 DNS records) is removed on every exit path.
 """
 import argparse
@@ -88,13 +88,13 @@ def temporary_start_stop(binary, port):
         status, body = wait(lambda: (lambda r: r if r[0] == 200 else None)(fetch(endpoint)),
                             "the temporary's endpoint to serve", 90)
         assert body == BODY, 'the temporary tunnel served the wrong content'
-        stopped = invoke(binary, 'preview', 'stop', identifier, '--json', timeout=60)
-        assert stopped['id'] == identifier and stopped['lease']['state'] == 'stopped'
+        stopped = invoke(binary, 'tunnel', 'delete', identifier, '--json', timeout=60)
+        assert stopped['tunnel']['id'] == identifier and stopped['tunnel']['lease']['state'] == 'stopped'
         wait(lambda: fetch(endpoint)[0] != 200, 'the stopped endpoint to stop serving', 60)
         identifier = None
     finally:
         if identifier:
-            command_result(binary, 'preview', 'stop', identifier, '--json', timeout=60)
+            command_result(binary, 'tunnel', 'delete', identifier, '--json', timeout=60)
 
 
 def domain(binary, dns, port):
@@ -198,7 +198,7 @@ def help_and_errors(binary):
         text = missing.stdout + missing.stderr
         assert missing.returncode != 0 and text.strip() and not any(word in text for word in BAD), \
             row + ': a missing tunnel was not refused with a clear message'
-    unknown = command_result(binary, 'preview', 'stop', 'temporary_zz_missing', '--json', timeout=60)
+    unknown = command_result(binary, 'tunnel', 'delete', 'temporary_zz_missing', '--json', timeout=60)
     assert unknown.returncode != 0 and not any(word in unknown.stdout + unknown.stderr for word in BAD), \
         'stopping an unknown temporary tunnel was not refused cleanly'
 

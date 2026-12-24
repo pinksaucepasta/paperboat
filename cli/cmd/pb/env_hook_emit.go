@@ -232,7 +232,7 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 // workerLocalEndpoint reads the loopback address and owner-only control token
 // the runtime worker publishes in its state directory.
 func workerLocalEndpoint() (string, string, error) {
-	stateRoot, err := previewRuntimeStateRoot()
+	stateRoot, err := localRuntimeStateRoot()
 	if err != nil {
 		return "", "", err
 	}

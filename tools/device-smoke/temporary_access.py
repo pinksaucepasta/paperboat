@@ -71,7 +71,7 @@ def main():
             try:
                 for identity, flags in owned:
                     workspace = flags[-2:] if '--workspace' in flags else []
-                    invoke(binary, *workspace, 'preview', 'stop', identity, '--json', timeout=30)
+                    invoke(binary, *workspace, 'tunnel', 'delete', identity, '--json', timeout=30)
             except Exception as error:
                 if failure is None:
                     raise

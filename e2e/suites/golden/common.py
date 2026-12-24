@@ -50,10 +50,10 @@ KEY_HEADER = 'Paperboat-Access-Token'
 _ACCESS_KEYS = {}  # host of a public link -> the access key fetch() sends to it
 
 
-def access_key(t, device, kind, item, url, env=None):
-    """Makes an access key for the `kind` (tunnel or temporary tunnel) `item`, for fetch() to send to its address: the run's
+def access_key(t, device, item, url, env=None):
+    """Makes an access key for the tunnel `item`, for fetch() to send to its address: the run's
     accounts are on the Free plan, where a link is open to its people only and code needs a key. Returns the key."""
-    made = pb_json(t, device, kind, 'key', 'create', item, t.unique('key'), '--json', timeout=90, env=env)
+    made = pb_json(t, device, 'tunnel', 'key', 'create', item, t.unique('key'), '--json', timeout=90, env=env)
     _ACCESS_KEYS[urlsplit(url).hostname] = secret = t.secret(made['secret'])
     return secret
 

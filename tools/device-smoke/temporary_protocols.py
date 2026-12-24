@@ -163,7 +163,7 @@ def main():
             if lease is not None and args.tunnel:
                 confirmed('tunnel', 'delete', lease['id'])
             elif lease is not None:
-                invoke(binary, 'preview', 'stop', lease['id'], '--json', timeout=30)
+                invoke(binary, 'tunnel', 'delete', lease['id'], '--json', timeout=30)
         except Exception as error:
             if failure is None:
                 raise

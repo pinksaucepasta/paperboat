@@ -674,7 +674,7 @@ def edges_scenario():
             cell(s, 'F8-15 a new %s is served by every edge (%d) within %d s' % (kind, len(ips), BOTH_EDGES), len(ips) >= 2 and len(first) == len(ips),
                  'seconds to first 200 per edge: %s of %s' % (first, ips), evidence=bad)
     finally:
-        pb('preview', 'stop', temporary['id'], check=False)
+        pb('tunnel', 'delete', temporary['id'], check=False)
         origin.stop()
 
 
@@ -746,7 +746,7 @@ def edge_loss_scenario():
     finally:
         if blocked:
             unblock_edge(check=False)
-        pb('preview', 'stop', temporary['id'], check=False)
+        pb('tunnel', 'delete', temporary['id'], check=False)
         origin.stop()
 
 
@@ -798,7 +798,7 @@ def temporary_scenario():
              '%s %s sni=%s visit_handshakes=%d server=%s' % (status, response.getheader('X-Paperboat-Error'), TemporaryOrigin.sni, len(TemporaryOrigin.sni) - before, response.getheader('Server')))
     finally:
         for identity in temporaries:
-            pb('preview', 'stop', identity, check=False)
+            pb('tunnel', 'delete', identity, check=False)
         origin.stop()
         https.stop()
 

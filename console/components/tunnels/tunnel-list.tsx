@@ -6,7 +6,7 @@ import { useDeferredValue } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { formatCount } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
-import { hostOf, isWebAddress, originLabel, publicationsQuery, isTemporary, tunnelAddress, type TemporaryTunnel, type Tunnel } from "@/lib/tunnels"
+import { hostOf, isWebAddress, originLabel, publicationsQuery, isTemporary, tunnelAddress, type Tunnel } from "@/lib/tunnels"
 import { usePageParam } from "@/lib/use-page-param"
 import { useLastCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
@@ -20,14 +20,13 @@ import { ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RememberedEmpty } from "@/components/remembered-empty"
-import { RowMenus, type Entry } from "@/components/row-menus"
+import { RowMenus } from "@/components/row-menus"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { linkAudience, whoOpens } from "@/components/tunnels/free-browser-gate"
 import { AddressText } from "@/components/tunnels/link-page"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
-import { useTemporaryActions } from "@/components/tunnels/temporary-actions"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
-import { ended, EndedStatus, endsLabel, TemporaryStatus, TunnelStatus } from "@/components/tunnels/tunnel-status"
+import { EndedStatus, endsLabel, TunnelStatus } from "@/components/tunnels/tunnel-status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -182,11 +181,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
             ) : (
               shown.map((tunnel) => {
                 const machineName = scope ? undefined : (aliasOf(tunnel.created_by_host_id) ?? "")
-                return isTemporary(tunnel) ? (
-                  <TemporaryRow key={tunnel.id} tunnel={tunnel} now={now} machineName={machineName} />
-                ) : (
-                  <LastingRow key={tunnel.id} tunnel={tunnel} now={now} machineName={machineName} />
-                )
+                return <Row key={tunnel.id} link={tunnel} now={now} machineName={machineName} />
               })
             )}
           </tbody>
@@ -245,68 +240,18 @@ const typeOf = (tunnel: Tunnel) =>
 
 type RowProps = { now: number; machineName?: React.ReactNode }
 
-function LastingRow({ tunnel, ...props }: RowProps & { tunnel: Tunnel }) {
-  const status = <TunnelStatus tunnel={tunnel} />
-  const expired = Boolean(tunnel.expires_at) && Date.parse(tunnel.expires_at!) < props.now
-  return (
-    <Row
-      {...props}
-      {...useTunnelActions(tunnel)}
-      link={tunnel}
-      name={tunnel.name}
-      address={tunnelAddress(tunnel)}
-      // The type is beside it: no tcp:// here.
-      target={tunnel.target ? originLabel(tunnel.target).replace(/^(tcp|udp):\/\//, "") : "No routes"}
-      moreRoutes={(tunnel.route_count ?? 0) - 1}
-      status={status}
-      open={tunnel.desired_state === "active" && !expired}
-    />
-  )
-}
-
-function TemporaryRow({ tunnel, ...props }: RowProps & { tunnel: TemporaryTunnel }) {
-  const live = !ended(tunnel, props.now)
-  return (
-    <Row
-      {...props}
-      {...useTemporaryActions(tunnel, live)}
-      link={tunnel}
-      name={tunnel.name}
-      address={live ? tunnel.stable_endpoint : ""}
-      target={originLabel(tunnel.target)}
-      status={live ? <TemporaryStatus tunnel={tunnel} /> : <EndedStatus />}
-      open={live}
-    />
-  )
-}
-
-/** The one row both kinds share: its name opens its page, its address copies itself, and Open sits beside the menu. */
-function Row({
-  link,
-  now,
-  name,
-  address,
-  machineName,
-  target,
-  moreRoutes = 0,
-  status,
-  open,
-  entries,
-  dialogs,
-}: RowProps & {
-  link: Tunnel
-  name: string
-  /** Empty once a temporary one ended: the server sends none. */
-  address: string
-  target: string
-  /** How many routes it has besides the one to `target`. */
-  moreRoutes?: number
-  status: React.ReactNode
-  /** Whether its address is meant to answer now. */
-  open: boolean
-  entries: Entry[]
-  dialogs: React.ReactNode
-}) {
+/** A tunnel's name opens its page, its address copies itself, and Open sits beside the menu. */
+function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
+  const { entries, dialogs, over } = useTunnelActions(link)
+  const { name } = link
+  // The server sends none once a temporary one ended.
+  const address = over && isTemporary(link) ? "" : tunnelAddress(link)
+  // Whether its address is meant to answer now.
+  const open = link.desired_state === "active" && !over
+  // The type is beside it: no tcp:// here.
+  const target = link.target ? originLabel(link.target).replace(/^(tcp|udp):\/\//, "") : "No routes"
+  const moreRoutes = (link.route_count ?? 0) - 1
+  const status = over ? <EndedStatus /> : <TunnelStatus tunnel={link} />
   const ends = endsLabel(link, now)
   const type = typeOf(link)
   return (

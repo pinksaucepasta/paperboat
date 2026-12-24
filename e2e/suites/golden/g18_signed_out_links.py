@@ -40,13 +40,13 @@ def run(t):
         temporary_url = (temporary.get('url') or temporary.get('stable_endpoint') or '').rstrip('/')
         t.check(temporary_url.startswith('https://'), f'pb preview gave no https address: {sorted(temporary)}')
         if temporary.get('id'):
-            t.cleanup(lambda: machine.pb('preview', 'stop', temporary['id'], timeout=60), 'stop the temporary')
+            t.cleanup(lambda: machine.pb('tunnel', 'delete', temporary['id'], timeout=60), 'stop the temporary')
         created = common.pb_json(t, machine, 'tunnel', 'create', t.unique('gate'), '--port', str(port),
                                  '--ttl', '30m', '--wait', '--timeout', '90s', '--json', timeout=150)
         identity = created['tunnel']['id']
         t.cleanup(lambda: confirmed(t, machine, 'tunnel', 'delete', identity), f'tunnel {identity}')
-        items = {'preview': temporary['id'], 'tunnel': identity}
-        urls = {'preview': temporary_url + '/', 'tunnel': created['tunnel']['stable_endpoint'].rstrip('/') + '/'}
+        items = {'temporary tunnel': temporary['id'], 'tunnel': identity}
+        urls = {'temporary tunnel': temporary_url + '/', 'tunnel': created['tunnel']['stable_endpoint'].rstrip('/') + '/'}
         t.note('public_urls', ' '.join(urls.values()))
 
     def visit(who, session, engine):
@@ -69,17 +69,17 @@ def run(t):
     if not t.broken('origin-down'):
         for kind, url in urls.items():
             with t.step(f'{kind}: a script needs an access key', independent=True):
-                _access_key(t, machine, kind, items[kind], url, marker)
+                _access_key(t, machine, items[kind], url, marker)
 
         with t.step('the local app stopped: both URLs answer the typed origin page, never the body'):
             machine.stop_http(port)
             for kind, url in urls.items():
-                common.access_key(t, machine, kind, items[kind], url)
+                common.access_key(t, machine, items[kind], url)
                 t.wait_until(common.typed(url, 502, 'origin_refused', 'Nothing is listening'), 60,
                              f'{kind} {url} to answer origin_refused with the app stopped', interval=2)
 
 
-def _access_key(t, machine, kind, item, url, marker):
+def _access_key(t, machine, item, url, marker):
     def answers(expected, target=url, key=None):
         def probe():
             status, _, body = common.fetch(target, key=key)
@@ -88,13 +88,13 @@ def _access_key(t, machine, kind, item, url, marker):
         return probe
 
     t.wait_until(answers(401, key=''), 10, 'a request without a key to be refused')
-    key = common.access_key(t, machine, kind, item, url)
+    key = common.access_key(t, machine, item, url)
     t.wait_until(answers(200), 30, 'the key in the header to open the link')
     t.wait_until(answers(200, f'{url}?paperboat-access-token={key}', ''), 10, 'the key in the link to open it')
-    listed = common.pb_json(t, machine, kind, 'key', 'list', item, '--json', timeout=90)
+    listed = common.pb_json(t, machine, 'tunnel', 'key', 'list', item, '--json', timeout=90)
     t.check(len(listed['items']) == 1 and listed['items'][0].get('last_used_at') and key not in str(listed),
-            f'pb {kind} key list does not show one used key without its secret')
-    confirmed(t, machine, kind, 'key', 'delete', item, listed['items'][0]['id'])
+            'pb tunnel key list does not show one used key without its secret')
+    confirmed(t, machine, 'tunnel', 'key', 'delete', item, listed['items'][0]['id'])
     t.wait_until(answers(403), 10, 'the deleted key to be refused')
 
 

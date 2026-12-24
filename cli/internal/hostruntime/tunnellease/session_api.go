@@ -57,7 +57,7 @@ func (c *APILeaseClient) RenewLease(ctx context.Context, tunnelID, ownerSessionI
 	if err != nil {
 		return LeaseTerm{}, err
 	}
-	return LeaseTerm{Generation: leaseGenerationForID(renewed.ID, renewed.ETag), LeaseDeadline: renewed.LeaseDeadline, UserDeadline: renewed.UserDeadline}, nil
+	return LeaseTerm{Generation: renewed.Generation, LeaseDeadline: renewed.LeaseDeadline, UserDeadline: renewed.UserDeadline}, nil
 }
 
 // EndLease ends a tunnel this machine holds, with the machine's own proof.
@@ -69,8 +69,7 @@ func (c *APILeaseClient) Stop(ctx context.Context, lease Lease, idempotencyKey s
 	if c == nil || c.client == nil {
 		return fmt.Errorf("%w: API client is required", ErrSessionInvalid)
 	}
-	_, err := c.client.StopTunnelLease(ctx, LeaseToAPI(lease), idempotencyKey)
-	return err
+	return c.client.EndTunnelLease(ctx, lease.ID, lease.Generation, idempotencyKey)
 }
 
 // Get reads the current server-owned lease projection. It is intentionally a
@@ -90,16 +89,14 @@ func (c *APILeaseClient) Get(ctx context.Context, tunnelID string) (Lease, error
 
 // LeaseFromAPI is the daemon's view of a temporary tunnel.
 func LeaseFromAPI(value api.TunnelLease) Lease {
-	lease := Lease{
+	return Lease{
 		ID: value.ID, AccountID: value.AccountID, ActorID: value.ActorID,
 		OwnerMachineID: value.OwnerMachineID, OwnerSessionID: value.OwnerSessionID, OwnerSessionKind: value.OwnerSessionKind,
 		Target: LeaseTarget{Scheme: value.Target.Scheme, Address: value.Target.Address, HostHeader: value.Target.HostHeader}, AccessMode: value.AccessMode,
 		Endpoint: value.Endpoint, EndpointState: value.EndpointState, DomainCount: len(value.Domains), LeaseDeadline: value.LeaseDeadline,
 		UserDeadline: value.UserDeadline, State: value.State, CreatedAt: value.CreatedAt,
-		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL,
+		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL, Generation: value.Generation,
 	}
-	lease.Generation = leaseGenerationForID(lease.ID, lease.ETag)
-	return lease
 }
 
 // LeaseToAPI is the document LeaseFromAPI read.
@@ -107,7 +104,7 @@ func LeaseToAPI(value Lease) api.TunnelLease {
 	return api.TunnelLease{
 		ID: value.ID, AccountID: value.AccountID, ActorID: value.ActorID,
 		OwnerMachineID: value.OwnerMachineID, OwnerSessionID: value.OwnerSessionID, OwnerSessionKind: value.OwnerSessionKind,
-		Target: api.TunnelTarget{Scheme: value.Target.Scheme, Address: value.Target.Address, HostHeader: value.Target.HostHeader}, AccessMode: value.AccessMode,
+		Target: value.Target.wire(), AccessMode: value.AccessMode,
 		Endpoint: value.Endpoint, EndpointState: value.EndpointState, LeaseDeadline: value.LeaseDeadline,
 		UserDeadline: value.UserDeadline, State: value.State, CreatedAt: value.CreatedAt,
 		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL,
@@ -117,6 +114,10 @@ func LeaseToAPI(value Lease) api.TunnelLease {
 
 func (r LeaseRequest) owner() api.LeaseOwner {
 	return api.LeaseOwner{OwnerMachineID: r.OwnerMachineID, OwnerSessionID: r.OwnerSessionID, OwnerSessionKind: r.OwnerSessionKind}
+}
+
+func (t LeaseTarget) wire() api.TunnelTarget {
+	return api.TunnelTarget{Scheme: t.Scheme, Address: t.Address, HostHeader: t.HostHeader}
 }
 
 func (t LeaseTarget) origin() api.TunnelOriginInput {

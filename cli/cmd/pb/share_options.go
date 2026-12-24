@@ -33,8 +33,8 @@ func (o shareOptions) args() []string {
 	var args []string
 	if o.name != "" {
 		origin := o.target
-		if parsed, err := parsePreviewTarget(origin); err == nil {
-			origin = formatPreviewTarget(parsed)
+		if parsed, err := parseTemporaryTarget(origin); err == nil {
+			origin = formatTemporaryTarget(parsed)
 		}
 		args = []string{"tunnel", "create", o.name, "--from", origin}
 	} else {
@@ -133,7 +133,7 @@ func (f *shareForm) cycle(id string, delta int) []selector.Item {
 // typed takes a duration of the person's own, such as 45m.
 func (f *shareForm) typed(value string) []selector.Item {
 	duration, err := time.ParseDuration(strings.TrimSpace(value))
-	if err != nil || duration <= 0 || duration > previewMaximumTTL || f.options.name != "" || f.fixed {
+	if err != nil || duration <= 0 || duration > temporaryMaximumTTL || f.options.name != "" || f.fixed {
 		return nil
 	}
 	return []selector.Item{{ID: "for:" + strings.TrimSpace(value), Title: "Stop after " + strings.TrimSpace(value), Action: true}}
@@ -189,7 +189,7 @@ func (f *shareForm) askName(command *cobra.Command) error {
 }
 
 func shareWithOptions(command *cobra.Command, target string, defaults policy.DefaultAccess) error {
-	parsed, err := parsePreviewTarget(target)
+	parsed, err := parseTemporaryTarget(target)
 	if err != nil {
 		return err
 	}
@@ -245,7 +245,7 @@ func linkItems(link shareLink) []selector.Item {
 			items = append(items, selector.Item{ID: "permanent", Title: "Make permanent", Description: "The same link without a time limit"})
 		}
 		return append(items,
-			selector.Item{ID: "details", Title: "Details", Description: "Address, target and expiry"},
+			selector.Item{ID: "status", Title: "Details", Description: "Address, health and expiry"},
 			selector.Item{ID: "stop", Title: "Stop sharing", Description: "The link stops working"},
 		)
 	}
@@ -271,15 +271,13 @@ func runLinkAction(command *cobra.Command, link shareLink, action string) (share
 	case "permanent":
 		changed, err := makeLinkPermanent(command, link)
 		return changed, false, err
-	case "details":
-		return link, false, runHomeResult(command, []string{"preview", "status", link.id})
 	case "stop":
 		if err := confirmHomeAction(command, "Stop sharing?", link.url+" stops working for everyone."); err != nil {
 			return link, false, err
 		}
-		return link, true, runHomeResult(command, []string{"preview", "stop", link.id})
+		return link, true, runHomeResult(command, []string{"tunnel", "delete", link.id})
 	case "status":
-		return link, false, runHomeResults(command, "Tunnel "+link.name, []string{"tunnel", "show", link.id}, []string{"tunnel", "status", link.id})
+		return link, false, runHomeResults(command, "Tunnel "+firstNonEmpty(link.name, link.url), []string{"tunnel", "show", link.id}, []string{"tunnel", "status", link.id})
 	case "route", "domain":
 		client, err := tunnelDependenciesOf(command.Context()).client(command)
 		if err != nil {
@@ -326,7 +324,7 @@ func savePermanentLink(command *cobra.Command, link shareLink, access, name stri
 				return err
 			}
 		}
-		out, err := makePreviewPermanent(ctx, command, link.id, name)
+		out, err := makeTunnelPermanent(ctx, command, link.id, name)
 		if err == nil {
 			target, here := link.target, link.here
 			link = tunnelShareLink(out.Tunnel)
@@ -384,7 +382,7 @@ func changeLink(command *cobra.Command, link shareLink) (shareLink, error) {
 		return link, err
 	}
 	if form.options.lifetime == lifetimeWindow {
-		if err := runHomeResult(command, []string{"preview", "stop", link.id}); err != nil {
+		if err := runHomeResult(command, []string{"tunnel", "delete", link.id}); err != nil {
 			return link, err
 		}
 		return link, makeLink(command, form.options)
@@ -393,7 +391,7 @@ func changeLink(command *cobra.Command, link shareLink) (shareLink, error) {
 	if err != nil {
 		return link, err
 	}
-	stopErr := runHomeResult(command, []string{"preview", "stop", link.id})
+	stopErr := runHomeResult(command, []string{"tunnel", "delete", link.id})
 	copyLink(command, created.url)
 	return created, stopErr
 }

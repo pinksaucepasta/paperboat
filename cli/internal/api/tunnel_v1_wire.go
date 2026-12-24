@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -226,97 +224,25 @@ func decodeTunnelData(raw json.RawMessage, out any) error {
 }
 
 func (c *Client) doTunnelRequest(ctx context.Context, method, requestPath string, body any, out any, headers http.Header, responseHeaders *http.Header) error {
-	if c == nil || strings.TrimSpace(c.baseURL) == "" {
-		return errors.New("paperboat-server base URL is not configured")
-	}
 	if requestPath == "" || !strings.HasPrefix(requestPath, "/v1/") || strings.ContainsAny(requestPath, "\x00\r\n") || strings.Contains(requestPath, "://") {
 		return errors.New("invalid tunnel API path")
 	}
-	var err error
-	requestPath, err = c.workspaceRequestPath(requestPath)
+	req, encodedBody, requestSupportReference, requestPath, err := c.newRequest(ctx, method, requestPath, body, headers)
 	if err != nil {
 		return err
 	}
-	var encodedBody []byte
-	if body != nil {
-		var err error
-		encodedBody, err = json.Marshal(body)
-		if err != nil {
-			return fmt.Errorf("encode tunnel request body: %w", err)
-		}
-		if len(encodedBody) > maxTunnelRequestBytes {
-			return ErrUnsafeTunnelResponse
-		}
+	if len(encodedBody) > maxTunnelRequestBytes {
+		return ErrUnsafeTunnelResponse
 	}
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(encodedBody)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+requestPath, reader)
+	machineToken, err := c.signRequest(req, encodedBody)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "paperboat/"+buildinfo.Version)
-	req.Header.Set("X-Paperboat-Client", "paperboat")
-	req.Header.Set("X-Paperboat-Protocol", buildinfo.ProtocolVersion)
-	requestSupportReference := supportref.FromContext(ctx)
-	if requestSupportReference == "" {
-		requestSupportReference = supportref.New()
-	}
-	if requestSupportReference != "" {
-		req.Header.Set(supportref.Header, requestSupportReference)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if err := c.authorizeUserRequest(req); err != nil {
-		return err
-	}
-	for key, values := range headers {
-		for _, value := range values {
-			req.Header.Add(key, value)
-		}
-	}
-	machineToken := ""
-	if c.signsAsMachine(ctx, method, req.URL.Path) {
-		token, tokenErr := c.machineAuth.Token(ctx)
-		machineToken = token
-		if tokenErr != nil {
-			return fmt.Errorf("machine authentication token: %w", tokenErr)
-		}
-		if strings.TrimSpace(token) == "" {
-			return errors.New("machine authentication token is empty")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("X-Paperboat-Machine-Identity", token)
-		operationID := strings.TrimSpace(req.Header.Get("Idempotency-Key"))
-		if operationID == "" {
-			return errors.New("machine-authenticated mutation requires Idempotency-Key")
-		}
-		// Match the canonical route path used by the server verifier; the
-		// signed body carries workspace selection independently of the query.
-		proof, proofErr := c.machineAuth.Proof(ctx, operationID, method, req.URL.Path, encodedBody)
-		if proofErr != nil {
-			return fmt.Errorf("machine authentication proof: %w", proofErr)
-		}
-		if len(proof) == 0 {
-			return errors.New("machine authentication proof is empty")
-		}
-		req.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
-	}
-	httpClient := c.http
-	if httpClient == nil {
-		httpClient = defaultHTTPClient()
-	}
-	// Clone the configured client so this request cannot inherit the default
-	// redirect-following behavior, and never send auth headers to a Location.
-	redirectSafeClient := *httpClient
-	redirectSafeClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return ErrTunnelRedirect }
-	resp, err := redirectSafeClient.Do(req)
+	resp, err := c.send(req)
 	if err != nil {
-		if errors.Is(err, ErrTunnelRedirect) {
-			return ErrTunnelRedirect
+		var lost *ResponseLostError
+		if errors.Is(err, ErrRedirected) || errors.As(err, &lost) {
+			return err
 		}
 		return fmt.Errorf("call %s %s: %w", method, requestPath, err)
 	}
@@ -358,7 +284,7 @@ func (c *Client) doTunnelRequest(ctx context.Context, method, requestPath string
 		if code == "" {
 			code = "server_error"
 		}
-		return c.workspaceRequestError(requestPath, &APIError{Status: resp.StatusCode, Code: code, Message: apiErrorMessageFor(code, resp.StatusCode, details), ServerMessage: BoundedServerMessage(envelope.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, envelope.Error.SupportReference, requestSupportReference), Details: details, cause: errorreport.HTTPStatusFailure(resp)})
+		return c.workspaceRequestError(requestPath, &APIError{Status: resp.StatusCode, Code: code, Message: apiErrorMessageFor(code, resp.StatusCode, details), ServerMessage: BoundedServerMessage(envelope.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, envelope.Error.SupportReference, requestSupportReference), Details: details, RetryAfter: retryAfter(resp.Header), Needed: neededPath(requestPath), cause: errorreport.HTTPStatusFailure(resp)})
 	}
 	if out == nil {
 		return nil

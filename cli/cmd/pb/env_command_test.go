@@ -357,11 +357,11 @@ func TestEnvironmentVariableUnsetCommandUsesEncryptedManagerAndYes(t *testing.T)
 
 	configPath := filepath.Join(shorttemp.Dir(t), "config.json")
 	var preview bytes.Buffer
-	previewCommand := newEnvironmentTestCommand(strings.NewReader(""), &preview)
-	previewCommand.SetContext(ctx)
-	previewCommand.Flags().String("config", configPath, "")
-	addYesFlag(previewCommand)
-	if err := unsetEnvironmentVariableForScope(previewCommand, "", "", "API_MODE"); err == nil || err.(exitCodeError).code != 2 {
+	temporaryCommandOf := newEnvironmentTestCommand(strings.NewReader(""), &preview)
+	temporaryCommandOf.SetContext(ctx)
+	temporaryCommandOf.Flags().String("config", configPath, "")
+	addYesFlag(temporaryCommandOf)
+	if err := unsetEnvironmentVariableForScope(temporaryCommandOf, "", "", "API_MODE"); err == nil || err.(exitCodeError).code != 2 {
 		t.Fatalf("unconfirmed error=%v", err)
 	}
 	if len(fixture.control.recordRequests) != 1 || len(fixture.control.sourceRefreshes) != 0 {

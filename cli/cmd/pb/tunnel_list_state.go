@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
 )
 
@@ -55,7 +56,11 @@ func tunnelState(tunnel api.Tunnel) string {
 	if tunnel.Lease == nil {
 		return tunnel.DesiredState
 	}
-	return "temporary, " + strings.ReplaceAll(tunnel.Lease.State, "_", " ")
+	state := "temporary, " + strings.ReplaceAll(tunnel.Lease.State, "_", " ")
+	if link := shareLinkOf(tunnel, ""); link.deadline != nil && link.deadline.After(serverclock.Now()) {
+		state += ", ends " + relativeTime(link.deadline)
+	}
+	return state
 }
 
 func tunnelListCommand() *cobra.Command {
@@ -145,7 +150,7 @@ func tunnelStateCommand(action string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if action == "delete" {
+		if action == "delete" && current.Lease == nil { // a temporary one ends by itself anyway
 			if err := confirmMutation(command, "tunnel-delete:"+current.ID+":"+current.ETag, fmt.Sprintf("Delete tunnel %s (%s)? Endpoints, routes and domain bindings will be removed. User-owned DNS records and audit history remain.", current.Name, current.ID)); err != nil {
 				return err
 			}

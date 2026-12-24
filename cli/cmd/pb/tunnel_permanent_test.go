@@ -41,7 +41,7 @@ func permanentETag(generation int) string {
 }
 
 func (a *permanentAPI) lease() leaseDocument {
-	lease := previewCommandLease("prv_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
+	lease := temporaryCommandLease("prv_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 	if a.target == "file" {
 		lease["target"] = map[string]string{"scheme": "file", "address": "item_1"}
 	}
@@ -119,7 +119,7 @@ func (a *permanentAPI) context(t *testing.T) context.Context {
 
 func runMakePermanent(t *testing.T, a *permanentAPI, args ...string) (string, error) {
 	t.Helper()
-	command := previewCobraCommandV1()
+	command := temporaryCommand()
 	var output bytes.Buffer
 	command.SetOut(&output)
 	command.SetErr(io.Discard)
@@ -173,7 +173,7 @@ func TestMakePermanentRefusalsArePlainSentences(t *testing.T) {
 }
 
 // The link menu and the Change form both make the temporary tunnel permanent in place, from any computer; nothing is stopped.
-func TestScreensMakeAPreviewPermanentInPlace(t *testing.T) {
+func TestScreensMakeATemporaryPermanentInPlace(t *testing.T) {
 	const call = `POST /v1/tunnels/prv_1/make-permanent {"name":"web"}`
 	for name, test := range map[string]struct {
 		steps []menuStep
@@ -272,7 +272,7 @@ func newOwnerLeases(t *testing.T) http.Handler {
 
 // A foreground `pb preview` whose temporary tunnel became a lasting one ends with exit 0 and says so, whichever part of it notices
 // first; any other end stays the failure it was.
-func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
+func TestForegroundTemporaryMadePermanentEndsCleanly(t *testing.T) {
 	watched := func(ctx context.Context, reader tunnellease.LeaseReader, id string) error {
 		_, err := reader.Get(ctx, id)
 		return err
@@ -311,13 +311,13 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("ETag", permanentETag(1))
 				w.Header().Set("X-Paperboat-Operation-ID", "operation_tunnel_cli_1")
-				_ = json.NewEncoder(w).Encode(map[string]any{"data": previewCommandLease("prv_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")})
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": temporaryCommandLease("prv_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")})
 			}))
 			defer created.Close()
 			client := api.New(created.URL, config.Credential{AccessToken: "token"}, created.Client())
 			printed := make(chan struct{})
 			firstPrint := sync.OnceFunc(func() { close(printed) })
-			deps := defaultPreviewDependencies()
+			deps := defaultTunnelDependencies()
 			deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 			deps.machineID = func() (string, error) { return "machine_cli", nil }
 			deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
@@ -333,7 +333,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			command := previewCobraCommandV1()
+			command := temporaryCommand()
 			var output, errors bytes.Buffer
 			command.SetOut(io.MultiWriter(&output, writerFunc(func(p []byte) (int, error) {
 				if test.stopped {
@@ -349,7 +349,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 				args = append(args, "--json")
 			}
 			command.SetArgs(args)
-			err = command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps))
+			err = command.ExecuteContext(context.WithValue(ctx, tunnelDependenciesKey{}, deps))
 			// Handed to this computer's service, which serves on until the tunnel does, instead of ended here.
 			if handed := owners.count(http.MethodPatch) == 1; handed != test.permanent {
 				t.Fatalf("owner lease calls %v", owners.methods())
@@ -374,10 +374,10 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 	}
 }
 
-func TestLiveViewEndsWhenItsPreviewBecameATunnel(t *testing.T) {
-	model := previewConsoleModel{ctx: t.Context(), lease: tunnellease.Lease{State: "ready"}, input: textinput.New()}
-	next, command := model.Update(previewConsoleStatus{lease: api.TunnelLease{State: "ready", Permanent: true}})
-	if ended := next.(previewConsoleModel); command == nil || !ended.stopped || !errors.Is(ended.outcome.err, errPreviewMadePermanent) {
+func TestLiveViewEndsWhenItsTemporaryBecameATunnel(t *testing.T) {
+	model := temporaryConsoleModel{ctx: t.Context(), lease: tunnellease.Lease{State: "ready"}, input: textinput.New()}
+	next, command := model.Update(temporaryConsoleStatus{lease: api.TunnelLease{State: "ready", Permanent: true}})
+	if ended := next.(temporaryConsoleModel); command == nil || !ended.stopped || !errors.Is(ended.outcome.err, errTunnelMadePermanent) {
 		t.Fatalf("the view stayed open: %+v", ended.outcome)
 	}
 }
@@ -410,7 +410,7 @@ func TestNoCommandHasEphemeralOrDuration(t *testing.T) {
 }
 
 // pb preview and pb tunnel create list the settings both have first, in one order and with one sentence each.
-func TestPreviewAndTunnelShareTheirSettings(t *testing.T) {
+func TestTemporaryAndTunnelShareTheirSettings(t *testing.T) {
 	shared := []string{"public", "private", "team", "allow", "ttl", "domain", "host-header"}
 	usage := func(command *cobra.Command) (names, texts []string) {
 		command.Flags().VisitAll(func(flag *pflag.Flag) {
@@ -420,11 +420,11 @@ func TestPreviewAndTunnelShareTheirSettings(t *testing.T) {
 		})
 		return names, texts
 	}
-	previewNames, previewTexts := usage(previewCobraCommandV1())
+	temporaryNames, temporaryTexts := usage(temporaryCommand())
 	tunnelNames, tunnelTexts := usage(tunnelCreateCommand())
 	n := len(shared)
-	if !slices.Equal(previewNames[:n], shared) || !slices.Equal(tunnelNames[:n], shared) || !slices.Equal(previewTexts[:n], tunnelTexts[:n]) {
-		t.Fatalf("temporary tunnel %q\ntunnel %q", previewNames, tunnelNames)
+	if !slices.Equal(temporaryNames[:n], shared) || !slices.Equal(tunnelNames[:n], shared) || !slices.Equal(temporaryTexts[:n], tunnelTexts[:n]) {
+		t.Fatalf("temporary tunnel %q\ntunnel %q", temporaryNames, tunnelNames)
 	}
 }
 

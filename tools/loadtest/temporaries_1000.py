@@ -42,10 +42,10 @@ def delete_tunnel(i):
 
 
 def pages(state=None):
-    """Every page of `pb preview list` (200 each); yields (temporary tunnels, server total)."""
+    """Every page of `pb tunnel list` (200 each); yields (temporary tunnels, server total)."""
     cursor = None
     while True:
-        args = ["preview", "list", "--json", "--limit", "200"] + (["--state", state] if state else []) + (["--cursor", cursor] if cursor else [])
+        args = ["tunnel", "list", "--json", "--limit", "200"] + (["--state", state] if state else []) + (["--cursor", cursor] if cursor else [])
         page = json.loads(run(args, timeout=300).stdout)
         rows = page.get("items") or []
         yield rows, page.get("total", len(rows))
@@ -55,12 +55,12 @@ def pages(state=None):
 
 
 def live_ids():
-    return [row["id"] for rows, _ in pages() for row in rows if row["state"] not in ("stopped", "expired")]
+    return [row["id"] for rows, _ in pages() for row in rows if row.get("lease")]
 
 
 def total():
-    """The server's count of temporary tunnels in one request."""
-    return json.loads(run(["preview", "list", "--json", "--limit", "1"]).stdout).get("total")
+    """How many temporary tunnels are live."""
+    return len(live_ids())
 
 
 def main():
@@ -104,7 +104,7 @@ def main():
         parallel = int(sys.argv[2])
         ids = live_ids()
         with concurrent.futures.ThreadPoolExecutor(parallel) as pool:
-            failed = [i for i, done in zip(ids, pool.map(lambda i: run(["preview", "delete", i]).returncode, ids)) if done]
+            failed = [i for i, done in zip(ids, pool.map(lambda i: run(["tunnel", "delete", i]).returncode, ids)) if done]
         print(json.dumps({"deleted": len(ids) - len(failed), "failed": failed[:5], "live_after": len(live_ids())}))
     else:
         sys.exit(__doc__)

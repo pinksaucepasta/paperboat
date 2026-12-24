@@ -477,7 +477,7 @@ test_temporary() { # on a Unix device: serve a marker on loopback, publish, fetc
     else record "temporary:$d" FAIL $(( $(now)-t0 )) "URL did not serve marker"; fi
   fi
   if [ -n "$id" ]; then
-    stopped=$(pb_on "$d" preview stop "$id" --json 2>"$(diag_file "temporary-stop-$id")")
+    stopped=$(pb_on "$d" tunnel delete "$id" --json 2>"$(diag_file "temporary-stop-$id")")
     status=$?
     if [ "$status" = 0 ] && python3 "$HERE/temporary_receipt.py" stopped "$id" <<<"$stopped" >/dev/null 2>&1; then
       record "cleanup-temporary:$d" PASS $(( $(now)-t0 ))
