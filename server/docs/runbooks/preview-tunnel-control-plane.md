@@ -247,6 +247,9 @@ distribution handler, and edge broker must all be composed together.
    server finds the zone of each of its domains itself and refuses names outside them.
    Grant a Cloudflare token DNS Edit and Zone Read on every one of these zones.
    Records are noted in `paperboat.dns_records`; one that is not there is never deleted.
+   At companies whose module may delete a whole name (all but Cloudflare), a certificate record
+   beside somebody else's TXT record stays. It harms nobody; the admin panel's problems page counts
+   these (`kept_at`), and the server tries again every 15 minutes.
    Do not add platform `_acme-challenge` CNAMEs or grant DNS credentials to an edge.
 
 ### Read-only rollout gates

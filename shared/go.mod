@@ -74,7 +74,6 @@ require (
 	github.com/libdns/porkbun v1.1.0
 	github.com/libdns/powerdns v0.1.4
 	github.com/libdns/pph v0.0.3
-	github.com/libdns/regery v1.1.0
 	github.com/libdns/regfish v0.2.0
 	github.com/libdns/rfc2136 v1.0.1
 	github.com/libdns/route53 v1.6.3

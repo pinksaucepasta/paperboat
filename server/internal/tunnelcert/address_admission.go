@@ -24,7 +24,7 @@ const (
 )
 
 // AddressPublicationError lets the reconciler branch without parsing provider
-// text. Detail never holds the key: it is ours, or the DNS company's answer as dnsrecords.Error masks it.
+// text. Detail is always our own text, never the DNS company's.
 type AddressPublicationError struct {
 	Kind   AddressPublicationErrorKind
 	Detail string

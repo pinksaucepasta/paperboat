@@ -11,7 +11,8 @@ CREATE TABLE paperboat.dns_records (
  owner_id text NOT NULL,
  generation bigint NOT NULL CHECK (generation > 0),
  created_at timestamptz NOT NULL DEFAULT now(),
- added_at timestamptz, -- when the company confirmed it
+ added_at timestamptz, -- when the company confirmed it; without it the record is never deleted
+ kept_at timestamptz, -- when it was not deleted, because the name also has records of somebody else
  UNIQUE (name, type, value)
 );
 CREATE INDEX dns_records_owner ON paperboat.dns_records (owner_id, created_at);

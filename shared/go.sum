@@ -564,8 +564,6 @@ github.com/libdns/powerdns v0.1.4 h1:QdQ+FL2t5ky2UYiWSodbz2HOwQkCWpd+WGa4OoWGpBk
 github.com/libdns/powerdns v0.1.4/go.mod h1:kTRi2e4sCcValWW6iWwyfcvFXvlxl1mn83vDAgq8bhA=
 github.com/libdns/pph v0.0.3 h1:Wh7be7+8/IpxziCaK2396S6EeML5Zwpg8/4VjknNeUc=
 github.com/libdns/pph v0.0.3/go.mod h1:Z6F9XxtDV6Z5/kHEsGW2Dkvkd884fC/2AkXqMjIPjqY=
-github.com/libdns/regery v1.1.0 h1:BLZIU1ZxLgvBwA12Zd0sNJgu61hF4acgY7/ooM47ohQ=
-github.com/libdns/regery v1.1.0/go.mod h1:fVqk+Ii/nCGceHqASoE79QIZy1roYKcXulpJyKOvOks=
 github.com/libdns/regfish v0.2.0 h1:36juROqvwPibV9CDtN4mPKak7U50Hx6Qge84qadAj50=
 github.com/libdns/regfish v0.2.0/go.mod h1:iIwoGfeCCic9tldGjndhX1Px6QK0XPpvLywdV4B1kg4=
 github.com/libdns/rfc2136 v1.0.1 h1:aiztZgzI2cd9FAtBNPILz01mQcZs1jMqJ467KKI4UQ0=

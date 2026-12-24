@@ -24,6 +24,11 @@ const (
 	defaultPropagationWait = 2 * time.Minute
 	// lateListing is how long a company may take to list a record it confirmed; until then it is not made a second time.
 	lateListing = 2 * time.Minute
+	// lostAnswer is how long a record that then appears is taken for the one whose answer was lost. It was not there before the try.
+	lostAnswer = 10 * time.Minute
+	// nameLock is the seed of a name's lock, which AddressReconciler takes too: whoever looks at a name's records and then changes
+	// them holds it, on every server.
+	nameLock = 172
 	// addressCallTimeout bounds one address change at a company that needs several requests for it.
 	addressCallTimeout = 20 * time.Second
 	// challengeOwner owns every certificate record.
@@ -134,11 +139,41 @@ func (p *DNSRecords) zone(ctx context.Context, name string) (string, error) {
 	return zone, nil
 }
 
-// remember writes the row of a record that is about to be made. waiting is true when the company confirmed the same record a
-// moment ago and may not list it yet.
+// note is a row of dns_records: a record this server made, or tried to.
+type note struct {
+	id, zone, owner string
+	record          dnsrecords.Record
+	generation      int64
+	confirmed       bool // the company confirmed it; only such a record is ever deleted
+	recent          bool // tried within lostAnswer
+}
+
+func (p *DNSRecords) notes(ctx context.Context, where string, args ...any) ([]note, error) {
+	rows, err := p.database.Pool().Query(ctx, fmt.Sprintf(`SELECT id,zone,owner_id,name,type,value,generation,added_at IS NOT NULL,created_at>now()-interval '%d seconds'
+ FROM paperboat.dns_records WHERE `, int(lostAnswer.Seconds()))+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (n note, err error) {
+		return n, row.Scan(&n.id, &n.zone, &n.owner, &n.record.Name, &n.record.Type, &n.record.Value, &n.generation, &n.confirmed, &n.recent)
+	})
+}
+
+// others are the other records made here of the name and type of n.
+func (p *DNSRecords) others(ctx context.Context, n note) ([]dnsrecords.Record, error) {
+	noted, err := p.notes(ctx, `name=$1 AND type=$2 AND id<>$3 AND added_at IS NOT NULL`, n.record.Name, n.record.Type, n.id)
+	records := make([]dnsrecords.Record, len(noted))
+	for i, o := range noted {
+		records[i] = o.record
+	}
+	return records, err
+}
+
+// remember writes the row of a record that is about to be made: the caller looked, and the name does not have it. waiting is true
+// when the company confirmed the same record a moment ago and may not list it yet.
 func (p *DNSRecords) remember(ctx context.Context, zone string, record dnsrecords.Record, owner string, generation uint64) (id string, waiting bool, err error) {
 	err = p.database.Pool().QueryRow(ctx, `INSERT INTO paperboat.dns_records AS r (id,zone,name,type,value,owner_id,generation) VALUES ($1,$2,$3,$4,$5,$6,$7)
- ON CONFLICT (name,type,value) DO UPDATE SET generation=excluded.generation,created_at=now() WHERE r.owner_id=excluded.owner_id
+ ON CONFLICT (name,type,value) DO UPDATE SET generation=excluded.generation,created_at=now(),kept_at=NULL WHERE r.owner_id=excluded.owner_id
  RETURNING id,coalesce(added_at>now()-make_interval(secs=>$8),false)`, newRecordID(), zone, record.Name, record.Type, record.Value, owner, int64(generation), lateListing.Seconds()).Scan(&id, &waiting)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, addressError(AddressPublicationConflict, "the same record is made for another owner")
@@ -152,19 +187,34 @@ func newRecordID() string {
 	return hex.EncodeToString(id[:])
 }
 
-func (p *DNSRecords) confirm(ctx context.Context, id string) error {
-	// The record exists now, also when the caller's time is over.
+// add sends a remembered record. When the company refuses it, a record like it that appears later is somebody else's, so the row
+// goes; only after a lost answer (lost) it stays.
+func (p *DNSRecords) add(ctx context.Context, zone, id string, record dnsrecords.Record) (lost bool, err error) {
+	if err = p.account.Add(ctx, zone, record); err == nil {
+		return false, p.confirm(ctx, id)
+	}
+	var failure *dnsrecords.Error
+	status, _ := ctx.Value(callStatusKey{}).(*callStatus)
+	if errors.As(err, &failure) && failure.Lost || status.sentAgain() {
+		return true, err
+	}
+	return false, errors.Join(err, p.write(ctx, `DELETE FROM paperboat.dns_records WHERE id=$1 AND added_at IS NULL`, id))
+}
+
+// write changes one row to what is so at the company, also when the caller's time is over.
+func (p *DNSRecords) write(ctx context.Context, statement string, args ...any) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, err := p.database.Pool().Exec(ctx, `UPDATE paperboat.dns_records SET added_at=now() WHERE id=$1`, id)
+	_, err := p.database.Pool().Exec(ctx, statement, args...)
 	return err
 }
 
-func (p *DNSRecords) forget(ctx context.Context, id string) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	_, err := p.database.Pool().Exec(ctx, `DELETE FROM paperboat.dns_records WHERE id=$1`, id)
-	return err
+func (p *DNSRecords) confirm(ctx context.Context, id string) error {
+	return p.write(ctx, `UPDATE paperboat.dns_records SET added_at=now(),created_at=now() WHERE id=$1`, id)
+}
+
+func (p *DNSRecords) forget(ctx context.Context, n note) error {
+	return p.write(ctx, `DELETE FROM paperboat.dns_records WHERE id=$1 AND owner_id=$2 AND generation=$3`, n.id, n.owner, n.generation)
 }
 
 // ErrDNSWriteOutsideBase is a write the WriteBase forbids; nothing was sent.
@@ -214,28 +264,71 @@ func (p *DNSRecords) Create(ctx context.Context, owner string, record dnsrecords
 	if err != nil {
 		return "", dnsFailure(ErrDNSChallengeUnavailable, "the record's zone was not found", 0, err)
 	}
-	id, exists, err := p.remember(ctx, zone, record, owner, 1)
-	if err != nil {
-		return "", dnsFailure(ErrDNSChallengeUnavailable, "the record could not be noted", 0, err)
+	id := ""
+	err = p.database.UnderSessionLock(ctx, record.Name, nameLock, func(ctx context.Context) error {
+		id, err = p.create(ctx, zone, owner, record)
+		return err
+	})
+	var failure *dnsRequestFailure
+	if err != nil && !errors.As(err, &failure) {
+		err = dnsFailure(ErrDNSChallengeUnavailable, "the record could not be noted", 0, err)
 	}
-	if exists {
-		return id, nil
-	}
-	call, status := withCallStatus(ctx, nil)
-	if err = p.account.Add(call, zone, record); err != nil && !p.listed(ctx, zone, record) {
-		return "", dnsFailure(ErrDNSChallengeUnavailable, err.Error(), status.code(), err, status.cause())
-	}
-	if err = p.confirm(ctx, id); err != nil {
-		return "", dnsFailure(ErrDNSChallengeUnavailable, "the record could not be noted", 0, err)
-	}
-	return id, nil
+	return id, err
 }
 
-// listed tells whether a record that could not be added is there already: an earlier try whose answer was lost made it.
-func (p *DNSRecords) listed(ctx context.Context, zone string, record dnsrecords.Record) bool {
-	ctx, _ = withCallStatus(ctx, nil)
+// create looks first: a record that is there and was not made here stays somebody else's.
+func (p *DNSRecords) create(ctx context.Context, zone, owner string, record dnsrecords.Record) (string, error) {
+	listed, err := p.listed(ctx, zone, record)
+	if err != nil {
+		return "", err
+	}
+	if listed {
+		noted, err := p.notes(ctx, `name=$1 AND type=$2 AND value=$3 AND owner_id=$4`, record.Name, record.Type, record.Value, owner)
+		if err != nil {
+			return "", err
+		}
+		if len(noted) == 0 || !noted[0].confirmed && !noted[0].recent {
+			return "", dnsFailure(ErrDNSChallengeUnavailable, "the name already has this record, and this server did not make it", 0, dnsrecords.ErrOthersRecords)
+		}
+		return noted[0].id, p.confirm(ctx, noted[0].id)
+	}
+	id, exists, err := p.remember(ctx, zone, record, owner, 1)
+	if err != nil || exists {
+		return id, err
+	}
+	call, status := withCallStatus(ctx, nil)
+	lost, err := p.add(call, zone, id, record)
+	if err == nil {
+		return id, nil
+	}
+	if lost {
+		if listed, listErr := p.listed(ctx, zone, record); listErr == nil && listed {
+			return id, p.confirm(ctx, id)
+		}
+	}
+	return "", companyFailure(err, status)
+}
+
+// companyFailure is a failed call at the company; its text is ours (dnsrecords.Error).
+func companyFailure(err error, status *callStatus) error {
+	return dnsFailure(ErrDNSChallengeUnavailable, err.Error(), companyStatus(err), err, status.cause())
+}
+
+func companyStatus(err error) int {
+	var failure *dnsrecords.Error
+	if errors.As(err, &failure) {
+		return failure.Status
+	}
+	return 0
+}
+
+func (p *DNSRecords) listed(ctx context.Context, zone string, record dnsrecords.Record) (bool, error) {
+	ctx, status := withCallStatus(ctx, nil)
 	records, err := p.account.List(ctx, zone, record.Name)
-	return err == nil && slices.Contains(records, record)
+	if err != nil {
+		return false, companyFailure(err, status)
+	}
+	return slices.Contains(records, record), nil
 }
 
 func (p *DNSRecords) Wait(ctx context.Context, record DNS01Record) error {
@@ -281,7 +374,8 @@ func expectedDNSPropagationMiss(err error) bool {
 	return ok && dnsErr != nil && dnsErr.IsNotFound && dnsErr.Unwrap() == nil
 }
 
-// Cleanup deletes the certificate record that Present made. A failed one stays in the table for SweepStale.
+// Cleanup deletes the certificate record that Present made. A failed one stays in the table for SweepStale. One that has to stay
+// because of somebody else's record beside it harms nobody: it is no failure, and the operators see how many there are (kept_at).
 func (p *DNSRecords) Cleanup(ctx context.Context, record DNS01Record) error {
 	ctx = certificateContext(ctx)
 	if p == nil || !validProviderID(record.ProviderID) {
@@ -290,40 +384,57 @@ func (p *DNSRecords) Cleanup(ctx context.Context, record DNS01Record) error {
 	if !p.txtWriteAllowed(record.Name) {
 		return fmt.Errorf("%w: %w", ErrDNSChallengeUnavailable, ErrDNSWriteOutsideBase)
 	}
-	return p.Delete(ctx, challengeOwner, record.ProviderID)
+	if err := p.Delete(ctx, challengeOwner, record.ProviderID); !errors.Is(err, dnsrecords.ErrOthersRecords) {
+		return err
+	}
+	return nil
 }
 
 // Made returns a record of owner by its id.
 func (p *DNSRecords) Made(ctx context.Context, owner, id string) (record dnsrecords.Record, found bool, err error) {
-	record, _, found, err = p.made(ctx, owner, id)
-	return record, found, err
-}
-
-func (p *DNSRecords) made(ctx context.Context, owner, id string) (record dnsrecords.Record, zone string, found bool, err error) {
-	err = p.database.Pool().QueryRow(ctx, `SELECT zone,name,type,value FROM paperboat.dns_records WHERE id=$1 AND owner_id=$2`, id, owner).Scan(&zone, &record.Name, &record.Type, &record.Value)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return record, "", false, nil
+	noted, err := p.notes(ctx, `id=$1 AND owner_id=$2`, id, owner)
+	if err != nil || len(noted) == 0 {
+		return record, false, err
 	}
-	return record, zone, err == nil, err
+	return noted[0].record, true, nil
 }
 
 // Delete deletes a record of owner. One that is not noted is gone.
 func (p *DNSRecords) Delete(ctx context.Context, owner, id string) error {
-	record, zone, found, err := p.made(ctx, owner, id)
-	if err != nil {
-		return dnsFailure(ErrDNSChallengeUnavailable, "the record could not be read", 0, err)
+	record, found, err := p.Made(ctx, owner, id)
+	if err == nil && found {
+		if err = p.writeAllowed(record); err != nil {
+			return err
+		}
+		err = p.database.UnderSessionLock(ctx, record.Name, nameLock, func(ctx context.Context) error { return p.delete(ctx, owner, id) })
 	}
-	if !found {
-		return nil
+	var failure *dnsRequestFailure
+	if err != nil && !errors.As(err, &failure) {
+		err = dnsFailure(ErrDNSChallengeUnavailable, "the note of the record could not be read or changed", 0, err)
 	}
-	if err = p.writeAllowed(record); err != nil {
+	return err
+}
+
+func (p *DNSRecords) delete(ctx context.Context, owner, id string) error {
+	noted, err := p.notes(ctx, `id=$1 AND owner_id=$2`, id, owner) // again: another server may have been here before the lock
+	if err != nil || len(noted) == 0 {
 		return err
 	}
-	call, status := withCallStatus(ctx, nil)
-	if err = p.account.Delete(call, zone, record); err != nil {
-		return dnsFailure(ErrDNSChallengeUnavailable, err.Error(), status.code(), err, status.cause())
+	n := noted[0]
+	if n.confirmed {
+		others, err := p.others(ctx, n)
+		if err != nil {
+			return err
+		}
+		call, status := withCallStatus(ctx, nil)
+		if err = p.account.Delete(call, n.zone, n.record, others); err != nil {
+			if errors.Is(err, dnsrecords.ErrOthersRecords) {
+				err = errors.Join(err, p.write(ctx, `UPDATE paperboat.dns_records SET kept_at=now() WHERE id=$1`, id))
+			}
+			return companyFailure(err, status)
+		}
 	}
-	return p.forget(ctx, id)
+	return p.forget(ctx, n)
 }
 
 // sweepRecords bounds one sweep; the rest wait for the next one.
@@ -337,7 +448,7 @@ func (p *DNSRecords) SweepStale(ctx context.Context, age time.Duration) error {
 		return ErrDNSChallengeUnavailable
 	}
 	rows, err := p.database.Pool().Query(ctx, `SELECT id,name FROM paperboat.dns_records WHERE owner_id=$1 AND created_at<now()-make_interval(secs=>$2)
- AND ($3='' OR name=$3 OR right(name,length($3)+1)='.'||$3) ORDER BY created_at LIMIT $4`, challengeOwner, age.Seconds(), p.writeBase, sweepRecords)
+ AND ($3='' OR name=$3 OR right(name,length($3)+1)='.'||$3) ORDER BY kept_at NULLS FIRST,created_at LIMIT $4`, challengeOwner, age.Seconds(), p.writeBase, sweepRecords)
 	if err != nil {
 		return dnsFailure(ErrDNSChallengeUnavailable, "old certificate records could not be read", 0, err)
 	}
@@ -407,7 +518,7 @@ func (p *DNSRecords) addressCall(parent context.Context, hostname string, call f
 		if errors.As(err, &known) {
 			return err
 		}
-		return addressErrorWithCauses(AddressPublicationPending, err.Error(), status.code(), err, status.cause())
+		return addressErrorWithCauses(AddressPublicationPending, err.Error(), companyStatus(err), err, status.cause())
 	}
 	return nil
 }
@@ -425,18 +536,7 @@ func (p *DNSRecords) ListAddressRecords(ctx context.Context, hostname, owner str
 	}); err != nil {
 		return nil, err
 	}
-	rows, err := p.database.Pool().Query(ctx, `SELECT id,type,value,owner_id,generation,created_at<now()-interval '1 hour' FROM paperboat.dns_records WHERE name=$1 AND type IN ('A','AAAA')`, host)
-	if err != nil {
-		return nil, err
-	}
-	type row struct {
-		id, kind, value, owner string
-		generation             int64
-		old                    bool
-	}
-	ours, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (o row, err error) {
-		return o, r.Scan(&o.id, &o.kind, &o.value, &o.owner, &o.generation, &o.old)
-	})
+	noted, err := p.notes(ctx, `name=$1 AND type IN ('A','AAAA')`, host)
 	if err != nil {
 		return nil, err
 	}
@@ -448,16 +548,21 @@ func (p *DNSRecords) ListAddressRecords(ctx context.Context, hostname, owner str
 		if item.Type != "A" && item.Type != "AAAA" {
 			continue
 		}
-		i := slices.IndexFunc(ours, func(o row) bool { return o.kind == item.Type && o.value == item.Value && o.owner == owner })
+		i := slices.IndexFunc(noted, func(n note) bool { return n.record == item && n.owner == owner && (n.confirmed || n.recent) })
 		if i < 0 {
-			return nil, addressError(AddressPublicationConflict, "exact hostname has an address record owned by another writer")
+			return nil, addressError(AddressPublicationConflict, othersAddressDetail)
 		}
-		result = append(result, AddressRecord{ProviderID: ours[i].id, Hostname: host, Address: item.Value, Owner: owner, Generation: uint64(ours[i].generation)})
+		if !noted[i].confirmed {
+			if err = p.confirm(ctx, noted[i].id); err != nil {
+				return nil, err
+			}
+		}
+		result = append(result, AddressRecord{ProviderID: noted[i].id, Hostname: host, Address: item.Value, Owner: owner, Generation: uint64(noted[i].generation)})
 	}
-	// Somebody deleted the record at the company: a later one with the same address is not ours.
-	for _, o := range ours {
-		if o.old && !slices.ContainsFunc(result, func(r AddressRecord) bool { return r.ProviderID == o.id }) {
-			if err = p.forget(ctx, o.id); err != nil {
+	// Somebody deleted the record at the company, or it never got there: a later one with the same address is not ours.
+	for _, n := range noted {
+		if !n.recent && !slices.ContainsFunc(result, func(r AddressRecord) bool { return r.ProviderID == n.id }) {
+			if err = p.forget(ctx, n); err != nil {
 				return nil, err
 			}
 		}
@@ -465,8 +570,10 @@ func (p *DNSRecords) ListAddressRecords(ctx context.Context, hostname, owner str
 	return result, nil
 }
 
-// CreateAddressRecord performs one write attempt. A request error is pending:
-// callers must list and reconcile before deciding whether to try again.
+const othersAddressDetail = "exact hostname has an address record owned by another writer"
+
+// CreateAddressRecord performs one write attempt of a record that ListAddressRecords just did not show, under the lock of the name
+// (AddressReconciler). A request error is pending: callers must list and reconcile before deciding whether to try again.
 func (p *DNSRecords) CreateAddressRecord(ctx context.Context, record AddressRecord, ipv6ReachabilityVerified bool) (AddressRecord, error) {
 	if p.writeBase != "" {
 		return AddressRecord{}, addressErrorWithCauses(AddressPublicationUnsupported, "address records are refused under a DNS write base", 0, ErrDNSWriteOutsideBase)
@@ -490,11 +597,9 @@ func (p *DNSRecords) CreateAddressRecord(ctx context.Context, record AddressReco
 		if waiting {
 			return addressError(AddressPublicationPending, notConvergedDetail)
 		}
-		if err = p.account.Add(ctx, zone, made); err != nil {
-			return err
-		}
 		record.ProviderID = id
-		return p.confirm(ctx, id)
+		_, err = p.add(ctx, zone, id, made)
+		return err
 	}); err != nil {
 		return AddressRecord{}, err
 	}
@@ -502,8 +607,8 @@ func (p *DNSRecords) CreateAddressRecord(ctx context.Context, record AddressReco
 	return record, nil
 }
 
-// DeleteAddressRecord deletes the record only when it is still noted here with every identity field of the caller. A missing
-// record is complete.
+// DeleteAddressRecord deletes the record only when it is still noted here with every identity field of the caller, who holds the lock
+// of the name. A missing record is complete.
 func (p *DNSRecords) DeleteAddressRecord(ctx context.Context, record AddressRecord) error {
 	if p.writeBase != "" {
 		return addressErrorWithCauses(AddressPublicationUnsupported, "address records are refused under a DNS write base", 0, ErrDNSWriteOutsideBase)
@@ -517,23 +622,26 @@ func (p *DNSRecords) DeleteAddressRecord(ctx context.Context, record AddressReco
 	if ip.Is6() {
 		made.Type = "AAAA"
 	}
-	var owner, name, value string
-	var generation int64
-	err = p.database.Pool().QueryRow(ctx, `SELECT owner_id,generation,name,value FROM paperboat.dns_records WHERE id=$1`, record.ProviderID).Scan(&owner, &generation, &name, &value)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if owner != record.Owner || uint64(generation) != record.Generation || name != made.Name || value != made.Value {
-		return addressError(AddressPublicationConflict, "provider record identity changed")
-	}
 	return p.addressCall(ctx, host, func(ctx context.Context, zone string) error {
-		if err := p.account.Delete(ctx, zone, made); err != nil {
+		noted, err := p.notes(ctx, `id=$1`, record.ProviderID)
+		if err != nil || len(noted) == 0 {
 			return err
 		}
-		return p.forget(ctx, record.ProviderID)
+		n := noted[0]
+		if n.owner != record.Owner || uint64(n.generation) != record.Generation || n.record != made || !n.confirmed {
+			return addressError(AddressPublicationConflict, "provider record identity changed")
+		}
+		others, err := p.others(ctx, n)
+		if err != nil {
+			return err
+		}
+		if err = p.account.Delete(ctx, zone, made, others); errors.Is(err, dnsrecords.ErrOthersRecords) {
+			return addressErrorWithCauses(AddressPublicationConflict, othersAddressDetail, 0, err)
+		}
+		if err != nil {
+			return err
+		}
+		return p.forget(ctx, n)
 	})
 }
 

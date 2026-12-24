@@ -175,7 +175,6 @@ require (
 	github.com/libdns/porkbun v1.1.0 // indirect
 	github.com/libdns/powerdns v0.1.4 // indirect
 	github.com/libdns/pph v0.0.3 // indirect
-	github.com/libdns/regery v1.1.0 // indirect
 	github.com/libdns/regfish v0.2.0 // indirect
 	github.com/libdns/rfc2136 v1.0.1 // indirect
 	github.com/libdns/route53 v1.6.3 // indirect

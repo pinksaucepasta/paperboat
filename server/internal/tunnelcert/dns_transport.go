@@ -67,8 +67,8 @@ func dnsFailure(classification error, detail string, status int, causes ...error
 type callStatus struct {
 	admission AddressAdmission
 	mu        sync.Mutex
-	status    int
 	err       error
+	again     bool
 }
 
 type callStatusKey struct{}
@@ -78,16 +78,21 @@ func withCallStatus(ctx context.Context, admission AddressAdmission) (context.Co
 	return context.WithValue(ctx, callStatusKey{}, s), s
 }
 
-func (s *callStatus) met(status int, err error) {
+func (s *callStatus) met(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.status, s.err = status, err
+	s.err = err
 }
 
-func (s *callStatus) code() int {
+// sentAgain is true when a new record was sent a second time after a lost answer: a refusal of the second may mean that the first
+// arrived.
+func (s *callStatus) sentAgain() bool {
+	if s == nil {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.status
+	return s.again
 }
 
 func (s *callStatus) cause() error {
@@ -117,21 +122,21 @@ func (t limitedTransport) RoundTrip(request *http.Request) (*http.Response, erro
 	if call.admission != nil {
 		release, err := call.admission.Acquire(request.Context())
 		if err != nil {
-			call.met(0, err)
+			call.met(err)
 			return nil, err
 		}
 		defer release()
 		response, err := t.once(request, addressRequestWindow)
 		if err == nil && response.StatusCode == http.StatusTooManyRequests {
-			call.met(response.StatusCode, call.admission.Block(request.Context(), response.Header.Get("Retry-After")))
+			call.met(call.admission.Block(request.Context(), response.Header.Get("Retry-After")))
 			return response, nil
 		}
-		call.meet(response, err)
+		call.met(err)
 		return response, err
 	}
 	for attempt := 1; ; attempt++ {
 		response, err := t.once(request, dnsRequestTimeout)
-		call.meet(response, err)
+		call.met(err)
 		retryAfter := ""
 		if err == nil {
 			if response.StatusCode != http.StatusTooManyRequests && response.StatusCode < 500 {
@@ -142,15 +147,12 @@ func (t limitedTransport) RoundTrip(request *http.Request) (*http.Response, erro
 		if attempt == dnsRequestTries || errors.Is(err, errDNSResponse) || waitContext(request.Context(), dnsRetryDelay(attempt, retryAfter)) != nil {
 			return response, err
 		}
+		if request.Method == http.MethodPost && (err != nil || response.StatusCode >= 500) {
+			call.mu.Lock()
+			call.again = true
+			call.mu.Unlock()
+		}
 	}
-}
-
-func (s *callStatus) meet(response *http.Response, err error) {
-	status := 0
-	if response != nil {
-		status = response.StatusCode
-	}
-	s.met(status, err)
 }
 
 // errDNSResponse is an answer that arrived and cannot be used; the request is not sent again.

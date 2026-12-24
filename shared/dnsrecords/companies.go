@@ -67,7 +67,6 @@ import (
 	"github.com/libdns/porkbun"
 	"github.com/libdns/powerdns"
 	"github.com/libdns/pph"
-	libdnsregery "github.com/libdns/regery"
 	"github.com/libdns/regfish"
 	"github.com/libdns/rfc2136"
 	"github.com/libdns/route53"
@@ -90,7 +89,8 @@ import (
 )
 
 // companies are the libdns modules that can add, read and delete address and TXT records. Not here: acmedns (no address
-// records), dode, ednsde and nanelo (cannot read), unifi (does not check whom it sends the key to), cert-manager (no company)
+// records), dode, ednsde and nanelo (cannot read), regery (ends the whole program when a
+// request fails), unifi (does not check whom it sends the key to), cert-manager (no company)
 // and modules on the interface before libdns 1.0. minTTL comes from the module or from lego.
 var companies = []Company{
 	{Name: "alidns", Label: "Alibaba Cloud DNS", minTTL: 600, nameServers: []string{"alidns.com", "hichina.com"}, Fields: []Field{
@@ -491,12 +491,6 @@ var companies = []Company{
 		{Name: "api_token", Label: "API token", Secret: true, Required: true},
 	}, open: func(v map[string]string) provider {
 		return &pph.Provider{APIToken: v["api_token"]}
-	}},
-	{Name: "regery", Label: "Regery", minTTL: 300, Fields: []Field{
-		{Name: "api_token", Label: "API token", Secret: true, Required: true},
-		{Name: "secret", Label: "API secret", Secret: true, Required: true},
-	}, open: func(v map[string]string) provider {
-		return &libdnsregery.Provider{APIToken: v["api_token"], Secret: v["secret"]}
 	}},
 	{Name: "regfish", Label: "regfish", minTTL: 300, Fields: []Field{
 		{Name: "api_token", Label: "API key", Secret: true, Required: true},

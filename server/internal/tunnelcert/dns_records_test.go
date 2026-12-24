@@ -2,6 +2,7 @@ package tunnelcert
 
 import (
 	"context"
+	"crypto/md5"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -528,5 +529,233 @@ func TestNamesOutsideTheServersDomainsSendNothingOnPostgres(t *testing.T) {
 	}
 	if company.sent("") != 0 {
 		t.Errorf("sent %v", company.requests)
+	}
+}
+
+// fakePorkbun is a company whose module, like many, deletes every record of a name and type. The module uses the default transport.
+type fakePorkbun struct {
+	mu        sync.Mutex
+	records   []dnsrecords.Record
+	afterwork func(path string) *http.Response // answers after the work is done, instead of the usual answer
+}
+
+func (f *fakePorkbun) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	time.Sleep(time.Millisecond) // lets two servers overlap
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	path := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/json/v3/dns/"), "/")
+	answer := map[string]any{"status": "SUCCESS"}
+	switch path[0] {
+	case "retrieve":
+		listed := []map[string]string{}
+		for _, record := range f.records {
+			listed = append(listed, map[string]string{"name": record.Name, "type": record.Type, "content": record.Value, "ttl": "600"})
+		}
+		answer["records"] = listed
+	case "create":
+		var record struct{ Name, Type, Content string }
+		if err := json.Unmarshal(body, &record); err != nil {
+			return nil, err
+		}
+		f.records = append(f.records, dnsrecords.Record{Name: record.Name + ".example.test", Type: record.Type, Value: record.Content})
+	case "deleteByNameType":
+		f.records = slices.DeleteFunc(f.records, func(o dnsrecords.Record) bool { return o.Type == path[2] && o.Name == path[3]+".example.test" })
+	}
+	if f.afterwork != nil {
+		if other := f.afterwork(path[0]); other != nil {
+			return other, nil
+		}
+	}
+	data, err := json.Marshal(answer)
+	return fakeAnswer(http.StatusOK, string(data)), err
+}
+
+func (f *fakePorkbun) values() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	values := []string{}
+	for _, r := range f.records {
+		values = append(values, r.Value)
+	}
+	slices.Sort(values)
+	return values
+}
+
+func atPorkbun(t *testing.T, company *fakePorkbun) func(*DNSRecordsConfig) {
+	usual := http.DefaultTransport
+	http.DefaultTransport = company
+	t.Cleanup(func() { http.DefaultTransport = usual })
+	return func(c *DNSRecordsConfig) {
+		c.Company, c.Settings = "porkbun", map[string]string{"api_key": "test-key", "api_secret_key": "test-secret"}
+	}
+}
+
+func TestSomebodyElsesRecordStaysOnPostgres(t *testing.T) {
+	database := recordsDatabase(t)
+	host, ctx := testHost(t, database), t.Context()
+	theirs := dnsrecords.Record{Name: "_acme-challenge." + host, Type: "TXT", Value: "theirs"}
+	company := &fakePorkbun{records: []dnsrecords.Record{theirs}}
+	p := newTestDNSRecords(t, database, nil, atPorkbun(t, company))
+	made, err := p.Present(ctx, challenge(host, "ours"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := func() (n int) {
+		if err := database.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.dns_records WHERE id=$1 AND kept_at IS NOT NULL`, made.ProviderID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if err := p.Cleanup(ctx, made); err != nil || !slices.Equal(company.values(), []string{"ours", "theirs"}) || kept() != 1 {
+		t.Fatalf("%v, left %v, noted %d", err, company.values(), kept())
+	}
+	if err := p.Delete(ctx, challengeOwner, made.ProviderID); !errors.Is(err, dnsrecords.ErrOthersRecords) {
+		t.Fatalf("a deletion that did not happen: %v", err)
+	}
+	// Once theirs is gone, the sweep removes ours.
+	company.mu.Lock()
+	company.records = slices.DeleteFunc(company.records, func(r dnsrecords.Record) bool { return r == theirs })
+	company.mu.Unlock()
+	if _, err := database.Pool().Exec(ctx, `UPDATE paperboat.dns_records SET created_at=now()-interval '2 hours' WHERE id=$1`, made.ProviderID); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SweepStale(ctx, time.Hour); err != nil || len(company.values()) != 0 || kept() != 0 {
+		t.Fatalf("%v, left %v", err, company.values())
+	}
+}
+
+func TestARecordFromBeforeIsNotTakenOverOnPostgres(t *testing.T) {
+	database := recordsDatabase(t)
+	company := newFakeCloudflare()
+	p := newTestDNSRecords(t, database, company)
+	host, ctx := testHost(t, database), t.Context()
+	noted := func() (n int) {
+		if err := database.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.dns_records WHERE right(name,length($1))=$1`, host).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	name := "_acme-challenge." + host
+	company.put("TXT", name, `"same"`)
+	if _, err := p.Present(ctx, challenge(host, "same")); !errors.Is(err, dnsrecords.ErrOthersRecords) || company.sent("POST") != 0 || noted() != 0 {
+		t.Fatalf("%v, %d writes, %d noted", err, company.sent("POST"), noted())
+	}
+	// Made by hand between the look and the write: the company refuses ours.
+	company.put("A", host, "8.8.8.8")
+	if _, err := p.CreateAddressRecord(ctx, AddressRecord{Hostname: host, Address: "8.8.8.8", Owner: "route_1", Generation: 1}, false); err == nil || noted() != 0 {
+		t.Fatalf("%v, %d noted", err, noted())
+	}
+	if _, err := p.ListAddressRecords(ctx, host, "route_1"); !isAddressErrorKind(err, AddressPublicationConflict) {
+		t.Fatalf("somebody else's record: %v", err)
+	}
+	// A row the company never confirmed deletes nothing.
+	if _, err := database.Pool().Exec(ctx, `INSERT INTO paperboat.dns_records(id,zone,name,type,value,owner_id,generation,created_at)
+ VALUES('never_'||md5($1),'example.test','_acme-challenge.'||$1,'TXT','same',$2,1,now()-interval '2 hours'),('nevera_'||md5($1),'example.test',$1,'A','8.8.8.8','route_1',1,now()-interval '2 hours')`, host, challengeOwner); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SweepStale(ctx, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.DeleteAddressRecord(ctx, AddressRecord{ProviderID: fmt.Sprintf("nevera_%x", md5.Sum([]byte(host))), Hostname: host, Address: "8.8.8.8", Owner: "route_1", Generation: 1}); !isAddressErrorKind(err, AddressPublicationConflict) {
+		t.Fatalf("a record nobody confirmed: %v", err)
+	}
+	if company.sent("DELETE") != 0 || !slices.Equal(company.values(name), []string{"TXT same"}) || !slices.Equal(company.values(host), []string{"A 8.8.8.8"}) {
+		t.Fatalf("%d deletions, left %v %v", company.sent("DELETE"), company.values(name), company.values(host))
+	}
+}
+
+func TestALostAnswerIsFoundAgainOnPostgres(t *testing.T) {
+	database := recordsDatabase(t)
+	company := newFakeCloudflare()
+	p := newTestDNSRecords(t, database, company)
+	host, ctx := testHost(t, database), t.Context()
+	name, first := "_acme-challenge."+host, true
+	company.before = func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodPost || !first {
+			return nil, nil
+		}
+		first = false
+		company.put("TXT", name, `"v"`) // it arrived; the second try is refused as a copy
+		return nil, errors.New("connection reset")
+	}
+	made, err := p.Present(ctx, challenge(host, "v"))
+	if err != nil || company.sent("POST") != 2 {
+		t.Fatalf("%v, %d writes", err, company.sent("POST"))
+	}
+	if err := p.Cleanup(ctx, made); err != nil || len(company.values(name)) != 0 {
+		t.Fatalf("%v, left %v", err, company.values(name))
+	}
+}
+
+func TestTwoServersShareANameOnPostgres(t *testing.T) {
+	database := recordsDatabase(t)
+	host, ctx := testHost(t, database), t.Context()
+	company := &fakePorkbun{}
+	at := atPorkbun(t, company)
+	var servers sync.WaitGroup
+	for server := range 2 {
+		p := newTestDNSRecords(t, database, nil, at)
+		servers.Go(func() {
+			for round := range 8 {
+				value := fmt.Sprintf("s%d-r%d", server, round)
+				made, err := p.Present(ctx, challenge(host, value))
+				if err != nil {
+					t.Errorf("%s: %v", value, err)
+					return
+				}
+				if !slices.Contains(company.values(), value) {
+					t.Errorf("%s is gone while its certificate is ordered", value)
+				}
+				if err := p.Cleanup(ctx, made); err != nil {
+					t.Errorf("%s: %v", value, err)
+				}
+			}
+		})
+	}
+	servers.Wait()
+	if left := company.values(); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
+}
+
+func TestADeletionThatStopsHalfwayIsFinishedLaterOnPostgres(t *testing.T) {
+	database := recordsDatabase(t)
+	host, ctx := testHost(t, database), t.Context()
+	company := &fakePorkbun{}
+	p := newTestDNSRecords(t, database, nil, atPorkbun(t, company))
+	old, err := p.Present(ctx, challenge(host, "old"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Present(ctx, challenge(host, "needed")); err != nil {
+		t.Fatal(err)
+	}
+	deleted := false
+	company.afterwork = func(path string) *http.Response { // both are gone, then nothing answers
+		if deleted = deleted || path == "deleteByNameType"; deleted {
+			return fakeAnswer(http.StatusBadGateway, "the key test-secret")
+		}
+		return nil
+	}
+	if err := p.Cleanup(ctx, old); err == nil || strings.Contains(err.Error(), "test-secret") {
+		t.Fatalf("half a deletion: %v", err)
+	}
+	company.afterwork = nil
+	if err := p.Cleanup(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := p.Made(ctx, challengeOwner, old.ProviderID); err != nil || found {
+		t.Fatalf("still noted: %v, %v", found, err)
+	}
+	// The one that is still needed is made again when its order is tried again.
+	if _, err := database.Pool().Exec(ctx, `UPDATE paperboat.dns_records SET added_at=now()-interval '3 minutes' WHERE name=$1`, "_acme-challenge."+host); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Present(ctx, challenge(host, "needed")); err != nil || !slices.Equal(company.values(), []string{"needed"}) {
+		t.Fatalf("%v, left %v", err, company.values())
 	}
 }
