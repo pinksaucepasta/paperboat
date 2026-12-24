@@ -402,7 +402,6 @@ func TestPasswordsGoOffOnlyForAnAdminWithAProvider(t *testing.T) {
 	}
 	off := signinrules.Default()
 	off.Password = false
-	t.Cleanup(func() { s.set(t, func(r *signinrules.Rules) { *r = signinrules.Default() }) })
 	if _, err := s.SaveRules(ctx, admin, off, false); err != ErrConnectFirst {
 		t.Fatalf("another person's provider is not the admin's: %v", err)
 	}
