@@ -44,7 +44,7 @@ function UsedRow({ label, used, limit, raised, show }: Used) {
 function limitsOf(e: Entitlements): Used[] {
   const { bandwidth: b, seats } = e
   return [
-    { label: "Traffic through our servers", used: b.usage_bytes, limit: b.plan_bytes === null ? null : b.plan_bytes + b.granted_bytes, raised: b.granted_bytes > 0 ? `${formatBytes(b.granted_bytes)} given` : undefined, show: formatBytes },
+    { label: "Traffic through our nodes", used: b.usage_bytes, limit: b.plan_bytes === null ? null : b.plan_bytes + b.granted_bytes, raised: b.granted_bytes > 0 ? `${formatBytes(b.granted_bytes)} given` : undefined, show: formatBytes },
     ...(seats ? [{ label: "Seats", used: seats.used, limit: seats.override ?? seats.bought, raised: seats.override === undefined ? undefined : `plan ${seats.bought}`, show: formatCount }] : []),
     ...e.limits.filter((l) => l.kind !== "viewers_per_terminal").map((l) => ({ label: limitNames[l.kind] ?? l.kind, used: l.used, limit: l.limit, raised: l.override === undefined ? undefined : `plan ${formatCount(l.plan)}`, show: formatCount })),
   ]

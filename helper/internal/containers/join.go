@@ -72,6 +72,23 @@ func (j *Joiner) Add(ctx context.Context, address, code string) error {
 	return j.post(ctx, map[string]string{"token": j.token, "address": address, "code": code}, &struct{}{})
 }
 
+// AddHere has the server add this machine, which is its node already, to the workspace of the install line. The node's runtime credential
+// goes only to the server the machine belongs to.
+func (j *Joiner) AddHere(ctx context.Context, dir string) error {
+	node, err := OpenUpdateNode(dir)
+	if err != nil {
+		return err
+	}
+	if server, err := ServerAddress(node.ControlURL()); err != nil || server != j.url {
+		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install line is of another one. Run `sudo pbh uninstall --remove-data`, then the install line again."}
+	}
+	payload, err := json.Marshal(map[string]string{"token": j.token})
+	if err != nil {
+		return err
+	}
+	return postJoin(ctx, j.http, j.url+"/v1/selfhost/join", payload, &struct{}{}, func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+node.node.credential) })
+}
+
 func (j *Joiner) post(ctx context.Context, in, out any) error {
 	payload, err := json.Marshal(in)
 	if err != nil {
@@ -117,5 +134,5 @@ func postJoin(ctx context.Context, client *http.Client, url string, payload []by
 	if (strings.HasPrefix(refusal.Error.Code, "join_") || refusal.Error.Code == "part_runs_elsewhere") && refusal.Error.Message != "" {
 		return JoinRefused{refusal.Error.Code, refusal.Error.Message}
 	}
-	return ResponseError{Step: "add this server", Status: response.StatusCode, SupportReference: answeredReference(response, sent), Message: refusal.Error.Message}
+	return ResponseError{Step: "add this node", Status: response.StatusCode, SupportReference: answeredReference(response, sent), Message: refusal.Error.Message}
 }

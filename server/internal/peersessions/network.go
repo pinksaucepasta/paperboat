@@ -138,7 +138,12 @@ type NetworkService struct {
 	sent sentConfigurations
 	// Each account's mesh as of its latest mesh_seq read here (mesh_cache.go).
 	mesh meshCache
+	// ownRelays: every relay is announced as the account's own (UseOwnRelays).
+	ownRelays bool
 }
+
+// UseOwnRelays: every relay belongs to whoever runs the server, so an Unlimited file transfer may cross any of them.
+func (s *NetworkService) UseOwnRelays() { s.ownRelays = true }
 
 func NewNetworkService(store *db.DB, signer interface {
 	SignNetworkConfiguration(peernetwork.Configuration) (string, error)
@@ -1041,7 +1046,7 @@ func (s *NetworkService) regionalCandidates(rows []relayNodeRow, accountID, endp
 		if len(pin) != 0 {
 			n.TLSSPKISHA256 = base64.RawURLEncoding.EncodeToString(pin)
 		}
-		if selfHosted {
+		if selfHosted || s.ownRelays {
 			n.Hosting = peernetwork.HostingSelfHosted
 		}
 		if r.tunnelHost != "" && n.TLSSPKISHA256 != "" { // the tunnel carries only the pinned TLS, never system-root trust

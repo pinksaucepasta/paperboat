@@ -2,10 +2,13 @@
 
 import { CaretRightIcon, GlobeHemisphereWestIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
+import { useState } from "react"
 import { managesWorkspace, useApiQuery, type Workspace } from "@/lib/api"
-import { regionsQuery, regionState, regionStateLabel, scopeOf } from "@/lib/network"
+import { regionsQuery, regionState, regionStateLabel, scopeOf, serversQuery, type Region } from "@/lib/network"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
+import { AddServerDialog } from "@/components/network/add-server-dialog"
+import { AddNode } from "@/components/network/node-sharing"
 import { NewRegionDialog } from "@/components/network/region-dialogs"
 import { StatusDot } from "@/components/status-dot"
 import { LoadError } from "@/components/load-error"
@@ -15,7 +18,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
-const count = (servers: number) => (servers === 1 ? "1 server" : `${servers} servers`)
+const count = (servers: number) => (servers === 1 ? "1 node" : `${servers} nodes`)
 
 /**
  * Your own regions, one row each; a row opens the region, where its servers are. Paperboat's regions
@@ -29,11 +32,19 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
   const lastRows = useLastCount(`network/regions:${workspace?.id ?? ""}`, regions.data?.length)
   const none = regions.isSuccess && regions.data.length === 0
   const manage = managesWorkspace(workspace)
+  const [adding, setAdding] = useShellState("network/regions-section.tsx:adding", false)
+  const [machine, setMachine] = useState<Region>()
+  const servers = useApiQuery({ ...serversQuery(scope), enabled: Boolean(workspace) && machine !== undefined })
   const create = manage && (
-    <Button size="lg" onClick={() => setCreating(true)}>
-      <PlusIcon data-icon="inline-start" />
-      New region
-    </Button>
+    <div className="flex gap-2">
+      <Button size="lg" variant="outline" onClick={() => setCreating(true)}>
+        New region
+      </Button>
+      <Button size="lg" onClick={() => setAdding(true)}>
+        <PlusIcon data-icon="inline-start" />
+        Add node
+      </Button>
+    </div>
   )
 
   return (
@@ -46,9 +57,9 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
             <EmptyMedia variant="icon">
               <GlobeHemisphereWestIcon />
             </EmptyMedia>
-            <EmptyTitle>Run your own servers in a region you name</EmptyTitle>
+            <EmptyTitle>Run your own nodes in a region you name</EmptyTitle>
             <EmptyDescription>
-              {manage ? "Create a region, then add a server to it." : "An owner or admin of the team can create one."}
+              {manage ? "Add a node: a new machine, or the code of one that exists." : "An owner or admin of the team can add one."}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{create}</EmptyContent>
@@ -65,7 +76,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
           <ListHead>
             <th>Region</th>
             <th>Status</th>
-            <th className="hidden sm:table-cell">Servers</th>
+            <th className="hidden sm:table-cell">Nodes</th>
             <th aria-label="Open" />
           </ListHead>
           <tbody className="divide-y divide-divider border-b border-divider">
@@ -108,6 +119,22 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
         </ListTable>
       )}
       {creating && <NewRegionDialog workspace={workspace?.id ?? ""} scope={scope} onClose={() => setCreating(false)} />}
+      {adding && regions.data && (
+        <AddNode
+          scope={scope}
+          regions={regions.data}
+          onMachine={(region) => {
+            setAdding(false)
+            setMachine(region)
+          }}
+          onRegion={() => {
+            setAdding(false)
+            setCreating(true)
+          }}
+          close={() => setAdding(false)}
+        />
+      )}
+      {machine && workspace && servers.data && <AddServerDialog workspace={workspace} region={machine} servers={servers.data} onClose={() => setMachine(undefined)} />}
     </section>
   )
 }

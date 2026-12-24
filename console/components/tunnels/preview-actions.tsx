@@ -29,7 +29,7 @@ export function usePreviewActions(preview: Preview, live: boolean) {
           ? [
               {
                 kind: "item" as const,
-                label: "Open",
+                label: "Open in browser",
                 icon: ArrowSquareOutIcon,
                 onSelect: () => window.open(preview.endpoint, "_blank", "noopener"),
               },

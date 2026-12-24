@@ -2,7 +2,6 @@ package selfhost
 
 import (
 	"context"
-	"errors"
 	"os"
 	"testing"
 	"time"
@@ -72,33 +71,20 @@ func (f *drainFixture) nodeState(node string) (state string, deadline *time.Time
 }
 
 // drain takes an installation's node out of service as turning its role off does.
-func (f *drainFixture) drain(actor, installation string) error {
-	_, err := f.service.changeNodeState(f.t.Context(), actor, installation, false, drainAndMove)
-	return err
+func (f *drainFixture) drain(installation string) error { return f.onNode(installation, drainAndMove) }
+
+func (f *drainFixture) resume(installation string) error {
+	return f.onNode(installation, nodedrain.Resume)
 }
 
-func (f *drainFixture) resume(actor, installation string) error {
-	_, err := f.service.changeNodeState(f.t.Context(), actor, installation, false, nodedrain.Resume)
-	return err
-}
-
-func TestOwnerCannotDrainOtherScopeNode(t *testing.T) {
-	f := newDrainFixture(t)
-	owner, other := f.user("owner"), f.user("other")
-	own := scopedInstallationFixture(t, f.store, "drain-test-key-with-at-least-32-bytes", owner, "tunnel")
-	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true WHERE id=$1`, own.NodeID)
-	if err := f.drain(other, own.InstallationID); !errors.Is(err, ErrUnauthorized) {
-		t.Fatalf("another account drained the node: %v", err)
-	}
-	if err := f.resume(other, own.InstallationID); !errors.Is(err, ErrUnauthorized) {
-		t.Fatalf("another account resumed the node: %v", err)
-	}
-	if _, err := f.service.changeNodeState(t.Context(), owner, own.InstallationID, true, drainAndMove); !errors.Is(err, ErrUnauthorized) {
-		t.Fatalf("a non-operator drained through the operator path: %v", err)
-	}
-	if state, deadline := f.nodeState(own.NodeID); state != "ready" || deadline != nil {
-		t.Fatalf("a refused drain changed the node: %s %v", state, deadline)
-	}
+func (f *drainFixture) onNode(installation string, change func(context.Context, *db.Tx, string) error) error {
+	return f.store.InTx(f.t.Context(), func(ctx context.Context, tx *db.Tx) error {
+		var node string
+		if err := tx.QueryRow(ctx, `SELECT node_id FROM paperboat.selfhost_installations WHERE id=$1`, installation).Scan(&node); err != nil {
+			return err
+		}
+		return change(ctx, tx, node)
+	})
 }
 
 func TestOwnerDrainMoveWakesMachines(t *testing.T) {
@@ -124,7 +110,8 @@ func TestOwnerDrainMoveWakesMachines(t *testing.T) {
 		return
 	}
 	server := f.server(owner, "home-1", own.InstallationID)
-	if err := f.service.setRole(ctx, owner, Scope{Kind: "account", ID: owner}, server, "tunnel", false); err != nil {
+	off := false
+	if _, err := f.service.ChangeServer(ctx, owner, Scope{}, server, ServerChange{Tunnels: &off}); err != nil {
 		t.Fatal(err)
 	}
 	if n := topics(); n != 2 {

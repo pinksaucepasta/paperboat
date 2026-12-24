@@ -15,6 +15,7 @@ import {
   usualApp,
   type Neighbor,
 } from "@/lib/services"
+import { computerTitle } from "@/lib/machine-addresses"
 import { CopyText } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { SearchField } from "@/components/list-toolbar"
@@ -152,7 +153,10 @@ export function OnItsNetwork({
                   detail={[item.vendor !== name && item.vendor, announced(item)].filter(Boolean).join(" · ")}
                   aside={item.ip}
                   chosen={target === item.ip}
-                  done={item.published_service_id && (address ? <CopyText value={address} className="font-mono" /> : true)}
+                  done={
+                    item.published_service_id &&
+                    (address ? <CopyText value={address} title={computerTitle} className="font-mono" /> : true)
+                  }
                   onPick={() => onPick(item.ip, item)}
                 />
               )

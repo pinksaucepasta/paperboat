@@ -274,11 +274,11 @@ func ingressAdvice(host, reason string) string {
 	prefix := "the control plane has not verified " + host + ": "
 	switch reason {
 	case "unresolved":
-		return prefix + "the name does not resolve; add an A/AAAA record for it that points at this server"
+		return prefix + "the name does not resolve; add an A/AAAA record for it that points at this node"
 	case "unreachable":
-		return prefix + "TCP 443 on it cannot be reached; point its DNS record at this server and open TCP 443 (host firewall and cloud security group)"
+		return prefix + "TCP 443 on it cannot be reached; point its DNS record at this node and open TCP 443 (host firewall and cloud security group)"
 	case "identity_mismatch":
-		return prefix + "the address answers, but not as this node; its DNS record points at another server, or a proxy or TLS terminator sits in front of port 443"
+		return prefix + "the address answers, but not as this node; its DNS record points at another machine, or a proxy or TLS terminator sits in front of port 443"
 	default:
 		return prefix + "this host reaches itself there, but the control plane has not checked yet; wait a minute, then rerun pbh doctor"
 	}

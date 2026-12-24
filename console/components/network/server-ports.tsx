@@ -2,7 +2,7 @@
 
 import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { checkPorts, closedPorts, refreshNetwork, ufwLine, type Server, type ServerPort } from "@/lib/network"
+import { checkPorts, closedPorts, refreshNetwork, ufwLine, type scopeOf, type Server, type ServerPort } from "@/lib/network"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/services/panel-section"
@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 const uses: Record<ServerPort["use"], string> = {
-  pairing: "Paperboat reaches the server",
+  pairing: "Paperboat reaches the node",
   https: "Tunnels in a browser",
   http3: "Tunnels in a browser, faster",
   http: "Sends http:// to https://",
@@ -97,11 +97,11 @@ export function PortTable({
 }
 
 /** A server's ports as the last check from outside saw them, who has to open the closed ones, and Check again. */
-export function ServerPortsSection({ server, manage }: { server: Server; manage: boolean }) {
+export function ServerPortsSection({ scope, server, manage }: { scope: ReturnType<typeof scopeOf>; server: Server; manage: boolean }) {
   const queryClient = useQueryClient()
   const { rules, checked_at, checking, firewall } = server.ports
   const check = useMutation({
-    mutationFn: () => checkPorts(server),
+    mutationFn: () => checkPorts(scope, server),
     onSuccess: () => refreshNetwork(queryClient),
   })
   const closed = rules.filter((port) => port.state === "closed")
@@ -134,8 +134,8 @@ export function ServerPortsSection({ server, manage }: { server: Server; manage:
         <div className="flex flex-col gap-2" data-closed>
           <p>
             {firewall
-              ? `This server’s own firewall (${firewall}) blocks ${names}. Run this on the server:`
-              : `This server lets ${names} in, so your cloud provider’s firewall blocks ${closed.length > 1 ? "them" : "it"}. Allow ${closed.length > 1 ? "them" : "it"} there from any address (security group or firewall rules).`}
+              ? `This node’s own firewall (${firewall}) blocks ${names}. Run this on the node:`
+              : `This node lets ${names} in, so your cloud provider’s firewall blocks ${closed.length > 1 ? "them" : "it"}. Allow ${closed.length > 1 ? "them" : "it"} there from any address (security group or firewall rules).`}
           </p>
           {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "sudo pbh install"} />}
           {closedPorts(rules).length === 0 && (

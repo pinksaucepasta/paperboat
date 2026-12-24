@@ -22,7 +22,7 @@ status.`,
   pb team get acme
   pb team get acme --json`},
 	"pb team create": {
-		Long: `Create a team by paying for its seats. The command prints a Checkout link, opens it in a
+		Long: `Create a team. The command prints a Checkout link, opens it in a
 browser when it can, and then waits until payment completes and the team exists. The owner uses
 one of the seats.
 

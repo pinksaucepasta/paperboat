@@ -56,3 +56,18 @@ func TestTheFileStorageHasItsOwnName(t *testing.T) {
 		t.Errorf("%q", sites)
 	}
 }
+
+// The server takes a visitor's address only from pages that hold the key: without it everyone counts as this machine.
+func TestBothPagesGetTheClientAddressKey(t *testing.T) {
+	dir := t.TempDir()
+	c := ServerConfig{Domain: "boat.example.test", Images: ServerImages{Console: "console:1", Admin: "admin:1"}}
+	parts := c.webParts(dir)
+	if len(parts) != 2 {
+		t.Fatalf("parts: %v", parts)
+	}
+	for _, p := range parts {
+		if args := strings.Join(p.env, " "); !strings.Contains(args, "--env-file "+webEnvFile(dir)) {
+			t.Fatalf("%s runs without the key: %s", p.role, args)
+		}
+	}
+}

@@ -25,6 +25,7 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		{cfg.CLIAuth.VerificationURL, "https://app.example.com/cli/authorize"},
 		{cfg.CLIAuth.MachinesURL, "https://app.example.com/machines"},
 		{cfg.Mail.ConsoleOrigin, "https://app.example.com"},
+		{cfg.HTTP.AdminOrigin, "https://admin.example.com"},
 		{cfg.Mail.SiteURL, ""}, // the apex is the operator's own site, never derived into a marketing site: mail links the console
 		{cfg.Mail.From, "Paperboat <noreply@mail.example.com>"},
 		{cfg.Mail.AbuseMailbox, ""}, // published to clients: never invented
@@ -38,7 +39,7 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 			t.Errorf("derived %q, want %q", pair[0], pair[1])
 		}
 	}
-	if !slices.Equal(cfg.HTTP.AllowedOrigins, []string{"https://app.example.com"}) {
+	if !slices.Equal(cfg.HTTP.AllowedOrigins, []string{"https://app.example.com", "https://admin.example.com"}) {
 		t.Errorf("allowed origins %v", cfg.HTTP.AllowedOrigins)
 	}
 	// Nothing derived overlaps: the console and the runtime domain sit outside the preview domain.
@@ -160,5 +161,21 @@ func TestSSHEndingsAreOrderedAndChecked(t *testing.T) {
 		if !refused(cfg) || cfg.ValidateClientDiscovery() == nil {
 			t.Errorf("%q was accepted", endings)
 		}
+	}
+}
+
+// Both addresses stand in the install lines people paste into a shell.
+func TestAnAddressThatIsNotSafeInAnInstallLineIsRefused(t *testing.T) {
+	for _, bad := range []string{"https://a.example.com;id", "https://a$(id).example.com", "https://a.example.com\u2019"} {
+		cfg := Default()
+		cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = bad, bad
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "http.public_base_url") || !strings.Contains(err.Error(), "release_base_url") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	cfg := Default()
+	cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = "https://[2001:db8::1]:8443", "https://get.example.com:8443"
+	if err := cfg.Validate(); err != nil && (strings.Contains(err.Error(), "public_base_url") || strings.Contains(err.Error(), "release_base_url")) {
+		t.Error(err)
 	}
 }

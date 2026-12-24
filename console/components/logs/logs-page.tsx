@@ -3,8 +3,9 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
+import { useFeature } from "@/lib/features"
 import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
-import { billingQuery } from "@/lib/billing"
+import { useBilling } from "@/lib/billing"
 import { memberNames as memberNamesOf, teamQuery } from "@/lib/teams"
 import {
   activityQuery,
@@ -91,7 +92,8 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
   const auditor = team && ["owner", "admin", "auditor"].includes(workspace.role ?? "")
   // The server gives everyone else what they did and what happened on their own machines.
   const ownOnly = team && !auditor
-  const streaming = auditor && !tabMachine
+  const sendable = useFeature("audit_streams")
+  const streaming = sendable && auditor && !tabMachine
   const view: LogView = filters.view === "streaming" && !streaming ? "activity" : filters.view
 
   // Fixed once the clock is known (`now` is 0 until hydrated) or the range changes, so the list's key does not move every minute.
@@ -281,7 +283,9 @@ const fromLocalInput = (value: string) => (value ? new Date(value).toISOString()
 /** What the log's Time column says behind its ⓘ: how long the plan keeps it, and how fresh connections are. */
 export function LogsInfo({ days, live }: { days?: number; live?: string }) {
   const workspace = useWorkspace()
-  const { data: billing } = useApiQuery(billingQuery(workspace))
+  const { data: billing } = useBilling(workspace)
+  const sells = useFeature("billing")
+  const streams = useFeature("audit_streams")
   const team = workspace?.kind === "team"
   const plan = billing?.product?.name ?? (team ? "Team" : "Free")
   if (!days) return null
@@ -290,7 +294,7 @@ export function LogsInfo({ days, live }: { days?: number; live?: string }) {
       <InfoTip label="About these logs">
         {live && <span>{live}</span>}
         <span>
-          Kept for {days} days on {plan}.{team && " Stream to S3 or HTTPS to keep longer."}
+          Kept for {days} days{sells && ` on ${plan}`}.{streams && team && " Stream to S3 or HTTPS to keep longer."}
         </span>
       </InfoTip>
     </span>

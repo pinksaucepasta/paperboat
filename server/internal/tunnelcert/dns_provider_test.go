@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/http"
 	"strings"
 	"sync"
 	"syscall"
@@ -204,12 +203,6 @@ func (q *testCAAQueryer) ExchangeContext(_ context.Context, request *dns.Msg, _ 
 		message.Answer = append(message.Answer, answer)
 	}
 	return message, 0, nil
-}
-
-type providerRoundTripper func(*http.Request) (*http.Response, error)
-
-func (f providerRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
-	return f(request)
 }
 
 type failingReader struct{ err error }

@@ -231,6 +231,7 @@ type helperTerminalConn struct {
 	stallAfter                time.Duration // helperStallAfter when the connection was made; read only by watchSilence
 	linkState                 atomic.Pointer[func(stalled bool)]
 	recordingState            recordingState
+	describedState            describedState
 }
 
 func newHelperTerminalConn(message helperMessageConnection, target *resolver.TerminalTarget, queue int) *helperTerminalConn {
@@ -543,6 +544,11 @@ func (c *helperTerminalConn) ObserveRecording(observer func(recordingID string))
 	c.recordingState.observe(observer)
 }
 
+// ObserveDescription reports what the session shows: its title, folder and program, now and at every change.
+func (c *helperTerminalConn) ObserveDescription(observer func(terminaldetails.Session)) {
+	c.describedState.observe(observer)
+}
+
 // ObserveLinkState reports when the host goes silent (true) and when it is heard again (false).
 func (c *helperTerminalConn) ObserveLinkState(observer func(stalled bool)) {
 	c.linkState.Store(&observer)
@@ -678,6 +684,10 @@ func (c *helperTerminalConn) handleEvent(frame helperFrame) bool {
 		InterruptThrough   uint64      `json:"interrupt_through"`
 		InterruptDiscarded bool        `json:"interrupt_discarded"`
 		Recording          *wire.State `json:"recording"`
+		Title              string      `json:"title"`
+		StartedIn          string      `json:"started_in"`
+		CurrentDirectory   string      `json:"current_directory"`
+		ForegroundProcess  string      `json:"foreground_process"`
 		State              string      `json:"state"`
 		FinalSequence      uint64      `json:"final_sequence"`
 		Exit               *struct {
@@ -715,8 +725,12 @@ func (c *helperTerminalConn) handleEvent(frame helperFrame) bool {
 		c.recordingState.report(recordingID(event.Recording))
 		return false
 	}
+	if event.Event == "participants" {
+		c.describedState.report(event.Title, event.StartedIn, event.CurrentDirectory, event.ForegroundProcess)
+		return false
+	}
 	if event.Event != "terminal_stream_end" {
-		// Newer hosts add events (for example participants for browser viewers); ignore what this
+		// Newer hosts add events (for example a browser's notices); ignore what this
 		// client does not use instead of ending the terminal.
 		return false
 	}

@@ -69,7 +69,7 @@ export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: ()
       ? [
           {
             kind: "item" as const,
-            label: "Open",
+            label: "Open in browser",
             icon: ArrowSquareOutIcon,
             onSelect: () => window.open(address, "_blank", "noopener"),
           },

@@ -32,10 +32,12 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 			operationLockAt := time.Now()
 			state, _ := session.lifecycle.Snapshot()
 			if session.process == process && (state == Running || state == Closing) {
+				modes := session.modes.Modes() // as they are where this output starts
 				session.modes.Consume(buffer[:n])
 				session.identification.Consume(buffer[:n])
 				event, appendErr := session.history.AppendBuffer(1, buffer[:n])
 				if appendErr == nil {
+					session.archive.append(event.StartSequence, event.Data, session.command.Dimensions, modes)
 					diagnostics.TerminalHop("pty_read", session.id, event.StartSequence, event.EndSequence, readAt)
 					diagnostics.TerminalHop("pty_room_ready", session.id, event.StartSequence, event.EndSequence, roomAt)
 					diagnostics.TerminalHop("pty_output_locked", session.id, event.StartSequence, event.EndSequence, outputLockAt)
@@ -44,6 +46,7 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 					if session.screen != nil {
 						_, _ = session.screen.Write(event.Data)
 						session.continuation.feed(event.Data)
+						session.answerInTime(process)
 					}
 					if session.recordings != nil {
 						session.recordings.Output(session.id, readAt, event.Data) // copies; never blocks

@@ -18,7 +18,9 @@ type Service struct {
 	db          *db.DB
 	mail        config.TransactionalMail
 	mailEnabled bool
-	policy      config.WorkspacePolicy
+	// links: an invitation is a one-time link that also makes the account (package signinlinks).
+	links  bool
+	policy config.WorkspacePolicy
 }
 
 func NewService(store *db.DB) *Service {
@@ -28,6 +30,9 @@ func NewService(store *db.DB) *Service {
 
 // ConfigurePolicy supplies the workspace policy limits before serving requests.
 func (s *Service) ConfigurePolicy(p config.WorkspacePolicy) { s.policy = p }
+
+// UseLinks makes invitations one-time links, on a server with its own accounts.
+func (s *Service) UseLinks() { s.links = true }
 
 // ConfigureMail supplies deployment policy before serving requests.
 func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
@@ -74,6 +79,11 @@ const membershipLockKey, membershipLockSeed = "team-membership", 1885687002
 
 func (s *Service) inMembershipTx(ctx context.Context, fn func(context.Context, *db.Tx) error) error {
 	return s.db.InTxUnderSessionLock(ctx, membershipLockKey, membershipLockSeed, fn)
+}
+
+// InMembershipTx is the transaction for making an account that may join a team with it (package signin).
+func (s *Service) InMembershipTx(ctx context.Context, fn func(context.Context, *db.Tx) error) error {
+	return s.inMembershipTx(ctx, fn)
 }
 
 // LockTeam serializes writes that touch only this team (see db.LockTeamWritesFor).

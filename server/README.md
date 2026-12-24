@@ -162,6 +162,7 @@ Overrides, only where a deployment differs from the derived names:
 
 - `PAPERBOAT_PUBLIC_BASE_URL`: the API on another domain (production keeps it apart from the preview domain)
 - `PAPERBOAT_BROWSER_LOGIN_ORIGIN`: console origins, comma-separated, primary first
+- `PAPERBOAT_ADMIN_ORIGIN`: the admin panel, on a server with its own accounts
 - `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`, `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`, `PAPERBOAT_SSH_ENDINGS`, `PAPERBOAT_MAIL_FROM`
 - `PAPERBOAT_RELEASE_BASE_URL` (default: the official release feed) and `PAPERBOAT_RELEASE_DIRECTORY` (only a server
   that publishes its own releases)

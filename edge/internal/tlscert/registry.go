@@ -524,7 +524,11 @@ func (r *Registry) revoke(ctx context.Context, binding Binding, expectedFingerpr
 	// renewals, so the revoke names a newer generation than the one it serves. The older generations of the same
 	// lease are revoked with it, or the served one outlives the preview and blocks the hostname's next owner.
 	for key, old := range r.entries {
-		if key == bindingKey(binding) || binding.Target().KindValue() != TargetPreviewLease || !supersededPreview(old.binding, binding) {
+		held := old.binding
+		if old.restored { // read back from disk with the binding of an earlier process: the server names the one that runs now
+			held.EdgeProcessEpoch, held.AssignmentGeneration = binding.EdgeProcessEpoch, binding.AssignmentGeneration
+		}
+		if key == bindingKey(binding) || held != binding && (binding.Target().KindValue() != TargetPreviewLease || !supersededPreview(held, binding)) {
 			continue
 		}
 		job = r.revokeEntryLocked(key, old, now, job)

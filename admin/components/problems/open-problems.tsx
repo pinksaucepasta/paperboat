@@ -6,6 +6,7 @@ import { useState } from "react"
 import { ErrorBlock } from "@/components/error-block"
 import { errorToastOf } from "@/components/error-reference"
 import { Panel } from "@/components/page"
+import { InstallationProblems } from "@/components/problems/installation"
 import { IncidentDialog } from "@/components/problems/status-page"
 import { StuckWork } from "@/components/problems/stuck-work"
 import { ActionMenu } from "@/components/row-menu"
@@ -27,12 +28,19 @@ export function OpenProblems() {
   const query = useProblems()
   const now = useNow()
   const [telling, setTelling] = useState<Problem>()
-  if (!useFeature("status_page")) return <StuckWork empty="Nothing waits for you." />
+  if (!useFeature("status_page"))
+    return (
+      <>
+        <InstallationProblems />
+        <StuckWork />
+      </>
+    )
   if (query.isError && !query.data) return <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
   const data = query.data
   if (data && !data.configured)
     return (
       <>
+        <InstallationProblems />
         <p className="text-sm text-muted-foreground">This panel is not connected to the status service yet.</p>
         <StuckWork />
       </>
@@ -44,6 +52,7 @@ export function OpenProblems() {
           The checks stopped <Time iso={iso(data.at)} relative />, so this page is out of date.
         </p>
       )}
+      <InstallationProblems />
       <Panel title="Open now">
         <ul className="border-t border-divider" data-problems={data?.open.length}>
           {!data && [0, 1, 2].map((n) => <li key={n} className={row}><Skeleton className="h-8 w-72 max-w-full" /></li>)}

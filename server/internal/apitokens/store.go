@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
@@ -77,6 +78,11 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
 			return err
+		}
+		if s.ownAccounts {
+			if err := signinrules.CheckAddress(ctx, tx); err != nil {
+				return err
+			}
 		}
 		var scopeRows []policy.Row
 		if len(scope) > 0 {

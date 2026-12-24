@@ -28,7 +28,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
-import { toast } from "sonner"
 import { setWorkspace } from "@/lib/workspace"
 import { useDebounced } from "@/hooks/use-debounced"
 import {
@@ -40,11 +39,14 @@ import {
   workspacesQuery,
   type Machine,
 } from "@/lib/api"
-import { copyText } from "@/lib/clipboard"
+import { copyWithToast } from "@/lib/clipboard"
+import { phoneAddress } from "@/lib/machine-addresses"
+import { useMachineDomains } from "@/lib/machine-domains"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
-import { apiTokensPage, navigationGroups } from "@/lib/sections"
+import { useFeatures } from "@/lib/features"
+import { apiTokensPage, navigationGroups, served } from "@/lib/sections"
 import { exitId } from "@/lib/services"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
@@ -102,7 +104,7 @@ const pages = [
 type Mode = "all" | "terminal" | "scan" | "exit" | "copy" | "workspace"
 const placeholders: Record<Mode, string> = {
   all: "Search or run a command",
-  terminal: "Open a terminal on…",
+  terminal: "New terminal on…",
   scan: "Scan the network of…",
   exit: "Exit node on…",
   copy: "Copy the address of…",
@@ -212,11 +214,11 @@ function Palette({
     router.push(href)
     if (new URL(href, window.location.href).pathname === window.location.pathname) openedUrl(href)
   }
-  const copy = (item: SearchItem) => {
+  // The name every machine has; a workspace's own domain may not lead to all of them.
+  const domain = useMachineDomains().at(-1)
+  const copy = (item: Copyable) => {
     onClose()
-    void copyText(item.address ?? "").then((done) =>
-      done ? toast.success(`Copied ${item.address}`) : toast.error("Couldn’t copy", { description: item.address }),
-    )
+    void copyWithToast(item.address ?? "", item.label ?? "Address")
   }
   const start = (next: Dialog, draft?: PublishDraft) => {
     onClose()
@@ -289,13 +291,14 @@ function Palette({
 
   // Everything below is already in this browser, so it answers before the search does.
   const has = (text: string) => matches(text, typed)
+  const features = useFeatures()
   const team = workspace?.kind === "team"
   const recents = readRecents(account, ws).filter((item) => Object.hasOwn(types, item.type) && (!typed || has(`${item.name} ${item.detail ?? ""}`)))
   const shownActions = actions.filter((action) => !typed || has(`${action.title} ${action.words ?? ""}`))
-  const shownPages = pages.filter((page) => !typed || has(page.title))
+  const shownPages = pages.filter((page) => served(page, features) && (!typed || has(page.title)))
   const shownSettings = typed
     ? settingsIndex
-        .filter((entry) => (!entry.team || team) && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
+        .filter((entry) => served(entry, features) && (!entry.team || team) && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
         .sort((a, b) => Number(has(b.title)) - Number(has(a.title)))
         .slice(0, 6)
     : []
@@ -335,14 +338,18 @@ function Palette({
   const groups = searchable
     ? (mode === "copy" ? copyable : typeOrder)
         .map((type) => ({ type, ...rowsOf(type) }))
-        .map((group) => (mode === "copy" ? { ...group, items: group.items.filter((item) => item.address) } : group))
+        .map((group) => {
+          if (mode !== "copy") return group
+          const items = group.type === "machine" ? group.items.flatMap((item) => machineAddresses(item, domain)) : group.items
+          return { ...group, items: items.filter((item) => item.address) }
+        })
         .filter((group) => group.items.length > 0)
     : []
   const failed = searchable ? (found.data?.failed ?? []) : []
   const machineGroup = groups.filter((group) => group.type === "machine")
   const otherGroups = groups.filter((group) => group.type !== "machine")
 
-  const resultGroup = ({ type, items, more }: { type: SearchType; items: SearchItem[]; more: boolean }) => (
+  const resultGroup = ({ type, items, more }: { type: SearchType; items: Copyable[]; more: boolean }) => (
     // Temporary tunnels go on under the tunnels' heading.
     <CommandGroup key={type} heading={type === "preview" ? (groups.some((group) => group.type === "tunnel") ? undefined : types.tunnel.title) : types[type].title}>
       {items.map((item) => (
@@ -355,7 +362,7 @@ function Palette({
           <Label name={item.name} online={item.online} />
           <SearchAside>
             {mode === "copy" || type === "machine" ? (
-              item.address
+              item.label ? `${item.label} ${item.address}` : item.address
             ) : item.at ? (
               <>
                 {item.detail === "exec" ? "Command" : "Terminal"} · <Time iso={item.at} relative />
@@ -555,6 +562,19 @@ const machineItem = (machine: Machine): SearchItem => ({
   address: machine.assigned_ip,
   online: machine.online,
 })
+/** A search row, or one of a machine's addresses to copy, named. */
+type Copyable = SearchItem & { label?: string }
+
+/** A machine in "Copy the address of…": one row for each address it has. */
+function machineAddresses(item: SearchItem, domain: string | undefined): Copyable[] {
+  const all = [
+    ["Address", domain && `${item.name}.${domain}`],
+    ["Computer IP", item.address],
+    ["Phone IP", phoneAddress(item.address)],
+  ]
+  return all.flatMap(([label, address]) => (address ? [{ ...item, id: `${item.id}:${label}`, label, address }] : []))
+}
+
 const itemText = (item: SearchItem) => `${item.name} ${item.detail ?? ""} ${item.address ?? ""}`
 
 /**

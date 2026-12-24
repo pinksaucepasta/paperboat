@@ -17,13 +17,13 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
   const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/servers">>(`/v1/admin/${scope === "team" ? "teams" : "accounts"}/${encodeURIComponent(id)}/servers`, { sort: "newest" }, { cursor: "cursor" })
   return (
     <DataTable
-      what="their servers"
+      what="their nodes"
       list={list}
       rows={(d) => [...Map.groupBy(d.installations, (i) => i.endpoint_host || i.installation_id).values()].map(([first]) => first)}
       rowKey={(i) => i.installation_id}
-      empty="They run no servers of their own."
+      empty="They run no nodes of their own."
       columns={[
-        { header: "Server", cell: (i) => <Name title={i.name || i.endpoint_host} below={i.name ? i.endpoint_host : undefined} wrong={i.ready ? undefined : "down"} /> },
+        { header: "Node", cell: (i) => <Name title={i.name || i.endpoint_host} below={i.name ? i.endpoint_host : undefined} wrong={i.ready ? undefined : "down"} /> },
         { header: "Region", className: "hidden w-40 md:table-cell", cell: (i) => i.region },
         {
           header: "Version",
@@ -38,7 +38,7 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
         { header: "State", className: "w-36", cell: (i) => <State i={i} /> },
       ]}
       actions={(i) => [
-        copyAction("server ID", i.installation_id),
+        copyAction("node ID", i.installation_id),
         ...(admin && (i.update_available || i.update_required)
           ? [
               {
@@ -49,7 +49,7 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
                   <AnnouncementDialog
                     {...c}
                     start={{
-                      title: `Please update your server ${i.name || i.endpoint_host}`,
+                      title: `Please update your node ${i.name || i.endpoint_host}`,
                       body: `It runs ${i.version || "an old version"}${i.update_available ? `, ${i.update_available} is out` : ""}. Update it from its region’s page under Network.`,
                       link_url: "/network/regions",
                       audience_kind: scope === "team" ? "team" : "user",

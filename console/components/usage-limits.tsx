@@ -10,8 +10,9 @@ import {
   type Icon,
 } from "@phosphor-icons/react"
 import Link from "next/link"
+import { useFeatures } from "@/lib/features"
 import { useApiQuery, machineSummaryQuery, trafficBreakdown, useWorkspace, type MachineSummary, type Usage } from "@/lib/api"
-import { billingQuery, fairUse, formatSpeed, type BillingWorkspace } from "@/lib/billing"
+import { useBilling, fairUse, formatSpeed, type BillingWorkspace } from "@/lib/billing"
 import { formatBytes, formatCount } from "@/lib/format"
 import { filterKeys, parseQuery, withFilter, type FilterKey } from "@/lib/machine-filter"
 import { cn } from "@/lib/utils"
@@ -26,6 +27,7 @@ import { useMachineQuery } from "@/components/machine-query"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
+import { PaperboatCard } from "@/components/paperboat-card"
 import { StripedPanel } from "@/components/striped-panel"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
 import { BarChartFrame } from "@/components/bar-chart"
@@ -41,7 +43,9 @@ import { loadState } from "@/lib/load-state"
 export function UsageLimits() {
   const workspace = useWorkspace()
   const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
-  const billing = useApiQuery(billingQuery(workspace))
+  const billing = useBilling(workspace)
+  const features = useFeatures()
+  const sells = features?.includes("billing") ?? false
   const [wanted, setWanted] = useShellState("usage-limits.tsx:period", "billing")
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted)
 
@@ -56,18 +60,23 @@ export function UsageLimits() {
       >
         {summary.data && <Machines summary={summary.data} />}
       </Card>
-      <Card
-        label="Included traffic"
-        href="/usage"
-        what="the included traffic"
-        query={billing}
-        ready={Boolean(workspace)}
-        // As tall as its allowance form, which loads first: without a limit there is less to show.
-        className="min-h-37.5"
-        skeleton={<IncludedSkeleton />}
-      >
-        {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
-      </Card>
+      {sells ? (
+        <Card
+          label="Included traffic"
+          href="/usage"
+          what="the included traffic"
+          query={billing}
+          ready={Boolean(workspace)}
+          // As tall as its allowance form, which loads first: without a limit there is less to show.
+          className="min-h-37.5"
+          skeleton={<IncludedSkeleton />}
+        >
+          {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
+        </Card>
+      ) : (
+        // A server without billing has no included traffic. Until its list is read, the card is only its place.
+        features ? <PaperboatCard /> : <StripedPanel className="min-h-37.5" />
+      )}
       <Card
         label="Bandwidth"
         href={period === "billing" ? "/usage" : `/usage?period=${period}`}

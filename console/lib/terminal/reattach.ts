@@ -13,7 +13,7 @@ export function attachOutcome(event: { resumed?: boolean; gap?: boolean }) {
  *  fit until then, so no resize lands between replayed rows. */
 export function applyAttachedScreen(
   event: { resumed?: boolean; screen?: Uint8Array; screen_sequence?: string },
-  hostSize: { columns: number; rows: number },
+  hostSize: TerminalSize,
   displaySequence: string | null,
   terminal: { cols: number; rows: number; resize(columns: number, rows: number): void },
   reset: (screen: Uint8Array, sequence: string) => void,
@@ -27,6 +27,19 @@ export function applyAttachedScreen(
   const end = event.screen_sequence ?? ""
   return /^\d+$/.test(end) && displaySequence !== null && BigInt(end) > BigInt(displaySequence) ? end : null
 }
+
+export type TerminalSize = { columns: number; rows: number }
+
+export const sameSize = (a: TerminalSize | null, b: TerminalSize | null) => a?.columns === b?.columns && a?.rows === b?.rows
+
+/** Whether a change of this window's size is drawn at once: only while the host has the size this window offered last.
+ *  Otherwise another window holds the size, and the page stays at the host's until the host says it changed: rows drawn
+ *  at any other size land in the wrong place. */
+export const drawsOwnSize = (host: TerminalSize | null, offered: TerminalSize | null) => host !== null && sameSize(host, offered)
+
+/** Whether another window has the size, so this one is drawn at a size that is not its own. */
+export const sizedElsewhere = (host: TerminalSize | null, offered: TerminalSize | null) =>
+  host !== null && offered !== null && !sameSize(host, offered)
 
 type TextCore = Pick<
   TerminalCore,

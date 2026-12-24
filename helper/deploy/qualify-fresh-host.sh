@@ -50,6 +50,9 @@ unused=example.test/unused@sha256:$(printf '%064d' 0)
 export PAPERBOAT_SELFHOST_IMAGES="relay $PAPERBOAT_SELFHOST_RELAY_IMAGE
 edge $PAPERBOAT_SELFHOST_EDGE_IMAGE
 server $unused
+server-ee $unused
+console $unused
+admin $unused
 caddy $unused"
 export PAPERBOAT_SELFHOST_RELEASE_URL=${PAPERBOAT_SELFHOST_RELEASE_URL:-https://releases.example.test/tuf}
 version=2026.01.01.1
@@ -134,7 +137,9 @@ if [ -n "$published" ]; then
   ref=$(printf '%s' "$current" | sed -E "s/.*\"$capability\":\"([^\"]*)\".*/\1/")
   flag=$capability; [ "$flag" != tunnel ] || flag=edge # the edge serves the tunnel capability; pbh names its image --edge-image
   ref=${ref%@*} # name:tag@sha256:<digest>
-  old_args="$old_args --$flag-image ${ref%:*}:$old_tag"
+  # An image flag takes only a digest: the one the old release's tag has.
+  digest=$(docker buildx imagetools inspect "${ref%:*}:$old_tag" --format '{{.Manifest.Digest}}') || fail "no digest for ${ref%:*}:$old_tag"
+  old_args="$old_args --$flag-image ${ref%:*}:$old_tag@$digest"
  done
  inside "$installer $mode_flag $endpoint $old_args" > "$work/out4" 2>&1 || { tail -30 "$work/out4"; fail "switching to the older images failed"; }
  [ "$(images)" != "$current" ] || fail "image versions did not change"
@@ -142,7 +147,7 @@ if [ -n "$published" ]; then
  inside "$installer $mode_flag $endpoint" > "$work/out5" 2>&1 || { tail -30 "$work/out5"; fail "upgrade to the current images failed"; }
  [ "$(images)" = "$current" ] || fail "upgrade did not restore the current images"
  [ "$before" = "$(inside 'sha256sum /var/lib/paperboat-selfhost/tls.crt')" ] || fail "upgrade changed the installation identity"
- bad_args=$(echo "$old_args" | sed -E "s/:$old_tag/:no-such-tag/g")
+ bad_args=$(echo "$old_args" | sed -E "s/:$old_tag@sha256:[0-9a-f]+/:no-such-tag@sha256:$(printf '%064d' 0)/g")
  if inside "$installer $mode_flag $endpoint $bad_args" > "$work/out6" 2>&1; then fail "an upgrade to a missing image succeeded"; fi
  [ "$(images)" = "$current" ] || fail "a failed upgrade changed the image configuration"
  inside 'systemctl is-active --quiet paperboat-selfhost.service' || fail "a failed upgrade stopped the service"

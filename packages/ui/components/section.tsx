@@ -111,7 +111,8 @@ export function SettingRow({
         {/* a div: descriptions can hold a Skeleton (a div), which a <p> would split during server HTML parsing */}
         {description && <div className="text-muted-foreground">{description}</div>}
       </div>
-      <div className="shrink-0">{children}</div>
+      {/* A 32 px control takes 28 px of the row, so a row with one is as high as a row of two lines of text. */}
+      <div className="-my-0.5 shrink-0">{children}</div>
     </div>
   )
 }

@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import {
   ArrowDownIcon,
   ArrowLeftIcon,
@@ -60,6 +60,7 @@ export function TerminalSurface({
   className?: string
 }) {
   const { phase, error, upload, role, mobile, paste } = connection
+  const keysRef = useAboveKeyboard()
   const busy = phase === "connecting" || phase === "reconnecting"
   const stopped = phase === "denied" || phase === "closed" || phase === "transport-error" || phase === "limit"
   // Overlays take the theme's colours, so they belong to the terminal rather than the page.
@@ -252,8 +253,9 @@ export function TerminalSurface({
       {/* Keys phones lack, shown only on touch screens and only to people who can type, while there is a shell. */}
       {role !== "viewer" && phase !== "closed" && (
         <div
-          className="no-scrollbar hidden shrink-0 gap-1 overflow-x-auto border-t px-2 py-1.5 pointer-coarse:flex"
-          style={{ borderColor: overlay.borderColor }}
+          ref={keysRef}
+          className="no-scrollbar relative z-10 hidden shrink-0 gap-1 overflow-x-auto border-t px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] pointer-coarse:flex"
+          style={{ borderColor: overlay.borderColor, background: theme.background }}
           role="group"
           aria-label="Extra keys"
         >
@@ -290,6 +292,32 @@ export function TerminalSurface({
       )}
     </div>
   )
+}
+
+/**
+ * Lifts a row at the bottom of the page over a phone's keyboard, which covers the page without resizing it. As in the
+ * app the terminal keeps its size: a new one at every keyboard would make the shell draw its screen again.
+ */
+function useAboveKeyboard() {
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const seen = window.visualViewport
+    if (!seen) return
+    const lift = () => {
+      const element = row.current
+      if (!element?.parentElement) return
+      // Zoomed in with two fingers, the bottom of the view is not a keyboard.
+      const covered = seen.scale > 1.01 ? 0 : element.parentElement.getBoundingClientRect().bottom - seen.offsetTop - seen.height
+      element.style.transform = covered > 1 ? `translateY(${-covered}px)` : ""
+    }
+    seen.addEventListener("resize", lift)
+    seen.addEventListener("scroll", lift)
+    return () => {
+      seen.removeEventListener("resize", lift)
+      seen.removeEventListener("scroll", lift)
+    }
+  }, [])
+  return row
 }
 
 function uploadLabel(progress: NonNullable<TerminalConnection["upload"]["progress"]>): string {

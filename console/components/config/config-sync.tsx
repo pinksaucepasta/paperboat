@@ -4,6 +4,7 @@ import { ArrowsClockwiseIcon, CaretRightIcon, WarningCircleIcon } from "@phospho
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { useFeature } from "@/lib/features"
 import { useQuery } from "@tanstack/react-query"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { usePageParam } from "@/lib/use-page-param"
@@ -60,6 +61,8 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const personal = workspace?.kind !== "team"
   // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them here too.
   const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
+  // Without the server's GitHub app a repository is added by its Git address only; team repositories are read through it.
+  const github = useFeature("github")
   const [search, setSearch] = useShellState("config/config-sync.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${scope ?? ""}`)
@@ -136,9 +139,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
       ) : (
         <NotSetUp />
       )}
-      {teamAdmin && <TeamRepositories team={workspace.id} />}
+      {github && teamAdmin && <TeamRepositories team={workspace.id} />}
       {personal && <ConfigRepositories />}
-      {(personal || teamAdmin) && <GitHubConnection />}
+      {github && (personal || teamAdmin) && <GitHubConnection />}
     </div>
   )
 }

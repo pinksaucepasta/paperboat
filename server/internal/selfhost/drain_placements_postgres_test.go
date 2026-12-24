@@ -103,7 +103,7 @@ func TestOwnerDrainMoveRepinsPublicationsToASibling(t *testing.T) {
 	if got := f.edgeNodes(); !slices.Equal(got, []string{f.first.NodeID}) {
 		t.Fatalf("before the drain: edges=%v", got)
 	}
-	if err := f.drain(f.owner, f.first.InstallationID); err != nil {
+	if err := f.drain(f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.pinnedInstallation(); got != f.sibling.InstallationID {
@@ -132,7 +132,7 @@ func TestOwnerDrainMoveKeepsTheOldRouteUntilTheSiblingServes(t *testing.T) {
 	if !eligible(f.first.NodeID) {
 		t.Fatal("pinned node not eligible before the drain")
 	}
-	if err := f.drain(f.owner, f.first.InstallationID); err != nil {
+	if err := f.drain(f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_placement_handoffs WHERE resource_id=$1`, f.tunnel) })
@@ -179,7 +179,7 @@ func TestOwnerDrainMoveKeepsTheOldRouteUntilTheSiblingServes(t *testing.T) {
 func TestOwnerDrainMoveWithoutASiblingKeepsThePin(t *testing.T) {
 	f := newPinFixture(t, false)
 	before := f.expectedValues()
-	if err := f.drain(f.owner, f.first.InstallationID); err != nil {
+	if err := f.drain(f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.pinnedInstallation(); got != f.first.InstallationID {
@@ -195,7 +195,7 @@ func TestOwnerDrainMoveWithoutASiblingKeepsThePin(t *testing.T) {
 func TestOwnerDrainMoveSkipsASiblingThatCannotServe(t *testing.T) {
 	f := newPinFixture(t, true)
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()-interval '1 minute' WHERE id=$1`, f.sibling.NodeID)
-	if err := f.drain(f.owner, f.first.InstallationID); err != nil {
+	if err := f.drain(f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.pinnedInstallation(); got != f.first.InstallationID {

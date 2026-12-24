@@ -58,6 +58,15 @@ func TestAccountSessionsRevokeEndsEveryCredentialAndKeepsTheAccountActive(t *tes
 	exec(`INSERT INTO paperboat.api_tokens(id,account_id,name,secret_hash,expires_at) VALUES($1,$2,'ci',sha256(convert_to($3,'UTF8')),now()+interval '1 day')`, "tok_"+x, target, "secret_"+x)
 
 	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,$1,$2,'r','x','{}'::jsonb,sha256(convert_to($3,'UTF8')),now()+interval '1 day')`, "rcp_"+x, target, "recipe_"+x)
+	// A server with its own accounts: the person is an admin too, has a mailed link, is on the way to a provider and uses an agent.
+	exec(`INSERT INTO paperboat.operator_accounts(id,user_id,email,password_hash,status,role) VALUES($1,$2,$1||'@test.invalid','unused test login','active','support')`, "operator_"+x, target)
+	staffSession(t, store, "operator_"+x)
+	exec(`INSERT INTO paperboat.sign_in_links(token_hash,kind,email,user_id,mailed,created_by,expires_at) VALUES(sha256(convert_to($1,'UTF8')),'reset',$1||'@test.invalid',$1,true,$1,now()+interval '1 hour')`, target)
+	exec(`INSERT INTO paperboat.sign_in_providers(id,name,issuer,client_id,enabled,registrations,trusts_email) VALUES($1,'Test','https://id.example.test','c',true,true,false)`, "p"+x)
+	exec(`INSERT INTO paperboat.sign_in_provider_trips(state_hash,browser_hash,provider_id,purpose,user_id,nonce,code_verifier,expires_at) VALUES(sha256(convert_to($1,'UTF8')),sha256('b'::bytea),$2,'connect',$1,'n','v',now()+interval '1 hour')`, target, "p"+x)
+	exec(`INSERT INTO paperboat.agent_clients(client_id,name,redirect_uris) VALUES($1,'Agent',ARRAY['https://agent.example.test/cb'])`, "agent_"+x)
+	exec(`INSERT INTO paperboat.agent_consents(id,client_id,user_id,code_hash,redirect_uri,state,code_challenge,expires_at) VALUES($1,$2,$3,sha256(convert_to($1,'UTF8')),'https://agent.example.test/cb','',repeat('a',43),now()+interval '1 hour')`, "consent_"+x, "agent_"+x, target)
+	exec(`INSERT INTO paperboat.agent_tokens(token_hash,kind,consent_id,user_id,client_id,expires_at) VALUES(sha256(convert_to($3,'UTF8')),'access',$1,$3,$2,now()+interval '1 hour')`, "consent_"+x, "agent_"+x, target)
 	run := func(key string, revision int64) (Result, error) {
 		return s.Execute(ctx, actor, key, "account_sessions_revoke", target, "case:test", Input{Revision: revision})
 	}
@@ -106,6 +115,10 @@ func TestAccountSessionsRevokeEndsEveryCredentialAndKeepsTheAccountActive(t *tes
 	}
 	if !recipeRevoked || !sessionRevoked || cliState != "revoked" || refreshState != "revoked" || !accessRevoked || !apiRevoked || reason != "operator_revoked" || accountStatus != "active" {
 		t.Fatalf("session=%t cli=%s refresh=%s access=%t api=%t reason=%q status=%s", sessionRevoked, cliState, refreshState, accessRevoked, apiRevoked, reason, accountStatus)
+	}
+	var links, trips, agents int
+	if err = store.SQL().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM paperboat.sign_in_links WHERE user_id=$1),(SELECT count(*) FROM paperboat.sign_in_provider_trips WHERE user_id=$1),(SELECT count(*) FROM paperboat.agent_tokens WHERE user_id=$1)`, target).Scan(&links, &trips, &agents); err != nil || links+trips+agents != 0 || liveSessions(t, store, "operator_"+x) != 0 {
+		t.Fatalf("after the revoke: links=%d trips=%d agents=%d panel=%d %v", links, trips, agents, liveSessions(t, store, "operator_"+x), err)
 	}
 	// The next one needs the new version, and an unknown account is not found.
 	if _, err = run("again-"+x, 1); !errors.Is(err, ErrConflict) {

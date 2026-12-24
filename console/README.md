@@ -42,7 +42,7 @@ server contract changes.
 ## Browser terminal
 
 Terminals render with `@wterm/dom` on `@wterm/ghostty`, pinned to the same exact version;
-`patches/` keeps `@wterm/dom`'s cells on whole device pixels. `public/terminal/` is the runtime, copied as
+`patches/` keeps `@wterm/dom`'s cells on whole device pixels and starts its search at the newest match. `public/terminal/` is the runtime, copied as
 built and excluded from lint and formatting:
 
 - `ghostty-vt-0.6.1.wasm` — Ghostty's VT core, identical to the package's `wasm/ghostty-vt.wasm`.

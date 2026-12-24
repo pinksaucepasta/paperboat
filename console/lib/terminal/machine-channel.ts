@@ -11,7 +11,7 @@ import { connectWhenReady, fetchBrowserTicket } from "@/lib/terminal/inbox-uploa
 
 /** Longer than the page's 30-second refreshes, so a page left open keeps one connection instead of reconnecting. */
 const idleMs = 45_000
-/** Machines a page talks to at once; the worker allows 16 connections, which its terminals share. */
+/** Machines a page talks to at once; the worker allows 64 connections, which its terminals share. */
 const maxOpen = 6
 
 type Channel = { connection: Promise<string>; users: number; idle?: ReturnType<typeof setTimeout> }

@@ -26,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountprefs"
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
+	"github.com/pinksaucepasta/paperboat/server/internal/agenttokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -59,6 +60,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
+	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
@@ -82,6 +84,10 @@ var ErrNotReady = errors.New("server is not ready")
 type Options struct {
 	// Extend registers the routes of the build's edition (server/ee) beside the core's; extension.go is what they share.
 	Extend func(*http.ServeMux, Options)
+	// SignIn is signing in with this server's own accounts; nil where the edition brings a sign-in provider.
+	SignIn *signin.Service
+	// AgentTokens gives AI agents their tokens on such a server.
+	AgentTokens *agenttokens.Service
 	// PurchaseConsent is what a buyer agrees to before paying; nil where the edition sells nothing.
 	PurchaseConsent *PurchaseConsent
 	// Providers are the edition's third-party services on the operator status page: configured or not.
@@ -867,6 +873,9 @@ func NewRouter(opts Options) http.Handler {
 	handler = secureHeaders(handler)
 	handler = compressResponses(handler)
 	handler = cors(opts.Config.HTTP.AllowedOrigins, handler)
+	if opts.AgentTokens != nil {
+		handler = agentTokenCORS(handler)
+	}
 	handler = bodyLimit(opts.Config.HTTP.MaxBodyBytes, handler)
 	handler = signInLimit(ratelimit.New(opts.Config.RateLimits.SignInPerMinute, opts.Config.RateLimits.SignInBurst, opts.Config.RateLimits.MaxClients), handler)
 	handler = markResendable(handler)
@@ -1054,8 +1063,15 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("DELETE /v1/inspector/credentials/{credential_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, http.HandlerFunc(opts.Inspector.RevokeCredential)))))
 		mux.HandleFunc("POST /v1/inspector/authorize", opts.Inspector.Authorize)
 	}
-	mux.HandleFunc("GET /v1/auth/workos/state", SignInState(opts.Auth))
-	mux.HandleFunc("POST /v1/auth/workos/callback", SignInCallback(opts.Auth))
+	if opts.SignIn != nil {
+		registerOwnAccounts(mux, opts)
+		if opts.AgentTokens != nil {
+			registerAgentTokens(mux, opts)
+		}
+	} else {
+		mux.HandleFunc("GET /v1/auth/workos/state", SignInState(opts.Auth))
+		mux.HandleFunc("POST /v1/auth/workos/callback", SignInCallback(opts.Auth))
+	}
 	mux.HandleFunc("POST /v1/auth/logout", logout(opts.Auth))
 	mux.Handle("GET /v1/auth/csrf", requireAuth(opts.Auth, csrf(opts.Auth)))
 	meHandler := requireAuth(opts.Auth, me(opts.Auth))

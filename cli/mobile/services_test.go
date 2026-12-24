@@ -91,6 +91,9 @@ func TestAServiceOfAMachineNotListedAnswers(t *testing.T) {
 	if host, ok := x.c.inventory.lanAt(netip.MustParseAddr("100.127.128.5")); !ok || !host.online || host.name != "nas.lab.example.test" {
 		t.Errorf("the service is %+v, %v", host, ok)
 	}
+	if row := x.c.inventory.lanRows()["mch_team"][0]; row["address"] != "100.127.128.5" || row["localAddress"] != "127.100.128.5" {
+		t.Errorf("the service's row = %v, want its phone and computer IPs", row)
+	}
 	_, routes, _ := x.c.inventory.routeSnapshot()
 	if len(routes) != 1 || routes["nas.lab.example.test"].ServiceID != "svc_nas" {
 		t.Errorf("routes = %+v, want the service alone", routes)

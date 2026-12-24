@@ -69,7 +69,7 @@ def run(t):
     with t.step('pb uninstall'):
         inbox_before = uninstall_inbox.read(device)
         t.check(any(name.endswith(f'/g26-keep-{t.tag}.txt') for name in uninstall_inbox.user_files(inbox_before)),
-                f'the file put in {inbox} is not under ~/Paperboat/Inbox, where the harness reads')
+                f'the file put in {inbox} is not in the Inbox folder the harness reads')
         result = device.uninstall()
         stopped_at = time.monotonic()
         t.equal(result.code, 0, f'pb uninstall exit ({result.output[-1500:]})')

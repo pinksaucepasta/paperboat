@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/installline"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
@@ -49,6 +50,9 @@ func machineEnrollmentCommand() *cobra.Command {
 		enrollment, err := client.StartMachineEnrollmentIn(ctx.Context, newIdempotencyKey(), workspace)
 		if err != nil {
 			return friendlyCommandError(err)
+		}
+		if !installline.Token(enrollment.BootstrapToken) {
+			return cancelEnrollmentCommands(ctx.Context, client, errors.New("the server gave a token that is not safe in a command; ask the server operator to check the server"), enrollment)
 		}
 		// One token for every platform; it goes in the environment of the installer, never in a URL or an argument.
 		variables := append(selection, enrollmentVariables(enrollment.BootstrapToken, name)...)

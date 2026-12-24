@@ -106,6 +106,37 @@ type AccountTopicGeneration struct {
 	Generation int64
 }
 
+type AgentClient struct {
+	ClientID     string
+	Name         string
+	RedirectUris []string
+	CreatedAt    time.Time
+	ConnectedAt  sql.NullTime
+}
+
+type AgentConsent struct {
+	ID            string
+	ClientID      string
+	RedirectUri   string
+	State         string
+	CodeChallenge string
+	UserID        sql.NullString
+	CodeHash      []byte
+	UsedAt        sql.NullTime
+	ExpiresAt     time.Time
+}
+
+type AgentToken struct {
+	TokenHash []byte
+	Kind      string
+	ConsentID string
+	UserID    string
+	ClientID  string
+	CreatedAt time.Time
+	UsedAt    sql.NullTime
+	ExpiresAt time.Time
+}
+
 type Announcement struct {
 	ID             string
 	Seq            sql.NullInt64
@@ -2480,6 +2511,7 @@ type OperatorAccount struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	DisplayName    string
+	UserID         sql.NullString
 }
 
 type OperatorAction struct {
@@ -2545,6 +2577,7 @@ type OperatorSession struct {
 	ExpiresAt  time.Time
 	RevokedAt  sql.NullTime
 	MfaPending bool
+	AnyAddress bool
 }
 
 type OperatorTotp struct {
@@ -2657,6 +2690,18 @@ type PeerNetworkRegistrationOperation struct {
 	RequestHash   []byte
 	KeyGeneration int64
 	CreatedAt     time.Time
+}
+
+type PendingSignIn struct {
+	TokenHash       []byte
+	CsrfHash        []byte
+	UserID          string
+	Step            string
+	Method          string
+	ProviderID      sql.NullString
+	ProviderSubject sql.NullString
+	ProviderEmail   sql.NullString
+	ExpiresAt       time.Time
 }
 
 type PersonalBucket struct {
@@ -3217,7 +3262,6 @@ type SelfhostServerAccount struct {
 	ServerID    string
 	ScopeKind   string
 	ScopeID     string
-	AccountRef  string
 	RunsTunnels bool
 	RunsRelay   bool
 	CreatedAt   time.Time
@@ -3272,6 +3316,9 @@ type Session struct {
 	WorkosSubject                sql.NullString
 	RefreshLeaseUntil            sql.NullTime
 	RefreshLeaseHolder           sql.NullString
+	Client                       string
+	Address                      string
+	LastSeenAt                   sql.NullTime
 }
 
 type SessionRecording struct {
@@ -3305,6 +3352,46 @@ type Shared443NamesV1 struct {
 	Owner       interface{}
 	Passthrough bool
 	Hostname    string
+}
+
+type SignInLink struct {
+	TokenHash      []byte
+	Kind           string
+	Email          string
+	UserID         sql.NullString
+	InvitationID   sql.NullString
+	Mailed         bool
+	CreatedBy      string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	FailedAttempts int32
+	Name           string
+	PasswordHash   sql.NullString
+	BrowserHash    []byte
+	ResetsFactor   bool
+}
+
+type SignInProvider struct {
+	ID                 string
+	Name               string
+	Issuer             string
+	ClientID           string
+	ClientSecretCipher []byte
+	Enabled            bool
+	Registrations      bool
+	TrustsEmail        bool
+	CreatedAt          time.Time
+}
+
+type SignInProviderTrip struct {
+	StateHash    []byte
+	BrowserHash  []byte
+	ProviderID   string
+	Purpose      string
+	UserID       sql.NullString
+	Nonce        string
+	CodeVerifier string
+	ExpiresAt    time.Time
 }
 
 type StorageCleanup struct {
@@ -4044,19 +4131,29 @@ type UsageAccountingAuthority struct {
 }
 
 type User struct {
-	ID               string
-	WorkosSubject    string
-	PrimaryEmail     string
-	DisplayName      string
-	Status           string
-	Version          int64
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	Role             string
-	EmailVerified    bool
-	CanonicalEmail   sql.NullString
-	FileTransferMode string
-	EnvNamesListable bool
+	ID                    string
+	WorkosSubject         string
+	PrimaryEmail          string
+	DisplayName           string
+	Status                string
+	Version               int64
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	Role                  string
+	EmailVerified         bool
+	CanonicalEmail        sql.NullString
+	FileTransferMode      string
+	EnvNamesListable      bool
+	TerminalTheme         string
+	PreferencesGeneration int64
+}
+
+type UserCredential struct {
+	UserID         string
+	PasswordHash   sql.NullString
+	FailedAttempts int32
+	LockedUntil    sql.NullTime
+	JoinsTeam      bool
 }
 
 type UserFavorite struct {
@@ -4367,6 +4464,22 @@ type UserMachineUpdateObservation struct {
 	PayloadHash            []byte
 	CreatedAt              time.Time
 	UpdatedAt              time.Time
+}
+
+type UserRecoveryCode struct {
+	UserID   string
+	CodeHash []byte
+	UsedAt   sql.NullTime
+}
+
+type UserTotp struct {
+	UserID           string
+	SecretCipher     []byte
+	ConfirmedAt      sql.NullTime
+	LastUsedStep     int64
+	NextSecretCipher []byte
+	NextExpiresAt    sql.NullTime
+	CreatedAt        time.Time
 }
 
 type UserTransferDestinationDefault struct {

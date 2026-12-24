@@ -124,8 +124,7 @@ class _RequestRowState extends State<RequestRow> {
 String _pauseText(ServerTransfer t) => switch (t.pauseReason) {
   'destination_offline' =>
     '${t.destinationName} is offline. It continues when it is back.',
-  'no_eligible_path' =>
-    'No connection to ${t.destinationName} yet. It continues when one is available.',
+  'no_eligible_path' => 'Waiting for a direct connection or your relay. These machines can’t connect directly and you have no relay of your own.',
   _ => 'Paused',
 };
 

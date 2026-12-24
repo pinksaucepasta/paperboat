@@ -26,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountprefs"
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
+	"github.com/pinksaucepasta/paperboat/server/internal/agenttokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -89,6 +90,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
@@ -103,6 +105,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
@@ -166,7 +169,7 @@ func New(opts Options) (*App, error) {
 		opts.Config, parts.Billing = opts.Config.WithoutPlans(), planlimits.Everything{}
 	}
 	if parts.SignIn == nil {
-		opts.Logger.Warn("this server has no sign-in provider: nobody can sign in")
+		opts.Logger.Info("people sign in with this server's own accounts")
 	}
 	previewTunnelStore, err := previewtunnelstore.New(store)
 	if err != nil {
@@ -257,7 +260,12 @@ func New(opts Options) (*App, error) {
 		secureAuthCookies = true
 	}
 	authService := auth.NewService(store, auditWriter, parts.SignIn, opts.Config.Secrets.SessionKeys, secureAuthCookies, trustedLoginOrigins...)
-	authService.RequireProviderSessions(opts.Config.Secrets.EncryptionKey)
+	ownAccounts := parts.SignIn == nil
+	if ownAccounts {
+		authService.UseOwnAccounts()
+	} else {
+		authService.RequireProviderSessions(opts.Config.Secrets.EncryptionKey)
+	}
 	// Product analytics: off unless a capture host and key are configured; never blocks a request.
 	analyticsCapture := posthogcapture.New(posthogcapture.Config{Host: opts.Config.Analytics.PostHogCaptureHost, Key: opts.Config.Analytics.PostHogCaptureKey})
 	authService.SetAnalytics(analyticsCapture)
@@ -268,6 +276,9 @@ func New(opts Options) (*App, error) {
 	// Operator credentials and sessions are independent of customer identities.
 	deviceAuthService := auth.NewDeviceService(store, auditWriter, opts.Config.CLIAuth, opts.Config.Secrets.SessionKeys)
 	deviceAuthService.ConfigureAuthorizationEncryptionKey(opts.Config.Secrets.EncryptionKey)
+	if ownAccounts {
+		deviceAuthService.UseOwnAccounts()
+	}
 	githubService := pbgithub.NewService(store, auditWriter, githubClient(opts.Config), opts.Config)
 	if opts.Config.Secrets.GitHubAppPrivateKey != "" {
 		appTokens, err := pbgithub.NewAppTokens(opts.Config.Providers.GitHub.BaseURL, opts.Config.GitHub.AppID, opts.Config.Secrets.GitHubAppPrivateKey, ProviderHTTPClient("github", opts.Config.HTTP.RequestTimeout))
@@ -845,7 +856,17 @@ func New(opts Options) (*App, error) {
 	accountDeletion := accountdeletion.New(store, userMachineService, opts.Config.Mail)
 	accountDeletionOutbox := accountDeletion.Worker(parts.SignIn, parts.Subscriptions)
 	clientUpdatePolicy := clientupdate.New(store, auditWriter, buildinfo.Version)
-	operatorAuthService := &operatorauth.Service{Store: store, BootstrapEmail: opts.Config.OperatorBootstrapEmail, SecretKey: opts.Config.Secrets.EncryptionKey}
+	operatorAuthService := &operatorauth.Service{Store: store, BootstrapEmail: opts.Config.OperatorBootstrapEmail, SecretKey: opts.Config.Secrets.EncryptionKey, OwnAccounts: ownAccounts}
+	var signIn *signin.Service
+	if ownAccounts {
+		signIn = &signin.Service{Store: store, Auth: authService, Devices: deviceAuthService, Operators: operatorAuthService, Teams: teamService, Key: opts.Config.Secrets.EncryptionKey, Mail: opts.Config.Mail,
+			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, HTTP: signin.ProviderClient()}
+		operatorAuthService.Changed = signIn.OperatorChangedTx
+		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
+		teamService.UseLinks()
+		apiTokens.UseOwnAccounts()
+		parts.Features = append(parts.Features, serverfeature.OwnAccounts)
+	}
 	breakGlass, err := breakglass.New(breakglass.Config{
 		Store: store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
 		EncryptionKey: opts.Config.Secrets.EncryptionKey, SessionKeys: opts.Config.Secrets.SessionKeys,
@@ -861,7 +882,15 @@ func New(opts Options) (*App, error) {
 	var mcpVerifier httpapi.MCPTokenVerifier
 	var mcpAuthorizer httpapi.MCPAuthorizer
 	var mcpAgents httpapi.MCPAgents
-	if strings.TrimSpace(opts.Config.MCP.AuthorizationServer) != "" && parts.SignIn != nil {
+	var agentTokens *agenttokens.Service
+	if ownAccounts {
+		// This server gives out the tokens itself, so it is its own authorization server.
+		opts.Config.MCP.AuthorizationServer = config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)
+		agentTokens = &agenttokens.Service{DB: store, Issuer: opts.Config.MCP.AuthorizationServer, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, Resource: httpapi.MCPResource(opts.Config)}
+		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: agentTokens, MaxAge: opts.Config.MCP.MaxAuthorizationAge,
+			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
+		mcpVerifier, mcpAuthorizer, mcpAgents = agentTokens, authorizer, authorizer
+	} else if strings.TrimSpace(opts.Config.MCP.AuthorizationServer) != "" {
 		mcpVerifier = mcpauth.NewVerifier(opts.Config.MCP.AuthorizationServer, httpapi.MCPResource(opts.Config), parts.SignInClient)
 		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: parts.SignIn, MaxAge: opts.Config.MCP.MaxAuthorizationAge,
 			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
@@ -879,12 +908,20 @@ func New(opts Options) (*App, error) {
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
 	}
+	accountPreferences := accountprefs.New(store)
+	// Where the relays are the owner's own, a file transfer is always Unlimited and there is nothing to choose.
+	if slices.Contains(parts.Features, serverfeature.OwnAccounts) {
+		accountPreferences.UseOwnRelays()
+		peerNetworkService.UseOwnRelays()
+	}
 	errorTracker := operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
 	if errorTracker != nil {
 		installationProblems.Tracker = errorTracker.Latest
 	}
 	installationUpdates := &updates.Service{Store: store, Machines: installationMachines, Audit: auditWriter, Answers: selfhostService.VerifyIngress, Version: buildinfo.Version, Now: time.Now}
 	router := httpapi.NewRouter(httpapi.Options{
+		SignIn:                   signIn,
+		AgentTokens:              agentTokens,
 		InstallationHealth:       installationProblems,
 		InstallationMachines:     installationMachines,
 		InstallationCertificates: installationCertificates,
@@ -943,7 +980,7 @@ func New(opts Options) (*App, error) {
 		APITokens:                apiTokens,
 		Recipes:                  recipeService,
 		AccountDeletion:          accountDeletion,
-		AccountPreferences:       accountprefs.New(store),
+		AccountPreferences:       accountPreferences,
 		Announcements:            announcements.New(store),
 		CustomerNotices:          customerNotices,
 		ControlDiagnostics:       controlDiagnostics,

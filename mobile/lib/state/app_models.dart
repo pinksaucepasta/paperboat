@@ -8,8 +8,10 @@ import '../core/models.dart';
 import '../theme/motion.dart';
 import '../ui/terminal/terminal_opener.dart';
 import '../ui/terminal/terminal_prefs.dart';
+import '../ui/terminal/terminal_themes.dart';
 import '../ui/terminal/terminal_view.dart';
 import 'cert_model.dart';
+import 'composer_model.dart';
 import 'errors.dart';
 import 'files_model.dart';
 import 'machines_model.dart';
@@ -34,6 +36,7 @@ class AppModels {
        terminalPrefs = terminalPrefs ?? TerminalPrefs(MemorySettingsStore()) {
     vpn = VpnModel(core, haptics);
     files = FilesModel(core, haptics, settings);
+    composer = ComposerModel(core, files, settings);
     machines = MachinesModel(core, () => workspace.current?.id);
     cert = CertModel(core);
     machines.addListener(_domainChanged);
@@ -60,6 +63,7 @@ class AppModels {
   final SessionModel session = SessionModel();
   late final VpnModel vpn;
   late final FilesModel files;
+  late final ComposerModel composer;
   late final MachinesModel machines;
   late final CertModel cert;
   late final TerminalHub terminals;
@@ -157,12 +161,28 @@ class AppModels {
     unawaited(cert.refresh());
   }
 
+  /// Reads the account's default terminal theme, which the console can change too.
+  Future<void> loadTerminalTheme() async {
+    final starts = session.starts;
+    try {
+      final id = await core.terminalTheme();
+      if (starts == session.starts) terminalPrefs.setAccountTheme(id);
+    } catch (_) {}
+  }
+
+  /// Makes [id] the account's default terminal theme.
+  Future<void> setAccountTheme(String id) async {
+    await core.setTerminalTheme(id);
+    terminalPrefs.setAccountTheme(id);
+  }
+
   /// Everything a workspace holds: loaded on sign-in and again after a switch.
   void _loadLists() {
     unawaited(machines.load());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
     unawaited(files.loadTransferMode());
+    unawaited(loadTerminalTheme());
     unawaited(cert.refresh());
   }
 
@@ -233,6 +253,7 @@ class AppModels {
     unawaited(loadFeatures());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
+    unawaited(loadTerminalTheme());
     unawaited(cert.refresh());
     terminals.reconnectLost();
     lists.refresh();
@@ -245,6 +266,8 @@ class AppModels {
         vpn.set(e.state);
       case final TerminalEvent e:
         terminals.onEvent(e);
+      case final TerminalDetailsEvent e:
+        terminals.onDetails(e);
       case final TransferEvent e:
         files.onTransfer(e.transfer);
       case InboxEvent():
@@ -271,6 +294,10 @@ class AppModels {
           unawaited(machines.load(silent: true));
         }
         if (e.kinds.contains('files')) unawaited(files.loadShared());
+        if (e.kinds.contains('preferences')) {
+          unawaited(loadTerminalTheme());
+          unawaited(files.loadTransferMode());
+        }
         if (e.kinds.any(const {'terminals', 'tunnels'}.contains)) {
           lists.refresh(e.kinds);
         }
@@ -306,6 +333,10 @@ class AppModels {
 
   void _reset() {
     _invalidate();
+    composer.clear();
+    terminalPrefs.setAccountTheme(
+      automaticTheme,
+    ); // the next account has its own
     workspace.clear();
     vpn.set(VpnState.off);
   }

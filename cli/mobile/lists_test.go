@@ -119,13 +119,18 @@ func TestTunnelRows(t *testing.T) {
 	}{
 		"web":       {api.Publication{Tunnel: &web}, map[string]any{"name": "web", "url": "https://web.example.test", "target": "127.0.0.1:3000", "status": "ready", "machineId": "mch_1", "access": "people", "endsAt": "2026-12-20T10:00:00Z"}},
 		"udp":       {api.Publication{Tunnel: &game}, map[string]any{"url": "game.example.test:24567", "state": "paused", "access": "anyoneAddress"}},
-		"temporary": {api.Publication{Preview: &lease}, map[string]any{"id": "preview_1", "name": "", "state": "active", "status": "origin_unreachable", "machineId": "mch_2", "access": "me"}},
+		"temporary": {api.Publication{Preview: &lease}, map[string]any{"id": "preview_1", "name": "", "state": "active", "status": "origin_unavailable", "machineId": "mch_2", "access": "me"}},
 	} {
 		got := tunnelRow(tc.row, false)
 		for key, want := range tc.want {
 			if got[key] != want {
 				t.Errorf("%s: %s = %v, want %v", name, key, got[key], want)
 			}
+		}
+	}
+	for _, c := range [][3]string{{"ready", "degraded", "edge_trouble"}, {"ready", "ready", "ready"}, {"connecting", "pending", "starting"}} {
+		if got := previewStatus(c[0], c[1]); got != c[2] {
+			t.Errorf("previewStatus(%s, %s) = %s, want %s", c[0], c[1], got, c[2])
 		}
 	}
 	if row := tunnelRow(api.Publication{Preview: &lease}, true); row["state"] != "ended" || row["url"] != "" {

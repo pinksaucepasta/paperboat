@@ -180,6 +180,8 @@ func TestTeamRoleLooksUpMemberAndGeneration(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
+			case "/v1/client-configuration":
+				_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","features":["own_accounts"]}}`))
 			case "/v1/teams/acme":
 				_, _ = w.Write([]byte(`{"data":{"team_id":"acme","generation":7}}`))
 			case "/v1/teams/acme/members":
@@ -209,6 +211,11 @@ func TestTeamRoleLooksUpMemberAndGeneration(t *testing.T) {
 			t.Errorf("sent %v", got)
 		}
 		got = nil
+		var out bytes.Buffer
+		billing := []string{"team", "role", "acme", "ana@example.test", "billing", "--config", configPath, "--server", server.URL}
+		if code := run(t.Context(), billing, &out, &out); code == 0 || got != nil || !strings.Contains(out.String(), "no billing role") {
+			t.Errorf("a billing role on a server without billing: code=%d sent=%v output=%q", code, got, out.String())
+		}
 		if code, out := role("bob@example.test"); code == 0 || got != nil || !strings.Contains(out, "not a member of acme") {
 			t.Errorf("unknown member: code=%d sent=%v output=%q", code, got, out)
 		}

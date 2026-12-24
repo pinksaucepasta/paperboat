@@ -2,6 +2,7 @@
 // checked against the server's own types. `check-admin.mjs` drives the panel against it, `shots.mjs` takes pictures.
 // The operator session's name picks the role and how much there is: "admin", "support", "billing", "operations",
 // "admin-none" (an empty Paperboat) and "admin-one" (one of everything).
+import { selfhostFeatures, selfhostReads } from "./selfhost-fixture.mjs"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import http from "node:http"
@@ -94,8 +95,8 @@ const tunnel = (i: number): S["OperatorTunnel"] => ({
 
 const report = (i: number): S["AbuseReport"] => ({
   id: `abuse_${reference(`r${i}`).slice(8)}`,
-  hostname: pick(["secure-login-verify.tunnels.example.test", "free-games.tunnels.example.test", "invoice-2231.tunnels.example.test"], i),
-  url: `https://${pick(["secure-login-verify", "free-games", "invoice-2231"], i)}.tunnels.example.test/account/confirm?id=${i}`,
+  hostname: pick(["secure-login-verify.tunnels.example.test", "free-games.tunnels.example.test", "parcel-2231.tunnels.example.test"], i),
+  url: `https://${pick(["secure-login-verify", "free-games", "parcel-2231"], i)}.tunnels.example.test/account/confirm?id=${i}`,
   reason: pick(["phishing", "malware", "spam", "other"] as const, i),
   details: pick(["It copies our bank’s sign-in page and asks for the card PIN. Customers got the link by text message this morning.", "The download is flagged by three scanners.", ""], i),
   reporter_email: i % 2 ? "" : "abuse@bank.example.com",
@@ -108,7 +109,7 @@ const report = (i: number): S["AbuseReport"] => ({
 const block = (i: number): S["OperatorBlock"] => ({
   id: `blk_${i}`,
   kind: i % 2 ? "ip" : "address",
-  value: i % 2 ? pick(["198.51.100.0/24", "2001:db8:44::/48", "192.0.2.7"], i) : pick(["invoice-2231.tunnels.example.test", "casino-bonus.tunnels.example.test"], i / 2),
+  value: i % 2 ? pick(["198.51.100.0/24", "2001:db8:44::/48", "192.0.2.7"], i) : pick(["parcel-2231.tunnels.example.test", "casino-bonus.tunnels.example.test"], i / 2),
   reason: pick(["Copies a bank’s sign-in page", "Thousands of sign-ups in an hour", "Spreads malware"], i),
   legal: i === 2,
   ...(i % 2 === 0 && { owner: person(i + 4) }),
@@ -174,10 +175,10 @@ const event = (i: number): S["OperatorAuditEvent"] => {
   const kinds: Partial<S["OperatorAuditEvent"]>[] = [
     { action: "user.banned", phrase: "banned", area: "account", target: { kind: "account", id: "usr_1003", name: mail(3), display_name: names[3] }, reason: "Sent phishing mail from two machines", note: "Third report this week.", changes: [{ field: "status", before: "active", after: "banned" }] },
     { action: "region.changed", phrase: "changed the region", area: "operators", target: { kind: "region", id: "eu", name: "Europe" }, changes: [{ field: "display_name", before: "EU", after: "Europe" }] },
-    { action: "hostname.blocked", phrase: "blocked the address", area: "network", target: { kind: "hostname", id: "invoice-2231.tunnels.example.test", name: "invoice-2231.tunnels.example.test" }, reason: "Copies a bank’s sign-in page" },
+    { action: "hostname.blocked", phrase: "blocked the address", area: "network", target: { kind: "hostname", id: "parcel-2231.tunnels.example.test", name: "parcel-2231.tunnels.example.test" }, reason: "Copies a bank’s sign-in page" },
     { action: "machine.removed", phrase: "removed the machine", area: "machines", actor: { kind: "user", id: "usr_1000", email: mail(0), display_name: names[0] }, target: { kind: "machine", id: "host_309", name: "raspberrypi-9" } },
     { action: "operator.disabled", phrase: "disabled the operator", area: "operators", target: { kind: "operator", id: "operator_x", name: "former@example.test", display_name: "Peter Novak" }, result: "denied", reason: "forbidden" },
-    { action: "node.drained", phrase: "finished emptying the server", area: "operators", actor: { kind: "system", id: "" }, target: { kind: "node", id: "relay_2", name: hosts[1] } },
+    { action: "node.drained", phrase: "finished emptying the node", area: "operators", actor: { kind: "system", id: "" }, target: { kind: "node", id: "relay_2", name: hosts[1] } },
   ]
   return {
     id: `evt_${i}`,
@@ -253,7 +254,7 @@ function worldOf(size: "many" | "one" | "none") {
       ? ([
           { id: "ann_1", kind: "banner", title: "Short maintenance on Sunday", body: "Tunnels pause for about a minute between 06:00 and 06:10 UTC.", severity: "warning", dismissible: true, audience_kind: "all", starts_at: ago(3 * hour), ends_at: new Date(Date.now() + 2 * day).toISOString(), created_by: "root@example.test", created_at: ago(4 * hour), updated_at: ago(4 * hour), state: "live", reads: 0, dismissals: 214 },
           { id: "ann_2", kind: "notice", title: "New region: Southeast Asia", body: "Machines nearby use it by themselves.", link_url: "/network/regions", severity: "info", dismissible: true, audience_kind: "plan", audience_value: "team", starts_at: ago(6 * day), created_by: "root@example.test", created_at: ago(6 * day), updated_at: ago(6 * day), state: "live", reads: 1290, dismissals: 0 },
-          { id: "ann_3", kind: "notice", title: "Please update your server oslo-1", body: "It runs 2026.11.28.1, 2026.12.20.1 is out.", severity: "info", dismissible: true, audience_kind: "team", audience_value: "team_200", starts_at: ago(9 * day), ends_at: ago(2 * day), created_by: "ops@example.test", created_at: ago(9 * day), updated_at: ago(9 * day), state: "ended", reads: 3, dismissals: 0 },
+          { id: "ann_3", kind: "notice", title: "Please update your node oslo-1", body: "It runs 2026.11.28.1, 2026.12.20.1 is out.", severity: "info", dismissible: true, audience_kind: "team", audience_value: "team_200", starts_at: ago(9 * day), ends_at: ago(2 * day), created_by: "ops@example.test", created_at: ago(9 * day), updated_at: ago(9 * day), state: "ended", reads: 3, dismissals: 0 },
         ] as S["OperatorAnnouncement"][]).slice(0, size === "many" ? 3 : 1)
       : [],
     mails: (size === "many" ? [{ id: "ntc_1", kind: "terms_change", audience_kind: "all", subject: "Our terms change on 1 February", html: "", recipients: 18432, created_by: "root@example.test", created_at: ago(20 * day) }] : []) as S["OperatorNotice"][],
@@ -268,6 +269,20 @@ function worldOf(size: "many" | "one" | "none") {
   }
 }
 export type World = ReturnType<typeof worldOf>
+
+/** A small company's own server: what its lists hold is what its overview counts. */
+function ownServer(w: World): World {
+  const machines = w.machines.slice(0, 9).map((m, i) => ({ ...m, owner: person(i % 6), created_at: ago(i * 11 * day + hour), version: i % 4 === 3 ? "2026.12.23" : "2026.12.30", too_old: false, update_target: undefined, update_state: undefined, update_error: undefined }))
+  const users = w.users.slice(0, 6).map((u, i) => ({ ...u, plan: "", billing_state: "free" as const, machines: machines.filter((m) => m.owner?.id === u.id).length, created_at: ago(i * 9 * day + hour) }))
+  const teams = w.teams.slice(0, 2).map((t, i) => ({ ...t, plan: "", billing_state: "free" as const, seats: [4, 2][i], members: [4, 2][i], machines: machines.filter((m) => m.team_id === t.id).length, created_at: ago((i + 1) * 20 * day) }))
+  const places = [["fra", "Frankfurt", 5, "2026.12.30"], ["bom", "Mumbai", 3, "2026.12.23"], ["iad", "Virginia", 1, "2026.12.23"]] as const
+  const regions = places.map(([id, name, reached]) => region(id, name, { servers: 1, machines: reached, load_percent: 6, bytes_month: reached * 4.5e9 }))
+  const nodes = places.flatMap(([id, name, , version]) => (["relay", "edge"] as const).map((role) => node({ id: `${role}_${id}`, endpoint_host: `${id}-1.nodes.example.test`, roles: [role], region_id: id, edge_pool: id, site: name, version, carriers: 6, load_percent: 6 })))
+  const installations = nodes.map((n, i) => installation(`inst_${i}`, n.id, n.endpoint_host, { region: n.region_id, version: n.version }))
+  const mainServers = w.mainServers.slice(0, 1).map((server) => ({ ...server, region: "fra", version: "2026.12.30" }))
+  const announcements = w.announcements.filter((a) => a.audience_kind !== "plan")
+  return { ...w, announcements, machines, users, teams, regions, nodes, installations, mainServers, tunnels: w.tunnels.slice(0, 3), reports: [], blocks: [], problems: [], fixed: [] }
+}
 
 const versionsRows = (w: World): S["OperatorFleetVersionRow"][] =>
   w.size === "none"
@@ -374,6 +389,8 @@ function read(w: World, url: URL, session: string): unknown {
       return paged("items", w.nodes.filter((n) => !q("region") || n.region_id === q("region")), url, (n) => n.id)
     case "server-nodes":
       return paged("nodes", w.mainServers, url, (n) => n.id)
+    case "problems":
+      return { checked_at: ago(30_000), mail: true, open: [], fixed: [] }
     case "main-servers": {
       const part = (machine_id: string, name: string, kind: "database" | "console"): S["MainServer"] => ({ machine_id, name, parts: [kind], version: versions[0], address: "203.0.113.20", last_report_at: ago(4000), silent: false, disks: [], certificates: [], problems: 0 })
       return { machines: w.size === "none" ? [] : [part("m_db", "db-1", "database"), part("m_web", "web-1", "console")], elsewhere: [] } satisfies S["MainServers"]
@@ -457,13 +474,13 @@ function read(w: World, url: URL, session: string): unknown {
           users: { total: w.users.length, new_week: w.users.filter((u) => u.created_at > ago(7 * day)).length, unpaid: failed(w.users) },
           teams: { total: w.teams.length, new_week: w.teams.filter((t) => t.created_at > ago(7 * day)).length, unpaid: failed(w.teams) },
         }),
-        ...(allowed(role, "operations") && { traffic_month_bytes: has ? 1.29e13 : 0, ...(has && { release: { version: versions[0], machines: 1349, updated: 1077 } }) }),
+        ...(allowed(role, "operations") && { traffic_month_bytes: has ? w.regions.reduce((sum, r) => sum + (r.bytes_month ?? 0), 0) : 0, ...(has && { release: { version: versions[0], machines: 1349, updated: 1077 } }) }),
       } satisfies S["OperatorOverview"]
     }
     case "sentry":
       return paged("issues", Array.from({ length: w.size === "none" ? 0 : 7 }, (_, i): S["SentryIssue"] => ({ project: pick(["paperboat-server", "paperboat-native", "paperboat-console"], i), id: String(9100 + i), short_id: pick(["PAPERBOAT-SERVER", "PAPERBOAT-NATIVE", "PAPERBOAT-CONSOLE"], i) + `-${41 + i}`, url: `https://errors.example.test/org/issues/${9100 + i}`, level: pick(["error", "warning", "fatal"], i), status: i === 4 ? "resolved" : "unresolved", count: [214, 31, 2, 9, 77, 1, 5][i], first_seen: ago((i + 1) * 2 * day), last_seen: ago(i * 3 * hour + 4 * minute) })), url, (x) => x.id, "cursor")
     case "support": {
-      const kinds = [["terminal", "open", "machine_unreachable"], ["paperboat-server", "http_tunnels", "region_unavailable"], ["paperboat-server", "http_billing", "payment_provider_unavailable"], ["cli", "install", "download_failed"]]
+      const kinds = [["terminal", "open", "machine_unreachable"], ["paperboat-server", "http_tunnels", "region_unavailable"], ["paperboat-server", "http_files", "storage_unavailable"], ["cli", "install", "download_failed"]]
       const shown = Array.from({ length: w.size === "none" ? 0 : w.size === "one" ? 1 : 9 }, (_, i): S["OperatorSupportReference"] & { request: string } => {
         const [component, operation, code] = pick(kinds, i)
         return { support_reference: i ? reference(`err${i}`) : reference("err"), owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 4), last_seen: ago(20 * minute + i * 47 * minute), reports: i ? 1 : 3, component, operation, code, release: pick(versions, i), request: `request_${reference(`req${i % 7}`).slice(8)}` }
@@ -589,7 +606,7 @@ export function startFixture(port: number) {
   const world = (session: string) => {
     const known = worlds.get(session)
     if (known) return known
-    const made = worldOf(session.endsWith("-none") ? "none" : session.endsWith("-one") ? "one" : "many")
+    const made = session.endsWith("-selfhost") ? ownServer(worldOf("many")) : worldOf(session.endsWith("-none") ? "none" : session.endsWith("-one") ? "one" : "many")
     worlds.set(session, made)
     return made
   }
@@ -649,8 +666,11 @@ export function startFixture(port: number) {
         case "/v1/operator/logout":
           return send(204, undefined, { "set-cookie": "pb-operator-session=; Path=/; Max-Age=0" })
       }
+      // A server with its own accounts: the sign-in requests need no session.
+      const own = session.endsWith("-selfhost")
+      if (url.pathname.startsWith("/v1/auth/")) return own && url.pathname in selfhostReads ? answer(selfhostReads[url.pathname]) : refused(404, "not_on_this_server", "This server does not have this.")
       if (!me) return refused(401, "unauthenticated", "Sign in required.")
-      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: world(session).size === "none" ? [] : ["billing", "status_page", "releases", "error_tracker"], mfa: pending.get(session) ?? "verified" } })
+      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: own ? selfhostFeatures : world(session).size === "none" ? [] : ["billing", "status_page", "releases", "error_tracker", "analytics"], mfa: pending.get(session) ?? "verified" } })
       if (url.pathname.startsWith("/v1/operator/")) {
         if (req.headers["x-csrf-token"] !== "csrf-fixture") return refused(403, "forbidden", "Operator session or CSRF token is invalid.")
         const step = url.pathname.replace("/v1/operator/", "")
@@ -667,6 +687,7 @@ export function startFixture(port: number) {
       }
       if (pending.has(session)) return refused(403, "forbidden", "Operator sign-in is required.")
       if ([...failing].some((path) => url.pathname.startsWith(path))) return refused(503, "unavailable", "This part is unavailable.")
+      if (own && url.pathname in selfhostReads) return answer(selfhostReads[url.pathname])
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))
       if (!policy || !allowed(me.role, policy.may)) return refused(403, "forbidden", "This staff role cannot perform this action.")
       if (req.method === "GET") return answer(read(world(session), url, session))

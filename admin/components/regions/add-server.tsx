@@ -24,7 +24,7 @@ async function checkPorts(h: ActionHeaders, body: { address: string; code: strin
   const closed = checks.filter((c) => !c.reachable)
   if (closed.length === 0) return
   const ports = closed.filter((c) => c.port > 0).map((c) => `${c.port}/${c.protocol} over ${c.family === "ipv6" ? "IPv6" : "IPv4"}`)
-  throw new ApiError(409, "ports_closed", ports.length ? `The server can’t be reached on ${ports.join(", ")}. Open it in the firewall and try again.` : `The server can’t be reached: ${closed[0].detail}.`)
+  throw new ApiError(409, "ports_closed", ports.length ? `The node can’t be reached on ${ports.join(", ")}. Open it in the firewall and try again.` : `The node can’t be reached: ${closed[0].detail}.`)
 }
 
 /** Add one of our servers to a region: a command to run there, the code it prints, and a wait until it runs. */
@@ -42,7 +42,7 @@ export function AddServerDialog({ region, servers, ...control }: { region: Regio
       {...control}
       wide
       keepOpen
-      title={`Add a server to ${region.display_name}`}
+      title={`Add a node to ${region.display_name}`}
       target={body.address || "server"}
       submitLabel="Add server"
       valid={label !== "" && body.address !== "" && body.code !== ""}
@@ -86,7 +86,7 @@ function WaitForServer({ region, added, city, open, onOpenChange }: { region: Re
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{running ? `${city} is running` : "Waiting for the server"}</DialogTitle>
+          <DialogTitle>{running ? `${city} is running` : "Waiting for the node"}</DialogTitle>
         </DialogHeader>
         <div className="flex items-center gap-3 text-sm" role="status">
           {running ? <CheckCircleIcon weight="fill" className="size-6 shrink-0 text-success" /> : <CircleNotchIcon className="size-5 shrink-0 animate-spin text-muted-foreground" />}
@@ -94,7 +94,7 @@ function WaitForServer({ region, added, city, open, onOpenChange }: { region: Re
         </div>
         {!running && (
           <div className="flex flex-col gap-2 border-t border-divider pt-4">
-            <p className="text-xs text-muted-foreground">Nothing happens? Run this on the server to check it.</p>
+            <p className="text-xs text-muted-foreground">Nothing happens? Run this on the node to check it.</p>
             <CommandBlock command="pbh status" />
           </div>
         )}

@@ -9,6 +9,22 @@ import (
 	"testing"
 )
 
+// TestMain gives every test an image list, as every installed pbh has one.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "pbh-test-")
+	if err != nil {
+		panic(err)
+	}
+	releaseImagesFile = filepath.Join(dir, "images.json")
+	list := strings.Replace(imageList(version, "example.test/server:0"+testDigest), `"caddy"`, `"relay":"example.test/relay:0`+testDigest+`","edge":"example.test/edge:0`+testDigest+`","caddy"`, 1)
+	if err := os.WriteFile(releaseImagesFile, []byte(list), 0o600); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
 const testDigest = "@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func imageList(version, server string) string {
@@ -31,8 +47,8 @@ func useImageList(t *testing.T, content string) {
 func TestReleaseImagesComeFromTheSignedListUnlessNamed(t *testing.T) {
 	signed := "example.test/server:1" + testDigest
 	useImageList(t, imageList(version, signed))
-	server, caddy := "", "example.test/own:1"
-	if err := releaseImages(map[string]*string{"server": &server, "caddy": &caddy}); err != nil || server != signed || caddy != "example.test/own:1" {
+	server, caddy := "", "example.test/own:1"+testDigest
+	if err := releaseImages(map[string]*string{"server": &server, "caddy": &caddy}); err != nil || server != signed || caddy != "example.test/own:1"+testDigest {
 		t.Fatalf("server %q caddy %q: %v", server, caddy, err)
 	}
 	for name, list := range map[string]string{
@@ -45,9 +61,23 @@ func TestReleaseImagesComeFromTheSignedListUnlessNamed(t *testing.T) {
 			t.Errorf("%s was used: %q", name, server)
 		}
 	}
-	useImageList(t, "") // a pbh built without a package names nothing
-	if err := releaseImages(map[string]*string{"server": &server}); err != nil || server != "" {
+	useImageList(t, "")
+	if err := releaseImages(map[string]*string{"server": &server}); err == nil || !strings.Contains(err.Error(), "no list of its images") {
 		t.Fatalf("no list: %q %v", server, err)
+	}
+}
+
+func TestAnImageFlagNamesItsContent(t *testing.T) {
+	useImageList(t, "")
+	for _, good := range []string{"example.test:5000/server:1" + testDigest, "example.test/server" + testDigest, testDigest[1:]} { // the last is an ID
+		if err := releaseImages(map[string]*string{"server": &good}); err != nil {
+			t.Errorf("%s: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"example.test/server:1", "example.test/server", "example.test/server@sha256:abc", testDigest, testDigest[1:] + "0", "--x" + testDigest} {
+		if err := releaseImages(map[string]*string{"server": &bad}); err == nil || !strings.Contains(err.Error(), "sha256") {
+			t.Errorf("%s was accepted: %v", bad, err)
+		}
 	}
 }
 
