@@ -2,6 +2,7 @@
 // usage: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium> node scripts/shots.mjs [out dir] [name filter]
 // The app must run on APP_PORT (default 3199) with ADMIN_PAPERBOAT_SERVER_URL and STATUS_API_URL at FIXTURE_PORT (3198).
 import { mkdirSync } from "node:fs"
+import { controls } from "../../console/scripts/text-centering.mjs"
 import { emergencyRun, reference, startFixture } from "./fixture.mts"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
@@ -87,6 +88,7 @@ for (const [look, options] of looks) {
       await page.waitForTimeout(350)
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (wide > 0) note(`is ${wide}px wider than the window`)
+      for (const what of await page.evaluate(controls)) note(`not 32 px on one line: ${what}`)
       await page.screenshot({ path: `${out}/${name}.png`, fullPage: !act })
     }
     await context.close()
@@ -96,3 +98,4 @@ for (const [look, options] of looks) {
 await browser.close()
 fixture.close()
 console.log(bad === 0 ? "no errors" : `${bad} problems`)
+process.exit(bad ? 1 : 0)

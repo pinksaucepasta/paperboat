@@ -74,11 +74,12 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
 - **No page title on section pages.** The breadcrumb names the page; the primary action sits at the
   right of the first toolbar or Section heading. An `h1` belongs only to an object's page (a machine, a
   tunnel, a team), where it is the object's editable name.
-- **Buttons.** `size="lg"` for page, toolbar, Section-header, standalone-form and `DialogFooter`
-  actions; the default size for actions inside a row or a line of text. `AlertDialog` confirmations
-  keep shadcn's shipped size. `variant="outline"` for secondary, `secondary` for a quiet one, the
-  `destructive` variant for a destructive submit (never a red className). One primary per view. No
-  height overrides.
+- **Buttons and fields.** One height, 32 px, one text size and one side padding for every text button,
+  toggle group (outer height), input, select and search field, on a page, in a row or in a dialog; icon
+  buttons are 32 px too. The exception is a control inside another (a field's clear button, a key
+  hint). `variant="outline"` for secondary, `secondary` for a quiet one, the `destructive` variant for
+  a destructive submit (never a red className). One primary per view. No height overrides. The picture
+  checks of both apps fail on another height or a label on two lines.
 - **Empty states.** A list that has never had items uses `Empty` (`className="py-16"`, icon, title,
   one line, the action). A search or filter with no matches is one muted centered line in the table.
 - **Load errors.** A list or page that couldn't load shows `LoadError` (`packages/ui/components/load-error.tsx`):

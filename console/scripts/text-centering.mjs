@@ -90,3 +90,27 @@ export function measure() {
   }
   return found
 }
+
+/** In the page: every button, toggle group, field and select that is not 32 px high or whose words take two lines. */
+export function controls() {
+  const shown = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest("[hidden],[inert],.xterm,.wterm,.terminal-host")
+  const found = []
+  for (const el of document.querySelectorAll('.group\\/button, .group\\/toggle, [data-slot="toggle-group"], [data-slot="input-group"], input:not([type=checkbox],[type=radio],[type=file],[type=hidden],[type=range]), select')) {
+    // Inside a field (its clear button) or a toggle group (whose outer height counts); a link in a sentence is no box.
+    if (!shown(el) || el.parentElement.closest('[data-slot="input-group"], [data-slot="toggle-group"]') || el.matches(".hover\\:underline")) continue
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 1) continue // for screen readers only
+    const range = document.createRange()
+    const tops = []
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.data.trim() || !node.parentElement.checkVisibility()) continue
+      range.selectNodeContents(node)
+      for (const line of range.getClientRects()) if (line.width > 1) tops.push(line.top + line.height / 2)
+    }
+    const wraps = el.matches('.group\\/button, .group\\/toggle') && tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 8
+    if (Math.abs(rect.height - 32) > 0.5 || wraps)
+      found.push(`${el.dataset.slot ?? el.tagName.toLowerCase()} ${Math.round(rect.height * 10) / 10}px${wraps ? " wraps" : ""} "${(el.getAttribute("aria-label") ?? el.innerText ?? el.placeholder ?? "").trim().replace(/\s+/g, " ").slice(0, 40)}"`)
+  }
+  return found
+}
