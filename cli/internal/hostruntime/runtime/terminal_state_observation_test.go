@@ -159,14 +159,11 @@ func (*stuckTerminals) Close(context.Context, string) (session.Snapshot, error) 
 	return session.Snapshot{}, nil
 }
 
-// Close finds no session the list left out, like the router's.
+// leftOutTerminals is ordered to delete only sessions the list left out, which the router's Close does not find.
 type leftOutTerminals struct{ stuckTerminals }
 
-func (f *leftOutTerminals) Close(_ context.Context, id string) (session.Snapshot, error) {
-	if id != f.fakeTerminalList[0].ID {
-		return session.Snapshot{}, session.ErrSessionUnknown
-	}
-	return session.Snapshot{}, nil
+func (*leftOutTerminals) Close(context.Context, string) (session.Snapshot, error) {
+	return session.Snapshot{}, session.ErrSessionUnknown
 }
 
 func (f *leftOutTerminals) Delete(id string) error {
