@@ -288,7 +288,7 @@ def rows(args):
     r = Row('C228', 'config'); r.help(); r.invalid('bogus')
     v = Row('C228', 'config show').json_ok()
     absolute = (PureWindowsPath if DEVICE else Path)((v or {}).get('path', '')).is_absolute()  # the device's own path form
-    r.expect(isinstance(v, dict) and v.get('server_url') and absolute, 'config show lacks server_url/path')
+    r.expect(isinstance(v, dict) and v.get('server') and absolute, 'config show lacks server/path')
     out.append(r)
 
     r = Row('C236', 'config path'); r.help()
