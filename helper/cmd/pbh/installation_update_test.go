@@ -96,3 +96,13 @@ func TestATasksLastWordReachesTheServer(t *testing.T) {
 		t.Fatalf("halfway it says %s and started %v", heard.Version, started)
 	}
 }
+
+// The server gives this machine as long as its settings make the update take.
+func TestTheServerHearsHowLongAnUpdateIsWatched(t *testing.T) {
+	useSettings(t, "PAPERBOAT_UPGRADE_HOLD=23h\nPAPERBOAT_UPGRADE_STEPS=10,50\n")
+	f := &updateFollower{dir: t.TempDir(), out: io.Discard}
+	f.look(t.Context(), true)
+	if f.server.HoldSeconds != 23*3600 || f.server.TrafficSteps != 3 {
+		t.Errorf("%d steps of %d s, want 10%%, 50%% and 100%% of 23 hours", f.server.TrafficSteps, f.server.HoldSeconds)
+	}
+}

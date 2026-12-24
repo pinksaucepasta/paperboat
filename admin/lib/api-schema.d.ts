@@ -44888,6 +44888,7 @@ export interface operations {
                         available?: string;
                         images_problem?: string;
                         hold_seconds?: number;
+                        traffic_steps?: number;
                         room?: {
                             memory_needed?: number;
                             memory_free?: number;

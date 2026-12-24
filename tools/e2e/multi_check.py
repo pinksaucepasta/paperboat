@@ -16,7 +16,7 @@ import collections, datetime, re, sys
 work, bound, killed, victim = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4])
 fail = []
 HANDOVER = 20
-REQUIRED = """worker_machines worker_config_warnings worker_config_revocation worker_temporary_leases worker_tunnel_expiry
+REQUIRED = """worker_machines worker_config_warnings worker_config_revocation worker_tunnel_leases worker_tunnel_expiry
 worker_workspace_domains worker_domain_certificates worker_team_retention worker_transactional_mail worker_team_entitlements
 worker_team_inbox worker_edge_sets worker_peer_endpoints worker_selfhost_ingress worker_operational_health
 worker_account_deletion worker_audit_streams""".split()

@@ -16,7 +16,7 @@ import 'rename_dialog.dart';
 /// Details. A field the core did not send is left out.
 Future<void> showMachineDetails(BuildContext context, Machine machine) {
   final models = AppScope.of(context);
-  return _showDetails(
+  return showDetailsSheet(
     context,
     listenable: Listenable.merge([models.machines, models.vpn]),
     details: (sheet) {
@@ -27,7 +27,7 @@ Future<void> showMachineDetails(BuildContext context, Machine machine) {
   );
 }
 
-Future<void> _showDetails(
+Future<void> showDetailsSheet(
   BuildContext context, {
   required Listenable listenable,
   required List<Widget> Function(BuildContext sheet) details,
@@ -61,9 +61,9 @@ List<Widget> _details(
   final os = machineOs(m);
   final phone = phoneMark(vpnOn: vpnOn);
   return [
-    _Field('Name', m.alias),
-    _Field('Status', machineStatus(m, now, seen: false), dot: m.online),
-    _Field(
+    DetailField('Name', m.alias),
+    DetailField('Status', machineStatus(m, now, seen: false), dot: m.online),
+    DetailField(
       'Owner',
       m.teamOwned
           ? team ?? 'Your team'
@@ -88,15 +88,16 @@ List<Widget> _details(
     // The phone in hand has no address in the list: the VPN gives it one.
     if (m.phone?.own == true && vpn.address != null)
       CopyRow(label: 'Phone IP', value: vpn.address!, marks: [phone]),
-    if (os.isNotEmpty) _Field('OS', os),
-    if ((m.phone?.model ?? '').isNotEmpty) _Field('Model', m.phone!.model),
+    if (os.isNotEmpty) DetailField('OS', os),
+    if ((m.phone?.model ?? '').isNotEmpty) DetailField('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),
     if (m.workspaceRoot != null)
       CopyRow(label: 'Home folder', value: m.workspaceRoot!),
-    if (m.enrolledAt != null) _Field('Added', relativeTime(m.enrolledAt!, now)),
+    if (m.enrolledAt != null)
+      DetailField('Added', relativeTime(m.enrolledAt!, now)),
     if (!m.online && m.lastSeenAt != null)
-      _Field('Last seen', relativeTime(m.lastSeenAt!, now)),
-    if (m.tags.isNotEmpty) _Field('Tags', m.tags.join(', ')),
+      DetailField('Last seen', relativeTime(m.lastSeenAt!, now)),
+    if (m.tags.isNotEmpty) DetailField('Tags', m.tags.join(', ')),
     CopyRow(label: 'Machine ID', value: m.id),
     if (m.publicIdentityKey != null)
       CopyRow(label: 'Identity key', value: m.publicIdentityKey!),
@@ -117,14 +118,21 @@ List<Widget> _details(
   ];
 }
 
-class _Field extends StatelessWidget {
-  const _Field(this.label, this.value, {this.dot});
+class DetailField extends StatelessWidget {
+  const DetailField(
+    this.label,
+    this.value, {
+    super.key,
+    this.dot,
+    this.dotColor,
+  });
 
   final String label;
   final String value;
 
   /// The online dot before the value; null for none.
   final bool? dot;
+  final Color? dotColor;
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +156,7 @@ class _Field extends StatelessWidget {
               Row(
                 children: [
                   if (dot != null) ...[
-                    StatusDot(on: dot!),
+                    StatusDot(on: dot!, color: dotColor),
                     const SizedBox(width: Space.x2),
                   ],
                   Flexible(child: Text(value, style: text.bodyMedium)),
