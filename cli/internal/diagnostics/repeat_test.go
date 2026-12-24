@@ -1,8 +1,13 @@
 package diagnostics
 
 import (
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 )
 
 // X-41: the same failure from the same call site is recorded once per window, whatever its support reference.
@@ -43,5 +48,22 @@ func TestRepeatedFailureFromOneCallSiteIsRecordedOncePerWindow(t *testing.T) {
 	}
 	if got := len(recorder.Recent()); got != 6 {
 		t.Fatalf("records without a call site were suppressed: %d records", got)
+	}
+}
+
+// A refused terminal left only "errorString" in the diagnostics, so its cause could not be read from them.
+func TestAFaultKeepsTheErrorsOwnWords(t *testing.T) {
+	recorder := NewMemoryRecorder()
+	fault := errorreport.ProjectFault(t.Context(), "paperboat-daemon", "sessions", "command", "terminal_session_failed",
+		fmt.Errorf("terminal owner unavailable: %w", errors.New(`catalog changed for "PRIVATE"`)))
+	if err := recorder.RecordFault(fault); err != nil {
+		t.Fatal(err)
+	}
+	text := recorder.Recent()[0].Fields["error_message"]
+	if !strings.Contains(text, "terminal owner unavailable: catalog changed") || strings.Contains(text, "PRIVATE") {
+		t.Fatalf("error_message = %q", text)
+	}
+	if _, err := NewEvent(time.Now(), "terminal", "failed", "error", map[string]string{"error_message": `for "PRIVATE"`}); err == nil {
+		t.Fatal("an event took an error text that was not reduced")
 	}
 }
