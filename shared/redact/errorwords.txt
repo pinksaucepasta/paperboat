@@ -2454,7 +2454,6 @@ exceeded
 exceeds
 excessive
 exchange
-excluded
 exclusive
 exe
 exec
@@ -6809,9 +6808,11 @@ route_reconcile
 route_reconcile_failed
 route_reconciliation_failed
 route_redirects
+route_refused
 route_rejected
 route_revision
 route_revision_stale
+route_select
 route_slow
 route_stale
 route_state
@@ -6827,6 +6828,8 @@ router
 router_mapping
 router_protocol
 routes
+routes_in_conflict
+routes_left_out
 routes_revoked
 routing
 routing_records
