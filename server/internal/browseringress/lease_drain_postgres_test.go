@@ -166,7 +166,7 @@ func TestTemporaryTunnelServedByThisEdgeBeforeReadinessPostgres(t *testing.T) {
 		t.Fatal("the edge serving the tunnel got no decision before readiness")
 	}
 	// Only that edge: one the route is no longer assigned to has no decision.
-	f.exec(`UPDATE paperboat.endpoint_edge_assignments SET desired='removed' WHERE route_id=$1`, f.route())
+	f.exec(`UPDATE paperboat.endpoint_edge_assignments SET desired='removed',observed_ready=false WHERE route_id=$1`, f.route())
 	if f.serves(t, "team") {
 		t.Fatal("an edge that does not serve the tunnel got a decision")
 	}
