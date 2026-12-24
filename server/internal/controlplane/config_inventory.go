@@ -20,6 +20,9 @@ func (s *ConfigAssignmentService) Repository(ctx context.Context, account, id st
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, ErrAssignmentForbidden
 	}
+	if err == nil {
+		err = askRepositoryTeam(ctx, s.store, account, item)
+	}
 	return item, err
 }
 func (s *ConfigAssignmentService) RepositoryInventory(ctx context.Context, account, q, state, owner string, limit, offset int) ([]ConfigRepositoryItem, int, error) {
@@ -28,7 +31,8 @@ func (s *ConfigAssignmentService) RepositoryInventory(ctx context.Context, accou
 	}
 	predicate := ` FROM control_config_repositories WHERE owner_user_id=$1 AND state=CASE WHEN $3='' THEN 'active' ELSE $3 END
  AND ($2='' OR position(lower($2) in lower(display_name||' '||id||' '||provider))>0)
- AND ($4='' OR $4='mine' OR owner_user_id=$4)`
+ AND ($4='' OR $4='mine' OR owner_user_id=$4)
+ AND NOT (credential_capability IS NOT DISTINCT FROM '` + teamRepositoryCapability + `' AND EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=authorization_ref AND m.account_id=$1 AND m.active AND NOT team_member_sso_ok(m.team_id,$1)))`
 	args := []any{account, q, state, owner}
 	var total int
 	if err := s.store.SQL().QueryRowContext(ctx, "SELECT count(*)"+predicate, args...).Scan(&total); err != nil {

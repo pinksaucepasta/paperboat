@@ -94,6 +94,16 @@ func TestManagingATeamsMachineAsksForItsSSOPostgres(t *testing.T) {
 	signedIn("2 hours")
 	manages("ran out", admin, id("kept"), false)
 	due("ran out", admin, id("kept"), true)
+	// A terminal opened for the team, asked for again without naming the team: by its key, by its id and for a new name.
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state,idempotency_key) VALUES('terminal_offline_sso'||$4,$1,$2,$3,'for-team','open','running','again')`, id("own"), admin, team, suffix)
+	_, again := service.CreateTerminalSession(ctx, admin, id("own"), "for-team", "again")
+	_, adopted := service.AdoptOfflineTerminalSession(ctx, admin, id("own"), "terminal_offline_sso"+suffix)
+	_, renamed := service.RenameTerminalSession(ctx, admin, id("own"), "terminal_offline_sso"+suffix, "other")
+	for what, err := range map[string]error{"create again": again, "adopt again": adopted, "rename": renamed} {
+		if !errors.Is(err, teams.ErrSSORequired) {
+			t.Errorf("%s a team's terminal without the sign-in: %v", what, err)
+		}
+	}
 
 	consume := func() error {
 		_, err := store.Queries().ConsumeUserMachineMaintenanceApproval(ctx, dbsqlc.ConsumeUserMachineMaintenanceApprovalParams{ID: approval.ID, UserMachineID: id("kept")})

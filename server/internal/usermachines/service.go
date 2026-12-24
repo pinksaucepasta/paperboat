@@ -576,13 +576,8 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 	if userID == "" || idempotencyKey == "" || len(idempotencyKey) > 128 {
 		return EnrollmentStart{}, ErrIdempotencyKeyRequired
 	}
-	if team := options.WorkspaceTeamID; team != "" {
-		if err := workspace.Validate(ctx, s.db, userID, workspace.Scope{ID: team, TeamID: team}); err != nil {
-			if workspace.Refused(err) {
-				return EnrollmentStart{}, ErrWorkspaceForbidden
-			}
-			return EnrollmentStart{}, err
-		}
+	if err := s.enrollmentTeam(ctx, userID, options.WorkspaceTeamID); err != nil {
+		return EnrollmentStart{}, err
 	}
 	if strings.TrimSpace(s.encryptionKey) == "" {
 		return EnrollmentStart{}, errors.New("user-machine enrollment encryption is not configured")
@@ -628,6 +623,18 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 	return s.enrollmentStart(row, token), nil
 }
 
+// enrollmentTeam lets userID add a machine to the team; an empty team is Personal.
+func (s *Service) enrollmentTeam(ctx context.Context, userID, team string) error {
+	if team == "" {
+		return nil
+	}
+	err := workspace.Validate(ctx, s.db, userID, workspace.Scope{ID: team, TeamID: team})
+	if workspace.Refused(err) {
+		return ErrWorkspaceForbidden
+	}
+	return err
+}
+
 func (s *Service) Enrollment(ctx context.Context, userID, enrollmentID string) (Enrollment, error) {
 	if _, err := s.db.Queries().ExpireBootstrapPairing(ctx, dbsqlc.ExpireBootstrapPairingParams{ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}}); err != nil {
 		return Enrollment{}, err
@@ -637,6 +644,9 @@ func (s *Service) Enrollment(ctx context.Context, userID, enrollmentID string) (
 		return Enrollment{}, ErrEnrollmentNotFound
 	}
 	if err != nil {
+		return Enrollment{}, err
+	}
+	if err := s.enrollmentTeam(ctx, userID, row.WorkspaceTeamID.String); err != nil {
 		return Enrollment{}, err
 	}
 	result := mapEnrollment(row)
@@ -660,6 +670,17 @@ func (s *Service) CancelEnrollment(ctx context.Context, userID, enrollmentID str
 func (s *Service) RetryEnrollment(ctx context.Context, userID, enrollmentID string) (EnrollmentStart, error) {
 	if strings.TrimSpace(s.encryptionKey) == "" {
 		return EnrollmentStart{}, errors.New("user-machine enrollment encryption is not configured")
+	}
+	// The line it gives puts a machine into the team, as the first one did.
+	known, err := s.db.Queries().GetBootstrapPairingForUser(ctx, dbsqlc.GetBootstrapPairingForUserParams{ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
+	if errors.Is(err, sql.ErrNoRows) {
+		return EnrollmentStart{}, ErrEnrollmentState
+	}
+	if err != nil {
+		return EnrollmentStart{}, err
+	}
+	if err := s.enrollmentTeam(ctx, userID, known.WorkspaceTeamID.String); err != nil {
+		return EnrollmentStart{}, err
 	}
 	token, err := randomEnrollmentToken()
 	if err != nil {

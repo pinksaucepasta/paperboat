@@ -37,6 +37,9 @@ func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, use
 	if err != nil {
 		return ConfigRepositoryReadAccess{}, err
 	}
+	if err := askRepositoryTeam(ctx, s.store, userID, repository); err != nil {
+		return ConfigRepositoryReadAccess{}, err
+	}
 	if repository.State != "active" || !repository.CloneUrl.Valid || !repository.DefaultBranch.Valid || !validConfigBranch(repository.DefaultBranch.String) {
 		return ConfigRepositoryReadAccess{}, ErrConfigRepositoryAccessInvalid
 	}

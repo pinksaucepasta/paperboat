@@ -291,6 +291,9 @@ func configConsent(service *controlplane.ConfigAssignmentService) http.HandlerFu
 			if errors.Is(err, controlplane.ErrAssignmentConflict) {
 				status, code = 409, "version_conflict"
 			}
+			if errors.Is(err, controlplane.ErrAssignmentForbidden) {
+				status, code = 404, "not_found_or_forbidden"
+			}
 			writeError(w, r, status, code, "Config consent could not be accepted.")
 			return
 		}
