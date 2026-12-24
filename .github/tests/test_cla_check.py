@@ -24,7 +24,9 @@ class AgreementCheckTest(unittest.TestCase):
         ticked = TEMPLATE.replace("- [ ] I have read", "- [x] I have read")
         self.assertNotEqual(ticked, TEMPLATE, "the template has no agreement box")
         for body, want in [(TEMPLATE, False), (ticked, True), (ticked.replace("\n", "\r\n"), True),
-                           (ticked.replace("[x]", "[X]"), True), ("", False), ("- [x] I agree to something else.", False),
+                           (ticked.replace("[x]", "[X]"), True), ("", False),
+                           (ticked.replace("I agree to it.", "I agree to it.  "), True),
+                           (ticked.replace("I agree to it.", "I agree to it. Actually no."), False), ("- [x] I agree to something else.", False),
                            ("> " + ticked.strip().splitlines()[-1], False), ('$(exit 0) "`true`"', False)]:
             with self.subTest(body=body[-80:]):
                 self.assertEqual(passes(body), want)
@@ -32,6 +34,11 @@ class AgreementCheckTest(unittest.TestCase):
     def test_the_check_is_required_and_has_no_rights(self):
         required = json.loads((ROOT / "tools/branch-protection.json").read_text())["required_status_checks"]["checks"]
         self.assertIn({"context": "CLA"}, required)
+        # The target branch's workflow runs, so a pull request cannot edit its own check; a job condition that names
+        # another event would skip the job, which counts as passed.
+        self.assertIn("\n  pull_request_target:\n", WORKFLOW)
+        self.assertNotIn("\n  pull_request:\n", WORKFLOW)
+        self.assertIn("github.event_name == 'pull_request_target'", WORKFLOW)
         self.assertIn("\npermissions: {}\n", WORKFLOW)
         self.assertNotIn("uses:", WORKFLOW)
         self.assertNotIn("secrets.", WORKFLOW)
