@@ -18,7 +18,6 @@ import (
 	"io"
 	"maps"
 	"math/rand/v2"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -36,7 +35,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
-	"github.com/pinksaucepasta/paperboat/shared/leasedispatch"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/routeobservation"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -172,44 +170,6 @@ func (c *capacity) operation(ctx context.Context, m fleetMachine, name, method, 
 			r.Header.Set("If-Match", etag)
 		}
 	})
-}
-
-// launches answers for the edges and the machines behind them: the server sends each new temporary tunnel there. The machine accepts it
-// and reports it ready as soon as the server has seen every edge serve it (tunnel/endpoint_carrier.go in cli).
-func (c *capacity) launches(ctx context.Context, t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:443")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var launch leasedispatch.Request
-		if err := json.NewDecoder(r.Body).Decode(&launch); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		m, known := c.fleet[launch.OwnerMachineID]
-		if !known || r.URL.Path != "/v1/tunnel-launches" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(leasedispatch.Outcome{Schema: launch.Schema, Kind: launch.Kind, TunnelID: launch.TunnelID, OperationID: launch.OperationID, State: "accepted", Generation: launch.ExpectedGeneration})
-		go func() {
-			for wait := 250 * time.Millisecond; ctx.Err() == nil; wait = min(2*wait, 2*time.Second) {
-				status, _ := c.operation(ctx, m, "temporary tunnel ready", http.MethodPost, "/v1/tunnels/"+launch.TunnelID+"/readiness", launch.OperationID, launch.LeaseETag, func(string) any {
-					return map[string]any{"owner_machine_id": m.id, "owner_session_id": launch.OwnerSessionID, "allocation_state": "ready", "edge_state": "ready", "origin_state": "ready"}
-				})
-				if status < 300 && status != 0 {
-					return
-				}
-				sleepFor(ctx, wait)
-			}
-		}()
-	})}
-	go func() { <-ctx.Done(); server.Close() }()
-	go func() {
-		_ = server.ServeTLS(listener, os.Getenv("PAPERBOAT_FLEET_EDGE_CERT"), os.Getenv("PAPERBOAT_FLEET_EDGE_KEY"))
-	}()
 }
 
 func (c *capacity) browser(ctx context.Context, m fleetMachine, name, method, path string, body []byte) (int, []byte) {
@@ -359,9 +319,9 @@ func sleepFor(ctx context.Context, d time.Duration) {
 	}
 }
 
-// edge polls and reports as an edge does: its carriers and their readiness every 5 s, its endpoint routes held 25 s.
+// edge polls and reports as an edge does: its carriers and their readiness every 5 s, a tunnel change request held 25 s.
 func (c *capacity) edge(ctx context.Context, node string) {
-	capabilities := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints, runtimewire.CapabilityEndpointDeltas}
+	capabilities := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
 	post := func(name, path string, request any) (int, []byte) {
 		body, _ := json.Marshal(request)
 		return c.do(ctx, name, http.MethodPost, path, body, func(r *http.Request) {
@@ -380,29 +340,17 @@ func (c *capacity) edge(ctx context.Context, node string) {
 	tunnelsChanged := make(chan struct{}, 1)
 	go c.edgeTunnels(ctx, node, post, tunnelsChanged)
 	go func() {
-		since, tunnelsAt := "", ""
+		since := ""
 		for ctx.Err() == nil {
-			status, raw := post("edge endpoint-admissions", runtimewire.EdgeEndpointPullPath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Capabilities: capabilities, Since: since, WaitMilliseconds: 25_000})
-			var answer runtimewire.Snapshot
+			status, raw := post("edge tunnel-changes", runtimewire.EdgeTunnelChangesPath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Capabilities: capabilities, Since: since, WaitMilliseconds: runtimewire.MaximumChangeWaitMilliseconds})
+			var answer runtimewire.TunnelChanges
 			if status == http.StatusOK && json.Unmarshal(raw, &answer) == nil && answer.Cursor != "" {
 				since = answer.Cursor
-				if answer.TunnelsChangedAt != "" && answer.TunnelsChangedAt != tunnelsAt {
-					tunnelsAt = answer.TunnelsChangedAt
+				if answer.Everything || len(answer.RouteIDs) != 0 {
 					select {
 					case tunnelsChanged <- struct{}{}:
 					default:
 					}
-				}
-				var ready []runtimewire.Observation
-				if answer.Carriers != nil {
-					for _, carrier := range *answer.Carriers {
-						for _, a := range carrier.Admissions() {
-							ready = append(ready, runtimewire.Observation{RouteID: a.Binding.RouteID, AttachmentGeneration: a.AttachmentGeneration, SessionID: a.Binding.SessionID, Ready: true})
-						}
-					}
-				}
-				for batch := range slices.Chunk(ready, 500) {
-					observe(batch)
 				}
 			}
 			sleepFor(ctx, 200*time.Millisecond)
@@ -454,7 +402,7 @@ func (c *capacity) edge(ctx context.Context, node string) {
 	}
 }
 
-// edgeTunnels is the edge's RouteWorker: it reads its lasting tunnels when told they changed and else every 10 s
+// edgeTunnels is the edge's RouteWorker: it reads its tunnels when told they changed and else every 10 s
 // (routeQuietGap) and reports new ones prepared and then ready; every 5 s what the server does not have as ready, and all of
 // them every 2 minutes (RouteWorker.reportReady).
 func (c *capacity) edgeTunnels(ctx context.Context, node string, post func(name, path string, request any) (int, []byte), changed <-chan struct{}) {
@@ -644,7 +592,6 @@ func TestCapacityRun(t *testing.T) {
 	for _, m := range fleet {
 		c.fleet[m.id] = m
 	}
-	c.launches(ctx, t)
 	var wg sync.WaitGroup
 	attached := time.Now()
 	attachers := make(chan struct{}, 32)
