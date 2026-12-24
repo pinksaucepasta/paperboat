@@ -16,6 +16,13 @@ JSON output is supported with --json.
 pb config unset <key> [flags]
 ```
 
+### Examples
+
+```
+  pb config unset route
+  pb config unset telemetry --json
+```
+
 ### Options
 
 ```
