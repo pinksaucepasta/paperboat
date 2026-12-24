@@ -9,12 +9,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 // NewArchiveReader runs inside the current account-user owner. Root hostd
 // requests only a protected generation and never opens account-controlled DBs.
-func NewArchiveReader(root string, active Descriptor, maximum int) (func(context.Context, string) (workloadbridge.ArchiveMetadata, error), error) {
-	if !absolute(root) || active.Validate() != nil || maximum < 1 || !currentAccount(active) {
+func NewArchiveReader(root string, active Descriptor) (func(context.Context, string, bool) (workloadbridge.ArchiveMetadata, error), error) {
+	if !absolute(root) || active.Validate() != nil || !currentAccount(active) {
 		return nil, ErrInvalid
 	}
 	declared, err := Read(filepath.Join(root, active.Generation+".json"))
@@ -23,7 +24,7 @@ func NewArchiveReader(root string, active Descriptor, maximum int) (func(context
 	}
 	// Metadata reads are serialized independently of live terminal operations.
 	admission := make(chan struct{}, 1)
-	return func(ctx context.Context, generation string) (_ workloadbridge.ArchiveMetadata, resultErr error) {
+	return func(ctx context.Context, generation string, held bool) (_ workloadbridge.ArchiveMetadata, resultErr error) {
 		out := workloadbridge.ArchiveMetadata{Generation: generation}
 		if ctx == nil || !ValidGeneration(generation) || generation == active.Generation {
 			return out, ErrInvalid
@@ -43,6 +44,9 @@ func NewArchiveReader(root string, active Descriptor, maximum int) (func(context
 		}
 		unlock, err := LockStore(d)
 		if errors.Is(err, ErrBusy) {
+			if held {
+				out.HeldIDs = heldIDs(ctx, d.StoreRoot())
+			}
 			return out, nil
 		}
 		if err != nil {
@@ -59,22 +63,52 @@ func NewArchiveReader(root string, active Descriptor, maximum int) (func(context
 			return out, err
 		}
 		defer func() { resultErr = errors.Join(resultErr, durable.Close()) }()
-		records, err := durable.BoundedSessionMetadata(ctx, maximum, workloadbridge.MaxBodyBytes)
+		records, err := durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
 		if err != nil {
 			return out, err
 		}
-		snapshots := make([]session.Snapshot, 0, len(records))
-		for _, record := range records {
-			snapshot, err := session.StoppedSnapshot(record)
-			if errors.Is(err, session.ErrUpdateBusy) {
-				return out, nil
-			}
-			if err != nil {
-				return out, err
-			}
-			snapshots = append(snapshots, snapshot)
+		if snapshots, stopped := stoppedSnapshots(records); stopped {
+			out.Available, out.Snapshots = true, snapshots
 		}
-		out.Available, out.Snapshots = true, snapshots
 		return out, nil
 	}, nil
+}
+
+// heldIDs reads which sessions a live owner runs from its store, for a router that gets no answer from the owner itself.
+// The store takes readers beside its writer. What cannot be read is logged and holds nothing.
+func heldIDs(ctx context.Context, root string) []string {
+	var records []store.Session
+	durable, err := store.OpenReadOnly(ctx, root)
+	if err == nil {
+		records, err = durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
+		err = errors.Join(err, durable.Close())
+	}
+	if err != nil {
+		diagnosticlog.TryWarn("the sessions of an owner that does not answer could not be read", "error", err.Error())
+	}
+	var ids []string
+	for _, record := range records {
+		if session.State(record.State).HoldsProcess() {
+			ids = append(ids, record.ID)
+		}
+	}
+	return ids
+}
+
+// stoppedSnapshots is an archived owner's history, or false while one of its sessions may still run. A record that
+// describes no stopped session is left out: it must not keep the machine from opening terminals.
+func stoppedSnapshots(records []store.Session) ([]session.Snapshot, bool) {
+	snapshots := make([]session.Snapshot, 0, len(records))
+	for _, record := range records {
+		snapshot, err := session.StoppedSnapshot(record)
+		if errors.Is(err, session.ErrUpdateBusy) {
+			return nil, false
+		}
+		if err != nil {
+			diagnosticlog.TryWarn("an archived terminal record was left out", "state", record.State, "error", err.Error())
+			continue
+		}
+		snapshots = append(snapshots, snapshot)
+	}
+	return snapshots, true
 }

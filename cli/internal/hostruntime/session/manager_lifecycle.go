@@ -206,6 +206,15 @@ func (m *Manager) restartAtGeneration(ctx context.Context, sessionID string, exp
 	if state != Exited && state != Closed {
 		return Snapshot{}, ErrSessionRunning
 	}
+	m.mu.Lock()
+	taken := m.nameTakenLocked(session.name, sessionID)
+	if !taken {
+		m.names[session.name] = sessionID
+	}
+	m.mu.Unlock()
+	if taken {
+		return Snapshot{}, ErrSessionExists
+	}
 	// The shell is over but its recording may still be closing: wait for it, so the new shell is neither refused a
 	// recording nor recorded into the old one.
 	m.endRecording(sessionID)
@@ -355,7 +364,9 @@ func (m *Manager) deleteAtGeneration(sessionID string, expectedGeneration uint64
 	m.mu.Lock()
 	delete(m.sessions, sessionID)
 	session.archive.clear()
-	delete(m.names, session.name)
+	if m.names[session.name] == sessionID { // else a newer terminal goes by the name of this closed one
+		delete(m.names, session.name)
+	}
 	m.mu.Unlock()
 	m.endRecording(sessionID)
 	return nil
