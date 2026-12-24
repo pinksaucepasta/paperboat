@@ -7,7 +7,7 @@ import (
 
 // notForTheSettingsFile are names only tests, development and other commands use.
 var notForTheSettingsFile = []string{
-	"PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS", "PAPERBOAT_CERTIFICATES_CLOUDFLARE_API_URL", "PAPERBOAT_CERTIFICATES_DNS_WRITE_BASE",
+	"PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS", "PAPERBOAT_CERTIFICATES_DNS_WRITE_BASE",
 	"PAPERBOAT_SENTRY_ISSUE_URL",
 	"PAPERBOAT_REGIONAL_DOMAIN", "PAPERBOAT_REGIONAL_HTTPS_ADDRESS", // server/ee's: enroll-node writes them into a node's own configuration
 }

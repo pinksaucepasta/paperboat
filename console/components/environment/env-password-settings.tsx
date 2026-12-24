@@ -178,8 +178,9 @@ function CodeDialog({
   const make = useMutation({ mutationFn: newRecoveryCode, onSuccess: setCode })
   useEffect(() => make.mutate(), []) // eslint-disable-line react-hooks/exhaustive-deps -- one new code per opening
   return (
-    <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
-      <DialogContent className="gap-4 sm:max-w-md">
+    // Once the code is shown, only its own buttons close it.
+    <Dialog open onOpenChange={(open) => !open && !code && onClose()}>
+      <DialogContent className="gap-4 sm:max-w-md" showCloseButton={!code}>
         <DialogTitle>{replacing ? "Replace recovery code" : "Create recovery code"}</DialogTitle>
         {code ? (
           <RecoveryCodeStep

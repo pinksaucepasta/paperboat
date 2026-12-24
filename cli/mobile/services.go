@@ -134,6 +134,23 @@ func (i *inventory) lanRows() map[string][]map[string]any {
 	return rows
 }
 
+// appRows are each machine's published ports that have a name (<name>.<machine>.<domain>), listening yet or not.
+func (i *inventory) appRows() map[string][]map[string]any {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	rows := map[string][]map[string]any{}
+	if i.domain == "" {
+		return rows
+	}
+	for _, machine := range i.services {
+		for _, n := range machine.PortNames {
+			host := i.names.OwnHost(n.Name + "." + strings.ToLower(machine.Alias) + "." + i.domain)
+			rows[machine.MachineID] = append(rows[machine.MachineID], map[string]any{"name": n.Name, "port": n.Port, "host": host})
+		}
+	}
+	return rows
+}
+
 // useSubnetHost gives a host of a published subnet its address the first time its name is asked for.
 func (c *Core) useSubnetHost(ctx context.Context, ip netip.Addr, alias string) (netip.Addr, bool) {
 	name := lanaddr.HostLabels(ip) + "." + alias + "." + c.inventory.localDomain()

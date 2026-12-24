@@ -123,6 +123,7 @@ acl
 acme
 acme_account_key
 acme_behind_tunnel
+acme_challenge
 acme_timeout
 acquire
 acquire_timeout
@@ -297,6 +298,7 @@ already_member
 already_resolved
 already_shared
 already_signed_in
+also
 alt
 alternate_screen
 always
@@ -439,6 +441,7 @@ arm
 around
 arp
 array
+arrive
 arrived
 artifact
 artifact_hash
@@ -612,6 +615,7 @@ awaiting_enrollment
 awaiting_payment
 awaits
 away
+aws
 aws4_request
 back
 backend
@@ -1100,6 +1104,7 @@ certificate_invalid
 certificate_issuance_failed
 certificate_lifecycle
 certificate_master_key
+certificate_names_changed
 certificate_operation_failed
 certificate_owner_id
 certificate_pem
@@ -1276,7 +1281,6 @@ closed_to_make_room
 closing
 cloud
 cloudflare
-cloudflare_api_url
 clusters
 cmd
 cname
@@ -1340,6 +1344,7 @@ composition
 computer
 computer_belongs_to
 computer_not_added
+computers
 concurrent
 concurrent_update
 condition
@@ -1406,7 +1411,6 @@ configured
 configured_capabilities
 configuring
 confirm
-confirm-remove-data
 confirm_abused_service
 confirm_email
 confirm_interactive_access
@@ -1604,12 +1608,14 @@ correlation_id
 correlation_runtime
 correlation_trace
 corrupt
+cors
 could
 could_not_read
 couldn't
 count
 counter
 counter_epoch
+counters
 counts
 cover
 cpu_high
@@ -1638,7 +1644,6 @@ created_by_actor_id
 created_by_email
 created_by_host_id
 created_by_name
-created_on
 createengine
 createrestrictedtoken
 creates
@@ -1737,6 +1742,7 @@ database
 database_busy
 database_disk_full
 database_operation
+databases
 datacarrier
 datagram
 datagram_checksum
@@ -2024,14 +2030,13 @@ dns_pending
 dns_propagation
 dns_provider
 dns_record
+dns_records_kept
 dns_sanity
 dns_temporary
 dns_timeout
-dns_token_reference
 dns_unavailable
 dns_verification
 dns_write_base
-dns_zone_id
 dnscap
 dnsfile
 dnsrecords
@@ -3023,6 +3028,7 @@ hex
 hh
 hidden
 hide
+higher
 hijack
 histogram
 histogram_count
@@ -3365,6 +3371,8 @@ install_source
 install_updater
 install_with
 installation
+installation_certificate_failed
+installation_certificates
 installation_clock_wrong
 installation_config_ciphertext
 installation_failure_not_recorded
@@ -3947,6 +3955,7 @@ long
 long-poll
 longer
 look
+looked
 looking
 lookup
 lookup_failed
@@ -3954,6 +3963,7 @@ lookup_key
 loop_refused
 loopback
 loopback_cidr
+lose
 loss_pct
 loss_percent
 loss_timer
@@ -4595,6 +4605,7 @@ no_access
 no_active_writer
 no_admissions
 no_authorized_common_node
+no_bucket
 no_context
 no_daemon
 no_desktop
@@ -4737,6 +4748,7 @@ oauth_token_url
 object
 object_bucket
 object_endpoint
+object_internal_address
 object_region
 objects
 observation
@@ -5055,6 +5067,7 @@ ownership
 ownership_mode
 ownership_transfer
 owns
+ownstorage
 p50_ms
 p999_ms
 p99_ms
@@ -5423,7 +5436,6 @@ per-address
 per-process
 per_address
 per_collector_timeout_millis
-per_page
 per_publication
 per_second
 percent
@@ -5454,6 +5466,8 @@ personal
 personal_access_token
 personal_auto_enabled
 personal_bucket
+personal_buckets
+personal_inbox
 personal_recording
 personal_subscription
 pf
@@ -5466,6 +5480,7 @@ pg_ctlcluster
 pg_dropcluster
 pg_lsclusters
 pg_table
+pg_wal
 pgbackrest
 pgx
 phone
@@ -5928,6 +5943,7 @@ proxy
 proxy-protocol
 proxy_authorization
 proxy_protocol
+proxycert
 proxycommand
 proxyprotocol
 pto_count
@@ -5946,7 +5962,6 @@ public_address
 public_api
 public_base_url
 public_browser
-public_dns_zone_id
 public_host
 public_http_listen_address
 public_https_listen_address
@@ -6341,7 +6356,6 @@ region_routing
 region_write
 regional
 regional_admission_denied
-regional_dns_zone_id
 regional_domain
 regional_https_address
 regional_prepare
@@ -6649,6 +6663,7 @@ resolution_id
 resolve
 resolved
 resolver
+resolvers
 resolves
 resolving
 resource
@@ -6718,7 +6733,6 @@ result
 result-file
 result_ciphertext
 result_code
-result_info
 results
 resume
 resume_attachment
@@ -7666,6 +7680,7 @@ stops
 storage
 storage_down
 storage_failures
+storage_high
 storage_unavailable
 store
 store_capacity_exceeded
@@ -7681,7 +7696,6 @@ storedfiles
 storedmanifest
 stores
 storesqlc
-storing
 strategies
 strategy
 streak_failures
@@ -8047,6 +8061,7 @@ terms_version
 test
 test_dns_not_configured
 test_failed
+test_fixture
 test_fixtures
 test_fixtures_token
 test_fixtures_unauthorized
@@ -8190,7 +8205,6 @@ total_gaps_over_100_ms
 total_gaps_over_33_ms
 total_gaps_over_50_ms
 total_ms
-total_pages
 total_responses_over_200_ms
 total_responses_over_500_ms
 total_segments
@@ -8509,6 +8523,7 @@ unsupported_value
 unterminated
 until
 until_revoked_v1
+untouched
 untrusted
 unusable
 unused
@@ -8900,6 +8915,7 @@ worker_fenced
 worker_fleet_snapshot
 worker_generation
 worker_id
+worker_installation_certificates
 worker_installation_health
 worker_installation_updates
 worker_interval
@@ -9037,9 +9053,7 @@ your
 zero
 zip
 zone
-zone_id
 zone_token
-zones
 zsh
 zstd
 zstd_frames

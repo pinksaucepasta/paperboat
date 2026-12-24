@@ -92,7 +92,7 @@ List<Widget> _details(
     if ((m.phone?.model ?? '').isNotEmpty) _Field('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),
     if (m.workspaceRoot != null)
-      CopyRow(label: 'Folder', value: m.workspaceRoot!),
+      CopyRow(label: 'Home folder', value: m.workspaceRoot!),
     if (m.enrolledAt != null) _Field('Added', relativeTime(m.enrolledAt!, now)),
     if (!m.online && m.lastSeenAt != null)
       _Field('Last seen', relativeTime(m.lastSeenAt!, now)),

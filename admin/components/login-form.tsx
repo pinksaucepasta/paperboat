@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ErrorReference } from "@/components/error-reference"
-import { CommandBlock } from "@/components/command-block"
+import { OneTimeSecret } from "@/components/one-time-secret"
 import { AuthenticatorCode } from "@/components/authenticator-code"
 import { ApiError, api, post, type MfaState, type Operator } from "@/lib/api"
 import { Logo } from "@/components/logo"
@@ -97,8 +97,6 @@ export function LoginForm() {
         const done = await post<{ recovery_codes: string[] }>("/v1/operator/mfa/enroll/confirm", { code })
         setRecovery(done.recovery_codes)
         setStep("codes")
-      } else {
-        router.replace(returnTo)
       }
       setCode("")
     } catch (e) {
@@ -170,8 +168,12 @@ export function LoginForm() {
       )}
       {step === "codes" && (
         <div className="flex flex-col gap-2" data-recovery-codes>
-          <p className="text-sm text-muted-foreground">Save these recovery codes. Each opens the panel once when your authenticator is lost, and they won’t be shown again.</p>
-          <CommandBlock command={recovery.join("\n")} label="Copy the recovery codes" wrap="words" />
+          <p className="text-sm text-muted-foreground">Save these recovery codes. Each opens the panel once when your authenticator is lost.</p>
+          <OneTimeSecret
+            secrets={[{ value: recovery.join("\n"), copyLabel: "Copy the recovery codes", file: "paperboat-admin-recovery-codes.txt" }]}
+            action="Open the panel"
+            onDone={() => router.replace(returnTo)}
+          />
         </div>
       )}
       {error && (
@@ -186,9 +188,11 @@ export function LoginForm() {
           {error instanceof ApiError && error.reference && <ErrorReference reference={error.reference} />}
         </div>
       )}
-      <Button type="submit" size="lg" disabled={busy}>
-        {step === "email" ? "Continue" : choosing ? "Set password and continue" : step === "password" ? "Continue" : step === "codes" ? "I saved them, open the panel" : step === "enroll" ? "Confirm and finish" : "Sign in"}
-      </Button>
+      {step !== "codes" && (
+        <Button type="submit" size="lg" disabled={busy}>
+          {step === "email" ? "Continue" : choosing ? "Set password and continue" : step === "password" ? "Continue" : step === "enroll" ? "Confirm and finish" : "Sign in"}
+        </Button>
+      )}
     </form>
   )
 }

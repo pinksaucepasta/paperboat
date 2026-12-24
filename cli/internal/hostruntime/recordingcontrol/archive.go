@@ -27,10 +27,10 @@ const (
 	putLimit        = 90 * time.Second
 )
 
-// ErrNoBucket means the team has no bucket chosen for recordings.
-var ErrNoBucket = errors.New("the team has no bucket for recordings")
+// ErrNoBucket means the workspace has nowhere to keep recordings.
+var ErrNoBucket = errors.New("there is no bucket for recordings")
 
-// ErrPersonal means the recording is personal: it is never copied.
+// ErrPersonal means the recording is personal on a server with plans: it is never copied.
 var ErrPersonal = errors.New("a personal recording is not copied to a bucket")
 
 // Archive is what the machine asks Paperboat for to copy closed segments to the team bucket. Segment files are

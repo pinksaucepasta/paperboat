@@ -70779,6 +70779,25 @@
                       }
                     }
                   },
+                  "storage": {
+                    "type": "object",
+                    "description": "How much of its share of the disk the file storage uses, on the machine that runs it.",
+                    "additionalProperties": false,
+                    "required": [
+                      "used_bytes",
+                      "bytes"
+                    ],
+                    "properties": {
+                      "used_bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  },
                   "backup": {
                     "type": "object",
                     "additionalProperties": false,
@@ -74457,7 +74476,6 @@
       "get": {
         "operationId": "get_v1_me_bucket",
         "summary": "Read your own bucket",
-        "x-planned": "lane 3",
         "description": "Error codes: no_bucket.",
         "security": [
           {
@@ -74509,7 +74527,6 @@
       "put": {
         "operationId": "put_v1_me_bucket",
         "summary": "Set your own bucket",
-        "x-planned": "lane 3",
         "description": "Checked with a probe object first, as a team's.",
         "security": [
           {
@@ -74572,7 +74589,6 @@
       "delete": {
         "operationId": "delete_v1_me_bucket",
         "summary": "Remove your own bucket",
-        "x-planned": "lane 3",
         "security": [
           {
             "cookieSession": [],
@@ -78597,6 +78613,83 @@
           }
         },
         "description": "server_id appears once it is added; failure says why the last try failed."
+      }
+    },
+    "/v1/selfhost/installation/certificate": {
+      "post": {
+        "operationId": "selfhost_installation_certificate",
+        "summary": "pbh: the certificate of this machine's HTTPS proxy",
+        "security": [],
+        "description": "Answers with the names of the parts this machine runs. With a signing request (PEM, P-256 key, exactly these names) the server orders a certificate over DNS and renews it with the same request; the private key stays on the machine. certificate_pem is missing until it is there: ask again every minute. certificate_names_changed: the parts of the machine changed. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request": {
+                    "type": "string",
+                    "maxLength": 6000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "names"
+                      ],
+                      "properties": {
+                        "names": {
+                          "type": "array",
+                          "maxItems": 7,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 253
+                          }
+                        },
+                        "certificate_pem": {
+                          "type": "string",
+                          "maxLength": 100000
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/v1/selfhost/installation/join": {

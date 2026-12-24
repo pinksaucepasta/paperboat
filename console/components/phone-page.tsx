@@ -12,7 +12,7 @@ import { Detail } from "@/components/detail"
 import { DeviceIcon } from "@/components/device-icon"
 import { SendFilesButton } from "@/components/files/file-dialogs"
 import { InfoTip } from "@/components/info-tip"
-import { DangerZone, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -94,12 +94,13 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
           {phone.id}
         </Detail>
       </Details>
-      <DangerZone
-        title="Remove machine"
-        description="It is signed out right away. To use it again, sign in from the app."
-        action="Remove machine"
-        onAction={() => setConfirming(true)}
-      >
+      <DangerZone>
+        <DangerRow
+          title="Remove machine"
+          description="It is signed out right away. To use it again, sign in from the app."
+          action="Remove machine"
+          onAction={() => setConfirming(true)}
+        />
         {confirming && <RemovePhone phone={phone} onClose={() => setConfirming(false)} onDone={() => router.push("/")} />}
       </DangerZone>
     </div>

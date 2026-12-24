@@ -37,7 +37,8 @@ var (
 	// ErrServerSilent: the server cannot be reached and never named a version to this computer.
 	ErrServerSilent = errors.New("your server cannot be reached, so this computer does not know which version of pb it needs; try again when it answers")
 	// ErrBelongsToServer: Join is only for a computer that belongs nowhere yet.
-	ErrBelongsToServer = errors.New("this computer already belongs to a Paperboat server; `pb update --to-server-version` goes to that server's version")
+	ErrBelongingUnknown = errors.New("Paperboat is still starting or was stopped, so it cannot tell whether this computer belongs to a server; its pb stays as it is")
+	ErrBelongsToServer  = errors.New("this computer already belongs to a Paperboat server; `pb update --to-server-version` goes to that server's version")
 )
 
 // Why a named version cannot be installed (Status.State carries the first two).
@@ -205,7 +206,12 @@ func (u *Updater) Join(ctx context.Context, version string) (json.RawMessage, er
 		return nil, err
 	}
 	defer cancel()
-	if u.machineID(ctx) != "" {
+	if u.deps.Belongs == nil {
+		return nil, ErrBelongingUnknown
+	}
+	if belongs, err := u.deps.Belongs(ctx); err != nil {
+		return nil, errors.Join(ErrBelongingUnknown, err)
+	} else if belongs {
 		return nil, ErrBelongsToServer
 	}
 	if !validVersion(version) || !validVersion(u.deps.Version) {

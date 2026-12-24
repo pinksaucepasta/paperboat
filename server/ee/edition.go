@@ -121,7 +121,7 @@ func parts(core app.Core) (app.Parts, error) {
 			Every: own.Business.WorkOSEventPoll, Timeout: 2 * time.Minute, Run: teamIdentity.Sync})
 	}
 
-	regional := servernodes.Regional{Domain: own.RegionalDomain, DNSZoneID: own.RegionalDNSZoneID, HTTPSAddress: own.RegionalHTTPSAddress}
+	regional := servernodes.Regional{Domain: own.RegionalDomain, HTTPSAddress: own.RegionalHTTPSAddress}
 	names, err := servernodes.NewRegionalDNS(store, cfg, regional)
 	if err != nil {
 		return app.Parts{}, err

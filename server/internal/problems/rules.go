@@ -54,6 +54,7 @@ var Rules = map[string]Rule{
 	"certificate_expiring": {Today, 0},
 	"certificate_expired":  {Now, 0},
 	"storage_down":         {Now, 3 * time.Minute},
+	"storage_high":         {Today, 3 * time.Minute},
 }
 
 // Percent full, and the points it must fall below its line before the problem is over.
@@ -92,6 +93,7 @@ const (
 // Usage is percent of a machine's capacity. A nil value was not read.
 type Usage struct {
 	CPU, Memory, Files *int
+	Storage            *int // of the file storage's share of the disk
 	Disks              map[string]int
 }
 
@@ -242,6 +244,9 @@ func usageFindings(w World, m Machine) []Finding {
 	if key := "files:" + m.ID; over(key, m.Usage.Files, filesLine) {
 		add("files_high", key, fmt.Sprintf("%s has %d%% of its files open", m.Name, *m.Usage.Files), "Machine. At 100% nothing new can open a file or a connection.")
 	}
+	if key := "storage:" + m.ID; over(key, m.Usage.Storage, diskLine) {
+		add("storage_high", key, fmt.Sprintf("File storage on %s is %d%% full", m.Name, *m.Usage.Storage), "Storage. At 100% it takes no new file or recording. It has a fixed share of the disk, so the database keeps its room.")
+	}
 	if key := "memory:" + m.ID; over(key, m.Usage.Memory, memoryLine) {
 		add("memory_high", key, fmt.Sprintf("%s memory is over %d%%", m.Name, memoryLine-margin), "Machine.")
 	}
@@ -371,6 +376,7 @@ var countNames = map[string][2]string{
 	"stuck_operations":         {"operation is stuck", "operations are stuck"},
 	"unsent_mail":              {"email could not be sent", "emails could not be sent"},
 	"uncertain_billing":        {"billing change has an unknown outcome", "billing changes have an unknown outcome"},
+	"dns_records_kept":         {"old certificate text stays in DNS beside a record Paperboat did not make", "old certificate texts stay in DNS beside records Paperboat did not make"},
 	"nodes_near_traffic_limit": {"node is near its monthly traffic limit", "nodes are near their monthly traffic limit"},
 }
 

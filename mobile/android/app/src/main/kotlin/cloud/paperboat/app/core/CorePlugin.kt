@@ -58,6 +58,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private val signInHold = AtomicInteger(NO_HOLD) // this sign-in's hold token, released once: by wait, cancel or a failed start
     private val afterPermission = HashMap<Int, MutableList<() -> Unit>>()
     private val sharedIn = mutableListOf<Map<String, Any?>>()
+    private var serverLink: String? = null // main thread: a link that arrived before the app listened
     private val screen = ScreenGuard(activity)
     private val deviceSave = DeviceSave(activity.applicationContext)
     private val saved = SavedFiles(activity.applicationContext, deviceSave)
@@ -70,6 +71,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 events = sink
                 CoreHolder.addListener(listener)
                 FilesOpenActivity.opener = { sink.success(mapOf("type" to "open", "page" to "files")) }
+                serverLink?.let { serverLink = null; onServerLink(it) }
             }
 
             override fun onCancel(arguments: Any?) {
@@ -325,6 +327,13 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         var sample = 1
         while (maxOf(width, height) / sample > THUMBNAIL_PX) sample *= 2
         return sample
+    }
+
+    /** Called by MainActivity for a paperboat://server link. */
+    fun onServerLink(address: String) {
+        val sink = events
+        if (sink == null) serverLink = address
+        else sink.success(mapOf("type" to "server", "address" to address))
     }
 
     /** Called by MainActivity for every share-in intent (ACTION_SEND / SEND_MULTIPLE). */

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
@@ -43,9 +44,28 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 	if os.Geteuid() != 0 && *dir == defaultState {
 		return elevated(ctx, append([]string{"doctor"}, args...), out)
 	}
+	server, node, db := containers.ServerInstalled(*dir), nodeInstalled(*dir), databaseIsOurs()
+	if !server && !node && !db {
+		return commandError("nothing of Paperboat is installed in " + *dir + "; run pbh to set this machine up, or paste the install line from the console")
+	}
+	found, err := componentContainers(*dir, "")
+	if err != nil && (server || db) {
+		return err // a node alone with both turned off has no part to check
+	}
+	problems := checkParts(ctx, *dir, found, execCommander, database.Running, out)
+	broken := func() error {
+		if problems == 0 {
+			return nil
+		}
+		return commandError(fmt.Sprintf("%d problem(s) found; fix them and rerun pbh doctor", problems))
+	}
+	if !node {
+		fmt.Fprintln(out, "This machine runs no relay or edge; public tunnel ports need no host setup.")
+		return broken()
+	}
 	c, err := selfhost.ReadConfig(*dir)
 	if err != nil {
-		return fmt.Errorf("%w: %w", commandError("no pbh installation found in "+*dir+"; run pbh install first"), err)
+		return withMessage("read the node's installation in "+*dir+" failed", err)
 	}
 	running, err := selfhost.ComponentDirectories(*dir)
 	if err != nil {
@@ -54,7 +74,7 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 	c.Components = slices.DeleteFunc(c.Components, func(component selfhost.Component) bool { // turned off in the console
 		return !slices.Contains(running, filepath.Join(*dir, component.Capability))
 	})
-	return runDoctor(ctx, c, doctorDeps{
+	if err := runDoctor(ctx, c, doctorDeps{
 		run:   execCommander,
 		paths: defaultHostPaths(*dir),
 		probe: func(ctx context.Context, transport string, port int, nonce string) (containers.PortProbe, error) {
@@ -64,7 +84,38 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 		ingress: func(ctx context.Context, host string) (containers.IngressState, error) {
 			return containers.CheckIngress(ctx, *dir, host)
 		},
-	}, out)
+	}, out); err != nil {
+		return err
+	}
+	return broken()
+}
+
+// checkParts says for each part on this machine whether it runs, and returns how many problems it found.
+func checkParts(ctx context.Context, dir string, found map[string]string, run commander, databaseRunning func(context.Context) bool, out io.Writer) (problems int) {
+	for _, name := range everyPart {
+		container, here := found[name]
+		if !here {
+			continue
+		}
+		up := false
+		if name == databasePart {
+			up = databaseRunning(ctx)
+		} else {
+			state, err := run(ctx, "docker", "inspect", "-f", "{{.State.Running}}", container)
+			up = err == nil && strings.TrimSpace(state) == "true"
+		}
+		if up {
+			fmt.Fprintf(out, "ok   the %s is running\n", name)
+			continue
+		}
+		problems++
+		fmt.Fprintf(out, "FIX  the %s is not running; run pbh logs %s, then pbh restart %s\n", name, name, name)
+	}
+	if status, err := containers.ReadServerStatus(dir); err == nil && (status.State == "failed" || status.State == "migrate_failed") {
+		problems++
+		fmt.Fprintf(out, "FIX  the server says %s: %s; run pbh logs server\n", status.State, status.Detail)
+	}
+	return problems
 }
 
 // runDoctor checks what an edge with public ports needs from its host and names the first thing missing.

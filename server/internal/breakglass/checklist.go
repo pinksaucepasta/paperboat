@@ -32,7 +32,7 @@ func ThirdParty(c config.Config) []Provider {
 	}
 	add(len(github) > 0, Provider{"GitHub", strings.Join(github, ", "), "GitHub, Developer settings", "https://github.com/settings/apps"})
 	add(c.Secrets.SMTPPassword != "", Provider{"Mail server", "password of the mail account", "the mail service, then PAPERBOAT_SMTP_PASSWORD", ""})
-	add(c.Certificates.Enabled || c.Secrets.CertificateDNSToken != "", Provider{"Cloudflare and ACME", "DNS API token, ACME account key", "Cloudflare, My Profile, API tokens", "https://dash.cloudflare.com/profile/api-tokens"})
+	add(c.Certificates.Enabled || c.Secrets.CertificateDNSSettings != "", Provider{"DNS company and ACME", "DNS API key, ACME account key", "the DNS company's API keys, then PAPERBOAT_CERTIFICATES_DNS_SETTINGS", ""})
 	add(c.Secrets.DiagnosticsAccessKey != "", Provider{"Diagnostics storage", "access key pair of the diagnostics bucket", "the object storage provider's access keys", ""})
 	// The DSN an official build carries is not this server's to rotate.
 	ownDSN := c.Secrets.SentryDSN != "" && c.Secrets.SentryDSN != config.DefaultSentryDSN

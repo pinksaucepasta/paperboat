@@ -345,6 +345,68 @@ Future<List<String>> screensFlow(
   });
 
   await step(() async {
+    core = signedOut();
+    await boot(core);
+    core.emit(const ServerLinkEvent('https://paperboat.example.test'));
+    await shot('03b-sign-in-server-link');
+  });
+
+  // What a machine publishes, and a machine that publishes nothing.
+  await step(() async {
+    core = home()
+      ..onMachines = () async => MachineList([
+        Machine.fromJson({
+          'id': 'm1',
+          'alias': 'nas',
+          'online': true,
+          'platform': 'linux',
+          'deviceType': 'server',
+          'canManage': true,
+          'canTerminal': true,
+          'apps': [
+            {
+              'name': 'jellyfin',
+              'port': 8096,
+              'host': 'jellyfin.nas.example.test',
+            },
+          ],
+          'lanServices': [
+            {
+              'id': 's1',
+              'name': 'printer',
+              'kind': 'host',
+              'target': '192.168.1.20',
+              'ports': '80',
+              'address': '100.127.128.5',
+              'host': 'printer.nas.example.test',
+            },
+            {
+              'id': 's2',
+              'name': 'desk-pc',
+              'kind': 'host',
+              'target': '192.168.1.30',
+              'ports': '22,3389',
+              'address': '100.127.128.7',
+              'host': 'desk-pc.nas.example.test',
+            },
+          ],
+        }),
+        laptop,
+      ], localDomain: 'example.test');
+    await boot(core);
+    await tap(machineNamed('nas'));
+    await tap(find.textContaining('Services').first);
+    await shot('36-services');
+    await tester.pageBack();
+    await settle();
+    await tap(machineNamed('laptop'));
+    await tap(find.textContaining('Services').first);
+    await shot('36b-services-empty');
+    await tap(find.byTooltip('Open in browser'));
+    await shot('36c-browser-nothing-published');
+  });
+
+  await step(() async {
     core = home()
       ..listError = failure(
         'network',

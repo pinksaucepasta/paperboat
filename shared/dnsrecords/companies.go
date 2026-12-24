@@ -33,7 +33,6 @@ import (
 	"github.com/libdns/glesys"
 	"github.com/libdns/godaddy"
 	"github.com/libdns/googleclouddns"
-	"github.com/libdns/he"
 	hetzner "github.com/libdns/hetzner/v2"
 	"github.com/libdns/hosterby"
 	"github.com/libdns/httpnet"
@@ -41,7 +40,6 @@ import (
 	"github.com/libdns/infomaniak"
 	"github.com/libdns/inwx"
 	"github.com/libdns/ionos"
-	"github.com/libdns/linode"
 	"github.com/libdns/loopia"
 	"github.com/libdns/luadns"
 	"github.com/libdns/mailinabox"
@@ -66,8 +64,6 @@ import (
 	"github.com/libdns/parspack"
 	"github.com/libdns/porkbun"
 	"github.com/libdns/powerdns"
-	"github.com/libdns/pph"
-	libdnsregery "github.com/libdns/regery"
 	"github.com/libdns/regfish"
 	"github.com/libdns/rfc2136"
 	"github.com/libdns/route53"
@@ -82,16 +78,16 @@ import (
 	"github.com/libdns/timeweb"
 	"github.com/libdns/transip"
 	"github.com/libdns/vercel"
-	"github.com/libdns/volcengine"
 	vultr "github.com/libdns/vultr/v2"
-	"github.com/libdns/websupport/websupport"
 	"github.com/libdns/wedos"
 	"github.com/libdns/westcn"
 )
 
 // companies are the libdns modules that can add, read and delete address and TXT records. Not here: acmedns (no address
-// records), dode, ednsde and nanelo (cannot read), unifi (does not check whom it sends the key to), cert-manager (no company)
-// and modules on the interface before libdns 1.0. minTTL comes from the module or from lego.
+// records), dode, ednsde and nanelo (cannot read), he (reads only the zone's own name, holds one record of a type, and "deletes" by
+// writing another), volcengine (adds a record at another name than the given one), websupport (ignores every record it is given),
+// pph (built on a module without a licence), regery (ends the whole program when a request fails), unifi (does not check whom it
+// sends the key to), cert-manager (no company) and modules on the interface before libdns 1.0. minTTL comes from the module or from lego.
 var companies = []Company{
 	{Name: "alidns", Label: "Alibaba Cloud DNS", minTTL: 600, nameServers: []string{"alidns.com", "hichina.com"}, Fields: []Field{
 		{Name: "access_key_id", Label: "Access key ID", Required: true},
@@ -280,7 +276,7 @@ var companies = []Company{
 	{Name: "godaddy", Label: "GoDaddy", minTTL: 600, nameServers: []string{"domaincontrol.com"}, Fields: []Field{
 		{Name: "api_token", Label: "API key and secret as key:secret", Secret: true, Required: true},
 	}, open: func(v map[string]string) provider {
-		return &godaddy.Provider{APIToken: v["api_token"]}
+		return goDaddy{&godaddy.Provider{APIToken: v["api_token"]}}
 	}},
 	{Name: "googleclouddns", Label: "Google Cloud DNS", nameServers: []string{"googledomains.com"}, Fields: []Field{
 		{Name: "gcp_project", Label: "Project ID", Required: true},
@@ -292,11 +288,6 @@ var companies = []Company{
 		{Name: "api_token", Label: "API token of the project in Hetzner Console", Secret: true, Required: true},
 	}, open: func(v map[string]string) provider {
 		return &hetzner.Provider{APIToken: v["api_token"]}
-	}},
-	{Name: "he", Label: "Hurricane Electric", minTTL: 300, nameServers: []string{"he.net"}, Fields: []Field{
-		{Name: "api_key", Label: "Dynamic DNS key", Secret: true, Required: true},
-	}, open: func(v map[string]string) provider {
-		return &he.Provider{APIKey: v["api_key"]}
 	}},
 	{Name: "hosterby", Label: "hoster.by", minTTL: 600, nameServers: []string{"hoster.by"}, Fields: []Field{
 		{Name: "access_key", Label: "Access key", Required: true},
@@ -336,7 +327,7 @@ var companies = []Company{
 	{Name: "linode", Label: "Linode (Akamai)", minTTL: 300, nameServers: []string{"linode.com"}, Fields: []Field{
 		{Name: "api_token", Label: "API token", Secret: true, Required: true},
 	}, open: func(v map[string]string) provider {
-		return &linode.Provider{APIToken: v["api_token"]}
+		return openLinode(v["api_token"])
 	}},
 	{Name: "loopia", Label: "Loopia", minTTL: 300, nameServers: []string{"loopia.se"}, Fields: []Field{
 		{Name: "username", Label: "API user name", Required: true},
@@ -365,7 +356,7 @@ var companies = []Company{
 	}, open: func(v map[string]string) provider {
 		return &metaname.Provider{APIKey: v["api_key"], AccountReference: v["account_reference"]}
 	}},
-	{Name: "mijnhost", Label: "mijn.host", minTTL: 300, nameServers: []string{"mijn.host"}, Fields: []Field{
+	{Name: "mijnhost", Label: "mijn.host", wholeZone: true, minTTL: 300, nameServers: []string{"mijn.host"}, Fields: []Field{
 		{Name: "api_key", Label: "API key", Secret: true, Required: true},
 	}, open: func(v map[string]string) provider {
 		return &mijnhost.Provider{ApiKey: v["api_key"]}
@@ -386,7 +377,7 @@ var companies = []Company{
 	}, open: func(v map[string]string) provider {
 		return &mythicbeasts.Provider{KeyID: v["key_id"], Secret: v["secret"]}
 	}},
-	{Name: "namecheap", Label: "Namecheap", nameServers: []string{"registrar-servers.com"}, Fields: []Field{
+	{Name: "namecheap", Label: "Namecheap", wholeZone: true, nameServers: []string{"registrar-servers.com"}, Fields: []Field{
 		{Name: "api_key", Label: "API key", Secret: true, Required: true},
 		{Name: "user", Label: "User name", Required: true},
 		{Name: "client_ip", Label: "This machine's address, as allowed at Namecheap"},
@@ -487,17 +478,6 @@ var companies = []Company{
 	}, open: func(v map[string]string) provider {
 		return &powerdns.Provider{ServerURL: v["server_url"], ServerID: v["server_id"], APIToken: v["api_token"]}
 	}},
-	{Name: "pph", Label: "Prepaid-Hoster", minTTL: 300, Fields: []Field{
-		{Name: "api_token", Label: "API token", Secret: true, Required: true},
-	}, open: func(v map[string]string) provider {
-		return &pph.Provider{APIToken: v["api_token"]}
-	}},
-	{Name: "regery", Label: "Regery", minTTL: 300, Fields: []Field{
-		{Name: "api_token", Label: "API token", Secret: true, Required: true},
-		{Name: "secret", Label: "API secret", Secret: true, Required: true},
-	}, open: func(v map[string]string) provider {
-		return &libdnsregery.Provider{APIToken: v["api_token"], Secret: v["secret"]}
-	}},
 	{Name: "regfish", Label: "regfish", minTTL: 300, Fields: []Field{
 		{Name: "api_token", Label: "API key", Secret: true, Required: true},
 	}, open: func(v map[string]string) provider {
@@ -587,24 +567,10 @@ var companies = []Company{
 	}, open: func(v map[string]string) provider {
 		return &vercel.Provider{AuthAPIToken: v["auth_api_token"]}
 	}},
-	{Name: "volcengine", Label: "Volcengine DNS", minTTL: 600, Fields: []Field{
-		{Name: "access_key_id", Label: "Access key ID", Required: true},
-		{Name: "access_key_secret", Label: "Access key secret", Secret: true, Required: true},
-		{Name: "region_id", Label: "Region"},
-	}, open: func(v map[string]string) provider {
-		return &volcengine.Provider{CredentialInfo: volcengine.CredentialInfo{AccessKeyID: v["access_key_id"], AccessKeySecret: v["access_key_secret"], RegionID: v["region_id"]}}
-	}},
 	{Name: "vultr", Label: "Vultr", minTTL: 120, nameServers: []string{"vultr.com"}, Fields: []Field{
 		{Name: "api_token", Label: "API key", Secret: true, Required: true},
 	}, open: func(v map[string]string) provider {
 		return &vultr.Provider{APIToken: v["api_token"]}
-	}},
-	{Name: "websupport", Label: "Websupport", minTTL: 600, nameServers: []string{"websupport.sk"}, Fields: []Field{
-		{Name: "api_key", Label: "API key", Secret: true, Required: true},
-		{Name: "api_secret", Label: "API secret", Secret: true, Required: true},
-		{Name: "service_id", Label: "Number of the domain's service", Required: true},
-	}, open: func(v map[string]string) provider {
-		return &websupport.Provider{APIKey: v["api_key"], APISecret: v["api_secret"], ServiceID: v["service_id"]}
 	}},
 	{Name: "wedos", Label: "WEDOS", minTTL: 300, nameServers: []string{"wedos.net", "wedos.eu", "wedos.cz", "wedos.com"}, Fields: []Field{
 		{Name: "username", Label: "User name", Required: true},

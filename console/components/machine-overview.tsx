@@ -25,7 +25,7 @@ import { MachineUpdate, UpdateAttention, updateNeedsAttention } from "@/componen
 import { useKeepAwake } from "@/components/machine-actions"
 import { InPlaceOf } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
-import { DangerZone as DangerZonePanel, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone as DangerZonePanel, SectionHeading } from "@/components/section"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -84,7 +84,7 @@ export function MachineOverview() {
             <FrontDesk />
           </Detail>
           {machine.workspace_root && (
-            <Detail label="Folder" mono copy={machine.workspace_root}>
+            <Detail label="Home folder" mono copy={machine.workspace_root}>
               {machine.workspace_root}
             </Detail>
           )}
@@ -130,12 +130,14 @@ function OverviewSkeleton() {
       </Section>
       <Network />
       {/* Shown to those who manage the machine, the usual case; Remove works once it loads. */}
-      <DangerZonePanel
-        title="Remove machine"
-        description="It loses access right away and its open sessions end."
-        action="Remove"
-        onAction={() => {}}
-      />
+      <DangerZonePanel>
+        <DangerRow
+          title="Remove machine"
+          description="It loses access right away and its open sessions end."
+          action="Remove"
+          onAction={() => {}}
+        />
+      </DangerZonePanel>
     </div>
   )
 }
@@ -153,7 +155,7 @@ const detailLabels = [
   "Version",
   "Keep awake",
   "Front desk",
-  "Folder",
+  "Home folder",
   "Added",
   "Last seen",
   "Machine ID",

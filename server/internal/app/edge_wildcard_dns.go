@@ -56,13 +56,13 @@ type edgeWildcards struct {
 }
 
 // newEdgeWildcards is nil unless Certificates.ManageEdgeWildcards is set.
-func newEdgeWildcards(database *db.DB, cfg config.Config, public, runtime wildcardPublisher) *edgeWildcards {
+func newEdgeWildcards(database *db.DB, cfg config.Config, publisher wildcardPublisher) *edgeWildcards {
 	if !cfg.Certificates.ManageEdgeWildcards {
 		return nil
 	}
 	return &edgeWildcards{db: database, log: slog.Default(), now: time.Now,
 		outPercent: cfg.NodeCapacity.LoadOutPercent, inPercent: cfg.NodeCapacity.LoadInPercent, maxNodes: cfg.NodeCapacity.EdgeWildcardMaxNodes,
-		names: []wildcardName{{"*." + cfg.Preview.BaseDomain, public}, {"*." + cfg.RuntimeBaseDomain, runtime}}}
+		names: []wildcardName{{"*." + cfg.Preview.BaseDomain, publisher}, {"*." + cfg.RuntimeBaseDomain, publisher}}}
 }
 
 // wildcardNode is one ready managed edge: its verified public ingress addresses, region and load (nil: unknown).
@@ -196,7 +196,7 @@ func (w *edgeWildcards) Sync(ctx context.Context) error {
 		}
 		desired := tunnelcert.DesiredAddressPublication{Owner: "edge_wildcard:" + name.hostname, Hostname: name.hostname,
 			ResourceGeneration: uint64(at.Unix()), ReadinessVersion: "edge-heartbeat", ObservedAt: at, ValidUntil: at.Add(edgeWildcardValidity),
-			Addresses: addresses, IPv6ReachabilityVerified: true}
+			Addresses: addresses, IPv6ReachabilityVerified: true, AllowPrivate: true} // serving managed edges, all added by an admin
 		attempt, cancel := context.WithTimeout(ctx, time.Minute)
 		err := name.publisher.Reconcile(attempt, desired)
 		cancel()

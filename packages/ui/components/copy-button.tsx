@@ -8,7 +8,7 @@ import { toast } from "sonner"
 import { copyText } from "@/lib/clipboard"
 
 /** Copies text and reports `copied` for a moment, for any control that wants the feedback. */
-export function useCopy(value: string) {
+export function useCopy(value: string, message?: string) {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -17,10 +17,11 @@ export function useCopy(value: string) {
   }, [copied])
   const copy = useCallback(() => {
     void copyText(value).then((done) => {
-      if (done) setCopied(true)
-      else toast.error("Couldn’t copy", { description: "Select it and copy it yourself." })
+      if (!done) return void toast.error("Couldn’t copy", { description: "Select it and copy it yourself." })
+      setCopied(true)
+      if (message) toast.success(message)
     })
-  }, [value])
+  }, [value, message])
   return { copied, copy }
 }
 
