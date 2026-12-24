@@ -5,6 +5,7 @@ import { PageMain, PageTitle } from "@/components/page-main"
 import { PageTabs, tabPanelProps, type PageTab } from "@/components/page-tabs"
 import { SectionHeading } from "@/components/section"
 import { Skeleton } from "@/components/ui/skeleton"
+import { loadAhead } from "@/lib/load-later"
 import { cn } from "@/lib/utils"
 
 /** A page: its crumbs and search, and the one content column. A record's page passes `parent`. */
@@ -67,11 +68,17 @@ export function NeedsAttention({ items }: { items: (Attention | false | undefine
   )
 }
 
-/** A tab bar and what it switches. */
-export function Tabbed<Id extends string>({ label, tabs, value, onChange, children }: { label: string; tabs: readonly PageTab<Id>[]; value: Id; onChange: (id: Id) => void; children: React.ReactNode }) {
+/** A tab bar and what it switches. `ahead` loads a tab that comes after the page, once the pointer or focus reaches it. */
+export function Tabbed<Id extends string>({ label, tabs, value, onChange, ahead, children }: { label: string; tabs: readonly PageTab<Id>[]; value: Id; onChange: (id: Id) => void; ahead?: Partial<Record<Id, () => Promise<unknown>>>; children: React.ReactNode }) {
+  const reach = (event: React.SyntheticEvent) => {
+    const load = ahead?.[(event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab as Id]
+    if (load) loadAhead(load)
+  }
   return (
     <div className="flex flex-col gap-6">
-      <PageTabs label={label} tabs={tabs} value={value} onChange={onChange} />
+      <div onPointerOver={reach} onFocus={reach}>
+        <PageTabs label={label} tabs={tabs} value={value} onChange={onChange} />
+      </div>
       <div {...tabPanelProps(value)} className="flex min-w-0 flex-col gap-10">
         {children}
       </div>

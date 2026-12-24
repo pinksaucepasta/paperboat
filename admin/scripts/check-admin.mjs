@@ -805,6 +805,27 @@ try {
     }
     expect(found.length === 0, found.slice(0, 6).join(" | "))
   })
+  await step("what opens later is there before it is opened, and a missing file reloads the page", async () => {
+    const files = /\/_next\/static\/.*\.js/
+    await open("/users")
+    await p.waitForLoadState("networkidle")
+    await p.route(files, (route) => route.abort())
+    await p.keyboard.press("Control+k")
+    await dialog().waitFor()
+    await p.keyboard.press("Escape")
+    await button("Invite person")
+    await dialog().waitFor()
+    await p.unroute(files)
+    await open("/overview")
+    await p.waitForLoadState("networkidle")
+    let gone = true
+    await p.route(files, (route) => (gone ? route.abort() : route.continue()))
+    p.on("request", (request) => request.isNavigationRequest() && (gone = false))
+    await p.getByRole("tab", { name: "Problems" }).click()
+    await main().getByText("What is watched").first().waitFor()
+    expect(!gone, "the page was not loaded again")
+    await p.unroute(files)
+  })
   await step("no page threw, and none asked another origin", async () => expect(noise.length === 0, noise.slice(0, 3).join(" | ")))
 } catch (error) {
   results.push([false, `the check stopped: ${String(error.message ?? error).split("\n")[0]}`])

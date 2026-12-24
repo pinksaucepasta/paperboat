@@ -8,13 +8,14 @@ import { Input } from "@/components/input"
 import { Label } from "@/components/ui/label"
 import { ErrorReference } from "@/components/error-reference"
 import { ApiError, api, post, type MfaState, type Operator } from "@/lib/api"
+import { orReload } from "@/lib/load-later"
 import { Logo } from "@/components/logo"
 import { ProviderButtons } from "@/components/provider-buttons"
 
 // The second factor's parts (code boxes, QR code, recovery codes) load when its step is reached, not with the page.
-const CodeField = dynamic(() => import("@/components/code-field").then((m) => m.CodeField))
-const AuthenticatorCode = dynamic(() => import("@/components/authenticator-code").then((m) => m.AuthenticatorCode))
-const OneTimeSecret = dynamic(() => import("@/components/one-time-secret").then((m) => m.OneTimeSecret))
+const CodeField = dynamic(orReload(() => import("@/components/code-field").then((m) => m.CodeField)))
+const AuthenticatorCode = dynamic(orReload(() => import("@/components/authenticator-code").then((m) => m.AuthenticatorCode)))
+const OneTimeSecret = dynamic(orReload(() => import("@/components/one-time-secret").then((m) => m.OneTimeSecret)))
 
 /** Only an in-panel absolute path may follow sign-in, never another origin. */
 function safeReturn(value: string | null): string {

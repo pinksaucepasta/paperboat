@@ -5,8 +5,10 @@ import { useState } from "react"
 import type { ActionDialogBox } from "@/components/action-dialog-box"
 import type { Secret } from "@/components/one-time-secret"
 import type { ActionHeaders } from "@/lib/api"
+import { orReload, useLoadWhenIdle } from "@/lib/load-later"
 
-const Box = dynamic(() => import("@/components/action-dialog-box").then((m) => m.ActionDialogBox)) as typeof ActionDialogBox
+const loadBox = () => import("@/components/action-dialog-box").then((m) => m.ActionDialogBox)
+const Box = dynamic(orReload(loadBox)) as typeof ActionDialogBox
 
 export type ActionDialogProps<R> = {
   /** The button that opens it; leave it out and pass `open` to open it from a menu. */
@@ -43,6 +45,7 @@ export type ActionDialogProps<R> = {
  * retry key per attempt, the failure in place, and what is shown only once.
  */
 export function ActionDialog<R>({ trigger, open: controlled, onOpenChange, ...props }: ActionDialogProps<R>) {
+  useLoadWhenIdle(loadBox)
   const [own, setOwn] = useState(false)
   const open = controlled ?? own
   const setOpen = onOpenChange ?? setOwn

@@ -15,15 +15,20 @@ import { Button } from "@/components/button"
 import { Sheet, SheetContent } from "@/components/sheet"
 import { useCan } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
+import { orReload, useLoadWhenIdle } from "@/lib/load-later"
 import { useAllPages } from "@/lib/paging"
 import { serverState, updating, type ServerStatus } from "@/lib/selfhost"
 import { highest, serversOf, stateNames, stateOf, sum, updateOf, type Node, type Server, type ServerState } from "@/lib/servers"
 import { useNow } from "@/lib/use-now"
 
-const AddServerDialog = dynamic(() => import("@/components/selfhost/add-dialog").then((m) => m.AddServerDialog))
-const ServerPanel = dynamic(() => import("@/components/selfhost/server-panel").then((m) => m.ServerPanel))
+const loadAddServerDialog = () => import("@/components/selfhost/add-dialog").then((m) => m.AddServerDialog)
+const AddServerDialog = dynamic(orReload(loadAddServerDialog))
+const loadServerPanel = () => import("@/components/selfhost/server-panel").then((m) => m.ServerPanel)
+const ServerPanel = dynamic(orReload(loadServerPanel))
 
 export default function RegionPage() {
+  useLoadWhenIdle(loadAddServerDialog)
+  useLoadWhenIdle(loadServerPanel)
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
   const admin = useCan("admin")
