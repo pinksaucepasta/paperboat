@@ -436,6 +436,7 @@ assembly
 assertion
 asset
 asset_name
+assets
 assign
 assigned
 assigned_ip
@@ -3293,7 +3294,9 @@ installed_unknown
 installed_version
 installer
 installer_base_url
+installer_server_url
 installer_url
+installer_version
 installing
 installing_service
 installlock
@@ -3784,6 +3787,7 @@ local_evidence
 local_gateway
 local_gateway_failed
 local_http
+local_https
 local_io
 local_key_id
 local_lease
@@ -5777,6 +5781,7 @@ proxy-protocol
 proxy_authorization
 proxy_protocol
 proxycommand
+proxyprotocol
 pto_count
 pty
 pty_operation_locked
@@ -8531,6 +8536,7 @@ verify-ingress
 verify-published
 verify_workspace_domain
 version
+version-file
 version_conflict
 versions
 versions_kept
