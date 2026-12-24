@@ -10,35 +10,10 @@ import { breadcrumbSchema, faqSchema } from "../schema"
 
 // Add-ons as cells of one hairline grid, like the home page's feature grid.
 const addOns = [
-  {
-    tag: "PRO · TEAM",
-    tone: "work",
-    name: "Extra bandwidth",
-    price: `${topUp.price} per ${topUp.size}`,
-    line: "As often as you like. On a team it's shared.",
-  },
-  {
-    tag: "TEAM",
-    tone: "setup",
-    name: "Single sign-on",
-    price: `$${addons.sso}/mo`,
-    line: "SAML or OIDC, on a team of any size.",
-  },
-  {
-    tag: "TEAM",
-    tone: "setup",
-    name: "Directory sync",
-    price: `$${addons.scim}/mo`,
-    line: `SCIM. With single sign-on, both are $${addons.both}/mo.`,
-  },
-  {
-    tag: "EVERY PLAN",
-    tone: "online",
-    name: "Your own region",
-    price: "$0",
-    line: "Your server carries your tunnels and relayed traffic. It is never counted.",
-    href: "/features/self-hosting/",
-  },
+  { tag: "PRO · TEAM", tone: "work", name: "Extra bandwidth", price: `${topUp.price} per ${topUp.size}`, line: "As often as you like. On a team it's shared." },
+  { tag: "TEAM", tone: "setup", name: "Single sign-on", price: `$${addons.sso}/mo`, line: "SAML or OIDC, on a team of any size." },
+  { tag: "TEAM", tone: "setup", name: "Directory sync", price: `$${addons.scim}/mo`, line: `SCIM. With single sign-on, both are $${addons.both}/mo.` },
+  { tag: "EVERY PLAN", tone: "online", name: "Your own region", price: "$0", line: "Your server carries your tunnels and relayed traffic. It is never counted.", href: "/features/self-hosting/" },
 ]
 ---
 
@@ -53,84 +28,76 @@ const addOns = [
     </section>
 
     <section class="wrap" aria-labelledby="plans-title">
-      <h2 class="visually-hidden" id="plans-title">
-        Plans
-      </h2>
+      <h2 class="visually-hidden" id="plans-title">Plans</h2>
       <Plans />
     </section>
 
     <section class="wrap block" aria-labelledby="addons-title">
       <div class="d-head">
-        <h2 class="d-title" id="addons-title">
-          Add-ons
-        </h2>
+        <h2 class="d-title" id="addons-title">Add-ons</h2>
       </div>
       <div class="cells">
-        {addOns.map((item) => {
-          const Tag = item.href ? "a" : "div"
-          return (
-            <Tag class="cell" href={item.href}>
-              <span class={`tag d-mono ${item.tone}`}>{item.tag}</span>
-              <b>{item.name}</b>
-              <span class="price d-mono">{item.price}</span>
-              <span class="line">{item.line}</span>
-            </Tag>
-          )
-        })}
+        {
+          addOns.map((item) => {
+            const Tag = item.href ? "a" : "div"
+            return (
+              <Tag class="cell" href={item.href}>
+                <span class={`tag d-mono ${item.tone}`}>{item.tag}</span>
+                <b>{item.name}</b>
+                <span class="price d-mono">{item.price}</span>
+                <span class="line">{item.line}</span>
+              </Tag>
+            )
+          })
+        }
       </div>
     </section>
 
     <section class="wrap block" aria-labelledby="table-title">
       <div class="d-head">
-        <h2 class="d-title" id="table-title">
-          Compare plans
-        </h2>
+        <h2 class="d-title" id="table-title">Compare plans</h2>
       </div>
       <div class="table-frame scroll" tabindex="0" role="region" aria-labelledby="table-title">
         <table class="table">
           <thead>
             <tr>
-              <th scope="col">
-                <span class="visually-hidden">Feature</span>
-              </th>
-              {plans.map((plan) => (
-                <th scope="col">{plan.name}</th>
-              ))}
+              <th scope="col"><span class="visually-hidden">Feature</span></th>
+              {plans.map((plan) => <th scope="col">{plan.name}</th>)}
             </tr>
           </thead>
-          {featureGroups.map((group) => (
-            <tbody>
-              <tr class="group">
-                <th scope="colgroup" colspan="4">
-                  <span class="d-mono">{group.title.toUpperCase()}</span>
-                </th>
-              </tr>
-              {group.rows.map((row) => (
-                <tr>
-                  <th scope="row">{row.feature}</th>
-                  {row.cells.map((cell) => (
-                    <td>
-                      {cell === true ? (
-                        <>
-                          <Icon name="check" size={16} class="yes" />
-                          <span class="visually-hidden">Included</span>
-                        </>
-                      ) : cell === false ? (
-                        <>
-                          <span class="no" aria-hidden="true">
-                            –
-                          </span>
-                          <span class="visually-hidden">Not included</span>
-                        </>
-                      ) : (
-                        cell
-                      )}
-                    </td>
-                  ))}
+          {
+            featureGroups.map((group) => (
+              <tbody>
+                <tr class="group">
+                  <th scope="colgroup" colspan="4">
+                    <span class="d-mono">{group.title.toUpperCase()}</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          ))}
+                {group.rows.map((row) => (
+                  <tr>
+                    <th scope="row">{row.feature}</th>
+                    {row.cells.map((cell) => (
+                      <td>
+                        {cell === true ? (
+                          <>
+                            <Icon name="check" size={16} class="yes" />
+                            <span class="visually-hidden">Included</span>
+                          </>
+                        ) : cell === false ? (
+                          <>
+                            <span class="no" aria-hidden="true">–</span>
+                            <span class="visually-hidden">Not included</span>
+                          </>
+                        ) : (
+                          cell
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            ))
+          }
         </table>
       </div>
     </section>

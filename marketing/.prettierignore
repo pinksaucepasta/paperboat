@@ -3,3 +3,6 @@ dist
 .astro
 # Notes and docs are wrapped by hand.
 *.md
+
+# Formatting these changed the built pages (spaces appeared around inline text), so they stay as written.
+*.astro

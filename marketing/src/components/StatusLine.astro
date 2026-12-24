@@ -6,19 +6,13 @@
 import { linkTarget, statusUrl } from "../site"
 ---
 
-{statusUrl && (
-  <a
-    class="status-line"
-    href={statusUrl}
-    {...linkTarget(statusUrl)}
-    data-status={new URL("/api/v2/summary.json", statusUrl).href}
-  >
-    <span>
-      <i aria-hidden="true" />
-      <span data-status-text>System status</span>
-    </span>
-  </a>
-)}
+{
+  statusUrl && (
+    <a class="status-line" href={statusUrl} {...linkTarget(statusUrl)} data-status={new URL("/api/v2/summary.json", statusUrl).href}>
+      <span><i aria-hidden="true" /><span data-status-text>System status</span></span>
+    </a>
+  )
+}
 
 <script>
   import { STALE_MS, statusLine, type StatusLine } from "../status"
@@ -42,14 +36,11 @@ import { linkTarget, statusUrl } from "../site"
         .catch(() => null)
       show(statusLine(body, Date.now()))
     }
-    new IntersectionObserver(
-      ([entry]) => {
-        const entered = entry.isIntersecting && !onScreen
-        onScreen = entry.isIntersecting
-        if (entered) void refresh()
-      },
-      { rootMargin: "200px" },
-    ).observe(link)
+    new IntersectionObserver(([entry]) => {
+      const entered = entry.isIntersecting && !onScreen
+      onScreen = entry.isIntersecting
+      if (entered) void refresh()
+    }, { rootMargin: "200px" }).observe(link)
     document.addEventListener("visibilitychange", refresh)
     setInterval(refresh, 60_000)
   }

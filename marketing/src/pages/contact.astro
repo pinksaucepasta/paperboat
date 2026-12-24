@@ -31,7 +31,9 @@ const routes = [
   {
     title: "Privacy and legal",
     body: "Questions about your data, our policies or a legal notice.",
-    links: [{ href: `mailto:${company.contactEmail}`, label: company.contactEmail }],
+    links: [
+      { href: `mailto:${company.contactEmail}`, label: company.contactEmail },
+    ],
   },
   {
     title: "Press",
@@ -51,33 +53,30 @@ const routes = [
       <h1 class="c-title">Contact us</h1>
       <p class="c-lede">
         For questions about Paperboat, plans, teams or anything else, write to
-        <a href={`mailto:${company.contactEmail}`}>{company.contactEmail}</a>. Your email reaches the people who build
-        it.
+        <a href={`mailto:${company.contactEmail}`}>{company.contactEmail}</a>. Your email reaches the people who build it.
       </p>
     </section>
 
     <section class="wrap block last" aria-labelledby="routes-title">
-      <h2 class="d-title s-title" id="routes-title">
-        Other ways to reach us
-      </h2>
+      <h2 class="d-title s-title" id="routes-title">Other ways to reach us</h2>
       <ul class="cells">
-        {routes.map((route) => (
-          <li class="cell">
-            <b>{route.title}</b>
-            <p>{route.body}</p>
-            <span class="links">
-              {route.links.map((link) =>
-                link.external ? (
-                  <a href={link.href} target="_blank" rel="noopener">
-                    {link.label} <Icon name="arrow-up-right" class="link-arrow" />
-                  </a>
-                ) : (
-                  <a href={link.href}>{link.label}</a>
-                ),
-              )}
-            </span>
-          </li>
-        ))}
+        {
+          routes.map((route) => (
+            <li class="cell">
+              <b>{route.title}</b>
+              <p>{route.body}</p>
+              <span class="links">
+                {route.links.map((link) =>
+                  link.external ? (
+                    <a href={link.href} target="_blank" rel="noopener">{link.label} <Icon name="arrow-up-right" class="link-arrow" /></a>
+                  ) : (
+                    <a href={link.href}>{link.label}</a>
+                  ),
+                )}
+              </span>
+            </li>
+          ))
+        }
       </ul>
     </section>
   </div>

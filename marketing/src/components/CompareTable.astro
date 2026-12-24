@@ -50,95 +50,101 @@ const empty = (text: string) => text === "n/a" || text === "No"
   <div class="heads" data-heads>
     <div class="heads-track" data-heads-track>
       <div class="corner" aria-hidden="true"></div>
-      <div class="head us" style="order: 1">
-        <span class="head-name">Paperboat</span>
-      </div>
-      {picker
-        ? slots.map((value, index) => (
-            <label class="head slot" style={`order: ${index + 2}`}>
-              <span class="visually-hidden">{index === 0 ? "Compare with" : "And with"}</span>
-              <select data-pick={index}>
-                {index === 1 && <option value="">Choose a product</option>}
-                {options.map((option) => (
-                  <option value={option.slug} selected={option.slug === value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))
-        : products.map((product, index) => (
-            <div class="head" style={`order: ${index + 2}`}>
-              <span class="head-name">{product.label}</span>
-            </div>
-          ))}
+      <div class="head us" style="order: 1"><span class="head-name">Paperboat</span></div>
+      {
+        picker
+          ? slots.map((value, index) => (
+              <label class="head slot" style={`order: ${index + 2}`}>
+                <span class="visually-hidden">{index === 0 ? "Compare with" : "And with"}</span>
+                <select data-pick={index}>
+                  {index === 1 && <option value="">Choose a product</option>}
+                  {options.map((option) => (
+                    <option value={option.slug} selected={option.slug === value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))
+          : products.map((product, index) => (
+              <div class="head" style={`order: ${index + 2}`}>
+                <span class="head-name">{product.label}</span>
+              </div>
+            ))
+      }
     </div>
   </div>
 
   <div class="body" data-body>
     <div class="body-track">
-      {sections.map((section) => (
-        <section class="group" aria-labelledby={`group-${section.id}`}>
-          <header class="group-head">
-            <h3 class="group-title" id={`group-${section.id}`}>
-              {section.title}
-            </h3>
-            <p class="group-sentence">{section.sentence}</p>
-          </header>
-          {section.rows.map((row) => (
-            <div class="row">
-              <div class="label">{row.label}</div>
-              <div class="cell us" style="order: 1">
-                <span class="visually-hidden">Paperboat: </span>
-                {paperboat.cells[row.id].text}
+      {
+        sections.map((section) => (
+          <section class="group" aria-labelledby={`group-${section.id}`}>
+            <header class="group-head">
+              <h3 class="group-title" id={`group-${section.id}`}>
+                {section.title}
+              </h3>
+              <p class="group-sentence">{section.sentence}</p>
+            </header>
+            {section.rows.map((row) => (
+              <div class="row">
+                <div class="label">
+                  {row.label}
+                </div>
+                <div class="cell us" style="order: 1">
+                  <span class="visually-hidden">Paperboat: </span>
+                  {paperboat.cells[row.id].text}
+                </div>
+                {products.map((product) => {
+                  const cell = product.cells[row.id]
+                  const n = note(product, cell)
+                  return (
+                    <div
+                      class:list={["cell", empty(cell.text) && "none"]}
+                      data-col={product.slug}
+                      hidden={!shown(product.slug)}
+                      style={`order: ${order(product.slug)}`}
+                    >
+                      <span class="visually-hidden">{product.label}: </span>
+                      {cell.text}
+                      {n && (
+                        <a class="fn" href={`#src-${product.slug}-${n}`} aria-label={`Source ${n} for ${product.label}`}>
+                          {n}
+                        </a>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
-              {products.map((product) => {
-                const cell = product.cells[row.id]
-                const n = note(product, cell)
-                return (
-                  <div
-                    class:list={["cell", empty(cell.text) && "none"]}
-                    data-col={product.slug}
-                    hidden={!shown(product.slug)}
-                    style={`order: ${order(product.slug)}`}
-                  >
-                    <span class="visually-hidden">{product.label}: </span>
-                    {cell.text}
-                    {n && (
-                      <a class="fn" href={`#src-${product.slug}-${n}`} aria-label={`Source ${n} for ${product.label}`}>
-                        {n}
-                      </a>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          ))}
-        </section>
-      ))}
+            ))}
+          </section>
+        ))
+      }
     </div>
   </div>
 
   <div class="sources">
     <h3 class="sources-title">Sources</h3>
     <p class="sources-note">
-      What each product does, from its own documentation, as of {checked}. “No” means its documentation describes no
-      such feature. Found something out of date? The other product's page wins; tell us and we fix ours.
+      What each product does, from its own documentation, as of {checked}. “No” means its documentation describes no such
+      feature. Found something out of date? The other product's page wins; tell us and we fix ours.
     </p>
-    {products.map((product) => (
-      <div class="source-list" data-col={product.slug} hidden={!shown(product.slug)}>
-        <h4>{product.label}</h4>
-        <ol>
-          {footnotes.get(product.slug)!.map((url, index) => (
-            <li id={`src-${product.slug}-${index + 1}`}>
-              <a href={url} target="_blank" rel="noopener">
-                {url.replace(/^https:\/\//, "")}
-              </a>
-            </li>
-          ))}
-        </ol>
-      </div>
-    ))}
+    {
+      products.map((product) => (
+        <div class="source-list" data-col={product.slug} hidden={!shown(product.slug)}>
+          <h4>{product.label}</h4>
+          <ol>
+            {footnotes.get(product.slug)!.map((url, index) => (
+              <li id={`src-${product.slug}-${index + 1}`}>
+                <a href={url} target="_blank" rel="noopener">
+                  {url.replace(/^https:\/\//, "")}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))
+    }
   </div>
 </div>
 

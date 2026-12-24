@@ -27,22 +27,10 @@ const faq = [
 ]
 
 const uses = [
-  {
-    title: "A new laptop, set up",
-    text: "Connect your repository and the new machine gets your shell, editor and tool settings like the others.",
-  },
-  {
-    title: "Servers that feel like home",
-    text: "Your prompt, aliases and editor setup on the boxes you work on, not only on your laptop.",
-  },
-  {
-    title: "Mac and Linux side by side",
-    text: "One path on macOS, another on Linux, and one machine with a path of its own.",
-  },
-  {
-    title: "A team's starting point",
-    text: "A team sets a default repository. Each member chooses whether to follow it.",
-  },
+  { title: "A new laptop, set up", text: "Connect your repository and the new machine gets your shell, editor and tool settings like the others." },
+  { title: "Servers that feel like home", text: "Your prompt, aliases and editor setup on the boxes you work on, not only on your laptop." },
+  { title: "Mac and Linux side by side", text: "One path on macOS, another on Linux, and one machine with a path of its own." },
+  { title: "A team's starting point", text: "A team sets a default repository. Each member chooses whether to follow it." },
 ]
 
 const commands: [string, string][] = [
@@ -65,82 +53,37 @@ const commands: [string, string][] = [
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">
-    Your shell, editor and tool settings, the same on every machine. They come from a Git repository you own, and by
-    default nothing changes until you say so.
-  </p>
+  <p slot="lede">Your shell, editor and tool settings, the same on every machine. They come from a Git repository you own, and by default nothing changes until you say so.</p>
 
   <div slot="visual" class="stage hv">
     <div class="d-float repo">
-      <div class="fhead">
-        <b>ana/dotfiles</b>
-        <span class="d-mono">main</span>
-      </div>
+      <div class="fhead"><b>ana/dotfiles</b><span class="d-mono">main</span></div>
       <ul class="files d-mono">
-        <li>
-          <span class="dir">.config/nvim/</span>
-          <em>3 days ago</em>
-        </li>
-        <li>
-          <span>.zshrc</span>
-          <em>today</em>
-        </li>
-        <li>
-          <span>.gitconfig</span>
-          <em>last week</em>
-        </li>
-        <li>
-          <span>starship.toml</span>
-          <em>last month</em>
-        </li>
-        <li>
-          <span>.tmux.conf</span>
-          <em>last month</em>
-        </li>
+        <li><span class="dir">.config/nvim/</span><em>3 days ago</em></li>
+        <li><span>.zshrc</span><em>today</em></li>
+        <li><span>.gitconfig</span><em>last week</em></li>
+        <li><span>starship.toml</span><em>last month</em></li>
+        <li><span>.tmux.conf</span><em>last month</em></li>
       </ul>
     </div>
     <div class="d-float machines">
-      <div class="fhead">
-        <b>Machines</b>
-        <span>following main</span>
-      </div>
+      <div class="fhead"><b>Machines</b><span>following main</span></div>
       <ul>
-        <li>
-          <i class="ok-dot"></i>studio<em class="good">in sync</em>
-        </li>
-        <li>
-          <i class="ok-dot"></i>MacBook<em class="good">in sync</em>
-        </li>
-        <li>
-          <i class="wait-dot"></i>gpu-box<em class="wait">1 change waiting</em>
-        </li>
-        <li>
-          <i class="bad-dot"></i>laptop<em class="bad">1 conflict</em>
-        </li>
+        <li><i class="ok-dot"></i>studio<em class="good">in sync</em></li>
+        <li><i class="ok-dot"></i>MacBook<em class="good">in sync</em></li>
+        <li><i class="wait-dot"></i>gpu-box<em class="wait">1 change waiting</em></li>
+        <li><i class="bad-dot"></i>laptop<em class="bad">1 conflict</em></li>
       </ul>
     </div>
   </div>
 
-  <Row
-    id="approve-title"
-    title="See each change before it lands"
-    points={[
-      "See the change on a machine before it happens",
-      "Nothing is overwritten behind your back",
-      "Plain files in Git, with their history",
-    ]}
-  >
-    <p>
-      Push a new alias to your repository. By default each machine shows you what will change and waits for your yes.
-    </p>
+  <Row id="approve-title" title="See each change before it lands" points={["See the change on a machine before it happens", "Nothing is overwritten behind your back", "Plain files in Git, with their history"]}>
+    <p>Push a new alias to your repository. By default each machine shows you what will change and waits for your yes.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float diff">
-          <div class="fhead">
-            <b class="d-mono">~/.zshrc</b>
-            <span>gpu-box · 1 change</span>
-          </div>
-          <pre class="d-mono"><span class="ctx">export EDITOR=nvim</span>
+          <div class="fhead"><b class="d-mono">~/.zshrc</b><span>gpu-box · 1 change</span></div>
+<pre class="d-mono"><span class="ctx">export EDITOR=nvim</span>
 <span class="del">- alias k=kubectl</span>
 <span class="add">+ alias k="kubectl --context prod"</span>
 <span class="add">+ alias gs="git status -sb"</span>
@@ -151,28 +94,13 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row
-    id="conflict-title"
-    title="Conflicts, named plainly"
-    flip
-    points={[
-      "Shown when a file changed on the machine and in the repository",
-      "Edit the file if you like",
-      "Keep the version you want",
-    ]}
-  >
-    <p>
-      You tweaked a file on the laptop while the repository moved on. Paperboat names the file and waits until you
-      choose which version stays.
-    </p>
+  <Row id="conflict-title" title="Conflicts, named plainly" flip points={["Shown when a file changed on the machine and in the repository", "Edit the file if you like", "Keep the version you want"]}>
+    <p>You tweaked a file on the laptop while the repository moved on. Paperboat names the file and waits until you choose which version stays.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float diff">
-          <div class="fhead">
-            <b class="d-mono">~/.zshrc</b>
-            <span>laptop · 1 conflict</span>
-          </div>
-          <pre class="d-mono"><span class="ctx">$ pb config conflict show laptop .zshrc</span>
+          <div class="fhead"><b class="d-mono">~/.zshrc</b><span>laptop · 1 conflict</span></div>
+<pre class="d-mono"><span class="ctx">$ pb config conflict show laptop .zshrc</span>
 changed on laptop and in the repository
 <span class="ctx">$ pb config conflict resolve laptop .zshrc \</span>
 <span class="ctx">    --keep repository</span></pre>
@@ -182,82 +110,35 @@ changed on laptop and in the repository
     </Fragment>
   </Row>
 
-  <Row
-    id="paths-title"
-    title="One file, the right place on each system"
-    points={[
-      "Give each operating system its own path",
-      "Give one machine a path of its own",
-      "Paperboat never guesses a path",
-    ]}
-  >
-    <p>
-      VS Code keeps its settings in a different folder on macOS and Linux. Say where once and every machine gets the
-      file in the right place.
-    </p>
+  <Row id="paths-title" title="One file, the right place on each system" points={["Give each operating system its own path", "Give one machine a path of its own", "Paperboat never guesses a path"]}>
+    <p>VS Code keeps its settings in a different folder on macOS and Linux. Say where once and every machine gets the file in the right place.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float map">
-          <div class="fhead">
-            <b class="d-mono">vscode/settings.json</b>
-            <span>in Git</span>
-          </div>
+          <div class="fhead"><b class="d-mono">vscode/settings.json</b><span>in Git</span></div>
           <ul>
-            <li>
-              <em>macOS</em>
-              <code class="d-mono">~/Library/Application Support/Code/User/settings.json</code>
-            </li>
-            <li>
-              <em>Linux</em>
-              <code class="d-mono">~/.config/Code/User/settings.json</code>
-            </li>
-            <li>
-              <em>gpu-box</em>
-              <code class="d-mono">~/work/.vscode/settings.json</code>
-            </li>
+            <li><em>macOS</em><code class="d-mono">~/Library/Application Support/Code/User/settings.json</code></li>
+            <li><em>Linux</em><code class="d-mono">~/.config/Code/User/settings.json</code></li>
+            <li><em>gpu-box</em><code class="d-mono">~/work/.vscode/settings.json</code></li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row
-    id="secrets-title"
-    title="Secrets stay out"
-    flip
-    points={[
-      "Credentials and .env files are always left out",
-      "So are SSH keys and Paperboat's own state",
-      "Whatever the rules say",
-    ]}
-  >
+  <Row id="secrets-title" title="Secrets stay out" flip points={["Credentials and .env files are always left out", "So are SSH keys and Paperboat's own state", "Whatever the rules say"]}>
     <p>
       A sync rule can't sweep a key into Git by accident. Keep secrets in <a href="/features/env/">ENV</a> instead.
     </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float never">
-          <div class="fhead">
-            <b>Never synced</b>
-            <span>always left out</span>
-          </div>
+          <div class="fhead"><b>Never synced</b><span>always left out</span></div>
           <ul class="d-mono">
-            <li>
-              <span>~/.ssh/id_ed25519</span>
-              <em>SSH key</em>
-            </li>
-            <li>
-              <span>~/projects/api/.env</span>
-              <em>.env file</em>
-            </li>
-            <li>
-              <span>~/.aws/credentials</span>
-              <em>credentials</em>
-            </li>
-            <li>
-              <span>Paperboat state</span>
-              <em>its own</em>
-            </li>
+            <li><span>~/.ssh/id_ed25519</span><em>SSH key</em></li>
+            <li><span>~/projects/api/.env</span><em>.env file</em></li>
+            <li><span>~/.aws/credentials</span><em>credentials</em></li>
+            <li><span>Paperboat state</span><em>its own</em></li>
           </ul>
         </div>
       </div>

@@ -29,12 +29,7 @@ const html = lines.map((text) => `<span class="ln">${render(text)}</span>`).join
 ---
 
 <figure class:list={["term", className]}>
-  <div class="term-bar" aria-hidden="true">
-    <i></i>
-    <i></i>
-    <i></i>
-    <span>{title}</span>
-  </div>
+  <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>{title}</span></div>
   <pre class="term-body"><code set:html={html} /></pre>
 </figure>
 

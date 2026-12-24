@@ -46,10 +46,7 @@ const faq = [
 
 const uses = [
   { title: "Show a client", text: "Send a link to the work in progress. It ends when you stop it." },
-  {
-    title: "A webhook that stays put",
-    text: "Give a payment provider one address. It still works after every reboot.",
-  },
+  { title: "A webhook that stays put", text: "Give a payment provider one address. It still works after every reboot." },
   { title: "A game server", text: "Friends join by address and port, with nothing to install." },
   { title: "A side project on your domain", text: "api.example.com, served from the box under your desk." },
 ]
@@ -85,152 +82,55 @@ const kinds: [string, string, string, string][] = [
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">
-    One command gives an app, a database or a game server a public address. It ends when you stop it, or stays for good.
-  </p>
+  <p slot="lede">One command gives an app, a database or a game server a public address. It ends when you stop it, or stays for good.</p>
 
   <div slot="visual" class="stage hv">
     <div class="d-float site-win">
-      <div class="browser">
-        <i></i>
-        <i></i>
-        <i></i>
-        <span class="url">
-          <svg
-            width="11"
-            height="11"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.6"
-            aria-hidden="true"
-          >
-            <rect x="5" y="11" width="14" height="10" rx="2" />
-            <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-          </svg>
-          quiet-river-lantern-4821.{tunnelDomain}
-        </span>
-      </div>
+      <div class="browser"><i></i><i></i><i></i><span class="url"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>quiet-river-lantern-4821.{tunnelDomain}</span></div>
       <div class="app" aria-hidden="true">
-        <span class="app-nav">
-          <b></b>
-          <i></i>
-          <i></i>
-          <i></i>
-        </span>
+        <span class="app-nav"><b></b><i></i><i></i><i></i></span>
         <span class="app-title"></span>
         <span class="app-line"></span>
         <span class="app-line short"></span>
-        <span class="app-cards">
-          <i></i>
-          <i></i>
-          <i></i>
-        </span>
+        <span class="app-cards"><i></i><i></i><i></i></span>
       </div>
     </div>
     <div class="d-float reqs">
-      <div class="fhead">
-        <b>Requests</b>
-        <span>live</span>
-      </div>
+      <div class="fhead"><b>Requests</b><span>live</span></div>
       <ul class="log">
-        <li>
-          <span class="good">200</span>
-          <span class="what d-mono">GET /</span>
-          <span class="time">38 ms</span>
-        </li>
-        <li>
-          <span class="good">200</span>
-          <span class="what d-mono">GET /api/session</span>
-          <span class="time">61 ms</span>
-        </li>
-        <li>
-          <span class="bad">500</span>
-          <span class="what d-mono">POST /api/signup</span>
-          <span class="time">12 ms</span>
-        </li>
-        <li>
-          <span class="good">200</span>
-          <span class="what d-mono">GET /app.js</span>
-          <span class="time">9 ms</span>
-        </li>
+        <li><span class="good">200</span><span class="what d-mono">GET /</span><span class="time">38 ms</span></li>
+        <li><span class="good">200</span><span class="what d-mono">GET /api/session</span><span class="time">61 ms</span></li>
+        <li><span class="bad">500</span><span class="what d-mono">POST /api/signup</span><span class="time">12 ms</span></li>
+        <li><span class="good">200</span><span class="what d-mono">GET /app.js</span><span class="time">9 ms</span></li>
       </ul>
     </div>
   </div>
 
-  <Row
-    id="life-title"
-    title="For an hour or for good"
-    points={[
-      "Ends with Ctrl+C or after the time you set",
-      "Or comes back by itself after a reboot",
-      "Press t while it runs, and the same link stays",
-    ]}
-  >
+  <Row id="life-title" title="For an hour or for good" points={["Ends with Ctrl+C or after the time you set", "Or comes back by itself after a reboot", "Press t while it runs, and the same link stays"]}>
     <p>Start with a link for today. If it turns out to matter, keep it, and nobody has to update a bookmark.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
-          <div class="fhead">
-            <b>How long it stays</b>
-            <span>you choose</span>
-          </div>
+          <div class="fhead"><b>How long it stays</b><span>you choose</span></div>
           <ul class="kv small">
-            <li>
-              <span>Until you stop it</span>
-              <code>pb 3000</code>
-            </li>
-            <li>
-              <span>For two hours</span>
-              <code>pb 3000 --ttl 2h</code>
-            </li>
-            <li>
-              <span>For good</span>
-              <code>pb tunnel create api 8080</code>
-            </li>
+            <li><span>Until you stop it</span><code>pb 3000</code></li>
+            <li><span>For two hours</span><code>pb 3000 --ttl 2h</code></li>
+            <li><span>For good</span><code>pb tunnel create api 8080</code></li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row
-    id="kinds-title"
-    title="Web, TCP or UDP"
-    flip
-    points={[
-      "Websites and APIs, over HTTP/1.1, HTTP/2, HTTP/3 and WebSocket",
-      "Databases, SSH, game servers, WireGuard, voice",
-      `${rawTunnels[1]} TCP and UDP tunnels on Pro, ${rawTunnels[2]} on Team`,
-    ]}
-  >
-    <p>
-      Visitors need nothing from us: a browser for a website, an address and port for the rest. TCP and UDP can share
-      one tunnel and one port.
-    </p>
+  <Row id="kinds-title" title="Web, TCP or UDP" flip points={["Websites and APIs, over HTTP/1.1, HTTP/2, HTTP/3 and WebSocket", "Databases, SSH, game servers, WireGuard, voice", `${rawTunnels[1]} TCP and UDP tunnels on Pro, ${rawTunnels[2]} on Team`]}>
+    <p>Visitors need nothing from us: a browser for a website, an address and port for the rest. TCP and UDP can share one tunnel and one port.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float scroll" tabindex="0" role="region" aria-label="What each kind of tunnel lets you choose">
           <table class="kinds">
-            <thead>
-              <tr>
-                <th scope="col">
-                  <span class="visually-hidden">Choice</span>
-                </th>
-                <th scope="col">Web</th>
-                <th scope="col">TCP</th>
-                <th scope="col">UDP</th>
-              </tr>
-            </thead>
+            <thead><tr><th scope="col"><span class="visually-hidden">Choice</span></th><th scope="col">Web</th><th scope="col">TCP</th><th scope="col">UDP</th></tr></thead>
             <tbody>
-              {kinds.map(([choice, ...cells]) => (
-                <tr>
-                  <th scope="row">{choice}</th>
-                  {cells.map((cell) => (
-                    <td>{cell}</td>
-                  ))}
-                </tr>
-              ))}
+              {kinds.map(([choice, ...cells]) => <tr><th scope="row">{choice}</th>{cells.map((cell) => <td>{cell}</td>)}</tr>)}
             </tbody>
           </table>
         </div>
@@ -238,154 +138,62 @@ const kinds: [string, string, string, string][] = [
     </Fragment>
   </Row>
 
-  <Row
-    id="who-title"
-    title="Anyone, only you or your team"
-    points={[
-      "Add people by email; they sign in to open it",
-      "Access keys for scripts and webhooks",
-      "Change it any time, the address stays",
-    ]}
-  >
-    <p>
-      Choose who can open a web tunnel when you start it. On Free, a public link opens for you and the people you add.
-    </p>
+  <Row id="who-title" title="Anyone, only you or your team" points={["Add people by email; they sign in to open it", "Access keys for scripts and webhooks", "Change it any time, the address stays"]}>
+    <p>Choose who can open a web tunnel when you start it. On Free, a public link opens for you and the people you add.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
-          <div class="fhead">
-            <b class="d-mono">pb 3000</b>
-            <span>who can open it</span>
-          </div>
+          <div class="fhead"><b class="d-mono">pb 3000</b><span>who can open it</span></div>
           <ul class="kv small">
-            <li>
-              <span>Anyone with the link</span>
-              <code>--public</code>
-            </li>
-            <li>
-              <span>Only you, signed in</span>
-              <code>--private</code>
-            </li>
-            <li>
-              <span>People you name</span>
-              <code>--allow ana@acme.com</code>
-            </li>
-            <li>
-              <span>Teammates you choose</span>
-              <code>--team</code>
-            </li>
-            <li>
-              <span>A script, with a key</span>
-              <code>pb tunnel key create</code>
-            </li>
+            <li><span>Anyone with the link</span><code>--public</code></li>
+            <li><span>Only you, signed in</span><code>--private</code></li>
+            <li><span>People you name</span><code>--allow ana@acme.com</code></li>
+            <li><span>Teammates you choose</span><code>--team</code></li>
+            <li><span>A script, with a key</span><code>pb tunnel key create</code></li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row
-    id="see-title"
-    title="See every request"
-    flip
-    points={[
-      "Kept on your own machine, for up to 24 hours",
-      "In pb and in the console",
-      "Change a request before you send it again",
-    ]}
-  >
-    <p>
-      Turn on capture and look inside each request that reaches your web app. Fix the bug, then send the same one again.
-    </p>
+  <Row id="see-title" title="See every request" flip points={["Kept on your own machine, for up to 24 hours", "In pb and in the console", "Change a request before you send it again"]}>
+    <p>Turn on capture and look inside each request that reaches your web app. Fix the bug, then send the same one again.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
-          <div class="fhead">
-            <b class="d-mono">POST /api/signup</b>
-            <span class="bad">500</span>
-          </div>
+          <div class="fhead"><b class="d-mono">POST /api/signup</b><span class="bad">500</span></div>
           <ul class="kv">
-            <li>
-              <span>content-type</span>
-              <code>application/json</code>
-            </li>
-            <li>
-              <span>user-agent</span>
-              <code>Mozilla/5.0 (iPhone)</code>
-            </li>
-            <li>
-              <span>origin</span>
-              <code>https://acme.com</code>
-            </li>
+            <li><span>content-type</span><code>application/json</code></li>
+            <li><span>user-agent</span><code>Mozilla/5.0 (iPhone)</code></li>
+            <li><span>origin</span><code>https://acme.com</code></li>
           </ul>
-          <div class="replay">
-            <span>Sent again after the fix</span>
-            <span class="good d-mono">200</span>
-          </div>
+          <div class="replay"><span>Sent again after the fix</span><span class="good d-mono">200</span></div>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row
-    id="domain-title"
-    title="On your own domain"
-    points={["Two DNS records, added once", "Certificates issued and renewed for you", "On every plan, Free included"]}
-  >
+  <Row id="domain-title" title="On your own domain" points={["Two DNS records, added once", "Certificates issued and renewed for you", "On every plan, Free included"]}>
     <p>Add your domain once and every web tunnel can use it. Nothing to renew by hand.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
-          <div class="fhead">
-            <b>Domains</b>
-            <span>2</span>
-          </div>
+          <div class="fhead"><b>Domains</b><span>2</span></div>
           <ul class="doms">
-            <li>
-              <div>
-                <b class="d-mono">dev.acme.com</b>
-                <em>api.dev.acme.com, www.dev.acme.com</em>
-              </div>
-              <code class="ok-pill">verified</code>
-            </li>
-            <li>
-              <div>
-                <b class="d-mono">acme.net</b>
-                <em>status.acme.net</em>
-              </div>
-              <code class="ok-pill">verified</code>
-            </li>
+            <li><div><b class="d-mono">dev.acme.com</b><em>api.dev.acme.com, www.dev.acme.com</em></div><code class="ok-pill">verified</code></li>
+            <li><div><b class="d-mono">acme.net</b><em>status.acme.net</em></div><code class="ok-pill">verified</code></li>
           </ul>
-          <div class="note">
-            <span class="ok-dot" aria-hidden="true"></span>Certificates renew on their own
-          </div>
+          <div class="note"><span class="ok-dot" aria-hidden="true"></span>Certificates renew on their own</div>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row
-    id="all-title"
-    title="Every tunnel in one place"
-    flip
-    points={[
-      "Who can open each one, and when it ends",
-      "What is wrong, and what to do about it",
-      "Pause one and bring it back on the same address",
-    ]}
-  >
-    <p>
-      The console lists what you have online across all your machines. Start a new one there too, without a terminal.
-    </p>
+  <Row id="all-title" title="Every tunnel in one place" flip points={["Who can open each one, and when it ends", "What is wrong, and what to do about it", "Pause one and bring it back on the same address"]}>
+    <p>The console lists what you have online across all your machines. Start a new one there too, without a terminal.</p>
     <Fragment slot="stage">
       <figure class="solo shot">
-        <Image
-          src={tunnels}
-          alt="The console's Tunnels page: web, TCP and UDP tunnels on three machines, each with its address and status."
-          widths={[1136, 2272]}
-          sizes="(min-width: 900px) 680px, 100vw"
-          format="webp"
-        />
+        <Image src={tunnels} alt="The console's Tunnels page: web, TCP and UDP tunnels on three machines, each with its address and status." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="webp" />
       </figure>
     </Fragment>
   </Row>

@@ -43,28 +43,32 @@ const notes = numbered.filter((step) => step.note)
       {where && <figcaption class="where">{where}</figcaption>}
     </div>
     <div class="rows" tabindex="0">
-      {numbered.map((step) => (
-        <div class="row">
-          {step.n > 0 && (
-            <span class="num" aria-hidden="true">
-              {step.n}
-            </span>
-          )}
-          <pre class="lines"><code set:html={html(step)} /></pre>
-        </div>
-      ))}
+      {
+        numbered.map((step) => (
+          <div class="row">
+            {step.n > 0 && (
+              <span class="num" aria-hidden="true">
+                {step.n}
+              </span>
+            )}
+            <pre class="lines"><code set:html={html(step)} /></pre>
+          </div>
+        ))
+      }
     </div>
   </div>
-  {notes.length > 0 && (
-    <ol class:list={["notes", `notes-${Math.min(notes.length, 4)}`]}>
-      {notes.map((step) => (
-        <li>
-          <span class="num">{step.n}</span>
-          <p set:html={step.note} />
-        </li>
-      ))}
-    </ol>
-  )}
+  {
+    notes.length > 0 && (
+      <ol class:list={["notes", `notes-${Math.min(notes.length, 4)}`]}>
+        {notes.map((step) => (
+          <li>
+            <span class="num">{step.n}</span>
+            <p set:html={step.note} />
+          </li>
+        ))}
+      </ol>
+    )
+  }
 </figure>
 
 <style>
