@@ -427,6 +427,27 @@ func TestAPeerMaySendWhileOneWorkerAdmitsIt(t *testing.T) {
 	}
 }
 
+// Update after update with a terminal open: the worker that has it stays registered, whatever the cap ends.
+func TestTheCapKeepsTheWorkerAPeerHasItsSessionWith(t *testing.T) {
+	s, k, peer := bareServer(), key.NewNode().Public(), key.NewNode().Public()
+	holder := conns(s, k, 1)[0]
+	holder.noteSessionLocked(peer, peerSession{at: time.Now()}, time.Now())
+	for range 2 * maxRouteConnections {
+		next := &peerConn{key: k}
+		if dropped := s.registerLocked(k, next); dropped == holder {
+			t.Fatal("the worker with the session was dropped")
+		}
+		s.noteSendLocked(next)
+	}
+	if !s.registeredLocked(holder) || len(s.dups[k].members) != maxRouteConnections {
+		t.Fatal("the worker with the session is gone, or the cap does not hold")
+	}
+	holder.sessions = nil
+	if dropped := s.registerLocked(k, &peerConn{key: k}); dropped != holder {
+		t.Fatal("without a session the oldest was not the one dropped")
+	}
+}
+
 // A connection's notes are bounded and forget sessions that ended.
 func TestSessionNotesAreBounded(t *testing.T) {
 	p, now := &peerConn{}, time.Now()

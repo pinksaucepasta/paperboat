@@ -15,7 +15,7 @@ import (
 // under dupPolicy lastWriterIsActive): s.peers holds the active connection, the one packets for the key go to. The
 // newest registration is active; a member that sends becomes active; when the active one leaves, the most recent
 // sender still registered (else the newest member) is promoted. Unlike Tailscale the set is capped at
-// maxRouteConnections: past it the oldest member is ended.
+// maxRouteConnections: past it the oldest member without a peer's session is ended.
 //
 // A peer that has a WireGuard session with one member keeps getting that member (memberForLocked): the session's keys
 // are that worker's alone. Sent to another one, its packets were lost until the holder happened to send, and a handshake
@@ -55,13 +55,14 @@ func (s *Server) registerLocked(route key.NodePublic, p *peerConn) (dropped *pee
 		d.members = append(d.members, p)
 	}
 	if len(d.members) > maxRouteConnections {
-		// The oldest that never sent goes first, then the least recent sender; never p, the newest.
+		// The oldest that never sent goes first, then the least recent sender; never p, the newest, and one a peer has its
+		// session with (an old worker's open terminal, four updates later) only when all others are such too.
 		order := slices.DeleteFunc(slices.Clone(d.members), func(q *peerConn) bool { return slices.Contains(d.senders, q) })
-		for _, q := range append(order, d.senders...) {
-			if q != p {
-				dropped = q
-				break
-			}
+		order = slices.DeleteFunc(append(order, d.senders...), func(q *peerConn) bool { return q == p })
+		dropped = order[0]
+		now := time.Now()
+		if free := slices.IndexFunc(order, func(q *peerConn) bool { return !q.holdsSessionLocked(now) }); free >= 0 {
+			dropped = order[free]
 		}
 		s.unregisterLocked(dropped)
 	}
@@ -183,6 +184,16 @@ func (p *peerConn) noteSessionLocked(peer key.NodePublic, session peerSession, n
 	if _, known := p.sessions[peer]; known || len(p.sessions) < maxPeerSessions {
 		p.sessions[peer] = session
 	}
+}
+
+// holdsSessionLocked reports whether a peer has a live WireGuard session with p.
+func (p *peerConn) holdsSessionLocked(now time.Time) bool {
+	for _, session := range p.sessions {
+		if now.Sub(session.at) < sessionLife {
+			return true
+		}
+	}
+	return false
 }
 
 // memberForLocked is the member of route, which has several, that a packet from the peer of route src goes to: the one the
