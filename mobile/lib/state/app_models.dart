@@ -100,7 +100,7 @@ class AppModels {
   void _open(CoreState state, {String? notice}) {
     vpn.set(state.vpn);
     workspace.set(state.workspace);
-    session.setServer(state);
+    _setServer(state);
     session.setUpdateRequired(state.updateRequired);
     final account = state.account;
     if (state.signedIn && account != null) {
@@ -109,6 +109,11 @@ class AppModels {
     } else {
       session.signedOut(notice: notice);
     }
+  }
+
+  void _setServer(CoreState state) {
+    session.setServer(state);
+    settings.setOtherServer(state.customServer);
   }
 
   /// The Settings switch for error reports also governs the core's.
@@ -237,7 +242,7 @@ class AppModels {
 
   /// Uses another server (self-hosted, or a test server) for the next sign-in; '' goes back to Paperboat's.
   Future<void> chooseServer(String url) async {
-    session.setServer(await core.setServer(url));
+    _setServer(await core.setServer(url));
   }
 
   /// The app left the screen: the core stops asking the server what changed.
