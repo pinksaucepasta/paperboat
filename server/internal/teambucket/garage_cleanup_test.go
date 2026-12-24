@@ -45,7 +45,7 @@ func TestGarageClearsRemovedWorkspaces(t *testing.T) {
 	t.Cleanup(func() { database.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
-	if err := db.Migrate(ctx, database); err != nil {
+	if err := db.Migrate(context.Background(), database); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string, args ...any) {

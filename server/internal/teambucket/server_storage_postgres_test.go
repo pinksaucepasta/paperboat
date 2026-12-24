@@ -36,7 +36,7 @@ func TestPostgresServerStorageAndPersonalBuckets(t *testing.T) {
 	t.Cleanup(func() { store.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	t.Cleanup(cancel)
-	if err := db.Migrate(ctx, store); err != nil {
+	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
 	alice, bob := "pa_"+uuid.NewString(), "pb_"+uuid.NewString()
