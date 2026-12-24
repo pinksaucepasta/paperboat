@@ -51,7 +51,7 @@ func TestTemporaryTunnelCustomDomainsOnPostgres(t *testing.T) {
 		if err := create(id, "www."+base, "app."+base); err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
-		domains, err := f.repository.LeaseDomains(t.Context(), []string{id})
+		domains, err := f.repository.leaseDomains(t.Context(), []string{id})
 		if err != nil || len(domains[id]) != 2 {
 			t.Fatalf("%s has domains %+v, %v; want two", id, domains[id], err)
 		}
@@ -66,7 +66,7 @@ func TestTemporaryTunnelCustomDomainsOnPostgres(t *testing.T) {
 		if err := f.database.SQL().QueryRow(`SELECT count(*) FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND (deleted_at IS NULL OR certificate_state<>'revoked')`, id).Scan(&left); err != nil || left != 0 {
 			t.Fatalf("%s keeps %d domains after its stop, %v", id, left, err)
 		}
-		if domains, err = f.repository.LeaseDomains(t.Context(), []string{id}); err != nil || len(domains[id]) != 2 {
+		if domains, err = f.repository.leaseDomains(t.Context(), []string{id}); err != nil || len(domains[id]) != 2 {
 			t.Fatalf("%s no longer tells which names it gave up: %+v, %v", id, domains[id], err)
 		}
 	}

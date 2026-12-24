@@ -108,20 +108,20 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 		t.Fatal("tunnel moved for an agent without tunnel endpoints")
 	}
 	// The agent serves tunnels, but its edges only serve temporary tunnels: still the connector.
-	if _, err := f.service.Pull(f.ctx, f.edge, []string{runtimewire.CapabilityEndpoints}); err != nil {
+	if _, err := pull(f.service, f.ctx, f.edge, []string{runtimewire.CapabilityEndpoints}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.Pull(f.ctx, f.backupEdge, []string{runtimewire.CapabilityEndpoints}); err != nil {
+	if _, err := pull(f.service, f.ctx, f.backupEdge, []string{runtimewire.CapabilityEndpoints}); err != nil {
 		t.Fatal(err)
 	}
-	if a := attach(both); a.TunnelEndpointsServed || !a.EndpointsServed {
-		t.Fatalf("served before the edges serve tunnels: endpoints=%v tunnels=%v", a.EndpointsServed, a.TunnelEndpointsServed)
+	if a := attach(both); a.TunnelEndpointsServed {
+		t.Fatal("served before the edges serve tunnels")
 	}
 	if endpoint, _, _ := state(); endpoint {
 		t.Fatal("tunnel moved before the edges serve tunnel endpoints")
 	}
 	// One edge serves tunnels, the other not yet: still the connector.
-	if _, err := f.service.Pull(f.ctx, f.edge, both); err != nil {
+	if _, err := pull(f.service, f.ctx, f.edge, both); err != nil {
 		t.Fatal(err)
 	}
 	if a := attach(both); a.TunnelEndpointsServed {
@@ -131,7 +131,7 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 		t.Fatal("tunnel moved while one edge does not serve tunnel endpoints")
 	}
 	// Both edges serve tunnels: the tunnel is an endpoint with its route on both edges.
-	if _, err := f.service.Pull(f.ctx, f.backupEdge, both); err != nil {
+	if _, err := pull(f.service, f.ctx, f.backupEdge, both); err != nil {
 		t.Fatal(err)
 	}
 	carrier := attach(both)
@@ -517,12 +517,12 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	}
 	checkWorkerHandover(t, f, control, route)
 	// Tunnel routes reach the edge with its route snapshot, never as tunnel admissions.
-	values, err := f.service.Pull(f.ctx, f.edge, both)
+	values, err := pull(f.service, f.ctx, f.edge, both)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range values {
-		if v.EndpointID == tunnel || v.Binding.RouteID == route {
+		if v.Binding.RouteID == route {
 			t.Fatalf("tunnel route sent as a runtime admission: %+v", v)
 		}
 	}

@@ -134,7 +134,7 @@ type ServedLease struct {
 	Suffix, Tunnel, Account, Machine, Node, Epoch, PublicKey string
 	RouteRevision, WorkerGeneration, ConfigGeneration        int64
 	AssignmentGeneration                                     int64
-	AccessMode                                               string // default "team"
+	AccessMode                                               string // default: the tunnel's own
 	Now                                                      time.Time
 }
 
@@ -145,13 +145,13 @@ func (p ServedLease) Serve(t *testing.T, exec func(string, ...any)) {
 	carrierRoute, route := "runtime_"+p.Suffix, LeasedTunnel{ID: p.Tunnel}.Route()
 	session := fmt.Sprintf("session_00000000-0000-4000-8000-%012d", time.Now().UnixNano()%1e12)
 	admission := fmt.Sprintf(`{"binding":{"tunnel_id":"pvc-tun-%s","connector_id":"pvc-con-%s","config_generation":%d,"edge_carrier_server_spki_sha256":"sha256:%s","edge_carrier_server_certificate_chain_pem":"test-public-certificate-chain"},"config_content_hash":"sha256:%s","edge_endpoints":["h2://edge.example.test:25001","h3://edge.example.test:25002"]}`, p.Suffix, p.Suffix, cmp.Or(p.ConfigGeneration, 1), strings.Repeat("b", 64), strings.Repeat("a", 64))
-	exec(`UPDATE paperboat.tunnels SET summary_code='ready',access_mode=$2 WHERE id=$1`, p.Tunnel, cmp.Or(p.AccessMode, "team"))
+	exec(`UPDATE paperboat.tunnels SET summary_code='ready',access_mode=COALESCE(NULLIF($2,''),access_mode) WHERE id=$1`, p.Tunnel, p.AccessMode)
 	exec(`UPDATE paperboat.tunnel_routes SET generation=$2 WHERE tunnel_id=$1`, p.Tunnel, cmp.Or(p.RouteRevision, 1))
 	exec(`UPDATE paperboat.tunnel_config_generations SET activation_state='active',activated_at=now() WHERE tunnel_id=$1`, p.Tunnel)
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state) SELECT environment_id,environment_id,user_id,'active' FROM paperboat.user_machines WHERE id=$1 ON CONFLICT DO NOTHING`, p.Machine)
 	exec(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port) SELECT $1,environment_id,'runtime_https_wss',$1||'.runtime.example.test','127.0.0.1',38080 FROM paperboat.user_machines WHERE id=$2`, carrierRoute, p.Machine)
 	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active) VALUES($1,$2,$3,1,$4,'process_engine',1,$5,$6,$7,1,$8,$8,$9::jsonb,$10,true)`, carrierRoute, p.Machine, p.Account, cmp.Or(p.WorkerGeneration, 1), p.Node, p.Epoch, p.PublicKey, session, admission, p.Now.Add(20*time.Minute))
-	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES($1::text,'tunnel',$2,$3,$4,'persistent',$1::text)`, p.Tunnel, p.Account, p.Machine, cmp.Or(p.AccessMode, "team"))
+	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) SELECT id,'tunnel',$2,$3,access_mode,'persistent',id FROM paperboat.tunnels WHERE id=$1`, p.Tunnel, p.Account, p.Machine)
 	exec(`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol,revision,tunnel_route_id) SELECT $1::text,$2,substring(stable_endpoint from 9),'http',$3,$1::text FROM paperboat.tunnels WHERE id=$2`, route, p.Tunnel, cmp.Or(p.RouteRevision, 1))
 	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,generation,observed_ready,observed_at) VALUES($1,$2,$3,$4,$5,$6,true,$7)`, route, p.Tunnel, p.Node, p.Epoch, session, cmp.Or(p.AssignmentGeneration, 1), p.Now)
 }

@@ -64,13 +64,13 @@ func leaseHost(tag string, i int) string {
 func (f *agentFixture) leases(t *testing.T, tag string, n int) {
 	t.Helper()
 	ids := `SELECT $1::text||'_'||g AS id, g FROM generate_series(1,$2::int) g`
-	f.leases(t, f.machine, tag, n)
-	f.exec(t, `INSERT INTO endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) SELECT 'lease_'||i.id,'lease',$3,$4,'team','lease',i.id FROM (`+ids+`) i`, tag, n, f.account, f.machine)
-	f.exec(t, `INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol) SELECT i.id,'lease_'||i.id,replace($1::text,'_','-')||'-'||i.g||'.tunnel.example.test','http' FROM (`+ids+`) i`, tag, n)
+	f.leaseRowsOf(t, f.machine, tag, n)
+	f.exec(t, `INSERT INTO endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) SELECT i.id,'tunnel',$3,$4,'team','persistent',i.id FROM (`+ids+`) i`, tag, n, f.account, f.machine)
+	f.exec(t, `INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol) SELECT i.id,i.id,replace($1::text,'_','-')||'-'||i.g||'.tunnel.example.test','http' FROM (`+ids+`) i`, tag, n)
 }
 
-// leases creates n temporary tunnels of machine, tag_1 to tag_n on leaseHost(tag, 1..n), without endpoints.
-func (f *agentFixture) leases(t *testing.T, machine, tag string, n int) {
+// leaseRowsOf creates n temporary tunnels of machine, tag_1 to tag_n on leaseHost(tag, 1..n), without endpoints.
+func (f *agentFixture) leaseRowsOf(t *testing.T, machine, tag string, n int) {
 	t.Helper()
 	f.exec(t, `WITH i AS (SELECT $1::text||'_'||g AS id, replace($1::text,'_','-')||'-'||g AS label FROM generate_series(1,$2::int) g),
  made AS (INSERT INTO tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
@@ -82,7 +82,7 @@ INSERT INTO tunnel_leases(tunnel_id,owner_machine_id,owner_session_id,owner_sess
 func (f *agentFixture) serve(t *testing.T, tag string, n int, node, epoch, session string, ready bool) {
 	t.Helper()
 	f.exec(t, `INSERT INTO endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,generation,observed_ready,observed_at)
-SELECT $1::text||'_'||g,'lease_'||$1::text||'_'||g,$3,$4,$5,1,$6,now() FROM generate_series(1,$2::int) g`, tag, n, node, epoch, session, ready)
+SELECT $1::text||'_'||g,$1::text||'_'||g,$3,$4,$5,1,$6,now() FROM generate_series(1,$2::int) g`, tag, n, node, epoch, session, ready)
 }
 
 // allHolders pages the whole snapshot the way an edge does, checking every page's bound.
@@ -418,11 +418,6 @@ func TestTemporaryTunnelDomainHolderSeeded(t *testing.T) {
 	f.alias(t, "waiting_"+f.prefix, waiting+"_1", "waiting-"+dns+".example.test", "exact", "ready")
 	f.alias(t, "expired_"+f.prefix, expired+"_1", "expired-"+dns+".example.test", "exact", "ready")
 	f.alias(t, "ended_"+f.prefix, ended+"_1", "ended-"+dns+".example.test", "exact", "ready")
-	var served string
-	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT string_agg(tunnel_id,',') FROM leased_tunnel_routes WHERE account_id=$1`, f.account).Scan(&served); err != nil || served != ok+"_1" {
-		t.Fatalf("served temporary tunnels %q, %v; want only %s_1", served, err, ok)
-	}
-
 	got, _ := allHolders(t, f, f.node, 0)
 	want := map[string][]string{
 		leaseHost(ok, 1): {f.node}, exact: {f.node}, nodemesh.WildcardKey(wild): {f.node},

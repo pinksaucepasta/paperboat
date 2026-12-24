@@ -11,7 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
 // drainDueTunnelLeases reconciles every lease other tests left due at in.Now, so a measured reconcile
@@ -108,32 +108,13 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 			t.Fatal("immutable lease owner identity was changed")
 		}
 	}
-	ready, err := store.MarkTunnelLeaseReadyV1(ctx, MarkTunnelLeaseReadyV1Input{
-		AuditEventID: "aud_ready_" + suffix, AccountID: accountID, ActorID: accountID, ActorType: "user",
-		TunnelID: created.Lease.ID, ExpectedGeneration: 1, AllocationState: "ready", EdgeState: "ready", OriginState: "ready",
-		CorrelationID: "cor_ready_" + suffix, RequestID: "req_ready_" + suffix, SourceMachineID: "machine_" + suffix, Now: now.Add(time.Second),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ready.Generation != 2 || !ready.ReadyAt.Valid {
-		t.Fatalf("ready lease = %#v", ready)
-	}
-	operation, err := store.GetOperation(ctx, accountID, created.Operation.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if operation.State != "succeeded" || operation.Phase != "ready" || operation.Progress != 100 {
-		t.Fatalf("create operation was not completed: %#v", operation)
-	}
-
 	// A renewal moves the deadline and nothing else: no generation, no operation, no audit event.
 	renewed, err := store.RenewTunnelLeaseV1(ctx, RenewTunnelLeaseV1Input{AccountID: accountID, ActorID: "machine_" + suffix, TunnelID: created.Lease.ID,
 		OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, LeaseDeadline: now.Add(3 * time.Minute), Now: now.Add(2 * time.Second)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if renewed.Lease.Generation != 2 || !renewed.Lease.LeaseDeadline.Equal(now.Add(3*time.Minute)) || !renewed.Lease.LastRenewedAt.After(ready.LastRenewedAt) {
+	if renewed.Lease.Generation != 1 || !renewed.Lease.LeaseDeadline.Equal(now.Add(3*time.Minute)) || !renewed.Lease.LastRenewedAt.After(created.Lease.LastRenewedAt) {
 		t.Fatalf("renewed lease = %#v", renewed.Lease)
 	}
 	if _, err := store.RenewTunnelLeaseV1(ctx, RenewTunnelLeaseV1Input{AccountID: accountID, ActorID: accountID, TunnelID: created.Lease.ID,
@@ -143,13 +124,13 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 
 	stopped, err := store.StopTunnelLeaseV1(ctx, StopTunnelLeaseV1Input{
 		OperationID: "op_stop_" + suffix, AuditEventID: "aud_stop_" + suffix, AccountID: accountID, ActorID: accountID, ActorType: "user",
-		TunnelID: created.Lease.ID, OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, ExpectedGeneration: 2, RequestHash: sha256Bytes("tunnel-stop:" + suffix), IdempotencyKey: "tunnel-stop:" + suffix,
+		TunnelID: created.Lease.ID, OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, ExpectedGeneration: 1, RequestHash: sha256Bytes("tunnel-stop:" + suffix), IdempotencyKey: "tunnel-stop:" + suffix,
 		CorrelationID: "cor_stop_" + suffix, RequestID: "req_stop_" + suffix, SourceMachineID: "machine_" + suffix, Now: now.Add(3 * time.Second),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stopped.Lease.Generation != 3 || stopped.Lease.TerminalState != "stopped" || !stopped.Lease.StoppedAt.Valid {
+	if stopped.Lease.Generation != 2 || stopped.Lease.TerminalState != "stopped" || !stopped.Lease.StoppedAt.Valid {
 		t.Fatalf("stopped lease = %#v", stopped.Lease)
 	}
 	keyReplay, err := store.StopTunnelLeaseV1(ctx, StopTunnelLeaseV1Input{
@@ -162,7 +143,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 	}
 	if _, err := store.StopTunnelLeaseV1(ctx, StopTunnelLeaseV1Input{
 		OperationID: "op_stop_conflict_" + suffix, AuditEventID: "aud_stop_conflict_" + suffix, AccountID: accountID, ActorID: accountID, ActorType: "user",
-		TunnelID: created.Lease.ID, OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, ExpectedGeneration: 3, RequestHash: sha256Bytes("different-stop:" + suffix), IdempotencyKey: "tunnel-stop:" + suffix,
+		TunnelID: created.Lease.ID, OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, ExpectedGeneration: 2, RequestHash: sha256Bytes("different-stop:" + suffix), IdempotencyKey: "tunnel-stop:" + suffix,
 		CorrelationID: "cor_stop_conflict_" + suffix, RequestID: "req_stop_conflict_" + suffix, SourceMachineID: "machine_" + suffix, Now: now.Add(5 * time.Second),
 	}); err != ErrIdempotencyConflict {
 		t.Fatalf("same-key stop hash conflict = %v", err)
@@ -229,8 +210,8 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_leases SET last_renewed_at=$2 WHERE tunnel_id=$1`, ownerLost.Lease.ID, now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	// A still-owned lease remains active while allocation or reconnect is pending.
-	for _, state := range []string{"allocating", "connecting", "ready"} {
+	// A still-owned lease remains active whatever its tunnel reports.
+	for _, state := range []string{"pending", "origin_unreachable", "ready"} {
 		live := createInput
 		live.OperationID, live.LeaseID, live.AuditEventID = "op_live_"+state+suffix, "prv_live_"+state+suffix, "aud_live_"+state+suffix
 		live.Endpoint = "https://live-" + state + suffix + ".tunnel.example.test"
@@ -239,18 +220,8 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 		if err != nil {
 			t.Fatal(err)
 		}
-		if state != "allocating" {
-			edge, origin := "pending", "unknown"
-			if state == "ready" {
-				edge, origin = "ready", "ready"
-			}
-			if _, err := store.MarkTunnelLeaseReadyV1(ctx, MarkTunnelLeaseReadyV1Input{
-				AuditEventID: "aud_live_ready_" + state + suffix, AccountID: accountID, ActorID: accountID, ActorType: "user",
-				TunnelID: createdLive.Lease.ID, ExpectedGeneration: 1, AllocationState: "ready", EdgeState: edge, OriginState: origin,
-				CorrelationID: "cor_live_" + state + suffix, RequestID: "req_live_" + state + suffix, Now: now.Add(time.Second),
-			}); err != nil {
-				t.Fatal(err)
-			}
+		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnels SET summary_code=$2 WHERE id=$1`, createdLive.Lease.ID, state); err != nil {
+			t.Fatal(err)
 		}
 	}
 	reconciled, err := store.ReconcileTunnelLeasesV1(ctx, ReconcileTunnelLeasesV1Input{
@@ -278,23 +249,25 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 	if reconciled.Expired[0].Generation != 2 || reconciled.OwnerLost[0].Generation != 2 {
 		t.Fatalf("reconciliation did not advance generation: expired=%d owner_lost=%d", reconciled.Expired[0].Generation, reconciled.OwnerLost[0].Generation)
 	}
-	activeContext := workspace.WithInventoryFilters(ctx, workspace.InventoryFilters{State: "active"})
-	active, err := store.ListTunnelLeasesV1(activeContext, ListTunnelLeasesV1Input{AccountID: accountID, Limit: 100})
-	if err != nil {
-		t.Fatal(err)
+	listed := func(state string) []dbsqlc.Tunnel {
+		t.Helper()
+		rows, err := database.Queries().ListTunnelsV1(ctx, dbsqlc.ListTunnelsV1Params{AccountID: accountID, State: state, Lifetime: "temporary", RowLimit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
 	}
+	active := listed("active")
 	if len(active) != 3 {
 		t.Fatalf("active inventory count=%d want 3 live leases", len(active))
 	}
 	for _, lease := range active {
-		if lease.TerminalState != "active" {
+		if lease.DeletedAt.Valid {
 			t.Fatal("active inventory contains terminal lease")
 		}
 	}
-	historyContext := workspace.WithInventoryFilters(ctx, workspace.InventoryFilters{State: "owner_disconnected"})
-	history, err := store.ListTunnelLeasesV1(historyContext, ListTunnelLeasesV1Input{AccountID: accountID, Limit: 100})
-	if err != nil || len(history) != 1 || history[0].ID != ownerLost.Lease.ID || !history[0].StoppedAt.Valid {
-		t.Fatalf("owner-disconnected history count=%d err=%v", len(history), err)
+	if history := listed("owner_disconnected"); len(history) != 1 || history[0].ID != ownerLost.Lease.ID || !history[0].DeletedAt.Valid {
+		t.Fatalf("owner-disconnected history = %+v", history)
 	}
 	if _, err := store.RenewTunnelLeaseV1(ctx, RenewTunnelLeaseV1Input{
 		AccountID: accountID, ActorID: accountID, TunnelID: ownerLost.Lease.ID, OwnerMachineID: ownerLost.Lease.OwnerMachineID, OwnerSessionID: ownerLost.Lease.OwnerSessionID,

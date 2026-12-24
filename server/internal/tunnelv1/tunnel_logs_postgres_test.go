@@ -74,7 +74,7 @@ func TestTunnelLogsRecordStateAndOriginChangesOnPostgres(t *testing.T) {
 	}
 	report := func(state, code string, at time.Duration) {
 		t.Helper()
-		if err := f.repository.RecordOriginHealth(ctx, account, host, "corr_origin_"+f.suffix, []OriginRouteReport{{TunnelID: tunnel, RouteID: route, State: state, Code: code, ObservedAt: f.now.Add(at)}}, f.now.Add(at)); err != nil {
+		if err := f.repository.RecordOriginHealth(ctx, account, host, []OriginRouteReport{{TunnelID: tunnel, RouteID: route, State: state, Code: code, ObservedAt: f.now.Add(at)}}, f.now.Add(at)); err != nil {
 			t.Fatal(err)
 		}
 	}

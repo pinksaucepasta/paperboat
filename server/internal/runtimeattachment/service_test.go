@@ -324,7 +324,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 		}
 
 	}
-	admission, err := service.Pull(ctx, edge, nil)
+	admission, err := pull(service, ctx, edge, nil)
 	if err != nil || len(admission) != 1 {
 		t.Fatalf("pull count=%d error=%v", len(admission), err)
 	}
@@ -368,7 +368,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 		t.Fatalf("DNS after the first carrier is ready = %v, want only %s", got, node)
 	}
 	backupEdge := carrierauth.LeaseEdgeIdentity{NodeID: backupNode, ProcessEpoch: "epoch_backup"}
-	backupAdmissions, err := service.Pull(ctx, backupEdge, nil)
+	backupAdmissions, err := pull(service, ctx, backupEdge, nil)
 	if err != nil || len(backupAdmissions) != 1 || backupAdmissions[0].Binding.EdgeNodeID != backupNode {
 		t.Fatalf("backup pull count=%d error=%v", len(backupAdmissions), err)
 	}
@@ -532,7 +532,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if err = service.Observe(ctx, backupEdge, []runtimewire.Observation{backupObservation}); err != nil {
 		t.Fatal("admitted runtime edge heartbeat rejected after credential expiry")
 	}
-	values, err := service.Pull(ctx, backupEdge, nil)
+	values, err := pull(service, ctx, backupEdge, nil)
 	if err != nil || len(values) == 0 || !values[0].ExpiresAt.After(time.Now()) {
 		t.Fatal("current carrier did not receive fresh admission metadata")
 	}
@@ -552,7 +552,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if got := dnsAddresses(); len(got) != 0 {
 		t.Fatalf("revoked runtime edge remained advertised in DNS: %v", got)
 	}
-	admission, err = service.Pull(ctx, edge, nil)
+	admission, err = pull(service, ctx, edge, nil)
 	if err != nil || len(admission) != 0 {
 		t.Fatal("revoked machine remains in edge snapshot")
 	}
@@ -598,7 +598,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if got := dnsAddresses(); len(got) != 0 {
 		t.Fatalf("customer edge remained advertised for managed runtime hostname: %v", got)
 	}
-	if admissions, err := service.Pull(ctx, backupEdge, nil); err != nil || len(admissions) != 0 {
+	if admissions, err := pull(service, ctx, backupEdge, nil); err != nil || len(admissions) != 0 {
 		t.Fatalf("customer edge retained runtime authority: count=%d err=%v", len(admissions), err)
 	}
 	managed, err := service.Attach(ctx, proof, request)

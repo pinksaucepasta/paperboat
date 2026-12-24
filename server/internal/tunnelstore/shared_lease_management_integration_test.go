@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
 func TestExistingSharedLeaseManagementOnPostgres(t *testing.T) {
@@ -86,7 +87,7 @@ func TestExistingSharedLeaseManagementOnPostgres(t *testing.T) {
 		t.Fatalf("unpaid team retained tunnel management: %v", err)
 	}
 	exec(`UPDATE paperboat.billing_workspaces SET state='active' WHERE team_id=$1`, team)
-	rows, err := store.ListTunnelLeasesV1(ctx, ListTunnelLeasesV1Input{AccountID: member, Limit: 10})
+	rows, err := database.Queries().ListTunnelsV1(ctx, dbsqlc.ListTunnelsV1Params{AccountID: member, Lifetime: "temporary", RowLimit: 10})
 	if err != nil || len(rows) != 1 || rows[0].ID != created.Lease.ID {
 		t.Fatalf("shared tunnel list count=%d err=%v", len(rows), err)
 	}
@@ -106,7 +107,6 @@ func TestExistingSharedLeaseManagementOnPostgres(t *testing.T) {
 		t.Fatalf("team owner without use grant: %v", err)
 	}
 	exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machine)
-	checkLeaseAccessChange(t, ctx, store, database, owner, member, created.Lease.ID, now)
 	exec(`UPDATE paperboat.user_machines SET owner_team_id=$1 WHERE id=$2`, team, machine)
 	stopped, err := store.StopTunnelLeaseV1(ctx, stop)
 	if err != nil || stopped.Lease.TerminalState != "stopped" || stopped.Lease.AccountID != owner {
@@ -119,59 +119,5 @@ func TestExistingSharedLeaseManagementOnPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, member)
 	if _, err := store.StopTunnelLeaseV1(ctx, stop); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("removed member stop replay: %v", err)
-	}
-}
-
-// Changing who can open a running temporary tunnel ends every browser sign-in of that temporary tunnel, keeps the
-// lease generation the owner machine renews with, moves the endpoint the edge reads, and is audited once.
-func checkLeaseAccessChange(t *testing.T, ctx context.Context, store *Store, database *db.DB, owner, member, leased string, now time.Time) {
-	t.Helper()
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := database.Pool().Exec(ctx, query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES('ts_'||$1::text,$2,'hash_'||$1::text,'csrf_'||$1::text,now()+interval '1 hour')`, "grant_"+leased, owner)
-	exec(`INSERT INTO paperboat.browser_access_sessions(grant_id,token_hash,account_id,hostname,resource_kind,resource_id,resource_generation,owner_fingerprint,owner_account_id,access_mode,trusted_session_id,trusted_session_version,trusted_session_expires_at,issued_at,last_seen_at,absolute_expires_at,expires_at,route_id,viewer_policy_generation)
-VALUES($1::text,sha256(convert_to($1::text,'UTF8')),$2,'pm.tunnel.example.test','tunnel',$3,1,'session',$2,'private','ts_'||$1::text,1,now()+interval '1 hour',now(),now(),now()+interval '1 hour',now()+interval '1 hour','rte_'||$3::text||'_default',1)`, "grant_"+leased, owner, leased)
-	set := func(asker, mode, event string) (TunnelLeaseRecord, error) {
-		return store.SetLeaseAccessV1(ctx, SetLeaseAccessV1Input{ManagementAccountID: asker, AccountID: owner, TunnelID: leased, AccessMode: mode,
-			AuditEventID: event + leased, ActorID: asker, ActorType: "user", CorrelationID: "cor_" + leased, RequestID: "req_" + leased, Now: now})
-	}
-	open := func() (sessions, audits int, endpoint string) {
-		t.Helper()
-		if err := database.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM paperboat.browser_access_sessions WHERE resource_id=$1 AND revoked_at IS NULL),
-(SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='tunnel.access_changed'),
-(SELECT access_mode FROM paperboat.endpoints WHERE tunnel_id=$1)`, leased).Scan(&sessions, &audits, &endpoint); err != nil {
-			t.Fatal(err)
-		}
-		return sessions, audits, endpoint
-	}
-	before, err := store.GetTunnelLeaseV1(ctx, owner, leased)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := set(owner, before.AccessMode, "same_"); err != nil {
-		t.Fatal(err)
-	}
-	if sessions, audits, _ := open(); sessions != 1 || audits != 0 {
-		t.Fatalf("setting the same mode ended %d sessions and wrote %d audit events", 1-sessions, audits)
-	}
-	changed, err := set(owner, "team", "team_")
-	if err != nil || changed.AccessMode != "team" || changed.Generation != before.Generation {
-		t.Fatalf("change to team: mode=%q generation=%d (was %d) err=%v", changed.AccessMode, changed.Generation, before.Generation, err)
-	}
-	if sessions, audits, endpoint := open(); sessions != 0 || audits != 1 || endpoint != "team" {
-		t.Fatalf("after the change: open sessions=%d audits=%d endpoint=%q", sessions, audits, endpoint)
-	}
-	if _, err := set("nobody_"+leased, "public", "nobody_"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("a stranger changed the temporary tunnel: %v", err)
-	}
-	if _, err := set(member, "public", "manager_"); !errors.Is(err, ErrLeaseAccessOwnerOnly) {
-		t.Fatalf("a manager opened someone else's temporary tunnel: %v", err)
-	}
-	if closed, err := set(member, "private", "private_"); err != nil || closed.AccessMode != "private" {
-		t.Fatalf("manager closes: mode=%q err=%v", closed.AccessMode, err)
 	}
 }

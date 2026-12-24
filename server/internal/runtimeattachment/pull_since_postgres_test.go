@@ -16,7 +16,7 @@ func TestPullSinceAnswersWhatChangedOnPostgres(t *testing.T) {
 	if _, err := f.service.Attach(f.ctx, f.proof, f.request); err != nil {
 		t.Fatal(err)
 	}
-	capabilities := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints, runtimewire.CapabilityEndpointDeltas}
+	capabilities := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
 	cursor := ""
 	pull := func(since string, complete bool, admitted, removed int) {
 		t.Helper()
@@ -66,7 +66,7 @@ func TestPullSinceReadsOnlyWhatChangedOnPostgres(t *testing.T) {
 	if _, err := f.service.Attach(f.ctx, f.proof, f.request); err != nil {
 		t.Fatal(err)
 	}
-	capabilities := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints, runtimewire.CapabilityEndpointDeltas}
+	capabilities := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
 	cursor := ""
 	pull := func() runtimewire.Snapshot {
 		t.Helper()
