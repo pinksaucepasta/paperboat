@@ -724,6 +724,7 @@ try {
         expect(to.y > from.y && from.width === to.width && from.x + from.width <= width && (await still()), JSON.stringify({ width, from, to }))
         await shot(`audit-pick-${width}`)
         await open("/releases")
+        for (const label of ["Running version", "New version", "Released"]) await main().locator("dt").getByText(label, { exact: true }).waitFor()
         const named = (name) => main().getByRole("button", { name }).boundingBox()
         const [on, again] = [await named("Continue with the others"), await named("Try again")]
         expect(on.y === again.y && Math.abs(on.width - again.width) < 1 && (await still()), JSON.stringify({ width, on, again }))
