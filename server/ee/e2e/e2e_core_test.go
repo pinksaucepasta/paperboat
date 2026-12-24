@@ -668,6 +668,9 @@ func (e *e2eCore) diagnose() {
 		out, _ = e.run(30*time.Second, "docker", "exec", "-u", "root", e.ctr(name), "bash", "-c",
 			`find /home/pbt /var/lib/paperboat* /var/log/paperboat* -type f \( -name '*.log' -o -name '*.jsonl' \) 2>/dev/null | head -20 | while read -r f; do echo "== $f"; grep -iE 'lan|grant|service|error|warn' "$f" | tail -n 25 | cut -c1-700; done`)
 		e.t.Logf("--- %s Paperboat logs\n%s", name, out)
+		out, _ = e.run(30*time.Second, "docker", "exec", "-u", "root", e.ctr(name), "bash", "-c",
+			`ps -eo pid,lstart,args | grep '[h]ost worker' | cut -c1-200; find /home/pbt /var/lib/paperboat* -path '*/diagnostics/*' -type f \( -name '*.txt' -o -name 'events-*.ndjson' \) 2>/dev/null | sort | while read -r f; do echo "== $f"; tail -n 60 "$f" | cut -c1-900; done`)
+		e.t.Logf("--- %s workers and diagnostics\n%s", name, out)
 	}
 }
 

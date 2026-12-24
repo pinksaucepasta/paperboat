@@ -36,8 +36,8 @@ func TestRefusedStreamNamesAnOlderMachine(t *testing.T) {
 		code            string
 		want            []string
 	}{
-		"older release": {ours: "2026.11.16.2", reader: fakeMachineVersion{version: "2026.11.13.0"}, code: "peer_transport_unavailable", want: []string{"canary-t runs pb 2026.11.13.0, older than this pb 2026.11.16.2", "pb update"}},
-		"dev builds":    {ours: "dev-6232eebec", reader: fakeMachineVersion{version: "dev-6e1e23255"}, code: "peer_stream_unavailable", want: []string{"canary-t runs pb dev-6e1e23255", "this pb is dev-6232eebec", "Update the older one"}},
+		"older release": {ours: "2026.11.16.2", reader: fakeMachineVersion{version: "2026.11.13.0"}, code: "peer_transport_unavailable", want: []string{"canary-t runs pb 2026.11.13.0, older than this pb 2026.11.16.2", "pb update", "(peer_transport_unavailable)"}},
+		"dev builds":    {ours: "dev-6232eebec", reader: fakeMachineVersion{version: "dev-6e1e23255"}, code: "peer_stream_unavailable", want: []string{"canary-t runs pb dev-6e1e23255", "this pb is dev-6232eebec", "Update the older one", "(peer_stream_unavailable)"}},
 		"same version":  {ours: "dev-a", reader: fakeMachineVersion{version: "dev-a"}, code: "peer_transport_unavailable"},
 		"newer target":  {ours: "2026.11.13.0", reader: fakeMachineVersion{version: "2026.11.16.2"}, code: "peer_transport_unavailable"},
 		"unreadable":    {ours: "dev-a", reader: fakeMachineVersion{err: errors.New("down")}, code: "peer_transport_unavailable"},
