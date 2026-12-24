@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
+	"github.com/theupdateframework/go-tuf/v2/metadata"
 	"github.com/theupdateframework/go-tuf/v2/metadata/config"
 	"github.com/theupdateframework/go-tuf/v2/metadata/updater"
 )
