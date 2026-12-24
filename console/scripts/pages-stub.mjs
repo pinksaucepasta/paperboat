@@ -1735,6 +1735,7 @@ export const server = createServer((request, response) => {
     const wrote = request.method !== "GET"
     if (selfhosted) {
       const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail)
+      if (own?.refused) return send(own.refused, { error: { code: own.code, message: own.message } })
       if (own !== undefined) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: own }))
       // What such a server does not sell it does not have.
       if (path.startsWith("billing/")) return send(404, { error: { code: "not_on_this_server", message: "This server does not have this." } })

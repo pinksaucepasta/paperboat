@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/button"
+import { CodeField } from "@/components/code-field"
 import { Input } from "@/components/input"
 import { Label } from "@/components/ui/label"
 import { ErrorReference } from "@/components/error-reference"
@@ -162,10 +163,7 @@ export function LoginForm() {
         </div>
       )}
       {(step === "verify" || step === "enroll") && (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="code">{step === "verify" ? "Authenticator code or recovery code" : "6-digit code"}</Label>
-          <Input id="code" inputMode={step === "enroll" ? "numeric" : "text"} autoComplete="one-time-code" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
-        </div>
+        <CodeField recovery={step === "verify"} autoFocus value={code} onChange={setCode} error={error} />
       )}
       {step === "codes" && (
         <div className="flex flex-col gap-2" data-recovery-codes>
