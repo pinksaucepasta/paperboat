@@ -353,10 +353,15 @@ type runtimeObservationSender struct {
 	machineServicesPolicy                               clientapi.MachineServicesPolicy
 	machineServicesPorts, machineServicesUDPPorts       []clientapi.MachineServicePort
 	machineServicesGeneration                           uint64
-	machineServicesLimitShown                           bool      // the service-limit refusal was printed this episode
-	machineServicesLimitOut                             io.Writer // tests; nil is stderr
-	machineServicesNoticeSynced                         bool      // the notice file matches the last response
-	machineServicesNoticePath                           string    // MachineServicesNoticeFile under the state root
+	machineServicesHanded                               machineServicesHandover // the announcement this worker continues; set before it runs
+	machineServicesHandoverPath                         string                  // where the next worker finds it; empty keeps none
+	machineServicesRecorded                             []byte                  // what that file holds, guarded by machineServicesMu
+	machineServicesConflictAt                           time.Time               // the first refusal as stale since the last accepted one, guarded by machineServicesMu
+	retired                                             atomic.Bool             // the next worker took over (Retire)
+	machineServicesLimitShown                           bool                    // the service-limit refusal was printed this episode
+	machineServicesLimitOut                             io.Writer               // tests; nil is stderr
+	machineServicesNoticeSynced                         bool                    // the notice file matches the last response
+	machineServicesNoticePath                           string                  // MachineServicesNoticeFile under the state root
 	endpoint, environmentID, machineID, reporterVersion string
 	reporterSHA256                                      string // of the running executable, computed once at daemon start
 	tokens                                              interface {
@@ -419,6 +424,7 @@ type observationSnapshot struct {
 	now    time.Time
 	// terminals are the sessions the body lists, with their states; the server's orders are applied only to these.
 	terminals map[string]session.State
+	services  *clientapi.MachineServicesSnapshot // the port announcement the body carries; nil when it carries none
 }
 
 // snapshot reads the local state an observation carries; the port scan it reuses is at most within old.
@@ -446,6 +452,10 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 	for _, state := range terminalStates {
 		listed[state.ID] = state.State
 	}
+	services := s.machineServicesObservationWithin(ctx, within)
+	if s.leavesMachineServices(time.Now()) {
+		services = nil
+	}
 	body, err := json.Marshal(struct {
 		MachineServices    *clientapi.MachineServicesSnapshot `json:"machine_services,omitempty"`
 		LazyRuntime        *lazyRuntimeObservation            `json:"lazy_runtime,omitempty"`
@@ -459,7 +469,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Update             *runtimeUpdateObservation          `json:"update,omitempty"`
 		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"` // [] too: deletes then settle
 	}{
-		MachineServices:    s.machineServicesObservationWithin(ctx, within),
+		MachineServices:    services,
 		LazyRuntime:        s.lazyRuntimeObservation(),
 		EnvironmentID:      s.environmentID,
 		ResourceID:         s.machineID,
@@ -474,7 +484,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 	if err != nil {
 		return observationSnapshot{}, err
 	}
-	return observationSnapshot{body: body, digest: timelessDigest(body), now: now, terminals: listed}, nil
+	return observationSnapshot{body: body, digest: timelessDigest(body), now: now, terminals: listed, services: services}, nil
 }
 
 // observationChanged reports whether the local state differs from the last observation the server accepted.
@@ -586,7 +596,11 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 		}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		s.applyMachineServicesPolicy(nil)
+		if response.StatusCode == http.StatusConflict && refusedWith(responseBody, machineServicesConflictCode) {
+			s.machineServicesConflict(time.Now())
+		} else {
+			s.applyMachineServicesPolicy(nil)
+		}
 		return runtimeObservationFailure{stage: "control_request", cause: errorreport.HTTPStatusFailure(response), answered: true}
 	}
 	if s.recorded != nil {
@@ -597,6 +611,11 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 	s.sentMu.Unlock()
 	s.unsettled.Store(flushed != nil || observationRejected(responseBody))
 	s.applyMachineServicesPolicy(responseBody)
+	if machineServicesRejected(responseBody) {
+		s.recordMachineServicesHandover(nil)
+	} else if snapshot.services != nil {
+		s.recordMachineServicesHandover(snapshot.services)
+	}
 	if s.transferPolicy != nil {
 		if err := applyRuntimeTransferPolicy(responseBody, s.transferPolicy); err != nil {
 			return err
@@ -632,6 +651,15 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 // observationRejected reports whether the server took the observation without one of its parts. Ports refused at the sharing
 // limit are not one: those wait for a place (servicesWake).
 func observationRejected(body []byte) bool {
+	return slices.ContainsFunc(rejectedObservations(body), func(part string) bool { return part != "machine_services" })
+}
+
+// machineServicesRejected reports whether the server took the observation without its port announcement.
+func machineServicesRejected(body []byte) bool {
+	return slices.Contains(rejectedObservations(body), "machine_services")
+}
+
+func rejectedObservations(body []byte) []string {
 	var answer struct {
 		Data struct {
 			Rejections []struct {
@@ -640,13 +668,23 @@ func observationRejected(body []byte) bool {
 		} `json:"data"`
 	}
 	if json.Unmarshal(body, &answer) != nil {
-		return false
+		return nil
 	}
-	return slices.ContainsFunc(answer.Data.Rejections, func(r struct {
-		Observation string `json:"observation"`
-	}) bool {
-		return r.Observation != "machine_services"
-	})
+	parts := make([]string, 0, len(answer.Data.Rejections))
+	for _, rejection := range answer.Data.Rejections {
+		parts = append(parts, rejection.Observation)
+	}
+	return parts
+}
+
+// refusedWith reports whether a failing answer names code.
+func refusedWith(body []byte, code string) bool {
+	var answer struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(body, &answer) == nil && answer.Error.Code == code
 }
 
 type runtimeObservationFailure struct {

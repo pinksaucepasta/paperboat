@@ -8354,6 +8354,7 @@ udp_ipv4
 udp_ipv6
 udp_origin
 udp_over_tcp
+udp_ports
 udp_public
 udp_range
 udp_services

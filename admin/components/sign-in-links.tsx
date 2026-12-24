@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useParams, useSearchParams } from "next/navigation"
 import { useEffect, useState, useSyncExternalStore } from "react"
-import { ErrorMessage } from "@/components/error-reference"
+import { Failed } from "@/components/provider-buttons"
 import { TextField } from "@/components/fields"
 import { Logo } from "@/components/logo"
 import { Button } from "@/components/button"
@@ -18,13 +18,6 @@ type LinkInfo = paths["/v1/auth/links/inspect"]["post"]["responses"][200]["conte
 
 const toSignIn = () => window.location.assign("/login")
 
-const Failed = ({ error }: { error: Error | null }) =>
-  error && (
-    <p role="alert" className="text-sm text-destructive">
-      <ErrorMessage error={error} />
-    </p>
-  )
-
 function Frame({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex w-full max-w-sm flex-col gap-4">
@@ -34,30 +27,6 @@ function Frame({ title, children }: { title: string; children: React.ReactNode }
       </div>
       <h1 className="font-heading text-2xl font-semibold tracking-tight">{title}</h1>
       {children}
-    </div>
-  )
-}
-
-/** "Continue with …" under the sign-in form, for each provider an admin connected. A server without any shows nothing. */
-export function ProviderButtons() {
-  const options = useQuery({ queryKey: ["sign-in-options"], queryFn: () => api<Data<"/v1/auth/options">>("/v1/auth/options"), retry: false })
-  const start = useMutation({
-    mutationFn: async (id: string) => {
-      const { url } = await post<{ url: string }>(`/v1/auth/providers/${encodeURIComponent(id)}/start`, { purpose: "admin_panel" })
-      const target = new URL(url)
-      if (target.protocol !== "https:" && target.protocol !== "http:") throw new Error("The provider's address is not a web address.")
-      window.location.assign(target.toString())
-    },
-  })
-  if (!options.data?.providers.length) return null
-  return (
-    <div className="flex flex-col gap-2 border-t border-divider pt-4">
-      {options.data.providers.map((provider) => (
-        <Button key={provider.provider_id} type="button" variant="outline" size="lg" disabled={start.isPending} onClick={() => start.mutate(provider.provider_id)}>
-          Continue with {provider.name}
-        </Button>
-      ))}
-      <Failed error={start.error} />
     </div>
   )
 }

@@ -5,11 +5,21 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"os"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
+
+// setTakeover tells the worker this hostd starts whether it continues a running one; an inherited value never does.
+func setTakeover(takeover bool) error {
+	if !takeover {
+		return os.Unsetenv(hostruntime.TakeoverEnv)
+	}
+	return os.Setenv(hostruntime.TakeoverEnv, "1")
+}
 
 // HostChildHostd is hostd inside pb daemon __host: its private lifecycle socket and state under the login user's
 // runtime directory, the executable the worker runs, and the capability token the host child made in memory for
