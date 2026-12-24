@@ -587,18 +587,23 @@ const outdatedEvery = 250 * time.Millisecond
 // one. Nothing else tells it: a team's saved policy moves the generation of every member's rights to the team's machines,
 // and only the machines hear of that. A member's open terminal over a relay hung for 16 to 21 s.
 func (s *Server) tellOutdatedLocked(p *peerConn, peer Grant, now time.Time) {
-	if now.Sub(p.outdatedAt) < outdatedEvery {
+	if now.Sub(p.outdatedAt) < outdatedEvery || len(p.control) > 0 {
 		return
 	}
 	p.outdatedAt = now
-	if !outdated(p.grant, peer) {
+	if outdated(p.grant, peer) {
+		p.sendOutdated()
+	}
+}
+
+// sendOutdated never fills p's control queue: a full one would refuse its next ping. The next refused packet tells it then.
+func (p *peerConn) sendOutdated() {
+	if len(p.control) > 0 {
 		return
 	}
-	if len(p.control) == 0 { // else its writer is behind, and a full one would refuse a ping; the next refused packet tells it
-		select {
-		case p.control <- nil:
-		default:
-		}
+	select {
+	case p.control <- nil:
+	default:
 	}
 }
 
@@ -757,7 +762,7 @@ func (s *Server) writePackets(p *peerConn) {
 		select {
 		case <-p.context().Done():
 			return
-		case pong := <-p.control: // nil from tellOutdatedLocked
+		case pong := <-p.control: // nil from sendOutdated
 			kind := framePong
 			if pong == nil {
 				kind = frameOutdated

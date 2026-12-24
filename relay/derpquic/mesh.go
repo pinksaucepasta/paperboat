@@ -584,6 +584,15 @@ func (m *Mesh) answerNeed(l *meshLink, f meshFrame) error {
 	var namespace [32]byte
 	if p := s.freshestGrantLocked(route); p != nil {
 		tokens, namespace = slices.Clone(p.tokens), p.namespace
+		conns := []*peerConn{p}
+		if d := s.dups[route]; d != nil {
+			conns = d.members
+		}
+		for _, q := range conns {
+			if q.grant.Generation <= f.Outdated {
+				q.sendOutdated()
+			}
+		}
 	}
 	s.mu.Unlock()
 	for _, token := range tokens {
@@ -611,6 +620,9 @@ func (m *Mesh) acceptGrant(l *meshLink, f meshFrame) error {
 		switch {
 		case sameGrantIdentity(old.grant, g):
 			g = mergeGrants(old.grant, g)
+			if len(g.Memberships) == len(old.grant.Memberships) && g.ExpiresAt == old.grant.ExpiresAt {
+				return nil // nothing new: replacing it would drop the packets that wait under it
+			}
 		case g.Generation < old.grant.Generation:
 			return nil
 		}
@@ -619,8 +631,9 @@ func (m *Mesh) acceptGrant(l *meshLink, f meshFrame) error {
 	return nil
 }
 
-// needGrant asks the relay that forwarded a packet for its sender's grants, at most once a second per sender.
-func (m *Mesh) needGrant(l *meshLink, route key.NodePublic) {
+// needGrant asks the relay that forwarded a packet for its sender's grants, at most once a second per sender. outdated is
+// the generation of the one held here if the sender's peer has a newer one, else 0.
+func (m *Mesh) needGrant(l *meshLink, route key.NodePublic, outdated uint64) {
 	now := time.Now()
 	m.mu.Lock()
 	if last, ok := m.needed[route]; ok && now.Sub(last) < meshNeedEvery {
@@ -640,7 +653,7 @@ func (m *Mesh) needGrant(l *meshLink, route key.NodePublic) {
 	}
 	m.needed[route] = now
 	m.mu.Unlock()
-	l.send(meshFrame{Kind: meshNeedGrant, Key: KeyString(route)})
+	l.send(meshFrame{Kind: meshNeedGrant, Key: KeyString(route), Outdated: outdated})
 }
 
 // deliver hands a packet that arrived over a link to the local destination. It never forwards: a packet from the
@@ -655,10 +668,16 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 	m.mu.Unlock()
 	if rs == nil || rs.via != l {
 		m.drop(dropNoGrant)
-		m.needGrant(l, p.peer)
+		m.needGrant(l, p.peer, 0)
 		return
 	}
 	s := m.s
+	refused, behind := false, uint64(0)
+	defer func() { // after the unlock
+		if refused {
+			m.needGrant(l, p.peer, behind)
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	allowed := func(q *peerConn) bool { return s.authorizedRemoteLocked(rs, q, p.control, now) }
@@ -679,6 +698,13 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 		m.drop(dropDraining)
 	case !allowed(q):
 		m.drop(dropUnpaired)
+		// The sender may have renewed its grant since this relay got it, or have to: its own relay tells it.
+		if refused = now.Sub(rs.asked) >= meshNeedEvery; refused {
+			rs.asked = now
+			if outdated(rs.grant, q.grant) {
+				behind = rs.grant.Generation
+			}
+		}
 	default:
 		if q.out.push(queued{packet: packet{peer: rs.root, data: p.data, control: p.control}, remote: rs}) {
 			m.received.Add(1)
