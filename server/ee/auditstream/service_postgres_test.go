@@ -220,6 +220,10 @@ func TestPostgresAuditStreamReachesPackedEvents(t *testing.T) {
 	audittest.Log{Workspaces: []string{"team:" + team, "team:other"}, Accounts: []string{owner}, Events: 2500, Days: 90}.Seed(t, store)
 	exec(`INSERT INTO audit_stream_destinations(team_id,kind,url,secrets,cursor_sequence) SELECT $1,'https','https://siem.example.test','x',cursor_sequence FROM audit_events
  WHERE activity_workspace_id='team:'||$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 699`, team)
+	// Its secret is none: left behind, it fails the worker's tick of every later test.
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM audit_stream_destinations WHERE team_id=$1`, team)
+	})
 	log := activity.New(store, config.Default().Business)
 	service := New(store, log, config.Default().Business, "key", config.TransactionalMail{}, false)
 	audittest.PackAll(t, store)
