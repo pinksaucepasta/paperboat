@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
@@ -80,7 +81,7 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier, addre
 			}
 		}
 		input.MutationInput = tunnelv1.MutationInput{IdempotencyKey: idempotencyKey, RequestHash: hash}
-		r = withSSONamed(r, request.Actor.AccountID, request.Actor.HostID)
+		r = withSSONamed(r, request.Actor.AccountID, usermachines.SSOSubject{Machine: request.Actor.HostID})
 		result, err := service.CreateTunnel(r.Context(), request, input)
 		if err != nil {
 			writeTunnelError(w, r, err)

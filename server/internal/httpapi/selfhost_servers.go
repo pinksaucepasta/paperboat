@@ -108,6 +108,9 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, 
 		return map[string]any{}, h.Service.RemoveServer(r.Context(), actor, scope, r.PathValue("serverID"), at.operator)
 	}))
 	write("POST", "/servers/{serverID}/update", one(func(r *http.Request, actor string, scope selfhost.Scope, id string) (selfhost.Server, error) {
+		if _, err := h.Service.GetServer(r.Context(), actor, scope, id, at.operator); err != nil {
+			return selfhost.Server{}, err // who may not is told so, whether or not there is a release
+		}
 		floor := h.Floors["edge"]
 		if floor == nil {
 			return selfhost.Server{}, selfhost.ErrUpdateUnavailable

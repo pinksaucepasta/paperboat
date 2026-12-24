@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
 // TunnelLeaseAPI is what only a temporary tunnel has: a lease, renewed and ended by its owner. Everything else about it is
@@ -76,7 +77,7 @@ func tunnelLeaseCreate(service TunnelLeaseAPI, identities machineRequestVerifier
 			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnellease.ErrInvalidInput, bindErr))
 			return
 		}
-		r = withSSONamed(bound, requestContext.Actor.AccountID, body.Lease.OwnerMachineID)
+		r = withSSONamed(bound, requestContext.Actor.AccountID, usermachines.SSOSubject{Machine: body.Lease.OwnerMachineID})
 		result, err := service.Create(r.Context(), requestContext, tunnellease.CreateRequest{
 			OwnerMachineID: body.Lease.OwnerMachineID, OwnerSessionID: body.Lease.OwnerSessionID, OwnerSessionKind: body.Lease.OwnerSessionKind, Target: target,
 			AccessMode: body.AccessMode, ExpiresAt: body.ExpiresAt, Domains: body.Domains, IdempotencyKey: key, RequestHash: hash,

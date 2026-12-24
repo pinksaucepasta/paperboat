@@ -268,11 +268,14 @@ func loadPolicyTarget(ctx context.Context, tx *db.Tx, kind, id string, now time.
 }
 
 // requirePolicyManager admits a request of an account that may change the tunnel's people and make access keys, or with see
-// only read them. Somebody who may as a team's owner or admin needs that team's SSO sign-in too.
+// only read them. Somebody who may as a team's owner or admin, or whose tunnel is a team's, needs that team's SSO sign-in too.
 func requirePolicyManager(ctx context.Context, tx *db.Tx, actor, id string, person, see bool) error {
 	right, err := policyRight(ctx, tx, actor, id, person, see)
-	if err != nil || right.AdminTeam == "" {
+	if err != nil {
 		return err
+	}
+	if right.AdminTeam == "" {
+		return teams.SSOCheckTunnelTx(ctx, tx, id, actor)
 	}
 	return teams.SSOGuardTx(ctx, tx, right.AdminTeam, actor)
 }

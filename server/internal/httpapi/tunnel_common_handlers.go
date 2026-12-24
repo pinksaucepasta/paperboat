@@ -185,6 +185,8 @@ func writeTunnelServiceError(w http.ResponseWriter, r *http.Request, err error) 
 		writeTunnelAPIError(w, r, http.StatusForbidden, "forbidden", "You are not allowed to access this operation.", "unchanged", false, "authenticate_with_required_scope")
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrOperationNotCancellable):
 		writeTunnelAPIError(w, r, http.StatusConflict, "operation_not_cancellable", "The operation has started work that cannot be cancelled safely.", "uncertain", false, "wait_for_operation")
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrNotFound):
+		writeTunnelAPIError(w, r, http.StatusNotFound, "tunnel_not_found", "The tunnel was not found.", "unchanged", false, "none")
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidCursor):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_cursor", "The event cursor is invalid for this resource.", "unchanged", false, "restart_event_stream")
 	default:

@@ -6,8 +6,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// SSOSubject is what a refused request was about: a machine, tunnel, service or the team it chose; empty for none.
-type SSOSubject struct{ Machine, Tunnel, Service, Team string }
+// SSOSubject is what a refused request was about: a machine, tunnel, service, terminal session, environment or the team it chose; empty for none.
+type SSOSubject struct{ Machine, Tunnel, Service, Session, Environment, Team string }
 
 // SSODue is whether the subject is, or belongs to, a team of the account's that
 // waits for its SSO sign-in, so a refusal of it means that sign-in. The account's own machine and tunnel never do, and
@@ -15,13 +15,17 @@ type SSOSubject struct{ Machine, Tunnel, Service, Team string }
 func (s *Service) SSODue(ctx context.Context, account string, subject SSOSubject) (due bool, err error) {
 	err = s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.teams t JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.account_id=$1 AND m.active
  WHERE t.sso_required AND t.deleted_at IS NULL AND NOT t.suspended AND NOT paperboat.team_member_sso_ok(t.team_id,$1) AND (t.team_id=$5 OR
-  EXISTS(SELECT 1 FROM paperboat.user_machines x WHERE x.id IN ($2,(SELECT n.machine_id FROM paperboat.machine_port_names n WHERE n.id=$4)) AND x.deleted_at IS NULL
+  EXISTS(SELECT 1 FROM paperboat.user_machines x WHERE (x.id IN ($2,(SELECT n.machine_id FROM paperboat.machine_port_names n WHERE n.id=$4)) OR x.environment_id=$7) AND x.deleted_at IS NULL
    AND (x.owner_team_id=t.team_id OR (x.owner_team_id IS NULL AND x.user_id<>$1
     AND EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b WHERE b.team_id=t.team_id AND b.resource_kind='machine' AND b.resource_id=x.id AND b.active))))
   OR EXISTS(SELECT 1 FROM paperboat.tunnels x WHERE x.id=$3 AND x.deleted_at IS NULL
    AND (x.owner_team_id=t.team_id OR (x.owner_team_id IS NULL AND x.account_id<>$1
     AND EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b WHERE b.team_id=t.team_id AND b.resource_kind='tunnel' AND b.resource_id=x.id AND b.active))))
-  OR EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.id=$4 AND n.owner_team_id=t.team_id)))`, account, subject.Machine, subject.Tunnel, subject.Service, subject.Team).Scan(&due)
+  OR EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.id=$4 AND n.owner_team_id=t.team_id)
+  OR EXISTS(SELECT 1 FROM paperboat.user_machine_terminal_sessions x WHERE x.id=$6 AND x.deleted_at IS NULL
+   AND (x.owner_team_id=t.team_id OR (x.owner_account<>$1
+    AND EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b WHERE b.team_id=t.team_id AND b.resource_kind='terminal_session' AND b.resource_id=x.id AND b.active))))))`,
+		account, subject.Machine, subject.Tunnel, subject.Service, subject.Team, subject.Session, subject.Environment).Scan(&due)
 	return due, err
 }
 

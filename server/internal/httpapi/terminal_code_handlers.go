@@ -112,6 +112,7 @@ func terminalBrowserSession(service *usermachines.Service, authentication *auth.
 		signInDue := false
 		user, _, authErr := authentication.AuthenticateRequest(r.Context(), r)
 		if authErr == nil {
+			r = withSSONamed(r, user.ID, usermachines.SSOSubject{Session: sessionID})
 			value, err := service.TerminalBrowserSession(r.Context(), user.ID, "", sessionID)
 			if err == nil {
 				writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"session": value, "access_method": "account"}})

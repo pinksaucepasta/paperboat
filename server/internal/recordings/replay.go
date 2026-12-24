@@ -179,17 +179,27 @@ type target struct {
 // the Teams plan with a recording_view rule covering its machine, it is not deleted and its machine still exists.
 func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive bool) (target, error) {
 	t, err := replayableTx(ctx, tx, account, id, archive)
-	if err == nil && !isPersonalScope(t.team) {
-		err = teams.SSOGuardTx(ctx, tx, t.team, account)
+	if signInMatters(t, err) {
+		if sso := teams.SSOGuardTx(ctx, tx, t.team, account); sso != nil {
+			return t, sso
+		}
 	}
 	return t, err
+}
+
+// signInMatters is whether a team member's request goes on to the SSO sign-in: also where the policy refuses it, which it
+// does to everybody whose sign-in is due.
+func signInMatters(t target, err error) bool {
+	return (err == nil || errors.Is(err, ErrForbidden)) && !isPersonalScope(t.team)
 }
 
 // authorizeReadTx is authorizeTx in a read-only transaction: it records nothing.
 func authorizeReadTx(ctx context.Context, tx *db.Tx, account, id string) (target, error) {
 	t, err := replayableTx(ctx, tx, account, id, false)
-	if err == nil && !isPersonalScope(t.team) {
-		_, err = teams.SSOCheckTx(ctx, tx, t.team, account)
+	if signInMatters(t, err) {
+		if _, sso := teams.SSOCheckTx(ctx, tx, t.team, account); sso != nil {
+			return t, sso
+		}
 	}
 	return t, err
 }

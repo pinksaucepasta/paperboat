@@ -225,7 +225,7 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 				return
 			}
 			if errors.Is(err, usermachines.ErrWorkspaceForbidden) {
-				writeError(w, r, http.StatusForbidden, "workspace_forbidden", "You cannot add machines to that workspace.")
+				writeEnrollmentForbidden(w, r)
 				return
 			}
 			if errors.Is(err, usermachines.ErrIdempotencyKeyRequired) {
@@ -247,6 +247,10 @@ func userMachineEnrollmentStatus(service *usermachines.Service) http.HandlerFunc
 			return
 		}
 		result, err := service.Enrollment(r.Context(), p.User.ID, r.PathValue("enrollment_id"))
+		if errors.Is(err, usermachines.ErrWorkspaceForbidden) {
+			writeEnrollmentForbidden(w, r)
+			return
+		}
 		if errors.Is(err, usermachines.ErrEnrollmentNotFound) {
 			writeError(w, r, http.StatusNotFound, "user_machine_enrollment_not_found", "User-machine enrollment was not found.")
 			return
@@ -285,6 +289,10 @@ func userMachineEnrollmentRetry(service *usermachines.Service) http.HandlerFunc 
 			return
 		}
 		result, err := service.RetryEnrollment(r.Context(), p.User.ID, r.PathValue("enrollment_id"))
+		if errors.Is(err, usermachines.ErrWorkspaceForbidden) {
+			writeEnrollmentForbidden(w, r)
+			return
+		}
 		if errors.Is(err, usermachines.ErrEnrollmentState) {
 			writeError(w, r, http.StatusConflict, "user_machine_enrollment_not_retryable", "User-machine enrollment cannot be retried in its current state.")
 			return
@@ -1190,4 +1198,8 @@ func writePairingRejection(w http.ResponseWriter, r *http.Request, err error) bo
 		return false
 	}
 	return true
+}
+
+func writeEnrollmentForbidden(w http.ResponseWriter, r *http.Request) {
+	writeError(w, r, http.StatusForbidden, "workspace_forbidden", "You cannot add machines to that workspace.")
 }

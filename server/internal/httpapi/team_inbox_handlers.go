@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -104,7 +105,9 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		if !ok {
 			return
 		}
-		mode, err := service.SendMode(r.Context(), account, r.URL.Query().Get("source_machine_id"), r.URL.Query().Get("destination_machine_id"))
+		destination := r.URL.Query().Get("destination_machine_id")
+		r = withSSONamed(r, account, usermachines.SSOSubject{Machine: destination})
+		mode, err := service.SendMode(r.Context(), account, r.URL.Query().Get("source_machine_id"), destination)
 		if err != nil {
 			teamInboxError(w, r, err)
 			return
@@ -133,6 +136,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		if !decodeStrictJSON(w, r, &in) {
 			return
 		}
+		r = withSSONamed(r, account, usermachines.SSOSubject{Machine: in.DestinationMachineID})
 		out, err := service.Create(r.Context(), teaminbox.RequestInput{RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: account, SourceMachineID: in.SourceMachineID, DestinationMachineID: in.DestinationMachineID, BatchID: in.BatchID, SealedManifest: in.SealedManifest, SealedKeys: in.SealedKeys, WriterPublic: in.WriterPublic, FileCount: in.FileCount, TotalBytes: in.TotalBytes, ExpiresAt: in.ExpiresAt})
 		if err != nil {
 			teamInboxError(w, r, err)

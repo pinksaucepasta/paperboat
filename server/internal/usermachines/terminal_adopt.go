@@ -35,7 +35,7 @@ func (s *Service) AdoptOfflineTerminalSession(ctx context.Context, userID, userM
 	step = "look the session up"
 	lookup := dbsqlc.GetUserMachineTerminalSessionParams{ID: sessionID, UserMachineID: userMachineID, UserID: userID}
 	if row, err := getTerminalSession(ctx, s.db.Queries(), lookup); err == nil {
-		return mapTerminalSession(row), nil
+		return s.launched(ctx, userID, row)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return TerminalSession{}, err
 	}

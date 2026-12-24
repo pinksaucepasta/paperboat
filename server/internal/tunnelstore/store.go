@@ -252,6 +252,11 @@ func (s *Store) ListEvents(ctx context.Context, input ListEventsInput) (events [
 	read.Filter(`resource_type=?`, input.ResourceType, func(e *audit.Head) bool { return e.ResourceType == input.ResourceType })
 	read.Filter(`resource_id=?`, input.ResourceID, func(e *audit.Head) bool { return e.ResourceID == input.ResourceID }, audit.Term(audit.TermResource, input.ResourceID))
 	err = s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if input.ResourceType == "tunnel" {
+			if err := teams.SSOCheckTunnelTx(ctx, tx, input.ResourceID, input.AccountID); err != nil {
+				return err
+			}
+		}
 		events, err = read.PageTx(ctx, tx, int(input.Limit))
 		return err
 	})
