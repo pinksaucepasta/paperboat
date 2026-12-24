@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
@@ -397,6 +398,41 @@ func TestServiceListShowsAMemberOnlyWhatConcernsThemOnPostgres(t *testing.T) {
 	if got := names(f.member); !slices.Contains(got, "app") || !slices.Contains(got, "every") || slices.Contains(got, "print") {
 		t.Fatalf("a member with private access to every port lists %v", got)
 	}
+}
+
+// A team's workspace names follow the team as its other settings do: nobody lists or changes them while it is suspended, nor
+// an admin whose SSO sign-in is due.
+func TestServicesNeedAWorkingTeamAndItsSSOSignInOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`UPDATE paperboat.team_members SET role='admin' WHERE team_id=$1 AND account_id=$2`, f.team, f.member)
+	in := wire.ServicePublish{Kind: wire.KindPort, Scope: wire.ScopeAllMachines, Name: "every", Port: 9090}
+	made, e := f.publish(f.member, f.teamScope, in)
+	if e != nil {
+		t.Fatalf("an admin publishes a team name: %v", e)
+	}
+	refused := func(why, actor string, want error) {
+		t.Helper()
+		_, lists := f.s.ListServices(f.ctx, actor, f.teamScope, machineservices.ServiceQuery{Limit: 50})
+		_, publishes := f.publish(actor, f.teamScope, in)
+		_, renames := f.s.ChangeService(f.ctx, actor, f.teamScope, made.ID, wire.ServiceChange{Name: "other"})
+		_, hosts := f.s.SubnetHosts(f.ctx, actor, f.teamScope, made.ID, "", 50, 0)
+		_, addsHost := f.s.AddSubnetHost(f.ctx, actor, f.teamScope, made.ID, "10.0.0.30")
+		for what, e := range map[string]error{"list": lists, "publish": publishes, "rename": renames, "hosts": hosts, "add a host": addsHost,
+			"wake": f.s.WakeService(f.ctx, actor, f.teamScope, made.ID), "unpublish": f.s.UnpublishService(f.ctx, actor, f.teamScope, made.ID)} {
+			if !errors.Is(e, want) {
+				t.Errorf("%s, %s: %v, want %v", why, what, e, want)
+			}
+		}
+	}
+	f.exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, f.team)
+	refused("SSO sign-in due", f.member, teams.ErrSSORequired)
+	f.exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, f.team, f.member)
+	if _, e = f.publish(f.member, f.teamScope, in); e != nil {
+		t.Errorf("after the SSO sign-in: %v", e)
+	}
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by='test' WHERE team_id=$1`, f.team)
+	refused("suspended team's owner", f.owner, workspace.ErrForbidden)
+	refused("suspended team's admin", f.member, workspace.ErrForbidden)
 }
 
 // A right to a subnet tells nothing of a host in it that is published as its own service, until a rule gives that too.

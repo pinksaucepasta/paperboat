@@ -140,10 +140,22 @@ type listedService struct {
 	key string
 }
 
+// validateWorkspace checks a selected team as every other setting of it does (workspace.Validate): not suspended, and a
+// recent SSO sign-in where the team requires one. It runs before the caller's transaction.
+func (s *Service) validateWorkspace(ctx context.Context, actor string, scope workspace.Scope) error {
+	if scope.TeamID == "" {
+		return nil
+	}
+	return workspace.Validate(ctx, s.database, actor, scope)
+}
+
 // ListServices lists a page of the selected workspace's services (of one machine when q.MachineID is set): its
 // machines' services, its all-machines names and its top-level names (shadowed when a machine of the workspace has
 // that name).
 func (s *Service) ListServices(ctx context.Context, actor string, scope workspace.Scope, q ServiceQuery) (page ServicePage, resultErr error) {
+	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
+		return page, e
+	}
 	tx, e := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted, ReadOnly: true})
 	if e != nil {
 		return page, e
@@ -251,6 +263,9 @@ func (s *Service) serviceFQDN(r wire.Service) string {
 func (s *Service) PublishService(ctx context.Context, actor string, scope workspace.Scope, in wire.ServicePublish) (wire.Service, error) {
 	in, e := wire.ValidateServicePublish(in)
 	if e != nil {
+		return wire.Service{}, e
+	}
+	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
 		return wire.Service{}, e
 	}
 	var out wire.Service
@@ -461,6 +476,9 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 			return wire.Service{}, e
 		}
 	}
+	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
+		return wire.Service{}, e
+	}
 	var out wire.Service
 	err := db.RetrySerializable(ctx, func() (resultErr error) {
 		tx, e := db.BeginSerializable(ctx, s.DB)
@@ -527,6 +545,9 @@ func renameServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope worksp
 
 // UnpublishService removes one service of the selected workspace, under the same permission rule as publishing.
 func (s *Service) UnpublishService(ctx context.Context, actor string, scope workspace.Scope, id string) error {
+	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
+		return e
+	}
 	return db.RetrySerializable(ctx, func() (resultErr error) {
 		tx, e := db.BeginSerializable(ctx, s.DB)
 		if e != nil {
@@ -553,6 +574,9 @@ func (s *Service) UnpublishService(ctx context.Context, actor string, scope work
 // WakeService asks the publishing machine to send a Wake-on-LAN packet to a host service's MAC (from discovery).
 // Whoever may reach the service, or manages its machine, may wake it; a repeat refreshes the waiting request.
 func (s *Service) WakeService(ctx context.Context, actor string, scope workspace.Scope, id string) error {
+	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
+		return e
+	}
 	return db.RetrySerializable(ctx, func() (resultErr error) {
 		tx, e := db.BeginSerializable(ctx, s.DB)
 		if e != nil {

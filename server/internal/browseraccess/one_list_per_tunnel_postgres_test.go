@@ -310,6 +310,60 @@ func TestWhoManagesATeamsMachineChangesWhoCanOpenItsTunnelsPostgres(t *testing.T
 	}
 }
 
+// Who may change a tunnel's people only as a team's admin needs that team's SSO sign-in, as for its other settings. The key
+// they made keeps working meanwhile: a script has nobody to sign in.
+func TestATeamsAdminNeedsItsSSOSignInForWhoCanOpenPostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	f.pro()
+	admin := f.subdomain
+	team := f.paidTeam("ssodue", admin)
+	f.exec(`UPDATE paperboat.team_members SET role='admin' WHERE team_id=$1 AND account_id=$2`, team, admin)
+	id, route, host := f.tunnel("ssodue", "private")
+	f.bind(team, "tunnel", id, admin)
+	key := f.key(admin, "tunnel", id, "the admin's")
+	public, _, _ := f.tunnel("ssoshared", "public")
+	f.bind(team, "tunnel", public)
+
+	calls := func(actor string) map[string]error {
+		_, reads := f.svc.GetViewerPolicy(f.ctx, actor, "tunnel", id)
+		_, changes := f.svc.SetViewerPolicy(f.ctx, SetViewerPolicyRequest{ActorAccountID: actor, ResourceKind: "tunnel", ResourceID: id, Audience: AudienceOwner})
+		_, lists := f.svc.ListAccessKeys(f.ctx, actor, "tunnel", id)
+		_, makes := f.svc.CreateAccessKey(f.ctx, actor, "tunnel", id, "another")
+		return map[string]error{"reading the list": reads, "changing the list": changes, "listing keys": lists, "making a key": makes,
+			"deleting a key": f.svc.DeleteAccessKey(f.ctx, actor, "tunnel", id, key.ID)}
+	}
+	f.exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team)
+	for what, err := range calls(admin) {
+		if !errors.Is(err, teams.ErrSSORequired) {
+			t.Errorf("%s with the SSO sign-in due: %v", what, err)
+		}
+	}
+	if _, err := f.useKey(key.Secret, host, "tunnel", id, route); err != nil {
+		t.Errorf("the admin's key with the SSO sign-in due: %v", err)
+	}
+	// The maker, on their own machine: their own tunnel stays theirs, opening it to the team is the team's to allow.
+	f.exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, team, admin)
+	if _, err := f.svc.GetViewerPolicy(f.ctx, f.owner, "tunnel", id); err != nil {
+		t.Errorf("the maker reads their own list: %v", err)
+	}
+	share := func() error {
+		_, err := f.svc.SetViewerPolicy(f.ctx, SetViewerPolicyRequest{ActorAccountID: f.owner, ResourceKind: "tunnel", ResourceID: public, Audience: AudienceTeam, TeamID: team})
+		return err
+	}
+	if err := share(); !errors.Is(err, teams.ErrSSORequired) {
+		t.Errorf("the maker opens it to the team with the SSO sign-in due: %v", err)
+	}
+	f.exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, team, f.owner)
+	if err := share(); err != nil {
+		t.Errorf("the maker opens it to the team after signing in: %v", err)
+	}
+	for what, err := range calls(admin) { // now the team's owner, whom SSO never locks out
+		if err != nil {
+			t.Errorf("%s by the team's owner: %v", what, err)
+		}
+	}
+}
+
 // The right to a tunnel's people and keys comes from a team's policy: none of these runs beside a change of one.
 func TestWhoCanOpenWaitsForATeamChangePostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)

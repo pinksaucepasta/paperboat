@@ -267,20 +267,30 @@ func loadPolicyTarget(ctx context.Context, tx *db.Tx, kind, id string, now time.
 	return target, nil
 }
 
-// requirePolicyManager admits an account that may change the tunnel's people and make access keys (accessrights), or with
-// see only read them.
+// requirePolicyManager admits a request of an account that may change the tunnel's people and make access keys, or with see
+// only read them. Somebody who may as a team's owner or admin needs that team's SSO sign-in too.
 func requirePolicyManager(ctx context.Context, tx *db.Tx, actor, id string, person, see bool) error {
-	right, _, _, err := tunnelstore.AccessRight(ctx, tx, actor, id, person)
-	if errors.Is(err, accessrights.ErrNoRight) {
-		return ErrNotAuthorized
-	}
-	if err != nil {
+	right, err := policyRight(ctx, tx, actor, id, person, see)
+	if err != nil || right.AdminTeam == "" {
 		return err
 	}
-	if !right.Change && !(see && right.See) {
-		return ErrNotAuthorized
+	return teams.SSOGuardTx(ctx, tx, right.AdminTeam, actor)
+}
+
+// policyRight is the account's right itself (accessrights), which an access key it made also rests on: a key is used without
+// its maker, so it does not wait for their next sign-in.
+func policyRight(ctx context.Context, tx *db.Tx, actor, id string, person, see bool) (accessrights.Right, error) {
+	right, _, _, err := tunnelstore.AccessRight(ctx, tx, actor, id, person)
+	if errors.Is(err, accessrights.ErrNoRight) {
+		return right, ErrNotAuthorized
 	}
-	return nil
+	if err != nil {
+		return right, err
+	}
+	if !right.Change && !(see && right.See) {
+		return right, ErrNotAuthorized
+	}
+	return right, nil
 }
 
 func requireBoundPolicyTeam(ctx context.Context, tx *db.Tx, actor, kind, id, owner, team string) error {
@@ -299,7 +309,7 @@ func requireBoundPolicyTeam(ctx context.Context, tx *db.Tx, actor, kind, id, own
 	if !allowed {
 		return ErrNotAuthorized
 	}
-	return nil
+	return teams.SSOGuardTx(ctx, tx, team, actor)
 }
 
 func ensurePolicyEdgeMode(kind, nativeMode, audience string, gated bool) error {

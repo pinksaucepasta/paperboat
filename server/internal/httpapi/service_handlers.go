@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
@@ -29,6 +30,10 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 		writeError(w, r, 422, "target_refused", "That target is never a service: loopback, link-local, cloud metadata, unspecified, multicast and broadcast addresses, and .local, .lan, localhost and single-label names are refused. Use the host's LAN address or full DNS name.")
 	case expectedHTTPErrorOnly(e, wire.ErrInvalid):
 		writeError(w, r, 400, "invalid", "A name is one lowercase DNS label that is not a number (letters, digits and '-', at most 63). kind is port (with port 1-65535), host (target: an IP address or DNS name) or subnet (target: a CIDR, IPv4 /16-/32 or IPv6 /48-/128); host and subnet are machine scope. ports are ports and ranges like 22,80,8000-8100 (at most 32 ranges and 1024 ports); there is no \"all\".")
+	case errors.Is(e, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
+	case errors.Is(e, workspace.ErrForbidden):
+		writeWorkspaceError(w, r, workspace.ErrForbidden)
 	case expectedHTTPErrorOnly(e, machineservices.ErrPublishDenied):
 		writeError(w, r, 403, "publish_denied", "A workspace policy rule (action publish_service) denies publishing services on this machine. Ask a workspace owner or admin.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrDenied):
