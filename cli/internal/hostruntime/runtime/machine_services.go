@@ -155,7 +155,7 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 		s.machineServicesGeneration++
 		s.machineServicesPorts, s.machineServicesUDPPorts = ports, udp
 	}
-	return &api.MachineServicesSnapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: s.installationGeneration, BootID: s.lazyBootID, StartedAt: s.startedOnServerClock(), Generation: s.machineServicesGeneration, Services: append([]api.MachineServicePort{}, ports...), UDPServices: append([]api.MachineServicePort{}, udp...)}
+	return &api.MachineServicesSnapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: s.installationGeneration, BootID: s.machineServicesBootID(), StartedAt: s.machineServicesStartedAt(), Generation: s.machineServicesGeneration, Services: append([]api.MachineServicePort{}, ports...), UDPServices: append([]api.MachineServicePort{}, udp...)}
 }
 
 // announcedUDP picks the UDP ports to announce by the TCP ports' rule. An explicit allow names a port, so it covers its

@@ -353,10 +353,14 @@ type runtimeObservationSender struct {
 	machineServicesPolicy                               clientapi.MachineServicesPolicy
 	machineServicesPorts, machineServicesUDPPorts       []clientapi.MachineServicePort
 	machineServicesGeneration                           uint64
-	machineServicesLimitShown                           bool      // the service-limit refusal was printed this episode
-	machineServicesLimitOut                             io.Writer // tests; nil is stderr
-	machineServicesNoticeSynced                         bool      // the notice file matches the last response
-	machineServicesNoticePath                           string    // MachineServicesNoticeFile under the state root
+	machineServicesHanded                               machineServicesHandover // the announcement this worker continues; set before it runs
+	machineServicesHandoverPath                         string                  // where the next worker finds it; empty keeps none
+	machineServicesRecorded                             []byte                  // what that file holds, guarded by machineServicesMu
+	retired                                             atomic.Bool             // the next worker took over (Retire)
+	machineServicesLimitShown                           bool                    // the service-limit refusal was printed this episode
+	machineServicesLimitOut                             io.Writer               // tests; nil is stderr
+	machineServicesNoticeSynced                         bool                    // the notice file matches the last response
+	machineServicesNoticePath                           string                  // MachineServicesNoticeFile under the state root
 	endpoint, environmentID, machineID, reporterVersion string
 	reporterSHA256                                      string // of the running executable, computed once at daemon start
 	tokens                                              interface {
@@ -586,7 +590,11 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 		}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		s.applyMachineServicesPolicy(nil)
+		if response.StatusCode == http.StatusConflict {
+			s.machineServicesConflict()
+		} else {
+			s.applyMachineServicesPolicy(nil)
+		}
 		return runtimeObservationFailure{stage: "control_request", cause: errorreport.HTTPStatusFailure(response), answered: true}
 	}
 	if s.recorded != nil {
@@ -597,6 +605,7 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 	s.sentMu.Unlock()
 	s.unsettled.Store(flushed != nil || observationRejected(responseBody))
 	s.applyMachineServicesPolicy(responseBody)
+	s.recordMachineServicesHandover()
 	if s.transferPolicy != nil {
 		if err := applyRuntimeTransferPolicy(responseBody, s.transferPolicy); err != nil {
 			return err

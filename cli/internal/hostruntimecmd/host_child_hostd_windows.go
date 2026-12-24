@@ -79,6 +79,9 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 		if handover != nil {
 			// Closing before the commit leaves the old generation serving.
 			defer handover.Close()
+			if err := os.Setenv(hostruntime.TakeoverEnv, "1"); err != nil {
+				return err
+			}
 			// It still holds its address, so that one is kept instead of choosing a free one.
 			if address := hostruntime.RecordedListenAddress(filepath.Dir(stateDir)); address != "" {
 				if err := os.Setenv(hostruntime.ListenAddressEnv, address); err != nil {
