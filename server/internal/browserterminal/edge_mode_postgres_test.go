@@ -17,10 +17,10 @@ import (
 	"github.com/coder/websocket"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -93,7 +93,7 @@ VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRA
 
 	// Managed-only: both edges are looked at, only the managed one is eligible; the terminal is held on it.
 	carriers := &runtimeattachment.Service{DB: database}
-	proof := previewattachment.MachineProof{UserID: account, MachineID: machine, OperationID: "operation_edge_mode", InstallationGeneration: 1}
+	proof := carrierauth.MachineProof{UserID: account, MachineID: machine, OperationID: "operation_edge_mode", InstallationGeneration: 1}
 	request := runtimewire.Request{OperationID: proof.OperationID, ProcessID: "process_mode", WorkerGeneration: 1, InstallationGeneration: 1, RuntimeListenPort: 48080}
 	attachAndObserve := func() runtimewire.HostAdmission {
 		t.Helper()
@@ -107,7 +107,7 @@ VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRA
 			}
 			return nil
 		}()...) {
-			edge := previewattachment.PreviewEdgeIdentity{NodeID: carrier.Binding.EdgeNodeID, ProcessEpoch: epochs[carrier.Binding.EdgeNodeID]}
+			edge := carrierauth.LeaseEdgeIdentity{NodeID: carrier.Binding.EdgeNodeID, ProcessEpoch: epochs[carrier.Binding.EdgeNodeID]}
 			if err := carriers.Observe(ctx, edge, []runtimewire.Observation{{RouteID: route, SessionID: carrier.Binding.SessionID, AttachmentGeneration: carrier.AttachmentGeneration, Ready: true}}); err != nil {
 				t.Fatal(err)
 			}

@@ -130,6 +130,18 @@ func TestInstallPowerShellPinnedVersionSkipsTheLatestLookup(t *testing.T) {
 	}
 }
 
+func TestInstallPowerShellJoinsTheServerPBServerNames(t *testing.T) {
+	r := windowsRelease(t)
+	calls, out, err := runWindowsInstaller(t, r, false, "PB_SERVER=https://api.example.test")
+	joined := strings.Join(calls, "\n")
+	if err != nil || !strings.Contains(joined, "pb install --json --server https://api.example.test") || !strings.Contains(joined, "pb login --server https://api.example.test") {
+		t.Fatalf("%v %q\n%s", err, calls, out)
+	}
+	if _, out, err := runWindowsInstaller(t, windowsRelease(t), false, "PB_SERVER=https://api.example.test/ x"); err == nil || !strings.Contains(out, "PB_SERVER must be") {
+		t.Fatalf("a malformed address: %v\n%s", err, out)
+	}
+}
+
 func TestInstallPowerShellRefusesBytesThatMissTheSignedDigest(t *testing.T) {
 	r := windowsRelease(t)
 	write(t, r.file("pb-windows-amd64.exe"), strings.Replace(fakePB, "echo", "ech0", 1), 0o755)

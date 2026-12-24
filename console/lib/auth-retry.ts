@@ -2,7 +2,10 @@
 export const maxCallbackRetries = 5
 
 /** The next attempt's address and wait, or undefined once retries are spent. */
-export function callbackRetry(url: URL, retryAfter: string | null): { location: string; delaySeconds: number } | undefined {
+export function callbackRetry(
+  url: URL,
+  retryAfter: string | null,
+): { location: string; delaySeconds: number } | undefined {
   const attempt = Number.parseInt(url.searchParams.get("attempt") ?? "0", 10) || 0
   if (attempt >= maxCallbackRetries) return undefined
   const backoff = 2 ** attempt + Math.random()
@@ -18,7 +21,10 @@ export function callbackRetry(url: URL, retryAfter: string | null): { location: 
 }
 
 const escapeHtml = (value: string) =>
-  value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string)
+  value.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string,
+  )
 
 export function callbackRetryPage(location: string, delaySeconds: number): string {
   const href = escapeHtml(location)

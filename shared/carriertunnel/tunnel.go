@@ -191,7 +191,7 @@ type Handler struct {
 }
 
 // NewHandler returns the tunnel endpoint for c. Register it ahead of route lookup and send it only requests for
-// which Match is true, so no tunnel or preview can take the name.
+// which Match is true, so no tunnel can take the name.
 func NewHandler(c HandlerConfig) (*Handler, error) {
 	host := strings.ToLower(strings.TrimSuffix(c.Host, "."))
 	if !validHostname(host) || len(c.Targets) == 0 {

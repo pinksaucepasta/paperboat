@@ -43,9 +43,13 @@ class _SignInScreenState extends State<SignInScreen> {
 
   AppModels get _models => AppScope.of(context);
 
+  late final _link = AppScope.read(context).serverLink;
+
   @override
   void initState() {
     super.initState();
+    _link.addListener(_takeServerLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _takeServerLink());
     // The model name is the first suggestion; the person may type over it before it arrives.
     unawaited(
       AppScope.read(context).core
@@ -59,6 +63,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   void dispose() {
+    _link.removeListener(_takeServerLink);
     _name.dispose();
     super.dispose();
   }
@@ -109,12 +114,31 @@ class _SignInScreenState extends State<SignInScreen> {
     if (mounted) setState(() => _browser = opened);
   }
 
-  Future<void> _chooseServer() async {
+  /// The server dialog is open: a link must not put another over it, under the same button.
+  bool _choosing = false;
+
+  /// A link's address opens the server dialog filled in: the person reads it and agrees, or not. One that arrives
+  /// during a sign-in or while the dialog is open is forgotten.
+  void _takeServerLink() {
+    final link = _models.serverLink.value;
+    if (link == null || !mounted) return;
+    _models.serverLink.value = null;
+    if (_choosing || _step == _Step.starting || _step == _Step.waiting) return;
+    setState(() => _step = _Step.idle);
+    unawaited(_chooseServer(link));
+  }
+
+  Future<void> _chooseServer([String? link]) async {
     final models = _models;
+    _choosing = true;
     await showAppDialog<void>(
       context,
-      builder: (_) => AppScope(models: models, child: const _ServerDialog()),
+      builder: (_) => AppScope(
+        models: models,
+        child: _ServerDialog(link: link),
+      ),
     );
+    _choosing = false;
     // The dialog's scope is its own route's; the sign-in screen redraws the chosen server.
     if (mounted) setState(() {});
   }
@@ -144,7 +168,7 @@ class _SignInScreenState extends State<SignInScreen> {
           onSignIn: _begin,
           name: _name,
           server: _models.session.customServer,
-          onChooseServer: _chooseServer,
+          onChooseServer: () => _chooseServer(),
         ),
       ),
       _Step.starting => (
@@ -343,7 +367,10 @@ class _IdleActions extends StatelessWidget {
 
 /// Asks for a self-hosted or test server's address; the core checks it answers as a Paperboat server.
 class _ServerDialog extends StatefulWidget {
-  const _ServerDialog();
+  const _ServerDialog({this.link});
+
+  /// The address a link asked for, null when the person opened the dialog.
+  final String? link;
 
   @override
   State<_ServerDialog> createState() => _ServerDialogState();
@@ -357,7 +384,7 @@ class _ServerDialogState extends State<_ServerDialog> {
   @override
   void initState() {
     super.initState();
-    _address.text = AppScope.read(context).session.customServer;
+    _address.text = widget.link ?? AppScope.read(context).session.customServer;
   }
 
   @override
@@ -392,21 +419,28 @@ class _ServerDialogState extends State<_ServerDialog> {
   Widget build(BuildContext context) {
     final custom = AppScope.of(context).session.customServer.isNotEmpty;
     return AlertDialog(
-      title: const Text('Use a different server'),
+      title: Text(
+        widget.link == null ? 'Use a different server' : 'Use this server?',
+      ),
       scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'For a self-hosted Paperboat server. Signing out returns this phone to Paperboat’s server.',
+          Text(
+            widget.link == null
+                ? 'For a self-hosted Paperboat server. This phone remembers it, also after you sign out.'
+                : 'A link asks this phone to sign in to this server. Use it only if it is yours or your team’s.',
           ),
           const SizedBox(height: Space.x3),
           TextField(
             controller: _address,
             enabled: !_busy,
-            autofocus: true,
+            autofocus: widget.link == null,
             keyboardType: TextInputType.url,
+            // A link's address is read in full, not scrolled out of sight.
+            maxLines: widget.link == null ? 1 : null,
+            textInputAction: TextInputAction.done,
             autocorrect: false,
             decoration: InputDecoration(
               border: const OutlineInputBorder(),

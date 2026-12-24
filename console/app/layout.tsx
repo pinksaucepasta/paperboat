@@ -1,12 +1,7 @@
 import type { Metadata } from "next"
-import { Figtree, Geist, JetBrains_Mono } from "next/font/google"
-import { cn } from "@/lib/utils"
+import { fontClasses } from "@/lib/fonts"
 import { Providers } from "@/components/providers"
 import "./globals.css"
-
-const sans = Geist({ subsets: ["latin"], variable: "--font-sans" })
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono" })
-const heading = Figtree({ subsets: ["latin"], variable: "--font-heading" })
 
 export const metadata: Metadata = {
   title: { default: "Paperboat", template: "%s · Paperboat" },
@@ -14,11 +9,12 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={cn("h-full antialiased", sans.variable, mono.variable, heading.variable)}
-    >
+    <html lang="en" suppressHydrationWarning className={`h-full antialiased ${fontClasses}`}>
+      {/* The installation's public settings, before the app's own scripts read them. */}
+      <head>
+        {/* eslint-disable-next-line @next/next/no-sync-scripts -- it must run before the app does */}
+        <script src="/runtime-config.js" />
+      </head>
       <body className="min-h-full">
         <Providers>{children}</Providers>
       </body>

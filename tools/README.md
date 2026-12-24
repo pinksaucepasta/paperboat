@@ -20,7 +20,7 @@ gate, hook, doc or other script names it. Add a row when you add a file.
 | `testwrapper.py`, `test_testwrapper.py`, `flaky_issues.py`, `test_flaky_issues.py` | `go test` that reruns a failed test alone (retry cap and time budget; a data race is never retried): a pass on retry is flaky and the run passes, a test that never passes fails it; `flaky_issues.py` opens one `flaky test: <name>` issue per flake (the alert relay sends it) | the workflows that run `go test`, `pr-checks.py`, `remote-test.sh`, `win-test.sh`, `cli-root-tests.sh`, `server/Makefile` (`TESTWRAP`); the test in `server-ci.yml` |
 | `nightly.sh` | every fuzz target for a bounded time, and the Docker network-fault topology tests | `nightly.yml`; manual on a Linux test host (`--host`) |
 | `cli-root-tests.sh` | cli tests that need root | `ci-job.sh` |
-| `hooks/pre-push`, `hooks/test_pre_push.py` | gofmt and rollback checks here, go build and vet on a CircleCI job started for the push ([below](#pre-push-hook)); the test compiles, so run it off oracle (`ci-job.sh policy` runs it) | `make hooks` installs it |
+| `hooks/pre-push`, `hooks/test_pre_push.py` | gofmt and rollback checks here; build, vet, lint and generated files on a CircleCI job started for the push ([below](#pre-push-hook)); the test compiles, so run it off oracle (`ci-job.sh policy` runs it) | `make hooks` installs it |
 
 ## Pre-push hook
 
@@ -29,17 +29,23 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 
 - **Local, on every push:** gofmt on the pushed Go files, and the rollback check (an exact revert of a file
   changed on `origin/main` in the last 48 hours needs a `Reverts:` trailer). A failure here starts no CI job.
-- **CI:** `go build` and `go vet` of the changed Go packages in the pushed commit (and the CLI docs test when
-  `cli/cmd/pb` changed). The hook starts a CircleCI job of its own for each push (`circle-test.sh prepush`: the
+- **Local, web files:** Prettier and ESLint on the pushed files of `console`, `admin`, `packages/ui`, `marketing` and
+  `status`, each with its own settings, on the content as committed (`hooks/web-check.mjs`; needs `bun install`, builds
+  nothing). The refusal names the command: `cd <workspace> && bun run format`.
+- **CI:** `go build`, `go vet` and staticcheck (`verify-static-analysis.sh <module> <dir>...`: CI's version, rules and
+  platforms) of the changed Go packages in the pushed commit, and the CLI docs test when `cli/cmd/pb` changed. The
+  generated files are made again and compared when the push changed one of their inputs: the error words, sqlc's
+  database code, the OpenAPI types of console and admin (`GENERATED` in the hook). Each check prints its seconds.
+  The hook starts a CircleCI job of its own for each push (`circle-test.sh prepush`: the
   pushed commit goes to a throwaway `ci/` branch, one pipeline runs `ci-job.sh prepush`, the branch is deleted when
   it ends), so parallel pushes never queue behind each other and nothing stays up afterwards. It never runs on
-  pbvm2, pbvm3, hermes or oracle. A failed or unfinished run (40 min limit) refuses the push and prints the
-  CircleCI job link. A module that passed with the same Go sources is not checked again.
-- **`ci/**` branches** skip the CI build and vet step only: the full CI builds and vets the same commit minutes
-  later. The local checks above run for them as for every other branch.
+  pbvm2, pbvm3 or oracle. A failed or unfinished run (40 min limit) refuses the push and prints the
+  CircleCI job link. What passed with the same sources is not checked again.
+- **`ci/**` branches** skip the CI step only: the full CI checks the same commit minutes later. The local checks above
+  run for them as for every other branch.
 - **Own host:** `PB_PREPUSH_HOST=<name>` runs the same check on that Linux host through `remote-test.sh`
-  (it holds the host's runner-board lock) instead of CI.
-- `PB_PREPUSH_SKIP=1` skips only the build and vet and prints a warning (for a docs-only fix when CI is down;
+  (it holds the host's runner-board lock) instead of CI, without the generated files.
+- `PB_PREPUSH_SKIP=1` skips only the CI step and prints a warning (for a docs-only fix when CI is down;
   never push a tree you have not built). `PB_PREPUSH_CROSS=1` also builds the cli for darwin and windows.
 
 ## Running tests and pushing
@@ -67,7 +73,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 | `verify-main-protection.py` | checks the rule on GitHub | **unreferenced** |
 | `release-version.sh` | release version format check | `release.yml` |
 | `console-prod.sh` | production console deploy (build: the `console-build` action of `release.yml` on a GitHub runner); `PB_CONSOLE_COMMIT` builds a given commit | the release script (`release.sh`, outside the repo), manual; `deploy/console-host/`, `deploy/paperboat-console.service` mention it |
-| `console-sourcemaps.sh` | uploads the console build's browser source maps to GlitchTip under its commit, then removes them from the build (token file `PB_GLITCHTIP_TOKEN_FILE`, default `~/.config/glitchtip/token`) | `console-prod.sh` |
+| `console-sourcemaps.sh` | uploads the console build's browser source maps to GlitchTip under its commit, then removes them from the build (token file `PB_GLITCHTIP_TOKEN_FILE`, default `~/.config/glitchtip/token`). With `PB_SOURCEMAP_KEEP=<dir>` it uploads nothing and keeps scripts and maps in `<dir>`: the image builds do this, and the release run stores them as `paperboat-sourcemaps-console` and `-admin`; `console-sourcemaps.sh <dir> . <commit>` uploads them later | `console-prod.sh`, `console/Dockerfile`, `admin/Dockerfile` |
 
 ## Device qualification (manual, on test machines)
 
@@ -85,7 +91,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 | `quick-update/` | parallel feature runs after a build | `release.yml` (quick-update), `gate.sh` |
 | `probe/` | production canary and console probes | `ci-job.sh policy`, `deploy/*canary*` units |
 | `e2e/` | core end-to-end (`TestE2ECore`) | `ci-job.sh e2e` |
-| `loadtest/` | scale and failover runs | manual; cited by `server/internal/app/load_postgres_test.go` and `device-smoke/perf_budgets.py` |
+| `loadtest/` | scale and failover runs; `link_timing.py`: how long a link takes to work, stop and come back | manual (`link_timing.py` also in CI by hand: `TestE2ELinkTiming`); cited by `server/ee/e2e/load_postgres_test.go` and `device-smoke/perf_budgets.py` |
 
 ## Device smoke results
 

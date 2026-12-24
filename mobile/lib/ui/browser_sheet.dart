@@ -119,11 +119,12 @@ class _BrowserSheet extends StatelessWidget {
                   child: ReasonCard(
                     icon: Icons.public,
                     title: '${machine.alias} has no published ports',
-                    fix: 'Publish a port in the console to open it here.',
+                    fix: 'Services are set up in the console.',
                     action: Align(
                       alignment: Alignment.centerLeft,
                       child: OutlinedButton(
-                        onPressed: () => openConsole(context, '/?tab=services'),
+                        onPressed: () =>
+                            openConsoleServices(context, machine.id),
                         child: const Text('Open console'),
                       ),
                     ),

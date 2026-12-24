@@ -10,8 +10,8 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
@@ -62,7 +62,7 @@ func TestInteractiveCatalogCoversProductCommands(t *testing.T) {
 			t.Errorf("internal command exposed: %s", item.ID)
 		}
 	}
-	for _, name := range []string{"preview", "preview stop", "tunnel create", "tunnel route add", "team invite", "send status", "config status", "session share"} {
+	for _, name := range []string{"tunnel", "tunnel delete", "tunnel create", "tunnel route add", "team invite", "send status", "config status", "session share"} {
 		if !found[name] {
 			t.Errorf("missing %s", name)
 		}

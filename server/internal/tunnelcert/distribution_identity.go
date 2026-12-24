@@ -53,7 +53,7 @@ type SignedDistributionNodeIdentityResolver struct {
 
 // ProofNonceReserver records a proof nonce once across every server instance (db.DB.ReserveProofNonce, F21-53).
 type ProofNonceReserver interface {
-	ReserveProofNonce(ctx context.Context, signer, nonce, method string, expires time.Time) (bool, error)
+	ReserveProofNonce(ctx context.Context, signer, nonce, method string, issued, expires time.Time) (bool, error)
 }
 
 func NewSignedDistributionNodeIdentityResolver(lookup DistributionNodePublicKeyLookup, nonces ProofNonceReserver, now func() time.Time) (*SignedDistributionNodeIdentityResolver, error) {
@@ -118,7 +118,7 @@ func (r *SignedDistributionNodeIdentityResolver) ResolveDistributionNode(ctx con
 		return DistributionNodeIdentity{}, ErrDistributionIdentityInvalid
 	}
 	// Only a successfully verified proof consumes its nonce, once across every server instance.
-	fresh, err := r.nonces.ReserveProofNonce(ctx, "edge:"+nodeID+":"+processEpoch, nonce, request.Method, issuedAt.Add(distributionProofMaxAge))
+	fresh, err := r.nonces.ReserveProofNonce(ctx, "edge:"+nodeID+":"+processEpoch, nonce, request.Method, issuedAt, issuedAt.Add(distributionProofMaxAge))
 	if err != nil {
 		return DistributionNodeIdentity{}, err
 	}

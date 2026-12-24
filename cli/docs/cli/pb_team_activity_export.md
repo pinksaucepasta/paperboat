@@ -1,10 +1,10 @@
 ## pb team activity export
 
-Export the team audit log as CSV or JSON
+Export the team audit log as CSV or JSON lines
 
 ### Synopsis
 
-Download every audit log event that matches the filters, newest first, as a CSV file or a JSON array, for an archive or a SIEM. The same filters as pb team activity apply. The file is written to a temporary name and renamed when complete, so a failed download never leaves a partial file. Each export is itself recorded in the audit log.
+Download every audit log event that matches the filters, newest first, as a CSV file or as one JSON object per line, for an archive or a SIEM. The same filters as pb team activity apply. The file is written to a temporary name and renamed when complete, so a failed download never leaves a partial file. Each export is itself recorded in the audit log.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 
@@ -23,7 +23,7 @@ pb team activity export <team> [flags]
 ```
       --action string   action, or a prefix such as team or billing
       --actor string    account ID, email or API token ID
-      --format string   csv or json (default "csv")
+      --format string   csv or jsonl (default "csv")
   -h, --help            help for export
   -o, --output string   file to write, or - for standard output
       --result string   success or denied

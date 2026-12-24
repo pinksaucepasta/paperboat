@@ -6,12 +6,12 @@ console. The server parses the source it is sent with this same package.
 
 ## Schema
 
-`schema.json` is the recipe file's JSON Schema, generated from the Go types in `recipe.go` (struct tags
-hold each field's description, examples and limits; `schema_gen.go` holds what tags cannot say). Print it
+`schema.json` is the recipe file's JSON Schema, kept with the Go types in `recipe.go` (struct tags
+hold each field's description, examples and limits). Print it
 with `pb recipe schema` or read it at `GET /v1/schemas/recipe` (no sign-in; its `$id` names the release); every release publishes it as `recipe.schema.json`, and the
 Latest release's copy is at `<repository>/releases/latest/download/recipe.schema.json`. Give it to an agent that
-writes recipe files, or point a file at it with `"$schema"`. After changing a type, regenerate it:
-`go test ./shared/recipe -run TestSchemaIsGenerated -update`; the same test fails when the file is stale.
+writes recipe files, or point a file at it with `"$schema"`. Change it with the types:
+`TestSchemaAgreesWithParse` fails when they disagree.
 
 ## Token
 
@@ -43,7 +43,7 @@ or the team id. Errors use the server envelope `{"error": {"code", "message", "d
 | `DELETE /v1/workspaces/{ws}/env-vaults/{name}` | as create | — | 204 |
 | `POST /v1/auth/recipe-sessions` | anyone with the token | `{token_id, auth, client_label, device_type: "desktop"\|"server"\|"container", os}` | CLI token set + `account_id` (the recipe's account, owner of its machines) + `recipe: {id, name, revision, workspace, recipe}` |
 | `GET /v1/recipe-machine` | a recipe session (bearer) | — | `{id, name, revision, recipe, vaults: [{name, key_epoch, revision, envelope, wrapped}], machine_key?}` |
-| `PUT /v1/recipe-machine/apply` | a paired recipe session | `{revision, sections: {env\|config\|preview\|tunnel: any}, public_key?}` (the machine's own X25519 key; rotate seals the new recipe key to it) | 204 |
+| `PUT /v1/recipe-machine/apply` | a paired recipe session | `{revision, sections: {env\|config\|tunnel: any}, public_key?}` (the machine's own X25519 key; rotate seals the new recipe key to it) | 204 |
 
 ```text
 Recipe  {id, name, workspace, revision, token ("pbr_<id>_…"), source, recipe (canonical),

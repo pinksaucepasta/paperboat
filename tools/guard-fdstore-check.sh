@@ -71,7 +71,7 @@ uninstall|purge)
 	hold; waitready || exit 3
 	stored=$(systemctl show $unit -p NFileDescriptorStore --value)
 	[ "$stored" -ge "$leases" ] || { echo "descriptor store held $stored, want $leases"; exit 3; }
-	if [ "$path" = uninstall ]; then as_pbt '/usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)"' >/root/op.log 2>&1
+	if [ "$path" = uninstall ]; then as_pbt '/usr/local/bin/pb uninstall --yes' >/root/op.log 2>&1
 	else /usr/local/bin/pb __runtime-service uninstall >/root/op.log 2>&1; fi
 	;;
 esac

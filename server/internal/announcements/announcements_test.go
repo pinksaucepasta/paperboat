@@ -290,9 +290,9 @@ func TestPlanAudienceAndValidationPostgres(t *testing.T) {
 		t.Fatalf("retry = %v / %v, %v %v", a1.ID, a2.ID, err, err2)
 	}
 
-	// free: users without a paid personal plan; a paid plan code: users on it (inserted directly: no billing product fixture).
-	f.exec(t, `INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','ann-pro',1,now()-interval '1 day',now()+interval '30 days')`, "bw_"+f.sfx, f.bob)
-	for kind, value := range map[string]string{"free-" + f.sfx: FreePlan, "pro-" + f.sfx: "ann-pro"} {
+	// free: users without a paid personal plan; a paid plan: users on it, whichever price they pay.
+	f.exec(t, `INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','pro-month-2',1,now()-interval '1 day',now()+interval '30 days')`, "bw_"+f.sfx, f.bob)
+	for kind, value := range map[string]string{"free-" + f.sfx: FreePlan, "pro-" + f.sfx: "pro"} {
 		f.exec(t, `INSERT INTO paperboat.announcements(id,kind,title,audience_kind,audience_value,starts_at,created_by,idempotency_key) VALUES($1,'notice',$1,'plan',$2,now(),$3,$1)`, "ann_"+kind, value, f.admin)
 	}
 	has := func(user, title string) bool {
@@ -383,40 +383,11 @@ func TestRetriedKeyMustMeanTheSameWriteAndRetractIsAuditedOncePostgres(t *testin
 		}
 	}
 	var events int
-	f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='announcement' AND resource_id=$1 AND event_type='operator.announcement_retract'`, a.ID).Scan(&events)
+	f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='announcement' AND resource_id=$1 AND event_type='announcement.retracted'`, a.ID).Scan(&events)
 	if events != 1 {
 		t.Fatalf("retract audited %d times, want once", events)
 	}
 	if _, err = f.svc.Retract(f.ctx, f.admin, "r-none", "ann_nonexistent"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("retract of nothing = %v, want ErrNotFound", err)
-	}
-}
-
-func TestOperatorNoticeIsOnePerKeyPostgres(t *testing.T) {
-	f := newFixture(t)
-	key := "release-metadata:test:" + f.sfx
-	t.Cleanup(func() {
-		f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.announcements WHERE created_by=$1 AND idempotency_key LIKE $2`, SystemCreator, "%"+f.sfx+"%")
-	})
-	for i := 0; i < 2; i++ {
-		if err := f.svc.NoticeOperators(f.ctx, key+":a", "Timestamp release metadata expires soon "+f.sfx, "body", time.Hour); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := f.svc.NoticeOperators(f.ctx, key+":b", "Targets release metadata expires soon "+f.sfx, "body", time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	notices, err := f.svc.ForOperators(f.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := 0
-	for _, n := range notices {
-		if strings.HasSuffix(n.Title, f.sfx) {
-			seen++
-		}
-	}
-	if seen != 2 {
-		t.Fatalf("operators saw %d of this test's notices, want 2 (a repeated key notifies once): %+v", seen, notices)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"strconv"
 
 	"github.com/klauspost/compress/zstd"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 // Magic starts every segment file.
@@ -38,6 +39,19 @@ var ErrInvalid = errors.New("invalid recording segment")
 type SealedKey struct {
 	Encapsulated []byte `json:"enc"`
 	Ciphertext   []byte `json:"ct"`
+}
+
+// Bytes is k as the index carries it: the encapsulated key followed by the ciphertext.
+func (k SealedKey) Bytes() []byte {
+	return append(append([]byte(nil), k.Encapsulated...), k.Ciphertext...)
+}
+
+// ParseSealedKey reads Bytes' output.
+func ParseSealedKey(b []byte) (SealedKey, error) {
+	if len(b) != wire.KeySealedBytes {
+		return SealedKey{}, ErrInvalid
+	}
+	return SealedKey{Encapsulated: b[:encapsulatedKey], Ciphertext: b[encapsulatedKey:]}, nil
 }
 
 // SegmentHeader is authenticated as the AEAD's additional data. Every segment carries the sealed data

@@ -516,7 +516,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           children: [
             for (final (value, label) in const [
               ('public', 'Anyone with the link'),
-              ('private', 'Only you'),
+              ('private', 'Only me'),
             ])
               ChoiceChip(
                 label: Text(label),
@@ -526,14 +526,14 @@ class _ShareDialogState extends State<_ShareDialog> {
           ],
         ),
         const SizedBox(height: Space.x4),
-        Text('Link works for', style: text.titleSmall),
+        Text('Ends', style: text.titleSmall),
         const SizedBox(height: Space.x2),
         Wrap(
           spacing: Space.x2,
           children: [
             for (final h in shareLifetimeHours)
               ChoiceChip(
-                label: Text(h == 1 ? '1 hour' : '$h hours'),
+                label: Text(h == 1 ? 'In 1 hour' : 'In $h hours'),
                 selected: _hours == h,
                 onSelected: (_) => setState(() => _hours = h),
               ),

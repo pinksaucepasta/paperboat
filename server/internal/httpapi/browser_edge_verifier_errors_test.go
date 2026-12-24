@@ -11,12 +11,12 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 )
 
-type browserEdgeVerifierFunc func(context.Context, *http.Request, []byte) (previewattachment.PreviewEdgeIdentity, error)
+type browserEdgeVerifierFunc func(context.Context, *http.Request, []byte) (carrierauth.LeaseEdgeIdentity, error)
 
-func (f browserEdgeVerifierFunc) VerifyPreviewEdgeRequest(ctx context.Context, request *http.Request, body []byte) (previewattachment.PreviewEdgeIdentity, error) {
+func (f browserEdgeVerifierFunc) VerifyLeaseEdgeRequest(ctx context.Context, request *http.Request, body []byte) (carrierauth.LeaseEdgeIdentity, error) {
 	return f(ctx, request, body)
 }
 
@@ -32,7 +32,7 @@ func TestBrowserEdgeVerifierSeparatesRejectionFromOperationalFailure(t *testing.
 	}{
 		{
 			name:    "invalid edge identity",
-			err:     previewattachment.ErrUnauthorized,
+			err:     carrierauth.ErrUnauthorized,
 			status:  http.StatusUnauthorized,
 			code:    "edge_identity_invalid",
 			cause:   "permission_denied",
@@ -54,8 +54,8 @@ func TestBrowserEdgeVerifierSeparatesRejectionFromOperationalFailure(t *testing.
 			request.Body = io.NopCloser(strings.NewReader(`{}`))
 			request.Header.Set("Content-Type", "application/json")
 			request.SetPathValue("operation", "begin")
-			handler := &BrowserAccessHandlers{Edge: browserEdgeVerifierFunc(func(context.Context, *http.Request, []byte) (previewattachment.PreviewEdgeIdentity, error) {
-				return previewattachment.PreviewEdgeIdentity{}, tc.err
+			handler := &BrowserAccessHandlers{Edge: browserEdgeVerifierFunc(func(context.Context, *http.Request, []byte) (carrierauth.LeaseEdgeIdentity, error) {
+				return carrierauth.LeaseEdgeIdentity{}, tc.err
 			})}
 			response := httptest.NewRecorder()
 			handler.EdgeRequest(response, request)

@@ -13,12 +13,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
-// The preview and tunnel lists take their candidates from the hosts an account may manage publications on (own
-// personal machines, team machines whose workspace policy gives it preview_manage/tunnel_manage) and decide them with
-// each host check computed once per host (migration 174). For every actor, workspace and machine filter the lists
-// must equal what the access functions alone allow, and their counts the lists' length.
+// The lists of temporary and of lasting tunnels take their candidates from the hosts an account may manage tunnels on
+// (own personal machines, team machines whose workspace policy gives it tunnel_manage) and decide them with each host
+// check computed once per host. For every actor, workspace, machine and state the lists must equal what the access
+// functions alone allow, page for page, and their counts the lists' length.
 func TestPublicationListCandidatesMatchTheAccessRulesOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -39,15 +40,38 @@ func TestPublicationListCandidatesMatchTheAccessRulesOnPostgres(t *testing.T) {
 	}
 	f := newPublicationFixture(t, ctx, store)
 	s, team, users, machines := f.s, f.team, f.users, f.machines
-	reference := func(kind, actor string, set bool, teamID sql.NullString, machine string) []string {
-		query := `SELECT id FROM paperboat.preview_leases WHERE id LIKE 'pc_preview_%_'||$4 AND paperboat.preview_management_allowed($1,id)
- AND (NOT $2 OR paperboat.workspace_preview_management_allowed($1,$3,id)) AND ($5='' OR owner_machine_id=$5) ORDER BY id`
-		if kind == "tunnel" {
-			query = `SELECT id FROM paperboat.tunnels t WHERE id LIKE 'pc_tunnel_%_'||$4 AND desired_state<>'deleted' AND paperboat.tunnel_management_allowed($1,id)
- AND (NOT $2 OR paperboat.workspace_tunnel_management_allowed($1,$3,id))
- AND ($5='' OR created_by_host_id=$5) ORDER BY id`
-		}
-		rows, err := store.SQL().QueryContext(ctx, query, actor, set, teamID, s, machine)
+	// Every state of a temporary tunnel; k%7 also puts pairs at the same instant, which the id orders.
+	if _, err := store.SQL().ExecContext(ctx, `WITH n AS (SELECT id, row_number() OVER (ORDER BY id) AS k FROM paperboat.tunnels WHERE id LIKE 'pc_leased_%_'||$1),
+ l AS (UPDATE paperboat.tunnel_leases l SET end_reason=CASE n.k%7 WHEN 1 THEN 'stopped' WHEN 2 THEN 'expired' WHEN 3 THEN 'owner_lost' WHEN 4 THEN 'failed' END FROM n WHERE n.id=l.tunnel_id)
+UPDATE paperboat.tunnels t SET created_at=now()-(n.k/2)*interval '1 second', summary_code=CASE WHEN n.k%14=5 THEN 'ready' ELSE 'pending' END,
+ desired_state=CASE WHEN n.k%7 BETWEEN 1 AND 4 THEN 'deleted' ELSE 'active' END, deleted_at=CASE WHEN n.k%7 BETWEEN 1 AND 4 THEN now() END FROM n WHERE n.id=t.id`, s); err != nil {
+		t.Fatal(err)
+	}
+	type filter struct {
+		actor, machine, state, owner string
+		set                          bool
+		team                         sql.NullString
+	}
+	// What a state means, over tunnels t and the lease l a temporary one has.
+	states := map[string]map[string]string{
+		"temporary": {"": "t.deleted_at IS NULL", "all": "true", "ended": "l.end_reason IS NOT NULL", "stopped": "l.end_reason IN ('stopped','failed')", "expired": "l.end_reason='expired'",
+			"owner_disconnected": "l.end_reason='owner_lost'", "connecting": "t.desired_state='active' AND t.summary_code<>'ready'",
+			"ready": "t.desired_state='active' AND t.summary_code='ready'"},
+		"lasting": {"": "t.deleted_at IS NULL", "live": "t.desired_state='active'", "deleted": "t.deleted_at IS NOT NULL"},
+	}
+	// An ended or deleted tunnel is decided as if it still ran: the functions answer no for a deleted one.
+	reference := func(kind string, f filter) []string {
+		t.Helper()
+		rows, err := store.SQL().QueryContext(ctx, `SELECT t.id FROM paperboat.tunnels t LEFT JOIN paperboat.tunnel_leases l ON l.tunnel_id=t.id JOIN paperboat.user_machines m ON m.id=t.created_by_host_id AND m.deleted_at IS NULL
+WHERE t.id LIKE 'pc_%_'||$4 AND (l.tunnel_id IS NOT NULL)=$6 AND (`+states[kind][f.state]+`) AND ($5='' OR t.created_by_host_id=$5)
+ AND ($7='' OR ($7='mine')=(t.account_id=$1))
+ AND paperboat.tunnel_management_decision($1,t.id,t.account_id,t.owner_team_id,t.access_mode,t.deleted_at IS NOT NULL,m.user_id,m.owner_team_id,m.configured_capabilities,
+  t.owner_team_id IS NOT NULL AND paperboat.workspace_publisher_host_capability_allowed($1,t.owner_team_id,m.id,'tunnel_manage'),paperboat.machine_capability_allowed($1,m.id,'tunnel_manage'))
+ AND (t.deleted_at IS NOT NULL OR paperboat.tunnel_management_allowed($1,t.id))
+ AND (NOT $2 OR paperboat.workspace_tunnel_management_decision($1,$3,t.id,t.account_id,t.owner_team_id,t.access_mode,m.user_id,m.owner_team_id,m.configured_capabilities,
+  $3::text IS NOT NULL AND paperboat.workspace_publisher_host_capability_allowed($1,$3,m.id,'tunnel_manage')))
+ AND (NOT $2 OR t.deleted_at IS NOT NULL OR paperboat.workspace_tunnel_management_allowed($1,$3,t.id))
+ORDER BY t.created_at DESC, t.id DESC`, f.actor, f.set, f.team, s, f.machine, kind == "temporary", f.owner)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,171 +84,140 @@ func TestPublicationListCandidatesMatchTheAccessRulesOnPostgres(t *testing.T) {
 			}
 			ids = append(ids, id)
 		}
-		slices.Sort(ids)
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		return ids
 	}
-	seen, seenOnMachine := 0, 0
-	var deletedSeen int64
-	for _, actor := range users {
-		for _, scope := range []struct {
-			set  bool
-			team sql.NullString
-		}{{false, sql.NullString{}}, {true, sql.NullString{}}, {true, sql.NullString{String: team, Valid: true}}} {
-			previews, err := store.Queries().ListPreviewLeasesV1(ctx, dbsqlc.ListPreviewLeasesV1Params{AccountID: actor, RowLimit: 200, WorkspaceSet: scope.set, WorkspaceTeamID: scope.team, Q: s})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var gotPreviews []string
-			for _, row := range previews {
-				gotPreviews = append(gotPreviews, row.ID)
-			}
-			tunnels, err := store.Queries().ListPreviewTunnelsV1(ctx, dbsqlc.ListPreviewTunnelsV1Params{AccountID: actor, RowLimit: 200, WorkspaceSet: scope.set, WorkspaceTeamID: scope.team, Q: s})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var gotTunnels []string
-			for _, row := range tunnels {
-				gotTunnels = append(gotTunnels, row.ID)
-			}
-			slices.Sort(gotPreviews)
-			slices.Sort(gotTunnels)
-			if want := reference("preview", actor, scope.set, scope.team, ""); !slices.Equal(gotPreviews, want) {
-				t.Fatalf("previews for %s set=%v team=%v: listed %v, access rules allow %v", actor, scope.set, scope.team.String, gotPreviews, want)
-			}
-			if want := reference("tunnel", actor, scope.set, scope.team, ""); !slices.Equal(gotTunnels, want) {
-				t.Fatalf("tunnels for %s set=%v team=%v: listed %v, access rules allow %v", actor, scope.set, scope.team.String, gotTunnels, want)
-			}
-			counted := func(machine string) (previews, tunnels int64) {
-				t.Helper()
-				previews, err := store.Queries().CountPreviewLeasesV1(ctx, dbsqlc.CountPreviewLeasesV1Params{AccountID: actor, WorkspaceSet: scope.set, WorkspaceTeamID: scope.team, Q: s, MachineID: machine})
-				if err != nil {
-					t.Fatal(err)
-				}
-				tunnels, err = store.Queries().CountPreviewTunnelsV1(ctx, dbsqlc.CountPreviewTunnelsV1Params{AccountID: actor, WorkspaceSet: scope.set, WorkspaceTeamID: scope.team, Q: s, MachineID: machine})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return previews, tunnels
-			}
-			// Walking the cursor in pages of 3 lists exactly the full list (the lists stop deciding at the page).
-			var walkedPreviews, walkedTunnels []string
-			for after := (struct {
-				at sql.NullTime
-				id sql.NullString
-			}{}); ; {
-				page, err := store.Queries().ListPreviewLeasesV1(ctx, dbsqlc.ListPreviewLeasesV1Params{AccountID: actor, RowLimit: 3, WorkspaceSet: scope.set, WorkspaceTeamID: scope.team, Q: s, AfterCreatedAt: after.at, AfterID: after.id})
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, row := range page {
-					walkedPreviews = append(walkedPreviews, row.ID)
-				}
-				if len(page) < 3 {
-					break
-				}
-				last := page[len(page)-1]
-				after.at, after.id = sql.NullTime{Time: last.CreatedAt, Valid: true}, sql.NullString{String: last.ID, Valid: true}
-			}
-			for after := (struct {
-				at sql.NullTime
-				id sql.NullString
-			}{}); ; {
-				page, err := store.Queries().ListPreviewTunnelsV1(ctx, dbsqlc.ListPreviewTunnelsV1Params{AccountID: actor, RowLimit: 3, WorkspaceSet: scope.set, WorkspaceTeamID: scope.team, Q: s, AfterCreatedAt: after.at, AfterID: after.id})
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, row := range page {
-					walkedTunnels = append(walkedTunnels, row.ID)
-				}
-				if len(page) < 3 {
-					break
-				}
-				last := page[len(page)-1]
-				after.at, after.id = sql.NullTime{Time: last.CreatedAt, Valid: true}, sql.NullString{String: last.ID, Valid: true}
-			}
-			slices.Sort(walkedPreviews)
-			slices.Sort(walkedTunnels)
-			if !slices.Equal(walkedPreviews, gotPreviews) || !slices.Equal(walkedTunnels, gotTunnels) {
-				t.Fatalf("paging for %s set=%v team=%v: walked %v and %v, full lists %v and %v", actor, scope.set, scope.team.String, walkedPreviews, walkedTunnels, gotPreviews, gotTunnels)
-			}
-			// Live and Ended split the previews exactly; deleted tunnels are listed only when asked for.
-			stateCount := func(kind, state string) int64 {
-				t.Helper()
-				var n int64
-				var err error
-				if kind == "preview" {
-					n, err = store.Queries().CountPreviewLeasesV1(ctx, dbsqlc.CountPreviewLeasesV1Params{AccountID: actor, WorkspaceSet: scope.set, WorkspaceTeamID: scope.team, Q: s, State: state})
-				} else {
-					n, err = store.Queries().CountPreviewTunnelsV1(ctx, dbsqlc.CountPreviewTunnelsV1Params{AccountID: actor, WorkspaceSet: scope.set, WorkspaceTeamID: scope.team, Q: s, State: state})
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				return n
-			}
-			if active, ended, all := stateCount("preview", "active"), stateCount("preview", "ended"), stateCount("preview", ""); active+ended != all {
-				t.Fatalf("previews for %s: %d active + %d ended != %d", actor, active, ended, all)
-			}
-			deleted := 0
-			for _, id := range gotTunnels {
-				if id == fmt.Sprintf("pc_tunnel_8_%s", s) {
-					deleted++
+	type row struct {
+		id string
+		at time.Time
+	}
+	page := func(kind string, f filter, limit int32, after row) (out []row) {
+		t.Helper()
+		at, id := sql.NullTime{Time: after.at, Valid: after.id != ""}, sql.NullString{String: after.id, Valid: after.id != ""}
+		page, err := store.Queries().ListTunnelPageV1(ctx, dbsqlc.ListTunnelPageV1Params{AccountID: f.actor, RowLimit: limit, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Lifetime: kind, Owner: f.owner, MachineID: f.machine, AfterCreatedAt: at, AfterID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := store.Queries().ListTunnelsByIDV1(ctx, page.Ids)
+		if err != nil || len(rows) != len(page.Ids) {
+			t.Fatalf("%d rows of %d ids: %v", len(rows), len(page.Ids), err)
+		}
+		for _, r := range rows {
+			out = append(out, row{r.ID, r.CreatedAt})
+		}
+		return out
+	}
+	count := func(kind string, f filter) (total int64) {
+		t.Helper()
+		page, err := store.Queries().ListTunnelPageV1(ctx, dbsqlc.ListTunnelPageV1Params{RowLimit: 1, AccountID: f.actor, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Lifetime: kind, Owner: f.owner, MachineID: f.machine})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page.Total
+	}
+	ids := func(rows []row) (out []string) {
+		for _, r := range rows {
+			out = append(out, r.id)
+		}
+		return out
+	}
+	seen := map[string]int{}
+	sweep := func(stage string) {
+		t.Helper()
+		for _, actor := range users {
+			for _, scope := range []filter{{}, {set: true}, {set: true, team: sql.NullString{String: team, Valid: true}}} {
+				scope.actor = actor
+				for kind, named := range states {
+					filters := []filter{scope}
+					for _, machine := range machines {
+						on := scope
+						on.machine = machine
+						filters = append(filters, on)
+					}
+					for state := range named {
+						in := scope
+						in.state = state
+						filters = append(filters, in)
+					}
+					for _, owner := range []string{"mine", "shared"} {
+						by := scope
+						by.owner = owner
+						filters = append(filters, by)
+					}
+					for _, f := range filters {
+						got, want := ids(page(kind, f, 200, row{})), reference(kind, f)
+						if !slices.Equal(got, want) {
+							t.Fatalf("%s: %s tunnels of %+v: listed %v, access rules allow %v", stage, kind, f, got, want)
+						}
+						if total := count(kind, f); total != int64(len(want)) {
+							t.Fatalf("%s: %s tunnels of %+v: counted %d, listed %d", stage, kind, f, total, len(want))
+						}
+						seen[stage+" "+kind] += len(got)
+						seen[kind+" "+f.state] += len(got)
+						if f.machine != "" {
+							seen["machine"] += len(got)
+						}
+					}
+					// Walking the cursor in pages of 3 lists exactly the full list (the lists stop deciding at the page).
+					var walked []row
+					for next := page(kind, scope, 3, row{}); len(next) > 0; next = page(kind, scope, 3, walked[len(walked)-1]) {
+						walked = append(walked, next...)
+					}
+					if want := reference(kind, scope); !slices.Equal(ids(walked), want) {
+						t.Fatalf("%s: paging the %s tunnels of %+v: walked %v, full list %v", stage, kind, scope, ids(walked), want)
+					}
 				}
 			}
-			if deleted != 0 {
-				t.Fatalf("the default tunnel list of %s holds the deleted tunnel", actor)
-			}
-			deletedSeen += stateCount("tunnel", "deleted")
-			// The totals count exactly what the lists page through.
-			if previews, tunnels := counted(""); previews != int64(len(gotPreviews)) || tunnels != int64(len(gotTunnels)) {
-				t.Fatalf("counts for %s set=%v team=%v: %d previews, %d tunnels; listed %d and %d", actor, scope.set, scope.team.String, previews, tunnels, len(gotPreviews), len(gotTunnels))
-			}
-			// One machine's publications (machine_id): the same rules narrowed to that machine.
-			for _, machine := range machines {
-				previews, err := store.Queries().ListPreviewLeasesV1(ctx, dbsqlc.ListPreviewLeasesV1Params{AccountID: actor, RowLimit: 200, WorkspaceSet: scope.set, WorkspaceTeamID: scope.team, Q: s, MachineID: machine})
-				if err != nil {
-					t.Fatal(err)
-				}
-				tunnels, err := store.Queries().ListPreviewTunnelsV1(ctx, dbsqlc.ListPreviewTunnelsV1Params{AccountID: actor, RowLimit: 200, WorkspaceSet: scope.set, WorkspaceTeamID: scope.team, Q: s, MachineID: machine})
-				if err != nil {
-					t.Fatal(err)
-				}
-				var onPreviews, onTunnels []string
-				for _, row := range previews {
-					onPreviews = append(onPreviews, row.ID)
-				}
-				for _, row := range tunnels {
-					onTunnels = append(onTunnels, row.ID)
-				}
-				slices.Sort(onPreviews)
-				slices.Sort(onTunnels)
-				if want := reference("preview", actor, scope.set, scope.team, machine); !slices.Equal(onPreviews, want) {
-					t.Fatalf("previews of %s for %s: listed %v, want %v", machine, actor, onPreviews, want)
-				}
-				if want := reference("tunnel", actor, scope.set, scope.team, machine); !slices.Equal(onTunnels, want) {
-					t.Fatalf("tunnels of %s for %s: listed %v, want %v", machine, actor, onTunnels, want)
-				}
-				if previews, tunnels := counted(machine); previews != int64(len(onPreviews)) || tunnels != int64(len(onTunnels)) {
-					t.Fatalf("counts of %s for %s: %d previews, %d tunnels; listed %d and %d", machine, actor, previews, tunnels, len(onPreviews), len(onTunnels))
-				}
-				seenOnMachine += min(len(onPreviews)+len(onTunnels), 1)
-			}
-			seen += min(len(gotPreviews), 1) + min(len(gotTunnels), 1)
 		}
 	}
-	if deletedSeen == 0 {
-		t.Fatal("no actor lists the deleted tunnel with state=deleted")
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if seen < 12 || seenOnMachine < 8 {
-		t.Fatalf("fixture too weak: only %d non-empty lists, %d non-empty machine lists", seen, seenOnMachine)
+	stages := []string{"initial", "suspended team", "unpaid team", "removed member", "machine switched off", "deleted machine"}
+	sweep(stages[0])
+	exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, team, users[0])
+	sweep(stages[1])
+	exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, team)
+	exec(`UPDATE paperboat.billing_workspaces SET state='unpaid' WHERE team_id=$1`, team)
+	sweep(stages[2])
+	exec(`UPDATE paperboat.billing_workspaces SET state='active' WHERE team_id=$1`, team)
+	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, users[2])
+	sweep(stages[3])
+	exec(`UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['terminal_host'] WHERE id=$1`, "pc_machine_team_picked_"+s)
+	sweep(stages[4])
+	exec(`UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['terminal_host'] WHERE id=$1`, "pc_machine_outsider_own_"+s)
+	switched := filter{actor: users[4], machine: "pc_machine_outsider_own_" + s}
+	if temporary, lasting := len(page("temporary", switched, 200, row{})), len(page("lasting", switched, 200, row{})); temporary == 0 || lasting != 0 {
+		t.Fatalf("hosting off on their own machine: the owner sees %d temporary and %d lasting tunnels, want some and none", temporary, lasting)
+	}
+	sweep("hosting off")
+	exec(`UPDATE paperboat.user_machines SET deleted_at=now(),state='deleted' WHERE id=$1`, "pc_machine_member_own_"+s)
+	sweep(stages[5])
+	parts := []string{"machine"}
+	for kind, named := range states {
+		for _, stage := range stages {
+			parts = append(parts, stage+" "+kind)
+		}
+		for state := range named {
+			parts = append(parts, kind+" "+state)
+		}
+	}
+	for _, part := range parts {
+		if seen[part] == 0 {
+			t.Errorf("fixture too weak: nothing listed for %q", part)
+		}
 	}
 }
 
 // publicationFixture is a team with every shape of publication access: owner, admin, members and an outsider;
 // team machines with per-account, role, group-on-tag, every-machine and deny rules; personal machines, a machine
-// shared into the team, a revoked host; previews and tunnels on each host in every access mode, owned personally,
-// by the team or shared by binding; tunnel connectors on hosts with and without tunnel_manage, a revoked connector
-// and a deleted tunnel.
+// shared into the team, a revoked host; temporary and lasting tunnels on each host in every access mode, owned personally,
+// by the team or shared by binding, and a deleted tunnel.
 type publicationFixture struct {
 	s, team         string
 	users, machines []string
@@ -251,7 +244,7 @@ VALUES($1,$2,'active','team',5,now()-interval '1 hour',now()+interval '1 hour')`
 	machine := func(name, user string, ownerTeam any) string {
 		id := "pc_machine_" + name + "_" + s
 		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,owner_team_id,
-configured_capabilities,observed_capabilities) VALUES($1,$2,$1,$3,'linux','amd64','/w','online','occupied',true,$4,ARRAY['preview_launch','terminal_host'],ARRAY['preview_launch'])`,
+configured_capabilities,observed_capabilities) VALUES($1,$2,$1,$3,'linux','amd64','/w','online','occupied',true,$4,ARRAY['tunnel_host','terminal_host'],ARRAY['tunnel_host'])`,
 			id, user, "pc-"+strings.ReplaceAll(name, "_", "-"), ownerTeam)
 		if ownerTeam != nil {
 			exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1)`, team, id, user)
@@ -273,10 +266,10 @@ SELECT p.id,0,false,$2,$3,'machine',$4,c,int4range(1,65536) FROM paperboat.works
 	memberOwn, outsiderOwn := machine("member_own", member, nil), machine("outsider_own", outsider, nil)
 	shared := machine("shared", outsider, nil)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1)`, team, shared, outsider)
-	grant(teamAll, nil, "preview_manage", "tunnel_manage", "terminal")
-	grant(teamPicked, picked, "preview_manage")
+	grant(teamAll, nil, "tunnel_manage", "terminal")
+	grant(teamPicked, picked, "tunnel_manage")
 	grant(teamNone, nil, "terminal")
-	grant(shared, nil, "tunnel_manage", "preview_manage")
+	grant(shared, nil, "tunnel_manage")
 	// The other rule shapes: a group on a tag, a role on every machine, and a deny that wins over an allow.
 	rule := func(deny bool, subjectKind, subject, targetKind, target, action string) {
 		exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
@@ -284,10 +277,14 @@ SELECT id,1,$2,$3,$4,$5,$6,$7,int4range(1,65536) FROM paperboat.workspace_polici
 	}
 	exec(`INSERT INTO paperboat.workspace_policy_tags(policy_id,tag,machine_id) SELECT id,'build',$2 FROM paperboat.workspace_policies WHERE team_id=$1`, team, teamNone)
 	exec(`INSERT INTO paperboat.workspace_policy_groups(policy_id,group_name,account_id) SELECT id,'ops',$2 FROM paperboat.workspace_policies WHERE team_id=$1`, team, picked)
-	rule(false, "group", "ops", "tag", "build", "preview_manage")
+	rule(false, "group", "ops", "tag", "build", "tunnel_manage")
 	rule(false, "role", "admin", "all_machines", "", "tunnel_manage")
-	rule(true, "account", member, "machine", teamAll, "preview_manage")
+	rule(true, "account", member, "machine", teamAll, "tunnel_manage")
 
+	leased := func(id, host, account, machine, mode string, ownerTeam any) {
+		owned, _ := ownerTeam.(string)
+		testutil.LeasedTunnel{ID: id, Host: host, Account: account, Team: owned, Machine: machine, SessionKind: "local_lease", AccessMode: mode}.Insert(t, store.SQL())
+	}
 	type publication struct {
 		host, account, mode string
 		team                any
@@ -302,23 +299,19 @@ SELECT id,1,$2,$3,$4,$5,$6,$7,int4range(1,65536) FROM paperboat.workspace_polici
 		}
 	}
 	for i, p := range publications {
-		exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,
-lease_deadline,owner_session_kind,owner_team_id) VALUES($1,$2,$3,$3,$4,'session','http','127.0.0.1:3000',$5,now()+interval '1 hour','local_lease',$6)`,
-			fmt.Sprintf("pc_preview_%d_%s", i, s), fmt.Sprintf("https://pc%d-%s.example.test", i, s), p.account, p.host, p.mode, p.team)
+		leased(fmt.Sprintf("pc_leased_%d_%s", i, s), fmt.Sprintf("pc%d-%s.example.test", i, s), p.account, p.host, p.mode, p.team)
 		exec(`INSERT INTO paperboat.tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id)
 VALUES($1,$2,$3,$4,$5,$6,$7,$2,$8)`, fmt.Sprintf("pc_tunnel_%d_%s", i, s), p.account, fmt.Sprintf("pc-%d", i), p.mode, "endpoint_"+uuid.NewString(),
 			fmt.Sprintf("https://pct%d-%s.example.test", i, s), p.host, p.team)
 	}
-	// A personal preview and tunnel shared to the team by binding.
+	// A personal temporary and a personal lasting tunnel shared to the team by binding.
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES
-($1,'preview',$2,$3,true,1),($1,'tunnel',$4,$3,true,1)`, team, fmt.Sprintf("pc_preview_%d_%s", 17, s), outsider, fmt.Sprintf("pc_tunnel_%d_%s", 17, s))
+($1,'tunnel',$2,$3,true,1),($1,'tunnel',$4,$3,true,1)`, team, fmt.Sprintf("pc_leased_%d_%s", 17, s), outsider, fmt.Sprintf("pc_tunnel_%d_%s", 17, s))
 
 	revoked := machine("revoked", admin, team)
-	grant(revoked, nil, "preview_manage", "tunnel_manage")
+	grant(revoked, nil, "tunnel_manage")
 	for i, mode := range []string{"public", "private", "team"} {
-		exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,
-lease_deadline,owner_session_kind,owner_team_id) VALUES($1,$2,$3,$3,$4,'session','http','127.0.0.1:3000',$5,now()+interval '1 hour','local_lease',$6)`,
-			fmt.Sprintf("pc_preview_r%d_%s", i, s), fmt.Sprintf("https://pcr%d-%s.example.test", i, s), admin, revoked, mode, team)
+		leased(fmt.Sprintf("pc_leased_r%d_%s", i, s), fmt.Sprintf("pcr%d-%s.example.test", i, s), admin, revoked, mode, team)
 		exec(`INSERT INTO paperboat.tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id)
 VALUES($1,$2,$3,$4,$5,$6,$7,$2,$8)`, fmt.Sprintf("pc_tunnel_r%d_%s", i, s), admin, fmt.Sprintf("pc-r%d", i), mode, "endpoint_"+uuid.NewString(),
 			fmt.Sprintf("https://pctr%d-%s.example.test", i, s), revoked, team)
@@ -362,35 +355,27 @@ func TestRemovedMachinePublicationsAreNotVisibleOnPostgres(t *testing.T) {
 	f := newPublicationFixture(t, ctx, store)
 	actor := f.users[2]
 	machine := "pc_machine_member_own_" + f.s
-	preview := fmt.Sprintf("pc_preview_9_%s", f.s)
-	tunnel := fmt.Sprintf("pc_tunnel_9_%s", f.s)
 	check := func(want bool) {
 		t.Helper()
-		var p, pn, tunnelAllowed, tn bool
-		if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.preview_management_allowed($1,$2), paperboat.workspace_preview_management_allowed($1,NULL,$2), paperboat.tunnel_management_allowed($1,$3), paperboat.workspace_tunnel_management_allowed($1,NULL,$3)`, actor, preview, tunnel).Scan(&p, &pn, &tunnelAllowed, &tn); err != nil {
-			t.Fatal(err)
+		for _, id := range []string{"pc_leased_9_" + f.s, "pc_tunnel_9_" + f.s} {
+			var allowed, inWorkspace bool
+			if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.tunnel_management_allowed($1,$2), paperboat.workspace_tunnel_management_allowed($1,NULL,$2)`, actor, id).Scan(&allowed, &inWorkspace); err != nil {
+				t.Fatal(err)
+			}
+			if allowed != want || inWorkspace != want {
+				t.Fatalf("management of %s = %v %v, want %v", id, allowed, inWorkspace, want)
+			}
 		}
-		if p != want || pn != want || tunnelAllowed != want || tn != want {
-			t.Fatalf("management visibility = %v %v %v %v, want %v", p, pn, tunnelAllowed, tn, want)
-		}
-		previews, err := store.Queries().ListPreviewLeasesV1(ctx, dbsqlc.ListPreviewLeasesV1Params{AccountID: actor, RowLimit: 100, Q: f.s, MachineID: machine})
+		temporary, err := store.Queries().ListTunnelPageV1(ctx, dbsqlc.ListTunnelPageV1Params{RowLimit: 1, AccountID: actor, Q: f.s, Lifetime: "temporary", MachineID: machine})
 		if err != nil {
 			t.Fatal(err)
 		}
-		tunnels, err := store.Queries().ListPreviewTunnelsV1(ctx, dbsqlc.ListPreviewTunnelsV1Params{AccountID: actor, RowLimit: 100, Q: f.s, MachineID: machine})
+		lasting, err := store.Queries().ListTunnelPageV1(ctx, dbsqlc.ListTunnelPageV1Params{RowLimit: 1, AccountID: actor, Q: f.s, Lifetime: "lasting", MachineID: machine})
 		if err != nil {
 			t.Fatal(err)
 		}
-		previewCount, err := store.Queries().CountPreviewLeasesV1(ctx, dbsqlc.CountPreviewLeasesV1Params{AccountID: actor, Q: f.s, MachineID: machine})
-		if err != nil {
-			t.Fatal(err)
-		}
-		tunnelCount, err := store.Queries().CountPreviewTunnelsV1(ctx, dbsqlc.CountPreviewTunnelsV1Params{AccountID: actor, Q: f.s, MachineID: machine})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if (len(previews) > 0) != want || (len(tunnels) > 0) != want || int64(len(previews)) != previewCount || int64(len(tunnels)) != tunnelCount {
-			t.Fatalf("publication lists/counts = %d/%d %d/%d, want visible %v", len(previews), previewCount, len(tunnels), tunnelCount, want)
+		if (temporary.Total > 0) != want || (lasting.Total > 0) != want {
+			t.Fatalf("%d temporary and %d lasting tunnels listed, want visible %v", temporary.Total, lasting.Total, want)
 		}
 	}
 	check(true)

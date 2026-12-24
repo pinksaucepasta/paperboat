@@ -31,7 +31,7 @@ import sys
 import time
 import uuid
 
-from preview_lifecycle import exposed
+from temporary_lifecycle import exposed
 import winhost
 
 ORIGIN = r'''
@@ -118,7 +118,7 @@ if os.uname().sysname == 'Darwin':
     elif token.startswith('go-keyring-encoded:'):
         token = bytes.fromhex(token[len('go-keyring-encoded:'):]).decode()
     shown = json.loads(subprocess.run(['/usr/local/bin/pb', 'config', 'show', '--json'], capture_output=True, text=True).stdout)
-    server = shown.get('data', shown)['server_url']
+    server = shown.get('data', shown)['server']
 else:
     token = open(glob.glob(home + '/.config/paperboat/credentials/secrets/profile-*-access.secret')[0]).read().strip()
     server = json.load(open(home + '/.config/paperboat/config.json'))['server_url']

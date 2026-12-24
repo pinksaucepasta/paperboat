@@ -12,8 +12,7 @@ export default function AccountDeletedPage() {
           Your account is deleted
         </h1>
         <p className="max-w-md text-base text-white/75">
-          Your machines, environment variables, previews, tunnels and settings are gone. We sent a confirmation to your
-          email.
+          Your machines, environment variables, tunnels and settings are gone. We sent a confirmation to your email.
         </p>
       </div>
     </BrandScreen>

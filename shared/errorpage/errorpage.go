@@ -7,7 +7,7 @@
 // origin with a fixed 502 (~/ref/cloudflared/proxy/proxy.go "Unable to reach the origin service"), keeping the code
 // and naming the cause; Cloudflare's error pages show a Ray ID and the time for support the same way.
 //
-// The boat is console/app/icon.svg's path (console/components/logo.tsx); the wordmark is "paperboat" in Figtree 500,
+// The boat is console/app/icon.svg's path (packages/ui/components/logo.tsx); the wordmark is "paperboat" in Figtree 500,
 // tracking -0.025em, converted to outlines so the page needs no font file. The page asks for no scripts, fonts or
 // images: Try again is a link to the same address.
 package errorpage
@@ -64,7 +64,7 @@ const ReferenceHeader = "X-Paperboat-Reference"
 type Page struct {
 	Status                                           int
 	Title, Message, ActionText, ActionURL, Reference string
-	Node                                             string // the answering node's visible name (<region>-<label>), shown beside the reference; empty hides it
+	Node                                             string // the answering node's visible name (its ID), shown beside the reference; empty hides it
 	Refresh                                          int
 }
 

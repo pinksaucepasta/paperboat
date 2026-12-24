@@ -171,6 +171,17 @@ class ChannelCore implements Core {
       _call('service.wake', {'serviceId': serviceId});
 
   @override
+  Future<Map<String, WakeStatus>> wakeStatus(String machineId) async {
+    final result = asJson(
+      await _call('service.wakeStatus', {'machineId': machineId}),
+    );
+    return {
+      for (final j in asJsonList(result['items']))
+        asText(j['id']) ?? '': WakeStatus.fromJson(j),
+    };
+  }
+
+  @override
   Future<ExitNodes> exitNodes() async =>
       ExitNodes.fromJson(await _call('exit.list'));
 
@@ -291,48 +302,16 @@ class ChannelCore implements Core {
   }
 
   @override
-  Future<Paged<PreviewLink>> previewsList({
-    String? machineId,
-    String state = 'active',
-    String q = '',
-    int limit = 50,
-    String? cursor,
-  }) async {
-    final j = await _callKept(_previewsKey(machineId, state), 'previews.list', {
-      'machineId': ?machineId,
-      'state': state,
-      'q': q,
-      'limit': limit,
-      'cursor': ?cursor,
-    }, q.isEmpty && cursor == null);
-    return _previews(j);
-  }
-
-  static String _previewsKey(String? machineId, String state) =>
-      'previews.${machineId ?? '*'}.$state';
-
-  static Paged<PreviewLink> _previews(Json j) => Paged(
-    [for (final p in asJsonList(j['items'])) PreviewLink.fromJson(p)],
-    asInt(j['total']),
-    asText(j['nextCursor']),
-    workspace: asText(j['workspace']),
-  );
-
-  @override
-  Future<Paged<PreviewLink>?> keptPreviews({
-    String? machineId,
-    String state = 'active',
-  }) => _readKept(_previewsKey(machineId, state), _previews);
-
-  @override
   Future<Paged<TunnelLink>> tunnelsList({
     String? machineId,
+    bool ended = false,
     String q = '',
     int limit = 50,
     String? cursor,
   }) async {
-    final j = await _callKept(_tunnelsKey(machineId), 'tunnels.list', {
+    final j = await _callKept(_tunnelsKey(machineId, ended), 'tunnels.list', {
       'machineId': ?machineId,
+      'ended': ended,
       'q': q,
       'limit': limit,
       'cursor': ?cursor,
@@ -340,7 +319,8 @@ class ChannelCore implements Core {
     return _tunnels(j);
   }
 
-  static String _tunnelsKey(String? machineId) => 'tunnels.${machineId ?? '*'}';
+  static String _tunnelsKey(String? machineId, bool ended) =>
+      'tunnels.${machineId ?? '*'}.${ended ? 'ended' : 'there'}';
 
   static Paged<TunnelLink> _tunnels(Json j) => Paged(
     [for (final t in asJsonList(j['items'])) TunnelLink.fromJson(t)],
@@ -350,8 +330,10 @@ class ChannelCore implements Core {
   );
 
   @override
-  Future<Paged<TunnelLink>?> keptTunnels({String? machineId}) =>
-      _readKept(_tunnelsKey(machineId), _tunnels);
+  Future<Paged<TunnelLink>?> keptTunnels({
+    String? machineId,
+    bool ended = false,
+  }) => _readKept(_tunnelsKey(machineId, ended), _tunnels);
 
   @override
   Future<WorkspaceList> workspaces() async =>
@@ -365,6 +347,12 @@ class ChannelCore implements Core {
   @override
   Future<String> consoleUrl() async =>
       asText((await _call('console.url'))['url']) ?? '';
+
+  @override
+  Future<Set<String>> serverFeatures() async {
+    final names = (await _call('server.features'))['features'];
+    return {if (names is List) ...names.whereType<String>()};
+  }
 
   @override
   Future<TerminalOpen> terminalOpen(
@@ -396,8 +384,12 @@ class ChannelCore implements Core {
       _call('terminal.input', {'handle': handle, 'data': data});
 
   @override
-  Future<List<LocalFile>> filesPick() async =>
-      _files(await _call('files.pick'));
+  Future<List<LocalFile>> filesPick([String source = 'files']) async =>
+      _files(await _call('files.pick', {'source': source}));
+
+  @override
+  Future<Uint8List?> filesThumbnail(String uri) =>
+      _methods.invokeMethod<Uint8List>('files.thumbnail', {'uri': uri});
 
   @override
   Future<String> filesSend(String machineId, List<LocalFile> files) async =>
@@ -453,13 +445,7 @@ class ChannelCore implements Core {
   Future<void> inboxDelete(String id) => _call('inbox.delete', {'id': id});
 
   @override
-  Future<SavedFile> inboxSave(String id) async {
-    final reply = await _call('inbox.save', {'id': id});
-    return (
-      name: asText(reply['name']) ?? '',
-      folder: asText(reply['folder']) ?? 'Downloads',
-    );
-  }
+  Future<void> inboxSaveAgain() => _call('inbox.saveAgain');
 
   @override
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''}) async =>
@@ -548,6 +534,14 @@ class ChannelCore implements Core {
   @override
   Future<TransferMode> setTransferMode(TransferMode mode) async =>
       _mode(await _call('files.setTransferMode', {'mode': mode.name}));
+
+  @override
+  Future<String> terminalTheme() async =>
+      asText((await _call('terminal.theme'))['id']) ?? 'automatic';
+
+  @override
+  Future<void> setTerminalTheme(String id) =>
+      _call('terminal.setTheme', {'id': id});
 
   TransferMode _mode(Json j) => TransferMode.values.firstWhere(
     (m) => m.name == j['mode'],

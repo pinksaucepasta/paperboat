@@ -1,0 +1,310 @@
+package controlplane
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+)
+
+// A team connects GitHub repositories of its own (team_config_repositories). Which machines use one is only the policy's
+// config_sync rules. A machine's owner then has a control_config_repositories row for it whose capability is
+// teamRepositoryCapability and whose authorization_ref is the team, and the server reads it with the GitHub App's
+// installation token: nobody's own GitHub connection is used, and nothing is ever written to it.
+const teamRepositoryCapability = "team_repository"
+
+const maxTeamConfigRepositories = 50
+
+var (
+	ErrTeamRepositoryLimit = errors.New("the team has too many config repositories")
+	// ErrAssignmentRepositoryRefused: the workspace policy does not let this machine use the repository.
+	ErrAssignmentRepositoryRefused = errors.New("the access policy chooses this machine's config repository")
+	// ErrAssignmentTeamReadOnly: a team's repository is only read.
+	ErrAssignmentTeamReadOnly = errors.New("a team's config repository is read only")
+)
+
+// TeamRepositoryGrant is a repository the provider confirmed the person may give their team.
+type TeamRepositoryGrant struct {
+	InstallationID                              int64
+	RepositoryID, DisplayName, CloneURL, Branch string
+}
+
+type TeamConfigRepository struct {
+	RepositoryID  string    `json:"repository_id"`
+	DisplayName   string    `json:"display_name"`
+	URL           string    `json:"url"`
+	DefaultBranch string    `json:"default_branch"`
+	ConnectedBy   string    `json:"connected_by,omitempty"`
+	ConnectedAt   time.Time `json:"connected_at"`
+	// State is connected, or ended when GitHub no longer lets Paperboat read it: connecting it again repairs it.
+	State        string `json:"state"`
+	MachineCount int    `json:"machine_count"`
+}
+
+func (s *ConfigAssignmentService) SetTeamRepositoryCheck(check func(ctx context.Context, userID, repositoryID string) (TeamRepositoryGrant, error)) {
+	s.teamRepositoryCheck = check
+}
+
+// teamManagerTx refuses everyone but the team's owner and admins.
+func teamManagerTx(ctx context.Context, tx *db.Tx, userID, teamID string) error {
+	err := workspace.ValidateTx(ctx, tx, userID, workspace.Scope{ID: teamID, TeamID: teamID})
+	if workspace.Refused(err) {
+		return ErrAssignmentForbidden
+	}
+	if err != nil {
+		return err
+	}
+	var manager bool
+	err = tx.QueryRow(ctx, `SELECT team_role_allows(CASE WHEN t.owner_account=$2 THEN 'owner' ELSE m.role END,'settings.manage')
+ FROM teams t JOIN team_members m USING(team_id) WHERE t.team_id=$1 AND m.account_id=$2 AND m.active AND t.deleted_at IS NULL`, teamID, userID).Scan(&manager)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if !manager {
+		return ErrAssignmentForbidden
+	}
+	return nil
+}
+
+func (s *ConfigAssignmentService) TeamRepositories(ctx context.Context, userID, teamID string) ([]TeamConfigRepository, error) {
+	var out []TeamConfigRepository
+	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		out = []TeamConfigRepository{}
+		if err := teamManagerTx(ctx, tx, userID, teamID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT c.external_repository_id,c.display_name,c.clone_url,c.default_branch,coalesce(nullif(u.display_name,''),u.primary_email,''),c.connected_at,
+ CASE WHEN c.ended_at IS NULL THEN 'connected' ELSE 'ended' END,
+ (SELECT count(*) FROM control_config_assignments a JOIN control_config_repositories r ON r.id=a.repository_id JOIN live_user_machines m ON m.id=a.machine_id
+  WHERE a.adopted_team_id=c.team_id AND a.revoked_at IS NULL AND r.external_repository_id=c.external_repository_id)::int
+ FROM team_config_repositories c LEFT JOIN users u ON u.id=c.connected_by WHERE c.team_id=$1 ORDER BY lower(c.display_name),c.external_repository_id`, teamID)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (r TeamConfigRepository, err error) {
+			return r, row.Scan(&r.RepositoryID, &r.DisplayName, &r.URL, &r.DefaultBranch, &r.ConnectedBy, &r.ConnectedAt, &r.State, &r.MachineCount)
+		})
+		return err
+	})
+	return out, err
+}
+
+// ConnectTeamRepository gives the team a repository userID administers on GitHub, or repairs a connection that ended.
+func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, userID, teamID, repositoryID string) error {
+	if s.teamRepositoryCheck == nil {
+		return ErrAssignmentUnavailable
+	}
+	manager := func(ctx context.Context, tx *db.Tx) error { return teamManagerTx(ctx, tx, userID, teamID) }
+	if err := s.store.InTx(ctx, manager); err != nil {
+		return err
+	}
+	grant, err := s.teamRepositoryCheck(ctx, userID, repositoryID)
+	if err != nil {
+		return err
+	}
+	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockFor(ctx, tx, teamID); err != nil {
+			return err
+		}
+		if err := manager(ctx, tx); err != nil {
+			return err
+		}
+		var others int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_config_repositories WHERE team_id=$1 AND external_repository_id<>$2`, teamID, grant.RepositoryID).Scan(&others); err != nil {
+			return err
+		}
+		if others >= maxTeamConfigRepositories {
+			return ErrTeamRepositoryLimit
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by)
+ VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(team_id,external_repository_id) DO UPDATE SET installation_id=EXCLUDED.installation_id,display_name=EXCLUDED.display_name,
+ clone_url=EXCLUDED.clone_url,default_branch=EXCLUDED.default_branch,connected_by=EXCLUDED.connected_by,connected_at=now(),ended_at=NULL`,
+			teamID, grant.RepositoryID, grant.InstallationID, grant.DisplayName, grant.CloneURL, grant.Branch, userID); err != nil {
+			return err
+		}
+		// Machines that were told the repository is unreachable wait for this.
+		rows, err := tx.Query(ctx, `SELECT a.machine_id FROM control_config_assignments a JOIN control_config_repositories r ON r.id=a.repository_id
+ WHERE a.adopted_team_id=$1 AND a.revoked_at IS NULL AND r.external_repository_id=$2`, teamID, grant.RepositoryID)
+		if err != nil {
+			return err
+		}
+		machines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for chunk := range slices.Chunk(machines, 1024) {
+			if err := machineevents.Publish(ctx, tx, chunk, machineevents.TopicConfig); err != nil {
+				return err
+			}
+		}
+		return s.auditTeamRepositoryTx(ctx, tx, userID, teamID, "config.team_repository_connected", grant.RepositoryID)
+	})
+}
+
+// DisconnectTeamRepository ends the team's connection; the machines that use it stop syncing now.
+func (s *ConfigAssignmentService) DisconnectTeamRepository(ctx context.Context, userID, teamID, repositoryID string) error {
+	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockFor(ctx, tx, teamID); err != nil {
+			return err
+		}
+		if err := teamManagerTx(ctx, tx, userID, teamID); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM team_config_repositories WHERE team_id=$1 AND external_repository_id=$2`, teamID, repositoryID)
+		if err != nil || tag.RowsAffected() == 0 { // already gone is what was asked
+			return err
+		}
+		rows, err := tx.Query(ctx, `UPDATE control_config_repositories SET state='disconnected',disconnected_at=now(),version=version+1,updated_at=now()
+ WHERE credential_capability=$3 AND authorization_ref=$1 AND external_repository_id=$2 AND state='active' RETURNING id`, teamID, repositoryID, teamRepositoryCapability)
+		if err != nil {
+			return err
+		}
+		used, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, id := range used { // one per member and branch
+			if err := endRepositoryUseTx(ctx, tx, id, s.clock().UTC()); err != nil {
+				return err
+			}
+		}
+		return s.auditTeamRepositoryTx(ctx, tx, userID, teamID, "config.team_repository_disconnected", repositoryID)
+	})
+}
+
+func (s *ConfigAssignmentService) auditTeamRepositoryTx(ctx context.Context, tx *db.Tx, userID, teamID, action, repositoryID string) error {
+	return teams.AuditTx(ctx, tx, userID, teamID, action, fmt.Sprintf("%s:%s:%d", action, repositoryID, s.clock().UnixNano()), map[string]any{"repository_id": repositoryID})
+}
+
+// repositoryAddress is a Git address without what does not tell two repositories apart, so a policy's
+// https://git.example.test/Acme/dotfiles and git@git.example.test:acme/dotfiles.git name the same one.
+func repositoryAddress(raw string) string {
+	address := strings.ToLower(strings.TrimSpace(raw))
+	if _, rest, ok := strings.Cut(address, "://"); ok {
+		address = rest
+	} else {
+		address = strings.Replace(address, ":", "/", 1)
+	}
+	if at := strings.IndexByte(address, '@'); at >= 0 && at < strings.IndexByte(address+"/", '/') {
+		address = address[at+1:]
+	}
+	return strings.TrimSuffix(strings.TrimRight(address, "/"), ".git")
+}
+
+// teamRepositoryForRule finds the repository the team connected at the rule's address and gives the machine's owner
+// their row of it; "" when the team connected none there.
+func teamRepositoryForRule(ctx context.Context, store *db.DB, userID string, rule ConfigMachineRuleView) (string, error) {
+	rows, err := store.Pool().Query(ctx, `SELECT external_repository_id,display_name,clone_url FROM paperboat.team_config_repositories WHERE team_id=$1`, rule.TeamID)
+	if err != nil {
+		return "", err
+	}
+	type connected struct{ ID, Name, URL string }
+	repositories, err := pgx.CollectRows(rows, pgx.RowToStructByPos[connected])
+	if err != nil {
+		return "", err
+	}
+	at := slices.IndexFunc(repositories, func(r connected) bool { return repositoryAddress(r.URL) == repositoryAddress(rule.Repository) })
+	if at < 0 {
+		return "", nil
+	}
+	repository, ref := repositories[at], rule.TeamID+":"+repositories[at].ID+":"+rule.Branch
+	id, err := randomHex("repository")
+	if err != nil {
+		return "", err
+	}
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_config_repositories AS r
+ (id,owner_user_id,provider,external_ref,display_name,external_repository_id,clone_url,publish_url,default_branch,authorization_ref,credential_capability)
+ VALUES($1,$2,'github',$3,$4,$5,$6,$6,$7,$8,$9)
+ ON CONFLICT (owner_user_id,provider,external_ref) DO UPDATE SET display_name=EXCLUDED.display_name,clone_url=EXCLUDED.clone_url,publish_url=EXCLUDED.publish_url,
+  state='active',disconnected_at=NULL,version=r.version+1,updated_at=now()
+ WHERE (r.state,r.display_name,r.clone_url) IS DISTINCT FROM ('active',EXCLUDED.display_name,EXCLUDED.clone_url)`,
+		id, userID, ref, repository.Name, repository.ID, repository.URL, rule.Branch, rule.TeamID, teamRepositoryCapability); err != nil {
+		return "", err
+	}
+	err = store.SQL().QueryRowContext(ctx, `SELECT id FROM paperboat.control_config_repositories WHERE owner_user_id=$1 AND provider='github' AND external_ref=$2`, userID, ref).Scan(&id)
+	return id, err
+}
+
+// ConfigRepositoryTeam is the team whose connection reads the repository, "" for an owner's own repository.
+func ConfigRepositoryTeam(repository dbsqlc.ControlConfigRepository) string {
+	if repository.CredentialCapability.String != teamRepositoryCapability {
+		return ""
+	}
+	return repository.AuthorizationRef.String
+}
+
+// allows is what the policy says about the machine using this repository now.
+func (rule ConfigMachineRuleView) allows(repository dbsqlc.ControlConfigRepository) bool {
+	return rule.RepositoryID == repository.ID || ConfigRepositoryTeam(repository) == "" && rule.AllowOtherRepository
+}
+
+// repositoryRefused is why userID may not use the repository: their SSO sign-in in the team that connected it is due (then
+// no policy of the team counts for them), or the policy does not give it to the machine.
+func repositoryRefused(ctx context.Context, store *db.DB, userID string, repository dbsqlc.ControlConfigRepository) error {
+	if err := askRepositoryTeam(ctx, store, userID, repository); err != nil {
+		return err
+	}
+	return ErrAssignmentRepositoryRefused
+}
+
+// askRepositoryTeam asks for the SSO sign-in of the team that connected the repository. It decides nothing else.
+func askRepositoryTeam(ctx context.Context, store *db.DB, userID string, repository dbsqlc.ControlConfigRepository) error {
+	team := ConfigRepositoryTeam(repository)
+	if team == "" {
+		return nil
+	}
+	if err := workspace.Validate(ctx, store, userID, workspace.Scope{ID: team, TeamID: team}); err != nil && !workspace.Refused(err) {
+		return err
+	}
+	return nil
+}
+
+// ownerMayReadTeamRepository reports whether the policy gives the repository to one of the person's machines now.
+func ownerMayReadTeamRepository(ctx context.Context, store *db.DB, userID string, repository dbsqlc.ControlConfigRepository) (bool, error) {
+	rows, err := store.Pool().Query(ctx, `SELECT m.id FROM paperboat.live_user_machines m WHERE m.user_id=$1 AND paperboat.team_machine_bound_for($1,$2,m.id)`, userID, ConfigRepositoryTeam(repository))
+	if err != nil {
+		return false, err
+	}
+	machines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, err
+	}
+	for _, machine := range machines {
+		if rule, err := machineRule(ctx, store, userID, machine); err != nil || rule.RepositoryID == repository.ID {
+			return err == nil, err
+		}
+	}
+	return false, nil
+}
+
+// issueTeam makes the credential for a repository a team connected, and keeps on the connection whether GitHub still
+// lets Paperboat read it.
+func (s *ConfigRepositoryAccessService) issueTeam(ctx context.Context, repository dbsqlc.ControlConfigRepository) (ScopedRepositoryCredential, error) {
+	team, external := ConfigRepositoryTeam(repository), repository.ExternalRepositoryID.String
+	var installation int64
+	var ended bool
+	var connectedAt time.Time
+	err := s.store.SQL().QueryRowContext(ctx, `SELECT installation_id,ended_at IS NOT NULL,connected_at FROM paperboat.team_config_repositories WHERE team_id=$1 AND external_repository_id=$2`, team, external).Scan(&installation, &ended, &connectedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ScopedRepositoryCredential{}, ErrConfigRepositoryUnreachable
+	}
+	if err != nil {
+		return ScopedRepositoryCredential{}, err
+	}
+	issued, issueErr := s.issuer.IssueTeamRepositoryAccess(ctx, installation, external)
+	if gone := errors.Is(issueErr, ErrConfigRepositoryUnreachable); gone != ended && (gone || issueErr == nil) {
+		// connected_at: not over a connection made again meanwhile.
+		_, err = s.store.SQL().ExecContext(ctx, `UPDATE paperboat.team_config_repositories SET ended_at=CASE WHEN $4 THEN now() END WHERE team_id=$1 AND external_repository_id=$2 AND connected_at=$3`, team, external, connectedAt, gone)
+	}
+	return issued, errors.Join(issueErr, err)
+}

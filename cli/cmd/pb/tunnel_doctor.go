@@ -34,7 +34,7 @@ func collectTunnelDoctorLocalReport(ctx context.Context) (localDoctorReport, err
 		return localDoctorReport{}, err
 	}
 	report := localDoctorReport{HostRuntime: "unavailable", IdentityState: "unavailable", CredentialState: "unavailable"}
-	stateRoot, err := previewRuntimeStateRoot()
+	stateRoot, err := localRuntimeStateRoot()
 	if err != nil {
 		return report, nil
 	}

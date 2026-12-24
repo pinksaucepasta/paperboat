@@ -64,7 +64,7 @@ func NewConnections(ctx context.Context, catalog Catalog, active Descriptor, sta
 	return connections, nil
 }
 
-func (c *Connections) archiveMetadata(ctx context.Context, generation string) (workloadbridge.ArchiveMetadata, error) {
+func (c *Connections) archiveMetadata(ctx context.Context, generation string, held bool) (workloadbridge.ArchiveMetadata, error) {
 	// This authenticated reader runs in the current unprivileged owner. No
 	// archived native process needs to start for global admission or listing.
 	c.mu.Lock()
@@ -73,7 +73,7 @@ func (c *Connections) archiveMetadata(ctx context.Context, generation string) (w
 	if client == nil {
 		return workloadbridge.ArchiveMetadata{}, session.ErrOwnerUnavailable
 	}
-	return client.ReadArchiveMetadata(ctx, generation)
+	return client.ReadArchiveMetadata(ctx, generation, held)
 }
 func sameAccount(a, b Descriptor) bool {
 	return a.Instance == b.Instance && a.RuntimeRoot == b.RuntimeRoot && a.UID == b.UID && a.GID == b.GID && a.OwnerSID == b.OwnerSID

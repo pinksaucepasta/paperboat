@@ -43,8 +43,8 @@ func TestProducerRecordsTypedSignalsWithSafeIdentity(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := producer.RecordPreviewCleanup(PreviewCleanupInput{
-		Outcome: PreviewCleanupAlreadyClean, Identity: identity,
+	if err := producer.RecordLeaseCleanup(LeaseCleanupInput{
+		Outcome: LeaseCleanupAlreadyClean, Identity: identity,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -105,8 +105,8 @@ func TestProducerFailuresRecoverAndNeverRecordRawInput(t *testing.T) {
 		ResourceKind: "route", ResourceID: "customer.example.test", OperationID: "Bearer-secret",
 		IDs: sharedtelemetry.SafeIDs{RouteID: "customer.example.test", RequestID: "token=never"},
 	}
-	if err := producer.RecordPreviewCleanup(PreviewCleanupInput{
-		Outcome:  PreviewCleanupFailed,
+	if err := producer.RecordLeaseCleanup(LeaseCleanupInput{
+		Outcome:  LeaseCleanupFailed,
 		Identity: unsafe,
 	}); err != nil {
 		t.Fatal(err)

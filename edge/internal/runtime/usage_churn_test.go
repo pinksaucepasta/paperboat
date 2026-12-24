@@ -25,7 +25,7 @@ func TestUsageChurnNeverRefusesAStreamAndKeepsTheQueueFlat(t *testing.T) {
 	for tick := 0; tick < ticks; tick++ {
 		now = now.Add(time.Second)
 		for i := 0; i < perTick; i++ {
-			route := fmt.Sprintf("preview_%d_%d", tick, i)
+			route := fmt.Sprintf("tunnel_%d_%d", tick, i)
 			if err := meter.Record("env", route, 1, 100, 0, "authority"); err != nil {
 				t.Fatalf("tick %d: stream refused: %v", tick, err)
 			}

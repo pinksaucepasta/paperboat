@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
 type AvailabilityPolicy struct {
@@ -51,6 +52,10 @@ type ConfigMachineRule struct {
 	Branch       string `json:"branch"`
 	RepositoryID string `json:"repository_id"`
 	State        string `json:"state"`
+	// AllowOtherRepository false: the server refuses another repository for this machine.
+	AllowOtherRepository bool `json:"allow_other_repository"`
+	// ReadOnly: the team's GitHub connection reads the repository, and nothing is written to it.
+	ReadOnly bool `json:"read_only"`
 }
 
 type ConfigWarningFacts struct {
@@ -103,8 +108,25 @@ type ConfigRepositoryCandidate struct {
 	DefaultBranch string `json:"default_branch"`
 }
 
-func (c *Client) ConfigRepositoryCandidates(ctx context.Context) ([]ConfigRepositoryCandidate, error) {
-	return collectCursorInventory[ConfigRepositoryCandidate](ctx, c, "/v1/config-repositories/candidates")
+// ConfigRepositoryAccountFailure is a connected GitHub account whose repositories could not be listed.
+type ConfigRepositoryAccountFailure struct {
+	Login   string `json:"login"`
+	Message string `json:"message"`
+}
+
+// ConfigRepositoryCandidates lists the repositories of all connected GitHub accounts, each once, and the accounts that
+// could not be listed.
+func (c *Client) ConfigRepositoryCandidates(ctx context.Context) ([]ConfigRepositoryCandidate, []ConfigRepositoryAccountFailure, error) {
+	listed, failed, err := clientapi.CollectCursorInventory[ConfigRepositoryCandidate, ConfigRepositoryAccountFailure](ctx, c.inventoryRequest(), "/v1/config-repositories/candidates")
+	seen := map[string]bool{}
+	items := []ConfigRepositoryCandidate{}
+	for _, item := range listed { // two accounts can reach one repository
+		if !seen[item.ExternalID] {
+			seen[item.ExternalID] = true
+			items = append(items, item)
+		}
+	}
+	return items, failed, err
 }
 
 func (c *Client) ConnectConfigRepository(ctx context.Context, candidate ConfigRepositoryCandidate) (ConfigRepository, error) {
@@ -153,58 +175,6 @@ func (c *Client) ApproveConfigPullRevision(ctx context.Context, machineID, revis
 	var out ConfigAssignment
 	err := c.do(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/config-assignment/approve", map[string]any{"remote_revision": revision, "expected_version": expectedVersion}, &out)
 	return out, err
-}
-
-type ConfigTeamDefault struct {
-	TeamID               string `json:"team_id"`
-	Provider             string `json:"provider"`
-	ExternalRepositoryID string `json:"external_repository_id"`
-	DisplayName          string `json:"display_name"`
-	Branch               string `json:"branch"`
-	Version              int64  `json:"version"`
-	RepositoryID         string `json:"repository_id,omitempty"`
-	AdoptedVersion       int64  `json:"adopted_version,omitempty"`
-	UpdatePending        bool   `json:"update_pending,omitempty"`
-}
-
-// ConfigTeamDefault sends team default requests to the team they name, whatever workspace the command selected: the server
-// refuses them elsewhere with 409 workspace_target_conflict.
-func (c *Client) ConfigTeamDefault(ctx context.Context, teamID string) (ConfigTeamDefault, error) {
-	var out ConfigTeamDefault
-	scoped, err := c.teamWorkspace(teamID)
-	if err != nil {
-		return out, err
-	}
-	err = scoped.do(ctx, http.MethodGet, "/v1/teams/"+url.PathEscape(teamID)+"/config-default", nil, &out)
-	return out, err
-}
-
-func (c *Client) SetConfigTeamDefault(ctx context.Context, teamID, repositoryID string, expectedVersion int64) (ConfigTeamDefault, error) {
-	var out ConfigTeamDefault
-	scoped, err := c.teamWorkspace(teamID)
-	if err != nil {
-		return out, err
-	}
-	err = scoped.do(ctx, http.MethodPut, "/v1/teams/"+url.PathEscape(teamID)+"/config-default", map[string]any{"repository_id": repositoryID, "expected_version": expectedVersion}, &out)
-	return out, err
-}
-
-func (c *Client) AdoptConfigTeamDefault(ctx context.Context, teamID string, version int64) (ConfigTeamDefault, error) {
-	var out ConfigTeamDefault
-	scoped, err := c.teamWorkspace(teamID)
-	if err != nil {
-		return out, err
-	}
-	err = scoped.do(ctx, http.MethodPut, "/v1/config-sync/team-default-adoption", map[string]any{"team_id": teamID, "default_version": version}, &out)
-	return out, err
-}
-
-func (c *Client) UnadoptConfigTeamDefault(ctx context.Context, teamID string) error {
-	scoped, err := c.teamWorkspace(teamID)
-	if err != nil {
-		return err
-	}
-	return scoped.do(ctx, http.MethodDelete, "/v1/config-sync/team-default-adoption", nil, nil)
 }
 
 func (c *Client) UnassignConfig(ctx context.Context, machineID string, expectedVersion int64) error {

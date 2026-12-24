@@ -87,7 +87,7 @@ func NewIndependentSessionOwner(ctx context.Context, d sessionowner.Descriptor, 
 		return nil, err
 	}
 	r := runtimeconfig.DefaultResources
-	archiveReader, err := sessionowner.NewArchiveReader(catalogRoot, d, r.MaxSessions)
+	archiveReader, err := sessionowner.NewArchiveReader(catalogRoot, d)
 	if err != nil {
 		return nil, err
 	}

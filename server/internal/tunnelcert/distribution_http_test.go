@@ -199,7 +199,7 @@ func TestDistributionHubBindsPullToAuthenticatedNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := DistributionRequest{Certificate: StoredCertificate{
-		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "preview.example.test",
+		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "tunnel.example.test",
 		DomainGeneration: 1, CertificateGeneration: 1, Fingerprint: [32]byte{1}, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: now.Add(24 * time.Hour),
 	}, Target: DistributionTarget{NodeID: "edge_01", ProcessEpoch: "epoch_0001", Generation: 1}}
 	if _, err := hub.enqueue(context.Background(), "stage", request); err != nil {
@@ -385,14 +385,14 @@ func TestDistributionMessageTTLIsIndependentFromCertificateExpiry(t *testing.T) 
 	}
 	certificateExpiry := now.Add(90 * 24 * time.Hour)
 	request := DistributionRequest{Certificate: StoredCertificate{
-		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "preview.example.test",
+		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "tunnel.example.test",
 		DomainGeneration: 1, CertificateGeneration: 1, Fingerprint: [32]byte{1}, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: certificateExpiry,
 	}, Target: DistributionTarget{NodeID: "edge_01", ProcessEpoch: "epoch_0001", Generation: 1}}
 	if _, err := hub.enqueue(context.Background(), "stage", request); err != nil {
 		t.Fatal(err)
 	}
 	message, err := hub.enqueue(context.Background(), "activate", DistributionRequest{Certificate: StoredCertificate{
-		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "preview.example.test",
+		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "tunnel.example.test",
 		DomainGeneration: 1, CertificateGeneration: 1, Fingerprint: [32]byte{1}, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: certificateExpiry,
 	}, Target: DistributionTarget{NodeID: "edge_01", ProcessEpoch: "epoch_0001", Generation: 1}})
 	if err != nil {
@@ -407,7 +407,7 @@ func TestDistributionMessageTTLIsIndependentFromCertificateExpiry(t *testing.T) 
 
 	now = now.Add(maxDistributionLifetime + time.Second)
 	if err := hub.waitStatus(context.Background(), distributionKey("activate", DistributionRequest{Certificate: StoredCertificate{
-		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "preview.example.test",
+		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "tunnel.example.test",
 		DomainGeneration: 1, CertificateGeneration: 1, Fingerprint: [32]byte{1},
 	}, Target: DistributionTarget{NodeID: "edge_01", ProcessEpoch: "epoch_0001", Generation: 1}}), "active"); err == nil {
 		t.Fatal("expired transport message remained waitable")
@@ -427,7 +427,7 @@ func TestDistributionHubExpiresAndWipesPendingActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := DistributionRequest{Certificate: StoredCertificate{
-		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "preview.example.test",
+		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "tunnel.example.test",
 		DomainGeneration: 1, CertificateGeneration: 1, Fingerprint: [32]byte{1}, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour),
 	}, Bundle: CertificateBundle{CertificatePEM: []byte("certificate-secret"), PrivateKeyPEM: []byte("private-key-secret")}, Target: DistributionTarget{NodeID: "edge_01", ProcessEpoch: "epoch_0001", Generation: 1}}
 	if _, err := hub.enqueue(context.Background(), "stage", request); err != nil {
@@ -465,7 +465,7 @@ func TestDistributionHubAcceptsMoreThan4096PendingActions(t *testing.T) {
 	}
 	for index := 0; index < 4097; index++ {
 		request := DistributionRequest{Certificate: StoredCertificate{
-			ID: fmt.Sprintf("certificate_%05d", index), AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "preview.example.test",
+			ID: fmt.Sprintf("certificate_%05d", index), AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "tunnel.example.test",
 			DomainGeneration: 1, CertificateGeneration: 1, Fingerprint: [32]byte{1}, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour),
 		}, Bundle: CertificateBundle{CertificatePEM: []byte("certificate"), PrivateKeyPEM: []byte("private-key")}, Target: DistributionTarget{NodeID: fmt.Sprintf("edge_%02d", index/64), ProcessEpoch: "epoch_0001", Generation: 1}}
 		if _, err := hub.enqueue(context.Background(), "stage", request); err != nil {
@@ -497,7 +497,7 @@ func TestDistributionHubPagesPendingMessagesWithStableCursor(t *testing.T) {
 	}
 	for index := 0; index < maxDistributionMessages+1; index++ {
 		request := DistributionRequest{Certificate: StoredCertificate{
-			ID: fmt.Sprintf("certificate_%03d", index), AccountID: fmt.Sprintf("account_%02d", index/64), TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "preview.example.test",
+			ID: fmt.Sprintf("certificate_%03d", index), AccountID: fmt.Sprintf("account_%02d", index/64), TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "tunnel.example.test",
 			DomainGeneration: 1, CertificateGeneration: uint64(index + 1), Fingerprint: [32]byte{byte(index + 1)}, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour),
 		}, Target: DistributionTarget{NodeID: "edge_01", ProcessEpoch: "epoch_0001", Generation: uint64(index + 1)}}
 		if _, err := hub.enqueue(context.Background(), "stage", request); err != nil {
@@ -553,7 +553,7 @@ func TestDistributionHubRejectsActionsWithoutExactStageAndCloseWakesWaiters(t *t
 		t.Fatal(err)
 	}
 	request := DistributionRequest{Certificate: StoredCertificate{
-		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "preview.example.test",
+		ID: "certificate_01", AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "tunnel.example.test",
 		DomainGeneration: 1, CertificateGeneration: 1, Fingerprint: [32]byte{1}, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour),
 	}, Target: DistributionTarget{NodeID: "edge_01", ProcessEpoch: "epoch_0001", Generation: 1}}
 	if _, err := hub.enqueue(context.Background(), "activate", request); !errors.Is(err, ErrDistributionTransportStale) {
@@ -634,7 +634,7 @@ func (c cancelAwareCredentials) RuntimeCredential(context.Context, string) (stri
 func (cancelAwareCredentials) IsSelfHosted(context.Context, string) (bool, error) { return false, nil }
 
 // An edge cancels its on-demand certificate request when the client TLS handshake behind it ends. The hub must
-// answer 499 and report nothing (production logged these as 503 control_unavailable after every new preview
+// answer 499 and report nothing (production logged these as 503 control_unavailable after every new temporary tunnel
 // certificate, on .6, .7 and .8); a real credential outage on a live request is still 503 and reported.
 func TestDistributionRequestCancelledByTheEdgeIsNotAControlPlaneFailure(t *testing.T) {
 	store := distributionFaultStore{records: make(chan supportreport.Record, 4)}
@@ -660,7 +660,7 @@ func TestDistributionRequestCancelledByTheEdgeIsNotAControlPlaneFailure(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		request := httptest.NewRequest(http.MethodPost, CertificateDistributionRequestPath, strings.NewReader(`{"hostname":"fresh-preview.example.test"}`))
+		request := httptest.NewRequest(http.MethodPost, CertificateDistributionRequestPath, strings.NewReader(`{"hostname":"fresh-tunnel.example.test"}`))
 		request.Header.Set("Authorization", "Bearer a-self-hosted-edge-runtime-credential-0123456789")
 		request.Header.Set("X-Paperboat-Edge-Node-ID", "edge_01")
 		reference = supportreport.NewReference()
@@ -693,7 +693,7 @@ func TestDistributionRequestCancelledByTheEdgeIsNotAControlPlaneFailure(t *testi
 	}
 }
 
-// Both edges request a new preview's exact leaf during its first handshakes. Production 2026.11.05.8 answered every
+// Both edges request a new temporary tunnel's exact leaf during its first handshakes. Production 2026.11.05.8 answered every
 // request that arrived during the issuance 503 (17 in two bursts), so those handshakes failed. Now a request that
 // finds the leaf already being issued waits for that issuance (certmagic's on-demand wait) and gets the certificate:
 // two concurrent requests, one issuance, both succeed, nothing reported. Only a wait that runs out is a 409 (typed,
@@ -726,7 +726,7 @@ func TestDistributionOnDemandWaitsForTheLeafAlreadyBeingIssued(t *testing.T) {
 		return hub
 	}
 	send := func(hub *DistributionHub, edge string, ctx context.Context) int {
-		body, _ := json.Marshal(distributionRequest{Hostname: "fresh-preview.example.test"})
+		body, _ := json.Marshal(distributionRequest{Hostname: "fresh-tunnel.example.test"})
 		request := httptest.NewRequest(http.MethodPost, CertificateDistributionRequestPath, bytes.NewReader(body)).WithContext(ctx)
 		request.Header.Set("Authorization", "Bearer "+edge+"-runtime-credential")
 		request.Header.Set("Content-Type", "application/json")

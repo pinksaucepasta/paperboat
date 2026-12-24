@@ -32,6 +32,8 @@ type LoginCompletion struct {
 	AllowAccountChange bool
 	// ServerAuthorized is set for API token and recipe logins (config.Profile.ServerAuthorized).
 	ServerAuthorized bool
+	// Me is the account the caller has just read with this Credential; nil: CompleteLogin reads it.
+	Me *api.Me
 }
 
 // CompleteLogin enrolls the authenticated endpoint before activating its local
@@ -45,8 +47,10 @@ func CompleteLogin(ctx context.Context, r LoginCompletion) (config.Profile, erro
 	if err != nil {
 		return config.Profile{}, err
 	}
-	me, err := r.Client.Me(ctx)
-	if err != nil {
+	var me api.Me
+	if r.Me != nil {
+		me = *r.Me
+	} else if me, err = r.Client.Me(ctx); err != nil {
 		return config.Profile{}, fmt.Errorf("validate CLI session: %w", err)
 	}
 	if strings.TrimSpace(me.ID) == "" || me.Status != "active" {

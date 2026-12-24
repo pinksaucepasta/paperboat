@@ -82,7 +82,7 @@ func validHostname(s string) bool {
 	return strings.ContainsFunc(labels[len(labels)-1], func(r rune) bool { return r >= 'a' && r <= 'z' })
 }
 
-// Host is the tunnel name of a node. nodeLabel is the first DNS label of the node's NodeName ("<region>-<label>");
+// Host is the tunnel name of a node. nodeLabel is the first DNS label of the node's NodeName (its ID);
 // runtimeBaseDomain is the edge's runtime_base_domain, whose platform wildcard certificate every edge already
 // serves. This is the only place the name is decided: the server publishes it and the edge answers for it.
 func Host(nodeLabel, runtimeBaseDomain string) (string, error) {

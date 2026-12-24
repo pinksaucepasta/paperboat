@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,12 +12,34 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
 
+// Root's uninstall names the folder the login user's own pb says, and the default when that pb cannot answer.
+func TestRootUninstallAsksTheLoginUsersPbForTheInbox(t *testing.T) {
+	home := t.TempDir()
+	previousInstall, previousOutput := readInstall, loginUserOutput
+	t.Cleanup(func() { readInstall, loginUserOutput = previousInstall, previousOutput })
+	readInstall = func() (statedir.Install, error) {
+		return statedir.Install{LoginUser: "alice", UID: 1000, Home: home}, nil
+	}
+	chosen := filepath.Join(home, "incoming")
+	for answer, want := range map[string]string{chosen + "\n": chosen, "relative": inbox.DefaultBelow(home), "/": inbox.DefaultBelow(home), "": inbox.DefaultBelow(home)} {
+		loginUserOutput = func(context.Context, string, ...string) ([]byte, error) {
+			if answer == "" {
+				return nil, errors.New("not added to an account")
+			}
+			return []byte(answer), nil
+		}
+		if got := loginUserInboxes(t.Context()); !slices.Equal(got, []string{want}) {
+			t.Fatalf("answer %q gave %v, want %q", answer, got, want)
+		}
+	}
+}
+
 // L20: root's uninstall resolves the login user's Inbox from the install record (not root's home), and names it when
 // it holds received files, without deleting anything in the home.
 func TestRootUninstallNamesTheLoginUsersKeptInbox(t *testing.T) {
 	home := t.TempDir()
 	paths := inboxesOf(statedir.Install{LoginUser: "alice", UID: 1000, Home: home})
-	want := filepath.Join(home, "Paperboat", "Inbox")
+	want := inbox.DefaultBelow(home)
 	if !slices.Equal(paths, []string{want}) {
 		t.Fatalf("inbox paths %v, want %v", paths, want)
 	}

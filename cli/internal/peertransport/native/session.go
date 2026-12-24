@@ -12,7 +12,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net"
-	"net/http"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -25,7 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 	"github.com/quic-go/quic-go"
-	"github.com/quic-go/quic-go/http3"
 )
 
 type Session struct {
@@ -44,8 +42,6 @@ type Session struct {
 	closing       atomic.Bool
 	unconfirmed   atomic.Bool // dropped because the server never confirmed it (watchConfirmation)
 	err           error
-	scopeMu       sync.Mutex
-	http3Scope    *scopeKey
 	carrier       *admission.Lease
 
 	// A shared session (Owner.DialShared) is one QUIC association many callers open streams on. The association itself
@@ -97,58 +93,7 @@ func (s *Session) sessionContext() context.Context {
 	return s.quic.Connection.Context()
 }
 
-// OpenAuthorizedHTTP3 validates native network admission and exposes the
-// preview-class connection exclusively to HTTP/3. The canonical operation
-// credential is carried by the CONNECT request, not a competing raw stream.
-func (s *Session) OpenAuthorizedHTTP3(ctx context.Context, header streamauth.Header, accessSessionID string) (http.RoundTripper, error) {
-	if ctx == nil || header.Consumer != "private_http" || !s.IsPrivateHTTP3() || !s.owner.authority.Allows(s.peerID, accessSessionID, "private_access", "dial") {
-		return nil, tailnet.ErrAdmission
-	}
-	if err := s.bindHTTP3Scope(accessSessionID, "dial", time.Unix(header.DeadlineUnix, 0)); err != nil {
-		return nil, err
-	}
-	return (&http3.Transport{}).NewClientConn(s.quic.Connection), nil
-}
-
-func (s *Session) IsPrivateHTTP3() bool {
-	return s != nil && s.quic != nil && s.quic.Connection.ConnectionState().TLS.NegotiatedProtocol == PrivateHTTP3ALPN
-}
-
-func (s *Session) HTTP3Connection() (*quic.Conn, error) {
-	if !s.IsPrivateHTTP3() {
-		return nil, ErrInvalid
-	}
-	return s.quic.Connection, nil
-
-}
-
-func (s *Session) AuthorizeHTTP3(ctx context.Context, header streamauth.Header, authorize func(context.Context, streamauth.Header) (string, error)) error {
-	if !s.IsPrivateHTTP3() || authorize == nil {
-		return ErrInvalid
-	}
-	if s.owner.catchUp != nil {
-		s.owner.catchUp(ctx)
-	}
-	var resource string
-	_, reason, err := s.authorizeIncoming(ctx, header, "private_access", func(ctx context.Context, h streamauth.Header) (string, error) {
-		var err error
-		resource, err = authorize(ctx, h)
-		return resource, err
-	})
-	if err != nil {
-		s.Deny(header, reason)
-		return err
-	}
-	if err := s.bindHTTP3Scope(resource, "accept", time.Unix(header.DeadlineUnix, 0)); err != nil {
-		s.Deny(header, DenyScope)
-		return err
-	}
-	return nil
-}
-
 var ErrStreamRejected = errors.New("native application stream rejected")
-
-var _ http.RoundTripper = (*http3.ClientConn)(nil)
 
 func newSession(owner *Owner, peerID string, binding tailnet.NetworkBinding, session *peerquic.Session) (*Session, error) {
 	s := &Session{owner: owner, peerID: peerID, binding: binding, quic: session}

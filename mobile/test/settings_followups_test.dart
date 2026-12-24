@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:paperboat/core/events.dart';
 import 'package:paperboat/ui/terminal/terminal_settings_screen.dart';
 
 import 'fake_core.dart';
@@ -44,6 +46,27 @@ void main() {
     await tester.tap(find.text('Send error reports'));
     await settle(tester);
     expect(core.errorReports, isTrue);
+  });
+
+  // The switch said "on" with a server that is not Paperboat's, although nothing was sent.
+  testWidgets('with another server the error reports switch is off and fixed', (
+    tester,
+  ) async {
+    const why = 'Your server isn’t run by Paperboat, so nothing is sent to us.';
+    final core = FakeCore();
+    final models = await pumpApp(tester, core, stored: {'errorReports': 'on'});
+    await openSettingsAt(tester, 'Send error reports');
+    SwitchListTile row() => tester.widget(
+      find.widgetWithText(SwitchListTile, 'Send error reports'),
+    );
+    expect(row().value, isTrue);
+    expect(find.text(why), findsNothing);
+    core.emit(const ReportsEvent(false));
+    await settle(tester);
+    expect(row().value, isFalse);
+    expect(row().onChanged, isNull);
+    expect(find.text(why), findsOneWidget);
+    expect(models.settings.errorReports, isTrue, reason: 'the choice is kept');
   });
 
   testWidgets(

@@ -131,7 +131,7 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := testServerConfig()
-	for name, value := range map[string]string{"workos-api-key": "sk_live_value", "certificates-dns-token": "cf_token_value",
+	for name, value := range map[string]string{"workos-api-key": "sk_live_value", "certificates-dns-settings": "cf_token_value",
 		"database-dsn": "postgres://paperboat:pgpassvalue@db.example.test/paperboat", "diagnostics-access-key": "diagaccessvalue"} {
 		if err := WriteServerSecret(dir, name, value); err != nil {
 			t.Fatal(err)
@@ -154,7 +154,7 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"--env-file " + ServerEnvFile(dir), "PAPERBOAT_RELEASE_BASE_URL=https://get.pb.example.test", "PAPERBOAT_RELEASE_DIRECTORY=/srv/paperboat-releases/current",
+	for _, want := range []string{"--env-file " + ServerEnvFile(dir), "PAPERBOAT_RELEASE_DIRECTORY=/srv/paperboat-releases/current",
 		"PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128", "PAPERBOAT_SENTRY_ENABLED=false", "--cap-drop ALL", "--read-only",
 		"src=" + ServerSecretsDir(dir) + ",dst=" + ServerSecretsDir(dir) + ",readonly", "/usr/local/bin/paperboat-server serve"} {
 		if !strings.Contains(server, want) {
@@ -181,9 +181,25 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	if !strings.Contains(server, "src="+ReleasesRoot+",dst=/srv/paperboat-releases,readonly") || !strings.Contains(proxy, "src="+ReleasesRoot+",dst=/srv/paperboat-releases,readonly") {
 		t.Errorf("the release origin is not mounted read-only: %s %s", server, proxy)
 	}
+	// Without published releases, as on every self-hosted server, there is no download name: nothing to point at this machine.
+	if file := caddyfile(c, serverRoute{Serving: serverSlots["a"]}); !strings.Contains(file, "api.pb.example.test {") || strings.Contains(file, "get.") || len(c.Hosts()) != 1 {
+		t.Errorf("Caddyfile without releases:\n%s", file)
+	}
+	publishTestReleases(t)
 	if file := caddyfile(c, serverRoute{Serving: serverSlots["a"]}); !strings.Contains(file, "api.pb.example.test {") || !strings.Contains(file, "get.pb.example.test {") || !strings.Contains(file, "root * /srv/paperboat-releases/current") ||
 		!strings.Contains(file, "email ops@example.test") || strings.Count(file, "reverse_proxy "+serverSlots["a"]+" {") != 2 || strings.Contains(file, "lb_policy") {
 		t.Errorf("Caddyfile:\n%s", file)
+	}
+}
+
+// publishTestReleases makes this installation the one that publishes the releases.
+func publishTestReleases(t *testing.T) {
+	t.Helper()
+	saved := ReleasesRoot
+	ReleasesRoot = t.TempDir()
+	t.Cleanup(func() { ReleasesRoot = saved })
+	if err := os.MkdirAll(filepath.Join(ReleasesRoot, "current", "tuf"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -344,6 +360,7 @@ func TestServerEnvFileComesBeforePbhsOwnSettings(t *testing.T) {
 // The API site keeps production's proxy rules: only read-only lists are compressed (BREACH), and /v1/edge/* requests
 // are logged at the proxy with their headers dropped; the download site has neither.
 func TestServerProxyCompressesListsAndLogsEdgeControlOnTheAPISiteOnly(t *testing.T) {
+	publishTestReleases(t)
 	file := caddyfile(testServerConfig(), serverRoute{Serving: serverSlots["a"]})
 	api, download, found := strings.Cut(file, "get.pb.example.test {")
 	if !found {

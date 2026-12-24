@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Production account probe (R-06): a real WorkOS password sign-in, a throwaway `pb auth login` approved by that browser
+"""Production account probe (R-06): a real WorkOS password sign-in, a throwaway `pb login` approved by that browser
 session and revoked again, and the sign-out. One JSON line per step like probe.sh (step, ok, seconds, error); exit 1 if any failed.
 Run every ACCOUNT_EVERY minutes by canary.py (WorkOS sign-ins are rate limited and mail new-device alerts: not every minute).
 The browser state and the CLI home live in one private temp directory that is removed on every exit path.
@@ -9,7 +9,7 @@ never printed), ACCOUNT_RUN (command prefix that runs its trailing arguments as 
 the container made by `CANARY_SERVER=<url> TOKEN_CMD= tools/probe/canary-setup.sh local pb-canary-pair canary-pair-1 <pb>`),
 ACCOUNT_SERVER (the control plane URL, passed as --server), ACCOUNT_RUN_SHELL=1 when ACCOUNT_RUN is an ssh command (arguments are quoted for its remote shell), PW_CHROMIUM, [PW_MODULE playwright-core index.mjs].
 Steps: signin (console_session.mjs password), pair (enrollment token from that session, the pair host joins as canary-pair-<epoch> and is
-seen online), login (CLI session revoked, a new `pb auth login` approved by the browser session, auth status signed in), cleanup (the CLI session
+seen online), login (CLI session revoked, a new `pb login` approved by the browser session, auth status signed in), cleanup (the CLI session
 logged out, the pair host's daemon stopped, then every canary-pair-* machine revoked by exact id; runs on every path, also sweeps what a killed run left), signout (console_signout.mjs: /api/v1/me is 401 afterwards).
 """
 import json, os, re, shlex, shutil, subprocess, sys, tempfile, time
@@ -93,7 +93,7 @@ def logged_in():
 
 
 def cli_login(state):
-    process = subprocess.Popen(pb_argv("auth", "login", "--no-browser", "--json"),
+    process = subprocess.Popen(pb_argv("login", "--no-browser", "--json"),
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         approval = json.loads(process.stdout.readline())
@@ -102,7 +102,7 @@ def cli_login(state):
             raise RuntimeError(f"login did not ask for browser approval ({approval.get('state')})")
         node(SMOKE / "approve_cli_login.mjs", approval["approval_url"], extra={"STATE": state}, timeout=120)
         if process.wait(timeout=90):
-            raise RuntimeError(f"pb auth login exited {process.returncode}: {(process.stdout.read() + process.stderr.read())[-400:]}")
+            raise RuntimeError(f"pb login exited {process.returncode}: {(process.stdout.read() + process.stderr.read())[-400:]}")
     finally:
         if process.poll() is None:
             process.kill()
@@ -145,7 +145,7 @@ def cleanup(state):
     """On every path: the CLI session is logged out (the server must confirm it) while its machine still exists, the pair host's daemon
     is stopped, then the probe machines are revoked through the browser session."""
     problems = []
-    rc, out = pb("auth", "logout", "--json")
+    rc, out = pb("logout", "--json")
     if rc or out.get("server_revocation") != "complete":
         problems.append(f"the server did not confirm the CLI session revocation (exit {rc}, {out.get('server_revocation')})")
     try:
@@ -175,7 +175,7 @@ def pair(state):
         if rc and ("pb reset" in json.dumps(out) or "already has a Paperboat machine enrollment" in json.dumps(out)):
             # the previous run's (revoked) enrollment is still on the host: reset discards it so this run pairs afresh
             host = subprocess.run(on_host("hostname"), capture_output=True, text=True, timeout=30).stdout.strip()
-            rc, out = pb("reset", "--confirmation", "RESET PAPERBOAT", "--hostname", host, "--enrollment-token-file", "/home/pbt/token", "--json", timeout=120)
+            rc, out = pb("reset", "--yes", "--enrollment-token-file", "/home/pbt/token", "--json", timeout=120)
             if rc:
                 raise RuntimeError(f"pb reset exited {rc}: {json.dumps(out)[:300]}")
             rc, out = run_pair(name)
@@ -189,8 +189,8 @@ def pair(state):
 
 
 def login():
-    """The device login: revoke the CLI session, approve a new `pb auth login` in the signed-in browser, see the session work."""
-    rc, out = pb("auth", "logout", "--json")
+    """The device login: revoke the CLI session, approve a new `pb login` in the signed-in browser, see the session work."""
+    rc, out = pb("logout", "--json")
     if rc or out.get("server_revocation") != "complete":
         raise RuntimeError(f"logout before the login was not confirmed by the server (exit {rc})")
     cli_login(STATE_PATH)

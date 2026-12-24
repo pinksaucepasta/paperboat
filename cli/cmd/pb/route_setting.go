@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -41,7 +42,7 @@ func tellServiceRoute(ctx context.Context, route string) error {
 
 // directTransport serves the clients of cmd/pb that talk to the server without the API client (sign-in, the
 // update-policy check, the client-caps refresh): one pool, the route header and the proxy policy of every other request.
-var directTransport = httptransport.Default()
+var directTransport = api.SharedTransport()
 
 // routeSource is where this process reads the persisted route: a root process never reads the login user's files
 // (AMENDMENT 1 B8), so it takes root/route, which `pb config set route` has paperboatd store; everyone else, the host

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -62,30 +63,30 @@ func TestInvitedOperatorSetupIsSingleUse(t *testing.T) {
 	if _, err := s.Login(ctx, email, "!"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("the unset-password marker signed in: %v", err)
 	}
-	if _, err := s.Setup(ctx, email, "wrong-token", password); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Setup(ctx, email, "wrong-token", password, "Root Operator"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("wrong token: %v", err)
 	}
-	if _, err := s.Setup(ctx, "other-"+email, invitation.Token, password); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Setup(ctx, "other-"+email, invitation.Token, password, "Root Operator"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("token for another email: %v", err)
 	}
-	if _, err := s.Setup(ctx, email, invitation.Token, "short"); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Setup(ctx, email, invitation.Token, "short", "Root Operator"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("short password: %v", err)
 	}
 	if _, err := s.Store.SQL().ExecContext(ctx, `UPDATE paperboat.operator_invitations SET expires_at=now()-interval '1 second' WHERE operator_id=$1`, invitation.OperatorID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Setup(ctx, email, invitation.Token, password); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Setup(ctx, email, invitation.Token, password, "Root Operator"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("expired token: %v", err)
 	}
 	fresh := invite(t, s, email, "billing")
-	session, err := s.Setup(ctx, email, fresh.Token, password)
-	if err != nil || session.MFA != MFAEnroll || session.Account.Role != "billing" {
+	session, err := s.Setup(ctx, email, fresh.Token, password, "Root Operator")
+	if err != nil || session.MFA != MFAEnroll || session.Account.Role != "billing" || session.Account.Name != "Root Operator" {
 		t.Fatalf("setup: %+v %v", session, err)
 	}
 	if _, err = s.Authenticate(ctx, session.Token, "", false); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a pending session must not authenticate: %v", err)
 	}
-	if _, err = s.Setup(ctx, email, fresh.Token, password); !errors.Is(err, ErrInvalid) {
+	if _, err = s.Setup(ctx, email, fresh.Token, password, "Root Operator"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a token worked twice: %v", err)
 	}
 	if step, err := s.Discover(ctx, email); err != nil || step != "password" {
@@ -100,7 +101,7 @@ func TestInvitedOperatorSetupIsSingleUse(t *testing.T) {
 	if _, err = s.Store.SQL().ExecContext(ctx, `UPDATE paperboat.operator_accounts SET status='disabled' WHERE id=$1`, disabled.OperatorID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Setup(ctx, disabledEmail, disabled.Token, password); !errors.Is(err, ErrInvalid) {
+	if _, err = s.Setup(ctx, disabledEmail, disabled.Token, password, "Root Operator"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("disabled operator finished setup: %v", err)
 	}
 }
@@ -149,7 +150,7 @@ func TestMFAResetClearsLockoutAndLetsTheOperatorEnrol(t *testing.T) {
 	email := fmt.Sprintf("locked-%d@example.test", time.Now().UnixNano())
 	const password = "a sufficiently long operator password"
 	invitation := invite(t, s, email, "support")
-	if _, err := s.Setup(ctx, email, invitation.Token, password); err != nil {
+	if _, err := s.Setup(ctx, email, invitation.Token, password, "Root Operator"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Store.SQL().ExecContext(ctx, `UPDATE paperboat.operator_accounts SET locked_until=now()+interval '15 minutes' WHERE id=$1`, invitation.OperatorID); err != nil {
@@ -166,5 +167,25 @@ func TestMFAResetClearsLockoutAndLetsTheOperatorEnrol(t *testing.T) {
 	}
 	if login, err := s.Login(ctx, email, password); err != nil || login.MFA != MFAEnroll {
 		t.Fatalf("after the reset: %+v %v", login, err)
+	}
+}
+
+// Nobody's cookie, and one that has expired, are no sign-in; they are not a failure of the server.
+func TestAnExpiredCookieIsNoSignIn(t *testing.T) {
+	s, ctx := staffTestService(t), context.Background()
+	id := fmt.Sprintf("op_expired_%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		s.Store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.operator_accounts WHERE id=$1`, id)
+	})
+	if _, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_accounts(id,email,role,password_hash,status) VALUES($1,$1||'@test.invalid','support','x','active')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_sessions(token_hash,csrf_hash,operator_id,expires_at,mfa_pending) VALUES($1,$2,$3,now()-interval '1 second',false)`, credentials.Hash(id), credentials.Hash("csrf"), id); err != nil {
+		t.Fatal(err)
+	}
+	for _, cookie := range []string{id, "nobody's"} {
+		if _, err := s.Authenticate(ctx, cookie, "", false); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: %v", cookie, err)
+		}
 	}
 }

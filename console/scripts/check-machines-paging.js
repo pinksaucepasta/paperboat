@@ -38,14 +38,20 @@
   const rows = () => document.querySelectorAll("#machines-table tbody tr").length
   const range = () => document.querySelector("[data-list-range]")?.textContent.trim()
   await until(() => rows() > 0 || direct === 0)
-  pass("the table lists every machine of the Machines tab", direct > 50 ? range()?.endsWith(`of ${direct}`) : rows() === direct, range() ?? `${rows()} rows`)
+  pass(
+    "the table lists every machine of the Machines tab",
+    direct > 50 ? range()?.endsWith(`of ${direct}`) : rows() === direct,
+    range() ?? `${rows()} rows`,
+  )
 
   // The tabs (Machines, plus From recipes once an account has such machines, a search is on or the tab is shown):
   // WAI tab pattern. Arrow keys move the selection and focus through every tab and wrap at the real count, Home and
   // End jump to the ends, and only the selected tab is in the tab order.
   const tabList = [...document.querySelectorAll('[role="tablist"] > [role="tab"][id^="machines-tab-"]')]
   if (tabList.length >= 2) {
-    const wired = tabList.every((tab) => tab.id && tab.getAttribute("aria-controls") === `machines-panel-${tab.dataset.tab}`)
+    const wired = tabList.every(
+      (tab) => tab.id && tab.getAttribute("aria-controls") === `machines-panel-${tab.dataset.tab}`,
+    )
     pass("each tab names its panel", wired, tabList.map((tab) => tab.id).join(", "))
     const selected = tabList.find((tab) => tab.getAttribute("aria-selected") === "true")
     const panel = document.querySelector('[role="tabpanel"]')
@@ -68,7 +74,11 @@
       key(from, "ArrowRight")
       cycled = Boolean(await landed(tabList[at])) && roving(tabList[at]) && cycled
     }
-    pass(`ArrowRight visits every one of the ${count} tabs and wraps back to the first`, cycled && tabList[at] === selected, tabList.map((tab) => tab.id).join(" > "))
+    pass(
+      `ArrowRight visits every one of the ${count} tabs and wraps back to the first`,
+      cycled && tabList[at] === selected,
+      tabList.map((tab) => tab.id).join(" > "),
+    )
     key(selected, "ArrowLeft")
     const last = tabList[(tabList.indexOf(selected) + count - 1) % count]
     pass("ArrowLeft wraps to the previous tab", Boolean(await landed(last)), last.id)

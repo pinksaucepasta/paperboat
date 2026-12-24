@@ -156,7 +156,12 @@ func (c *teamSharedMachines) names(selected string, own []api.UserMachine) daemo
 		machines = c.last[selected]
 	}
 	names := daemonrpc.NameMachines(namedMachines(machines))
-	names.Workspace = selected
+	names.Workspace, names.DomainUnknown = selected, c.workspaces == nil
+	for _, workspace := range c.workspaces {
+		if workspace.ID == selected && workspace.PrivateDomainReady {
+			names.Domain = workspace.PrivateDomain
+		}
+	}
 	return names
 }
 

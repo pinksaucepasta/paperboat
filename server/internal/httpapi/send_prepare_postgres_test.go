@@ -18,7 +18,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/accountprefs"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -61,14 +60,10 @@ func newSendPrepareFixture(t *testing.T) *sendPrepareFixture {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	auditWriter := audit.NewWriter(store)
-	service := auth.NewService(store, auditWriter, testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
+	service := auth.NewService(store, auditWriter, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	machineService := auth.NewDeviceService(store, auditWriter, config.Default().CLIAuth, []string{"test-machine-hash-key"})
 	machineService.ConfigureAuthorizationEncryptionKey("test-enrollment-key")
-	billingService := billing.NewWorkspaceService(store, nil, "test-billing-key")
-	if err := billingService.InitializeAllowancePolicy(context.Background(), nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{}, billingService)
+	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{}, openSeat{})
 	userMachineService.ConfigureInstallationEncryption("test-enrollment-key")
 	machineService.SetEnroller(usermachines.DeviceEnroller{Service: userMachineService})
 	signer, err := mint.NewEphemeral(5 * time.Minute)
@@ -94,7 +89,6 @@ func newSendPrepareFixture(t *testing.T) *sendPrepareFixture {
 		Auth:               service,
 		DeviceAuth:         machineService,
 		AccountPreferences: accountprefs.New(store),
-		WorkspaceBilling:   billingService,
 		Workspaces:         workspace.New(store),
 		Machines:           userMachineService,
 		Teams:              authority,
@@ -169,7 +163,7 @@ func (f *sendPrepareFixture) route(env, machineID string) {
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT user_id FROM paperboat.user_machines WHERE id=$1`, machineID).Scan(&owner); err != nil {
 		f.t.Fatal(err)
 	}
-	f.exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true) ON CONFLICT DO NOTHING`,
+	f.exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true) ON CONFLICT DO NOTHING`,
 		"route_"+env, machineID, owner, "process_"+env, edge, epoch, key, "session_"+uuid.NewString(), "session_"+uuid.NewString())
 	var ready bool
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.runtime_carrier_current($1,true)`, "route_"+env).Scan(&ready); err != nil || !ready {

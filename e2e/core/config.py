@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 import sys
+from urllib.parse import urlsplit
 
 from e2e.core import verdict as V
 
@@ -74,6 +75,12 @@ def docs_url():
 def support_mailto():
     """The Support link the console's sidebar must carry: a mailto: address."""
     return setting('E2E_SUPPORT_MAILTO', default=published('support_mailto'))
+
+
+def mail_domain():
+    """The domain of our own test inbox: any address there exists. A run that has none may not invent an address."""
+    url = setting('E2E_MAIL_URL', 'SMOKE_MAIL_URL')
+    return setting('E2E_MAIL_DOMAIN', default='') or urlsplit(url).hostname
 
 
 def mail():

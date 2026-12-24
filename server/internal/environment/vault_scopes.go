@@ -235,6 +235,9 @@ func authorizeVaultScopeTx(ctx context.Context, tx *db.Tx, account, kind, owner,
 		if err := requireVaultWorkspaceMemberTx(ctx, tx, account, owner); err != nil {
 			return 0, err
 		}
+		if err := teams.SSOGuardTx(ctx, tx, owner, account); err != nil {
+			return 0, err
+		}
 		var bound bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_resource_bindings WHERE team_id=$1 AND resource_kind='env' AND resource_id=$1 AND active)`, owner).Scan(&bound); err != nil {
 			return 0, err
@@ -336,7 +339,7 @@ func (s *Service) PutVaultScope(ctx context.Context, account, workspace, kind, o
 		}
 		out = scope.State
 		if kind == "team" {
-			if err := teams.AuditTx(ctx, tx, account, owner, "env.write", request.OperationID, map[string]any{"revision": out.Revision, "epoch": out.KeyEpoch}); err != nil {
+			if err := teams.AuditTx(ctx, tx, account, owner, "environment.changed", request.OperationID, map[string]any{"revision": out.Revision, "epoch": out.KeyEpoch}); err != nil {
 				return err
 			}
 		}
@@ -373,6 +376,9 @@ func (s *Service) GetVaultTeam(ctx context.Context, account, team string) (Vault
 		m, ok := vaultMember(out, account)
 		if !ok || !m.Active {
 			return ErrKeyAuthorizationRequired
+		}
+		if err := teams.SSOGuardTx(ctx, tx, team, account); err != nil {
+			return err
 		}
 		// Total-loss recovery needs the signed encrypted predecessor, even after
 		// a Personal reset fences the owner's previous key grant. This grants no
@@ -439,6 +445,9 @@ func (s *Service) GrantVaultTeamMember(ctx context.Context, account, teamID stri
 		if !actorExists || (actor.Role != "owner" && actor.Role != "admin") || !authorizedVaultMember(team, account) {
 			return ErrKeyAuthorizationRequired
 		}
+		if err := teams.SSOGuardTx(ctx, tx, teamID, account); err != nil {
+			return err
+		}
 		replay, digest, err := vaultOperationTx(ctx, tx, account, request.OperationID, "team-grant:"+teamID, request, &out)
 		if err != nil {
 			return err
@@ -495,7 +504,7 @@ func (s *Service) GrantVaultTeamMember(ctx context.Context, account, teamID stri
 		if err != nil {
 			return err
 		}
-		if err := teams.AuditTx(ctx, tx, account, teamID, "env.key_grant", request.OperationID, map[string]any{"generation": out.Generation, "epoch": out.KeyEpoch}); err != nil {
+		if err := teams.AuditTx(ctx, tx, account, teamID, "environment.access_granted", request.OperationID, map[string]any{"generation": out.Generation, "epoch": out.KeyEpoch}); err != nil {
 			return err
 		}
 		return saveVaultOperationTx(ctx, tx, account, request.OperationID, digest, out)
@@ -527,6 +536,9 @@ func (s *Service) RotateVaultTeam(ctx context.Context, account, teamID string, r
 		actorRequest.RemoveAccountIDs = nil
 		if !vaultTeamRotationAllowed(team, account, actorRequest) {
 			return ErrKeyAuthorizationRequired
+		}
+		if err := teams.SSOGuardTx(ctx, tx, teamID, account); err != nil {
+			return err
 		}
 		replay, digest, err := vaultOperationTx(ctx, tx, account, request.OperationID, "team-rotate:"+teamID, request, &out)
 		if err != nil {
@@ -667,9 +679,9 @@ func (s *Service) RotateVaultTeam(ctx context.Context, account, teamID string, r
 		if err != nil {
 			return err
 		}
-		action := "env.rotate"
+		action := "environment.key_rotated"
 		if request.ConfirmTotalLoss {
-			action = "env.reset"
+			action = "environment.reset"
 		}
 		if err := teams.AuditTx(ctx, tx, account, teamID, action, request.OperationID, map[string]any{"generation": out.Generation, "epoch": out.KeyEpoch}); err != nil {
 			return err
@@ -679,6 +691,7 @@ func (s *Service) RotateVaultTeam(ctx context.Context, account, teamID string, r
 	return out, err
 }
 
+// ListVaultGrants lists the account's team keys in all its teams; those of a team that waits for its SSO sign-in are left out.
 func (s *Service) ListVaultGrants(ctx context.Context, account string) ([]VaultGrantState, error) {
 	out := []VaultGrantState{}
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -688,7 +701,7 @@ func (s *Service) ListVaultGrants(ctx context.Context, account string) ([]VaultG
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT g.team_id,g.membership_generation,g.team_epoch,g.document_id,g.envelope,g.sender_writer_public,g.acknowledged FROM environment_vault_team_grants g JOIN team_members m USING(team_id,account_id) JOIN environment_vault_team_members e USING(team_id,account_id) JOIN environment_vault_teams t USING(team_id) JOIN teams authority USING(team_id) JOIN users recipient ON recipient.id=g.account_id AND recipient.status='active' JOIN team_resource_bindings binding ON binding.team_id=g.team_id AND binding.resource_kind='env' AND binding.resource_id=g.team_id AND binding.active WHERE g.account_id=$1 AND m.active AND authority.deleted_at IS NULL AND NOT authority.suspended AND team_paid_entitled(g.team_id) AND e.grant_epoch=t.key_epoch AND g.team_epoch=t.key_epoch AND g.membership_generation=m.membership_generation AND g.recipient_sharing_public=$2 ORDER BY g.team_id LIMIT 129`, account, current.SharingPublicKey[:])
+		rows, err := tx.Query(ctx, `SELECT g.team_id,g.membership_generation,g.team_epoch,g.document_id,g.envelope,g.sender_writer_public,g.acknowledged FROM environment_vault_team_grants g JOIN team_members m USING(team_id,account_id) JOIN environment_vault_team_members e USING(team_id,account_id) JOIN environment_vault_teams t USING(team_id) JOIN teams authority USING(team_id) JOIN users recipient ON recipient.id=g.account_id AND recipient.status='active' JOIN team_resource_bindings binding ON binding.team_id=g.team_id AND binding.resource_kind='env' AND binding.resource_id=g.team_id AND binding.active WHERE g.account_id=$1 AND m.active AND authority.deleted_at IS NULL AND NOT authority.suspended AND team_member_sso_ok(g.team_id,g.account_id) AND team_paid_entitled(g.team_id) AND e.grant_epoch=t.key_epoch AND g.team_epoch=t.key_epoch AND g.membership_generation=m.membership_generation AND g.recipient_sharing_public=$2 ORDER BY g.team_id LIMIT 129`, account, current.SharingPublicKey[:])
 		if err != nil {
 			return err
 		}
@@ -725,14 +738,15 @@ func (s *Service) AcknowledgeVaultGrant(ctx context.Context, account, documentID
 		if current.Head.DocumentID != vaultID {
 			return ErrPasswordVaultConflict
 		}
-		command, err := tx.Exec(ctx, `UPDATE environment_vault_team_grants g SET acknowledged=true FROM team_members m,environment_vault_team_members e,environment_vault_teams t,teams authority,team_resource_bindings binding,users recipient WHERE g.account_id=$1 AND g.document_id=$2 AND g.recipient_sharing_public=$3 AND m.account_id=g.account_id AND m.team_id=g.team_id AND m.active AND m.membership_generation=g.membership_generation AND e.team_id=g.team_id AND e.account_id=g.account_id AND e.grant_epoch=g.team_epoch AND t.team_id=g.team_id AND t.key_epoch=g.team_epoch AND authority.team_id=t.team_id AND authority.deleted_at IS NULL AND NOT authority.suspended AND team_paid_entitled(g.team_id) AND binding.team_id=t.team_id AND binding.resource_kind='env' AND binding.resource_id=t.team_id AND binding.active AND recipient.id=g.account_id AND recipient.status='active'`, account, documentID, current.SharingPublicKey[:])
+		var team string
+		err = tx.QueryRow(ctx, `UPDATE environment_vault_team_grants g SET acknowledged=true FROM team_members m,environment_vault_team_members e,environment_vault_teams t,teams authority,team_resource_bindings binding,users recipient WHERE g.account_id=$1 AND g.document_id=$2 AND g.recipient_sharing_public=$3 AND m.account_id=g.account_id AND m.team_id=g.team_id AND m.active AND m.membership_generation=g.membership_generation AND e.team_id=g.team_id AND e.account_id=g.account_id AND e.grant_epoch=g.team_epoch AND t.team_id=g.team_id AND t.key_epoch=g.team_epoch AND authority.team_id=t.team_id AND authority.deleted_at IS NULL AND NOT authority.suspended AND team_paid_entitled(g.team_id) AND binding.team_id=t.team_id AND binding.resource_kind='env' AND binding.resource_id=t.team_id AND binding.active AND recipient.id=g.account_id AND recipient.status='active' RETURNING g.team_id`, account, documentID, current.SharingPublicKey[:]).Scan(&team)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
 		if err != nil {
 			return err
 		}
-		if command.RowsAffected() != 1 {
-			return ErrNotFound
-		}
-		return nil
+		return teams.SSOGuardTx(ctx, tx, team, account)
 	})
 }
 

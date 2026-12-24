@@ -31,8 +31,26 @@ func Parse(src []byte) (Document, Errors) {
 			if b, ok := boolean(&c, p, m.value); ok {
 				d.AllowPrivateAccess = &b
 			}
+		case "approve_new_machines":
+			if b, ok := boolean(&c, p, m.value); ok {
+				d.ApproveNewMachines = &b
+			}
 		case "default_access":
 			d.DefaultAccess = parseDefaultAccess(&c, p, m.value)
+		case "recording_sharing":
+			mode, ok := str(&c, p, m.value)
+			if ok && mode != RecordingSharingAnyone && mode != RecordingSharingEmails && mode != RecordingSharingOff {
+				c.add(p, "unknown_access", "%q is not a recording sharing; use anyone, emails or off", mode)
+			} else {
+				d.RecordingSharing = mode
+			}
+		case "recording_start":
+			who, ok := str(&c, p, m.value)
+			if ok && who != RecordingStartAnyone && who != RecordingStartAdmins {
+				c.add(p, "unknown_access", "%q cannot start recordings; use anyone or admins", who)
+			} else {
+				d.RecordingStart = who
+			}
 		case "groups":
 			d.Groups = stringListMap(&c, p, m.value)
 		case "tags":
@@ -44,7 +62,7 @@ func Parse(src []byte) (Document, Errors) {
 		case "config_sync":
 			d.ConfigSync = parseConfigSync(&c, p, m.value)
 		default:
-			c.add(p, "unknown_field", "unknown field %q; allowed: $schema, allow_private_access, default_access, groups, tags, rules, tests, config_sync", m.name)
+			c.add(p, "unknown_field", "unknown field %q; allowed: $schema, allow_private_access, approve_new_machines, default_access, recording_sharing, recording_start, groups, tags, rules, tests, config_sync", m.name)
 		}
 	}
 	return d, c.errs.sorted()
@@ -145,14 +163,8 @@ func parseDefaultAccess(c *collector, path string, v hujson.Value) *DefaultAcces
 	var out DefaultAccess
 	for _, m := range members(c, path, o) {
 		fp := pointer(path, m.name)
-		var field *string
-		switch m.name {
-		case "previews":
-			field = &out.Previews
-		case "tunnels":
-			field = &out.Tunnels
-		default:
-			c.add(fp, "unknown_field", "unknown field %q; allowed: previews, tunnels", m.name)
+		if m.name != "tunnels" {
+			c.add(fp, "unknown_field", "unknown field %q; allowed: tunnels", m.name)
 			continue
 		}
 		mode, ok := str(c, fp, m.value)
@@ -163,7 +175,7 @@ func parseDefaultAccess(c *collector, path string, v hujson.Value) *DefaultAcces
 			c.add(fp, "unknown_access", "%q is not an access; use public, private or team", mode)
 			continue
 		}
-		*field = mode
+		out.Tunnels = mode
 	}
 	return &out
 }
@@ -327,10 +339,14 @@ func parseConfigSync(c *collector, path string, v hujson.Value) []ConfigSyncRule
 				r.Repository, _ = str(c, fp, m.value)
 			case "branch":
 				r.Branch, _ = str(c, fp, m.value)
+			case "allow_other_repository":
+				if allow, ok := boolean(c, fp, m.value); ok {
+					r.AllowOtherRepository = &allow
+				}
 			case "note":
 				r.Note, _ = str(c, fp, m.value)
 			default:
-				c.add(fp, "unknown_field", "unknown field %q; allowed: dst, repository, branch, note", m.name)
+				c.add(fp, "unknown_field", "unknown field %q; allowed: dst, repository, branch, allow_other_repository, note", m.name)
 			}
 		}
 		for _, k := range []string{"dst", "repository"} {

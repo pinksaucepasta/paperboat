@@ -449,6 +449,8 @@ func (e *installationStageError) Error() string {
 	return message
 }
 
+const teamSSOMessage = "This computer belongs to a team that requires single sign-on. Sign in to the console through your company's identity provider, then run this command again."
+
 // otherAccountMessage: the machine key kept after a failed pair (or a working enrollment) belongs to another
 // account; only an uninstall drops it. commandhint rewrites `pb` to a working, quoted path when pb is not on PATH.
 const otherAccountMessage = "This computer is still enrolled in another Paperboat account. Run `pb uninstall` first, then pair again."

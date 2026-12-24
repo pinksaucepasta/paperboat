@@ -19,12 +19,12 @@ pb env reset [flags]
 ### Options
 
 ```
-      --confirm string         exact confirmation phrase: RESET ENV <account_id>
   -h, --help                   help for reset
       --json                   print canonical JSON
       --password-file string   read the raw environment password from an absolute owner-only file
       --password-stdin         read the raw environment password from non-interactive stdin
       --recovery-file string   save a newly generated recovery code to a new absolute file path
+      --yes                    do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

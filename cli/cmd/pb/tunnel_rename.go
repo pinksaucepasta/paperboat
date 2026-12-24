@@ -8,7 +8,7 @@ import (
 )
 
 func tunnelRenameCommand() *cobra.Command {
-	command := tunnelCommand("rename <tunnel> <name>", "Rename a durable tunnel", cobra.ExactArgs(2), func(command *cobra.Command, args []string) error {
+	command := tunnelCommand("rename <tunnel> <name>", "Rename a tunnel", cobra.ExactArgs(2), func(command *cobra.Command, args []string) error {
 		if err := validateTunnelCreateName(args[1]); err != nil {
 			return err
 		}
@@ -18,7 +18,7 @@ func tunnelRenameCommand() *cobra.Command {
 		}
 		return tunnelOutput(command, out, fmt.Sprintf("Renamed tunnel %s to %s. Its address is unchanged: %s (change it with pb tunnel address)", out.Tunnel.ID, out.Tunnel.Name, tunnelAddress(out.Tunnel)))
 	})
-	command.Long = "Rename a durable tunnel selected by its exact ID or current name. The command reads the current resource version before changing its name and reports the server's canonical result. The name is a label: the tunnel's public address never changes. Existing routes, connectors and access policy remain attached to the same tunnel. Refresh and retry if another writer changed it."
+	command.Long = "Rename a tunnel selected by its exact ID or current name. The command reads the current resource version before changing its name and reports the server's canonical result. The name is a label: the tunnel's public address never changes. Existing routes, connectors and access policy remain attached to the same tunnel. Refresh and retry if another writer changed it."
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command

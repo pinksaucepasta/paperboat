@@ -1,12 +1,16 @@
 package server
 
 import (
+	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"syscall"
 	"testing"
@@ -47,7 +51,7 @@ func TestServeNativePrivateTCPForwardsHalfClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: originListener.Addr().String(), ExpiresAt: now.Add(time.Minute)}
+	binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: originListener.Addr().String(), ExpiresAt: now.Add(time.Minute)})
 	target, _ := json.Marshal(binding)
 	header, err := streamauth.NewNativePrivate("operation_1", "private_tcp", "stream_1", "credential", binding.ExpiresAt, 1<<20, target)
 	if err != nil {
@@ -85,7 +89,7 @@ func TestServeNativePrivateTCPForwardsHalfClose(t *testing.T) {
 }
 
 func TestServeNativePrivateTCPClassifiesAuthorityAndTargetFailures(t *testing.T) {
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: time.Now().UTC().Add(time.Minute)})
 	target, _ := json.Marshal(binding)
 	header, err := streamauth.NewNativePrivate("operation_failure", "private_tcp", "stream_failure", "credential", binding.ExpiresAt, 1024, target)
 	if err != nil {
@@ -156,7 +160,7 @@ func TestServeNativePrivateTCPRevocationClosesActiveStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: originListener.Addr().String(), ExpiresAt: now.Add(time.Second)}
+	binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: originListener.Addr().String(), ExpiresAt: now.Add(time.Second)})
 	target, _ := json.Marshal(binding)
 	header, err := streamauth.NewNativePrivate("operation_2", "private_tcp", "stream_2", "credential", binding.ExpiresAt, 1<<20, target)
 	if err != nil {
@@ -180,10 +184,11 @@ func TestServeNativePrivateTCPRevocationClosesActiveStream(t *testing.T) {
 	time.Sleep(time.Until(binding.ExpiresAt) + 20*time.Millisecond)
 	user.SetDeadline(time.Now().Add(time.Second))
 	origin.SetDeadline(time.Now().Add(time.Second))
-	if _, err := user.Write([]byte{42}); err != nil {
+	// No HTTP request begins with this byte, so it is passed on at once.
+	if _, err := user.Write([]byte{1}); err != nil {
 		t.Fatal("credential expiry closed admitted private TCP", err)
 	}
-	if _, err := io.ReadFull(origin, ready[:]); err != nil || ready[0] != 42 {
+	if _, err := io.ReadFull(origin, ready[:]); err != nil || ready[0] != 1 {
 		t.Fatal("credential expiry stopped private TCP delivery", err)
 	}
 	close(revoked)
@@ -201,7 +206,7 @@ func TestServeNativePrivateTCPRevocationClosesActiveStream(t *testing.T) {
 func TestServeNativePrivateTCPCancelsBeforeReadiness(t *testing.T) {
 	for _, stage := range []string{"dial", "readiness"} {
 		t.Run(stage, func(t *testing.T) {
-			binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:3000", ExpiresAt: time.Now().Add(time.Minute)}
+			binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:3000", ExpiresAt: time.Now().Add(time.Minute)})
 			target, _ := json.Marshal(binding)
 			header, err := streamauth.NewNativePrivate("operation_1", "private_tcp", "stream_1", "credential", binding.ExpiresAt, 1<<20, target)
 			if err != nil {
@@ -246,7 +251,7 @@ func TestServeNativePrivateTCPCancelsBeforeReadiness(t *testing.T) {
 // An admitted private TCP stream refused for its route turns into exactly one denied flow: scope for a binding or
 // route this host does not serve now, unavailable when the route state cannot be read; a dial failure is no refusal.
 func TestServeNativePrivateTCPRefusalsMarkTheFlowDenied(t *testing.T) {
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: time.Now().UTC().Add(time.Minute)})
 	target, _ := json.Marshal(binding)
 	header, err := streamauth.NewNativePrivate("operation_1", "private_tcp", "stream_1", "credential", binding.ExpiresAt, 1024, target)
 	if err != nil {
@@ -305,7 +310,7 @@ func TestServeNativePrivateTCPRefusalsMarkTheFlowDenied(t *testing.T) {
 
 // A failed target dial answers with a reply byte naming why, and is not a flow-log denial (access was allowed).
 func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: time.Now().UTC().Add(time.Minute)})
 	target, _ := json.Marshal(binding)
 	header, err := streamauth.NewNativePrivate("operation_1", "private_tcp", "stream_1", "credential", binding.ExpiresAt, 1024, target)
 	if err != nil {
@@ -360,6 +365,56 @@ func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
 			}
 			if err := <-done; err == nil || marked {
 				t.Fatalf("err=%v marked=%v", err, marked)
+			}
+		})
+	}
+}
+
+// A private connection to one of this machine's apps names the person of the credential it was admitted with. One to a
+// host behind this machine does not, because that host is somebody else's.
+func TestServeNativePrivateTCPNamesThePersonOnlyToThisMachinesApps(t *testing.T) {
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.Header.Get("Paperboat-User-Email"))
+	}))
+	defer app.Close()
+	credential := "h." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"user","email":"ada@example.test"}`)) + ".s"
+	for kind, want := range map[string]string{"machine_service": "ada@example.test", nativeprivate.KindLANService: ""} {
+		t.Run(kind, func(t *testing.T) {
+			_, port, _ := net.SplitHostPort(app.Listener.Addr().String())
+			binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: kind, ResourceID: "machine", ResourceGeneration: 1, RouteID: "tcp:" + port, RouteGeneration: 2, TargetGeneration: 3, OwnerEndpointID: "machine", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:" + port, ExpiresAt: time.Now().UTC().Add(time.Minute)}
+			binding.InstallationGeneration, binding.BootID, binding.PolicyGeneration, binding.AnnouncementGeneration = 1, "boot", 2, 3
+			binding.UserID, binding.CLIClientSessionID, binding.AccessSessionID = "user", "cli", "access"
+			if kind != "machine_service" {
+				binding.TargetAddress = "192.168.1.20:" + port
+			}
+			target, _ := json.Marshal(binding)
+			header, err := streamauth.NewNativePrivate("operation_who", "private_tcp", "stream_who", credential, binding.ExpiresAt, 1<<20, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			user, host := net.Pipe()
+			defer user.Close()
+			go func() {
+				_ = ServeNativePrivateTCP(context.Background(), header, host, func(context.Context, nativeprivate.Binding) (time.Time, <-chan struct{}, error) {
+					return binding.ExpiresAt, make(chan struct{}), nil
+				}, func(ctx context.Context, network, _ string) (net.Conn, error) {
+					return new(net.Dialer).DialContext(ctx, network, app.Listener.Addr().String())
+				})
+			}()
+			_ = user.SetDeadline(time.Now().Add(10 * time.Second))
+			reader := bufio.NewReader(user)
+			if ready, err := reader.ReadByte(); err != nil || ready != 0 {
+				t.Fatalf("ready = %d, %v", ready, err)
+			}
+			if _, err := io.WriteString(user, "GET / HTTP/1.1\r\nHost: app\r\nConnection: close\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			response, err := http.ReadResponse(reader, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if body, _ := io.ReadAll(response.Body); string(body) != want {
+				t.Fatalf("the app was told %q, want %q", body, want)
 			}
 		})
 	}

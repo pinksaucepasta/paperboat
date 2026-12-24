@@ -105,7 +105,3 @@ func (t *Throttles) Reserve(hostname string, n int) time.Duration {
 	}
 	return delay
 }
-
-// Charge counts n bytes of hostname's traffic against its workspace's bucket without waiting: interactive frames pass at once
-// and their bytes are repaid by the bulk traffic behind them.
-func (t *Throttles) Charge(hostname string, n int) { _ = t.Reserve(hostname, n) }

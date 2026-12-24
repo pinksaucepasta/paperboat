@@ -5,9 +5,8 @@ Wake a published LAN host with Wake-on-LAN
 ### Synopsis
 
 Ask the machine that published a LAN host to send it a Wake-on-LAN magic packet. The
-machine must be online on the same network as the host, and the host's MAC address must
-be known: it is recorded when you publish a host that pb discover has seen. <service> is
-<name>.<machine> or its id.
+machine must be online on the same network as the host. It learns how to wake the host the
+first time it sees it turned on. <service> is <name>.<machine> or its id.
 
 JSON output is supported with --json.
 

@@ -25,6 +25,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 	var pairingID string
 	var alreadyProvisioned bool
 	var pairingExpired bool
+	var refusedID string // the team machine this account may not manage now
 	// Approvals of one account queue on its machine lock before their snapshot (planlimits.InTxHolding): taken
 	// inside, concurrent pairings exhausted their serialization retries as each other's pivots.
 	err := planlimits.InTxHolding(ctx, s.db, planlimits.Scope{Account: userID}, planlimits.Machines, func(ctx context.Context, tx *db.Tx) error {
@@ -36,7 +37,11 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			return err
 		}
 		if pairing.State == "approved" && pairing.ApprovedByUserID.Valid && pairing.ApprovedByUserID.String == userID && pairing.UserMachineID.Valid {
-			row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: pairing.UserMachineID.String, UserID: userID})
+			row, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: pairing.UserMachineID.String, UserID: userID})
+			if errors.Is(err, sql.ErrNoRows) {
+				refusedID = pairing.UserMachineID.String
+				return ErrMachineIdentityConflict
+			}
 			if err != nil {
 				return err
 			}
@@ -118,7 +123,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				return err
 			}
 			out, pairingID = mapMachine(row), pairing.ID
-			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.installation_retried", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "user_machine.installation_retried:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
+			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.installation_retried", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.installation_retried:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
 		}
 		if pairing.BootstrapOwnerAccount.Valid {
 			existing, identityErr := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true})
@@ -154,7 +159,8 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				}
 				row, err := tx.Queries().UpdateUserMachineInstallation(ctx, dbsqlc.UpdateUserMachineInstallationParams{ID: existing.ID, UserID: userID, Alias: alias, WorkspaceRoot: pairing.WorkspaceRoot.String, RuntimeVersions: pairing.RuntimeVersions})
 				if errors.Is(err, sql.ErrNoRows) {
-					return ErrMachineIdentityConflict // a team machine this account may no longer manage, as Setup refuses it
+					refusedID = existing.ID // a team machine this account may not manage now, as Setup refuses it
+					return ErrMachineIdentityConflict
 				}
 				if err != nil {
 					return err
@@ -187,7 +193,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 					return err
 				}
 				out, pairingID = mapMachine(row), pairing.ID
-				return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.enrollment_restarted", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "user_machine.enrollment_restarted:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
+				return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.enrollment_restarted", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.enrollment_restarted:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
 			}
 			if !errors.Is(identityErr, sql.ErrNoRows) {
 				return identityErr
@@ -263,7 +269,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				return err
 			}
 			out, pairingID = mapMachine(row), pairing.ID
-			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.enrollment_approved", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "user_machine.enrollment_approved:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
+			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.added", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.added:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
 		}
 		existing, identityErr := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true})
 		if identityErr == nil {
@@ -298,6 +304,10 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				ID: existing.ID, UserID: userID, Alias: alias,
 				WorkspaceRoot: pairing.WorkspaceRoot.String, RuntimeVersions: pairing.RuntimeVersions,
 			})
+			if errors.Is(err, sql.ErrNoRows) {
+				refusedID = existing.ID
+				return ErrMachineIdentityConflict
+			}
 			if err != nil {
 				return err
 			}
@@ -332,6 +342,9 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 	})
 	if pairingExpired {
 		return UserMachine{}, ErrPairingExpired
+	}
+	if refusedID != "" {
+		return UserMachine{}, s.nameSSORefusal(ctx, userID, refusedID, err)
 	}
 	var aliasConflict *pgconn.PgError
 	if errors.As(err, &aliasConflict) && aliasConflict.Code == "23505" && (aliasConflict.ConstraintName == "user_machines_owner_alias" || aliasConflict.ConstraintName == "user_machines_active_alias") {
@@ -426,7 +439,7 @@ func (s *Service) Deny(ctx context.Context, userID, userCode string) error {
 			}
 			return ErrPairingUsed
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.denied", ResourceType: "pairing", ResourceID: enrollment.ID, IdempotencyKey: "user_machine.denied:" + pairing.ID})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.denied", ResourceType: "pairing", ResourceID: enrollment.ID, IdempotencyKey: "machine.denied:" + pairing.ID})
 	})
 	if pairingExpired && err == nil {
 		return ErrPairingExpired

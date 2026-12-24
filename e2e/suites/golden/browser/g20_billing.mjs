@@ -27,7 +27,7 @@ await drive(async (h) => {
   const { consent, offer } = await upgradeOffer(page)
   check(await offer.isDisabled(), "Upgrade is enabled before the purchase terms are ticked")
   await consent.click()
-  check(/Pro\s+\$8\/month/.test(await main(page).innerText()), "the upgrade offer does not name Pro at $8/month")
+  check(/Pro\s+\$8\s+a month/.test(await main(page).innerText()), "the upgrade offer does not name Pro at $8 a month")
   await see(page, offer, "the Upgrade button")
   check(await offer.isEnabled(), "Upgrade stays disabled after the terms are ticked")
 

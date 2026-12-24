@@ -3,7 +3,10 @@ import { newToken, tokenFrom, tokenId } from "@/lib/recipe-token"
 
 // The expected values come from an independent HKDF-SHA256 / base32 (shared/recipe/token.go's definition).
 test("a token derives its auth the way shared/recipe does", async () => {
-  const made = await tokenFrom("abcdefghij", Uint8Array.from({ length: 32 }, (_, i) => i))
+  const made = await tokenFrom(
+    "abcdefghij",
+    Uint8Array.from({ length: 32 }, (_, i) => i),
+  )
   expect(made.token).toBe("pbr_abcdefghij_aaaqeayeaudaocajbifqydiob4ibceqtcqkrmfyydenbwha5dypq")
   expect(made.auth).toBe("xJtv9QXERzWmQ5fuFqokaHxmhZ5liHIpALkHdzqJ9JQ=")
   // HKDF-SHA256 "paperboat recipe key", then X25519 (Python cryptography), for the same secret.

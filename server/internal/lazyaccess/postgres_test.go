@@ -53,7 +53,7 @@ func TestPolicyPostgres(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,installation_generation) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',4)`, machine, owner, environment); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := NewService(store, "preview.example.test")
+	svc, err := NewService(store, "tunnel.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestPolicyPostgres(t *testing.T) {
 	if afterCreate < 1 {
 		t.Fatal("creating a lazy policy did not wake the host")
 	}
-	if !regexp.MustCompile(`^[a-z]+-[a-z]+-[a-z]+-[0-9]{4}[.]preview[.]example[.]test$`).MatchString(p.Hostname) || p.InstallationGeneration != 4 || p.Generation != 1 {
+	if !regexp.MustCompile(`^[a-z]+-[a-z]+-[a-z]+-[0-9]{4}[.]tunnel[.]example[.]test$`).MatchString(p.Hostname) || p.InstallationGeneration != 4 || p.Generation != 1 {
 		t.Fatalf("policy=%#v", p)
 	}
 	if got, err := svc.Get(ctx, owner, p.ID); err != nil || got.Hostname != p.Hostname {
@@ -161,7 +161,7 @@ func TestPolicyRegrantPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$1,$1,'regrant','desktop','linux',ARRAY['machines:connect'],'active',now(),now())`, owner)
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, environment, owner)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled) VALUES($1,$2,$3,'regrant','linux','amd64','/workspace','online','occupied',true,1,false)`, machine, owner, environment)
-	svc, err := NewService(store, "preview.example.test")
+	svc, err := NewService(store, "tunnel.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestUpsertConcurrentCreatesKeepCapPostgres(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1)`, machine, owner, environment); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := NewService(store, "preview.example.test")
+	svc, err := NewService(store, "tunnel.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}

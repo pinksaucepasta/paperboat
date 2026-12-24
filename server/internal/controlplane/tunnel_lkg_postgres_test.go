@@ -9,7 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 )
 
 // `route add --wait` polls the operation until it succeeded, but nothing marked a route.create or
@@ -46,7 +46,7 @@ func TestRouteOperationSucceedsOnceTheEdgeServesTheCurrentRouteOnPostgres(t *tes
 		}
 	}
 	svc := &EdgeService{store: database, clock: func() time.Time { return now }}
-	store, err := previewtunnelstore.New(database)
+	store, err := tunnelstore.New(database)
 	if err != nil {
 		t.Fatal(err)
 	}

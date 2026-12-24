@@ -18,7 +18,10 @@ mkdirSync(out, { recursive: true })
 
 const write = (name, svg, pngWidth) => {
   writeFileSync(new URL(`${name}.svg`, out), svg)
-  writeFileSync(new URL(`${name}.png`, out), new Resvg(svg, { fitTo: { mode: "width", value: pngWidth } }).render().asPng())
+  writeFileSync(
+    new URL(`${name}.png`, out),
+    new Resvg(svg, { fitTo: { mode: "width", value: pngWidth } }).render().asPng(),
+  )
 }
 
 // The mark alone, with 2 cells (120 units) of clear space on every side.
@@ -39,8 +42,29 @@ const lockup = async (markFill, wordColor, weight) => {
       props: {
         style: { display: "flex", alignItems: "center", padding: H / 3, gap: (H * 2) / 3 },
         children: [
-          { type: "svg", props: { viewBox: "0 0 600 360", width: (H * 600) / 360, height: H, children: { type: "path", props: { d: boatPath, fill: markFill, fillRule: "evenodd" } } } },
-          { type: "div", props: { style: { fontFamily: "Figtree", fontWeight: weight, fontSize: H, lineHeight: 1, letterSpacing: -0.025 * H, color: wordColor }, children: "paperboat" } },
+          {
+            type: "svg",
+            props: {
+              viewBox: "0 0 600 360",
+              width: (H * 600) / 360,
+              height: H,
+              children: { type: "path", props: { d: boatPath, fill: markFill, fillRule: "evenodd" } },
+            },
+          },
+          {
+            type: "div",
+            props: {
+              style: {
+                fontFamily: "Figtree",
+                fontWeight: weight,
+                fontSize: H,
+                lineHeight: 1,
+                letterSpacing: -0.025 * H,
+                color: wordColor,
+              },
+              children: "paperboat",
+            },
+          },
         ],
       },
     },

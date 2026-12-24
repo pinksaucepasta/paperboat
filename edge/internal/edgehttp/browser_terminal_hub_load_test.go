@@ -35,7 +35,7 @@ func loadBrowserTerminalHub(t *testing.T, terminals, sharedViewers int) {
 	const duration = 5 * time.Second
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	type viewer struct {
 		sub       *BrowserTerminalSubscription

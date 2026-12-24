@@ -51,7 +51,7 @@ func lazyRuleAndDecision(host string) (route.RouteRule, connectorprotocol.Ingres
 
 func newLazyPolicy(t *testing.T, registry *route.GenerationRegistry, authority *lazyAuthorityFixture, next http.Handler) *Policy {
 	t.Helper()
-	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: registry, RequestID: func() string { return "request_lazy" }}, next)
+	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: registry, RequestID: func() string { return "request_lazy" }}, next)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func newLazyPolicy(t *testing.T, registry *route.GenerationRegistry, authority *
 }
 
 func TestLazyActivationBeforeBodyReadAndSingleAcquireRetry(t *testing.T) {
-	host := "p3000-abcdefghijklmnop.preview.example.test"
+	host := "p3000-abcdefghijklmnop.tunnels.example.test"
 	rule, decision := lazyRuleAndDecision(host)
 	registry := newTestGenerationRegistry(t)
 	body := &lazyBodyProbe{}
@@ -98,9 +98,9 @@ func TestLazyActivationRequiresCredentialAndCanonicalHostname(t *testing.T) {
 		name, host string
 		credential bool
 	}{
-		{"anonymous", "p3000-abcdefghijklmnop.preview.example.test", false},
-		{"ordinary preview", "ordinary.preview.example.test", true},
-		{"noncanonical host", "P3000-abcdefghijklmnop.preview.example.test", true},
+		{"anonymous", "p3000-abcdefghijklmnop.tunnels.example.test", false},
+		{"ordinary temporary tunnel", "ordinary.tunnels.example.test", true},
+		{"noncanonical host", "P3000-abcdefghijklmnop.tunnels.example.test", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			authority := &lazyAuthorityFixture{activate: func(context.Context, control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
@@ -111,7 +111,7 @@ func TestLazyActivationRequiresCredentialAndCanonicalHostname(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "https://"+tc.host+"/", nil)
 			r.Host = tc.host
 			if tc.credential {
-				r.Header.Set("Paperboat-Access-Token", "machine-token")
+				r.AddCookie(&http.Cookie{Name: browserEdgeCookie, Value: "browser-token"})
 			}
 			w := httptest.NewRecorder()
 			p.ServeHTTP(w, r)
@@ -123,7 +123,7 @@ func TestLazyActivationRequiresCredentialAndCanonicalHostname(t *testing.T) {
 }
 
 func TestLazyActivationCancellationLeavesBodyUnread(t *testing.T) {
-	host := "p3000-abcdefghijklmnop.preview.example.test"
+	host := "p3000-abcdefghijklmnop.tunnels.example.test"
 	body := &lazyBodyProbe{}
 	authority := &lazyAuthorityFixture{activate: func(ctx context.Context, _ control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
 		<-ctx.Done()
@@ -133,7 +133,7 @@ func TestLazyActivationCancellationLeavesBodyUnread(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := httptest.NewRequest(http.MethodPost, "https://"+host+"/", body).WithContext(ctx)
 	r.Host = host
-	r.Header.Set("Paperboat-Access-Token", "machine-token")
+	r.AddCookie(&http.Cookie{Name: browserEdgeCookie, Value: "browser-token"})
 	done := make(chan struct{})
 	go func() { p.ServeHTTP(httptest.NewRecorder(), r); close(done) }()
 	for authority.calls.Load() == 0 {
@@ -167,7 +167,7 @@ func TestLazyActivationErrorResponses(t *testing.T) {
 		{"browser access busy", control.ErrBrowserCapacity, 429, "5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, "https://preview.example.test/", nil)
+			r := httptest.NewRequest(http.MethodGet, "https://tunnels.example.test/", nil)
 			w := httptest.NewRecorder()
 			lazyActivationError(w, r, tc.err)
 			if w.Code != tc.status || w.Header().Get("Retry-After") != tc.retry {
@@ -192,10 +192,10 @@ var (
 )
 
 // A session control does not admit at a name the edge does not serve answers exactly like a name that does not exist
-// (reference and time aside), lazy preview or any other host: only control's 403 at sign-in says "no access".
+// (reference and time aside), lazy temporary tunnel or any other host: only control's 403 at sign-in says "no access".
 func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 	const denied = "secret.custom.example.test"
-	const lazy = "p3000-abcdefghijklmnop.preview.example.test"
+	const lazy = "p3000-abcdefghijklmnop.tunnels.example.test"
 	rule, decision := lazyRuleAndDecision(denied)
 	registry := newTestGenerationRegistry(t)
 	if err := registry.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, time.Second); err != nil {
@@ -238,36 +238,37 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 	if got := shape(get(lazy, true)); got != want || !strings.Contains(want, notFoundMessage) {
 		t.Fatalf("%s differs from a missing name:\n%s\n%s", lazy, got, want)
 	}
-	// A request the edge refuses before asking control (another site's subresource) and a machine token's page load are
+	// A request the edge refuses before asking control (another site's subresource) and one with an access key are
 	// answered alike for every name too.
 	// Malformed credentials, a session control does not know, and an anonymous request that is no page load: the same
 	// for every name.
-	machine := func(r *http.Request) { r.Header.Set("Paperboat-Access-Token", "machine-token") }
+	noPage := func(r *http.Request) { r.Header.Del("Sec-Fetch-Mode"); r.Header.Del("Sec-Fetch-Dest") }
+	accessKey := func(r *http.Request) { noPage(r); r.Header.Set("Paperboat-Access-Token", "pbk_unknown") }
 	dupCookie := func(r *http.Request) {
 		r.Header.Add("Cookie", "__Host-pb-x=1; __Host-pb-x=2")
 	}
-	badToken := func(r *http.Request) { r.Header.Set("Paperboat-Access-Token", " padded") }
-	noPage := func(r *http.Request) { r.Header.Del("Sec-Fetch-Mode"); r.Header.Del("Sec-Fetch-Dest") }
+	badKey := func(r *http.Request) { noPage(r); r.Header.Set("Paperboat-Access-Token", " padded") }
 	for name, tc := range map[string]struct {
 		signedIn bool
 		edit     func(*http.Request)
 		err      error
 	}{
 		"duplicate cookie":  {true, dupCookie, control.ErrBrowserDenied},
-		"malformed token":   {true, badToken, control.ErrBrowserDenied},
+		"malformed key":     {true, badKey, control.ErrBrowserDenied},
 		"anonymous no page": {false, noPage, control.ErrBrowserDenied},
 		// Control answers 404 (denied) for a session token it never issued; 401 only for a real one that ended.
-		"unknown session":    {true, nil, control.ErrBrowserDenied},
-		"unknown machine id": {true, machine, control.ErrBrowserUnauthenticated},
+		"unknown session": {true, nil, control.ErrBrowserDenied},
+		"unknown key":     {true, accessKey, control.ErrBrowserDenied},
 	} {
 		authority.failure, controlErr = tc.err, tc.err
 		edit := tc.edit
 		if edit == nil {
 			edit = func(*http.Request) {}
 		}
-		// An anonymous fetch (no session, no page load) is answered before any name is looked up, alike for every name.
-		if w := get(denied, tc.signedIn, edit); w.Code == 404 && name != "anonymous no page" {
-			t.Fatalf("%s: a live private app answered not found", name)
+		// An anonymous fetch (no session, no page load) is answered before any name is looked up, and a wrong key as one: alike
+		// for every name.
+		if w := get(denied, tc.signedIn, edit); (w.Code == 404) != (name == "anonymous no page" || name == "unknown key") {
+			t.Fatalf("%s: a live private app answered %d", name, w.Code)
 		}
 		if got, want := shape(get(lazy, tc.signedIn, edit)), shape(get("nothing.custom.example.test", tc.signedIn, edit)); got != want {
 			t.Fatalf("%s, %s differs from a missing name:\n%s\n%s", name, lazy, got, want)
@@ -284,7 +285,7 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 	if got, want := shape(get(denied, true, crossSite)), shape(get("nothing.custom.example.test", true, crossSite)); got != want || authority.browserAuthorityTest.calls.Load() != lookups {
 		t.Fatalf("cross-site subresource to a live private app: lookups %d→%d\n%s\n%s", lookups, authority.browserAuthorityTest.calls.Load(), got, want)
 	}
-	for name, edit := range map[string]func(*http.Request){"cross-site": crossSite, "machine token": machine} {
+	for name, edit := range map[string]func(*http.Request){"cross-site": crossSite, "access key": accessKey} {
 		if got, want := shape(get(lazy, true, edit)), shape(get("nothing.custom.example.test", true, edit)); got != want {
 			t.Fatalf("%s, %s differs from a missing name:\n%s\n%s", name, lazy, got, want)
 		}
@@ -301,7 +302,7 @@ func (*beginDeniedAuthority) Begin(context.Context, string, string) (control.Bro
 
 func TestSignedOutUnknownHostNavigationIs404(t *testing.T) {
 	authority := &beginDeniedAuthority{}
-	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority}, PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: newTestGenerationRegistry(t)}, http.NotFoundHandler())
+	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: newTestGenerationRegistry(t)}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,11 +316,11 @@ func TestSignedOutUnknownHostNavigationIs404(t *testing.T) {
 	}
 }
 
-// A name the edge does not serve, a lazy preview control will not activate for the session or any other host: a
+// A name the edge does not serve, a lazy temporary tunnel control will not activate for the session or any other host: a
 // signed-out page load starts sign-in, and a signed-in one shows control's answer (Lookup), so a name that exists never
 // reads "not found" (user rule 2026-12-15). A machine token is no browser and keeps the plain 404.
 func TestUnservedNameAsksControlAndNeverSaysNotFoundForANameThatExists(t *testing.T) {
-	const lazy = "p3000-abcdefghijklmnop.preview.example.test"
+	const lazy = "p3000-abcdefghijklmnop.tunnels.example.test"
 	authority := &lazyAuthorityFixture{activate: func(context.Context, control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
 		return connectorprotocol.IngressDecision{}, control.ErrBrowserDenied
 	}}
@@ -362,8 +363,12 @@ func TestUnservedNameAsksControlAndNeverSaysNotFoundForANameThatExists(t *testin
 			}
 		}
 		authority.lookup = &control.RequestFailure{Status: 403, Err: control.ErrBrowserNoAccess}
-		if w := get(host, func(r *http.Request) { r.Header.Set("Paperboat-Access-Token", "machine-token") }); w.Code != http.StatusNotFound {
-			t.Fatalf("%s machine token: %d", host, w.Code)
+		if w := get(host, func(r *http.Request) {
+			r.Header.Del("Sec-Fetch-Mode")
+			r.Header.Del("Sec-Fetch-Dest")
+			r.Header.Set("Paperboat-Access-Token", "pbk_unknown")
+		}); w.Code != http.StatusNotFound {
+			t.Fatalf("%s access key: %d", host, w.Code)
 		}
 	}
 }

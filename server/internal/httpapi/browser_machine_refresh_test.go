@@ -13,7 +13,7 @@ import (
 func TestMachineRefreshFollowsSuccessorCarrierOnlyForSameAccess(t *testing.T) {
 	now := time.Now().UTC()
 	d := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{
-		EnvironmentID: "env-1", AccountID: "account-1", TunnelID: "tunnel-1", Lifecycle: connectorprotocol.TunnelDurable, ResourceGeneration: 1,
+		EnvironmentID: "env-1", AccountID: "account-1", TunnelID: "tunnel-1", ResourceGeneration: 1,
 		RouteID: "route-1", RouteGeneration: 1, TargetID: "route-1", TargetGeneration: 1, HostID: "host-1", InstallationGeneration: 1,
 		Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: "app.example.test", PathPrefix: "/",
 		OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: "route-1", PublicationGeneration: 1},

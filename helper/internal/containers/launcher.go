@@ -32,7 +32,7 @@ const commandTimeout = 15 * time.Second
 
 // StopTimeout bounds stopping and removing a runtime container: docker stop waits up to the edge's whole
 // drain (its --stop-timeout is DrainTimeout), plus the inspect and remove around it. A plain pbh stop
-// gave the edge 5 s (docker stop --time 5), which cut its open preview websockets mid-drain (1006, prod 12-05..12-11).
+// gave the edge 5 s (docker stop --time 5), which cut its open temporary tunnel websockets mid-drain (1006, prod 12-05..12-11).
 const StopTimeout = DrainTimeout + 2*commandTimeout
 
 type Launcher struct {
@@ -55,12 +55,12 @@ func (l *Launcher) Validate(ctx context.Context, capability, componentDir string
 		return err
 	}
 	defer client.http.CloseIdleConnections()
-	return EnsureImage(ctx, image)
+	return EnsureImage(ctx, image, nil)
 }
 
 // EnsureImage pulls image when absent and requires it to match this Linux host,
-// so a bad reference or registry failure surfaces before anything is changed.
-func EnsureImage(ctx context.Context, image string) error {
+// so a bad reference or registry failure surfaces before anything is changed. login is nil for a public image.
+func EnsureImage(ctx context.Context, image string, login *RegistryLogin) error {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return errors.New("Docker is unavailable; run the self-host installer")
 	}
@@ -71,8 +71,11 @@ func EnsureImage(ctx context.Context, image string) error {
 	b, err := docker(ctx, "image", "inspect", "--format", format, image)
 	if err != nil {
 		pull, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		_, err = dockerWithDeadline(pull, "pull", image)
+		err = login.pull(pull, image)
 		cancel()
+		if errors.Is(err, ErrRegistryLogin) {
+			return err
+		}
 		if err != nil {
 			return errors.New("pull runtime image failed; check registry access and image configuration")
 		}
@@ -167,6 +170,11 @@ func (l *Launcher) Run(ctx context.Context, capability, componentDir string, out
 		return exitError(name, err)
 	}
 	fmt.Fprintf(output, "Paperboat %s container ready.\n", capability)
+	if capability == "tunnel" && !adopted {
+		if err := certifySites(ctx, l.StateDir); err != nil {
+			fmt.Fprintln(output, "The certificates of the websites in "+SitesFolder+" may take some minutes longer:", err)
+		}
+	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -287,7 +295,8 @@ type containerInfo struct {
 	Owner   string `json:"owner"`
 	Running bool   `json:"running"`
 	ImageID string `json:"image_id"`
-	Spec    string `json:"spec"` // specLabel: the digest of what the container was started with
+	Image   string `json:"image"` // as `docker run` named it
+	Spec    string `json:"spec"`  // specLabel: the digest of what the container was started with
 }
 
 func inspectContainer(ctx context.Context, name string) (containerInfo, bool, error) {
@@ -296,14 +305,17 @@ func inspectContainer(ctx context.Context, name string) (containerInfo, bool, er
 	// absent container and silently replace its ownership.
 	list, err := docker(ctx, "container", "ls", "-a", "--filter", "name=^/"+name+"$", "--format", "{{.Names}}")
 	if err != nil {
-		return info, false, errors.New("inspect Docker container inventory failed")
+		return info, false, fmt.Errorf("inspect Docker container inventory failed: %w", err)
 	}
 	if strings.TrimSpace(string(list)) == "" {
 		return info, false, nil
 	}
-	b, err := docker(ctx, "inspect", "--format", `{"owner":{{json (index .Config.Labels "`+ownerLabel+`")}},"running":{{json .State.Running}},"image_id":{{json .Image}},"spec":{{json (index .Config.Labels "`+specLabel+`")}}}`, name)
-	if err != nil || json.Unmarshal(b, &info) != nil {
-		return info, false, errors.New("inspect runtime container ownership failed")
+	b, err := docker(ctx, "inspect", "--format", `{"owner":{{json (index .Config.Labels "`+ownerLabel+`")}},"running":{{json .State.Running}},"image_id":{{json .Image}},"image":{{json .Config.Image}},"spec":{{json (index .Config.Labels "`+specLabel+`")}}}`, name)
+	if err == nil {
+		err = json.Unmarshal(b, &info)
+	}
+	if err != nil {
+		return info, false, fmt.Errorf("inspect runtime container ownership failed: %w", err)
 	}
 	return info, true, nil
 }
@@ -343,10 +355,17 @@ func docker(ctx context.Context, args ...string) ([]byte, error) {
 
 func dockerWithDeadline(ctx context.Context, args ...string) ([]byte, error) {
 	var out cappedOutput
+	said := &lineTail{}
 	cmd := exec.CommandContext(ctx, "docker", args...)
-	cmd.Stdout, cmd.Stderr = &out, io.Discard
+	cmd.Stdout, cmd.Stderr = &out, said
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("docker %s was cut off: %w (%w)", args[0], ctx.Err(), err)
+		}
+		if line := said.lastLine(); line != "" {
+			return nil, fmt.Errorf("%w: %s", err, line)
+		}
 		return nil, err
 	}
 	if out.overflow {

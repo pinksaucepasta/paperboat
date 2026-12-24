@@ -1,10 +1,10 @@
 "use client"
 
 import { CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
-import { api, ApiError } from "@/lib/api"
+import { api, ApiError, clientConfigQuery } from "@/lib/api"
 import { billingKey, notLiveTitle } from "@/lib/billing"
 import {
   inviteMember,
@@ -15,11 +15,12 @@ import {
   type TeamRole,
   type TeamSummary,
 } from "@/lib/teams"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { CopyRow } from "@/components/copy-button"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -38,7 +39,7 @@ function parseEmails(text: string) {
   ]
 }
 
-type Outcome = { email: string; error?: ApiError | Error }
+type Outcome = { email: string; url?: string; error?: ApiError | Error }
 
 /**
  * Invite several people at once, as Vercel and Cloudflare do. Each invite changes the team's
@@ -58,15 +59,94 @@ export function InviteDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const [made, setMade] = useState<Outcome[]>()
+  if (made)
+    return (
+      <InvitationLinks
+        made={made}
+        onDone={() => {
+          setMade(undefined)
+          onOpenChange(false)
+        }}
+      />
+    )
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Invite members</DialogTitle>
         </DialogHeader>
-        {open && <InviteForm team={team} owner={owner} freeSeats={freeSeats} onDone={() => onOpenChange(false)} />}
+        {open && (
+          <InviteForm
+            team={team}
+            owner={owner}
+            freeSeats={freeSeats}
+            onLinks={setMade}
+            onDone={() => onOpenChange(false)}
+          />
+        )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** The links of a server that sends no email. They are shown once, so only Done closes this. */
+export function InvitationLinks({ made, onDone }: { made: Outcome[]; onDone: () => void }) {
+  const links = made.filter((each) => each.url)
+  const failed = made.filter((each) => each.error)
+  return (
+    <Dialog open>
+      <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-md" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>{links.length === 1 ? "Invitation link" : "Invitation links"}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm">
+          {links.length === 1 ? "Mail is off. Send the link yourself." : "Mail is off. Send each link yourself."}
+        </p>
+        <ul className="flex min-w-0 flex-col gap-3 text-sm">
+          {links.map(({ email, url }) => (
+            <li key={email} className="min-w-0">
+              <span className="block truncate font-medium" title={email}>
+                {email}
+              </span>
+              <CopyRow value={url!} className="-mx-2.5 w-[calc(100%+1.25rem)] font-mono text-code" />
+            </li>
+          ))}
+        </ul>
+        {failed.length > 0 && <Outcomes outcomes={failed} />}
+        <DialogFooter>
+          <Button size="lg" onClick={onDone}>
+            Done
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Outcomes({ outcomes }: { outcomes: Outcome[] }) {
+  return (
+    <ul className="flex flex-col gap-1.5 text-sm">
+      {outcomes.map(({ email, error }) => (
+        <li key={email} className="flex items-start gap-2">
+          {error ? (
+            <WarningCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+          ) : (
+            <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
+          )}
+          <span className="min-w-0">
+            <span className="block truncate" title={email}>
+              {email}
+            </span>
+            {error && (
+              <span className="block text-muted-foreground">
+                <ErrorMessage error={error} />
+              </span>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -74,17 +154,20 @@ function InviteForm({
   team,
   owner,
   freeSeats,
+  onLinks,
   onDone,
 }: {
   team: Team
   owner: boolean
   freeSeats?: number
+  onLinks: (made: Outcome[]) => void
   onDone: () => void
 }) {
   const queryClient = useQueryClient()
   const [text, setText] = useShellState("team/invite-dialog.tsx:text", "")
   const [role, setRole] = useShellState<TeamRole>("team/invite-dialog.tsx:role", "member")
   const [outcomes, setOutcomes] = useState<Outcome[]>([])
+  const mailOff = useQuery(clientConfigQuery).data?.features.includes("mail") === false
   const emails = parseEmails(text)
   const invalid = emails.filter((email) => !emailPattern.test(email))
   const send = useMutation({
@@ -93,8 +176,8 @@ function InviteForm({
       for (const email of emails) {
         try {
           const current = await api<TeamSummary>(`teams/${encodeURIComponent(team.team_id)}`)
-          await inviteMember(current, email, role)
-          results.push({ email })
+          const { url } = await inviteMember(current, email, role)
+          results.push({ email, url })
         } catch (error) {
           results.push({ email, error: error as Error })
         }
@@ -105,14 +188,15 @@ function InviteForm({
       await queryClient.invalidateQueries({ queryKey: teamQuery(team.team_id).queryKey })
       await queryClient.invalidateQueries({ queryKey: teamInvitationsQuery(team.team_id).queryKey })
       await queryClient.invalidateQueries({ queryKey: billingKey(team.team_id) })
-      if (results.every((result) => !result.error)) return onDone()
-      setOutcomes(results)
       setText(
         results
           .filter((result) => result.error)
           .map((result) => result.email)
           .join("\n"),
       )
+      if (results.some((result) => result.url)) return onLinks(results)
+      if (results.every((result) => !result.error)) return onDone()
+      setOutcomes(results)
     },
   })
   const seatShort = freeSeats !== undefined && emails.length > freeSeats
@@ -164,6 +248,7 @@ function InviteForm({
             : "Members use the machines, ENV and config the team gives them."}
         </span>
       </Field>
+      {mailOff && <p className="text-sm">Mail is off. You get a link for each person to send yourself.</p>}
       {freeSeats !== undefined && (
         <p className={seatShort ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
           {seatShort
@@ -171,30 +256,10 @@ function InviteForm({
             : `${freeSeats} free ${freeSeats === 1 ? "seat" : "seats"}. Each invitation holds one until it is accepted or cancelled.`}
         </p>
       )}
-      {outcomes.length > 0 && (
-        <ul className="flex flex-col gap-1.5 text-sm">
-          {outcomes.map(({ email, error }) => (
-            <li key={email} className="flex items-start gap-2">
-              {error ? (
-                <WarningCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-              ) : (
-                <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
-              )}
-              <span className="min-w-0">
-                {email}
-                {error && (
-                  <span className="block text-muted-foreground">
-                    <ErrorMessage error={error} />
-                  </span>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {outcomes.length > 0 && <Outcomes outcomes={outcomes} />}
       <DialogFooter>
         {seatShort || seatRequired ? (
-          <Button size="lg" render={<Link href="/billing" onClick={onDone} />}>
+          <Button size="lg" nativeButton={false} render={<Link href="/billing" onClick={onDone} />}>
             Add seats
           </Button>
         ) : null}
@@ -203,7 +268,11 @@ function InviteForm({
           size="lg"
           disabled={!emails.length || invalid.length > 0 || emails.length > maxInvites || send.isPending}
         >
-          {send.isPending ? "Sending…" : emails.length > 1 ? `Send ${emails.length} invitations` : "Send invitation"}
+          {send.isPending
+            ? mailOff
+              ? "Inviting…"
+              : "Sending…"
+            : `${mailOff ? "Create" : "Send"} ${emails.length > 1 ? `${emails.length} invitations` : "invitation"}`}
         </Button>
       </DialogFooter>
     </form>

@@ -460,6 +460,10 @@ func (e *Engine) syncNow(ctx context.Context) error {
 		e.status.State = "sync_uncertain"
 		e.status.ErrorCode = "sync_uncertain"
 		e.status.RecoveryActions = []string{"observe_remote"}
+	case errors.Is(err, ErrRepositoryNotAllowed):
+		e.status.State = "error"
+		e.status.ErrorCode = "repository_not_allowed"
+		e.status.RecoveryActions = []string{"apply_configuration"}
 	case errors.Is(err, ErrRepositoryUnreachable):
 		// Final until the owner acts: say what to do, not "retry".
 		e.status.State = "error"

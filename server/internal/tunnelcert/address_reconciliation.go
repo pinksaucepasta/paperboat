@@ -43,6 +43,8 @@ type DesiredAddressPublication struct {
 	ValidUntil               time.Time
 	Addresses                []string
 	IPv6ReachabilityVerified bool
+	// AllowPrivate accepts addresses of a private network: only for machines an admin added.
+	AllowPrivate bool
 }
 
 type AddressReconciler struct {
@@ -52,7 +54,7 @@ type AddressReconciler struct {
 	now      func() time.Time
 }
 
-// The budget statements take their numbers from the two constants in cloudflare_addresses.go.
+// The budget statements take their numbers from the two constants in address_admission.go.
 var (
 	acquireBudgetSQL = fmt.Sprintf(`INSERT INTO edge_dns_provider_budgets(zone_id,tokens,refilled_at,blocked_until)
 VALUES($1,%[1]d-1,statement_timestamp(),statement_timestamp())
@@ -61,7 +63,7 @@ tokens=LEAST(%[1]d,edge_dns_provider_budgets.tokens+EXTRACT(EPOCH FROM (statemen
 refilled_at=statement_timestamp()
 WHERE edge_dns_provider_budgets.blocked_until<=statement_timestamp()
   AND LEAST(%[1]d,edge_dns_provider_budgets.tokens+EXTRACT(EPOCH FROM (statement_timestamp()-edge_dns_provider_budgets.refilled_at))/%[2]g)>=1
-RETURNING tokens`, cloudflareAddressBurst, cloudflareAddressRefillSeconds)
+RETURNING tokens`, addressBurst, addressRefillSeconds)
 	reserveBudgetSQL = fmt.Sprintf(`INSERT INTO edge_dns_provider_budgets(zone_id,tokens,refilled_at,blocked_until)
 VALUES($1,%[1]d-$2,statement_timestamp(),statement_timestamp())
 ON CONFLICT(zone_id) DO UPDATE SET
@@ -69,26 +71,26 @@ ON CONFLICT(zone_id) DO UPDATE SET
  refilled_at=statement_timestamp()
 WHERE edge_dns_provider_budgets.blocked_until<=statement_timestamp()
  AND LEAST(%[1]d,edge_dns_provider_budgets.tokens+EXTRACT(EPOCH FROM(statement_timestamp()-edge_dns_provider_budgets.refilled_at))/%[2]g)>=$2
-RETURNING tokens`, cloudflareAddressBurst, cloudflareAddressRefillSeconds)
-	budgetWaitSQL   = fmt.Sprintf(`SELECT GREATEST(0,EXTRACT(EPOCH FROM (blocked_until-statement_timestamp())),(1-tokens)*%g-EXTRACT(EPOCH FROM (statement_timestamp()-refilled_at))) FROM edge_dns_provider_budgets WHERE zone_id=$1`, cloudflareAddressRefillSeconds)
-	refundBudgetSQL = fmt.Sprintf(`UPDATE edge_dns_provider_budgets SET tokens=LEAST(%d,tokens+$2) WHERE zone_id=$1`, cloudflareAddressBurst)
+RETURNING tokens`, addressBurst, addressRefillSeconds)
+	budgetWaitSQL   = fmt.Sprintf(`SELECT GREATEST(0,EXTRACT(EPOCH FROM (blocked_until-statement_timestamp())),(1-tokens)*%g-EXTRACT(EPOCH FROM (statement_timestamp()-refilled_at))) FROM edge_dns_provider_budgets WHERE zone_id=$1`, addressRefillSeconds)
+	refundBudgetSQL = fmt.Sprintf(`UPDATE edge_dns_provider_budgets SET tokens=LEAST(%d,tokens+$2) WHERE zone_id=$1`, addressBurst)
 )
 
-type databaseCloudflareAddressAdmission struct {
+type databaseAddressAdmission struct {
 	database *db.DB
 	zoneID   string
 }
 
-// NewDatabaseCloudflareAddressAdmission creates the shared per-zone provider
+// NewDatabaseAddressAdmission creates the shared per-zone provider
 // budget used by every server replica configured with the same database.
-func NewDatabaseCloudflareAddressAdmission(database *db.DB, zoneID string) (CloudflareAddressAdmission, error) {
+func NewDatabaseAddressAdmission(database *db.DB, zoneID string) (AddressAdmission, error) {
 	if database == nil || database.Direct() == nil || !validMetadata(zoneID, 128) {
-		return nil, fmt.Errorf("%w: Cloudflare address admission database and zone are required", ErrInvalid)
+		return nil, fmt.Errorf("%w: address admission database and zone are required", ErrInvalid)
 	}
-	return &databaseCloudflareAddressAdmission{database: database, zoneID: zoneID}, nil
+	return &databaseAddressAdmission{database: database, zoneID: zoneID}, nil
 }
 
-func (a *databaseCloudflareAddressAdmission) Acquire(ctx context.Context) (func(), error) {
+func (a *databaseAddressAdmission) Acquire(ctx context.Context) (func(), error) {
 	if reservation, ok := ctx.Value(addressReservationKey{}).(*addressReservation); ok && reservation.owner == a {
 		return reservation.acquire(ctx)
 	}
@@ -138,7 +140,7 @@ func (a *databaseCloudflareAddressAdmission) Acquire(ctx context.Context) (func(
 
 // budgetWait is how long to wait before the zone's provider budget can admit a call (at least 25 ms). It holds no
 // session state, so it runs on the pooled handle.
-func (a *databaseCloudflareAddressAdmission) budgetWait(ctx context.Context) (time.Duration, error) {
+func (a *databaseAddressAdmission) budgetWait(ctx context.Context) (time.Duration, error) {
 	var waitSeconds float64
 	if err := a.database.Pool().QueryRow(ctx, budgetWaitSQL, a.zoneID).Scan(&waitSeconds); err != nil {
 		return 0, err
@@ -146,8 +148,8 @@ func (a *databaseCloudflareAddressAdmission) budgetWait(ctx context.Context) (ti
 	return max(time.Duration(waitSeconds*float64(time.Second)), 25*time.Millisecond), nil
 }
 
-func (a *databaseCloudflareAddressAdmission) Reserve(ctx context.Context, count int) (context.Context, func(), error) {
-	if count < 1 || count > cloudflareAddressBurst {
+func (a *databaseAddressAdmission) Reserve(ctx context.Context, count int) (context.Context, func(), error) {
+	if count < 1 || count > addressBurst {
 		return nil, nil, ErrInvalid
 	}
 	conn, err := a.database.Direct().Acquire(ctx)
@@ -218,7 +220,7 @@ func databaseAdmissionRelease(conn *pgxpool.Conn, zoneID string, slot int) func(
 	}
 }
 
-func (a *databaseCloudflareAddressAdmission) Block(_ context.Context, retryAfter string) error {
+func (a *databaseAddressAdmission) Block(_ context.Context, retryAfter string) error {
 	delay := providerBlockDelay(retryAfter, time.Now().UTC())
 	if delay <= 0 {
 		return nil
@@ -280,7 +282,7 @@ func WaitingForDNS(err error) bool {
 
 // Publish writes the desired records to the provider and returns once the provider holds exactly
 // them, without waiting for resolver verification: a caller that must not wait on DNS (a new
-// preview) proceeds on the written record, and the periodic Reconcile verifies it afterwards. An
+// tunnel) proceeds on the written record, and the periodic Reconcile verifies it afterwards. An
 // unchanged publication that is already written returns without touching the provider.
 func (r *AddressReconciler) Publish(ctx context.Context, desired DesiredAddressPublication) error {
 	for pass := 0; pass < maxPublishPasses; pass++ {
@@ -342,9 +344,9 @@ func (r *AddressReconciler) reconcile(ctx context.Context, desired DesiredAddres
 		return nil
 	}
 	if provider, ok := r.provider.(interface {
-		ReserveAddressStep(context.Context) (context.Context, func(), error)
+		ReserveAddressStep(context.Context, string) (context.Context, func(), error)
 	}); ok {
-		reserved, release, reserveErr := provider.ReserveAddressStep(ctx)
+		reserved, release, reserveErr := provider.ReserveAddressStep(ctx, host)
 		if reserveErr != nil {
 			return reserveErr
 		}
@@ -409,7 +411,7 @@ func (r *AddressReconciler) applyAddressStep(ctx context.Context, desired Desire
 		if err != nil {
 			return records, false, err
 		}
-		created, err := r.provider.CreateAddressRecord(writeCtx, AddressRecord{Hostname: desired.Hostname, Address: address, Owner: desired.Owner, Generation: generation}, desired.IPv6ReachabilityVerified)
+		created, err := r.provider.CreateAddressRecord(writeCtx, AddressRecord{Hostname: desired.Hostname, Address: address, Owner: desired.Owner, Generation: generation, Private: desired.AllowPrivate}, desired.IPv6ReachabilityVerified)
 		cancel()
 		if err != nil {
 			return records, false, fail(records, err)
@@ -480,7 +482,7 @@ func (r *AddressReconciler) recordFailure(ctx context.Context, conn *pgx.Conn, d
 	} else {
 		publicationError = nil
 	}
-	// The caller's context is often what ran out (a preview's 4 s publish): the failure is recorded on a context of
+	// The caller's context is often what ran out (a temporary tunnel's 4 s publish): the failure is recorded on a context of
 	// its own, or the row would stay "desired" with no trace of the attempt.
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -531,7 +533,7 @@ func validateDesiredAddressPublication(desired DesiredAddressPublication) (strin
 	addresses := make([]string, 0, len(desired.Addresses))
 	for _, raw := range desired.Addresses {
 		ip, parseErr := netip.ParseAddr(raw)
-		if parseErr != nil || !publicAddress(ip) || ip.Is6() && !desired.IPv6ReachabilityVerified {
+		if parseErr != nil || !allowedAddress(ip, desired.AllowPrivate) || ip.Is6() && !desired.IPv6ReachabilityVerified {
 			return "", nil, fmt.Errorf("%w: desired address is invalid", ErrInvalid)
 		}
 		canonical := ip.Unmap().String()

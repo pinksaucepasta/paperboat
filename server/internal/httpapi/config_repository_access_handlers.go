@@ -50,6 +50,8 @@ func configRepositoryAccessIssue(service *controlplane.ConfigRepositoryAccessSer
 // writeConfigRepositoryAccessIssueError maps a refused machine repository-access issuance.
 func writeConfigRepositoryAccessIssueError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, controlplane.ErrAssignmentRepositoryRefused):
+		writeError(w, r, http.StatusConflict, configRepositoryRefusedCode, configRepositoryRefusedMessage)
 	case errors.Is(err, controlplane.ErrConfigRepositoryAccessReplay):
 		writeError(w, r, http.StatusConflict, "operation_conflict", "Repository access operation conflicts with an earlier request.")
 	case errors.Is(err, controlplane.ErrConfigRepositoryUnreachable):
@@ -106,11 +108,18 @@ func configRepositoryReadAccess(service *controlplane.ConfigRepositoryAccessServ
 // A deleted repository, or one the owner's GitHub authorization no longer reaches, is final (409, not retryable):
 // before, it was a retryable 503 "retry after service recovery" forever (P-09).
 const (
+	configRepositoryRefusedCode    = "repository_not_allowed"
+	configRepositoryRefusedMessage = "The team's access policy does not let this machine use this repository. Run pb config sync apply to use the one it names, or ask an owner or admin of the team."
+
 	configRepositoryUnreachableCode    = "repository_unreachable"
 	configRepositoryUnreachableMessage = "The config repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with pb config sync apply --repository."
 )
 
 func writeConfigRepositoryReadAccessError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, controlplane.ErrAssignmentRepositoryRefused) {
+		writeError(w, r, http.StatusConflict, configRepositoryRefusedCode, configRepositoryRefusedMessage)
+		return
+	}
 	if errors.Is(err, controlplane.ErrConfigRepositoryUnreachable) {
 		writeError(w, r, http.StatusConflict, configRepositoryUnreachableCode, configRepositoryUnreachableMessage, err)
 		return

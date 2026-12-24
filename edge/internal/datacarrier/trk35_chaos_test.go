@@ -20,14 +20,12 @@ func TestTRK35StaleSessionAndProcessCloseCannotRemoveReplacement(t *testing.T) {
 	}
 
 	// A reconnect can replace both the authenticated carrier session and its
-	// process fence while retaining the operation/route key. A delayed close
+	// process fence while retaining the route. A delayed close
 	// from any old incarnation must be unable to remove the replacement.
 	replacement := old
-	replacement.OwnerSessionID = "owner_session_2"
 	replacement.Identity.SessionID = "session_2"
 	replacement.Identity.ProcessGeneration = 2
 	replacement.Identity.Generation = 2
-	replacement.LeaseGeneration = 2
 	replacement.ConfigGeneration = 2
 	replacement.RouteRevision = 2
 	replacement.AttachmentGeneration = 2
@@ -51,7 +49,6 @@ func TestTRK35StaleSessionAndProcessCloseCannotRemoveReplacement(t *testing.T) {
 		"old generations": func() ExpectedAdmission {
 			value := replacement
 			value.Identity = old.Identity
-			value.LeaseGeneration = old.LeaseGeneration
 			value.ConfigGeneration = old.ConfigGeneration
 			value.RouteRevision = old.RouteRevision
 			value.AttachmentGeneration = old.AttachmentGeneration

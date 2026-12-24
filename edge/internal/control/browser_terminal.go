@@ -42,8 +42,12 @@ type BrowserTerminalAdmission struct {
 	Credential        string
 	TerminalSessionID string
 	AttachmentID      string
-	Closed            <-chan struct{}
-	Close             func()
+	// Counted: every byte to the browser counts toward the workspace's allowance (an Inbox download, a shared recording's visitor).
+	Counted bool
+	// EnvironmentID is the machine's, which its bytes are reported under.
+	EnvironmentID string
+	Closed        <-chan struct{}
+	Close         func()
 	// EndReason is why the control plane ended the admission once Closed has fired: the reason it closed the control
 	// channel with, or "" when the edge closed it or the connection failed.
 	EndReason func() terminalend.Reason
@@ -67,6 +71,8 @@ type browserTerminalControlReply struct {
 	Credential        string `json:"credential"`
 	TerminalSessionID string `json:"terminal_session_id"`
 	AttachmentID      string `json:"attachment_id"`
+	Counted           bool   `json:"counted"`
+	EnvironmentID     string `json:"environment_id"`
 }
 
 func (c *BrowserTerminalClient) admit(ctx context.Context, ticket, origin, host string) (_ BrowserTerminalAdmission, resultErr error) {
@@ -151,7 +157,7 @@ func (c *BrowserTerminalClient) admit(ctx context.Context, ticket, origin, host 
 			mu.Unlock()
 		}
 	}()
-	return BrowserTerminalAdmission{Credential: reply.Credential, TerminalSessionID: reply.TerminalSessionID, AttachmentID: reply.AttachmentID, Closed: done, Close: closeConnection, EndReason: func() terminalend.Reason {
+	return BrowserTerminalAdmission{Credential: reply.Credential, TerminalSessionID: reply.TerminalSessionID, AttachmentID: reply.AttachmentID, Counted: reply.Counted, EnvironmentID: reply.EnvironmentID, Closed: done, Close: closeConnection, EndReason: func() terminalend.Reason {
 		reason, _ := endReason.Load().(terminalend.Reason)
 		return reason
 	}}, nil

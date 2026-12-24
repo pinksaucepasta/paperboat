@@ -49,7 +49,7 @@ type Tool struct {
 	Idempotent bool
 	// OpenWorld: the tool reaches beyond Paperboat's own records (runs a program, opens something to other people).
 	OpenWorld bool
-	// Scope is the one API scope the tool needs beyond reading machines, previews and tunnels. The hosted server gives it
+	// Scope is the one API scope the tool needs beyond reading machines and tunnels. The hosted server gives it
 	// only to an agent the person allowed the toolset.
 	Scope   string
 	Timeout time.Duration

@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
@@ -114,7 +115,7 @@ func (s *Service) signDetails(account string, grant terminaldetails.Grant, scope
 
 // FileListGrants lets a person's own client have their machines open the sealed file lists of sends to or from them:
 // the receiving machine for the recipient, the sending one for the sender. A request that is not the person's, or whose
-// machine is offline or got no key, is left out. The names never come here.
+// machine is offline or got no key, is left out, and so is one a team's SSO sign-in is due for. The names never come here.
 func (s *Service) FileListGrants(ctx context.Context, account string, requests []string) ([]terminaldetails.Grant, error) {
 	grants := []terminaldetails.Grant{}
 	if s.controlSigner == nil {
@@ -122,7 +123,7 @@ func (s *Service) FileListGrants(ctx context.Context, account string, requests [
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,m.environment_id,m.installation_generation,r.request_id,r.manifest_digest,r.sealed_manifest,decode(r.sealed_keys->>m.id,'base64'),r.writer_public
  FROM paperboat.team_inbox_requests r JOIN paperboat.user_machines m ON m.id=CASE WHEN r.recipient_account=$1 THEN r.destination_machine_id ELSE r.source_machine_id END
- WHERE r.request_id=ANY($2) AND (r.recipient_account=$1 OR r.sender_account=$1) AND r.sealed_keys ? m.id
+ WHERE r.request_id=ANY($2) AND (r.recipient_account=$1 OR r.sender_account=$1) AND r.sealed_keys ? m.id AND NOT `+teaminbox.RecipientSSODue+`
   AND m.user_id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state='online' AND m.online
  ORDER BY m.id,r.created_at DESC,r.request_id`, account, requests)
 	if err != nil {
@@ -169,7 +170,7 @@ func (s *Service) FileListGrants(ctx context.Context, account string, requests [
 // with them, like opening it does (ConnectSharedTerminalSession); one that still holds is used again.
 func (s *Service) sharedTerminalAccess(ctx context.Context, viewer TerminalViewer, item SharedTerminalSession) (string, error) {
 	decision, err := teams.NewService(s.db).ResolveTerminalSessionInTeam(ctx, viewer.AccountID, item.ID, item.Sharing.TeamID)
-	if errors.Is(err, teams.ErrNotFound) {
+	if errors.Is(err, teams.ErrNotFound) || errors.Is(err, teams.ErrSSORequired) {
 		return "", ErrTerminalSessionNotFound
 	} else if err != nil {
 		return "", err

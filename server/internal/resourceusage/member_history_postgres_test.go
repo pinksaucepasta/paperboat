@@ -32,7 +32,7 @@ func assertTeamMemberHistory(t *testing.T, store *db.DB, service *Service, suffi
 				sql string
 				key string
 			}{
-				{"DELETE FROM resource_bandwidth_events WHERE workspace_id=$1", ws},
+				{"DELETE FROM bandwidth_events WHERE workspace_hash=hashtextextended($1,0)", ws},
 				{"DELETE FROM native_usage_reporting_status WHERE machine_id=$1", machine},
 				{"DELETE FROM native_usage_authorities WHERE machine_id=$1", machine},
 				{"DELETE FROM user_machine_access_sessions WHERE user_machine_id=$1", machine},

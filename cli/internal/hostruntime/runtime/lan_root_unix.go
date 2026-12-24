@@ -28,19 +28,33 @@ func scanLAN(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 	if !lanThroughRoot {
 		return lanscan.Scan(ctx, warm)
 	}
-	args, err := json.Marshal(adminapi.LANScanArgs{Warm: warm})
+	found, err := scanThroughRoot(ctx, adminapi.LANScanArgs{Warm: warm})
+	return found.Items, err
+}
+
+// macOf is the neighbour table's MAC for target, from paperboatd on a Mac for the same reason.
+func macOf(ctx context.Context, target netip.Addr) (string, error) {
+	if !lanThroughRoot {
+		return lanscan.Lookup(ctx, target)
+	}
+	found, err := scanThroughRoot(ctx, adminapi.LANScanArgs{MACOf: target})
+	return found.MAC, err
+}
+
+func scanThroughRoot(ctx context.Context, scan adminapi.LANScanArgs) (adminapi.LANScan, error) {
+	var found adminapi.LANScan
+	args, err := json.Marshal(scan)
 	if err != nil {
-		return nil, err
+		return found, err
 	}
 	response, err := adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpLANScan, Args: args})
 	if err != nil {
-		return nil, fmt.Errorf("scan this Mac's network: %w", err)
+		return found, fmt.Errorf("scan this Mac's network: %w", err)
 	}
-	var found adminapi.LANScan
 	if err := json.Unmarshal(response.Result, &found); err != nil {
-		return nil, fmt.Errorf("read the scan of this Mac's network: %w", err)
+		return found, fmt.Errorf("read the scan of this Mac's network: %w", err)
 	}
-	return found.Items, nil
+	return found, nil
 }
 
 // dialLAN connects (TCP, or a connected UDP socket) to an address its caller admitted and checked. Only hosts of this machine's own networks need root: the

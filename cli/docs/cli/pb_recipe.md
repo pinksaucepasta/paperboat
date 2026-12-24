@@ -6,7 +6,7 @@ Create and manage recipes that pair and set up machines
 
 A recipe is a small JSON file (with comments, .jsonc) that says what happens on a machine when it
 joins: its tags, what it may reach, which ENV vaults it reads, which repository it
-pulls config from, which preview or tunnel it opens, and when it is removed. Create
+pulls config from, which tunnel it opens, and when it is removed. Create
 one with pb recipe create -f ci.jsonc; the printed token, set as PB_RECIPE, pairs and
 sets up a machine with one command and no prompt.
 

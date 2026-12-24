@@ -1,7 +1,7 @@
 ---
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
-import { addonPrices, addons, auditRetention, plans, schemaUrl } from "../../site"
+import { addonPrices, addons, auditRetention, flowLogRetention, plans, schemaUrl } from "../../site"
 
 const faq = [
   {
@@ -29,21 +29,43 @@ const faq = [
     a: `Who did what to which machine or setting, whether it was allowed, and from where. Never terminal contents, file contents or secrets. It is kept ${auditRetention[0]} on Free, ${auditRetention[1]} on Pro and ${auditRetention[2]} on Team.`,
   },
   {
+    q: "Where can I send the audit log?",
+    a: "On Team, to an HTTPS address of yours, where each batch is signed, or to an S3-compatible bucket. You can also export it as CSV or JSON.",
+  },
+  {
+    q: "Can I see who connected to what?",
+    a: `Yes, on Pro and Team. The network log lists each connection: who, which machine and port, when, how much, and by which path. It is kept ${flowLogRetention[1]} on Pro and ${flowLogRetention[2]} on Team, and never holds the contents.`,
+  },
+  {
+    q: "What stops a bad change to the rules?",
+    a: "Tests in the file itself. Write down who must and must not get in, and a change that breaks one is not saved. Before you save, you see who gains and who loses access, and you can go back to any earlier version.",
+  },
+  {
     q: "How is a team billed?",
     a: `${plans[2].price} per seat a month, or ${plans[2].yearly} a year.`,
   },
 ]
 
 const uses = [
-  { title: "A contractor for a month", text: "A terminal on one staging machine, nothing else. Take it back in one step when the job is done." },
+  {
+    title: "A contractor for a month",
+    text: "A terminal on one staging machine, nothing else. Take it back in one step when the job is done.",
+  },
   { title: "CI and agents", text: "An API token that can run commands on machines tagged ci, and do nothing more." },
   { title: "An audit", text: "Who did what to which machine, and whether it was allowed. Export it for whoever asks." },
-  { title: "Someone leaves", text: "Remove them, or let directory sync do it. Their access to your machines ends at once." },
+  {
+    title: "Someone leaves",
+    text: "Remove them, or let directory sync do it. Their access to your machines ends at once.",
+  },
 ]
 
 const commands: [string, string][] = [
-  ["pb policy explain --src user:maya@acme.com --dst machine:db --action exec", "Ask why someone can or can't do something"],
+  [
+    "pb policy explain --src user:maya@acme.com --dst machine:db --action exec",
+    "Ask why someone can or can't do something",
+  ],
   ["pb policy explain --dst machine:db --action terminal", "See who can open a terminal on a machine"],
+  ["pb policy test", "Run the tests in your rules"],
   ["pb team invite acme maya@acme.com --generation 7", "Invite someone to the team"],
   ["pb team role acme maya auditor --generation 8", "Change their role"],
   ["pb team activity acme --since 1h", "Read the last hour of the audit log"],
@@ -54,7 +76,6 @@ const permissions: [string, boolean][] = [
   ["Commands", true],
   ["SSH", false],
   ["Files", true],
-  ["Previews", false],
   ["Tunnels", false],
   ["Ports", true],
 ]
@@ -71,18 +92,19 @@ const permissions: [string, boolean][] = [
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">Give each person exactly what they need on each machine: a terminal here, a database port there. Take it back in one step.</p>
+  <p slot="lede">
+    Give each person exactly what they need on each machine: a terminal here, a database port there. Take it back in one
+    step.
+  </p>
 
   <div slot="visual" class="stage hv">
     <div class="d-float grant">
       <div class="fhead"><b>group:dev on tag:staging</b><span>5 machines</span></div>
       <ul class="perms">
-        {permissions.map(([name, on]) => (
-          <li>
-            <span>{name}</span>
-            <em class:list={{ on }}>{on ? "allowed" : "no"}</em>
-          </li>
-        ))}
+        {permissions.map(([name, on]) => <li>
+          <span>{name}</span>
+          <em class:list={{ on }}>{on ? "allowed" : "no"}</em>
+        </li>)}
       </ul>
     </div>
     <div class="hv-side">
@@ -97,8 +119,19 @@ const permissions: [string, boolean][] = [
     </div>
   </div>
 
-  <Row id="rules-title" title="Rules you can read" points={["Groups of people, tags of machines", "Ask why, and the answer names the rule", "Joining a team grants nothing by itself"]}>
-    <p>Access lives in one short file. A machine is shared with the team on purpose, and each person's access to it is a rule you can read.</p>
+  <Row
+    id="rules-title"
+    title="Rules you can read"
+    points={[
+      "Groups of people, tags of machines",
+      "Ask why, and the answer names the rule",
+      "Tests in the file stop a change that lets the wrong person in",
+    ]}
+  >
+    <p>
+      Access lives in one short file. A machine is shared with the team on purpose, and each person's access to it is a
+      rule you can read.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float rulebook">
@@ -113,7 +146,12 @@ const permissions: [string, boolean][] = [
     </Fragment>
   </Row>
 
-  <Row id="roles-title" title="Roles for everyone" flip points={["Owners, admins, billing, auditors and members", "Each sees what their job needs", "And nothing more"]}>
+  <Row
+    id="roles-title"
+    title="Roles for everyone"
+    flip
+    points={["Owners, admins, billing, auditors and members", "Each sees what their job needs", "And nothing more"]}
+  >
     <p>The person who pays and the person who checks the log each get a role that fits their job.</p>
     <Fragment slot="stage">
       <div class="solo">
@@ -131,26 +169,64 @@ const permissions: [string, boolean][] = [
     </Fragment>
   </Row>
 
-  <Row id="audit-title" title="Every action in the log" points={["Who did what to which machine, and whether it was allowed", "Never terminal contents, file contents or secrets", `Kept ${auditRetention[0]} on Free, ${auditRetention[1]} on Pro, ${auditRetention[2]} on Team`]}>
-    <p>Someone opened a terminal, sent a file or changed a rule. It's in the log. Export it, or stream it to your own storage.</p>
+  <Row
+    id="audit-title"
+    title="Every action in the log"
+    points={[
+      "Who did what to which machine, and whether it was allowed",
+      "Never terminal contents, file contents or secrets",
+      `Kept ${auditRetention[0]} on Free, ${auditRetention[1]} on Pro, ${auditRetention[2]} on Team`,
+    ]}
+  >
+    <p>
+      Someone opened a terminal, sent a file or changed a rule. It's in the log. Export it, or have it sent to your own
+      server or S3 bucket.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
           <div class="fhead"><b>Activity · acme</b><span>last hour</span></div>
           <ul class="log">
-            <li><span class="time">09:12</span><span class="who">maya</span><span class="what">opened a terminal on staging</span><span class="good">allowed</span></li>
-            <li><span class="time">09:14</span><span class="who">maya</span><span class="what">ran a command on db</span><span class="bad">denied</span></li>
-            <li><span class="time">09:20</span><span class="who">raj</span><span class="what">changed a rule</span><span class="good">allowed</span></li>
-            <li><span class="time">09:31</span><span class="who">ci</span><span class="what">ran a command on build-01</span><span class="good">allowed</span></li>
-            <li><span class="time">09:40</span><span class="who">ana</span><span class="what">removed sam from acme</span><span class="good">allowed</span></li>
+            <li>
+              <span class="time">09:12</span><span class="who">maya</span
+              ><span class="what">opened a terminal on staging</span><span class="good">allowed</span>
+            </li>
+            <li>
+              <span class="time">09:14</span><span class="who">maya</span><span class="what">ran a command on db</span
+              ><span class="bad">denied</span>
+            </li>
+            <li>
+              <span class="time">09:20</span><span class="who">raj</span><span class="what">changed a rule</span
+              ><span class="good">allowed</span>
+            </li>
+            <li>
+              <span class="time">09:31</span><span class="who">ci</span
+              ><span class="what">ran a command on build-01</span><span class="good">allowed</span>
+            </li>
+            <li>
+              <span class="time">09:40</span><span class="who">ana</span><span class="what">removed sam from acme</span
+              ><span class="good">allowed</span>
+            </li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="sso-title" title="Sign-in from your identity provider" flip points={["Any SAML or OpenID Connect provider", "Okta, Microsoft Entra ID, Google Workspace", `Add-ons on a team of any size: ${addonPrices}`]}>
-    <p>People sign in with the company account they already have. With directory sync, removing someone there removes them here: their access ends and their team API tokens stop working.</p>
+  <Row
+    id="sso-title"
+    title="Sign-in from your identity provider"
+    flip
+    points={[
+      "Any SAML or OpenID Connect provider",
+      "Okta, Microsoft Entra ID, Google Workspace",
+      `Add-ons on a team of any size: ${addonPrices}`,
+    ]}
+  >
+    <p>
+      People sign in with the company account they already have. With directory sync, removing someone there removes
+      them here: their access ends and their team API tokens stop working.
+    </p>
     <Fragment slot="stage">
       <div class="flow">
         <div class="d-float idp">
@@ -161,7 +237,16 @@ const permissions: [string, boolean][] = [
             <li>Google Workspace</li>
           </ul>
         </div>
-        <svg class="to" width="40" height="24" viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <svg
+          class="to"
+          width="40"
+          height="24"
+          viewBox="0 0 40 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          aria-hidden="true"
+        >
           <path d="M2 12h34M28 5l8 7-8 7" />
         </svg>
         <div class="d-float out">

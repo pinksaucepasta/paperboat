@@ -20,7 +20,7 @@ def _refresh():
    try:_dns[(h,p)]=_gai(h,p,socket.AF_INET,0,socket.SOCK_STREAM)
    except OSError:pass
 socket.getaddrinfo=_cached
-tgt,preview,tunnel,out,stop_file=sys.argv[1:6]
+tgt,temporary,tunnel,out,stop_file=sys.argv[1:6]
 pb=os.environ.get('PB','/usr/local/bin/pb');os.makedirs(out,exist_ok=True)
 # events.jsonl is uploaded as a public CI artifact: a failed call records only its exit status and a code (never pb's
 # message, which can name machines or files). PROBE_STDERR=1 (private runs only) also keeps pb's last 2 KB of stderr
@@ -98,7 +98,7 @@ T=[threading.Thread(target=loop,args=('exec_short',[pb,'exec',tgt,'--','true'],0
    threading.Thread(target=stdin_echo,args=('exec_stdin_large',1<<20,10.0)),
    threading.Thread(target=send,args=('send',os.path.join(os.path.dirname(out),'small.bin'),1.0,60)),
    threading.Thread(target=send,args=('send_big',os.path.join(os.path.dirname(out),'big.bin'),10.0,120))]
-if preview!='-':T.append(threading.Thread(target=http,args=('preview',preview,0.2)))
+if temporary!='-':T.append(threading.Thread(target=http,args=('temporary',temporary,0.2)))
 if tunnel!='-':T.append(threading.Thread(target=http,args=('tunnel',tunnel,0.2)))
 for t in T+[threading.Thread(target=_refresh)]:t.daemon=True;t.start()
 while not stop():time.sleep(0.5)
