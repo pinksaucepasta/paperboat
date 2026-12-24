@@ -18,14 +18,18 @@ $$;
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.tunnel_viewers_changed() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- IF OLD.resource_kind = 'tunnel' THEN PERFORM paperboat.tunnel_access_changed(ARRAY[OLD.resource_id]); END IF;
+ PERFORM paperboat.tunnel_access_changed(ARRAY(SELECT DISTINCT resource_id FROM old_rows WHERE resource_kind = 'tunnel'));
  RETURN NULL;
 END $$;
 -- +goose StatementEnd
-CREATE TRIGGER viewer_policy_tells_edges AFTER UPDATE OR DELETE ON paperboat.browser_viewer_policies
- FOR EACH ROW EXECUTE FUNCTION paperboat.tunnel_viewers_changed();
+CREATE TRIGGER viewer_policy_tells_edges AFTER UPDATE ON paperboat.browser_viewer_policies
+ REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION paperboat.tunnel_viewers_changed();
+CREATE TRIGGER viewer_policy_deleted_tells_edges AFTER DELETE ON paperboat.browser_viewer_policies
+ REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION paperboat.tunnel_viewers_changed();
 CREATE TRIGGER access_key_tells_edges AFTER DELETE ON paperboat.access_keys
- FOR EACH ROW EXECUTE FUNCTION paperboat.tunnel_viewers_changed();
+ REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION paperboat.tunnel_viewers_changed();
+-- small-table
+CREATE INDEX browser_viewer_policies_team ON paperboat.browser_viewer_policies (team_id) WHERE resource_kind = 'tunnel' AND team_id IS NOT NULL;
 
 -- Somebody left a team: its tunnels, and those shared with it.
 -- +goose StatementBegin
@@ -40,7 +44,9 @@ BEGIN
  IF left_teams IS NULL THEN RETURN NULL; END IF;
  PERFORM paperboat.tunnel_access_changed(ARRAY(
   SELECT t.id FROM paperboat.tunnels t WHERE t.owner_team_id = ANY (left_teams) AND t.deleted_at IS NULL AND t.access_mode <> 'public'
-  UNION SELECT v.resource_id FROM paperboat.browser_viewer_policies v WHERE v.resource_kind = 'tunnel' AND v.team_id = ANY (left_teams)));
+  UNION SELECT v.resource_id FROM paperboat.browser_viewer_policies v WHERE v.resource_kind = 'tunnel' AND v.team_id = ANY (left_teams)
+  -- Shared with the team: somebody who left may have made an access key of it.
+  UNION SELECT b.resource_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind = 'tunnel' AND b.active AND b.team_id = ANY (left_teams)));
  RETURN NULL;
 END $$;
 -- +goose StatementEnd

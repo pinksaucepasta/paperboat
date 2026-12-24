@@ -84,15 +84,18 @@ func observeTemporaryDomainChanges(ctx context.Context, client *api.Client, tunn
 	for {
 		changed := false
 		lease, err := client.GetTunnelLease(ctx, tunnelID)
+		if errors.Is(err, tunnelv1.ErrNotLeased) {
+			return nil // made permanent meanwhile: its domains go on without this command
+		}
 		if err == nil {
 			if hadFailure {
 				if reporter := errorreport.Current(); reporter != nil {
-					reporter.Observe(failureContext, "paperboat-cli", "preview", "success", 0)
+					reporter.Observe(failureContext, "paperboat-cli", "tunnel", "success", 0)
 				}
 				if recorder := diagnostics.FromContext(failureContext); recorder != nil {
-					_ = recorder.RecordWithSupportReference("preview", "recovered", "info", supportref.FromContext(failureContext), map[string]string{
+					_ = recorder.RecordWithSupportReference("tunnel", "recovered", "info", supportref.FromContext(failureContext), map[string]string{
 						"component": "paperboat-cli",
-						"operation": "preview",
+						"operation": "tunnel",
 					})
 				}
 			}
@@ -130,14 +133,14 @@ func observeTemporaryDomainChanges(ctx context.Context, client *api.Client, tunn
 				return nil
 			}
 		} else {
-			fault := errorreport.ProjectFault(ctx, "paperboat-cli", "preview", "command", "command_failed", err)
+			fault := errorreport.ProjectFault(ctx, "paperboat-cli", "tunnel", "command", "command_failed", err)
 			if fault.Outcome != "canceled" {
 				hadFailure = true
 				if failureContext == nil {
 					failureContext = supportref.WithContext(ctx, fault.SupportReference)
 				}
 				if !reportedFailure && !errorreport.HTTPAttemptObserved(err) {
-					errorreport.Current().ObserveFailure(failureContext, "paperboat-cli", "preview", "command", "command_failed", err)
+					errorreport.Current().ObserveFailure(failureContext, "paperboat-cli", "tunnel", "command", "command_failed", err)
 					reportedFailure = true
 				}
 			}

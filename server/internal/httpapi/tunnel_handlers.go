@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	sharedtunnel "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 const maxTunnelRequest = 1 << 20
@@ -280,7 +281,15 @@ func tunnelResume(service tunnelv1.API, identities machineRequestVerifier) http.
 }
 
 func tunnelDelete(service tunnelv1.API, identities machineRequestVerifier) http.HandlerFunc {
-	return tunnelStateMutationHandler(identities, service.DeleteTunnel)
+	return func(w http.ResponseWriter, r *http.Request) {
+		remove := service.DeleteTunnel
+		if r.Header.Get(sharedtunnel.EndLeaseHeader) != "" { // only its lease was to end, and it has none; said to who proved to be the machine
+			remove = func(context.Context, tunnelapi.RequestContext, string, tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
+				return tunnelv1.MutationResult{}, tunnellease.ErrPermanent
+			}
+		}
+		tunnelStateMutationHandler(identities, remove)(w, r)
+	}
 }
 
 // tunnelMutationRequest takes the host actor from a verified machine proof when the request carries one (the

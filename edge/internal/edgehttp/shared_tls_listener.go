@@ -356,7 +356,13 @@ func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, ro
 		case <-ctx.Done():
 		}
 	}()
-	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) && !l.servedPublicly(ctx, host) {
+	read := l.authority.SnapshotForHost
+	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) && !l.servedPublicly(ctx, host, read) {
+		if again, ok := l.authority.(interface {
+			RefreshForHost(context.Context, string) ([]connectorprotocol.IngressDecision, error)
+		}); ok {
+			read = again.RefreshForHost // the route came before the server's decision about it: do not wait for the next regular read
+		}
 		if !takeover && !l.httpsHostname(host) {
 			return false // its route is gone
 		}
@@ -401,11 +407,11 @@ func hostInDecisions(decisions []connectorprotocol.IngressDecision, host string)
 }
 
 // servedPublicly reports whether host's route is attached here and the current snapshot holds its valid http decision.
-func (l *SharedTLSListener) servedPublicly(ctx context.Context, host string) bool {
+func (l *SharedTLSListener) servedPublicly(ctx context.Context, host string, read func(context.Context, string) ([]connectorprotocol.IngressDecision, error)) bool {
 	if !l.httpsHostname(host) {
 		return false
 	}
-	decisions, err := l.authority.SnapshotForHost(ctx, host)
+	decisions, err := read(ctx, host)
 	if err != nil {
 		return false
 	}

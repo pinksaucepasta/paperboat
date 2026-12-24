@@ -176,7 +176,7 @@ JOIN current_tunnel_route_viewer_policy current ON current.route_id=r.id
 LEFT JOIN browser_viewer_policies viewer
   ON viewer.resource_kind='tunnel' AND viewer.resource_id=t.id AND viewer.route_id=r.id
  AND viewer.owner_account_id=t.account_id
-LEFT JOIN endpoint_routes er ON er.tunnel_route_id=r.id OR (er.id=t.id AND r.id='rte_'||t.id||'_default')
+LEFT JOIN endpoint_routes er ON er.tunnel_route_id=r.id
 LEFT JOIN endpoint_edge_assignments x ON x.route_id=er.id
 WHERE t.id=$1 AND r.id=$2 AND t.account_id=$3
 GROUP BY current.effective_access_mode,current.viewer_policy_generation,viewer.updated_at,t.updated_at`,

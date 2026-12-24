@@ -33,7 +33,7 @@ func SetPrivateAccess(t testing.TB, store *db.DB, team string, on bool) {
 }
 
 // SetResourceAccess gives (active) or takes a member's inspect or replay on a tunnel
-// bound to team, as `pb team grant <team> <account> temporary tunnel|tunnel <id> inspect|replay` does.
+// bound to team, as `pb team grant <team> <account> tunnel <id> inspect|replay` does.
 func SetResourceAccess(t testing.TB, store *db.DB, team, account, kind, id, permission string, active bool) {
 	t.Helper()
 	run(t, store, func(ctx context.Context, tx *db.Tx) error {

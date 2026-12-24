@@ -526,6 +526,10 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 	if writeTunnelLimitReached(w, r, err) {
 		return
 	}
+	if expectedHTTPErrorOnly(err, tunnelv1.ErrTemporary) {
+		writeTemporaryTunnel(w, r, err)
+		return
+	}
 	status, code, message, outcome, retryable, action := http.StatusInternalServerError, "internal_error", "Internal server error.", "uncertain", true, "retry"
 	switch {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrMachinePublicationDenied):

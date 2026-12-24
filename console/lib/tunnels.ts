@@ -153,11 +153,15 @@ function change<T = unknown>(path: string, method: string, options: { etag?: str
 
 /** Stops a temporary tunnel; one that changed since it was read is still the one being stopped, one that is gone is stopped. */
 export async function stopTunnel(id: string) {
-  try {
-    const { etag } = await api<Tunnel>(tunnelPath(id))
-    await change(tunnelPath(id), "DELETE", { etag })
-  } catch (error) {
-    if (!(error instanceof ApiError && error.status === 404)) throw error
+  for (let again = true; ; again = false) {
+    try {
+      const { etag } = await api<Tunnel>(tunnelPath(id))
+      await change(tunnelPath(id), "DELETE", { etag })
+      return
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return
+      if (!again || !(error instanceof ApiError && error.status === 412)) throw error
+    }
   }
 }
 
@@ -174,7 +178,7 @@ function ownerSessionId() {
 
 /**
  * Starts a temporary tunnel from the console. The server records the lease and hands it to the machine's
- * Paperboat service (a background lease, like `pb preview --background --ttl`), which connects
+ * Paperboat service (a background lease, like `pb tunnel --background --ttl`), which connects
  * it; the answer is either the tunnel or the operation still connecting it. Returns its ID.
  */
 export async function createTemporary(input: {

@@ -1,6 +1,7 @@
 package tunnelmanager
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -38,8 +39,9 @@ const originHealthReportTimeout = 20 * time.Second
 // StartOriginHealth probes every active route's local app and reports changes (and a repeat while
 // it stays down) so `pb tunnel status` can say the app stopped. It stops when the returned
 // function is called or ctx ends. Reports are best effort: the control plane ages an unreachable
-// report out, so a lost one is repaired by the next repeat or by aging.
-func StartOriginHealth(ctx context.Context, tunnelID string, routes []hoststate.TunnelConfigRoute, prober OriginProber, reporter OriginHealthReporter, interval time.Duration) func() {
+// report out, so a lost one is repaired by the next repeat or by aging. With checkNow an app that does not answer at the
+// start is reported at once, not after the usual failures.
+func StartOriginHealth(ctx context.Context, tunnelID string, routes []hoststate.TunnelConfigRoute, prober OriginProber, reporter OriginHealthReporter, interval time.Duration, checkNow bool) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	events := make(chan originhealth.Event, 64)
 	var lastError sync.Map // route ID -> last probe error, to tell a TLS failure from a refused dial
@@ -57,6 +59,18 @@ func StartOriginHealth(ctx context.Context, tunnelID string, routes []hoststate.
 		group.Add(1)
 		go func() {
 			defer group.Done()
+			if checkNow {
+				probeCtx, done := context.WithTimeout(ctx, cmp.Or(interval, originhealth.DefaultProbeInterval))
+				err := prober.ProbeOrigin(probeCtx, route)
+				done()
+				if err != nil && ctx.Err() == nil {
+					lastError.Store(route.ID, err)
+					select {
+					case events <- originhealth.Event{Key: route.ID, State: originhealth.Down, Reason: originhealth.Classify(err)}:
+					case <-ctx.Done():
+					}
+				}
+			}
 			tracker.Probe(ctx, route.ID, interval, func(probeCtx context.Context) error {
 				err := prober.ProbeOrigin(probeCtx, route)
 				lastError.Store(route.ID, err)

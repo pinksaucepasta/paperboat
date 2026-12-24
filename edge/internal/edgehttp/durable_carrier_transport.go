@@ -629,13 +629,22 @@ func (t *DataCarrierRouteTransport) RoundTrip(request *http.Request) (*http.Resp
 		}
 		// A replayable request whose carrier went before any answer goes once more, to another carrier when there is one. A
 		// slow app is not asked again, nor a restricted request: its authority names one carrier session.
-		retry := avoid == nil && match.Rule.AccessMode == "public" && replayableRequest(request) && !errors.Is(err, ErrRuntimeRouteResponseHeaderTimeout)
+		retry := avoid == nil && match.Rule.AccessMode == "public" && replayableRequest(request) && carrierWentAway(err)
 		logCarrierRequestFailure(request, match.Rule.RouteID, server, true, retry, err)
 		if !retry {
 			return nil, err
 		}
 		avoid = server
 	}
+}
+
+// carrierWentAway reports whether the connection broke, and not that the app was slow or answered something broken.
+func carrierWentAway(err error) bool {
+	if errors.Is(err, ErrRuntimeRouteResponseHeaderTimeout) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var network net.Error
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || errors.As(err, &network)
 }
 
 // roundTripOnce sends request over one carrier of rule and names it; nil when no carrier took the request.

@@ -65,6 +65,10 @@ func (l Leased) MarshalJSON() ([]byte, error) {
 	if l.EndpointState == "ended" {
 		desired = "deleted"
 	}
+	protocol := "http"
+	if l.Target.Scheme == "tcp" {
+		protocol = "tcp"
+	}
 	domains := l.Domains
 	if domains == nil {
 		domains = []Domain{}
@@ -74,7 +78,7 @@ func (l Leased) MarshalJSON() ([]byte, error) {
 		Generation: l.Generation, ETag: l.ETag, StableEndpoint: l.Endpoint, CreatedByHostID: l.OwnerMachineID, CreatedByActorID: l.ActorID,
 		ExpiresAt: l.UserDeadline, SummaryCode: l.State, CreatedAt: l.CreatedAt, UpdatedAt: l.CreatedAt, EffectiveAccess: l.EffectiveAccess,
 		UpgradeURL: l.UpgradeURL, AllowedViewers: l.AllowedViewers, AttachedTeamIDs: l.AttachedTeamIDs, Target: &target, RouteCount: 1,
-		Protocols: []string{"http"}, Domains: domains,
+		Protocols: []string{protocol}, Domains: domains,
 		Lease: &Lease{OwnerSessionID: l.OwnerSessionID, OwnerSessionKind: l.OwnerSessionKind, Deadline: l.LeaseDeadline, LastRenewedAt: l.LastRenewedAt,
 			State: l.State, EndpointState: l.EndpointState, RouteID: l.RouteID},
 	})

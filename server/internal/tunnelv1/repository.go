@@ -213,7 +213,7 @@ func (r *SQLRepository) VerifyHost(ctx context.Context, accountID, hostID string
 	return verifyHostWithQueries(ctx, r.db.Queries(), accountID, hostID)
 }
 
-// Twin of tunnelstore leaseMachineAuthoritySQL, kept separate: a tunnel host needs an identity key, a tunnel host must be online.
+// Twin of tunnelstore leaseMachineAuthoritySQL, kept separate: the host of a lasting tunnel needs an identity key, that of a temporary one must be online.
 func verifyHostWithQueries(ctx context.Context, queries *dbsqlc.Queries, accountID, hostID string) error {
 	_, err := queries.GetOwnedActiveTunnelHostV1(ctx, dbsqlc.GetOwnedActiveTunnelHostV1Params{
 		HostID: hostID, AccountID: accountID,

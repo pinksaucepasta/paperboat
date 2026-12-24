@@ -518,8 +518,8 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	accessChanges := &edgehttp.AccessChanges{}
 	var browserAccess *edgehttp.BrowserAccess
 	runtimeWorker := &edgeruntime.RuntimeCarrierWorker{Ready: nodeReady, OnTunnelsChanged: func(changed runtimeattachment.TunnelChanges) {
-		browserAccess.ForgetAnswers(changed.RouteIDs, changed.Everything)
 		accessChanges.Changed(changed.RouteIDs, changed.Everything)
+		browserAccess.ForgetAnswers(changed.RouteIDs, changed.Everything)
 		client.RoutesChanged() // the wake's route pull must ask the server, not reuse an "unchanged" answer
 		select {
 		case tunnelWake <- struct{}{}:

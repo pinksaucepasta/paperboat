@@ -378,13 +378,28 @@ func (s *Service) Renew(ctx context.Context, request tunnelapi.RequestContext, t
 		OwnerMachineID: current.OwnerMachineID, OwnerSessionID: ownerSessionID, LeaseDeadline: deadline, Now: now,
 	})
 	if err != nil {
-		return LeaseResult{}, err
+		return LeaseResult{}, s.permanentMeanwhile(ctx, current, err)
 	}
 	view, err := s.view(ctx, result.Lease.ID)
 	if err != nil {
 		return LeaseResult{}, err
 	}
 	return LeaseResult{Tunnel: view, ETag: view.ETag}, nil
+}
+
+// permanentMeanwhile names why a lease that was just read is gone: somebody made its tunnel permanent.
+func (s *Service) permanentMeanwhile(ctx context.Context, lease tunnelstore.TunnelLeaseRecord, err error) error {
+	if !errors.Is(err, tunnelstore.ErrNotFound) {
+		return err
+	}
+	permanent, lookupErr := s.repository.TunnelPermanent(ctx, lease.OwnerMachineID, lease.ID)
+	if lookupErr != nil {
+		return errors.Join(err, lookupErr)
+	}
+	if permanent {
+		return ErrPermanent
+	}
+	return err
 }
 
 func (s *Service) Stop(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, mutation MutationRequest) (StopResult, error) {

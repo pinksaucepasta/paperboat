@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -128,7 +129,7 @@ func (m temporaryConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if reportable && errorreport.HTTPAttemptObserved(v.err) {
 				m.pollObserved = true
 			} else if reportable && changed {
-				fault = errorreport.Current().ObserveFailure(m.ctx, "paperboat-cli", "preview", "control_request", "control_request_failed", v.err)
+				fault = errorreport.Current().ObserveFailure(m.ctx, "paperboat-cli", "tunnel", "control_request", "control_request_failed", v.err)
 				m.pollObserved = true
 			}
 			m.pollError = temporaryConsoleFailureText("Status unavailable: "+userFacingError(v.err), fault, m.pollObserved)
@@ -153,7 +154,7 @@ func (m temporaryConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if reportable && errorreport.HTTPAttemptObserved(v.err) {
 				observed = true
 			} else if reportable {
-				fault = errorreport.Current().ObserveFailure(m.ctx, "paperboat-cli", "preview", "command", "command_failed", v.err)
+				fault = errorreport.Current().ObserveFailure(m.ctx, "paperboat-cli", "tunnel", "command", "command_failed", v.err)
 				observed = true
 			}
 			m.status = temporaryConsoleFailureText(userFacingError(v.err), fault, observed)
@@ -295,7 +296,7 @@ func (m temporaryConsoleModel) content() string {
 }
 
 func temporaryConsoleFault(ctx context.Context, stage, code string, err error) (errorreport.Fault, bool) {
-	fault := errorreport.ProjectFault(ctx, "paperboat-cli", "preview", stage, code, err)
+	fault := errorreport.ProjectFault(ctx, "paperboat-cli", "tunnel", stage, code, err)
 	kind := classifyCommandFailure(err).kind
 	switch kind {
 	case commandCanceled, commandInteractiveCanceled, commandUsage, commandRejected:
@@ -478,6 +479,9 @@ func runTemporaryConsole(command *cobra.Command, lease tunnellease.Lease, target
 		pollCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		defer stop()
 		value, err := client.GetTunnelLease(pollCtx, lease.ID)
+		if errors.Is(err, tunnelv1.ErrNotLeased) {
+			return nil // made permanent elsewhere: the command ends and says so
+		}
 		return temporaryConsoleStatus{value, err}
 	}
 	input := textinput.New()

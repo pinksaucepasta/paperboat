@@ -129,6 +129,15 @@ func (a *IngressAuthority) SnapshotForHost(ctx context.Context, hostname string)
 	return a.snapshotFor(ctx, false, hostname)
 }
 
+// RefreshForHost is SnapshotForHost after asking the server again, for a route served here whose decision is missing. Calls
+// share one fetch per forcedFetchGap.
+func (a *IngressAuthority) RefreshForHost(ctx context.Context, hostname string) ([]connectorprotocol.IngressDecision, error) {
+	if a == nil || a.Client == nil || ctx == nil || hostname == "" {
+		return nil, ErrControlInvalid
+	}
+	return a.snapshotFor(ctx, true, hostname)
+}
+
 // Start runs the background refresh until Shutdown.
 func (a *IngressAuthority) Start(ctx context.Context) error {
 	if a == nil || a.Client == nil || ctx == nil {

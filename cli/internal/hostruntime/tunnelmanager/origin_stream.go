@@ -163,6 +163,9 @@ func (f OriginStreamForwarder) StartFrom(parent context.Context, source StreamSo
 	return running, nil
 }
 
+// maximumInspectorStreams bounds the inspector requests one tunnel answers at a time on a carrier.
+const maximumInspectorStreams = 16
+
 func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, identity connector.DataCarrierIdentity, routes map[string]hoststate.TunnelConfigRoute, running *RunningOriginStreams, transport *OriginHTTPTransport) {
 	permits := make(map[string]chan struct{}, len(routes))
 	for id, route := range routes {
@@ -170,6 +173,7 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			permits[id] = make(chan struct{}, route.MaxConcurrentStreams)
 		}
 	}
+	inspecting := make(chan struct{}, maximumInspectorStreams)
 	for {
 		stream, open, err := active.AcceptStream(ctx)
 		if err != nil {
@@ -197,10 +201,17 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 				_ = stream.Close()
 				continue
 			}
+			select {
+			case inspecting <- struct{}{}:
+			default:
+				_ = stream.Close()
+				continue
+			}
 			running.wg.Add(1)
 			go func() {
 				defer safego.Report()
 				defer running.wg.Done()
+				defer func() { <-inspecting }()
 				defer stream.Close()
 				streamCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 				defer cancel()

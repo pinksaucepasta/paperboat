@@ -367,7 +367,10 @@ func (e *EngineTunnels) refresh(ctx context.Context, served bool) bool {
 		}
 	}
 	e.mu.Lock()
-	e.listed, e.tunnels = next, next
+	e.listed = next
+	if !served {
+		e.tunnels = next // while serving, hold decides which of the listed ones are served
+	}
 	e.mu.Unlock()
 	e.undecodable.Store(undecodable)
 	return true
@@ -606,7 +609,7 @@ func (e *EngineTunnels) reconcileOrigins(ctx context.Context) {
 				probed[index].MatchHostname = tunnel.publicHost
 			}
 		}
-		stop := tunnelmanager.StartOriginHealth(ctx, tunnelID, probed, e, e.Service, cmp.Or(e.originInterval, originhealth.DefaultProbeInterval))
+		stop := tunnelmanager.StartOriginHealth(ctx, tunnelID, probed, e, e.Service, cmp.Or(e.originInterval, originhealth.DefaultProbeInterval), tunnel.lease != nil)
 		e.origins[tunnelID] = engineOrigins{generation: tunnel.generation, hash: tunnel.hash, stop: stop}
 	}
 	for tunnelID, current := range e.origins {

@@ -339,7 +339,7 @@ func (k *Keeper) remember(held *heldLease) {
 	}
 	held.mu.Lock()
 	defer held.mu.Unlock()
-	background := held.term.UserDeadline != nil && k.config.IsBackground != nil && k.config.IsBackground(held.ownerSessionID)
+	background := k.config.IsBackground != nil && k.config.IsBackground(held.ownerSessionID)
 	if held.ended || held.record.TunnelID != "" && (held.record.Foreground != background || !held.record.Foreground) {
 		return
 	}

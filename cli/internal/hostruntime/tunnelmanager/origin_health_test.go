@@ -53,7 +53,7 @@ func TestOriginHealthReportsAStoppedAndRestartedApp(t *testing.T) {
 	prober := &switchableProber{}
 	reporter := &recordingReporter{reports: make(chan OriginHealthReport, 8)}
 	routes := []hoststate.TunnelConfigRoute{{ID: "route_1", DesiredState: "active"}, {ID: "route_off", DesiredState: "paused"}}
-	stop := StartOriginHealth(t.Context(), "tun_1", routes, prober, reporter, 10*time.Millisecond)
+	stop := StartOriginHealth(t.Context(), "tun_1", routes, prober, reporter, 10*time.Millisecond, false)
 	defer stop()
 
 	time.Sleep(60 * time.Millisecond)

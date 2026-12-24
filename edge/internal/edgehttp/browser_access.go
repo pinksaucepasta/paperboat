@@ -534,6 +534,7 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	var d connectorprotocol.IngressDecision
 	var err error
 	answer, kept := "", false
+	asked := b.Changes.seen()
 	if withKey {
 		answer = keptKeyAnswer(input)
 		// A changed route, carrier or access setting reaches this edge with the route: the kept answer no longer matches it.
@@ -581,6 +582,9 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	}
 	if withKey && !kept {
 		b.keyAnswers.Put(answer, d, d.ExpiresAt)
+		if b.Changes.seen() != asked {
+			b.keyAnswers.Drop(answer)
+		}
 	}
 	lease, err := runtimeadmission.Admit(r.Context(), d.ExpiresAt, nil)
 	if err != nil {
@@ -589,10 +593,10 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	}
 	ctx := context.WithValue(lease.Context(), browserDecisionKey{}, d)
 	input.GrantID, input.Token = d.GrantID, ""
-	fresh := true
 	notices, stopNotices := b.Changes.watch(id)
+	fresh := b.Changes.seen() == asked
 	stopWatch := lease.PollNotified(notices, func(check context.Context) error {
-		if fresh { // Poll starts with a check; this request was just admitted
+		if fresh { // Poll starts with a check; this request was just admitted, and nothing changed since it asked
 			fresh = false
 			return nil
 		}

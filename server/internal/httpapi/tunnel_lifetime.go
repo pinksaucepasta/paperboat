@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-
-	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
-	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // A tunnel is temporary while only its lease keeps it, and lasting otherwise. Both have the same API; only what starts and
@@ -41,8 +38,6 @@ func tunnelByLifetime(leases TunnelLeaseAPI, temporary, lasting http.Handler) ht
 			writeTunnelError(w, r, err)
 		case is:
 			temporary.ServeHTTP(w, r)
-		case r.Header.Get(tunnelv1.EndLeaseHeader) != "":
-			writeTunnelError(w, r, tunnellease.ErrPermanent)
 		default:
 			lasting.ServeHTTP(w, r)
 		}

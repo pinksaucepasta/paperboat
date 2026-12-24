@@ -13,7 +13,18 @@ import (
 // was lost. The zero value is ready.
 type AccessChanges struct {
 	mu     sync.Mutex
+	count  uint64 // of Changed calls
 	routes map[string]map[chan struct{}]struct{}
+}
+
+// seen counts the changes so far: an answer asked for before a change and used after it is asked again.
+func (a *AccessChanges) seen() uint64 {
+	if a == nil {
+		return 0
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.count
 }
 
 // watch returns a route's notices until stop. A nil AccessChanges never sends one.
@@ -45,6 +56,7 @@ func (a *AccessChanges) watch(routeID string) (notices <-chan struct{}, stop fun
 func (a *AccessChanges) Changed(routeIDs []string, everything bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.count++
 	if everything {
 		routeIDs = slices.Collect(maps.Keys(a.routes))
 	}
@@ -58,7 +70,8 @@ func (a *AccessChanges) Changed(routeIDs []string, everything bool) {
 	}
 }
 
-// ForgetAnswers drops the kept answers of these routes, or all of them. Without browser access there are none.
+// ForgetAnswers drops the kept answers of these routes, or all of them. It comes after Changes.Changed: a request that puts its
+// answer after this one looked sees that change and drops the answer itself. Without browser access there are none.
 func (b *BrowserAccess) ForgetAnswers(routeIDs []string, everything bool) {
 	if b == nil {
 		return
