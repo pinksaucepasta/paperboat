@@ -518,3 +518,16 @@ func TestWhoCanOpenWaitsForATeamChangePostgres(t *testing.T) {
 		}
 	}
 }
+
+// Two failed renewals closed the sign-in of a customer's hostname although its certificate was valid for weeks.
+func TestFailedRenewalsKeepTheSignInOfAHostnamePostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	id, _, _ := f.tunnel("renewals", "private")
+	_, host := f.hostname(id, "renewals")
+	for _, state := range []string{"ready", "renewing", "failed"} {
+		f.exec(`UPDATE paperboat.tunnel_domains SET certificate_state=$2 WHERE hostname=$1`, host, state)
+		if _, err := f.signIn(f.owner, host); err != nil {
+			t.Errorf("%s with a valid certificate: %v", state, err)
+		}
+	}
+}
