@@ -311,7 +311,7 @@ func TestDiscoverWaitsForTheScanAndPrintsPublishHints(t *testing.T) {
 		{"ip":"192.168.1.20","mac":"aa:bb:cc:dd:ee:ff","vendor":"Acme","names":["nas.local."],"sources":["arp","mdns"],"mdns_services":[{"type":"_ssh._tcp","port":22},{"type":"_http._tcp","port":80}],"last_seen":"2026-12-15T10:00:04Z"},
 		{"ip":"192.168.1.31","names":[],"sources":["arp"],"mdns_services":[],"last_seen":"2026-12-15T10:00:04Z"},
 		{"ip":"192.168.1.40","names":["tv"],"sources":["mdns"],"mdns_services":[],"published_service_id":"svc_1","last_seen":"2026-12-15T10:00:04Z"}]}}`)
-	code, out, errOut := runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab", "--warm")
+	code, out, errOut := runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab")
 	if code != 0 {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}

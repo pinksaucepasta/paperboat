@@ -24,9 +24,8 @@ var errDiscoverStillBusy = errors.New("the scan is still running")
 func discoverCobraCommand() *cobra.Command {
 	command := &cobra.Command{Use: "discover <machine>", Short: "Find hosts on a machine's network to publish", Long: `Ask a machine to look at its local network and list what it sees: the neighbour
 table and devices that announce names over mDNS. It never sweeps ports. Each device is
-shown with a ready pb service publish command. When that shows no one, the machine greets the
-addresses near it and looks again; --warm does so from the start, for quiet devices. pb waits up to 30 seconds; results
-are kept for 24 hours.`, Example: "  pb discover homelab\n  pb discover homelab --warm --json",
+shown with a ready pb service publish command. The machine greets the addresses near it first,
+so quiet devices show up too. pb waits up to 30 seconds; results are kept for 24 hours.`, Example: "  pb discover homelab\n  pb discover homelab --json",
 		Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 			client, err := backendClient(actionContext(command, args))
 			if err != nil {
@@ -36,8 +35,7 @@ are kept for 24 hours.`, Example: "  pb discover homelab\n  pb discover homelab 
 			if err != nil {
 				return friendlyCommandError(err)
 			}
-			warm, _ := command.Flags().GetBool("warm")
-			if err := client.StartDiscovery(command.Context(), machine.ID, warm); err != nil {
+			if err := client.StartDiscovery(command.Context(), machine.ID); err != nil {
 				return friendlyCommandError(err)
 			}
 			found, err := waitForDiscovery(command.Context(), client, machine.ID)
@@ -52,7 +50,6 @@ are kept for 24 hours.`, Example: "  pb discover homelab\n  pb discover homelab 
 			}
 			return printDiscovered(command.OutOrStdout(), machine.Alias, found)
 		}}
-	command.Flags().Bool("warm", false, "greet the addresses near the machine first so quiet hosts show up")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
 }

@@ -76,7 +76,7 @@ func TestPublishOffersFoundAndTypedHosts(t *testing.T) {
 		if err := actionPublish(command, &api.UserMachine{ID: "m1", Alias: "homelab"}); err != nil {
 			t.Fatal(err)
 		}
-		assertRuns(t, script.runs, "discover m1 --warm --json", test.want)
+		assertRuns(t, script.runs, "discover m1 --json", test.want)
 		if rows := itemIDs(script.menus[0].Items); !slices.Equal(rows, []string{"192.168.1.30"}) {
 			t.Fatalf("offered %q: a published host must not be offered again", rows)
 		}
