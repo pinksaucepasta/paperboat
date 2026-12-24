@@ -38,7 +38,7 @@ import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Time } from "@/components/time"
 import { MachineAccess } from "@/components/team/machine-access"
-import { DangerZone as DangerZonePanel, Section } from "@/components/section"
+import { DangerRow, DangerZone as DangerZonePanel, Section } from "@/components/section"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
@@ -852,16 +852,17 @@ function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
   const workspace = useWorkspace()
   const [open, setOpen] = useState(false)
   return (
-    <DangerZonePanel
-      title={owner ? "Delete team" : "Leave team"}
-      description={
-        owner
-          ? "Members lose access, team ENV and config are deleted, and machines return to their owners. Cancel the plan in Billing first."
-          : "You lose access to the team’s machines, environment and config."
-      }
-      action={owner ? "Delete team" : "Leave team"}
-      onAction={() => setOpen(true)}
-    >
+    <DangerZonePanel>
+      <DangerRow
+        title={owner ? "Delete team" : "Leave team"}
+        description={
+          owner
+            ? "Members lose access, team ENV and config are deleted, and machines return to their owners. Cancel the plan in Billing first."
+            : "You lose access to the team’s machines, environment and config."
+        }
+        action={owner ? "Delete team" : "Leave team"}
+        onAction={() => setOpen(true)}
+      />
       {open && !owner && <LeaveDialog team={team} onClose={() => setOpen(false)} />}
       {owner && (
         <ConfirmAction

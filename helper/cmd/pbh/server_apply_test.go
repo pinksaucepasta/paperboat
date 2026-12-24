@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 )
 
 // serverHarness replaces everything applyServerInstall does to the host: docker (a fake on PATH that knows the image),
@@ -97,7 +99,7 @@ func (h *serverHarness) install(ctx context.Context, image string, existing bool
 }
 
 func installSecrets(workos string) map[string]string {
-	return map[string]string{"workos-client-id": "client_1", "workos-api-key": workos, "certificates-dns-token": "cf_token", "database-dsn": testDatabaseURL,
+	return map[string]string{"workos-client-id": "client_1", "workos-api-key": workos, "certificates-dns-settings": "cf_token", "database-dsn": testDatabaseURL,
 		"diagnostics-access-key": "access", "diagnostics-secret-key": "secret-key"}
 }
 
@@ -303,7 +305,75 @@ func TestWaitPublicHTTPSProbesAgainAfterAFailure(t *testing.T) {
 		return nil
 	}
 	c := containers.ServerConfig{Domain: "pb.example.test", TLS: containers.TLSACME}
-	if err := waitPublicHTTPS(t.Context(), t.TempDir(), c, time.Minute); err != nil {
+	if err := waitPublicHTTPS(t.Context(), t.TempDir(), c, c.HTTPSAddress(), time.Minute); err != nil {
 		t.Fatalf("a failed first probe was never retried: %v", err)
+	}
+}
+
+// The edge of a new machine needs its server over HTTPS before it opens port 443, so the server's proxy has that port until the names
+// have their certificates.
+func TestTheCertificatesComeBeforeTheEdge(t *testing.T) {
+	h := newServerHarness(t)
+	var asked []string
+	serverProbe = func(_ context.Context, address, _, _ string, _ *x509.CertPool) error {
+		c, err := containers.LoadServerConfig(h.dir)
+		if err != nil || c.HTTPSAddress() != address {
+			t.Errorf("asked at %s while the proxy is at %s: %v", address, c.HTTPSAddress(), err)
+		}
+		asked = append(asked, address)
+		return nil
+	}
+	in := serverInstall{dir: h.dir, upgrade: containers.DefaultUpgrade, envFile: envFileChange{content: []byte("PAPERBOAT_DOMAIN=pb.example.test\n"), secrets: installSecrets("sk_1")},
+		config: containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, BehindEdge: true,
+			Images: containers.ServerImages{Server: "example.test/server:1", Proxy: "caddy:2"}}}
+	if err := installServer(t.Context(), in, false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	alone := in.config
+	alone.BehindEdge = false
+	if want := []string{alone.HTTPSAddress(), in.config.HTTPSAddress()}; !slices.Equal(asked, want) || want[0] == want[1] {
+		t.Errorf("asked at %q, want %q", asked, want)
+	}
+	if c, err := containers.LoadServerConfig(h.dir); err != nil || !c.BehindEdge {
+		t.Errorf("the proxy is not behind the edge in the end: %v", err)
+	}
+}
+
+// A restored server that stays up although its start failed must be gone before the database under it goes back.
+func TestAFailedRestoreStopsItsServer(t *testing.T) {
+	h := newServerHarness(t)
+	path := useSettings(t, "")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	apply, release := runApply, takeRelease
+	t.Cleanup(func() { runApply, takeRelease = apply, release })
+	takeRelease = func(context.Context, string, string, io.Writer) error { return nil }
+	runApply = func(context.Context, io.Writer, ...string) error {
+		c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
+			Images: containers.ServerImages{Server: "example.test/server:1", Proxy: "caddy:2"}}
+		return errors.Join(containers.SaveServerConfig(h.dir, c), errors.New("the server serves, but its last migrations did not run"))
+	}
+	r := &restore{dir: h.dir, given: parseSettings(t, ""), out: io.Discard}
+	bundle := database.Bundle{Release: "2026.12.1.0", Files: map[string][]byte{path: nil}}
+	if err := r.start(t.Context(), bundle, parseSettings(t, "PAPERBOAT_PARTS=server,database\n")); err == nil || !strings.Contains(err.Error(), "last migrations") {
+		t.Fatal(err)
+	}
+	if containers.ServerInstalled(h.dir) || h.count("disable --now") != 1 {
+		t.Errorf("the server of the failed restore is left: %v", h.calls)
+	}
+}
+
+func TestRemovingTheDataTakesRestoredFiles(t *testing.T) {
+	newServerHarness(t)
+	secret := filepath.Join(filepath.Dir(useSettings(t, "PAPERBOAT_PARTS=server\n")), restoredFiles, "registry-token")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(secret), 0o700), os.WriteFile(secret, []byte("x"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeMainLocal(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(secret)); !os.IsNotExist(err) {
+		t.Errorf("secrets are left: %v", err)
 	}
 }

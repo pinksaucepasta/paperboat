@@ -1139,13 +1139,31 @@ function answer(path, url, scenario, wrote) {
           default_branch: "main",
           private: true,
         })),
+        failed_accounts:
+          scenario === "many"
+            ? [
+                {
+                  account_id: "2",
+                  login: "northwind-ana",
+                  code: "github_reconnect_required",
+                  message: "GitHub no longer accepts this connection. Connect the account again.",
+                },
+              ]
+            : [],
         next_cursor: "",
       }
     case "github/status":
-      return named(
-        "GitHubStatus",
-        empty ? { connected: false, missing_scopes: [] } : { connected: true, login: "ana-kovac", missing_scopes: [] },
-      )
+      return named("GitHubStatus", {
+        accounts: (empty ? [] : scenario === "many" ? ["ana-kovac", "northwind-ana", "ana-side-projects"] : ["ana-kovac"]).map((login, i) =>
+          named("GitHubAccount", {
+            id: String(i + 1),
+            login,
+            missing_scopes: [],
+            install_required: false,
+            reconnect_required: login === "northwind-ana",
+          }),
+        ),
+      })
     case "team-inbox/requests":
       return paged([], url, "requests")
     case "team-invitations":

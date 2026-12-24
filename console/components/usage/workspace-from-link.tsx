@@ -5,7 +5,7 @@ import { useEffect } from "react"
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { setWorkspace } from "@/lib/workspace"
 
-/** `/usage?workspace=<id>` (the Android app's "Details in the console") opens that workspace when it is one of yours. */
+/** `?workspace=<id>` (the Android app's links to usage and to a machine) opens that workspace when it is one of yours. */
 export function WorkspaceFromLink() {
   const workspace = useWorkspace()
   const wanted = useSearchParams().get("workspace")

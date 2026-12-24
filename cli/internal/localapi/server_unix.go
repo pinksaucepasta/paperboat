@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -14,6 +15,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"reflect"
 	"strconv"
@@ -138,6 +140,8 @@ type ServerConfig struct {
 	// /v1/connections also reports them (an update ends those too); the Unix updater service asks the worker itself. A
 	// worker that cannot answer adds zero. Optional.
 	WorkerOpenSSH func(context.Context) (int, error)
+	// Whois asks the worker who an open private connection to an app of this machine belongs to (GET /v1/whois). Optional.
+	Whois func(ctx context.Context, network string, address netip.AddrPort) (appidentity.Visitor, error)
 	// RecipeEnroll enrolls this machine from a recipe token (POST /v1/local/recipe/enroll). Only root may call it:
 	// paperboatd on an administrator's recipe bind. Optional.
 	RecipeEnroll func(context.Context, RecipeEnrollRequest) (RecipeEnrollResult, error)
@@ -368,6 +372,10 @@ func (s *Server) handler() http.Handler {
 		}
 		if request.URL.Path == "/v1/connections" {
 			s.openConnections(writer, request, requestID)
+			return
+		}
+		if request.URL.Path == "/v1/whois" {
+			s.whois(writer, request, requestID, peer)
 			return
 		}
 		if request.URL.Path == "/v1/local/busy" {
@@ -1024,6 +1032,9 @@ const UpdateGatePath = "/v1/local/update-gate"
 // a plain 503 "unavailable" means no worker runs at all.
 const UpdateGateNotReadyCode = "update_gate_not_ready"
 
+// UpdateGateDrainTimeoutCode is the 409 code of a drain whose transfers did not end in time (hostdproto.ErrUpdateGateDrainTimeout).
+const UpdateGateDrainTimeoutCode = "update_gate_drain_timeout"
+
 // maxUpdateGateRequest bounds one gate request body (the gate's own frame is far smaller).
 const maxUpdateGateRequest = 8 << 10
 
@@ -1054,6 +1065,10 @@ func (s *Server) updateGate(writer http.ResponseWriter, request *http.Request, r
 	}
 	if errors.Is(err, hostdproto.ErrUpdateGateNotReady) { // a handover is under way: the caller waits for it
 		writeError(writer, http.StatusServiceUnavailable, requestID, UpdateGateNotReadyCode, err.Error())
+		return
+	}
+	if errors.Is(err, hostdproto.ErrUpdateGateDrainTimeout) {
+		writeError(writer, http.StatusConflict, requestID, UpdateGateDrainTimeoutCode, err.Error())
 		return
 	}
 	if err != nil {

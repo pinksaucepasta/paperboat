@@ -1,6 +1,7 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -36,14 +37,32 @@ func LoadMachineKeys() (MachineKeys, error) {
 	return m, nil
 }
 
-// SaveMachineKeys stores the keys of a new installation. Other keys are never replaced: the backups made so far need them.
-func SaveMachineKeys(m MachineKeys) error {
+// checkMachineKeys refuses to replace other keys: the backups made so far need them.
+func checkMachineKeys(m MachineKeys) error {
 	now, err := LoadMachineKeys()
-	if err == nil && now.BackupPassphrase == m.BackupPassphrase {
+	if errors.Is(err, os.ErrNotExist) || err == nil && now.BackupPassphrase == m.BackupPassphrase {
 		return nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return errors.New("this machine already has other backup keys in " + machineKeysPath)
+	return errors.Join(errors.New("this machine already has other backup keys in "+machineKeysPath), err)
+}
+
+// ForgetMachineKeys removes them, on a machine whose installation is removed.
+func ForgetMachineKeys() error {
+	err := removeFiles(machineKeysPath)
+	_ = os.Remove(stateDir) // stays when something else is in it
+	return err
+}
+
+// Unfinished is an error while a restore waits for Accept or Undo.
+func Unfinished() error { return refuseUnfinishedRestore(dataDir) }
+
+// UnfinishedOnNew reports whether that restore began on a machine that had no Paperboat yet.
+func UnfinishedOnNew() bool { return exists(dataDir + ".before-restore/" + wasEmpty) }
+
+// SaveMachineKeys stores the keys of a new installation. Other keys are never replaced.
+func SaveMachineKeys(m MachineKeys) error {
+	if err := checkMachineKeys(m); err != nil {
+		return err
 	}
 	data, err := json.Marshal(m)
 	if err != nil {
@@ -70,23 +89,22 @@ func Points(ctx context.Context, out io.Writer, b Backups, key RecoveryKey) ([]P
 	if err := refuseForeignConfig(pgbrConf, "/etc/pgbackrest.conf"); err != nil {
 		return nil, err
 	}
-	lines, err := b.setupLines(keys)
+	if err := ensurePackages(ctx, out, "pgbackrest"); err != nil {
+		return nil, err
+	}
+	config, err := b.backrestConfig(keys)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := runScript(ctx, out, lines, "", "configure"); err != nil {
-		return nil, err
+	if err := configureBackRest(config); err != nil {
+		return nil, fmt.Errorf("configure the backups: %w", err)
 	}
-	return points(ctx, out)
+	return points(ctx)
 }
 
-func points(ctx context.Context, out io.Writer) ([]Point, error) {
-	text, err := runScript(ctx, out, "", "", "info")
+func points(ctx context.Context) ([]Point, error) {
+	text, err := listBackups(ctx)
 	if err != nil {
-		var failed *scriptError
-		if errors.As(err, &failed) && strings.Contains(failed.output, "CryptoError") {
-			return nil, ErrWrongKey
-		}
 		return nil, fmt.Errorf("read the list of backups: %w", err)
 	}
 	return parsePoints([]byte(text))
@@ -110,6 +128,13 @@ func parsePoints(info []byte) ([]Point, error) {
 			} `json:"timestamp"`
 		} `json:"backup"`
 	}
+	// With a wrong key pgBackRest quotes the unreadable file in its message, control characters and all, which is not JSON.
+	info = bytes.Map(func(r rune) rune {
+		if r < ' ' {
+			return ' '
+		}
+		return r
+	}, info)
 	if err := json.Unmarshal(info, &stanzas); err != nil {
 		return nil, fmt.Errorf("read the list of backups: %w", err)
 	}
@@ -132,7 +157,8 @@ func parsePoints(info []byte) ([]Point, error) {
 	if len(list) == 0 {
 		for _, stanza := range stanzas {
 			for _, repo := range stanza.Repo {
-				if strings.Contains(repo.Status.Message, "CryptoError") {
+				// Deciphered with a wrong key, the file mostly fails at its end (Crypto), sometimes only when it is read (Format).
+				if strings.HasPrefix(repo.Status.Message, "[CryptoError]") || strings.HasPrefix(repo.Status.Message, "[FormatError]") {
 					return nil, ErrWrongKey
 				}
 				// 1: no such stanza, 2: no backup in it. Anything else is a place that could not be read.
@@ -183,22 +209,25 @@ func Restore(ctx context.Context, out io.Writer, b Backups, key RecoveryKey, at 
 	if err := checkPoint(list, at); err != nil {
 		return nil, err
 	}
-	if _, err := runScript(ctx, out, "", "", "restore-empty", scriptTime(at)); err != nil {
+	steps, err := newRestorer(out)
+	if err != nil {
+		return nil, err
+	}
+	if err := steps.begin(ctx, true, at); err != nil {
 		return nil, err
 	}
 	r := &Restored{keys: &keys}
-	if r.Bundle, err = openLocked(ctx, out, key); err != nil {
+	if r.Bundle, err = openLocked(ctx, steps.on, key); err != nil {
 		return nil, errors.Join(err, r.Undo(context.WithoutCancel(ctx), out))
 	}
 	return r, nil
 }
 
-func openLocked(ctx context.Context, out io.Writer, key RecoveryKey) (Bundle, error) {
-	text, err := runScript(ctx, out, "", "", "locked")
+func openLocked(ctx context.Context, on machine, key RecoveryKey) (Bundle, error) {
+	text, err := on.query(ctx, dbName, "select translate(encode(locked, 'base64'), E'\n', '') from paperboat.installation_recovery;")
 	if err != nil {
 		return Bundle{}, fmt.Errorf("read the keys and settings: %w", err)
 	}
-	text = strings.TrimSpace(text)
 	if text == "" {
 		return Bundle{}, errors.New("this backup is from before the keys and settings were stored in it; choose a later one")
 	}
@@ -211,48 +240,58 @@ func openLocked(ctx context.Context, out io.Writer, key RecoveryKey) (Bundle, er
 
 // GoBack returns the database of this machine to at. The files stay as they are. Every server must be stopped.
 func GoBack(ctx context.Context, out io.Writer, at time.Time) (*Restored, error) {
-	list, err := points(ctx, out)
+	list, err := points(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if err := checkPoint(list, at); err != nil {
 		return nil, err
 	}
-	if _, err := runScript(ctx, out, "", "", "restore-back", scriptTime(at)); err != nil {
+	steps, err := newRestorer(out)
+	if err != nil {
+		return nil, err
+	}
+	if err := steps.begin(ctx, false, at); err != nil {
 		return nil, err
 	}
 	return &Restored{}, nil
 }
 
-func scriptTime(at time.Time) string {
-	if at.IsZero() {
-		return "latest"
-	}
-	return at.UTC().Format(time.DateTime)
-}
-
 // Accept goes on with the restored database. PostgreSQL restarts once, so the server loses its connections for a moment. After Restore
 // the caller then calls SetBackups, which takes the first full backup; after GoBack, Accept takes it. The database that was replaced is
-// kept for a week.
+// kept for a week. When it fails, it is run again.
 func (r *Restored) Accept(ctx context.Context, out io.Writer) error {
 	if r.keys != nil {
-		if err := SaveMachineKeys(*r.keys); err != nil {
+		if err := checkMachineKeys(*r.keys); err != nil {
 			return err
 		}
 	}
-	if _, err := runScript(ctx, out, "", "", "restore-accept"); err != nil {
+	steps, err := newRestorer(out)
+	if err != nil {
 		return err
 	}
-	if r.keys == nil {
-		if _, err := runScript(ctx, out, "", "", "backup", "full"); err != nil {
-			return fmt.Errorf("the restore is done, but the first backup after it failed: %w", err)
+	if err := steps.accept(ctx); err != nil {
+		// It may have failed after the point of no return: then the next backup needs these keys.
+		if r.keys != nil && Unfinished() == nil {
+			err = errors.Join(err, SaveMachineKeys(*r.keys))
 		}
+		return err
+	}
+	if r.keys != nil {
+		// Only now: a restore that is given up leaves no keys, which would stand in the way of another one.
+		return SaveMachineKeys(*r.keys)
+	}
+	if err := backup(ctx, out, "", fullBackup); err != nil {
+		return fmt.Errorf("the restore is done, but the first backup after it failed: %w", err)
 	}
 	return nil
 }
 
 // Undo returns to the database that was there before. It also finishes a restore that a restart of the machine cut short.
 func (r *Restored) Undo(ctx context.Context, out io.Writer) error {
-	_, err := runScript(ctx, out, "", "", "restore-undo")
-	return err
+	steps, err := newRestorer(out)
+	if err != nil {
+		return err
+	}
+	return steps.undo(ctx)
 }

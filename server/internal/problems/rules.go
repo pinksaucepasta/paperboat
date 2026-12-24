@@ -1,9 +1,7 @@
 // Package problems finds what is wrong with this installation, tells the operators by mail and keeps the list the admin
 // panel shows.
 //
-// This file is the rules of status/lib/problems.ts for a server's own machines: pure functions, no I/O. The two are held
-// equal by shared/testdata/problem-rules.json, which both test suites read: every limit, every rule with its level and
-// waiting time, and the cases they must answer alike. Change a rule there, and in both files.
+// This file is the rules: pure functions, no I/O. testdata/rules.json holds the cases they answer.
 package problems
 
 import (
@@ -33,7 +31,7 @@ type Rule struct {
 	After time.Duration
 }
 
-// Rules is the one table of alerts. The last four are a server's own and have no twin in the status Worker.
+// Rules is the one table of alerts.
 var Rules = map[string]Rule{
 	"region_down":        {Now, 0},
 	"machine_down":       {Now, 0},
@@ -49,11 +47,14 @@ var Rules = map[string]Rule{
 	"memory_high":        {Later, 10 * time.Minute},
 	"cpu_high":           {Later, 10 * time.Minute},
 	"queue":              {Later, 10 * time.Minute},
+	"error_often":        {Today, 0},
+	"error_new":          {Later, 0},
+	"error_back":         {Later, 0},
 
 	"certificate_expiring": {Today, 0},
 	"certificate_expired":  {Now, 0},
 	"storage_down":         {Now, 3 * time.Minute},
-	"reports_refused":      {Later, 0},
+	"storage_high":         {Today, 3 * time.Minute},
 }
 
 // Percent full, and the points it must fall below its line before the problem is over.
@@ -70,7 +71,7 @@ const (
 
 // How long a source may be quiet.
 const (
-	silentMachine = 3 * time.Minute
+	SilentMachine = 3 * time.Minute
 	silentBackup  = 20 * time.Minute
 )
 
@@ -92,6 +93,7 @@ const (
 // Usage is percent of a machine's capacity. A nil value was not read.
 type Usage struct {
 	CPU, Memory, Files *int
+	Storage            *int // of the file storage's share of the disk
 	Disks              map[string]int
 }
 
@@ -146,6 +148,8 @@ type World struct {
 	Updates  []Update
 	// Storage is nil when this server has no file storage to check.
 	Storage *bool // answers
+	// Errors is what the error tracker said; nil when this server has none.
+	Errors *ErrorLook
 	// Open are the open problems and their level, for the recovery margin.
 	Open map[string]Level
 	// Disks is percent per day for each "machine:mount", for "full in about N days".
@@ -240,6 +244,9 @@ func usageFindings(w World, m Machine) []Finding {
 	if key := "files:" + m.ID; over(key, m.Usage.Files, filesLine) {
 		add("files_high", key, fmt.Sprintf("%s has %d%% of its files open", m.Name, *m.Usage.Files), "Machine. At 100% nothing new can open a file or a connection.")
 	}
+	if key := "storage:" + m.ID; over(key, m.Usage.Storage, diskLine) {
+		add("storage_high", key, fmt.Sprintf("File storage on %s is %d%% full", m.Name, *m.Usage.Storage), "Storage. At 100% it takes no new file or recording. It has a fixed share of the disk, so the database keeps its room.")
+	}
 	if key := "memory:" + m.ID; over(key, m.Usage.Memory, memoryLine) {
 		add("memory_high", key, fmt.Sprintf("%s memory is over %d%%", m.Name, memoryLine-margin), "Machine.")
 	}
@@ -306,7 +313,7 @@ func machineFindings(w World) []Finding {
 	}
 	var out []Finding
 	for _, m := range w.Machines {
-		if w.Now.Sub(m.Seen) <= silentMachine {
+		if w.Now.Sub(m.Seen) <= SilentMachine {
 			out = append(out, usageFindings(w, m)...)
 			out = append(out, certificateFindings(w, m)...)
 			out = append(out, backupFindings(w, m)...)
@@ -369,6 +376,7 @@ var countNames = map[string][2]string{
 	"stuck_operations":         {"operation is stuck", "operations are stuck"},
 	"unsent_mail":              {"email could not be sent", "emails could not be sent"},
 	"uncertain_billing":        {"billing change has an unknown outcome", "billing changes have an unknown outcome"},
+	"dns_records_kept":         {"old certificate text stays in DNS beside a record Paperboat did not make", "old certificate texts stay in DNS beside records Paperboat did not make"},
 	"nodes_near_traffic_limit": {"node is near its monthly traffic limit", "nodes are near their monthly traffic limit"},
 }
 
@@ -418,7 +426,7 @@ func Findings(w World) []Finding {
 	if w.Storage != nil && !*w.Storage {
 		out = append(out, finding("storage_down", "storage", "storage", "File storage does not answer", "Storage. The server cannot reach it.", time.Time{}))
 	}
-	return out
+	return append(out, errorFindings(w)...)
 }
 
 // Mailed says what mail a problem has been in.
@@ -445,12 +453,18 @@ type Step struct{ Insert, Update, End, Drop []Problem }
 
 // held reports whether a source that went quiet keeps its problem: it says nothing about it until it reports again.
 func held(p Problem, w World) bool {
+	if strings.HasPrefix(p.Key, "silent:") {
+		return false
+	}
+	if p.Source == "errors" {
+		return w.Errors != nil && w.Now.Sub(w.Errors.Seen) > silentErrors
+	}
 	id, ok := strings.CutPrefix(p.Source, "machine:")
-	if !ok || strings.HasPrefix(p.Key, "silent:") {
+	if !ok {
 		return false
 	}
 	i := slices.IndexFunc(w.Machines, func(m Machine) bool { return m.ID == id })
-	return i >= 0 && w.Now.Sub(w.Machines[i].Seen) > silentMachine
+	return i >= 0 && w.Now.Sub(w.Machines[i].Seen) > SilentMachine
 }
 
 // Advance compares the open problems with what is found now. A finding that has not lasted long enough is kept but not

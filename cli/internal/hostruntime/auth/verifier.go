@@ -123,7 +123,12 @@ type Claims struct {
 	ApprovedFiles int    `json:"approved_files,omitempty"`
 	ApprovedBytes int64  `json:"approved_bytes,omitempty"`
 	CounterEpoch  string `json:"counter_epoch,omitempty"`
-	Confirmation  *struct {
+	// Email and Name are the person a native_private credential connects, TokenName the API token or recipe that does
+	// instead (appidentity.FromClaims).
+	Email        string `json:"email,omitempty"`
+	Name         string `json:"name,omitempty"`
+	TokenName    string `json:"token_name,omitempty"`
+	Confirmation *struct {
 		JKT string `json:"jkt"`
 	} `json:"cnf,omitempty"`
 }

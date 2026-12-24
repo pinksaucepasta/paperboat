@@ -801,16 +801,16 @@ func TestMachineServiceCredentialBindsRuntimeEpochs(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	input := CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "caller", JTI: "native-machine-test", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "native_private", WorkspaceID: "personal", ActorAccountID: "caller", Scopes: []string{"private:native"}, EnvironmentID: "environment", AccountID: "caller", UserID: "caller", MachineID: "machine", CLIClientSessionID: "cli", AssignmentID: "access", OperationID: "machine-service-test", ResourceKind: "machine_service", ResourceID: "machine", RouteID: "tcp:5432", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpectedGeneration: 1, RouteGeneration: 2, TargetGeneration: 3, InstallationGeneration: 1, BootID: "boot-012345678901", PolicyGeneration: 2, AnnouncementGeneration: 3}
+	input := CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "caller", JTI: "native-machine-test", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "native_private", WorkspaceID: "personal", ActorAccountID: "caller", Scopes: []string{"private:native"}, EnvironmentID: "environment", AccountID: "caller", UserID: "caller", MachineID: "machine", CLIClientSessionID: "cli", AssignmentID: "access", OperationID: "machine-service-test", ResourceKind: "machine_service", ResourceID: "machine", RouteID: "tcp:5432", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpectedGeneration: 1, RouteGeneration: 2, TargetGeneration: 3, InstallationGeneration: 1, BootID: "boot-012345678901", PolicyGeneration: 2, AnnouncementGeneration: 3, Email: "ada@example.test", Name: "Ada"}
 	token, err := provider.SignCredential(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	claims, err := provider.VerifyCredential(token, input.Issuer, "native_private", now)
-	if err != nil || claims.BootID != input.BootID || claims.InstallationGeneration != 1 || claims.PolicyGeneration != 2 || claims.AnnouncementGeneration != 3 || claims.AssignmentID != "access" {
+	if err != nil || claims.Email != "ada@example.test" || claims.Name != "Ada" || claims.TokenName != "" || claims.BootID != input.BootID || claims.InstallationGeneration != 1 || claims.PolicyGeneration != 2 || claims.AnnouncementGeneration != 3 || claims.AssignmentID != "access" {
 		t.Fatalf("runtime binding %+v %v", claims, err)
 	}
-	for name, change := range map[string]func(*CredentialInput){"wrong machine": func(v *CredentialInput) { v.ResourceID = "other" }, "wrong route": func(v *CredentialInput) { v.RouteID = "tcp:22" }, "missing boot": func(v *CredentialInput) { v.BootID = "" }, "missing policy": func(v *CredentialInput) { v.PolicyGeneration = 0 }, "non-machine epochs": func(v *CredentialInput) { v.ResourceKind = "tunnel" }} {
+	for name, change := range map[string]func(*CredentialInput){"wrong machine": func(v *CredentialInput) { v.ResourceID = "other" }, "wrong route": func(v *CredentialInput) { v.RouteID = "tcp:22" }, "missing boot": func(v *CredentialInput) { v.BootID = "" }, "missing policy": func(v *CredentialInput) { v.PolicyGeneration = 0 }, "non-machine epochs": func(v *CredentialInput) { v.ResourceKind = "tunnel" }, "a token with a person": func(v *CredentialInput) { v.TokenName = "nightly" }} {
 		t.Run(name, func(t *testing.T) {
 			bad := input
 			change(&bad)
@@ -1199,7 +1199,7 @@ func TestSignVisitorAssertion(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Unix(1_700_000_000, 0)
-	token, err := provider.SignVisitorAssertion("https://api.example.test", "app.example.test", "account_1", "dev@example.test", "team_1", now, now.Add(MaxProofTTL))
+	token, err := provider.SignVisitorAssertion("https://api.example.test", "app.example.test", "account_1", "dev@example.test", "Dev Example", "team_1", now, now.Add(MaxProofTTL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1210,17 +1210,17 @@ func TestSignVisitorAssertion(t *testing.T) {
 	if header["alg"] != "EdDSA" || header["typ"] != VisitorAssertionType || header["kid"] != "visitor-key" {
 		t.Fatalf("header = %#v", header)
 	}
-	if claims["aud"] != "app.example.test" || claims["sub"] != "account_1" || claims["email"] != "dev@example.test" || claims["team_id"] != "team_1" || claims["exp"] != float64(now.Add(MaxProofTTL).Unix()) {
+	if claims["aud"] != "app.example.test" || claims["sub"] != "account_1" || claims["email"] != "dev@example.test" || claims["name"] != "Dev Example" || claims["team_id"] != "team_1" || claims["exp"] != float64(now.Add(MaxProofTTL).Unix()) {
 		t.Fatalf("claims = %#v", claims)
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil || !ed25519.Verify(testKey(32).Public().(ed25519.PublicKey), []byte(parts[0]+"."+parts[1]), signature) {
 		t.Fatal("signature does not verify with the published key")
 	}
-	if _, err := provider.SignVisitorAssertion("https://api.example.test", "", "account_1", "", "", now, now.Add(time.Minute)); err == nil {
+	if _, err := provider.SignVisitorAssertion("https://api.example.test", "", "account_1", "", "", "", now, now.Add(time.Minute)); err == nil {
 		t.Fatal("signed an assertion without an audience")
 	}
-	if _, err := provider.SignVisitorAssertion("https://api.example.test", "app.example.test", "account_1", "", "", now, now.Add(MaxProofTTL+time.Second)); err == nil {
+	if _, err := provider.SignVisitorAssertion("https://api.example.test", "app.example.test", "account_1", "", "", "", now, now.Add(MaxProofTTL+time.Second)); err == nil {
 		t.Fatal("signed an assertion longer than MaxProofTTL")
 	}
 }

@@ -37,6 +37,9 @@ type GateFunc func(context.Context, hostdproto.UpdateGateRequest) (hostdproto.Up
 // ErrGateRefused means the gate answered and refused (a transfer that did not finish, a failed health probe).
 var ErrGateRefused = errors.New("the Paperboat host refused the update")
 
+// ErrGateDrainTimeout comes with ErrGateRefused when the refusal is only that open transfers did not end in time.
+var ErrGateDrainTimeout = errors.New("open file transfers did not end in time")
+
 // ErrGateNotReady means the host child's worker cannot answer the gate yet (a host-child handover is under way:
 // hostdproto.ErrUpdateGateNotReady). DrainForSwap asks each gate operation again for up to gateReadyLimit.
 var ErrGateNotReady = errors.New("the Paperboat host is still starting")
@@ -74,9 +77,13 @@ func HostGate(owner string) GateFunc {
 		answer, _ := io.ReadAll(io.LimitReader(response.Body, 8<<10))
 		if response.StatusCode == http.StatusConflict {
 			var refusal struct {
+				Code    string `json:"code"`
 				Message string `json:"message"` // localapi writeError's body
 			}
 			_ = json.Unmarshal(answer, &refusal)
+			if refusal.Code == localapi.UpdateGateDrainTimeoutCode {
+				return hostdproto.UpdateGateResponse{}, fmt.Errorf("%w: %w", ErrGateRefused, ErrGateDrainTimeout)
+			}
 			return hostdproto.UpdateGateResponse{}, fmt.Errorf("%w: %s", ErrGateRefused, refusal.Message)
 		}
 		if response.StatusCode == http.StatusServiceUnavailable {

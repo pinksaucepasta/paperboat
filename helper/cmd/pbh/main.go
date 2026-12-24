@@ -55,11 +55,10 @@ const defaultState = "/var/lib/paperboat-selfhost"
 const defaultBinaries = "/usr/local/lib/paperboat-selfhost"
 
 func main() {
+	useOwnEnvironment()
 	// pbh's own events name its node the way its relay, edge and server do (containers.NodeName).
-	if os.Getenv(reporting.NodeNameEnv) == "" {
-		if name := containers.NodeName(defaultState); name != "" {
-			_ = os.Setenv(reporting.NodeNameEnv, name)
-		}
+	if name := containers.NodeName(defaultState); name != "" {
+		_ = os.Setenv(reporting.NodeNameEnv, name)
 	}
 	reporter, err := reporting.NewOrDisabled("paperboat-selfhost")
 	if err != nil {
@@ -194,9 +193,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 func runObserved(ctx context.Context, args []string, out io.Writer, observe func(context.Context, string, error)) error {
 	if len(args) == 0 {
 		if isTerminal(os.Stdin) {
-			return setup(ctx, out)
+			return setupCommand(ctx, nil, out)
 		}
-		return usage("use pbh install, pbh selfhost code, pbh status, pbh doctor, or pbh uninstall (pbh help lists every command)")
+		return usage("without a terminal, name a command: pbh install, pbh apply, pbh admin link, pbh selfhost code, pbh status, pbh doctor, pbh logs or pbh restart [" + partWords + "], or pbh uninstall (pbh help lists every command)")
 	}
 	switch args[0] {
 	case "check-host":
@@ -208,6 +207,9 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		}
 		if fs.NArg() != 0 {
 			return usage("unexpected check-host arguments")
+		}
+		if _, err := lineProxy(fs); err != nil {
+			return err
 		}
 		if err := containers.CheckHost(); err != nil {
 			return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
@@ -235,10 +237,16 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return nil
 	case "install":
 		return install(ctx, args[1:], out)
+	case "setup":
+		return setupCommand(ctx, args[1:], out)
 	case "apply":
 		return applyCommand(ctx, args[1:], out)
+	case "restore":
+		return restoreCommand(ctx, args[1:], out)
 	case "admin":
 		return adminCommand(ctx, args[1:], out)
+	case "maintenance":
+		return maintenanceCommand(ctx, args[1:], out)
 	case "selfhost":
 		if len(args) < 2 || args[1] != "code" {
 			return usage("use pbh selfhost code")
@@ -357,6 +365,15 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 			return err
 		}
 	}
+	proxy, err := lineProxy(fs)
+	if err != nil {
+		return err
+	}
+	if !*noService {
+		if err := keepProxy(proxy, out); err != nil {
+			return err
+		}
+	}
 	if err := releaseImages(map[string]*string{"relay": relayImage, "edge": edgeImage}); err != nil {
 		return err
 	}
@@ -452,6 +469,9 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		}
 	}
 	if err := selfhost.Initialize(*dir, c); err != nil {
+		return err
+	}
+	if _, err := containers.WriteProxyEnvironment(*dir, containers.ProxyEnvironment(pbhSetting)); err != nil {
 		return err
 	}
 	if err := sentry.apply(*dir); err != nil {

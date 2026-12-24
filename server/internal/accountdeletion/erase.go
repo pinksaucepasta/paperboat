@@ -103,6 +103,7 @@ var eraseSteps = []struct{ name, query string }{
 
 	{"GitHub native links", `DELETE FROM github_native_links WHERE user_id=$1`},
 	{"GitHub repository provisioning", `DELETE FROM github_repo_provisioning_attempts WHERE user_id=$1`},
+	{"GitHub accounts", `DELETE FROM github_accounts WHERE user_id=$1`},
 	{"GitHub OAuth tokens", `DELETE FROM github_oauth_tokens WHERE user_id=$1`},
 
 	// Usage history: its names and what late reports are matched to go here, in a few rows. Without them no page shows the
@@ -119,6 +120,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"announcement receipts", `DELETE FROM announcement_receipts WHERE user_id=$1`},
 	{"announcements for the account", `DELETE FROM announcements WHERE audience_kind='user' AND audience_value=$1`},
 	{"transfer destination defaults", `DELETE FROM user_transfer_destination_defaults WHERE user_id=$1`},
+	{"personal bucket", `DELETE FROM personal_buckets WHERE account_id=$1`},
 	{"access keys", `DELETE FROM access_keys WHERE created_by=$1`},
 	{"browser viewer policies", `DELETE FROM browser_viewer_policies WHERE owner_account_id=$1`},
 	{"identity links", `DELETE FROM user_identities WHERE user_id=$1`},

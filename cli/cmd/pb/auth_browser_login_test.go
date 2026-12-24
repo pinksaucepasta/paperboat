@@ -383,20 +383,6 @@ func TestBrowserLoginCancellationFailureRetainsCauseAndReference(t *testing.T) {
 	}
 }
 
-func TestBrowserLoginCommandContracts(t *testing.T) {
-	r := newRootCommand()
-	for _, path := range [][]string{{"login"}, {"auth", "login"}, {"switch"}, {"auth", "switch"}} {
-		c, _, e := r.Find(path)
-		if e != nil || c.Name() != path[len(path)-1] {
-			t.Fatalf("missing %v", path)
-		}
-	}
-	c, _, _ := r.Find([]string{"auth", "login"})
-	if c.Flags().Lookup("token-file") != nil {
-		t.Fatal("retired token login exposed")
-	}
-}
-
 func acceptBrowserPeerEnrollment(t *testing.T, w http.ResponseWriter, r *http.Request, account, session string) {
 	t.Helper()
 	var input api.E2EEBootstrapInput

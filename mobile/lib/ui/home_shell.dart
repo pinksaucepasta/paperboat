@@ -50,6 +50,8 @@ class _HomeShellState extends State<HomeShell> {
     _models.files.addListener(_files);
     _models.workspace.addListener(_workspace);
     _models.filesWanted.addListener(_openFiles);
+    _models.serverLink.addListener(_refuseServerLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refuseServerLink());
     _generation = _models.workspace.generation;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Said when the app started over in another account (after a sign-out the server did not hear of).
@@ -65,6 +67,7 @@ class _HomeShellState extends State<HomeShell> {
     _models.files.removeListener(_files);
     _models.workspace.removeListener(_workspace);
     _models.filesWanted.removeListener(_openFiles);
+    _models.serverLink.removeListener(_refuseServerLink);
     _search.dispose();
     super.dispose();
   }
@@ -91,6 +94,14 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   /// A file notification was tapped: Files, whatever was open.
+  /// A server link while signed in: the account stays on its own server, so say what to do.
+  void _refuseServerLink() {
+    final address = _models.serverLink.value;
+    if (address == null || !mounted) return;
+    _models.serverLink.value = null;
+    showMessage(context, 'Sign out before using $address.');
+  }
+
   void _openFiles() {
     if (!mounted || !_models.filesWanted.value) return;
     _models.filesWanted.value = false;

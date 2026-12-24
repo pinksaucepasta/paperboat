@@ -146,6 +146,9 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 		defer cancel()
 		result = errors.Join(result, stopServerContainers(cleanup, s.owner, true))
 	}()
+	if c.Storage {
+		go s.keepStorage(ctx)
+	}
 	if kept, err := s.takeBack(ctx); err != nil {
 		return err
 	} else if kept {
@@ -516,6 +519,16 @@ func stopServerContainers(ctx context.Context, owner string, withProxy bool) err
 	return errors.Join(errs...)
 }
 
+// StopServer stops everything that uses the database, while the service is stopped; the pages and the proxy stay.
+func StopServer(ctx context.Context, dir string) error {
+	unlock, err := lockOwner(dir)
+	if err != nil {
+		return errors.New("the self-host service still runs")
+	}
+	defer unlock()
+	return stopServerContainers(ctx, installationOwner(dir), false)
+}
+
 // TeardownServer stops and removes the server installation's containers. With removeData it also deletes the
 // proxy's certificate volume. Either way the release directories install created go too.
 func TeardownServer(ctx context.Context, dir string, removeData bool) error {
@@ -526,6 +539,10 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 	defer unlock()
 	owner := installationOwner(dir)
 	if err := errors.Join(stopServerContainers(ctx, owner, true), stopWeb(ctx, owner)); err != nil {
+		return err
+	}
+	// The files in StorageFolder stay or go with the state directory.
+	if err := stopOwned(ctx, serverContainer(owner, "storage"), owner, serverStopSeconds); err != nil {
 		return err
 	}
 	if removeData {
@@ -606,6 +623,7 @@ func serverArgs(dir string, c ServerConfig, owner string, journald bool, r serve
 		"--network", "host", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--stop-timeout", strconv.Itoa(serverStopSeconds),
 		"--mount", mountBind(r.in.Secrets, ServerSecretsDir(dir), true), "--mount", bindMount(serverDataDir(dir), false))
+	args = append(append(args, serverPriority...), proxyEnvironmentArgs(dir)...)
 	args = append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true))
 	// The operator's file first, then pbh's own settings: a later --env wins, so a flag beats the file.
 	if r.in.EnvFile != "" {
@@ -630,6 +648,7 @@ func proxyArgs(dir string, c ServerConfig, owner string, journald bool) []string
 		"--mount", "type=volume,src=" + proxyVolume(owner) + ",dst=/data",
 		"--mount", mountBind(caddyfilePath(dir), "/etc/caddy/Caddyfile", true),
 		"--mount", mountBind(ReleasesRoot, releasesInContainer, true)}
+	args = append(append(args, besideServer()...), proxyEnvironmentArgs(dir)...)
 	args = append(args, ContainerLogging(journald, "proxy").dockerArgs()...)
 	return append(args, c.Images.Proxy)
 }

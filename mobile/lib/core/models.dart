@@ -81,6 +81,26 @@ class MachineService {
   final List<String> names;
 }
 
+/// A port of a machine published under a name (`Machine.apps`), reached at [host] (`<name>.<machine>.<domain>`).
+@immutable
+class PublishedApp {
+  const PublishedApp({
+    required this.name,
+    required this.port,
+    required this.host,
+  });
+
+  factory PublishedApp.fromJson(Json j) => PublishedApp(
+    name: asText(j['name']) ?? '',
+    port: asInt(j['port']),
+    host: asText(j['host']) ?? '',
+  );
+
+  final String name;
+  final int port;
+  final String host;
+}
+
 /// A host or subnet on a machine's network, published through it (`Machine.lanServices`), or one host of a subnet.
 @immutable
 class LanService {
@@ -171,6 +191,7 @@ class Machine {
     this.services = const [],
     this.udpPorts = const [],
     this.lanServices = const [],
+    this.apps = const [],
     this.architecture,
     this.version,
     this.workspaceRoot,
@@ -209,6 +230,7 @@ class Machine {
     lanServices: [
       for (final s in asJsonList(j['lanServices'])) LanService.fromJson(s),
     ],
+    apps: [for (final a in asJsonList(j['apps'])) PublishedApp.fromJson(a)],
     architecture: asText(j['architecture']),
     version: asText(j['version']),
     workspaceRoot: asText(j['workspaceRoot']),
@@ -266,6 +288,7 @@ class Machine {
 
   /// What it publishes from its network.
   final List<LanService> lanServices;
+  final List<PublishedApp> apps;
 
   // What the console's machine page also shows; null until the core sends it.
   final String? architecture;

@@ -11,6 +11,10 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb access machine](pb_access_machine.md) | Forward a local port to an authorized machine service |
 | [pb access tunnel](pb_access_tunnel.md) | Open private TCP access to a private tunnel route |
 | [pb account](pb_account.md) | Manage your Paperboat account |
+| [pb account bucket](pb_account_bucket.md) | Your own S3-compatible bucket (servers without plans) |
+| [pb account bucket get](pb_account_bucket_get.md) | Show your bucket and its uses |
+| [pb account bucket remove](pb_account_bucket_remove.md) | Disconnect your bucket |
+| [pb account bucket set](pb_account_bucket_set.md) | Connect or change your bucket |
 | [pb account delete](pb_account_delete.md) | Show where to delete your Paperboat account |
 | [pb api-token](pb_api-token.md) | Create, list and revoke workspace API tokens |
 | [pb api-token create](pb_api-token_create.md) | Create an API token and print its secret once |
@@ -316,11 +320,12 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel show](pb_tunnel_show.md) | Show a tunnel |
 | [pb tunnel status](pb_tunnel_status.md) | Show tunnel health |
 | [pb uninstall](pb_uninstall.md) | Completely remove Paperboat from this machine |
-| [pb update](pb_update.md) | Update pb from the signed Paperboat release |
+| [pb update](pb_update.md) | Update pb to the version your server runs |
 | [pb update bundle](pb_update_bundle.md) | Save an official update and its signed proof for offline installation |
-| [pb update check](pb_update_check.md) | Check the signed Paperboat release without installing it |
+| [pb update check](pb_update_check.md) | Check which version your server runs, without installing it |
 | [pb update settings](pb_update_settings.md) | View or change automatic update settings |
 | [pb update status](pb_update_status.md) | Show installed Paperboat update state |
 | [pb version](pb_version.md) | Print the pb version |
 | [pb wait](pb_wait.md) | Wait for a machine readiness condition |
 | [pb wake](pb_wake.md) | Wake a published LAN host with Wake-on-LAN |
+| [pb whois](pb_whois.md) | Show who is connecting to an app on this machine |

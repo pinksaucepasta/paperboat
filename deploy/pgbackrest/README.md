@@ -1,6 +1,6 @@
 # Database backups (pgBackRest)
 
-Production Postgres has one backup: **pgBackRest**, driven by one script, [backup.sh](../../helper/internal/database/backup.sh), installed on the database
+Production Postgres has one backup: **pgBackRest**, driven by one script, [backup.sh](backup.sh), installed on the database
 host as `paperboat-backup` and run there by hand as root. WAL archiving plus a weekly full and daily differential backup to an
 off-site SFTP repository (a Hetzner Storage Box sub-account), encrypted with aes-256-cbc. Restores to any second in the
 last ~4 weeks. The schedule is cron, as in the pgBackRest user guide ("Schedule a Backup"); restores follow its
@@ -10,15 +10,10 @@ last ~4 weeks. The schedule is cron, as in the pgBackRest user guide ("Schedule 
 An env file on the operator machine, mode 600, `KEY=VALUE` lines (read by `setup` on stdin, never sourced):
 
     PG_VERSION=17
-    repo1-type=sftp
-    repo1-path=/home            # the sub-account home inside its SFTP chroot; "/" is not writable
-    repo1-sftp-host=<sub-account>.your-storagebox.de
-    repo1-sftp-host-port=23
-    repo1-sftp-host-user=<sub-account>
-    repo1-sftp-private-key-file=/var/lib/postgresql/.ssh/storagebox_ed25519
-    repo1-sftp-host-key-check-type=strict
-    repo1-sftp-known-host=/var/lib/postgresql/.ssh/known_hosts
-    repo1-sftp-host-key-hash-type=sha256
+    REPO_HOST=<sub-account>.your-storagebox.de
+    REPO_PORT=23
+    REPO_USER=<sub-account>
+    REPO_PATH=/home            # the sub-account home inside its SFTP chroot; "/" is not writable
     PASSPHRASE=<openssl rand -base64 48>
 
 Keep the passphrase in the operator password store too: it lives only there and in `/etc/pgbackrest/pgbackrest.conf`
@@ -30,7 +25,7 @@ is installed on the sub-account, and the repo host key is in `~postgres/.ssh/kno
 
 ## Commands (on the database host, as root)
 
-    scp helper/internal/database/backup.sh root@<db>:/usr/local/sbin/paperboat-backup   # from a checkout; again after a change
+    scp deploy/pgbackrest/backup.sh root@<db>:/usr/local/sbin/paperboat-backup   # from a checkout; again after a change
     ssh root@<db> paperboat-backup setup < <env file>
     paperboat-backup backup full|diff
     paperboat-backup verify
@@ -55,15 +50,14 @@ exit. With no time it restores to now and requires the live table count and migr
 on top of a copy the size of the live data directory.
 
 ## Alerts
-`deploy/backup_check.py` (deploy/README.md, "What our own hosts report") runs on the database host every 5 minutes and tells the status
-Worker about WAL archiving (archive-push failing or no WAL archived for 60 minutes), `pg_wal` growth and backup freshness. There is
-no per-unit failure check: a backup that fails shows as a stale newest backup.
+pbh reports each machine's backups to the server, which mails the operators. There is
+no per-unit failure check.
 
 Status by hand: `sudo -u postgres pgbackrest --stanza=paperboat info` (and `check`),
 `sudo -u postgres psql -c 'select * from pg_stat_archiver'`.
 
 ## Restore
-**The restore point.** `pbh update --server-image` prints `Restore point (UTC, before the first migration): <time>` before
+**The restore point.** `pbh apply --server-image` prints `Restore point (UTC, before the first migration): <time>` before
 its first migration, and `deploy/release.py`'s restore advice repeats it as `paperboat-backup restore '<YYYY-MM-DD HH:MM:SS>'`.
 Any other second in the window works the same way; `latest` restores to the end of the archived WAL.
 
@@ -98,8 +92,8 @@ row) or until the next refresh replaces them (peer configurations, relay grants 
 the epoch). What was revoked or removed after the point (machines, members, keys, sessions) is back: do it again.
 
 ## Host checklist (once, on the operator's go)
-1. The backup checks (`deploy/backup_check.py`, Alerts above) are live and proven first, so the old units are not removed
-   while nothing watches the backups. Then, on the database host, remove what the earlier setup installed:
+1. The backup report (Alerts above) is live and proven first, so the old units are not removed while nothing watches the
+   backups. Then, on the database host, remove what the earlier setup installed:
 
         systemctl disable --now pgbackrest-full.timer pgbackrest-diff.timer pgbackrest-verify.timer paperboat-restore-test.timer
         rm -f /etc/systemd/system/pgbackrest-backup@.service /etc/systemd/system/pgbackrest-*.timer \

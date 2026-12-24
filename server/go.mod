@@ -65,7 +65,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.52.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/boombuler/barcode v1.0.2 // indirect
-	github.com/cellebyte/go-pph v0.0.2 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/clbanning/mxj v1.8.4 // indirect
@@ -140,7 +139,6 @@ require (
 	github.com/libdns/glesys v1.0.0 // indirect
 	github.com/libdns/godaddy v1.1.0 // indirect
 	github.com/libdns/googleclouddns v1.2.0 // indirect
-	github.com/libdns/he v1.2.2 // indirect
 	github.com/libdns/hetzner/v2 v2.0.1 // indirect
 	github.com/libdns/hosterby v1.0.1 // indirect
 	github.com/libdns/httpnet v1.0.0 // indirect
@@ -174,8 +172,6 @@ require (
 	github.com/libdns/parspack v0.1.0 // indirect
 	github.com/libdns/porkbun v1.1.0 // indirect
 	github.com/libdns/powerdns v0.1.4 // indirect
-	github.com/libdns/pph v0.0.3 // indirect
-	github.com/libdns/regery v1.1.0 // indirect
 	github.com/libdns/regfish v0.2.0 // indirect
 	github.com/libdns/rfc2136 v1.0.1 // indirect
 	github.com/libdns/route53 v1.6.3 // indirect
@@ -190,9 +186,7 @@ require (
 	github.com/libdns/timeweb v1.1.1 // indirect
 	github.com/libdns/transip v1.3.1 // indirect
 	github.com/libdns/vercel v0.1.0 // indirect
-	github.com/libdns/volcengine v0.0.1 // indirect
 	github.com/libdns/vultr/v2 v2.0.4 // indirect
-	github.com/libdns/websupport v1.0.0 // indirect
 	github.com/libdns/wedos v1.0.4 // indirect
 	github.com/libdns/westcn v1.0.2 // indirect
 	github.com/linode/linodego v1.56.0 // indirect

@@ -53,42 +53,31 @@ export function Section({ children, ...heading }: Heading & { children: React.Re
   )
 }
 
-/**
- * The end of an object's page (DESIGN.md, Destructive actions): a faint red panel saying what goes,
- * and a light chip with red text that opens the confirmation (`children`: the dialogs).
- */
-export function DangerZone({
-  title,
-  description,
-  action,
-  onAction,
-  children,
-}: {
-  title: string
-  description: React.ReactNode
-  action: string
-  onAction: () => void
-  children?: React.ReactNode
-}) {
+/** The end of an object's page (DESIGN.md, Destructive actions): a faint red panel, one row for each thing that goes. */
+export function DangerZone({ children }: { children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex flex-col gap-3" data-danger-zone>
       <SectionHeading title="Danger zone" className="text-destructive" />
-      <div className="flex flex-wrap items-center gap-4 rounded-lg bg-destructive/5 p-4 dark:bg-destructive/10">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="text-sm font-medium">{title}</p>
-          <p className="text-sm text-muted-foreground">{description}</p>
-        </div>
-        <Button
-          variant="secondary"
-          size="lg"
-          className="bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
-          onClick={onAction}
-        >
-          {action}
-        </Button>
-      </div>
-      {children}
+      <div className="flex flex-col divide-y divide-destructive/10 rounded-lg bg-destructive/5 dark:bg-destructive/10">{children}</div>
     </section>
+  )
+}
+
+/** A light chip with red text, on a faint red ground: what opens a confirmation. */
+export const dangerChip = "bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
+
+/** What goes, and a light chip with red text that opens the confirmation. */
+export function DangerRow({ title, description, action, onAction }: { title: string; description: React.ReactNode; action: string; onAction: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-4 p-4">
+      <div className="flex min-w-0 flex-1 basis-52 flex-col gap-0.5">
+        <p className="text-sm font-medium">{title}</p>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </div>
+      <Button variant="secondary" size="lg" className={dangerChip} onClick={onAction}>
+        {action}
+      </Button>
+    </div>
   )
 }
 

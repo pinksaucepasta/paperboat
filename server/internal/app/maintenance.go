@@ -18,15 +18,17 @@ import (
 // stops: every kind of work added later does, until somebody decides otherwise here.
 var maintenanceWork = map[string]maintenance.Work{
 	// What the servers need to come back, and the emergency key change.
-	"worker_maintenance":           maintenance.Runs,
-	"worker_mint_withdrawals":      maintenance.Runs,
-	"worker_machine_events":        maintenance.Runs,
-	"worker_peer_policy":           maintenance.Runs,
-	"worker_edge_dns":              maintenance.Runs,
-	"worker_platform_certificates": maintenance.Runs,
-	"worker_breakglass":            maintenance.Runs,
-	"worker_node_capacity":         maintenance.Runs,
-	"worker_operational_health":    maintenance.Runs,
+	"worker_maintenance":               maintenance.Runs,
+	"worker_mint_withdrawals":          maintenance.Runs,
+	"worker_machine_events":            maintenance.Runs,
+	"worker_peer_policy":               maintenance.Runs,
+	"worker_edge_dns":                  maintenance.Runs,
+	"worker_server_names":              maintenance.Runs, // server/ee
+	"worker_platform_certificates":     maintenance.Runs,
+	"worker_installation_certificates": maintenance.Runs,
+	"worker_breakglass":                maintenance.Runs,
+	"worker_node_capacity":             maintenance.Runs,
+	"worker_operational_health":        maintenance.Runs,
 	// What marks things as gone because they were not heard from.
 	"worker_machines":          maintenance.Settles,
 	"worker_recipe_machines":   maintenance.Settles,

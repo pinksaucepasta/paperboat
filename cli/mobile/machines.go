@@ -311,6 +311,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 	}
 	out := make([]map[string]any, 0, len(machines))
 	routes, hosts, names := c.inventory.browserRoutes(), c.inventory.lanRows(), shownNames{c.inventory.endings()}
+	apps := c.inventory.appRows()
 	for _, m := range machines {
 		if m.State == "deleted" {
 			continue
@@ -324,6 +325,9 @@ func (c *Core) listMachines(arguments) (any, error) {
 		row["udpPorts"] = c.inventory.udpPorts(m.ID)
 		if lan := hosts[m.ID]; len(lan) > 0 {
 			row["lanServices"] = lan
+		}
+		if named := apps[m.ID]; len(named) > 0 {
+			row["apps"] = named
 		}
 		out = append(out, row)
 	}

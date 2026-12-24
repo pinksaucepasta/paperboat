@@ -145,7 +145,17 @@ func (s *Service) ApproveNativeLink(ctx context.Context, viewer, id, token, stat
 	if err := s.decideNativeLink(ctx, viewer, id, token, "authorizing", nativeHash(state)); err != nil {
 		return "", err
 	}
-	return s.ConnectURL(ctx, viewer, state, s.DefaultCallbackURL(), false)
+	status, err := s.Status(ctx, viewer)
+	if err != nil {
+		return "", err
+	}
+	// pb asks for a usable connection: an account that only lacks the App is finished before another one is added.
+	for _, account := range status.Accounts {
+		if account.InstallRequired {
+			return s.ConnectURL(ctx, viewer, state, s.DefaultCallbackURL(), account.ID)
+		}
+	}
+	return s.ConnectURL(ctx, viewer, state, s.DefaultCallbackURL(), "")
 }
 
 // CancelNativeLink spends the request without connecting; the CLI's poll sees canceled.
@@ -203,21 +213,21 @@ func (s *Service) pendingNativeLink(ctx context.Context, tx *db.Tx, viewer, id, 
 // CompleteConnect finishes the connection this browser started with state, for the account signed in there: a pb
 // request it approved, which pb's poll then sees completed or failed, or one started in the console. The caller has
 // matched state with the browser's cookie, so nobody can have someone else's GitHub connected to their account.
-func (s *Service) CompleteConnect(ctx context.Context, user, state, code, redirectURI string) (Status, error) {
+func (s *Service) CompleteConnect(ctx context.Context, user, state, code, redirectURI string) (Connection, error) {
 	var id, client string
 	err := s.db.SQL().QueryRowContext(ctx, `SELECT id,client_session_id FROM paperboat.github_native_links WHERE state_hash=$1 AND user_id=$2`, nativeHash(state), user).Scan(&id, &client)
 	switch {
 	case err == nil:
 		return s.completeNativeLink(ctx, user, client, id, state, code)
 	case !errors.Is(err, sql.ErrNoRows):
-		return Status{}, err
+		return Connection{}, err
 	case code == "":
-		return Status{}, ErrNativeLink // declined on GitHub: there is nothing to exchange
+		return Connection{}, ErrNativeLink // declined on GitHub: there is nothing to exchange
 	}
 	return s.CompleteOAuth(ctx, user, code, redirectURI)
 }
 
-func (s *Service) completeNativeLink(ctx context.Context, user, client, id, state, code string) (Status, error) {
+func (s *Service) completeNativeLink(ctx context.Context, user, client, id, state, code string) (Connection, error) {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var active string
 		if err := tx.QueryRow(ctx, nativeActiveClient, client, user).Scan(&active); err != nil {
@@ -233,15 +243,15 @@ func (s *Service) completeNativeLink(ctx context.Context, user, client, id, stat
 		return nil
 	})
 	if err != nil {
-		return Status{}, err
+		return Connection{}, err
 	}
 	if code == "" {
 		if _, cleanupErr := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.github_native_links SET state='failed',browser_hash='',state_hash='' WHERE id=$1 AND state='exchanging'`, id); cleanupErr != nil {
-			return Status{}, errors.Join(ErrNativeLink, cleanupErr)
+			return Connection{}, errors.Join(ErrNativeLink, cleanupErr)
 		}
-		return Status{}, ErrNativeLink
+		return Connection{}, ErrNativeLink
 	}
-	status, err := s.completeOAuth(ctx, user, code, s.DefaultCallbackURL(), func(ctx context.Context, tx *db.Tx) error {
+	connection, err := s.completeOAuth(ctx, user, code, s.DefaultCallbackURL(), func(ctx context.Context, tx *db.Tx) error {
 		var active string
 		if err := tx.QueryRow(ctx, nativeActiveClient, client, user).Scan(&active); err != nil {
 			return nativeLinkUnavailableRow(err)
@@ -262,17 +272,17 @@ func (s *Service) completeNativeLink(ctx context.Context, user, client, id, stat
 		queryErr := s.db.SQL().QueryRowContext(ctx, `SELECT state='completed' FROM paperboat.github_native_links WHERE id=$1 AND user_id=$2 AND client_session_id=$3`, id, user, client).Scan(&completed)
 		if queryErr == nil && completed {
 			supportreport.ObserveFromContext(ctx, "paperboat-server", "provider_github", "service_error", "github_connection_unavailable", err)
-			return Status{Connected: true}.normalized(), nil
+			return connection, nil
 		}
 		_, cleanupErr := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.github_native_links SET state='failed',browser_hash='',state_hash='' WHERE id=$1 AND state='exchanging'`, id)
 		if queryErr != nil && queryErr != sql.ErrNoRows {
-			return status, errors.Join(err, queryErr, cleanupErr)
+			return connection, errors.Join(err, queryErr, cleanupErr)
 		}
 		if cleanupErr != nil {
-			return status, errors.Join(err, cleanupErr)
+			return connection, errors.Join(err, cleanupErr)
 		}
 	}
-	return status, err
+	return connection, err
 }
 
 func nativeLinkUnavailableRow(err error) error {

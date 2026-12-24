@@ -1287,6 +1287,19 @@ type DiagnosticUploadIntent struct {
 	FailureReferences  []string
 }
 
+type DnsRecord struct {
+	ID         string
+	Zone       string
+	Name       string
+	Type       string
+	Value      string
+	OwnerID    string
+	Generation int64
+	CreatedAt  time.Time
+	AddedAt    sql.NullTime
+	KeptAt     sql.NullTime
+}
+
 type EdgeDnsProviderBudget struct {
 	ZoneID       string
 	Tokens       float64
@@ -1735,6 +1748,20 @@ type FlowIngestHour struct {
 	Dropped     int64
 }
 
+type GithubAccount struct {
+	AccountID              int64
+	UserID                 string
+	Login                  string
+	TokenCiphertext        []byte
+	RefreshTokenCiphertext []byte
+	Scopes                 []string
+	ExpiresAt              sql.NullTime
+	RefreshExpiresAt       sql.NullTime
+	LastValidatedAt        time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+}
+
 type GithubNativeLink struct {
 	ID              string
 	UserID          string
@@ -1826,6 +1853,17 @@ type InspectorNativeAdmission struct {
 	ExpiresAt          time.Time
 }
 
+type InstallationCertificate struct {
+	MachineID      string
+	Request        []byte
+	Names          []string
+	CertificatePem string
+	IssuedRequest  []byte
+	NotAfter       sql.NullTime
+	Attempts       int32
+	NextAttemptAt  time.Time
+}
+
 type InstallationEdition struct {
 	Singleton bool
 	Edition   string
@@ -1838,6 +1876,7 @@ type InstallationHealth struct {
 	MailedMorning sql.NullTime
 	Disks         []byte
 	Elsewhere     []byte
+	Errors        []byte
 }
 
 type InstallationJoinCode struct {
@@ -2620,6 +2659,20 @@ type PeerNetworkRegistrationOperation struct {
 	CreatedAt     time.Time
 }
 
+type PersonalBucket struct {
+	AccountID   string
+	Endpoint    string
+	Region      string
+	Bucket      string
+	Prefix      string
+	PathStyle   bool
+	AccessKeyID string
+	Secret      []byte
+	CheckedAt   time.Time
+	UpdatedAt   time.Time
+	UseFiles    bool
+}
+
 type Phone struct {
 	ID               string
 	UserID           string
@@ -3245,12 +3298,18 @@ type SessionRecording struct {
 	ExitCode         sql.NullInt32
 	NameSealed       []byte
 	KeySealed        []byte
+	ArchiveOnServer  bool
 }
 
 type Shared443NamesV1 struct {
 	Owner       interface{}
 	Passthrough bool
 	Hostname    string
+}
+
+type StorageCleanup struct {
+	Prefix   string
+	QueuedAt time.Time
 }
 
 type StripeEvent struct {

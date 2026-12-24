@@ -261,7 +261,7 @@ The state (each step's result, the restore point, each region's previous images)
 |---|---|---|
 | backup | the `pgbackrest` command on the database host: `check` (WAL archiving reaches the off-site repository now), then `info`: the stanza is ok and its newest backup ended under 48 h ago, so the restore point can be restored | stop, nothing changed |
 | migrations | `migration_check.py <serving commit> <release commit>` on the migrations new since the serving server's commit | stop, nothing changed |
-| server | the direct checks (below) must be green, then the server image is pulled on `server_host` and its revision label must be the release commit, then `pbh update --server-image <image> --hold <upgrade_hold_seconds>s --steps <upgrade_steps>` (helper/README.md "Upgrades": restore point logged, pre-deploy migrations, the new server beside the serving one, `Paperboat-Route: next` requests to it, then each share of users for one hold with zero new-server 5xx, then 100 %, the old one drained and stopped, then the post-deploy migrations). While pbh runs, the direct checks and the server 5xx count since the step started run each `interval` | `pbh update --abort`: every request back to the serving server, the new one stopped; red after pbh's switch (the new server serves) stops the release, fix forward |
+| server | the direct checks (below) must be green, then the server image is pulled on `server_host` and its revision label must be the release commit, then `pbh apply --server-image <image> --hold <upgrade_hold_seconds>s --steps <upgrade_steps>` (helper/README.md "Upgrades": restore point logged, pre-deploy migrations, the new server beside the serving one, `Paperboat-Route: next` requests to it, then each share of users for one hold with zero new-server 5xx, then 100 %, the old one drained and stopped, then the post-deploy migrations). While pbh runs, the direct checks and the server 5xx count since the step started run each `interval` | `pbh update --abort`: every request back to the serving server, the new one stopped; red after pbh's switch (the new server serves) stops the release, fix forward |
 | regions | India, then EU, then US: the node's Sentry DSN and environment files (region key `sentry_environment`: `production` or `canary`; skipped for a region with an `install` override), then both images must carry the release commit as their revision label, then `pbh install` of the new relay and edge, then the direct checks stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
 | console | `PB_CONSOLE_COMMIT=<sha> tools/console-prod.sh`: the new slot starts beside the old one and takes over once it answers; else the old one stays | reported; the old slot serves |
 
@@ -343,7 +343,7 @@ docker build --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C \
 # new migration? rehearse it first in the isolated test PostgreSQL (goose up on build-host's pb-test-pg)
 sudo cat /var/lib/paperboat-selfhost/server.json  # PREVIOUS image (images.server): note it
 # rehearse first: deploy/rehearse-migrations.sh paperboat-server:$V <commit> (refuses a stale tag)
-sudo pbh update --server-image paperboat-server:$V   # logs the restore point first; steps and hold: helper/README.md "Upgrades"
+sudo pbh apply --server-image paperboat-server:$V   # logs the restore point first; steps and hold: helper/README.md "Upgrades"
 ```
 
 pbh runs the pre-deployment migrations, starts the new server beside the serving one and moves traffic step by step;
@@ -366,7 +366,7 @@ start and drops new fields. The current tags are in `docker ps` on each edge and
 
 **5. Roll back** at once, without asking, when the new build breaks anything that worked before
 (`gated-deploy.py` does this by itself; by hand only for a break it did not see):
-`sudo pbh update --server-image paperboat-server:<previous> --force` (pre-deployment migrations are
+`sudo pbh apply --server-image paperboat-server:<previous> --force` (pre-deployment migrations are
 additive, so the previous server still runs on the new schema; pbh refuses one older than a post-deployment migration
 that ran, below; a migration that removes or renames
 anything must not be deployed in the same step as the code that needs it). Edges: the same `pbh install`
@@ -417,7 +417,7 @@ revision label of every server, relay or edge image that changed on the listed h
 is rolled back like a failed deploy. It refuses (exit 3) when a direct check is red before the deploy ("Direct checks" above; `--config` names another release.json); `--force '<reason>'` overrides
 and writes the reason into the lock. It notes the serving server image and both edges' relay/edge images,
 runs the command (check-edges.sh keeps the 5xx, preview and offline checks), then runs the direct checks and the server 5xx
-count since the deploy began for 5 minutes. A failed command or a red check rolls back every image that changed, server first (`pbh update --server-image <noted> --force`), then each edge with
+count since the deploy began for 5 minutes. A failed command or a red check rolls back every image that changed, server first (`pbh apply --server-image <noted> --force`), then each edge with
 `pbh install` of the noted images, runs the direct checks again and reports (exit 1 green again, 2 still red or a
 rollback step failed; 0 kept). After a roll passes its readiness gate, pbh removes every relay/edge image except the running one and
 the previous one (rollback), never one a container uses and never another repository's image, then runs
@@ -432,7 +432,7 @@ rolled back): read the labels by hand (`docker image inspect <image> --format '{
 and decide. When `git fetch origin main` fails the gate refuses (exit 8): wait for GitHub, never deploy around it.
 
 **Emergency rollback (direct path, no main check).** The gate's own rollback and these commands never check a label:
-server `sudo pbh update --server-image <previous image> --force`; edge
+server `sudo pbh apply --server-image <previous image> --force`; edge
 or relay host `sudo pbh install --relay-image <image> --edge-image <image>`.
 
 ### Migrations and rollback
@@ -443,7 +443,7 @@ migrations](https://docs.gitlab.com/development/database/post_deployment_migrati
 [strong_migrations](https://github.com/ankane/strong_migrations)). 2026-11-21 07:54 IST: the gate rolled the
 server back to .917 after migrations 477-490 had run; .917 could not serve on 490 (503s, edge 401s).
 
-- `pbh update --server-image <older>` asks both images for their schema (`paperboat-server schema`) and refuses
+- `pbh apply --server-image <older>` asks both images for their schema (`paperboat-server schema`) and refuses
   (exit 3, nothing changed) when the database holds a post-deployment migration the older server predates, unless
   `--schema-skew-ok` is given.
 - `gated-deploy.py` passes `--schema-skew-ok` only when the commit status `paperboat/schema-skew/<previous
@@ -553,38 +553,11 @@ Not covered yet: the browser terminal attach (needs a signed-in browser), a mach
 onto the relay (both canaries are on public cloud hosts and usually connect directly), macOS and Windows
 canaries.
 
-## What our own hosts report
+## How a deploy ended
 
-Every alert about Paperboat's own production is on one page: Problems in the admin panel, fed by the status Worker
-([status/README.md](../status/README.md) "Problems": its sources, the one table of rules and who gets a mail). Two reporters come from here:
-
-- **Edge and relay hosts** need nothing: pbh sends the use of a managed machine's disks, memory, CPU and open files with its
-  check-in every minute, from its enrolment on, and the server passes all of them to the Worker in one answer.
-- **The server, database and console host** each run `host_report.py` as the service `paperboat-host-report`: the same numbers every
-  minute, straight to the Worker, so a dead server or admin panel cannot hide them. The database host adds its backups every five minutes.
-
-Install it, and update it after a change to its files, from a checkout (it runs as the unprivileged user `pbmonitor`; the key can
-write that host's own row and nothing else):
-
-    deploy/host-report-install.sh root@<server host>   server  https://<status page host> ~/.config/paperboat-status/host-server.key
-    deploy/host-report-install.sh root@<database host> db      https://<status page host> ~/.config/paperboat-status/host-db.key
-    deploy/host-report-install.sh root@<console host>  console https://<status page host> ~/.config/paperboat-status/host-console.key
-
-Remove it: `systemctl disable --now paperboat-host-report`, then delete the unit, `/usr/local/lib/paperboat-host-report`,
-`/etc/paperboat-host-report` and, on the database host, `/etc/sudoers.d/pbmonitor` and the role.
-
-**Backup checks** (`backup_check.py`; every threshold is in its `LIMITS`): a failed backup, a dead Storage Box or an expired key must
-reach someone before `pg_wal` fills the disk and Postgres stops.
-
-| Check | Wrong when |
-|---|---|
-| `backup_archiver` | `pg_stat_archiver.last_failed_time` is newer than `last_archived_time` (or nothing was ever archived), `failed_count` grew by 3 since the last check (one healed blip stays quiet), or no WAL was archived for 60 min (`archive_timeout` forces a switch only after a write) |
-| `backup_wal` | `pg_wal` is above 20% of its filesystem |
-| `backup_fresh` | `pgbackrest info` reports a problem, the newest backup (full or diff) is older than 30 h (daily + 6 h), or the newest full is older than 8 days (weekly + 1 day) |
-
-On the database host the installer gives `pbmonitor` a same-named Postgres role that is only `pg_monitor`, and sudo for the one
-`pgbackrest info` command; no backup secret leaves the host. Not covered: a failed `verify` or monthly `restore-test` (cron; their output is in
-`/var/log/pgbackrest/paperboat-backup.log`). A failed backup shows as `backup_fresh` within 30 h.
+`host_report.py` posts the outcome of `release.py` and `gated-deploy.py` to the status Worker, signed with the `deploy` key
+([status/README.md](../status/README.md) "Problems"). The machines of our service and their backups are watched by the server
+itself, from what pbh reports on each of them.
 
 ## Server, edge and relay logs
 

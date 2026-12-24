@@ -20,6 +20,9 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		}
 	}
 
+	if err := overlayLogDays(&c.Business, lookup); err != nil {
+		return err
+	}
 	setString("PAPERBOAT_SMTP_HOST", &c.Mail.SMTPHost)
 	if v, ok := lookup("PAPERBOAT_SMTP_PORT"); ok && strings.TrimSpace(v) != "" {
 		parsed, err := strconv.Atoi(v)
@@ -143,9 +146,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_MINT_ACTIVE_KEY_ID", &c.CLIAuth.MintActiveKeyID)
 	setString("PAPERBOAT_GITHUB_APP_ID", &c.GitHub.AppID)
 	setString("PAPERBOAT_GITHUB_APP_SLUG", &c.GitHub.AppSlug)
-	setString("PAPERBOAT_REGIONAL_DOMAIN", &c.RegionalDomain)
-	setString("PAPERBOAT_REGIONAL_DNS_ZONE_ID", &c.RegionalDNSZoneID)
-	setString("PAPERBOAT_REGIONAL_HTTPS_ADDRESS", &c.RegionalHTTPSAddress)
 	setDerived("PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN", &c.LocalAccessBaseDomain)
 	if v, ok := lookup("PAPERBOAT_SSH_ENDINGS"); ok && strings.TrimSpace(v) != "" {
 		c.SSHEndings = splitCSV(v)
@@ -154,6 +154,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT", &c.Diagnostics.ObjectEndpoint)
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_REGION", &c.Diagnostics.ObjectRegion)
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET", &c.Diagnostics.ObjectBucket)
+	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_INTERNAL_ADDRESS", &c.Diagnostics.ObjectInternalAddress)
 	setString("PAPERBOAT_RELEASE_DIRECTORY", &c.ReleaseDirectory)
 	if v, ok := lookup("PAPERBOAT_RELEASE_AUTHORITY_PUBLIC_KEYS"); ok {
 		c.ReleaseAuthority.PublicKeys = splitCSV(v)
@@ -173,10 +174,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE", &c.Certificates.AccountKeyReference)
 	setString("PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE", &c.Certificates.MasterKeyReference)
 	setString("PAPERBOAT_CERTIFICATES_DNS_PROVIDER", &c.Certificates.DNSProvider)
-	setString("PAPERBOAT_CERTIFICATES_CLOUDFLARE_API_URL", &c.Certificates.CloudflareAPIURL)
-	setString("PAPERBOAT_CERTIFICATES_DNS_ZONE_ID", &c.Certificates.DNSZoneID)
-	setString("PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID", &c.Certificates.PublicDNSZoneID)
-	setString("PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE", &c.Certificates.DNSTokenReference)
 	setString("PAPERBOAT_CERTIFICATES_DNS_WRITE_BASE", &c.Certificates.DNSWriteBase)
 	setString("PAPERBOAT_CERTIFICATES_CAA_RESOLVER", &c.Certificates.CAAResolver)
 	setString("PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE", &c.Certificates.DistributionCredentialReference)
@@ -219,7 +216,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_EDGE_CONTROL_CREDENTIAL", &c.Secrets.EdgeControlCredential); err != nil {
 		return err
 	}
-	if err := setSecret("PAPERBOAT_CERTIFICATES_DNS_TOKEN", &c.Secrets.CertificateDNSToken); err != nil {
+	if err := setSecret("PAPERBOAT_CERTIFICATES_DNS_SETTINGS", &c.Secrets.CertificateDNSSettings); err != nil {
 		return err
 	}
 	if err := setSecret("PAPERBOAT_DIAGNOSTICS_ACCESS_KEY", &c.Secrets.DiagnosticsAccessKey); err != nil {

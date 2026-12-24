@@ -24,6 +24,7 @@ var joinRetry = 10 * time.Second
 func addJoinFlags(fs *flag.FlagSet) {
 	fs.String("api", "", "address of the Paperboat server that made the install line")
 	fs.String("join-file", "", "file with the install line's join token; the installer writes it")
+	fs.String("proxy-file", "", "file with this network's web proxy, such as http://proxy.example.com:3128; the installer writes it, and pbh keeps it in the settings file")
 }
 
 // joinLine is the --api and the token of an install line, both empty without one.
@@ -93,7 +94,7 @@ func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSe
 	if added {
 		var refused containers.ResponseError
 		if _, err := containers.InstallationEpochs(ctx, dir); errors.As(err, &refused) && refused.Status == 401 {
-			return commandError("this machine was removed from Paperboat. Run `sudo pbh uninstall --remove-data --confirm-remove-data`, then the install line again")
+			return commandError("this machine was removed from Paperboat. Run `sudo pbh uninstall --remove-data`, then the install line again")
 		}
 		return nil
 	}

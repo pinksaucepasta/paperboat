@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/ui/exit_node.dart';
+import 'package:paperboat/ui/format.dart';
 import 'package:paperboat/ui/services_list.dart';
 
 import 'fake_core.dart';
@@ -81,6 +82,64 @@ void main() {
     // A subnet's host is reached by its address; it has no page or packet of its own.
     expect(find.byTooltip('Open 192.168.1.50 in browser'), findsNothing);
     expect(find.byTooltip('Wake 192.168.1.50'), findsNothing);
+  });
+
+  Future<FakeCore> openServices(
+    WidgetTester tester,
+    Map<String, Object?> machine,
+  ) async {
+    final core = FakeCore()
+      ..onMachines = () async => MachineList([
+        Machine.fromJson({
+          'id': 'm1',
+          'alias': 'nas',
+          'online': true,
+          'canManage': true,
+          ...machine,
+        }),
+      ]);
+    await pumpApp(tester, core);
+    await tester.tap(machineNamed('nas'));
+    await settle(tester);
+    await tester.tap(find.textContaining('Services'));
+    await settle(tester);
+    return core;
+  }
+
+  testWidgets('a machine that publishes nothing points to its page in the '
+      'console', (tester) async {
+    final core = await openServices(tester, {});
+    expect(find.text('Services are set up in the console.'), findsOneWidget);
+    await tester.tap(find.text('Open console'));
+    await settle(tester);
+    expect(
+      core.calls.last,
+      'browser.open https://console.example.test/machines/m1/services?workspace=w0',
+    );
+  });
+
+  testWidgets('a published port with a name is listed with its address', (
+    tester,
+  ) async {
+    final core = await openServices(tester, {
+      'apps': [
+        {'name': 'jellyfin', 'port': 8096, 'host': 'jellyfin.nas.example.test'},
+      ],
+    });
+    expect(find.text('port 8096'), findsOneWidget);
+    await tester.tap(find.text('jellyfin'));
+    await settle(tester);
+    expect(find.text('Copied address of jellyfin'), findsOneWidget);
+    await tester.tap(find.byTooltip('Open jellyfin in browser'));
+    await settle(tester);
+    expect(core.calls.last, contains('://jellyfin.nas.example.test'));
+  });
+
+  test('one port is a port, more are ports', () {
+    expect(portsText('80'), 'port 80');
+    expect(portsText('53/udp'), 'port 53/udp');
+    expect(portsText('22,80'), 'ports 22, 80');
+    expect(portsText('8000-8100'), 'ports 8000-8100');
   });
 
   testWidgets('the exit node is chosen under the VPN switch', (tester) async {

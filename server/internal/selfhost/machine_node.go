@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -25,6 +27,7 @@ var (
 
 	errMachineSetup = &JoinError{"join_refused", "The node of this machine is not set up as the server said. Run pbh apply again."}
 	errMachineNode  = &JoinError{"join_refused", "This machine has a node already. Remove the machine in the admin panel under Main servers, then add it again."}
+	errAddressTaken = &JoinError{"join_refused", "Another node has this address already. Remove it in the admin panel, or use another address."}
 	errMachineName  = &JoinError{"join_refused", "Another node has the name of this machine’s node. Remove one of them in the admin panel."}
 )
 
@@ -57,9 +60,21 @@ func (s *Service) readMachine(ctx context.Context, from interface {
 
 // ClaimMachine claims the node of machine id, whose pbh made code. The caller proved that the machine asks.
 func (s *Service) ClaimMachine(ctx context.Context, id, code string) error {
-	machine, _, err := s.readMachine(ctx, s.database.SQL(), id, "")
+	machine, key, err := s.readMachine(ctx, s.database.SQL(), id, "")
 	if err != nil {
 		return err
+	}
+	if key != nil { // before anything is dialed; bindMachine checks the node's key itself
+		if pin, _, err := parseCode(code); err == nil {
+			var other bool
+			if err = s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+ WHERE i.installation_public_key=$1 AND i.scope_kind='global' AND i.state='active' AND i.claim_complete AND n.tls_spki_sha256 IS DISTINCT FROM $2)`, key, pin).Scan(&other); err != nil {
+				return err
+			}
+			if other {
+				return errMachineNode
+			}
+		}
 	}
 	address := net.JoinHostPort(machine.address, strconv.Itoa(edgeports.Claim))
 	_, err = s.Enroll(ctx, "", EnrollRequest{Address: address, Code: code, Scope: Scope{Kind: "global"}, machine: &machine}, true)
@@ -107,6 +122,39 @@ func (s *Service) bindMachine(ctx context.Context, tx *sql.Tx, m *machineNode, k
 	return oneRow(tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_public_key=$2 WHERE machine_id=$1`, m.id, key))
 }
 
+// stillBound checks, when the claim is complete, that the machine is what the claim began with.
+func (s *Service) stillBound(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte) error {
+	now, bound, err := s.readMachine(ctx, tx, m.id, " FOR UPDATE")
+	if err == nil && (now != *m || !bytes.Equal(bound, key)) {
+		err = errMachineSetup
+	}
+	return err
+}
+
+// addressFree refuses a second global node at host where this server makes no DNS names: host is then where the node is reached.
+// A claim that is not complete holds nothing. It runs under the scope lock.
+func addressFree(ctx context.Context, tx *sql.Tx, host string, key []byte) error {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(json_agg(n.endpoint_host),'[]') FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+ WHERE i.scope_kind='global' AND i.state='active' AND i.claim_complete AND i.installation_public_key<>$1`, key).Scan(&raw); err != nil {
+		return err
+	}
+	var hosts []string
+	if err := json.Unmarshal(raw, &hosts); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(hosts, func(other string) bool { return sameHost(other, host) }) {
+		return errAddressTaken
+	}
+	return nil
+}
+
+func sameHost(a, b string) bool {
+	x, errX := netip.ParseAddr(a)
+	y, errY := netip.ParseAddr(b)
+	return strings.EqualFold(a, b) || errX == nil && errY == nil && x.Unmap() == y.Unmap()
+}
+
 func oneRow(result sql.Result, err error) error {
 	if err != nil {
 		return err
@@ -130,28 +178,44 @@ func machineInstallations(ctx context.Context, tx *sql.Tx, key []byte) (ids []st
 
 // RemoveMachine removes machine id and its node in one step. A claim of the node that is under way finds neither afterwards.
 func (s *Service) RemoveMachine(ctx context.Context, operator, id string) (returnErr error) {
+	if _, err := s.authorizeScope(ctx, operator, globalScope, true, true); err != nil {
+		return err
+	}
 	tx, err := s.database.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("remove_machine", returnErr, tx.Rollback()) }()
-	scope := Scope{Kind: "global"}
-	if _, err = s.authorizeScope(ctx, operator, scope, true, true); err != nil {
+	if err = removeMachine(ctx, tx, operator, id); err != nil {
 		return err
 	}
-	if err = lockScope(ctx, tx, scope); err != nil {
+	return portTaken(tx.Commit())
+}
+
+// RemoveReplacedServer removes, in the transaction in which another machine takes its place, the machine that ran the server and is
+// gone, with its node. The caller knows that the other one is the server's machine now.
+func (s *Service) RemoveReplacedServer(ctx context.Context, tx *sql.Tx, id string) error {
+	return removeMachine(ctx, tx, "", id)
+}
+
+// globalScope is the scope of everybody's nodes as Enroll locks it.
+var globalScope = Scope{Kind: "global", ID: "global"}
+
+// removeMachine is for an operator who may, or without one for the server's own machine.
+func removeMachine(ctx context.Context, tx *sql.Tx, operator, id string) error {
+	if err := lockScope(ctx, tx, globalScope); err != nil {
 		return err
 	}
 	var name string
 	var key []byte
 	var server bool
-	err = tx.QueryRowContext(ctx, `SELECT name,node_public_key,'server'=ANY(parts) FROM paperboat.installation_machines WHERE machine_id=$1 FOR UPDATE`, id).Scan(&name, &key, &server)
+	err := tx.QueryRowContext(ctx, `SELECT name,node_public_key,'server'=ANY(parts) FROM paperboat.installation_machines WHERE machine_id=$1 FOR UPDATE`, id).Scan(&name, &key, &server)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return ErrMachineNotFound
 	case err != nil:
 		return err
-	case server:
+	case server && operator != "":
 		return ErrMachineRunsServer
 	}
 	if len(key) == ed25519.PublicKeySize {
@@ -160,7 +224,7 @@ func (s *Service) RemoveMachine(ctx context.Context, operator, id string) (retur
 			return err
 		}
 		for _, installation := range installations {
-			if err = removeTx(ctx, tx, installation, operator, scope); err != nil {
+			if err = removeTx(ctx, tx, installation, operator, globalScope); err != nil {
 				return err
 			}
 		}
@@ -168,8 +232,9 @@ func (s *Service) RemoveMachine(ctx context.Context, operator, id string) (retur
 	if err = oneRow(tx.ExecContext(ctx, `DELETE FROM paperboat.installation_machines WHERE machine_id=$1`, id)); err != nil {
 		return err
 	}
-	if err = audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: operator, ActorType: audit.ActorAdmin, EventType: "main_server.removed", ResourceType: "main_server", ResourceID: id, TargetName: name}); err != nil {
-		return err
+	actor := audit.ActorAdmin
+	if operator == "" {
+		actor = audit.ActorSystem
 	}
-	return portTaken(tx.Commit())
+	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: operator, ActorType: actor, EventType: "main_server.removed", ResourceType: "main_server", ResourceID: id, TargetName: name})
 }

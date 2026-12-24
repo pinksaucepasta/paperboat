@@ -15,7 +15,8 @@ import (
 
 // The edge guard is the kernel's per-address connection limit on the public edge ports (edge abuse
 // plan, layer L1): it drops a source opening more than 100 connections a second (burst 200) and
-// resets a source holding more than 512, before the edge process spends anything on them. IPv4
+// resets a source holding more than 512 (4096 on the machine of a self-hosted server, where a whole office comes from one address
+// with the console and every computer), before the edge process spends anything on them. IPv4
 // sources count whole, IPv6 by /64. Only traffic arriving on a public interface (one that carries a
 // default route) counts: loopback, container and VM bridges (Docker, Podman, CNI, libvirt) and VPN
 // interfaces are never limited, so local services in the port range are untouched. pbh owns one
@@ -37,7 +38,11 @@ const edgeGuardTable = "paperboat_edge_guard"
 // edgeGuardRules replaces the table atomically: the empty declaration makes the delete safe when
 // the table is absent, and nft applies the file as one transaction. public names the interfaces
 // whose traffic is limited; it must not be empty.
-func edgeGuardRules(public []string) string {
+func edgeGuardRules(public []string, office bool) string {
+	held := 512
+	if office {
+		held = 4096
+	}
 	quoted := make([]string, len(public))
 	for i, name := range public {
 		quoted[i] = `"` + name + `"`
@@ -60,11 +65,11 @@ table inet %[1]s {
 	chain edge_new {
 		add @new4 { ip saddr limit rate over 100/second burst 200 packets } drop
 		add @new6 { ip6 saddr and ffff:ffff:ffff:ffff:: limit rate over 100/second burst 200 packets } drop
-		meta l4proto tcp add @held4 { ip saddr ct count over 512 } reject with tcp reset
-		meta l4proto tcp add @held6 { ip6 saddr and ffff:ffff:ffff:ffff:: ct count over 512 } reject with tcp reset
+		meta l4proto tcp add @held4 { ip saddr ct count over %[7]d } reject with tcp reset
+		meta l4proto tcp add @held6 { ip6 saddr and ffff:ffff:ffff:ffff:: ct count over %[7]d } reject with tcp reset
 	}
 }
-`, edgeGuardTable, edgeports.PublicTCPMin, edgeports.PublicTCPMax, strings.Join(quoted, ", "), edgeports.NodeMin, edgeports.NodeMax)
+`, edgeGuardTable, edgeports.PublicTCPMin, edgeports.PublicTCPMax, strings.Join(quoted, ", "), edgeports.NodeMin, edgeports.NodeMax, held)
 }
 
 // publicInterfaces names the interfaces that carry a default route (IPv4 or IPv6), the ones public
@@ -106,15 +111,15 @@ func validInterfaceName(name string) bool {
 
 // applyEdgeGuard loads the guard table. Without nft, or without a public interface to limit, it
 // applies nothing and says why, with no error.
-func applyEdgeGuard(ctx context.Context, run commander, path string) (skipped string, err error) {
+func applyEdgeGuard(ctx context.Context, run commander, paths hostPaths) (skipped string, err error) {
 	public := publicInterfaces(ctx, run)
 	if len(public) == 0 {
 		return "no interface carries a default route, so pbh cannot tell which traffic is public", nil
 	}
-	if err := os.WriteFile(path, []byte(edgeGuardRules(public)), 0o600); err != nil {
+	if err := os.WriteFile(paths.guard, []byte(edgeGuardRules(public, paths.office)), 0o600); err != nil {
 		return "", err
 	}
-	if _, err := run(ctx, "nft", "-f", path); err != nil {
+	if _, err := run(ctx, "nft", "-f", paths.guard); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return "nftables (nft) is not installed; install it and rerun pbh install", nil
 		}
@@ -147,7 +152,7 @@ func edgeGuardPresent(ctx context.Context, run commander) bool {
 // setupEdgeGuard applies the guard on install and records it; a host without nft is told what it
 // misses rather than failing the install.
 func setupEdgeGuard(ctx context.Context, run commander, paths hostPaths, record *hostnetRecord, out io.Writer) error {
-	skipped, err := applyEdgeGuard(ctx, run, paths.guard)
+	skipped, err := applyEdgeGuard(ctx, run, paths)
 	if err != nil {
 		return fmt.Errorf("%w: %w", commandError("applying the per-address connection limits (nftables table "+edgeGuardTable+") failed; rerun pbh install as root"), err)
 	}

@@ -12,7 +12,8 @@ from Docker's official apt repository when missing), and public inbound connecti
 
 ```sh
 curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  # copy the whole line from the console
-curl -fsSL https://get.pprbt.dev/selfhost | sh                                      # upgrades it later, and keeps your data
+curl -fsSL https://get.pprbt.dev/selfhost | sh                                      # a new machine: asks what to set up
+sudo pbh update                                                                    # the newest version later, keeps your data
 ```
 
 The token is for one server and lasts one hour. The console shows which ports the server's firewall must let in, and checks
@@ -41,8 +42,8 @@ PAPERBOAT_OPERATOR_EMAIL=ops@example.com
 PAPERBOAT_DATABASE_DSN_FILE=/root/secrets/database-url
 PAPERBOAT_WORKOS_CLIENT_ID=client_...
 PAPERBOAT_WORKOS_API_KEY_FILE=/root/secrets/workos-key
-PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123abcd...
-PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=/root/secrets/cloudflare-token
+PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
+PAPERBOAT_CERTIFICATES_DNS_SETTINGS_FILE=/root/secrets/dns.json   # {"api_token":"..."}
 PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.com
 PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=us-east-1
 PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=my-diagnostics
@@ -91,7 +92,7 @@ certificates of the API and download names; it does not make a private network c
 ### Upgrades
 
 One command upgrades a server, ours and yours alike: `pbh update` (the newest signed release, or `--to VERSION`,
-which may also go back), `pbh update --server-image REF` for a build that is not a signed release, or `pbh apply`
+which may also go back), `pbh apply --server-image REF` for a build that is not a signed release, or `pbh apply`
 after a change of the settings file. The new server never replaces the serving one in place:
 
 1. **Check, before anything changes.** The new server image checks its whole configuration with the settings
@@ -134,12 +135,12 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 | `pbh install` | Install or upgrade the node and its systemd service (`paperboat-selfhost.service`). |
 | `pbh selfhost code` | Print the claim address and a fresh single-use code. |
 | `pbh status` | Show the service state. |
-| `pbh logs [--follow] [relay\|edge]` | Show the relay and edge container logs, bounded by `--lines` and `--since`. |
-| `pbh journal [server\|edge\|relay]` | Size the host journal that keeps the logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a component, print its Docker logging as JSON. |
-| `pbh restart [relay\|edge]` | Restart the service, or only the relay or the edge. |
-| `pbh update` | Update to the newest signed release on a server, to the version its server runs on a node, or to `--to`; every stable version stays installable (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--server-image`, `--abort`. |
-| `pbh doctor` | Check that the host can serve public tunnel ports (firewall, connection limits, reachability from the control plane). |
-| `pbh uninstall` | Remove the service and containers, keeping identity and configuration unless you confirm deleting them. |
+| `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |
+| `pbh journal [part]` | Size the host journal that keeps the containers' logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a container part, print its Docker logging as JSON. |
+| `pbh restart [part]` | Restart the service, or only one part. |
+| `pbh update` | Update to the newest signed release on a server, to the version its server runs on a node, or to `--to`; every stable version stays installable (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--abort`. |
+| `pbh doctor` | Check that the parts on this machine run, and with an edge or relay that it can serve public tunnel ports (firewall, connection limits, reachability from the control plane). |
+| `pbh uninstall` | Remove the service and containers, keeping identity and configuration unless `--remove-data` is given (it asks first; `--yes` for scripts). |
 | `pbh serve` | Run the node in the foreground; the systemd unit runs this. |
 | `pbh check-host`, `pbh version` | Check that the host is supported; print the version. |
 

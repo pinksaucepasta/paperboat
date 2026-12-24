@@ -5,7 +5,7 @@
 # update refuse and say to claim the node first; wrong arguments are refused. Removes the node and its data on exit.
 set -u
 url=$1; bad=0
-trap 'sudo -n pbh uninstall --remove-data --confirm-remove-data >/dev/null 2>&1 || true' EXIT
+trap 'sudo -n pbh uninstall --remove-data --yes >/dev/null 2>&1 || true' EXIT
 curl -fsSL "$url" | sudo -n sh -s -- --both >/dev/null 2>&1 || { echo 'FAIL pbh install'; exit 1; }
 cell() { # name expected-exit(zero|nonzero) pattern command...
   name=$1 want=$2 pattern=$3; shift 3

@@ -119,3 +119,28 @@ func TestRedactedJSONDoesNotExposeProviderSecrets(t *testing.T) {
 		t.Error("redacting changed the settings")
 	}
 }
+
+// The names of several server regions are this edition's: read from the one file and environment, checked, and part of
+// what an enrolled server receives.
+func TestRegionalNamesAreReadCheckedAndHandedToANewServer(t *testing.T) {
+	cfg, err := load(t, `{"environment":"test"}`,
+		map[string]string{"PAPERBOAT_REGIONAL_DOMAIN": "regions.example.test", "PAPERBOAT_REGIONAL_HTTPS_ADDRESS": ":8443"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Of(cfg)
+	if s.RegionalDomain != "regions.example.test" || s.RegionalHTTPSAddress != ":8443" {
+		t.Fatalf("regional settings = %+v", s)
+	}
+	bundle, err := json.Marshal(cfg)
+	if err != nil || !strings.Contains(string(bundle), `"regional_domain":"regions.example.test"`) {
+		t.Fatalf("a new server's configuration lacks the regional names: %v", err)
+	}
+	for domain, ok := range map[string]bool{"": true, "regions.example.test": true, "192.0.2.1": false, "Regions.example.test": false, "one-label": false} {
+		s.RegionalDomain = domain
+		err := s.Validate(cfg)
+		if refused := err != nil && strings.Contains(err.Error(), "regional_domain"); refused == ok {
+			t.Errorf("regional domain %q: %v", domain, err)
+		}
+	}
+}

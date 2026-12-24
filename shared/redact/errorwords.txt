@@ -123,6 +123,7 @@ acl
 acme
 acme_account_key
 acme_behind_tunnel
+acme_challenge
 acme_timeout
 acquire
 acquire_timeout
@@ -297,6 +298,7 @@ already_member
 already_resolved
 already_shared
 already_signed_in
+also
 alt
 alternate_screen
 always
@@ -378,6 +380,7 @@ app_version
 appears
 append_after_commit
 append_before_commit
+appidentity
 apple
 application
 application_authenticate
@@ -438,6 +441,7 @@ arm
 around
 arp
 array
+arrive
 arrived
 artifact
 artifact_hash
@@ -611,6 +615,7 @@ awaiting_enrollment
 awaiting_payment
 awaits
 away
+aws
 aws4_request
 back
 backend
@@ -675,6 +680,7 @@ become
 been
 before
 before_id
+began
 begin
 begin_update
 behind
@@ -1097,6 +1103,7 @@ certificate_invalid
 certificate_issuance_failed
 certificate_lifecycle
 certificate_master_key
+certificate_names_changed
 certificate_operation_failed
 certificate_owner_id
 certificate_pem
@@ -1273,7 +1280,6 @@ closed_to_make_room
 closing
 cloud
 cloudflare
-cloudflare_api_url
 clusters
 cmd
 cname
@@ -1337,6 +1343,7 @@ composition
 computer
 computer_belongs_to
 computer_not_added
+computers
 concurrent
 concurrent_update
 condition
@@ -1403,7 +1410,6 @@ configured
 configured_capabilities
 configuring
 confirm
-confirm-remove-data
 confirm_abused_service
 confirm_email
 confirm_interactive_access
@@ -1446,6 +1452,7 @@ connect_status
 connect_timeout
 connect_timeout_ms
 connected
+connected_account_id
 connected_at
 connectex
 connecting
@@ -1491,6 +1498,7 @@ connector_stream
 connector_unavailable
 connector_version
 connectorprotocol
+connects
 conpty
 consent
 consent_remove_failed
@@ -1599,12 +1607,14 @@ correlation_id
 correlation_runtime
 correlation_trace
 corrupt
+cors
 could
 could_not_read
 couldn't
 count
 counter
 counter_epoch
+counters
 counts
 cover
 cpu_high
@@ -1633,7 +1643,6 @@ created_by_actor_id
 created_by_email
 created_by_host_id
 created_by_name
-created_on
 createengine
 createrestrictedtoken
 creates
@@ -1732,6 +1741,7 @@ database
 database_busy
 database_disk_full
 database_operation
+databases
 datacarrier
 datagram
 datagram_checksum
@@ -2019,14 +2029,13 @@ dns_pending
 dns_propagation
 dns_provider
 dns_record
+dns_records_kept
 dns_sanity
 dns_temporary
 dns_timeout
-dns_token_reference
 dns_unavailable
 dns_verification
 dns_write_base
-dns_zone_id
 dnscap
 dnsfile
 dnsrecords
@@ -2259,6 +2268,7 @@ encrypted
 encryption
 encryption_key
 encryption_key_ids
+encrypts
 end
 end_behavior
 end_of_stream
@@ -2398,6 +2408,7 @@ epoch_change
 equal
 errno
 error
+error_back
 error_chain
 error_class
 error_code
@@ -2406,6 +2417,8 @@ error_if_incomplete
 error_invalid
 error_log
 error_message
+error_new
+error_often
 error_page
 error_page_served
 error_tracker
@@ -2551,7 +2564,7 @@ factory
 fail
 fail-closed
 failed
-failed_at
+failed_accounts
 failed_count
 failed_records
 failed_retryable
@@ -2847,6 +2860,8 @@ gid
 git
 git_for_windows
 github
+github_account_not_found
+github_accounts
 github_app_not_installed
 github_app_private_key
 github_client_id
@@ -2862,6 +2877,7 @@ github_link_used
 github_not_connected
 github_oauth_failed
 github_oauth_tokens
+github_reconnect_required
 github_required
 github_scope_denied
 github_unavailable
@@ -3009,6 +3025,7 @@ hex
 hh
 hidden
 hide
+higher
 hijack
 histogram
 histogram_count
@@ -3350,6 +3367,8 @@ install_source
 install_updater
 install_with
 installation
+installation_certificate_failed
+installation_certificates
 installation_clock_wrong
 installation_config_ciphertext
 installation_failure_not_recorded
@@ -3706,6 +3725,7 @@ last_sent_at
 last_sequence
 last_serving_edge
 last_used_at
+last_validated_at
 late
 latency
 latency_ms
@@ -3931,6 +3951,7 @@ long
 long-poll
 longer
 look
+looked
 looking
 lookup
 lookup_failed
@@ -3938,6 +3959,7 @@ lookup_key
 loop_refused
 loopback
 loopback_cidr
+lose
 loss_pct
 loss_percent
 loss_timer
@@ -4578,6 +4600,7 @@ no_access
 no_active_writer
 no_admissions
 no_authorized_common_node
+no_bucket
 no_context
 no_daemon
 no_desktop
@@ -4720,6 +4743,7 @@ oauth_token_url
 object
 object_bucket
 object_endpoint
+object_internal_address
 object_region
 objects
 observation
@@ -5038,6 +5062,7 @@ ownership
 ownership_mode
 ownership_transfer
 owns
+ownstorage
 p50_ms
 p999_ms
 p99_ms
@@ -5087,6 +5112,7 @@ paperboat-server
 paperboat-tuf
 paperboat_addon
 paperboat_approved_winget
+paperboat_audit_log_days
 paperboat_billing_stripe_tax
 paperboat_certificates_challenge
 paperboat_certificates_enabled
@@ -5154,6 +5180,7 @@ paperboat_maintenance
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
+paperboat_network_log_days
 paperboat_operator_email
 paperboat_pro
 paperboat_relay_admissions_total
@@ -5404,7 +5431,6 @@ per-address
 per-process
 per_address
 per_collector_timeout_millis
-per_page
 per_publication
 per_second
 percent
@@ -5435,6 +5461,8 @@ personal
 personal_access_token
 personal_auto_enabled
 personal_bucket
+personal_buckets
+personal_inbox
 personal_recording
 personal_subscription
 pf
@@ -5447,6 +5475,7 @@ pg_ctlcluster
 pg_dropcluster
 pg_lsclusters
 pg_table
+pg_wal
 pgbackrest
 pgx
 phone
@@ -5485,6 +5514,7 @@ plan_sha256
 plan_unpriced
 plane
 planlimits
+plans
 plans_load
 plans_load_failed
 planspeeds
@@ -5908,6 +5938,7 @@ proxy
 proxy-protocol
 proxy_authorization
 proxy_protocol
+proxycert
 proxycommand
 proxyprotocol
 pto_count
@@ -5926,7 +5957,6 @@ public_address
 public_api
 public_base_url
 public_browser
-public_dns_zone_id
 public_host
 public_http_listen_address
 public_https_listen_address
@@ -6117,6 +6147,7 @@ ready_by_direct
 ready_by_relay
 ready_routes
 real
+really
 reason
 reattach
 reauth
@@ -6320,7 +6351,6 @@ region_routing
 region_write
 regional
 regional_admission_denied
-regional_dns_zone_id
 regional_domain
 regional_https_address
 regional_prepare
@@ -6526,7 +6556,6 @@ reporting_shutdown
 reporting_unavailable
 reporting_unconfigured
 reports
-reports_refused
 repositories
 repository
 repository-scoped
@@ -6629,6 +6658,7 @@ resolution_id
 resolve
 resolved
 resolver
+resolvers
 resolves
 resolving
 resource
@@ -6698,7 +6728,6 @@ result
 result-file
 result_ciphertext
 result_code
-result_info
 results
 resume
 resume_attachment
@@ -7078,6 +7107,7 @@ seed_base64url
 seek
 seeking
 seen
+sees
 segment
 segments
 select
@@ -7518,6 +7548,7 @@ sshd_config
 sshd_unreachable
 sshnames
 ssl
+sslmode
 sso
 sso-exempt
 sso_addon
@@ -7644,6 +7675,7 @@ stops
 storage
 storage_down
 storage_failures
+storage_high
 storage_unavailable
 store
 store_capacity_exceeded
@@ -7659,7 +7691,6 @@ storedfiles
 storedmanifest
 stores
 storesqlc
-storing
 strategies
 strategy
 streak_failures
@@ -7771,7 +7802,6 @@ surrounding
 suspended
 sustained_improvement
 switch
-switch_account
 switched
 switching
 symbolic
@@ -7783,6 +7813,7 @@ sync_parent
 sync_revision
 sync_revision_floor
 sync_uncertain
+syncs
 syntax
 sys_vendor
 syscall
@@ -8024,6 +8055,7 @@ terms_version
 test
 test_dns_not_configured
 test_failed
+test_fixture
 test_fixtures
 test_fixtures_token
 test_fixtures_unauthorized
@@ -8120,6 +8152,7 @@ token_expires_at
 token_failures_burst
 token_failures_per_minute
 token_id
+token_name
 token_payload
 token_sha256
 token_shape
@@ -8166,7 +8199,6 @@ total_gaps_over_100_ms
 total_gaps_over_33_ms
 total_gaps_over_50_ms
 total_ms
-total_pages
 total_responses_over_200_ms
 total_responses_over_500_ms
 total_segments
@@ -8485,6 +8517,7 @@ unsupported_value
 unterminated
 until
 until_revoked_v1
+untouched
 untrusted
 unusable
 unused
@@ -8704,6 +8737,7 @@ verified
 verified_edge
 verifier
 verify
+verify-full
 verify-ingress
 verify-published
 verify_workspace_domain
@@ -8875,6 +8909,7 @@ worker_fenced
 worker_fleet_snapshot
 worker_generation
 worker_id
+worker_installation_certificates
 worker_installation_health
 worker_installation_updates
 worker_interval
@@ -8903,6 +8938,7 @@ worker_recovery
 worker_reporting_cleanup
 worker_reporting_storage
 worker_selfhost_ingress
+worker_server_names
 worker_service_scope
 worker_stale_nodes
 worker_stall_timeout
@@ -9011,9 +9047,7 @@ your
 zero
 zip
 zone
-zone_id
 zone_token
-zones
 zsh
 zstd
 zstd_frames

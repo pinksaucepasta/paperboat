@@ -1,12 +1,16 @@
 package server
 
 import (
+	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"syscall"
 	"testing"
@@ -360,6 +364,53 @@ func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
 			}
 			if err := <-done; err == nil || marked {
 				t.Fatalf("err=%v marked=%v", err, marked)
+			}
+		})
+	}
+}
+
+// A private connection to one of this machine's apps names the person of the credential it was admitted with. One to a
+// host behind this machine does not, because that host is somebody else's.
+func TestServeNativePrivateTCPNamesThePersonOnlyToThisMachinesApps(t *testing.T) {
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.Header.Get("Paperboat-User-Email"))
+	}))
+	defer app.Close()
+	credential := "h." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"user","email":"ada@example.test"}`)) + ".s"
+	for kind, want := range map[string]string{"machine_service": "ada@example.test", "tunnel": ""} {
+		t.Run(kind, func(t *testing.T) {
+			_, port, _ := net.SplitHostPort(app.Listener.Addr().String())
+			binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: kind, ResourceID: "machine", ResourceGeneration: 1, RouteID: "tcp:" + port, RouteGeneration: 2, TargetGeneration: 3, OwnerEndpointID: "machine", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:" + port, ExpiresAt: time.Now().UTC().Add(time.Minute)}
+			if kind == "machine_service" {
+				binding.InstallationGeneration, binding.BootID, binding.PolicyGeneration, binding.AnnouncementGeneration = 1, "boot", 2, 3
+				binding.UserID, binding.CLIClientSessionID, binding.AccessSessionID = "user", "cli", "access"
+			}
+			target, _ := json.Marshal(binding)
+			header, err := streamauth.NewNativePrivate("operation_who", "private_tcp", "stream_who", credential, binding.ExpiresAt, 1<<20, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			user, host := net.Pipe()
+			defer user.Close()
+			go func() {
+				_ = ServeNativePrivateTCP(context.Background(), header, host, func(context.Context, nativeprivate.Binding) (time.Time, <-chan struct{}, error) {
+					return binding.ExpiresAt, make(chan struct{}), nil
+				}, new(net.Dialer).DialContext)
+			}()
+			_ = user.SetDeadline(time.Now().Add(10 * time.Second))
+			reader := bufio.NewReader(user)
+			if ready, err := reader.ReadByte(); err != nil || ready != 0 {
+				t.Fatalf("ready = %d, %v", ready, err)
+			}
+			if _, err := io.WriteString(user, "GET / HTTP/1.1\r\nHost: app\r\nConnection: close\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			response, err := http.ReadResponse(reader, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if body, _ := io.ReadAll(response.Body); string(body) != want {
+				t.Fatalf("the app was told %q, want %q", body, want)
 			}
 		})
 	}
