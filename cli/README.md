@@ -32,7 +32,7 @@ pb ls                        # list your machines
 pb login                     # sign in / add this computer through browser approval
 pb machine add               # print Linux/macOS and Windows install commands
 pb auth status               # show the active account for the configured server
-pb auth logout               # revoke and remove this installation's session
+pb logout               # revoke and remove this installation's session
 pb doctor                    # find out what is wrong and repair it
 pb Studio -- git status      # execute an exact argv vector on a machine
 pb exec Studio --cwd /src -- make test
@@ -72,7 +72,7 @@ one becomes a tunnel with the same access and custom domains and no time limit, 
 
 ## Make the CLI yours
 
-Open **Settings** from the home screen, or run `pb config customize`. Settings
+Open **Settings** from the home screen, or run `pb config`. Settings
 covers your account, workspace and CLI configuration, and its preference editors cover shortcuts, command defaults, themes and accent colors, keybindings,
 list density, mouse on/off, home order/visibility, favorite shortcut actions, list detail columns,
 and live preview panels. Changes remain in a draft until **Save changes**. Escape returns to the previous screen. Leaving a changed
@@ -169,7 +169,7 @@ opening a browser. Execution and other documented streaming commands also use JS
 Vault commands accept `--password-file` (an absolute, owner-only file) or
 `--password-stdin` in JSON mode. Passwords are bounded to 1024 bytes and preserved
 exactly, including trailing newlines. Recovery uses a separate `--recovery-input-file`;
-destructive operations retain their explicit confirmation requirements.
+destructive operations need `--yes`.
 
 Raw terminal/SSH streams, shell-completion scripts, the visual status-bar preview, and
 long-running daemon entrypoints are not JSON data commands; requesting JSON returns a
@@ -446,8 +446,7 @@ No machine grant implies ENV administration, public publication or resharing.
 A personal owner who is also a team owner/admin can explicitly transfer the enrollment:
 
 ```sh
-pb team machine transfer-to-team research MACHINE_ID \
-  --confirm MACHINE_ID
+pb team machine transfer-to-team research MACHINE_ID
 ```
 
 The team then controls the enrollment, other personal team shares are withdrawn, and the
@@ -458,16 +457,15 @@ A team owner or admin can undo that, and give the machine back to the personal a
 enrolled it:
 
 ```sh
-pb team machine transfer-to-personal research MACHINE_ID \
-  --confirm MACHINE_ID
+pb team machine transfer-to-personal research MACHINE_ID
 ```
 
 The machine keeps its id, keys and history and is not re-enrolled; the team's grants, shares
 and requests for it end, and the account sees it as a personal machine under its own plan
 limits. The enroller must still be in the team (their credentials stay on the machine, so no
 other account can take it), and previews and tunnels the team owns on it must be ended first.
-`pb team machine remove` requires the same exact confirmation and revokes the team-owned
-enrollment. Deleting the team also revokes its team-owned enrollments, without converting
+`pb team machine remove` asks you to type the machine's name and revokes the team-owned
+enrollment. All three take `--yes` in scripts. Deleting the team also revokes its team-owned enrollments, without converting
 them to personal property. Personal machines remain personal; withdrawing a share or
 leaving the team removes that team's access. Use the dashboard's Teams page for the same
 ownership and grant controls; Machines shows current ownership and your permissions.

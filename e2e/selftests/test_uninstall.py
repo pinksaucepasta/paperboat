@@ -21,7 +21,7 @@ from e2e.platforms.windows import WindowsDevice
 from e2e.selftests.test_mac_last import World, synthetic
 
 STATE = 'state /home/runner/.local/state/paperboat'
-UNINSTALL = 'uninstall --confirmation'
+UNINSTALL = 'uninstall --yes'
 
 
 class Clock:
@@ -567,8 +567,7 @@ class ThirtySecondsAfter(unittest.TestCase):
         device.sh = command
         with mock.patch.object(guard, 'require_wipeable'):
             self.assertEqual(device.uninstall().code, 0)
-        self.assertIn('sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" '
-                      '--hostname "$(hostname)" --json', sent[0])
+        self.assertIn('sudo -n -- /usr/local/bin/pb uninstall --yes --json', sent[0])
 
     def test_macos_uninstall_runs_the_sudo_command_pb_prints_at_either_path(self):
         # macOS has the same refusal; the install is /usr/local/bin/pb linked to the binary under /Library, so the
@@ -582,11 +581,10 @@ class ThirtySecondsAfter(unittest.TestCase):
         device.sh = command
         with mock.patch.object(guard, 'require_wipeable'):
             self.assertEqual(device.uninstall().code, 0)
-        self.assertIn('sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" '
-                      '--hostname "$(hostname)" --json', sent[0])
+        self.assertIn('sudo -n -- /usr/local/bin/pb uninstall --yes --json', sent[0])
         self.assertIn('elif [ -x "/Library/Application Support/Paperboat/bin/pb" ]; then '
                       'sudo -n -- "/Library/Application Support/Paperboat/bin/pb" uninstall '
-                      '--confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" --json', sent[0])
+                      '--yes --json', sent[0])
 
     def test_install_build_runs_the_sudo_install_on_linux_and_macos(self):
         # Over ssh there is no terminal for pb install's administrator prompt: the driver's install is the elevated
@@ -693,7 +691,7 @@ class Containers(unittest.TestCase):
         for told in ('{"ok":false,"error":{"message":"Could not remove /usr/local/bin/pb: permission denied. '
                      'Run `sudo pb uninstall` to finish removing Paperboat."}}',
                      '{"ok":false,"error":{"message":"This needs an administrator. Run: sudo -- /usr/local/bin/pb '
-                     'uninstall --confirmation \'UNINSTALL PAPERBOAT\' --hostname g07user-x --json --yes"}}'):
+                     'uninstall --yes --json"}}'):
             with self.subTest(told=told[:40]):
                 for sudo_code in (0, 1):
                     box = self.box()
@@ -711,7 +709,7 @@ class Containers(unittest.TestCase):
                     self.assertEqual([(user, script.split()[0]) for user, script in self.ran],
                                      [('pbuser', '/usr/local/bin/pb'), ('pbuser', 'sudo'), (None, '/usr/local/bin/pb')])
                     # the retry is the exact elevated command pb printed: sudo -n -- <pb> uninstall ...
-                    self.assertIn('sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT"',
+                    self.assertIn('sudo -n -- /usr/local/bin/pb uninstall --yes',
                                   self.ran[1][1])
 
     def test_any_other_failed_uninstall_is_not_run_again(self):

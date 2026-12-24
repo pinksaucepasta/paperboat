@@ -230,6 +230,20 @@ type MachineEnrollmentStart struct {
 	ExpiresAt      time.Time `json:"expires_at"`
 }
 
+// MachineEnrollment is how far a started enrollment has come.
+type MachineEnrollment struct {
+	State          string `json:"state"`
+	MachineID      string `json:"machine_id"`
+	RequestedAlias string `json:"requested_alias"`
+	FailureCode    string `json:"failure_code"`
+}
+
+func (c *Client) MachineEnrollment(ctx context.Context, id string) (MachineEnrollment, error) {
+	var out MachineEnrollment
+	err := c.do(ctx, http.MethodGet, "/v1/machine-enrollments/"+url.PathEscape(id), nil, &out)
+	return out, err
+}
+
 // StartMachineEnrollment creates the single-use credential used by the
 // dashboard, CLI, and TUI one-shot installers.
 func (c *Client) StartMachineEnrollment(ctx context.Context, idempotencyKey string) (MachineEnrollmentStart, error) {

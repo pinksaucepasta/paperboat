@@ -206,7 +206,7 @@ func teamSSOCommand() *cobra.Command {
 		return openTeamPortal(c, args[0], intent)
 	}}
 	setup.Flags().String("step", "sso", "domain (verify a domain) or sso (connect the identity provider)")
-	enforce := &cobra.Command{Use: "enforce <team> <on|off>", Short: "Turn Require SSO on or off (shows who loses access first)", Long: "Turn Require SSO on or off. When on, members reach the team only after an SSO sign-in within the SSO session length, set with --session. Turning it on first lists the members who would lose access until they sign in through SSO and prints the exact command with --confirm to proceed. Open connections keep running.", Args: commandArgs(cobra.ExactArgs(2)), RunE: runSSOEnforce}
+	enforce := &cobra.Command{Use: "enforce <team> <on|off>", Short: "Turn Require SSO on or off (shows who loses access first)", Long: "Turn Require SSO on or off. When on, members reach the team only after an SSO sign-in within the SSO session length, set with --session. Turning it on first lists the members who would lose access until they sign in through SSO and asks; a script gets the exact command with --confirm to proceed. Open connections keep running.", Args: commandArgs(cobra.ExactArgs(2)), RunE: runSSOEnforce}
 	enforce.Flags().String("session", "", "SSO session length, e.g. 24h or 7d (1–30 days)")
 	enforce.Flags().String("confirm", "", "the review code printed when turning Require SSO on")
 	enforce.Flags().Bool("json", false, "print JSON")
@@ -237,20 +237,36 @@ func runSSOEnforce(c *cobra.Command, args []string) error {
 		in.SessionSeconds = &seconds
 	}
 	in.Confirm, _ = c.Flags().GetString("confirm")
-	err := printTeamIdentity(c, args[0], func(client *api.Client) (api.TeamIdentity, error) {
-		return client.UpdateTeamSSO(c.Context(), args[0], in)
-	}, ssoSummary)
-	var apiErr *api.APIError
-	if !errors.As(err, &apiErr) || apiErr.Code != "sso_review_required" {
+	update := func() (string, []any, error) {
+		err := printTeamIdentity(c, args[0], func(client *api.Client) (api.TeamIdentity, error) {
+			return client.UpdateTeamSSO(c.Context(), args[0], in)
+		}, ssoSummary)
+		var apiErr *api.APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != "sso_review_required" {
+			return "", nil, err
+		}
+		digest, _ := apiErr.Details["digest"].(string)
+		members, _ := apiErr.Details["members"].([]any)
+		return digest, members, nil
+	}
+	digest, members, err := update()
+	if digest == "" {
 		return err
 	}
-	digest, _ := apiErr.Details["digest"].(string)
-	members, _ := apiErr.Details["members"].([]any)
 	out := c.OutOrStdout()
 	fmt.Fprintf(out, "Requiring SSO locks out %d member(s) until they sign in through your identity provider:\n", len(members))
 	for _, m := range members {
 		if member, ok := m.(map[string]any); ok {
 			fmt.Fprintf(out, "  %v (%v)\n", member["email"], member["account_id"])
+		}
+	}
+	if in.Confirm == "" && canAsk(c) {
+		if err := askYesNo(c, "Require SSO anyway?"); err != nil {
+			return err
+		}
+		in.Confirm = digest
+		if digest, _, err = update(); digest == "" {
+			return err
 		}
 	}
 	fmt.Fprintf(out, "Nothing has changed. To confirm, run:\npb team sso enforce %s on --confirm %s\n", args[0], digest)

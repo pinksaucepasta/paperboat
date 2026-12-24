@@ -44,6 +44,9 @@ Windows. Run the printed command on the new machine soon after: the enrollment t
 single-use and expires (--json shows expires_at). With --workspace the token
 is for that workspace. --name suggests the machine's hostname.
 
+In a terminal pb then waits and says when the machine joined; Ctrl+C stops waiting and the
+printed command stays valid. In a script (or with --json) it prints the commands and ends.
+
 If the printed commands cannot be shown, the unused enrollment is cancelled again.`,
 		Example: `
   pb machine add
@@ -61,7 +64,8 @@ stay as they are. Afterwards the local machine list refreshes, so the new name r
 		Long: `Disconnect a machine and revoke its enrollment: its credentials lose authority and it
 leaves your list. Revoking is not undone; the machine has to be enrolled again.
 
-` + confirmNote + `
+In a terminal pb asks you to type the machine's name. Pass --yes in scripts; without a terminal
+the command needs --yes.
 
 Revoking a phone signs its Paperboat app out and drops the files waiting for it.
 

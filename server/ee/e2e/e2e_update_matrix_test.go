@@ -525,11 +525,11 @@ func (m *mx) pairSignedOut() error {
 	if err := m.pairRunning(); err != nil {
 		return err
 	}
-	if out, err := m.pb(m.name, "auth", "logout"); err != nil {
-		return fmt.Errorf("pb auth logout: %w: %s", err, lastBytes(out, 300))
+	if out, err := m.pb(m.name, "logout"); err != nil {
+		return fmt.Errorf("pb logout: %w: %s", err, lastBytes(out, 300))
 	}
 	if out, _ := m.pb(m.name, "auth", "status"); !strings.Contains(out, "Not signed in") {
-		return fmt.Errorf("still signed in after pb auth logout: %s", lastBytes(out, 300))
+		return fmt.Errorf("still signed in after pb logout: %s", lastBytes(out, 300))
 	}
 	return nil
 }

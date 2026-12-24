@@ -9,7 +9,7 @@ retry.
 - Never put machine, access, or refresh tokens in URLs or logs.
 - A rejected session requires signing in again with `pb login` (or the enrollment command from the dashboard); there is no local-shell fallback.
 - Upload failures are fail-open only for the affected paste. Image bytes and paths are never logged.
-- For a stolen machine, revoke its client session in the dashboard, then run `pb auth logout`.
+- For a stolen machine, revoke its client session in the dashboard, then run `pb logout`.
 - A machine revoked with `pb machine revoke <machine>` or in the dashboard loses access at once.
   On that machine a command fails with "Your Paperboat session is no longer valid. Run `pb login`
   ...", `pb status` reports that Paperboat is signed out on this computer and to run `pb login`,

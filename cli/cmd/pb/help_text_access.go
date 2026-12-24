@@ -119,7 +119,7 @@ command did not run.`,
   pb exec homelab --timeout 30s -- ./migrate.sh
   pb exec winbox --cwd 'C:\Deploy' -- setup.exe /quiet`},
 	"pb connect": {
-		Long: `Open a durable terminal session on a machine (an "environment") and attach this terminal to
+		Long: `Open a durable terminal session on a machine and attach this terminal to
 it. Without --session it always creates a fresh session, optionally named with --name; a
 session keeps running when you disconnect. Attach to an existing one with --session (its name
 or ID), or with pb session attach. --name and --session cannot be combined. A second argument

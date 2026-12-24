@@ -19,7 +19,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// actionHomeMachines is the menu of every machine, as `pb machine` and `pb environments` open it.
+// actionHomeMachines is the menu of every machine, as `pb machine` opens it.
 func actionHomeMachines(command *cobra.Command) error {
 	return machinesMenu(command, homeDataFor(command))
 }

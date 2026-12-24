@@ -193,7 +193,7 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	case !facts.EngineServed && !facts.HostConnected:
 		view.Dimensions.Service = HealthDimension{Status: "down", Code: "connector_offline"}
 		return set("connector_offline", "The Paperboat host that runs this tunnel is offline or its service is stopped.",
-			"Make sure the machine is on and online (`pb environments`), then run `pb doctor` on it; the tunnel reconnects by itself.", true)
+			"Make sure the machine is on and online (`pb ls`), then run `pb doctor` on it; the tunnel reconnects by itself.", true)
 	case !facts.EdgeReady:
 		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "edge_unavailable"}
 		return set("edge_unavailable", "The host is connected, but no Paperboat edge is ready to carry this tunnel's traffic.",

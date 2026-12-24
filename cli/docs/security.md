@@ -93,7 +93,7 @@ decrypt values they already had. If that matters, an Owner or Admin replaces the
 
 Every action on a machine is checked against the workspace's policy before it is allowed. For a stolen
 computer, revoke it with `pb machine revoke <machine>` or in the dashboard; it loses access at once. Then
-run `pb auth logout` on the computer if you still have it. A revoked computer stops retrying and tells you
+run `pb logout` on the computer if you still have it. A revoked computer stops retrying and tells you
 to run `pb login`. The audit log records who did what to which machine and whether it was allowed, never
 terminal or file contents.
 

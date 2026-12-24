@@ -670,7 +670,7 @@ func probeDoctorLocalState(ctx context.Context) doctorpkg.Check {
 		check.Summary = "This computer is not set up as a Paperboat machine."
 	}
 	check.Recovery = sentence(action)
-	for _, command := range []string{"pb setup", "pb pair", "pb inbox set <absolute-path>"} {
+	for _, command := range []string{"pb setup", "pb inbox set <absolute-path>"} {
 		if strings.Contains(action, "run "+command) {
 			check.Fix = command
 		}
@@ -1105,7 +1105,7 @@ func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 	} else if registration.MachineID != "" {
 		report.failure = errors.Join(report.failure, err)
 		report.CredentialState = "invalid_or_expired"
-		report.RecoveryActions = append(report.RecoveryActions, "run pb pair to renew host authority")
+		report.RecoveryActions = append(report.RecoveryActions, "run pb setup to renew host authority")
 	}
 	report.ConfigService = configSyncState(ctx, registration.MachineID != "")
 	if report.ConfigService == "invalid" {

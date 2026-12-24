@@ -310,17 +310,17 @@ def main():
             raise Failure('--member-machine is required')
         mm = args.member_machine
         # Only a team owner or admin may hand a machine to the team; a plain member is refused.
-        denied = refused('member', 'team', 'machine', 'transfer-to-team', team, mm, '--confirm', mm, '--generation', str(member('team', 'get', team)['generation']))
+        denied = refused('member', 'team', 'machine', 'transfer-to-team', team, mm, '--yes', '--generation', str(member('team', 'get', team)['generation']))
         if denied != 'forbidden':
             raise Failure(f'a plain member transferring a machine to the team got {denied!r}, want forbidden')
         owner('team', 'role', team, member_id, 'admin', '--generation', generation())
         cleanup.append(lambda: owner('team', 'role', team, member_id, 'member', '--generation', generation()))
         member('team', 'machine', 'share', team, mm, '--generation', str(member('team', 'get', team)['generation']))
-        member('team', 'machine', 'transfer-to-team', team, mm, '--confirm', mm, '--generation', str(member('team', 'get', team)['generation']))
+        member('team', 'machine', 'transfer-to-team', team, mm, '--yes', '--generation', str(member('team', 'get', team)['generation']))
         listed = [m for m in owner('team', 'get', team).get('machines', []) if m['machine_id'] == mm]
         if not listed or not listed[0]['active']:
             raise Failure(f'a transferred machine is not an active team machine: {listed}')
-        owner('team', 'machine', 'remove', team, mm, '--confirm', mm, '--generation', generation())
+        owner('team', 'machine', 'remove', team, mm, '--yes', '--generation', generation())
         if any(m['machine_id'] == mm and m['active'] for m in owner('team', 'get', team).get('machines', [])):
             raise Failure('a removed team machine is still active')
         # `auth status` reads the local credential file; only a real server call shows the credential is dead.

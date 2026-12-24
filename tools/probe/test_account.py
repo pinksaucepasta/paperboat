@@ -72,11 +72,11 @@ class Cleanup(unittest.TestCase):
     def test_the_daemon_stops_before_its_machine_is_revoked(self):
         # a daemon still running when its machine is revoked redials the edge for ~20 s: 21 refusals failed the gate of roll 913
         calls, error = self.cleanup()
-        self.assertEqual((calls, error), (["auth logout", "daemon stop", "sweep", "revoke"], None))
+        self.assertEqual((calls, error), (["logout --json", "daemon stop", "sweep", "revoke"], None))
 
     def test_a_daemon_that_will_not_stop_is_reported_but_the_machine_is_still_revoked(self):
         calls, error = self.cleanup(stop_rc=1)
-        self.assertEqual(calls, ["auth logout", "daemon stop", "sweep", "revoke"])
+        self.assertEqual(calls, ["logout --json", "daemon stop", "sweep", "revoke"])
         self.assertIn("did not stop", error)
 
     def test_pair_stops_a_killed_runs_daemon_before_sweeping_its_machine(self):
@@ -123,11 +123,11 @@ class WaitPairHost(unittest.TestCase):
 class OnHost(unittest.TestCase):
     def test_arguments_are_quoted_only_for_an_ssh_prefix(self):
         with mock.patch.dict(os.environ, {"ACCOUNT_RUN": "ssh -i k host env A=1", "ACCOUNT_RUN_SHELL": "1"}):
-            self.assertEqual(account.on_host("pb", "reset", "--confirmation", "RESET PAPERBOAT"),
-                             ["ssh", "-i", "k", "host", "env", "A=1", "pb", "reset", "--confirmation", "'RESET PAPERBOAT'"])
+            self.assertEqual(account.on_host("pb", "reset", "--label", "two words"),
+                             ["ssh", "-i", "k", "host", "env", "A=1", "pb", "reset", "--label", "'two words'"])
         with mock.patch.dict(os.environ, {"ACCOUNT_RUN": "docker exec -i m"}):
             os.environ.pop("ACCOUNT_RUN_SHELL", None)
-            self.assertEqual(account.on_host("pb", "RESET PAPERBOAT"), ["docker", "exec", "-i", "m", "pb", "RESET PAPERBOAT"])
+            self.assertEqual(account.on_host("pb", "two words"), ["docker", "exec", "-i", "m", "pb", "two words"])
 
 
 class Prefix(unittest.TestCase):

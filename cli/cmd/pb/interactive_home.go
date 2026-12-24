@@ -107,7 +107,7 @@ func interactiveStreaming(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	if len(args) == 1 && (args[0] == "config" || args[0] == "env" || args[0] == "session" || args[0] == "machine" || args[0] == "environments" || args[0] == "daemon") {
+	if len(args) == 1 && (args[0] == "config" || args[0] == "env" || args[0] == "session" || args[0] == "machine" || args[0] == "daemon") {
 		return true
 	}
 	switch args[0] {

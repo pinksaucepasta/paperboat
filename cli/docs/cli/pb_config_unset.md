@@ -1,19 +1,19 @@
 ## pb config unset
 
-Remove a local configuration value
+Put a configuration value back to its default
 
 ### Synopsis
 
-Remove a local configuration value
+Put a configuration value back to its default
 
-Remove the supported local server setting so the built-in or surrounding configuration applies. This does not revoke the current account session.
+Put one key of pb config set back to its default: server, ssh-target-port, telemetry, agent-skill or route. Unsetting server does not revoke the current account session.
 
 Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.
 
 JSON output is supported with --json.
 
 ```
-pb config unset server [flags]
+pb config unset <key> [flags]
 ```
 
 ### Options

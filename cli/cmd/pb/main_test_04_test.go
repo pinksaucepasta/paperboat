@@ -250,7 +250,7 @@ func TestConfigCommandsAreDiscoverableAndUnassignRequiresConfirmation(t *testing
 		}
 	}
 	command, _, err := root.Find([]string{"config", "unassign"})
-	if err != nil || command.Flags().Lookup("yes") == nil || command.Flags().Lookup("confirm") == nil || !command.Flags().Lookup("confirm").Hidden {
+	if err != nil || command.Flags().Lookup("yes") == nil {
 		t.Fatalf("confirmation flags: command=%v err=%v", command, err)
 	}
 }
@@ -278,7 +278,7 @@ func TestStatusBarConfigCommandsPersistValidatePreviewAndReset(t *testing.T) {
 	if code := run(context.Background(), []string{"--config", path, "config", "status-bar", "preview", "--width", "60"}, &preview, &preview); code != 0 {
 		t.Fatalf("preview exited %d: %q", code, preview.String())
 	}
-	if lines := strings.Count(strings.TrimSpace(preview.String()), "\n") + 1; lines != 3 {
+	if lines := strings.Count(strings.TrimSpace(preview.String()), "\n") + 1; lines != 4 || !strings.Contains(preview.String(), "Terminal title: off") {
 		t.Fatalf("preview lines = %d: %q", lines, preview.String())
 	}
 	var invalid bytes.Buffer

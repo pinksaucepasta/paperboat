@@ -62,7 +62,7 @@ func (e *e2eCore) setupTeam() {
 			return err
 		}
 		machineID = id
-		return e.teamWrite(a, "team", "machine", "transfer-to-team", e2eTeam, machineID, "--confirm", machineID)
+		return e.teamWrite(a, "team", "machine", "transfer-to-team", e2eTeam, machineID, "--yes")
 	})
 	e.step(fmt.Sprintf("team: %s is owned by %s", c, e2eTeam), func() error {
 		id, owner, err := find(e2eTeam)

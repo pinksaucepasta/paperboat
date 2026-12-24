@@ -56,7 +56,7 @@ It also sets every pb on the device to the next route (`pb config set route next
 
 `TOKEN_CMD` (the enrollment token on stdout only) is minted with the account probe's console session:
 `ORIGIN=<console origin> STATE=<its storage state> node tools/device-smoke/mint_enrollment_token.mjs`. The team fixture (`CANARY_TEAM`, `CANARY_TEAM_MACHINE`)
-is optional; make its machine with `canary-setup.sh`, transfer it to the team (`pb team machine transfer-to-team <team> <machine-id> --confirm <machine-id>
+is optional; make its machine with `canary-setup.sh`, transfer it to the team (`pb team machine transfer-to-team <team> <machine-id> --yes
 --generation N`) and grant it to the canary account (`pb team machine grant <team> <machine-id> --member <member> --capability exec --generation N`).
 
 The canary account's public links must be open to anyone, because the probes fetch them with plain requests and a Free account's links are closed to code.

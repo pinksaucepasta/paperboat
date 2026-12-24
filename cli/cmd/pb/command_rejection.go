@@ -139,7 +139,7 @@ func (e commandRejection) Error() string {
 	case commandRejectUpdatePlatform:
 		return "The official Paperboat release has no build for this platform (" + e.detail + ") yet, so there is no official update to check, save or install. Nothing was changed. Install a supplied build with `pb update --from <file>`."
 	case commandRejectNoninteractiveHome:
-		return "pb requires a command or environment when used without an interactive terminal"
+		return "pb requires a command or machine when used without an interactive terminal"
 	}
 	return "Paperboat could not finish the command. Check the current state before retrying."
 }

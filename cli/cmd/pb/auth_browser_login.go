@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -51,11 +52,20 @@ func authBrowserLogin(c *command.Context) error {
 			return err
 		}
 	}
+	named := c.String("name") != "" || c.Uint("ssh-port") != 0
+	if port := c.Uint("ssh-port"); port > 65535 {
+		return localArgumentError("--ssh-port must be between 1 and 65535")
+	} else if port != 0 && runtime.GOOS == "windows" {
+		return localArgumentError("--ssh-port does not apply on Windows: Paperboat manages OpenSSH there")
+	}
 	token := strings.TrimSpace(c.String("api-token"))
 	if token == "" {
 		token = strings.TrimSpace(os.Getenv("PAPERBOAT_API_TOKEN"))
 	}
 	if token != "" {
+		if named {
+			return localArgumentError("an API token only signs in; --name and --ssh-port apply when login adds this computer")
+		}
 		if c.Bool("fresh") || c.Bool("reauth") || c.Bool("change-account") || c.Bool("no-browser") {
 			return localArgumentError("an API token signs in without the browser; it cannot be combined with --fresh, --reauth, --change-account or --no-browser")
 		}
@@ -65,6 +75,9 @@ func authBrowserLogin(c *command.Context) error {
 		if err := startFresh(c, true); err != nil {
 			return err
 		}
+	}
+	if named && !c.Bool("fresh") {
+		warnLoginNamingUnused(c)
 	}
 	if server, err := loginServer(c); err == nil { // a bad address is browserLogin's to refuse
 		if err := takeServerVersion(c.Context, c.ErrWriter, server); err != nil {
@@ -83,6 +96,17 @@ func authBrowserLogin(c *command.Context) error {
 		return browserLogin(c, &removed.resume)
 	}
 	return err
+}
+
+// warnLoginNamingUnused says before signing in that --name and --ssh-port only apply to a computer login adds.
+func warnLoginNamingUnused(c *command.Context) {
+	cfg, err := config.Load(c.String("config"))
+	if err != nil {
+		return // browserLogin reports it
+	}
+	if id, err := authDependenciesOf(c.Context).localMachineID(cfg); err == nil && id != "" {
+		fmt.Fprintln(c.ErrWriter, "This computer is already added, so --name and --ssh-port are not applied. Rename it with pb machine rename; change its SSH port with pb setup --ssh-port.")
+	}
 }
 
 // loginServer is the server this login signs in to.
@@ -426,9 +450,10 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		if _, err = fmt.Fprintf(c.Writer, "Signed in as %s.\n", firstNonEmpty(account.Email, account.DisplayName, account.ID)); err != nil || joinedWorkspace == "" {
 			return err
 		}
-		added := fmt.Sprintf("Added %s to %s.", firstNonEmpty(loginDeviceName(), "this computer"), workspaceLabel(joinedWorkspace))
+		device := firstNonEmpty(machinename.Sanitize(c.String("name")), loginDeviceName(), "this computer")
+		added := fmt.Sprintf("Added %s to %s.", device, workspaceLabel(joinedWorkspace))
 		if joinedAdmission == "pending" {
-			added = fmt.Sprintf("Added %s. Waiting for an owner or admin of %s to accept it.", firstNonEmpty(loginDeviceName(), "this computer"), workspaceLabel(joinedWorkspace))
+			added = fmt.Sprintf("Added %s. Waiting for an owner or admin of %s to accept it.", device, workspaceLabel(joinedWorkspace))
 		}
 		_, err = fmt.Fprintln(c.Writer, added)
 		return err

@@ -94,7 +94,7 @@ manifest and chunks of a stored send in plaintext.
 ## Incident actions
 
 For a stolen machine, revoke its client session and endpoint certificate, then remove the
-local profile with `pb auth logout`. For a suspected incompatible or tampered server, stop
+local profile with `pb logout`. For a suspected incompatible or tampered server, stop
 retrying, capture only stable opaque IDs and fingerprints, and upgrade from a verified release.
 Never bypass the common Paperboat transport. `pb ssh` and the managed OpenSSH ProxyCommand are
 approved only because their SSH byte stream uses that transport and terminates at the machine's

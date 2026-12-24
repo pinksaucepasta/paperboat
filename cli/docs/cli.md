@@ -198,7 +198,7 @@ Windows install commands with `pb machine add [--name NAME]` on an authenticated
 There is no shell selector. An installer run without an enrollment token finishes by
 running `pb login`, which adds the computer to your account.
 
-Run `pb login` (alias for `pb auth login`) to sign in through WorkOS and explicitly
+Run `pb login` to sign in through WorkOS and explicitly
 approve this CLI. The command prints a short-lived approval link and its code, and opens
 the link when possible. On a headless or remote machine,
 open that link on another device, sign in, choose the workspace (`--workspace`
@@ -211,7 +211,7 @@ removes this computer's local setup and its machine record, then adds it again.
 If already signed in, choose to keep the current account, authenticate it again, or
 sign in with another account. Non-interactive callers choose `--reauth` or
 `--change-account` explicitly. The previous login remains usable until replacement
-succeeds. `pb switch` aliases `pb auth switch` and continues selecting Personal or a
+succeeds. `pb switch` selects Personal or a
 team for new commands without moving existing resources or machine ownership.
 
 Interrupted login resumes the same approval when you rerun `pb login`. Ctrl+C and
@@ -225,9 +225,9 @@ use only the intended server and account.
 
 If local preferences are invalid, `pb --no-customization ...` bypasses them.
 `pb config customize validate`, `import`, and `reset` provide repair paths.
-Reset and other destructive commands print a confirmation command with a short-lived
-code; run it to apply the change. A preview exits with status 2 so scripts can distinguish
-it from a completed operation.
+Destructive commands ask in a terminal, and for something that cannot be undone ask you to
+type its name. Scripts pass `--yes`; without a terminal and without `--yes` nothing changes
+and the command exits with status 2.
 Reset affects local CLI preferences, not account or connection settings.
 
 Follow the command's recovery instructions after interrupted preview/tunnel or

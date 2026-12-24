@@ -82,7 +82,7 @@ func TestAuthLogoutIsLocalEvenWhenRemoteRevocationFails(t *testing.T) {
 	defer server.Close()
 	writeTestProfile(t, dir, configPath, server.URL)
 
-	if err := newApp().Run([]string{"pb", "--config", configPath, "auth", "logout"}); err != nil {
+	if err := newApp().Run([]string{"pb", "--config", configPath, "logout"}); err != nil {
 		t.Fatalf("logout err = %v", err)
 	}
 	cfg, err := config.Load(configPath)
@@ -138,7 +138,7 @@ func TestAuthLogoutIgnoresFailedHistoricalRevocationAfterCurrentSucceeds(t *test
 	if err := store.QueueRevocation(server.URL, "cls_old", "refresh-old"); err != nil {
 		t.Fatal(err)
 	}
-	if err := newApp().Run([]string{"pb", "--config", configPath, "auth", "logout"}); err != nil {
+	if err := newApp().Run([]string{"pb", "--config", configPath, "logout"}); err != nil {
 		t.Fatalf("logout err = %v", err)
 	}
 	if _, err := store.Load(server.URL); !errors.Is(err, config.ErrNoCredentials) {

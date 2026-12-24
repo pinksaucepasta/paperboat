@@ -19,9 +19,8 @@ func TestDoctorSummaryCountsProblems(t *testing.T) {
 func TestRecoveryCommand(t *testing.T) {
 	for text, want := range map[string][]string{
 		"Run pb doctor --repair: the host process that runs config sync keeps failing": {"doctor", "--repair"},
-		"Run pb setup":                        {"setup"},
-		"Run pb pair to renew host authority": {"pair"},
-		"Sign in: pb auth login":              {"auth", "login"},
+		"Run pb setup":      {"setup"},
+		"Sign in: pb login": {"login"},
 		"Run pb inbox set <absolute-path> with a private writable directory": nil,
 	} {
 		if got := recoveryCommand(text); !slices.Equal(got, want) {
