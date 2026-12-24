@@ -282,8 +282,11 @@ func (e *e2eCore) operator(method, path, body, target string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	request.AddCookie(&http.Cookie{Name: "pb-operator-session", Value: e2eOperatorSession})
-	request.Header.Set("X-CSRF-Token", e2eOperatorCSRF)
+	request.AddCookie(&http.Cookie{Name: "pb-operator-session", Value: e.who.Operator.Session})
+	request.Header.Set("X-CSRF-Token", e.who.Operator.CSRF)
+	if coreEdition { // own accounts: a write comes from the admin panel's own origin
+		request.Header.Set("Origin", e2eAdminOrigin)
+	}
 	request.Header.Set("Content-Type", "application/json")
 	if method != http.MethodGet {
 		request.Header.Set("Operator-Target", target)

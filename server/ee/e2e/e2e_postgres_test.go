@@ -64,6 +64,11 @@ func TestE2EServe(t *testing.T) {
 	cfg.HTTP.AllowedOrigins = []string{base}              // the console, as production: browser tickets are refused elsewhere
 	cfg.ReleaseBaseURL = base
 	cfg.ReleaseDirectory = os.Getenv("PAPERBOAT_E2E_RELEASE_DIR") // the upgrade matrix's P3 channel (release/tuf)
+	// Own accounts: the admin panel's address, and the keys that seal a second factor, the same on every start.
+	if coreEdition {
+		cfg.HTTP.AdminOrigin = e2eAdminOrigin
+		cfg.Secrets.EncryptionKey, cfg.Secrets.SessionKeys = "e2e-core-encryption-key", []string{"e2e-core-session-key"}
+	}
 	// One mint key across processes, as production keeps it: the multi stage's instances and TestE2ECore's restart
 	// (an ephemeral key per start would invalidate every grant the daemons hold).
 	if key := os.Getenv("PAPERBOAT_E2E_MINT_KEY"); key != "" {
@@ -147,7 +152,67 @@ func TestE2EServe(t *testing.T) {
 		waitForStop()
 		return
 	}
-	// A signed-in console session for a seeded account, as perf_budgets does.
+	// The core has its own accounts, so its people sign up as they would; a server with a sign-in provider gets them seeded.
+	owner, member := e2eLogin{Session: e2eSession, CSRF: e2eCSRF}, e2eLogin{Session: e2eSession + "-2", CSRF: e2eCSRF + "-2"}
+	if coreEdition {
+		accounts := signUpAsPeopleDo(t, ctx, application, "http://"+internal, base)
+		owner, member = accounts.Owner, accounts.Member
+		raw, _ := json.Marshal(accounts)
+		if err := os.WriteFile(filepath.Join(directory, "accounts.json"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		seedE2EAccounts(t, ctx, application)
+	}
+	post := func(session, csrf, path, body string) map[string]any {
+		t.Helper()
+		var response *http.Response
+		for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(time.Second) {
+			request, _ := http.NewRequest(http.MethodPost, "http://"+internal+path, strings.NewReader(body))
+			request.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session})
+			request.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: csrf})
+			request.Header.Set(auth.CSRFHeaderName, csrf)
+			request.Header.Set("Origin", base)
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Idempotency-Key", hex.EncodeToString(hashBytes(path+body+time.Now().String())))
+			if r, err := http.DefaultClient.Do(request); err == nil {
+				response = r
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("server did not answer: %v", err)
+			}
+		}
+		defer response.Body.Close()
+		raw, _ := io.ReadAll(response.Body)
+		var out struct{ Data map[string]any }
+		if response.StatusCode >= 300 || json.NewDecoder(bytes.NewReader(raw)).Decode(&out) != nil {
+			t.Fatalf("POST %s: status %d: %.300s", path, response.StatusCode, raw)
+		}
+		return out.Data
+	}
+	tokens := map[string]string{}
+	// e2e-ip1..3: tools/e2e/run.sh installpair, the curl one-liner in containers (seats: a, b, c, t and these)
+	for _, name := range []string{"e2e-a", "e2e-b", "e2e-c", "e2e-ip1", "e2e-ip2", "e2e-ip3"} {
+		tokens[name], _ = post(owner.Session, owner.CSRF, "/v1/machine-enrollments", `{}`)["bootstrap_token"].(string)
+	}
+	// e2e-t: the owner's (TestE2ECore transfers it to the team); e2e-d: the member's personal machine
+	tokens["e2e-t"], _ = post(owner.Session, owner.CSRF, "/v1/machine-enrollments", `{}`)["bootstrap_token"].(string)
+	tokens["e2e-d"], _ = post(member.Session, member.CSRF, "/v1/machine-enrollments", `{}`)["bootstrap_token"].(string)
+	for name, value := range tokens {
+		if value == "" {
+			t.Fatalf("no %s issued", name)
+		}
+	}
+	payload, _ := json.Marshal(tokens)
+	if err := os.WriteFile(filepath.Join(directory, "tokens.json"), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitForStop()
+}
+
+// seedE2EAccounts writes the signed-in accounts, the team and the operator of a server whose sign-in is a provider's.
+func seedE2EAccounts(t *testing.T, ctx context.Context, application *app.App) {
+	t.Helper()
 	hash := func(value string) string { sum := sha256.Sum256([]byte(value)); return hex.EncodeToString(sum[:]) }
 	account, session, csrf := "usr_e2e", e2eSession, e2eCSRF
 	for _, statement := range []string{
@@ -180,9 +245,6 @@ func TestE2EServe(t *testing.T) {
 		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e2','usr_e2e2','sub_e2e2','connected-test','active',3,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
 		`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,period_start,period_end) VALUES('team:` + e2eTeam + `','` + e2eTeam + `','active',5,now()-interval '1 hour',now()+interval '1 day')`,
 	}
-	if coreEdition {
-		plans = nil
-	}
 	for _, statement := range plans {
 		if _, err := application.Store().SQL().ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
@@ -198,50 +260,6 @@ func TestE2EServe(t *testing.T) {
 		INSERT INTO paperboat.operator_sessions(token_hash,operator_id,csrf_hash,expires_at) SELECT $1,id,$2,now()+interval '1 day' FROM a`, hashBytes(e2eOperatorSession), hashBytes(e2eOperatorCSRF)); err != nil {
 		t.Fatal(err)
 	}
-	post := func(session, csrf, path, body string) map[string]any {
-		t.Helper()
-		var response *http.Response
-		for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(time.Second) {
-			request, _ := http.NewRequest(http.MethodPost, "http://"+internal+path, strings.NewReader(body))
-			request.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session})
-			request.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: csrf})
-			request.Header.Set(auth.CSRFHeaderName, csrf)
-			request.Header.Set("Origin", base)
-			request.Header.Set("Content-Type", "application/json")
-			request.Header.Set("Idempotency-Key", hash(path+body+time.Now().String()))
-			if r, err := http.DefaultClient.Do(request); err == nil {
-				response = r
-				break
-			} else if time.Now().After(deadline) {
-				t.Fatalf("server did not answer: %v", err)
-			}
-		}
-		defer response.Body.Close()
-		raw, _ := io.ReadAll(response.Body)
-		var out struct{ Data map[string]any }
-		if response.StatusCode >= 300 || json.NewDecoder(bytes.NewReader(raw)).Decode(&out) != nil {
-			t.Fatalf("POST %s: status %d: %.300s", path, response.StatusCode, raw)
-		}
-		return out.Data
-	}
-	tokens := map[string]string{}
-	// e2e-ip1..3: tools/e2e/run.sh installpair, the curl one-liner in containers (seats: a, b, c, t and these)
-	for _, name := range []string{"e2e-a", "e2e-b", "e2e-c", "e2e-ip1", "e2e-ip2", "e2e-ip3"} {
-		tokens[name], _ = post(session, csrf, "/v1/machine-enrollments", `{}`)["bootstrap_token"].(string)
-	}
-	// e2e-t: the owner's (TestE2ECore transfers it to the team); e2e-d: the member's personal machine
-	tokens["e2e-t"], _ = post(session, csrf, "/v1/machine-enrollments", `{}`)["bootstrap_token"].(string)
-	tokens["e2e-d"], _ = post(session+"-2", csrf+"-2", "/v1/machine-enrollments", `{}`)["bootstrap_token"].(string)
-	for name, value := range tokens {
-		if value == "" {
-			t.Fatalf("no %s issued", name)
-		}
-	}
-	payload, _ := json.Marshal(tokens)
-	if err := os.WriteFile(filepath.Join(directory, "tokens.json"), payload, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	waitForStop()
 }
 
 // e2eSession and e2eCSRF are the seeded console session of usr_e2e, the account TestE2ECore's machines belong to.

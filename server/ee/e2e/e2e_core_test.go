@@ -128,7 +128,8 @@ func startE2E(t *testing.T, machines []string) *e2eCore {
 	}
 	e := &e2eCore{t: t, id: hex.EncodeToString(id), root: root, work: t.TempDir(), host: "e2e-server.example.test", port: port,
 		internal: "127.0.0.1:" + internal, mintKey: "e2e:" + base64.RawURLEncoding.EncodeToString(seed), machines: machines,
-		previous: os.Getenv("PAPERBOAT_E2E_PREVIOUS")}
+		previous: os.Getenv("PAPERBOAT_E2E_PREVIOUS"), who: e2eAccounts{Owner: e2eLogin{ID: "usr_e2e"}, Member: e2eLogin{ID: e2eMember},
+			Operator: e2eLogin{Session: e2eOperatorSession, CSRF: e2eOperatorCSRF}}}
 	e.ports = allocateE2EPorts(t, "127.0.0.1", port, internal)
 	t.Cleanup(e.cleanup)
 
@@ -140,6 +141,7 @@ func startE2E(t *testing.T, machines []string) *e2eCore {
 	e.step("pebble roots", e.pebbleRoots)
 	e.step("CAA resolver", e.startCAAResolver)
 	e.step("server start", func() error { return e.startServer(true) })
+	e.step("accounts", e.readAccounts)
 	e.step("edge start", e.startEdge)
 	e.step("edge claim", e.claimEdge)
 	e.step("machine image", func() error {
@@ -161,6 +163,18 @@ func startE2E(t *testing.T, machines []string) *e2eCore {
 		e.step("pair "+name, func() error { return e.pair(name) })
 	}
 	return e
+}
+
+// readAccounts takes over who signed up on the core (signUpAsPeopleDo); elsewhere the seeded ones stand.
+func (e *e2eCore) readAccounts() error {
+	if !coreEdition {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(e.work, "accounts.json"))
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, &e.who)
 }
 
 // serverURL is this server as the machines reach it. A released pb has the production server built in, and pair
@@ -266,6 +280,7 @@ type e2eCore struct {
 	internal   string // the server's plain HTTP address behind the TLS front
 	mintKey    string // id:seed, kept across server restarts like production's
 	ports      e2ePorts
+	who        e2eAccounts // who the run acts as
 	machines   []string
 	gateway    string // the docker bridge gateway: the host as the machines see it; the edge listens there
 	server     *exec.Cmd
