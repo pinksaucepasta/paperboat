@@ -45,9 +45,9 @@ func TestEveryAdministratorOpsCommandStaysRoot(t *testing.T) {
 		adminapi.OpTrust:       {"trust"},
 		adminapi.OpUninstall:   {"uninstall"},
 		adminapi.OpUpdateFrom:  {"update", "--from", "/tmp/pb"},
-		adminapi.OpJoinVersion: {joinVersionCommandName, "2026.12.24.1"},
 		adminapi.OpSetUser:     {"set", "--user", "alice"},
 		adminapi.OpRecipeBind:  {"pair", "pbr_abc"},
+		adminapi.OpJoinVersion: {joinVersionCommandName, "2026.12.24.1"},
 	}
 	for op, role := range adminapi.Required {
 		if role != adminapi.RoleAdmin {
