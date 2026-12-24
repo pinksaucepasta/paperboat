@@ -72,6 +72,7 @@ func (b boundedReply) RoundTrip(r *http.Request) (*http.Response, error) {
 // ProviderClient reaches providers: ten seconds, no redirects, bounded answers. A provider on a private address is fine: on a
 // self-hosted server it often stands next to it, and only an admin adds one.
 func ProviderClient() *http.Client {
+	//paperboat:allow-source-policy default-http owner=signin reason=bounded_reply_timeout_and_no_redirects
 	return &http.Client{Timeout: 10 * time.Second, Transport: boundedReply{http.DefaultTransport},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }

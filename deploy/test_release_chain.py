@@ -25,6 +25,10 @@ class Fake:
             return 0, self.local_tag + "\n"
         if "check-runs" in text:
             return 0, self.ci + "\n"
+        if "run download 111" in text:
+            kind = command[command.index("--name") + 1].removeprefix("paperboat-image-digest-")
+            (Path(command[command.index("--dir") + 1]) / f"{kind}.digest").write_text(f"sha256:{'c' * 64}\n")
+            return 0, ""
         if "variable get" in text:
             return 0, '[{"name":"api","kind":"server","url":"https://api.example.test"}]'
         if "check_fleet_deployed.py" in text:
@@ -79,7 +83,7 @@ class ReleaseChain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             code = chain(fake, lambda args: deployed.append(args) or 0, d).go()
             self.assertEqual(code, 0)
-            self.assertEqual(deployed[0]["server_image"], f"ghcr.io/org/repo/server:{V}")
+            self.assertEqual(deployed[0]["server_image"], f"ghcr.io/org/repo/server:{V}@sha256:{'c' * 64}")
             self.assertEqual(deployed[0]["commit"], SHA)
             text = "\n".join(fake.calls)
             order = [text.index(x) for x in ("check-runs", f"tag -a {V}", f"push origin refs/tags/{V}", f"release edit {V}", "channel=next", "docker login", "check_fleet_deployed.py", "channel=stable")]

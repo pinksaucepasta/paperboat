@@ -76,8 +76,8 @@ var eraseSteps = []struct{ name, query string }{
 	{"ENV authority roots", `DELETE FROM environment_authority_roots WHERE account_id=$1`},
 	{"ENV authorities", `DELETE FROM environment_authorities WHERE account_id=$1`},
 
-	// Their own nodes serve nobody else any more, and they leave the nodes of others.
-	{"use of their nodes by others", `SELECT paperboat.selfhost_end_shares_v1(server_id,interval '0') FROM selfhost_servers WHERE scope_kind='account' AND scope_id=$1`},
+	// A node others use goes to one of them, and they leave the nodes of others.
+	{"their nodes that others use", `SELECT paperboat.selfhost_hand_over_v1(server_id) FROM selfhost_servers WHERE scope_kind='account' AND scope_id=$1`},
 	{"use of others' nodes", `SELECT paperboat.selfhost_leave_all_v1('account',$1)`},
 
 	{"personal previews stopped", `UPDATE preview_leases SET allocation_state='released', edge_state='released', terminal_state='stopped', stopped_at=now() WHERE account_id=$1 AND owner_team_id IS NULL AND terminal_state='active'`},

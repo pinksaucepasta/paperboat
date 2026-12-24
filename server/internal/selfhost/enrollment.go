@@ -690,7 +690,7 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 	}
 	// One event for the server, whatever parts it has; a claim that is completed again writes none.
 	if first != "" {
-		if e = auditServer(ctx, tx, "server.enrolled", first, actor); e != nil {
+		if e = auditServer(ctx, tx, "server.enrolled", first, actor, scope); e != nil {
 			return e
 		}
 	}

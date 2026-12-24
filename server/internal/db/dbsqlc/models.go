@@ -3262,7 +3262,6 @@ type SelfhostServerAccount struct {
 	ServerID    string
 	ScopeKind   string
 	ScopeID     string
-	AccountRef  string
 	RunsTunnels bool
 	RunsRelay   bool
 	CreatedAt   time.Time
