@@ -26,6 +26,7 @@ from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer
 class Threads(ThreadingMixIn):
     daemon_threads = True
+    request_queue_size = 128 # Windows refuses the connections over it, and the usual is 5
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def do_GET(self):
