@@ -125,6 +125,7 @@ func TestEngineTunnelRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	listed.Store(false)
 	before := fetchCount.Load()
 	engine.refresh(ctx, true)
+	engine.hold(ctx)
 	engine.reconcile(ctx, hubs)
 	if fetchCount.Load() == before || engine.Served(tunnelID) {
 		t.Fatal("tunnel still served after leaving the engine list")
