@@ -83,7 +83,7 @@ func TestInboxShareRefusals(t *testing.T) {
 		{"not in inbox", fakeInboxAuthority{}, &fakeInboxAPI{sizeErr: inboxdispatch.ErrFileNotFound}, nil, validInboxFile, shareBody(1), "k", http.StatusNotFound, "inbox_file_not_found"},
 		{"too large", fakeInboxAuthority{}, &fakeInboxAPI{size: 2 << 20}, nil, validInboxFile, shareBody(1), "k", http.StatusRequestEntityTooLarge, "file_too_large"},
 		{"offline", fakeInboxAuthority{}, &fakeInboxAPI{sizeErr: inboxdispatch.ErrMachineOffline}, nil, validInboxFile, shareBody(1), "k", http.StatusConflict, "machine_offline"},
-		{"no key", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, validInboxFile, shareBody(1), "", http.StatusBadRequest, "idempotency_key_required"},
+		{"no key", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, validInboxFile, shareBody(1), "", http.StatusBadRequest, "idempotency_required"},
 		{"no expiry", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, validInboxFile, `{"access_mode":"public"}`, "k", http.StatusBadRequest, "invalid_request"},
 		{"plan limit", fakeInboxAuthority{}, &fakeInboxAPI{size: 1},
 			&planlimits.LimitError{Kind: planlimits.Publications, Plan: planlimits.Free, Limit: 1, Used: 1}, validInboxFile, shareBody(1), "k", http.StatusConflict, ""},

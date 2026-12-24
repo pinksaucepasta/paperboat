@@ -8,9 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
-
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
 // A tunnel assignment change is named to the edge: in the answers of the next ChangeOverlap, not after it.
@@ -30,20 +27,15 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	if _, err := pull(f.service, f.ctx, f.backupEdge, both); err != nil {
 		t.Fatal(err)
 	}
-	request := f.request
-	request.Capabilities = both
-	if a, err := f.service.Attach(f.ctx, f.proof, request); err != nil || !a.TunnelEndpointsServed {
-		t.Fatalf("attach: tunnels served=%v %v", a.TunnelEndpointsServed, err)
-	}
 	f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE edge_node_id IN ($1,$2)`, f.node, f.backupNode)
 	full, err := f.service.TunnelChanges(f.ctx, f.edge, both, "", 0)
 	if err != nil || !full.Everything {
 		t.Fatalf("first answer = %+v, %v", full, err)
 	}
-	if err := f.database.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
-		return endpoints.SyncAgentTunnelsTx(ctx, tx, f.machine)
-	}); err != nil {
-		t.Fatal(err)
+	request := f.request
+	request.Capabilities = both
+	if a, err := f.service.Attach(f.ctx, f.proof, request); err != nil || !a.TunnelEndpointsServed {
+		t.Fatalf("attach: tunnels served=%v %v", a.TunnelEndpointsServed, err)
 	}
 	delta, err := f.service.TunnelChanges(f.ctx, f.edge, both, full.Cursor, 0)
 	if err != nil || delta.Everything || !slices.Equal(delta.RouteIDs, []string{route}) {

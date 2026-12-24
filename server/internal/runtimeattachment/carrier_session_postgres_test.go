@@ -16,7 +16,7 @@ func TestCarrierSessionReplacementKeepsEndpointRouteOnPostgres(t *testing.T) {
 	host := strings.ReplaceAll(lease, "_", "-") + ".tunnel.example.test"
 	leased := testutil.LeasedTunnel{ID: lease, Host: host}
 	f.leaseRows(t, &leased)
-	capable := []string{runtimewire.CapabilityEndpoints}
+	capable := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
 	if _, err := pull(f.service, ctx, f.edge, capable); err != nil {
 		t.Fatal(err)
 	}

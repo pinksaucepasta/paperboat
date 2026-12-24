@@ -113,7 +113,7 @@ func TestTunnelHealthFollowsObservedRoutesOnPostgres(t *testing.T) {
 	}
 	report := func(state, code string, observed time.Time) {
 		t.Helper()
-		if err := repository.RecordOriginHealth(ctx, f.accountID, f.hostOne, []tunnelv1.OriginRouteReport{{TunnelID: f.tunnelID, RouteID: f.routeID, State: state, Code: code, ObservedAt: observed}}, now); err != nil {
+		if err := repository.RecordOriginHealth(ctx, f.hostOne, "corr_origin", []tunnelv1.OriginRouteReport{{TunnelID: f.tunnelID, RouteID: f.routeID, State: state, Code: code, ObservedAt: observed}}, now); err != nil {
 			t.Fatal(err)
 		}
 		if err := tunnelv1.RefreshHealth(ctx, database.Pool(), f.accountID, []string{f.tunnelID}, now); err != nil {
@@ -129,7 +129,7 @@ func TestTunnelHealthFollowsObservedRoutesOnPostgres(t *testing.T) {
 	report("ready", "", now.Add(2*time.Millisecond))
 	assert("ready", "succeeded")
 	other := tunnelv1.OriginRouteReport{TunnelID: f.tunnelID, RouteID: "route_of_another_tunnel_" + f.suffix, State: "unreachable", Code: "refused", ObservedAt: now}
-	if err := repository.RecordOriginHealth(ctx, f.accountID, f.hostOne, []tunnelv1.OriginRouteReport{other}, now); err != nil {
+	if err := repository.RecordOriginHealth(ctx, f.hostOne, "corr_origin", []tunnelv1.OriginRouteReport{other}, now); err != nil {
 		t.Fatal(err)
 	}
 	var stored int

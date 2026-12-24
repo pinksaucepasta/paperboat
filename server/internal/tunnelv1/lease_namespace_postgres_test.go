@@ -103,7 +103,7 @@ host_override=NULL,public_tcp_listener_id='listener_tls_443',public_tcp_port=443
 	if _, err := end.Exec(ctx, `SET LOCAL lock_timeout='200ms'`); err != nil {
 		t.Fatal(err)
 	}
-	for _, change := range []string{`UPDATE tunnel_leases SET origin_state='ready' WHERE tunnel_id=$1`, `UPDATE tunnel_leases SET end_reason='stopped' WHERE tunnel_id=$1`,
+	for _, change := range []string{`UPDATE tunnels SET summary_code='ready' WHERE id=$1`, `UPDATE tunnel_leases SET end_reason='stopped' WHERE tunnel_id=$1`,
 		`UPDATE tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE tunnel_id=$1`, `UPDATE tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`} {
 		if _, err := end.Exec(ctx, change, "temporary_first_"+f.suffix); err != nil {
 			t.Fatalf("%s waited for the names lock: %v", change, err)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,7 +215,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 	for _, state := range []string{"pending", "origin_unreachable", "ready"} {
 		live := createInput
 		live.OperationID, live.LeaseID, live.AuditEventID = "op_live_"+state+suffix, "prv_live_"+state+suffix, "aud_live_"+state+suffix
-		live.Endpoint = "https://live-" + state + suffix + ".tunnel.example.test"
+		live.Endpoint = "https://live-" + strings.ReplaceAll(state, "_", "-") + suffix + ".tunnel.example.test"
 		live.IdempotencyKey, live.RequestHash = "live-"+state+suffix, sha256Bytes("live-"+state+suffix)
 		createdLive, err := store.CreateTunnelLeaseV1(ctx, live)
 		if err != nil {

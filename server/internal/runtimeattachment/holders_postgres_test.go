@@ -388,6 +388,7 @@ func (f *agentFixture) alias(t *testing.T, domainID, tunnelID, hostname, matchTy
 	f.exec(t, `INSERT INTO workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws, f.account, ws+".example.test")
 	f.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,tls_verification,created_by_actor_id,updated_by_actor_id)
 SELECT $2,id,'default','http','managed',substr(stable_endpoint,9),'http','127.0.0.1:3000','not_applicable',account_id,account_id FROM tunnels WHERE id=$1 ON CONFLICT DO NOTHING`, tunnelID, testutil.LeasedTunnel{ID: tunnelID}.Route())
+	f.exec(t, `UPDATE endpoint_routes SET tunnel_route_id=$2 WHERE id=$1`, tunnelID, testutil.LeasedTunnel{ID: tunnelID}.Route())
 	f.exec(t, `INSERT INTO tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_reference,certificate_state,caa_state,conflict_state,workspace_domain_id)
 VALUES($1,$2,$6,$8,$3,$4,$1,$3,'managed','cert-'||$1,$5,'ready','clear',$7)`, domainID, f.account, hostname, matchType, certificateState, tunnelID, "wsd_"+ws, testutil.LeasedTunnel{ID: tunnelID}.Route())
 }

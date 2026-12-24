@@ -24,7 +24,7 @@ import (
 // returns the user end once the host reported ready.
 func privateTCPStream(t *testing.T, current server.NativePrivateTCPCurrent, origin string) (net.Conn, <-chan error) {
 	t.Helper()
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: origin, ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: origin, ExpiresAt: time.Now().UTC().Add(time.Minute)})
 	target, _ := json.Marshal(binding)
 	header, err := streamauth.NewNativePrivate("operation_1", "private_tcp", "stream_1", "credential", binding.ExpiresAt, 1<<20, target)
 	if err != nil {
@@ -210,4 +210,13 @@ func TestMachineServiceGrantsCoalescePerExactBinding(t *testing.T) {
 func keyOf(binding nativeprivate.Binding) nativeprivate.Binding {
 	binding.ExpiresAt = binding.ExpiresAt.UTC()
 	return binding
+}
+
+// fencedBinding completes a machine-service binding the way the server issues one.
+func fencedBinding(b nativeprivate.Binding) nativeprivate.Binding {
+	_, port, _ := net.SplitHostPort(b.TargetAddress)
+	b.ResourceID, b.RouteID = b.OwnerEndpointID, b.Protocol+":"+port
+	b.UserID, b.CLIClientSessionID, b.AccessSessionID, b.BootID = "user_test", "cli_test", "access_test", "boot_test"
+	b.InstallationGeneration, b.PolicyGeneration, b.AnnouncementGeneration = 1, 1, 1
+	return b
 }

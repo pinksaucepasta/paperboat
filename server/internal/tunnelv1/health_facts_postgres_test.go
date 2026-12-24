@@ -134,7 +134,7 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 		code string
 		want bool
 	}{{"udp_over_tcp", true}, {"", false}} {
-		if err := f.repository.RecordOriginHealth(ctx, account, host, []OriginRouteReport{{TunnelID: tunnel, RouteID: route, State: "ready", Code: report.code, ObservedAt: now}}, now); err != nil {
+		if err := f.repository.RecordOriginHealth(ctx, host, "corr_origin", []OriginRouteReport{{TunnelID: tunnel, RouteID: route, State: "ready", Code: report.code, ObservedAt: now}}, now); err != nil {
 			t.Fatal(err)
 		}
 		if facts, err = f.repository.HealthFacts(ctx, account, tunnel, now); err != nil || facts.UDPOverTCP != report.want || facts.OriginReason != "" {

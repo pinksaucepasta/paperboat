@@ -181,6 +181,8 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 		lasting, _ := all(user, "/v1/tunnels", 200, url.Values{"lifetime": {"lasting"}})
 		temporary, _ := all(user, "/v1/tunnels", 200, url.Values{"lifetime": {"temporary"}})
 		every = append(append(every, lasting...), temporary...)
+		ended, _ := all(user, "/v1/tunnels", 200, url.Values{"state": {"ended"}})
+		every = append(every, ended...)
 		for _, filter := range []url.Values{{}, {"machine_id": {"mch_b" + x}}, {"q": {"-t1"}}, {"q": {"nothing"}}} {
 			fits := func(i item) bool {
 				return (filter.Get("machine_id") == "" || strings.Contains(i.ID, "_b")) &&

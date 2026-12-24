@@ -303,7 +303,7 @@ func TestTunnelMachineAuthBypassesClientAuthForMachineProof(t *testing.T) {
 	}
 }
 
-func TestTunnelLeaseStopEmptyAndObjectBodiesShareRequestHash(t *testing.T) {
+func TestTunnelLeaseStopEmptyAndObjectBodiesAreTheSameRequest(t *testing.T) {
 	service := &fakeTunnelLeaseAPI{stop: tunnellease.StopResult{Tunnel: tunnellease.Tunnel{ID: "prv_1"}, ETag: `"ptv1:tunnel:cHJ2XzE:2"`}}
 	newRequest := func(body string) *http.Request {
 		request := tunnelLeaseHandlerRequest(http.MethodPost, "/v1/tunnels/prv_1/lease/stop", body)
@@ -316,14 +316,14 @@ func TestTunnelLeaseStopEmptyAndObjectBodiesShareRequestHash(t *testing.T) {
 	if first.Code != http.StatusOK {
 		t.Fatalf("empty stop status = %d, body = %s", first.Code, first.Body.String())
 	}
-	firstHash := service.mutation.RequestHash
+	firstMutation := service.mutation
 	second := httptest.NewRecorder()
 	tunnelLeaseStop(service, nil).ServeHTTP(second, newRequest("{}"))
 	if second.Code != http.StatusOK {
 		t.Fatalf("object stop status = %d, body = %s", second.Code, second.Body.String())
 	}
-	if service.mutation.RequestHash != firstHash || firstHash == ([32]byte{}) {
-		t.Fatalf("empty and object stop hashes differ: first=%x second=%x", firstHash, service.mutation.RequestHash)
+	if service.mutation != firstMutation || firstMutation.IdempotencyKey != "stop_1" {
+		t.Fatalf("empty and object stops differ: first=%+v second=%+v", firstMutation, service.mutation)
 	}
 }
 
@@ -340,7 +340,7 @@ func TestTunnelLeasePureOwnerDenialRemainsForbidden(t *testing.T) {
 	}
 }
 
-func TestTunnelLeaseMixedOwnerDenialAndOperationalCauseStaysUnavailable(t *testing.T) {
+func TestTunnelLeaseMixedOwnerDenialAndOperationalCauseStaysUncertain(t *testing.T) {
 	store := &supportTestStore{}
 	reports, err := supportreport.New(store, supportreport.Config{})
 	if err != nil {
@@ -365,7 +365,7 @@ func TestTunnelLeaseMixedOwnerDenialAndOperationalCauseStaysUnavailable(t *testi
 	if decodeErr := json.Unmarshal(recorder.Body.Bytes(), &response); decodeErr != nil {
 		t.Fatal(decodeErr)
 	}
-	if recorder.Code != http.StatusServiceUnavailable || response.Error.Code != "control_unavailable" || response.Error.Outcome != "uncertain" || response.Error.Retryable == nil || !*response.Error.Retryable || response.Error.RepairAction != "retry" {
+	if recorder.Code != http.StatusInternalServerError || response.Error.Code != "internal_error" || response.Error.Outcome != "uncertain" || response.Error.Retryable == nil || !*response.Error.Retryable || response.Error.RepairAction != "retry" {
 		t.Fatalf("mixed owner/database error = %d %+v", recorder.Code, response.Error)
 	}
 	if strings.Contains(recorder.Body.String(), "input/output error") || !errors.Is(mixedErr, cause) {

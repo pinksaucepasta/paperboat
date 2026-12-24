@@ -61,7 +61,7 @@ func TestLeaseObserverCarrierWaitsForStableHostReadiness(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("observer did not report host readiness")
 	}
-	if detail := carrier.ReadinessDetail(); !strings.Contains(detail, "allocation ready, edge ready, origin ready") {
+	if detail := carrier.ReadinessDetail(); !strings.Contains(detail, "Last state: ready.") {
 		t.Fatalf("readiness detail: %s", detail)
 	}
 	cancel()
