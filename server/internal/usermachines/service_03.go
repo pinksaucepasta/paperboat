@@ -330,6 +330,9 @@ func (s *Service) createSharedTerminalAccessSession(ctx context.Context, in dbsq
 		if !audited {
 			return nil
 		}
+		if err := teams.SSOGuardTx(ctx, tx, want.TeamID, in.UserID); err != nil {
+			return err
+		}
 		return teams.AuditTx(ctx, tx, in.UserID, want.TeamID, "terminal.join_authorized", in.ID, map[string]any{"terminal_session_id": want.SessionID, "role": want.Role, "access_session_id": in.ID})
 	})
 	if err != nil {
