@@ -23,7 +23,7 @@ const rules = {
 
 const provider = {
   provider_id: "company",
-  name: "Company sign-in",
+  name: "Pocket ID",
   issuer: "https://id.example.test",
   client_id: "paperboat",
   on: true,
@@ -55,7 +55,7 @@ const step = (part, name, state, version, extra = {}) => ({ part, name, state, v
 
 /** @type {Record<string, unknown>} */
 export const selfhostReads = {
-  "/v1/auth/options": { password: true, registrations: "list", providers: [{ provider_id: "company", name: "Company sign-in" }], mail: true },
+  "/v1/auth/options": { password: true, registrations: "list", providers: [{ provider_id: "company", name: "Pocket ID" }], mail: true },
   "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true },
   "/v1/admin/settings/sign-in/providers": [provider],
   "/v1/admin/settings/file": {

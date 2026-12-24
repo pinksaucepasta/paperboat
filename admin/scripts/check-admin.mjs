@@ -540,10 +540,16 @@ try {
     const read = async (where) => {
       for (const line of (await p.locator("body").innerText()).split("\n")) if (banned.some((word) => word.test(line))) found.push(`${where}: ${line.trim().slice(0, 80)}`)
     }
-    const pages = ["/overview", "/overview?tab=problems", "/users", "/users/usr_1000", "/users/usr_1000?tab=machines", "/users/usr_1000?tab=tunnels", "/users/usr_1000?tab=sign-ins", "/teams", "/teams/team_200", "/teams/team_200?tab=members", "/errors", "/machines", "/abuse", "/regions", "/regions/eu", "/releases", "/servers", "/announcements", "/audit", "/settings?tab=sign-in", "/settings?tab=file", "/settings?tab=me", "/settings?tab=emergency"]
+    const pages = ["/overview", "/overview?tab=problems", "/users", "/users/usr_1000", "/users/usr_1000?tab=machines", "/users/usr_1000?tab=tunnels", "/users/usr_1000?tab=sign-ins", "/teams", "/teams/team_200", "/teams/team_200?tab=members", "/errors", "/machines", "/abuse", "/regions", "/regions/fra", "/releases", "/servers", "/announcements", "/audit", "/settings?tab=sign-in", "/settings?tab=file", "/settings?tab=me", "/settings?tab=emergency"]
     for (const path of pages) {
       await open(path)
       await read(path)
+      // Every label of a details list is one line high, wide and on a phone.
+      for (const width of [390, 1440]) {
+        await p.setViewportSize({ width, height: 1000 })
+        const tall = await p.evaluate(() => [...document.querySelectorAll("dl dt")].filter((dt) => dt.offsetParent && dt.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(dt).lineHeight)).map((dt) => dt.textContent))
+        found.push(...tall.map((label) => `${path}: label "${label}" wraps at ${width}`))
+      }
     }
     for (const [path, name] of [["/users", "Invite person"], ["/teams", "Create team"], ["/servers", "Add machine"], ["/settings?tab=sign-in", "Add provider"], ["/announcements", "New announcement"]]) {
       await open(path)

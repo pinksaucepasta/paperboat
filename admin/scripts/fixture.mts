@@ -270,6 +270,19 @@ function worldOf(size: "many" | "one" | "none") {
 }
 export type World = ReturnType<typeof worldOf>
 
+/** A small company's own server: what its lists hold is what its overview counts. */
+function ownServer(w: World): World {
+  const machines = w.machines.slice(0, 9).map((m, i) => ({ ...m, owner: person(i % 6), created_at: ago(i * 11 * day + hour), version: i % 4 === 3 ? "2026.12.23" : "2026.12.30", too_old: false, update_target: undefined, update_state: undefined, update_error: undefined }))
+  const users = w.users.slice(0, 6).map((u, i) => ({ ...u, plan: "", billing_state: "free" as const, machines: machines.filter((m) => m.owner?.id === u.id).length, created_at: ago(i * 9 * day + hour) }))
+  const teams = w.teams.slice(0, 2).map((t, i) => ({ ...t, plan: "", billing_state: "free" as const, seats: [4, 2][i], members: [4, 2][i], machines: machines.filter((m) => m.team_id === t.id).length, created_at: ago((i + 1) * 20 * day) }))
+  const places = [["fra", "Frankfurt", 5, "2026.12.30"], ["bom", "Mumbai", 3, "2026.12.23"], ["iad", "Virginia", 1, "2026.12.23"]] as const
+  const regions = places.map(([id, name, reached]) => region(id, name, { servers: 1, machines: reached, load_percent: 6, bytes_month: reached * 4.5e9 }))
+  const nodes = places.flatMap(([id, name, , version]) => (["relay", "edge"] as const).map((role) => node({ id: `${role}_${id}`, endpoint_host: `${id}-1.nodes.example.test`, roles: [role], region_id: id, edge_pool: id, site: name, version, carriers: 6, load_percent: 6 })))
+  const installations = nodes.map((n, i) => installation(`inst_${i}`, n.id, n.endpoint_host, { region: n.region_id, version: n.version }))
+  const mainServers = w.mainServers.slice(0, 1).map((server) => ({ ...server, region: "fra", version: "2026.12.30" }))
+  return { ...w, machines, users, teams, regions, nodes, installations, mainServers, tunnels: w.tunnels.slice(0, 3), reports: [], blocks: [], problems: [], fixed: [] }
+}
+
 const versionsRows = (w: World): S["OperatorFleetVersionRow"][] =>
   w.size === "none"
     ? []
@@ -454,7 +467,7 @@ function read(w: World, url: URL, session: string): unknown {
           users: { total: w.users.length, new_week: w.users.filter((u) => u.created_at > ago(7 * day)).length, unpaid: failed(w.users) },
           teams: { total: w.teams.length, new_week: w.teams.filter((t) => t.created_at > ago(7 * day)).length, unpaid: failed(w.teams) },
         }),
-        ...(allowed(role, "operations") && { traffic_month_bytes: has ? 1.29e13 : 0, ...(has && { release: { version: versions[0], machines: 1349, updated: 1077 } }) }),
+        ...(allowed(role, "operations") && { traffic_month_bytes: has ? w.regions.reduce((sum, r) => sum + (r.bytes_month ?? 0), 0) : 0, ...(has && { release: { version: versions[0], machines: 1349, updated: 1077 } }) }),
       } satisfies S["OperatorOverview"]
     }
     case "sentry":
@@ -586,7 +599,7 @@ export function startFixture(port: number) {
   const world = (session: string) => {
     const known = worlds.get(session)
     if (known) return known
-    const made = worldOf(session.endsWith("-none") ? "none" : session.endsWith("-one") ? "one" : "many")
+    const made = session.endsWith("-selfhost") ? ownServer(worldOf("many")) : worldOf(session.endsWith("-none") ? "none" : session.endsWith("-one") ? "one" : "many")
     worlds.set(session, made)
     return made
   }

@@ -57,7 +57,7 @@ export function SignIn() {
             ["Allow registrations", value((r) => registrations[r.registrations])],
             rules?.registrations === "list" && ["The list", <OneLine key="list">{rules.registration_list.join(", ")}</OneLine>],
             ["New people join", value((r) => (r.join_team_id ? joined(teams.data?.teams, r.join_team_id) : "No team"))],
-            ["Who can create teams", value((r) => creators[r.team_creation])],
+            ["Create teams", value((r) => creators[r.team_creation])],
           ]}
         />
       </Panel>

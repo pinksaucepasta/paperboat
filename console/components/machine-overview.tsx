@@ -252,7 +252,7 @@ function Hosting({ selfHosted, className }: { selfHosted?: boolean; className?: 
       <span>Self-hosted</span>
     </span>
   ) : (
-    <span className={cn("text-muted-foreground", className)}>{ownServer ? "This server" : "Paperboat"}</span>
+    <span className={cn("text-muted-foreground", className)}>{ownServer ? "Global" : "Paperboat"}</span>
   )
 }
 

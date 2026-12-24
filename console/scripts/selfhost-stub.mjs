@@ -18,11 +18,11 @@ const signedIn = { state: "signed_in" }
 /** By method and path (after /v1/). A password sign-in's answer follows its email, to reach every step. */
 export function selfhost(method, path, body) {
   const gets = {
-    "auth/options": { password: true, registrations: "everyone", providers: [{ provider_id: "company", name: "Company sign-in" }], mail: true },
+    "auth/options": { password: true, registrations: "everyone", providers: [{ provider_id: "company", name: "Pocket ID" }], mail: true },
     "auth/methods": {
       password: true,
       second_factor: { on: true, required: false, recovery_codes_left: 7 },
-      providers: [{ provider_id: "company", name: "Company sign-in", email: "lisa@example.test", connected_at: ago(20 * day) }],
+      providers: [{ provider_id: "company", name: "Pocket ID", email: "lisa@example.test", connected_at: ago(20 * day) }],
     },
     "auth/sessions": [
       { session_id: "s1", current: true, client: "Web console", address: "203.0.113.24", created_at: ago(2 * day), last_seen_at: ago(0), expires_at: ahead(28 * day) },

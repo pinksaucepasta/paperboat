@@ -42,7 +42,7 @@ export function MachineUsage() {
 /** Whose relays and edges carried the traffic. Direct traffic uses none, so it counts only for "all". */
 const sources: Record<TrafficSource, string> = { all: "Combined", managed: "Managed", self_hosted: "Self-hosted" }
 /** The same on a server without billing, where "managed" is the server's own nodes. */
-const ownServerSources: Record<TrafficSource, string> = { all: "All", managed: "Server’s nodes", self_hosted: "Own nodes" }
+const ownServerSources: Record<TrafficSource, string> = { all: "All", managed: "Global nodes", self_hosted: "Own nodes" }
 
 const kindLabels: Record<string, string> = {
   machine: "Machine",

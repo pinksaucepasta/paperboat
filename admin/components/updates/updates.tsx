@@ -56,7 +56,7 @@ export function UpdatesPage() {
                 ["Running", value((d) => <span className="font-mono text-code">{d.version}</span>)],
                 ["Newest", value((d) => (d.available ? <Newest available={d.available} /> : "This one"))],
                 data?.channel === "next" && ["Channel", "next"],
-                data !== undefined && data.own_nodes_behind > 0 && ["People's own nodes behind", data.own_nodes_behind],
+                data !== undefined && data.own_nodes_behind > 0 && ["Nodes behind", data.own_nodes_behind],
               ]}
             />
           </Panel>
@@ -88,17 +88,16 @@ export function UpdatesPage() {
 
 function Newest({ available }: { available: NonNullable<Updates["available"]> }) {
   return (
-    <>
-      <span className="font-mono text-code">{available.version}</span>, <Time iso={available.published_at} relative />
+    <span className="flex items-center gap-3 whitespace-nowrap">
+      <span className="min-w-0 truncate">
+        <span className="font-mono text-code">{available.version}</span>, <Time iso={available.published_at} relative />
+      </span>
       {available.notes_url && (
-        <>
-          {" "}
-          <a href={available.notes_url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
-            What is new
-          </a>
-        </>
+        <a href={available.notes_url} target="_blank" rel="noopener noreferrer" className="ml-auto shrink-0 underline underline-offset-4">
+          What is new
+        </a>
       )}
-    </>
+    </span>
   )
 }
 
