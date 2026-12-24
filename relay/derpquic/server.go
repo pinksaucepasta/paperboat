@@ -122,6 +122,9 @@ type peerConn struct {
 	tokenGeneration uint64
 	ended           peerEnd // for the failure line: see peer_end.go
 	sent            bool    // it sent an authorized packet (guarded by Server.mu; dupset.go)
+	// ping asks a WebSocket's other end for a sign of life and pongs counts them (received; dupset.go); nil on QUIC.
+	ping  func(context.Context) error
+	pongs atomic.Uint64
 	// sessions are the peers that belong to it, by route key (guarded by Server.mu; dupset.go).
 	sessions map[key.NodePublic]peerSession
 }
@@ -489,9 +492,10 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	// the same authority (a staged carrier generation refreshing its own copy) is not a conflict.
 	// The fence of a newer worker's grant does not refuse the renewal of an older worker still registered beside it: a
 	// revocation ends every connection below min_generation, so one still here was not revoked, and it may not go below
-	// the generation it was admitted with.
+	// the generation it was admitted with, nor swap that one's grant for a conflicting one.
 	renewal := !p.key.IsZero()
-	older := renewal && s.registeredLocked(p) && g.Generation >= p.grant.Generation
+	older := renewal && s.registeredLocked(p) &&
+		(merging || g.Generation > p.grant.Generation || g.Generation == p.grant.Generation && sameGrantAuthority(p.grant, g))
 	if previous, ok := s.fences[id]; ok && (g.Generation < previous.Generation && !(older && previous.AccountID != "") || !merging && previous.AccountID != "" && g.Generation == previous.Generation && g.signedHash != previous.signedHash && !sameGrantAuthority(previous.Grant, g)) {
 		return fmt.Errorf("fence (generation %d, held %d): %w", g.Generation, previous.Generation, ErrAdmission)
 	}

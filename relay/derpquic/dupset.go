@@ -1,9 +1,11 @@
 package derpquic
 
 import (
+	"context"
 	"slices"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=keyed-peer-connection-registry
 	"tailscale.com/types/key"
 )
@@ -258,12 +260,28 @@ func (s *Server) noteSentLocked(p *peerConn, peer key.NodePublic, msg packet) {
 	s.takeLocked(p, peer, session)
 }
 
-// received is how many packets came from p's connection; always 0 on a WebSocket, which does not tell.
+// received grows with everything that comes from p's connection. QUIC acknowledges by itself what it is sent; a WebSocket
+// has to be asked (probe).
 func (p *peerConn) received() uint64 {
 	if p.conn == nil {
-		return 0
+		return p.ended.bytesIn.Load() + p.pongs.Load()
 	}
 	return p.conn.ConnectionStats().PacketsReceived
+}
+
+func (p *peerConn) probe() {
+	if p.ping == nil {
+		return
+	}
+	go func() {
+		defer safego.Report()
+		// Not shorter than the 5 s any other write to it gets: one cut off by its context closes the connection.
+		ctx, cancel := context.WithTimeout(p.context(), 10*time.Second)
+		defer cancel()
+		if p.ping(ctx) == nil {
+			p.pongs.Add(1)
+		}
+	}()
 }
 
 // memberForLocked is the member of route, which has several, that a packet from the peer of route src goes to: its holder,
@@ -291,6 +309,7 @@ func (s *Server) memberForLocked(d *dupSet, route, src key.NodePublic, msg packe
 		case !allowed(q):
 		case question:
 			s.takeLocked(q, src, peerSession{questioned: now, heard: q.received(), peerStart: peerStart})
+			q.probe()
 		case wireGuardInitiation(msg):
 			s.takeLocked(q, src, peerSession{asked: now})
 		}
@@ -304,6 +323,7 @@ func (s *Server) memberForLocked(d *dupSet, route, src key.NodePublic, msg packe
 		waited = now.Sub(session.questioned)
 		if waited >= questionLife {
 			session.questioned, session.heard, session.passed = now, q.received(), 0
+			q.probe()
 		} else if waited >= questionWait || waited >= silentWait && q.received() == session.heard {
 			// To the others in turn, the newest first; the one that answers takes the peer (noteSentLocked).
 			session.passed++

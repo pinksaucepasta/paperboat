@@ -1,6 +1,7 @@
 package derpquic
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"slices"
@@ -460,6 +461,12 @@ func TestAPeersQuestionGoesToTheWorkerThatHasIt(t *testing.T) {
 	s.noteSentLocked(p[0], peer, data) // the worker the peer left goes on sending
 	to(data, 22*time.Second, p[2])
 
+	p[0].ctx, p[0].ping = t.Context(), func(context.Context) error { return nil }
+	s.takeLocked(p[0], peer, peerSession{})
+	to(question(1), 25*time.Second, p[0])
+	eventually(t, func() bool { return p[0].pongs.Load() == 1 })
+	to(question(1), 25*time.Second+300*time.Millisecond, p[0]) // slow to answer, but its WebSocket is alive
+
 	s.noteSentLocked(p[0], peer, wireGuardResponsePacket)
 	to(question(2), 30*time.Second, p[2]) // the peer itself restarted: it has no session
 
@@ -495,6 +502,11 @@ func TestAnOlderWorkerRenewsItsGrantUntilItIsRevoked(t *testing.T) {
 	part.signedHash[0] ^= 1
 	if err := s.admit(older, part, time.Now()); err != nil {
 		t.Fatalf("a further part of the older worker's grant: %v", err)
+	}
+	conflict := part
+	conflict.QUICPublicKey += "x" // another authority of the same generation, not a further part
+	if err := s.admit(older, conflict, time.Now()); !errors.Is(err, ErrAdmission) {
+		t.Fatalf("a conflicting grant of the worker's own generation: %v", err)
 	}
 	below := part
 	below.Generation = 1

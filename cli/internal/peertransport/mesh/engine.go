@@ -216,7 +216,7 @@ func (s *Server) Start() error {
 			if s.dropMeowed.Load() > 0 && s.dropMeowed.Add(-1) >= 0 {
 				return true
 			}
-			if nonce, start, ok := meowedNonce(pkt); ok { // pkt is the receiver's buffer: read it before returning
+			if nonce, start, ok := meowedNonce(pkt); ok && nonce != [meowNonceLen]byte{} { // zero: a claim, for the relay (ClaimSessions); pkt is the receiver's buffer: read it before returning
 				go s.meowed(src, regionID, nonce, start)
 			}
 			return true

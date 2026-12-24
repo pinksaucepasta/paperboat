@@ -100,6 +100,11 @@ func (s *Server) ClaimSessions(region tailcfg.DERPRegionID) {
 		return
 	}
 	closing := s.closingContext()
+	if closing.Err() != nil {
+		return
+	}
+	s.background.Add(1)
+	defer s.background.Done()
 	mc := s.lb.sys.MagicSock.Get()
 	for _, wait := range []time.Duration{0, 5 * time.Second, 25 * time.Second} {
 		select {
