@@ -183,6 +183,7 @@ func TestFlowGuardDialRemembersOnlyServerRefusals(t *testing.T) {
 // VPN stops).
 func TestPortListingSharesBoundsAndReportsRefreshes(t *testing.T) {
 	c := testCore(t) // homelab (mch_1) lists 8000 and 9000
+	allowReports(t)
 	var calls atomic.Int32
 	release := make(chan error)
 	l := &portListing{core: c, refresh: func(context.Context) error {
