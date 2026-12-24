@@ -15,7 +15,7 @@ import (
 
 func capacity(ctx context.Context, tx *db.Tx, account, team string) error {
 	var users, members int
-	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM team_members m JOIN teams t USING(team_id) WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL),(SELECT count(*) FROM team_members WHERE team_id=$2 AND account_id<>$1)`, account, team).Scan(&users, &members)
+	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM team_members m JOIN teams t USING(team_id) WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL),(SELECT count(*) FROM team_members WHERE team_id=$2 AND account_id<>$1 AND active)`, account, team).Scan(&users, &members)
 	if err != nil {
 		return err
 	}

@@ -131,7 +131,7 @@ func ReadTx(ctx context.Context, tx *db.Tx, id string) (Team, error) {
 
 // readForWriteTx is ReadTx for a write that decides on a few accounts only: it locks the team row the same way and
 // reads everything ReadTx reads except the member rows, of which it keeps only accounts' (member, currentMember and
-// check then decide exactly as on the full read). MemberCount counts every member row. A write at 10,000 members
+// check then decide exactly as on the full read). MemberCount counts every active member. A write at 10,000 members
 // would otherwise load them all under the team lock.
 func readForWriteTx(ctx context.Context, tx *db.Tx, id string, accounts []string) (Team, error) {
 	if accounts == nil {
@@ -157,7 +157,7 @@ func readTxFor(ctx context.Context, tx *db.Tx, id, lock string, summary bool, ac
 	}
 	var stored []byte
 	if summary {
-		err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM team_members WHERE team_id=$1),
+		err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM team_members WHERE team_id=$1 AND active),
  (SELECT count(*) FROM team_resource_grants WHERE team_id=$1 AND `+grantRowFilter+`),
  (SELECT count(*) FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active),
  (SELECT coalesce(jsonb_object_agg(account_id,n),'{}') FROM (SELECT account_id,count(*) AS n FROM team_resource_grants WHERE team_id=$1 AND `+grantRowFilter+` GROUP BY account_id) g)`, id).Scan(&out.MemberCount, &out.GrantCount, &out.MachineCount, &stored)
@@ -206,9 +206,14 @@ func readTxFor(ctx context.Context, tx *db.Tx, id, lock string, summary bool, ac
 		if err = readMachinesTx(ctx, tx, id, &out); err != nil {
 			return out, err
 		}
-		out.MemberCount, out.GrantCount, out.MachineCount = len(out.Members), len(out.Grants), len(out.Machines)
+		out.GrantCount, out.MachineCount = len(out.Grants), len(out.Machines)
+		for _, m := range out.Members {
+			if m.Active {
+				out.MemberCount++
+			}
+		}
 		if accounts != nil {
-			if err = tx.QueryRow(ctx, `SELECT count(*) FROM team_members WHERE team_id=$1`, id).Scan(&out.MemberCount); err != nil {
+			if err = tx.QueryRow(ctx, `SELECT count(*) FROM team_members WHERE team_id=$1 AND active`, id).Scan(&out.MemberCount); err != nil {
 				return out, err
 			}
 		}
