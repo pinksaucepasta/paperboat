@@ -266,9 +266,16 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 }
 
 func writeDomainCertificate(b *strings.Builder, d api.WorkspaceDomain) {
-	fmt.Fprintf(b, "Certificate: %s", d.Certificate.State)
-	if d.Certificate.ExpiresAt != "" {
-		fmt.Fprintf(b, " until %s", d.Certificate.ExpiresAt)
+	ends, _ := time.Parse(time.RFC3339, d.Certificate.ExpiresAt)
+	switch {
+	case d.Certificate.Failure != nil && ends.After(time.Now()):
+		fmt.Fprintf(b, "Certificate: Renewal failed. Works until %s", d.Certificate.ExpiresAt)
+	case d.Certificate.Failure != nil && !ends.IsZero():
+		fmt.Fprintf(b, "Certificate: Certificate failed. Ended %s", d.Certificate.ExpiresAt)
+	case d.Certificate.ExpiresAt != "":
+		fmt.Fprintf(b, "Certificate: %s until %s", d.Certificate.State, d.Certificate.ExpiresAt)
+	default:
+		fmt.Fprintf(b, "Certificate: %s", d.Certificate.State)
 	}
 	b.WriteString("\n")
 	if d.Certificate.Failure != nil {

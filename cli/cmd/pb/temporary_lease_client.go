@@ -195,6 +195,6 @@ func writeTemporaryDomainJSON(writer io.Writer, tunnelID string, domain api.Tunn
 }
 
 func writeTemporaryDomainStatus(writer io.Writer, domain api.TunnelDomain) error {
-	_, err := fmt.Fprintf(writer, "Domain %s: state=%s certificate=%s\n", domain.Hostname, domain.State, domain.Certificate.State)
+	_, err := fmt.Fprintf(writer, "Domain %s: state=%s certificate=%s\n", domain.Hostname, domain.State, tunnelCertificateText(domain))
 	return err
 }

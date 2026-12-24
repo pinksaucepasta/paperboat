@@ -1,6 +1,7 @@
 "use client"
 
 import { StatusDot } from "@/components/status-dot"
+import { Time } from "@/components/time"
 import { HoverTip } from "@/components/hover-tip"
 import {
   PencilSimpleIcon,
@@ -194,6 +195,8 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
     onError: (error) => errorToast("Couldn’t change the hostname", error),
   })
   const state = domain && domainStates[domain.state]
+  // The hostname still works; only getting its next certificate failed.
+  const renewal = domain?.state === "ready" ? domain.certificate.failure : undefined
 
   const entries: Entry[] = [
     ...(alias
@@ -239,6 +242,14 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
             >
               {state.tone === "bad" ? <WarningCircleIcon weight="fill" className="size-3.5" /> : null}
               <span className="trim-cap">{state.label}</span>
+            </span>
+          )}
+          {renewal && domain?.certificate.expires_at && (
+            <span className="flex shrink-0 items-center gap-1 text-xs text-destructive" title={String(renewal.message)}>
+              <WarningCircleIcon weight="fill" className="size-3.5" />
+              <span className="trim-cap">
+                Renewal failed. Works until <Time iso={domain.certificate.expires_at} />
+              </span>
             </span>
           )}
         </RouteLine>

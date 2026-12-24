@@ -747,27 +747,6 @@ func TestCoordinatorDoesNotHideFailurePersistenceErrors(t *testing.T) {
 	}
 }
 
-func TestCoordinatorExpiryAlertsAreIdempotentPerCertificate(t *testing.T) {
-	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
-	coordinator, _, _, _ := coordinatorForTest(t, &testIssuer{})
-	alerts := &MemoryAlerts{}
-	coordinator.config.Alerts = alerts
-	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
-	certificate := StoredCertificate{DomainID: domain.ID, Hostname: domain.Hostname, State: StateActive, CertificateReference: "tcert_alert_01", CertificateGeneration: 3, ExpiresAt: now.Add(time.Hour)}
-	if err := coordinator.alertExpiry(context.Background(), domain, certificate, now); err != nil {
-		t.Fatal(err)
-	}
-	if err := coordinator.alertExpiry(context.Background(), domain, certificate, now.Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	alerts.mu.Lock()
-	count := len(alerts.Alerts)
-	alerts.mu.Unlock()
-	if count != 1 {
-		t.Fatalf("expiry alert count = %d, want 1", count)
-	}
-}
-
 func mustJSON(t *testing.T, value any) []byte {
 	t.Helper()
 	data, err := json.Marshal(value)

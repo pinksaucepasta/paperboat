@@ -306,6 +306,25 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err := database.Pool().QueryRow(ctx, `SELECT certificate_renewal_at, certificate_renewal_check_at FROM paperboat.workspace_domains WHERE id=$1`, view.ID).Scan(&planned, &checked); err != nil || !planned.After(worker.now()) || !checked.After(worker.now()) {
 		t.Fatalf("renewed certificate's plan = %s, check %s, %v", planned, checked, err)
 	}
+
+	// A renewal that fails close to the end is mailed by the pass itself.
+	var expires time.Time
+	if err := database.Pool().QueryRow(ctx, `SELECT certificate_expires_at FROM paperboat.workspace_domains WHERE id=$1`, view.ID).Scan(&expires); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE paperboat.users SET email_verified=true WHERE id=$1`, owner)
+	ordered := issuer.names
+	worker.wc.Mail, issuer.err = testMail, errors.New("order refused")
+	worker.now = func() time.Time { return expires.Add(-13 * 24 * time.Hour).UTC() }
+	if err := runPass(ctx, worker); err != nil {
+		t.Fatal(err)
+	}
+	var mails int
+	if err := database.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE 'domain-certificate-ending:'||$1||':%'`, view.ID).Scan(&mails); err != nil || mails != 1 {
+		t.Fatalf("mails after a failed renewal = %d %v, want 1", mails, err)
+	}
+	issuer.err, issuer.names = nil, ordered
+	exec(`UPDATE paperboat.workspace_domains SET certificate_failure_code=NULL, certificate_attempts=0, certificate_retry_at=NULL WHERE id=$1`, view.ID)
 	worker.now = func() time.Time { return time.Now().UTC() }
 
 	// Covering: the domain, one label under it and its wildcard; nothing deeper, nothing of another workspace.
@@ -490,12 +509,16 @@ type fakeIssuer struct {
 	names     []string
 	onOrder   func() // runs while the order is in flight
 	notBefore time.Time
+	err       error
 }
 
 func (f *fakeIssuer) IssueDNS01Names(_ context.Context, domain tunnelcert.Domain, names []string) (tunnelcert.CertificateBundle, error) {
 	f.domain, f.names = domain, append(f.names, names...)
 	if f.onOrder != nil {
 		f.onOrder()
+	}
+	if f.err != nil {
+		return tunnelcert.CertificateBundle{}, f.err
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

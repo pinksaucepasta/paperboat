@@ -40,7 +40,7 @@ func domainListCommand() *cobra.Command {
 			return tunnelOutput(command, out, "")
 		}
 		for _, domain := range out.Items {
-			if _, err := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\n", domain.ID, domain.Hostname, domain.State, domain.Certificate.State); err != nil {
+			if _, err := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\n", domain.ID, domain.Hostname, domain.State, tunnelCertificateText(domain)); err != nil {
 				return err
 			}
 		}

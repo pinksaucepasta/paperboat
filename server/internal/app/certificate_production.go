@@ -78,7 +78,7 @@ func newCertificateRuntime(ctx context.Context, database *db.DB, cfg config.Conf
 	domains, err := workspacedomain.NewWorker(database, workspaceDomainConfig(cfg), workspacedomain.WorkerConfig{
 		Issuer: namesIssuer, CAA: caaInspector, Keys: secrets, MasterKeyReference: certificateConfig.MasterKeyReference,
 		IssuerName: certificateConfig.Issuer, OwnerID: certificateConfig.OwnerID, Renewals: renewals,
-		LockTTL: certificateConfig.LockTTL, MaxLifetime: certificateConfig.MaxCertificateLifetime,
+		LockTTL: certificateConfig.LockTTL, MaxLifetime: certificateConfig.MaxCertificateLifetime, Mail: cfg.Mail,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: workspace domains: %w", tunnelv1.ErrCertificateRuntimeUnavailable, err)

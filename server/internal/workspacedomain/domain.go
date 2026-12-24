@@ -613,7 +613,7 @@ func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
 	}
 	v.Certificate.ExpiresAt = stamp(r.CertificateExpiresAt)
 	if r.CertificateFailureCode.Valid {
-		v.Certificate.Failure = &Failure{Code: r.CertificateFailureCode.String, Message: certificateFailureMessage(r.CertificateFailureCode.String)}
+		v.Certificate.Failure = &Failure{Code: r.CertificateFailureCode.String, Message: CertificateFailureMessage(r.CertificateFailureCode.String)}
 	}
 	return v
 }
@@ -629,7 +629,8 @@ func dnsFailureMessage(code, name string) string {
 	}
 }
 
-func certificateFailureMessage(code string) string {
+// CertificateFailureMessage is the plain reason behind a certificate failure code.
+func CertificateFailureMessage(code string) string {
 	switch code {
 	case "caa_blocked":
 		return "A CAA record on the domain does not allow Let's Encrypt. Add letsencrypt.org to it or remove it."
@@ -638,7 +639,7 @@ func certificateFailureMessage(code string) string {
 	case "dns_challenge_pending", "dns_challenge_unavailable":
 		return "The certificate check could not read the verification record. Keep the _acme-challenge CNAME in place; Paperboat retries."
 	default:
-		return "The certificate could not be issued yet. Paperboat retries automatically."
+		return "Getting a certificate failed. Paperboat retries automatically."
 	}
 }
 

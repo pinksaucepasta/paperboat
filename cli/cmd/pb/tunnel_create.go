@@ -97,7 +97,20 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 
 // tunnelDomainText is where a hostname of your own is reached: a web link with its certificate.
 func tunnelDomainText(domain api.TunnelDomain) string {
-	return fmt.Sprintf("https://%s (certificate: %s)", domain.Hostname, domain.Certificate.State)
+	return fmt.Sprintf("https://%s (certificate: %s)", domain.Hostname, tunnelCertificateText(domain))
+}
+
+// tunnelCertificateText is a hostname's certificate state: a renewal that failed says until when the old one works.
+func tunnelCertificateText(domain api.TunnelDomain) string {
+	certificate := domain.Certificate
+	if domain.State != "ready" || certificate.Failure == nil || certificate.ExpiresAt == nil {
+		return certificate.State
+	}
+	text := "Renewal failed. Works until " + certificate.ExpiresAt.Format(time.RFC3339)
+	if reason, ok := certificate.Failure["message"].(string); ok {
+		text += ". " + reason
+	}
+	return text
 }
 
 // publicRoutePort is the public port of a TCP or UDP route, "" for any other.
