@@ -11,8 +11,10 @@ import (
 	"time"
 )
 
-// updateSilence is the longest an open terminal, pb ssh or pb exec may say nothing while its machine updates.
-const updateSilence = time.Second
+// updateSilence is the longest an open terminal, pb ssh or pb exec may say nothing while its machine updates:
+// the pause of 5de27f71b6, which ended the old worker and had terminal and exec reconnect (0.43 to 0.62 s, measured with this
+// check on 2026-12-24). An old worker that keeps its streams has none over 0.15 s.
+const updateSilence = 600 * time.Millisecond
 
 // e2eHeldStreams holds a terminal, a pb ssh and a pb exec to the machine argv[1] until /tmp/streams.stop exists. A number
 // is typed into the first two every argv[2] seconds, once more at the end, and the machine's shell answers it as <n> (never
