@@ -1,17 +1,20 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/button"
-import { CodeField } from "@/components/code-field"
 import { Input } from "@/components/input"
 import { Label } from "@/components/ui/label"
 import { ErrorReference } from "@/components/error-reference"
-import { OneTimeSecret } from "@/components/one-time-secret"
-import { AuthenticatorCode } from "@/components/authenticator-code"
 import { ApiError, api, post, type MfaState, type Operator } from "@/lib/api"
 import { Logo } from "@/components/logo"
-import { ProviderButtons } from "@/components/sign-in-links"
+import { ProviderButtons } from "@/components/provider-buttons"
+
+// The second factor's parts (code boxes, QR code, recovery codes) load when its step is reached, not with the page.
+const CodeField = dynamic(() => import("@/components/code-field").then((m) => m.CodeField))
+const AuthenticatorCode = dynamic(() => import("@/components/authenticator-code").then((m) => m.AuthenticatorCode))
+const OneTimeSecret = dynamic(() => import("@/components/one-time-secret").then((m) => m.OneTimeSecret))
 
 /** Only an in-panel absolute path may follow sign-in, never another origin. */
 function safeReturn(value: string | null): string {
