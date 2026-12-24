@@ -36,12 +36,12 @@ type LastingRecord struct {
 }
 
 type temporaryTunnel struct {
-	account, team, machine, scheme, endpoint string
-	lazy, limited, live                      bool
+	account, scheme     string
+	lazy, limited, live bool
 }
 
 // temporaryTunnelSQL reads a temporary tunnel the account may manage. limited: it lists people who may open it.
-const temporaryTunnelSQL = `SELECT t.account_id,coalesce(t.owner_team_id,''),t.created_by_host_id,r.origin_scheme,t.stable_endpoint,l.owner_session_kind='lazy_runtime',
+const temporaryTunnelSQL = `SELECT t.account_id,r.origin_scheme,l.owner_session_kind='lazy_runtime',
  EXISTS(SELECT 1 FROM browser_viewer_policies v WHERE v.resource_kind='tunnel' AND v.resource_id=t.id AND v.audience<>'owner'),
  l.end_reason IS NULL AND l.lease_deadline>now() AND (t.expires_at IS NULL OR t.expires_at>now())
 FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id JOIN tunnel_routes r ON r.id='rte_'||t.id||'_default'
@@ -63,7 +63,7 @@ func (t temporaryTunnel) canLast(account string) error {
 
 func scanTemporary(row pgx.Row) (temporaryTunnel, error) {
 	var t temporaryTunnel
-	err := row.Scan(&t.account, &t.team, &t.machine, &t.scheme, &t.endpoint, &t.lazy, &t.limited, &t.live)
+	err := row.Scan(&t.account, &t.scheme, &t.lazy, &t.limited, &t.live)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -74,21 +74,28 @@ func scanTemporary(row pgx.Row) (temporaryTunnel, error) {
 // domains and team shares, and passes the checks of creating a lasting tunnel in the one transaction that ends
 // its lease.
 func (r *SQLRepository) MakeLasting(ctx context.Context, input LastingRecord) (MutationRecord, error) {
-	found, err := scanTemporary(r.db.Pool().QueryRow(ctx, temporaryTunnelSQL, input.Account, input.TunnelID))
+	// Whether it is still temporary is asked in the transaction: the same request again finds it lasting and gets its answer.
+	var team, machine string
+	err := r.db.Pool().QueryRow(ctx, `SELECT coalesce(t.owner_team_id,''),coalesce(t.created_by_host_id,'') FROM tunnels t
+WHERE t.id=$2 AND (t.deleted_at IS NULL OR EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=t.id)) AND tunnel_management_allowed($1,t.id)`,
+		input.Account, input.TunnelID).Scan(&team, &machine)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return MutationRecord{}, ErrNotFound
+	}
 	if err != nil {
-		return MutationRecord{}, err
+		return MutationRecord{}, translate(err)
 	}
 	// A team's API token sees a Personal tunnel shared with the team, and makes nothing in Personal.
-	if pin, pinned := workspace.Pinned(ctx); pinned && pin.TeamID != found.team {
+	if pin, pinned := workspace.Pinned(ctx); pinned && pin.TeamID != team {
 		return MutationRecord{}, ErrNotFound
 	}
 	scope := workspace.Scope{ID: "personal"}
-	if found.team != "" {
-		scope = workspace.Scope{ID: found.team, TeamID: found.team}
+	if team != "" {
+		scope = workspace.Scope{ID: team, TeamID: team}
 	}
 	ctx = workspace.WithContext(ctx, scope)
 	var result MutationRecord
-	err = r.inMachineTx(ctx, found.machine, func(ctx context.Context, tx *db.Tx) error {
+	err = r.inMachineTx(ctx, machine, func(ctx context.Context, tx *db.Tx) error {
 		result, err = makeLastingTx(ctx, tx, input, r.now().UTC())
 		return err
 	})
@@ -118,6 +125,9 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 		return MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true, Changed: true}, translate(err)
 	}
 	current, err := scanTemporary(tx.QueryRow(ctx, temporaryTunnelSQL+`FOR UPDATE OF l`, input.Account, input.TunnelID))
+	if errors.Is(err, ErrNotFound) {
+		return MutationRecord{}, ErrTemporaryEnded // it is lasting already
+	}
 	if err != nil {
 		return MutationRecord{}, err
 	}
