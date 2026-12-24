@@ -689,7 +689,7 @@ class Containers(unittest.TestCase):
     def test_a_user_told_to_uninstall_with_sudo_does_and_that_run_is_judged(self):
         # Both wordings pb uses: the cleanup hint, and the admin-socket refusal naming the exact sudo command.
         for told in ('{"ok":false,"error":{"message":"Could not remove /usr/local/bin/pb: permission denied. '
-                     'Run `sudo pb uninstall` to finish removing Paperboat."}}',
+                     'Run `pb uninstall` to finish removing Paperboat."}}',
                      '{"ok":false,"error":{"message":"This needs an administrator. Run: sudo -- /usr/local/bin/pb '
                      'uninstall --yes --json"}}'):
             with self.subTest(told=told[:40]):

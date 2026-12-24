@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -176,23 +178,33 @@ func joinVersion(ctx context.Context, w io.Writer, version string) (err error) {
 
 // waitConfirmed waits until the service confirmed version, or went back.
 func waitConfirmed(ctx context.Context, version string, started time.Time) error {
+	return pollUpdate(ctx, version, func(ctx context.Context) (bool, error) { return updateEnded(ctx, version, started) })
+}
+
+// waitStarted waits until version answers with its host child ready: everything works again, and the service now only
+// watches it. confirmed says the service is already past that too.
+func waitStarted(ctx context.Context, version string, started time.Time) (confirmed bool, err error) {
+	err = pollUpdate(ctx, version, func(ctx context.Context) (bool, error) {
+		if ended, err := updateEnded(ctx, version, started); ended {
+			confirmed = err == nil
+			return true, err
+		}
+		var status adminapi.Status
+		response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
+		return err == nil && json.Unmarshal(response.Result, &status) == nil && status.Version == version && status.HostReady, nil
+	})
+	return confirmed, err
+}
+
+// pollUpdate asks done every joinConfirmPoll while the service restarts into version and checks it.
+func pollUpdate(ctx context.Context, version string, done func(context.Context) (bool, error)) error {
 	ctx, cancel := context.WithTimeout(ctx, joinConfirmLimit)
 	defer cancel()
 	ticker := time.NewTicker(joinConfirmPoll)
 	defer ticker.Stop()
 	for {
-		response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpUpdateState})
-		var state rootUpdateState
-		if err == nil && json.Unmarshal(response.Result, &state) == nil && state.Pending == nil && state.Last != nil && state.Last.To == version && !state.Last.At.Before(started) {
-			switch state.Last.Result {
-			case "updated":
-				return nil
-			case "rolled_back":
-				rolledBack := updateRolledBack{to: version, reason: state.Last.Error}
-				return &adminclient.Refusal{Message: rolledBack.Error(), Cause: rolledBack}
-			case "failed":
-				return &adminclient.Refusal{Message: "The update to " + version + " failed: " + state.Last.Error}
-			}
+		if ok, err := done(ctx); ok {
+			return err
 		}
 		select {
 		case <-ctx.Done():
@@ -202,30 +214,79 @@ func waitConfirmed(ctx context.Context, version string, started time.Time) error
 	}
 }
 
+// updateEnded reports whether the service is done with the update to version that began at started, and its failure.
+func updateEnded(ctx context.Context, version string, started time.Time) (bool, error) {
+	response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpUpdateState})
+	var state rootUpdateState
+	if err != nil || json.Unmarshal(response.Result, &state) != nil || state.Pending != nil || state.Last == nil || state.Last.To != version || state.Last.At.Before(started) {
+		return false, nil // not answering during the restart, or still checking
+	}
+	switch state.Last.Result {
+	case "updated":
+		return true, nil
+	case "rolled_back":
+		rolledBack := updateRolledBack{from: state.Version, to: version, reason: state.Last.Error}
+		return true, &adminclient.Refusal{Message: rolledBack.Error(), Cause: rolledBack}
+	case "failed":
+		return true, &adminclient.Refusal{Message: "The update to " + version + " failed: " + state.Last.Error}
+	}
+	return false, nil
+}
+
 // updateRolledBack is an update the service undid: the new version did not become ready and the previous one runs again.
-type updateRolledBack struct{ to, reason string }
+type updateRolledBack struct{ from, to, reason string }
 
 func (e updateRolledBack) Error() string {
-	return "The new version " + e.to + " did not become ready, so the previous version was restored: " + e.reason
+	return "The new version " + e.to + " did not become ready, so this computer is back on " + e.from + ": " + e.reason
 }
 
 // FailedStep is what stopped the update, as it appears in Error.
 func (e updateRolledBack) FailedStep() string { return e.reason }
 
-// finishUpdate prints an update answer; for one that restarts the service it first waits until the new version is
-// confirmed or undone, so the person is told which.
+// watchNewVersion shows the minute the service watches the new version. The check is the service's own (paperboatd
+// runs it from its start), so Ctrl+C or a closed terminal only ends this command: left reports that.
+func watchNewVersion(command *cobra.Command, outcome updateOutcome) (left bool, err error) {
+	ctx, stop := signal.NotifyContext(command.Context(), syscall.SIGHUP) // Ctrl+C already cancels command.Context()
+	defer stop()
+	end, yield := updateStep(command, "Everything works again. Checking the new version for a minute...",
+		"You can close this. If it fails, Paperboat goes back to "+outcome.From+" by itself.")
+	err = waitConfirmed(ctx, outcome.To, outcome.At)
+	if err != nil && ctx.Err() != nil {
+		yield()
+		return true, nil
+	}
+	end(err == nil)
+	return false, err
+}
+
+// printLeftWhileChecking is the answer of a person who left during the check. A closed terminal cannot be written to,
+// and leaving is not a failure, so write errors are dropped.
+func printLeftWhileChecking(command *cobra.Command, op adminapi.Op, response adminapi.Response) error {
+	if updateJSON(command) {
+		_ = printUpdateResult(command, op, response)
+		return nil
+	}
+	_, _ = fmt.Fprintln(command.OutOrStdout(), "The new version runs; its check goes on without this command (pb update status shows how it went).")
+	return nil
+}
+
+// finishUpdate prints an update answer; for one that restarts the service it first waits, in two steps, until the new
+// version works and until the service confirmed it or went back, so the person is told which.
 func finishUpdate(command *cobra.Command, op adminapi.Op, response adminapi.Response) error {
 	var outcome updateOutcome
 	result := map[string]any{}
 	if json.Unmarshal(response.Result, &outcome) != nil || outcome.Result != "restarting" || json.Unmarshal(response.Result, &result) != nil {
 		return printUpdateResult(command, op, response)
 	}
-	end := func(bool) {}
-	if !updateJSON(command) {
-		end = hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Updating Paperboat from "+outcome.From+" to "+outcome.To+"...")
-	}
-	err := waitConfirmed(command.Context(), outcome.To, outcome.At)
+	end, _ := updateStep(command, "Updating Paperboat from "+outcome.From+" to "+outcome.To+"...", "Connections come back in a few seconds. Terminals keep running.")
+	confirmed, err := waitStarted(command.Context(), outcome.To, outcome.At)
 	end(err == nil)
+	if err == nil && !confirmed {
+		var left bool
+		if left, err = watchNewVersion(command, outcome); left {
+			return printLeftWhileChecking(command, op, response)
+		}
+	}
 	if err != nil {
 		return err
 	}

@@ -32,7 +32,7 @@ func trayElevated(ctx context.Context, executable string, args ...string) error 
 	} else {
 		pkexec, err := exec.LookPath("pkexec")
 		if err != nil {
-			return errors.New("this desktop has no password prompt for administrator tasks (pkexec); run `sudo pb trust` in a terminal")
+			return errors.New("this desktop has no password prompt for administrator tasks (pkexec); run `pb trust` in a terminal")
 		}
 		command = exec.CommandContext(ctx, pkexec, append([]string{executable}, args...)...)
 	}

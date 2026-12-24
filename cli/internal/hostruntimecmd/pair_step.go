@@ -54,6 +54,22 @@ func StartWaitStep(w io.Writer, text string) func(ok bool) {
 	return step.end
 }
 
+// StartUpdateStep is a pb update step: a spinner on a terminal (note printed above it, so the live line stays
+// short), otherwise one plain line and nothing more. yield leaves the step line as it is, so a password prompt
+// can follow; end does nothing after it.
+func StartUpdateStep(w io.Writer, text, note string) (end func(ok bool), yield func()) {
+	if !writerIsTerminal(w) {
+		fmt.Fprintln(w, strings.TrimSpace(text+" "+note))
+		return func(bool) {}, func() {}
+	}
+	if note != "" {
+		fmt.Fprintln(w, note)
+	}
+	step := newPairStep(w, text)
+	step.spin()
+	return step.end, step.plain
+}
+
 func newPairStep(w io.Writer, text string) *pairStep {
 	step := newPairStepFor(w, text, writerIsTerminal(w))
 	step.color = step.tty && os.Getenv("NO_COLOR") == ""

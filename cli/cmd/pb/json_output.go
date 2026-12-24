@@ -457,19 +457,29 @@ func safeTunnelCreateRecoveryCommand(tunnelID, recovery string) string {
 // classifyUpdateJSONFailure names the three ways an update ends that a person or script acts on; each left the
 // installed version as it was.
 func classifyUpdateJSONFailure(err error, result *cliJSONError) {
-	var rolledBack updateRolledBack
-	var service *adminapi.Error
-	switch {
-	case errors.As(err, &rolledBack):
-		result.Code, result.Category, result.StateChanged, result.Retryable = "update_rolled_back", "conflict", false, false
-		result.Recovery = "Run `pb update status` to see the failed version's last output."
-	case errors.As(err, &service) && service.Code == adminapi.CodeUpdateBusy:
-		result.Code, result.Category, result.StateChanged, result.Retryable = service.Code, "conflict", false, true
-		result.Recovery = "Wait for the running update or install to finish, then run pb update again."
-	case errors.As(err, &service) && service.Code == adminapi.CodeDiskFull:
-		result.Code, result.Category, result.StateChanged, result.Retryable = service.Code, "local_io", false, true
-		result.Recovery = "Free space on the disk that holds pb, then run pb update again."
-	}
+	// boundedErrorWalk, not errors.As: that never returns on a chain that wraps itself.
+	boundedErrorWalk(err, func(current error) bool {
+		if _, ok := current.(updateRolledBack); ok {
+			result.Code, result.Category, result.StateChanged, result.Retryable = "update_rolled_back", "conflict", false, false
+			result.Recovery = "Run `pb update status` to see the failed version's last output."
+			return true
+		}
+		service, ok := current.(*adminapi.Error)
+		if !ok {
+			return false
+		}
+		switch service.Code {
+		case adminapi.CodeUpdateBusy:
+			result.Code, result.Category, result.StateChanged, result.Retryable = service.Code, "conflict", false, true
+			result.Recovery = "Wait for the running update or install to finish, then run pb update again."
+		case adminapi.CodeDiskFull:
+			result.Code, result.Category, result.StateChanged, result.Retryable = service.Code, "local_io", false, true
+			result.Recovery = "Free space on the disk that holds pb, then run pb update again."
+		default:
+			return false
+		}
+		return true
+	})
 }
 
 // cliJSONMessageMax bounds error.message (cli output contract): long enough for every authored refusal, the
