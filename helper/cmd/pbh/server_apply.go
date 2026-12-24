@@ -183,7 +183,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if in.existing {
 		timeout = time.Minute
 	}
-	if err := waitPublicHTTPS(ctx, in.dir, *c, timeout); err != nil {
+	if err := waitPublicHTTPS(ctx, in.dir, *c, c.HTTPSAddress(), timeout); err != nil {
 		return err
 	}
 	printServerDone(out, in)
@@ -307,9 +307,9 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ti
 	}
 }
 
-// waitPublicHTTPS waits until the proxy serves its names with a valid certificate. With TLSInternal it first copies
+// waitPublicHTTPS waits until the names answer at address, the proxy or the edge before it, with a valid certificate. With TLSInternal it first copies
 // the proxy's CA out (clients must trust it) and checks against that CA.
-func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig, timeout time.Duration) error {
+func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig, address string, timeout time.Duration) error {
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var roots *x509.CertPool
@@ -324,7 +324,7 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 			last = nil
 			for _, host := range c.Hosts() {
 				if last == nil {
-					last = serverProbe(wait, c.HTTPSAddress(), host, c.ProbePath(host), roots)
+					last = serverProbe(wait, address, host, c.ProbePath(host), roots)
 				}
 			}
 			if last == nil {

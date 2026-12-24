@@ -227,6 +227,11 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if err := applyMachine(ctx, machine, out); err != nil {
 			return servedError{err}
 		}
+		if c.BehindEdge { // the edge starts only now, and nobody gets in before it listens
+			if err := waitPublicHTTPS(ctx, *dir, c, publicHTTPS, serverHTTPSTimeout); err != nil {
+				return servedError{err}
+			}
+		}
 		if err := protect(ctx, *dir, file, c.Images.Server, backups, *unattended, out); err != nil {
 			return servedError{err}
 		}
@@ -322,6 +327,9 @@ func addStorage(dir string, c containers.ServerConfig, file *settings.File, chec
 	maps.Copy(extra, keys.ServerSettings(c.FilesHost()))
 	return nil
 }
+
+// publicHTTPS is where the edge of this machine listens for everybody.
+const publicHTTPS = "127.0.0.1:443"
 
 const databaseSetting = "PAPERBOAT_DATABASE_DSN"
 
