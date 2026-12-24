@@ -2,6 +2,8 @@
 node_modules
 # Generated from paperboat-server's OpenAPI document by `bun run api:types`.
 lib/api-schema.d.ts
+# Written by `bun run api:responses`, which `api:check` compares byte for byte.
+lib/api-responses.generated.json
 # Notes and docs are wrapped by hand.
 *.md
 # The browser terminal runtime, copied as built (README: Browser terminal).
