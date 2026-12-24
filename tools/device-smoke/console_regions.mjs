@@ -56,7 +56,7 @@ try {
   await remove.locator("input").fill("Row lab two") // removal asks for the region's name
   await remove.getByRole("button", { name: "Remove region" }).click()
   log(Boolean(await until(async () => !(await regions()).some((r) => r.name === "Row lab two"))), "Remove region removes it on the server")
-  log(Boolean(await until(async () => (await page.getByRole("heading", { name: /Run your own servers/ }).count()) > 0 || (await page.getByText("Run your own servers in a region you name").count()) > 0)), "the empty state comes back")
+  log(Boolean(await until(async () => (await page.getByRole("heading", { name: /Run your own nodes/ }).count()) > 0 || (await page.getByText("Run your own nodes in a region you name").count()) > 0)), "the empty state comes back")
 } catch (error) {
   log(false, "regions check stopped", String(error.message).split("\n")[0].slice(0, 200))
 } finally {

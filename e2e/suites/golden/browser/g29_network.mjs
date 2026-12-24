@@ -11,7 +11,7 @@ await drive(async (h) => {
 
   const tabs = [
     { path: "/?tab=services", headings: [], empty: "Open apps, devices and networks by name, or browse through a machine.", action: "New service", block: "#services" },
-    { path: "/network/regions", headings: ["Your regions"], empty: "Run your own servers in a region you name", action: "New region" },
+    { path: "/network/regions", headings: ["Your regions"], empty: "Run your own nodes in a region you name", action: "New region" },
     { path: "/network/domains", headings: ["Default domains", "Your domains"], empty: EMPTY, action: "Add domain", block: "#domains" },
     { path: "/network/domains#domains", headings: ["Default domains", "Your domains"], empty: EMPTY, action: "Add domain", block: "#domains" },
   ]
