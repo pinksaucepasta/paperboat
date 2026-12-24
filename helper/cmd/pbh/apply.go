@@ -9,9 +9,11 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
@@ -91,6 +93,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if err := servicePackageReady(filepath.Join(defaultBinaries, "pbh")); err != nil {
 			return err
 		}
+	}
+	if !*check {
+		signal.Ignore(syscall.SIGHUP) // a dropped SSH session must not stop an upgrade half way
 	}
 	file, err := loadSettings()
 	if err != nil {
