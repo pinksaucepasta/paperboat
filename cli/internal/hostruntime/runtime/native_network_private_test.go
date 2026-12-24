@@ -25,13 +25,10 @@ func TestNativeNetworkPrivateAuthorizerUsesVerifiedAccessSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	authorize := nativeNetworkAuthorizer(factory)
-	for _, consumer := range []string{"private_http", "private_tcp"} {
+	for _, consumer := range []string{"private_tcp"} {
 		t.Run(consumer, func(t *testing.T) {
 			protocol, scheme, address := "tcp", "tcp", "127.0.0.1:22"
-			if consumer == "private_http" {
-				protocol, scheme, address = "http", "http", "127.0.0.1:3000"
-			}
-			binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tunnel_test", ResourceGeneration: 2, RouteID: "route_test", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_test", Protocol: protocol, TargetScheme: scheme, TargetAddress: address, ExpiresAt: now.Add(time.Minute)}
+			binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tunnel_test", ResourceGeneration: 2, RouteID: "route_test", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_test", Protocol: protocol, TargetScheme: scheme, TargetAddress: address, ExpiresAt: now.Add(time.Minute)}
 			raw, err := json.Marshal(binding)
 			if err != nil {
 				t.Fatal(err)

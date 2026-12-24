@@ -24,7 +24,7 @@ import (
 // returns the user end once the host reported ready.
 func privateTCPStream(t *testing.T, current server.NativePrivateTCPCurrent, origin string) (net.Conn, <-chan error) {
 	t.Helper()
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: origin, ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: origin, ExpiresAt: time.Now().UTC().Add(time.Minute)}
 	target, _ := json.Marshal(binding)
 	header, err := streamauth.NewNativePrivate("operation_1", "private_tcp", "stream_1", "credential", binding.ExpiresAt, 1<<20, target)
 	if err != nil {
