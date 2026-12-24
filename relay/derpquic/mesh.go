@@ -372,6 +372,18 @@ func (l *meshLink) send(f meshFrame) {
 	}
 }
 
+// offer queues frames that may be lost, a question for a grant or the parts of an answer: all of them, or none when half the
+// queue is taken. The question is asked again with a later packet, at most once a second, and what send queues has room.
+func (l *meshLink) offer(frames ...meshFrame) {
+	if len(l.ctrl)+len(frames) > cap(l.ctrl)/2 {
+		l.m.drop(dropControlOverflow)
+		return
+	}
+	for _, f := range frames {
+		l.send(f)
+	}
+}
+
 // run serves one link: register (snapshot first), then the control reader here and the writers and the datagram
 // reader beside it, until the connection ends; then withdraw everything the peer held.
 func (m *Mesh) run(l *meshLink) {
@@ -595,9 +607,11 @@ func (m *Mesh) answerNeed(l *meshLink, f meshFrame) error {
 		}
 	}
 	s.mu.Unlock()
+	answer := make([]meshFrame, 0, len(tokens))
 	for _, token := range tokens {
-		l.send(meshFrame{Kind: meshGrant, Key: f.Key, Namespace: namespaceHex(namespace), Token: token})
+		answer = append(answer, meshFrame{Kind: meshGrant, Key: f.Key, Namespace: namespaceHex(namespace), Token: token})
 	}
+	l.offer(answer...)
 	return nil
 }
 
@@ -653,7 +667,7 @@ func (m *Mesh) needGrant(l *meshLink, route key.NodePublic, outdated uint64) {
 	}
 	m.needed[route] = now
 	m.mu.Unlock()
-	l.send(meshFrame{Kind: meshNeedGrant, Key: KeyString(route), Outdated: outdated})
+	l.offer(meshFrame{Kind: meshNeedGrant, Key: KeyString(route), Outdated: outdated})
 }
 
 // deliver hands a packet that arrived over a link to the local destination. It never forwards: a packet from the
