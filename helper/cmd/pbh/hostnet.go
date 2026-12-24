@@ -150,6 +150,16 @@ func cloudRule(rules []firewallRule) string {
 	return "allow inbound " + rulesText(rules) + " from 0.0.0.0/0 (and ::/0 for IPv6)"
 }
 
+// cloudFirewall is what to open in the cloud provider's own firewall. Paperboat checks it by connecting from the server: on the server's
+// own machine that never passes the provider's firewall.
+func cloudFirewall(c selfhost.Config, ownServer bool) string {
+	rule := cloudRule(hostFirewallRules(c))
+	if ownServer {
+		return "Your provider's own firewall can't be checked from this machine. If it has one (security group, security list, VPC firewall), " + rule + "."
+	}
+	return "If this host sits behind a cloud firewall (security group, security list, VPC firewall), " + rule + ". pbh cannot change it from the host; run pbh doctor to check."
+}
+
 // claimPortOf is the TCP port of the claim listener address (edgeports.Claim by default).
 func claimPortOf(listen string) int {
 	_, p, err := net.SplitHostPort(listen)
@@ -203,7 +213,6 @@ func setupHostNetwork(ctx context.Context, run commander, paths hostPaths, out i
 			return err
 		}
 	}
-	fmt.Fprintf(out, "If this host sits behind a cloud firewall (security group, security list, VPC firewall), %s. pbh cannot change it from the host; run pbh doctor to check.\n", cloudRule(hostFirewallRules(c)))
 	return writeHostnetRecord(paths.record, record)
 }
 

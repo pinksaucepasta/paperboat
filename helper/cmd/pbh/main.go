@@ -517,6 +517,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		if err := setupHostNetwork(ctx, execCommander, defaultHostPaths(*dir), out, c); err != nil {
 			return err
 		}
+		fmt.Fprintln(out, cloudFirewall(c, false))
 	}
 	ready, err := selfhost.RuntimeReady(*dir)
 	if err != nil {

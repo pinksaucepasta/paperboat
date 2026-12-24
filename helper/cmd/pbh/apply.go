@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
@@ -239,6 +240,13 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 		if err := protect(ctx, *dir, file, c.Images.Server, backups, *unattended, out); err != nil {
 			return servedError{err}
+		}
+		if c.BehindEdge {
+			node, err := selfhost.ReadConfig(*dir)
+			if err != nil {
+				return servedError{withMessage("read the node's installation in "+*dir+" failed", err)}
+			}
+			fmt.Fprintln(out, cloudFirewall(node, true))
 		}
 		return nil
 	})
