@@ -67,41 +67,30 @@ type TargetKind = tlscertwire.TargetKind
 
 const (
 	TargetDurableRoute     = tlscertwire.TargetDurableRoute
-	TargetPreviewLease     = tlscertwire.TargetPreviewLease
 	TargetPlatformWildcard = tlscertwire.TargetPlatformWildcard
 )
 
 type CertificateTarget = tlscertwire.CertificateTarget
 
-// validateTarget is the shared shape check plus the edge's policy: a target it holds is an active preview lease
-// or a distributed kind (the server never distributes a workspace-domain order).
+// validateTarget is the shared shape check plus the edge's policy: it holds only distributed kinds (the server never
+// distributes a workspace-domain order).
 func validateTarget(t CertificateTarget) error {
 	if t.KindValue() == tlscertwire.TargetWorkspaceDomain {
 		return fmt.Errorf("%w: target kind is invalid", ErrInvalid)
 	}
-	if err := t.Validate(); err != nil {
-		return err
-	}
-	if t.KindValue() == TargetPreviewLease && !t.PreviewActive() {
-		return fmt.Errorf("%w: preview target identity is invalid", ErrInvalid)
-	}
-	return nil
+	return t.Validate()
 }
 
 // Binding is the immutable identity of one certificate distribution target.
 // Generation is the edge assignment generation. DomainGeneration fences a
 // domain edit, while CertificateGeneration fences replacement order.
 type Binding struct {
-	AccountID         string
-	TunnelID          string
-	DomainID          string
-	Hostname          string
-	TargetKind        TargetKind
-	RouteID           string
-	PreviewID         string
-	PreviewGeneration uint64
-	PreviewState      string
-	PreviewExpiresAt  time.Time
+	AccountID  string
+	TunnelID   string
+	DomainID   string
+	Hostname   string
+	TargetKind TargetKind
+	RouteID    string
 	// OnDemandLeaf marks a wildcard parent whose exact one-label children are
 	// issued on the first authenticated SNI miss. It is a server policy bit,
 	// never inferred from public traffic.
@@ -114,7 +103,7 @@ type Binding struct {
 }
 
 func (b Binding) Target() CertificateTarget {
-	return CertificateTarget{Kind: b.TargetKind, DomainID: b.DomainID, AccountID: b.AccountID, TunnelID: b.TunnelID, RouteID: b.RouteID, PreviewID: b.PreviewID, PreviewGeneration: b.PreviewGeneration, PreviewState: b.PreviewState, PreviewExpiresAt: b.PreviewExpiresAt}
+	return CertificateTarget{Kind: b.TargetKind, DomainID: b.DomainID, AccountID: b.AccountID, TunnelID: b.TunnelID, RouteID: b.RouteID}
 }
 
 func (b Binding) validate() (string, bool, error) {
@@ -240,9 +229,6 @@ func (r *Registry) stage(ctx context.Context, binding Binding, bundle Bundle, ex
 	}
 	binding.Hostname = host
 	now := r.now().UTC()
-	if binding.Target().KindValue() == TargetPreviewLease && !binding.PreviewExpiresAt.After(now) {
-		return ErrCertificateExpired
-	}
 	parsed, fingerprint, notBefore, notAfter, err := validateBundle(bundle, host, wildcard, now, r.maxLife)
 	if err != nil {
 		return err
@@ -302,13 +288,9 @@ func (r *Registry) stage(ctx context.Context, binding Binding, bundle Bundle, ex
 		}
 		// The same certificate may be staged for a replacement edge process,
 		// but an assignment change on the same live process is stale and must
-		// not create a second mutable entry. A preview lease renewal is the one
-		// intentional exception: it changes only the target generation and is
-		// allowed when the exact certificate bytes are unchanged.
+		// not create a second mutable entry.
 		if binding.CertificateGeneration == current.binding.CertificateGeneration && current.binding.EdgeNodeID == binding.EdgeNodeID && current.binding.EdgeProcessEpoch == binding.EdgeProcessEpoch {
-			if binding.Target().KindValue() != TargetPreviewLease || current.binding.Target().Key() == binding.Target().Key() || current.fingerprint != fingerprint {
-				return ErrGenerationConflict
-			}
+			return ErrGenerationConflict
 		}
 	}
 	// A later certificate generation may replace a staged/ready candidate for
@@ -350,7 +332,7 @@ func (r *Registry) markReady(ctx context.Context, binding Binding, expectedFinge
 	if expectedFingerprint != nil && *expectedFingerprint != [sha256.Size]byte{} && e.fingerprint != *expectedFingerprint {
 		return fmt.Errorf("%w: certificate fingerprint does not match distribution", ErrGenerationConflict)
 	}
-	if !e.notAfter.After(r.now().UTC()) || binding.Target().KindValue() == TargetPreviewLease && !binding.PreviewExpiresAt.After(r.now().UTC()) {
+	if !e.notAfter.After(r.now().UTC()) {
 		e.state = StateExpired
 		if r.active[hostKey(e.hostname, e.wildcard)] == bindingKey(binding) {
 			delete(r.active, hostKey(e.hostname, e.wildcard))
@@ -396,7 +378,7 @@ func (r *Registry) activate(ctx context.Context, binding Binding, expectedFinger
 	if expectedFingerprint != nil && *expectedFingerprint != [sha256.Size]byte{} && e.fingerprint != *expectedFingerprint {
 		return fmt.Errorf("%w: certificate fingerprint does not match distribution", ErrGenerationConflict)
 	}
-	if !e.notAfter.After(now) || binding.Target().KindValue() == TargetPreviewLease && !binding.PreviewExpiresAt.After(now) {
+	if !e.notAfter.After(now) {
 		e.state = StateExpired
 		if r.active[hostKey(e.hostname, e.wildcard)] == bindingKey(binding) {
 			delete(r.active, hostKey(e.hostname, e.wildcard))
@@ -425,9 +407,7 @@ func (r *Registry) activate(ctx context.Context, binding Binding, expectedFinger
 				return ErrGenerationConflict
 			}
 			if previous.binding.CertificateGeneration == binding.CertificateGeneration && previous.binding.EdgeNodeID == binding.EdgeNodeID && previous.binding.EdgeProcessEpoch == binding.EdgeProcessEpoch {
-				if binding.Target().KindValue() != TargetPreviewLease || previous.binding.Target().Key() == binding.Target().Key() || previous.fingerprint != e.fingerprint {
-					return ErrGenerationConflict
-				}
+				return ErrGenerationConflict
 			}
 		}
 	}
@@ -435,11 +415,9 @@ func (r *Registry) activate(ctx context.Context, binding Binding, expectedFinger
 		if previous := r.entries[previousKey]; previous != nil && previous.state == StateActive {
 			previous.state = StateRetired
 			previous.retiredAt = now
-			if previous.restored || previous.binding.CertificateGeneration == binding.CertificateGeneration && previous.binding.Target().KindValue() == TargetPreviewLease && previous.fingerprint == e.fingerprint {
-				// The replacement is already ready, so discard the old target's
-				// private-key copy immediately. A later retire message is safely
-				// idempotent because the entry is gone. A restored entry has no
-				// server action that would ever retire it.
+			if previous.restored {
+				// The replacement is already ready, so discard the old target's private-key copy immediately: a restored
+				// entry has no server action that would ever retire it.
 				wipeTLSCertificate(&previous.certificate)
 				delete(r.entries, previousKey)
 			}
@@ -520,15 +498,11 @@ func (r *Registry) revoke(ctx context.Context, binding Binding, expectedFingerpr
 	if ok && expectedFingerprint != nil && *expectedFingerprint != [sha256.Size]byte{} && e.fingerprint != *expectedFingerprint {
 		return fmt.Errorf("%w: certificate fingerprint does not match distribution", ErrGenerationConflict)
 	}
-	// A preview lease renews as a new preview generation every few seconds; an edge cut off from control misses
-	// renewals, so the revoke names a newer generation than the one it serves. The older generations of the same
-	// lease are revoked with it, or the served one outlives the preview and blocks the hostname's next owner.
+	// An entry read back from disk has the binding of an earlier process: the server names the one that runs now.
 	for key, old := range r.entries {
 		held := old.binding
-		if old.restored { // read back from disk with the binding of an earlier process: the server names the one that runs now
-			held.EdgeProcessEpoch, held.AssignmentGeneration = binding.EdgeProcessEpoch, binding.AssignmentGeneration
-		}
-		if key == bindingKey(binding) || held != binding && (binding.Target().KindValue() != TargetPreviewLease || !supersededPreview(held, binding)) {
+		held.EdgeProcessEpoch, held.AssignmentGeneration = binding.EdgeProcessEpoch, binding.AssignmentGeneration
+		if !old.restored || key == bindingKey(binding) || held != binding {
 			continue
 		}
 		job = r.revokeEntryLocked(key, old, now, job)
@@ -537,14 +511,6 @@ func (r *Registry) revoke(ctx context.Context, binding Binding, expectedFingerpr
 		job = r.revokeEntryLocked(bindingKey(binding), e, now, job)
 	}
 	return nil
-}
-
-// supersededPreview reports whether old is an earlier generation of the preview lease binding names, on the same
-// edge process, with the same domain binding.
-func supersededPreview(old, binding Binding) bool {
-	return old.Target().KindValue() == TargetPreviewLease && old.PreviewID == binding.PreviewID && old.DomainID == binding.DomainID &&
-		old.AccountID == binding.AccountID && old.Hostname == binding.Hostname && old.EdgeNodeID == binding.EdgeNodeID &&
-		old.EdgeProcessEpoch == binding.EdgeProcessEpoch && old.PreviewGeneration < binding.PreviewGeneration
 }
 
 // revokeEntryLocked drops one entry and returns the persistence job that forgets its active certificate, if any.
@@ -729,7 +695,7 @@ func (r *Registry) onDemandWildcardActiveLocked(host string) bool {
 
 func (r *Registry) expireLocked(now time.Time) {
 	for _, e := range r.entries {
-		if e.state != StateActive || e.notAfter.After(now) && (e.binding.Target().KindValue() != TargetPreviewLease || e.binding.PreviewExpiresAt.After(now)) {
+		if e.state != StateActive || e.notAfter.After(now) {
 			continue
 		}
 		e.state = StateExpired

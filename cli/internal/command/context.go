@@ -45,7 +45,11 @@ func (c *Context) Bool(name string) bool {
 	return result
 }
 func (c *Context) Uint(name string) uint {
-	value, ok := c.set.Lookup(name).Value.(flag.Getter)
+	entry := c.set.Lookup(name)
+	if entry == nil {
+		return 0
+	}
+	value, ok := entry.Value.(flag.Getter)
 	if !ok {
 		return 0
 	}

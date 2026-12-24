@@ -3,8 +3,8 @@
 
 usage: fixture_checks.py free-plan|config-team-rule|team-business|recording-key-rotation|fresh-install-window|billing-console|bandwidth-throttle-send|plus-alias-signup|billing-team-lifecycle
        fixture_checks.py console-team-admin|console-signout-switch|console-invite-mail|console-recording-replay   (console_rows.py)
-       fixture_checks.py console-previews|...   (console_pages.py: the console pages)
-       fixture_checks.py policy-cli|policy-token|machine-tags|policy-team|tunnel-ip-rules|preview-ip-rules|tunnel-route-rules|tunnel-create|tunnel-origin|tunnel-origin-proxies   (access_checks.py)
+       fixture_checks.py console-temporaries|...   (console_pages.py: the console pages)
+       fixture_checks.py policy-cli|policy-token|machine-tags|policy-team|tunnel-ip-rules|temporary-ip-rules|tunnel-route-rules|tunnel-create|tunnel-origin|tunnel-origin-proxies   (access_checks.py)
 Each check makes its own throwaway machines in Docker containers on SMOKE_FIXTURE_HOST (fixture_machine.sh: paired as the
 account of a stored console session), runs the unchanged check script against them and revokes them on every exit path.
 Prints one JSON receipt line {"check", "status": PASS|FAIL, "detail", "seconds"}; exit 0 only for PASS.
@@ -332,7 +332,7 @@ def recording_key_rotation(m):
     m.at(prefix, '%s/pbm env init --password-stdin' % HOME, stdin=secret['member'])  # the key is sealed to every viewer who has a vault
     m.at(prefix, 'echo %s > policy.json && %s policy set policy.json --workspace %s --yes --message recording-key-rotation && rm policy.json'
          % (shlex.quote(json.dumps(TEAM_POLICY)), PB, team))
-    m.at(prefix, '%s team machine transfer-to-team %s %s --confirm %s --generation %s --json' % (PB, team, target_id, target_id, team_generation(m, prefix, team)))
+    m.at(prefix, '%s team machine transfer-to-team %s %s --yes --generation %s --json' % (PB, team, target_id, team_generation(m, prefix, team)))
     m.callback(leave_team, m, prefix, team, target_id)
     bridge = ConsoleStart(m, prefix, owner_state)
     bridge.start()
@@ -355,7 +355,7 @@ def recording_key_rotation(m):
 def leave_team(m, prefix, team, machine_id):
     """The target leaves the team before its container revokes it (a team machine is removed from the team side first)."""
     try:
-        m.at(prefix, '%s team machine remove %s %s --confirm %s --generation %s --json' % (PB, team, machine_id, machine_id, team_generation(m, prefix, team)), timeout=120)
+        m.at(prefix, '%s team machine remove %s %s --yes --generation %s --json' % (PB, team, machine_id, team_generation(m, prefix, team)), timeout=120)
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         m.leftovers.append('team machine %s was NOT removed from the team: %s' % (machine_id, str(error)[-150:]))
 

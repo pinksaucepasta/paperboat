@@ -3,7 +3,8 @@
 import { queryOptions } from "@tanstack/react-query"
 import { formatBytes, formatCount } from "@/lib/format"
 import { queryKeys } from "@/lib/query-keys"
-import { api, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
+import { api, idempotencyKey, type Data, type Schemas, type Workspace, useApiQuery } from "@/lib/api"
+import { useFeature } from "@/lib/features"
 import type { components } from "@/lib/api-schema"
 
 /** `limit` is null where the plan is unlimited (raw_tunnels: only on your own tunnel edge). */
@@ -44,7 +45,7 @@ export const formatAllowance = (billing: BillingWorkspace) =>
 export const formatSpeed = (mbit: number) => (mbit < 1 ? `${Math.round(mbit * 1000)} kbit/s` : `${mbit} Mbit/s`)
 
 /**
- * Traffic through Paperboat's edges and relays (previews, tunnels, relayed connections; files uploaded through a browser terminal; its typing and output are not counted) is ONE pool, included up
+ * Traffic through Paperboat's edges and relays (tunnels, relayed connections; files uploaded through a browser terminal; its typing and output are not counted) is ONE pool, included up
  * to an amount a month; past it speed (edges and relays alike) is reduced to `mbit` Mbit/s until the period ends, never cut off or billed extra. The amount is the plan's plus
  * what support granted and what was topped up. `ownEdges`: the workspace runs its own edges, so nothing is counted or limited.
  * Undefined when the workspace has no included amount.
@@ -107,6 +108,12 @@ export const billingQuery = (workspace: Workspace | undefined) =>
     enabled: Boolean(workspace),
     staleTime: minute,
   })
+
+/** The billing read, asked only where the server sells plans; elsewhere it stays without data. */
+export function useBilling(workspace: Workspace | undefined) {
+  const sells = useFeature("billing")
+  return useApiQuery({ ...billingQuery(workspace), enabled: sells && Boolean(workspace) })
+}
 
 /**
  * The bandwidth window: the server's when it sends one; else the plan period for monthly plans and
@@ -185,6 +192,20 @@ export async function openPortal(workspace: Workspace, key: string) {
 export function formatPrice(product: BillingProduct) {
   if (product.unit_amount === null) return "Price unavailable"
   return formatMoney(product.unit_amount, product.currency)
+}
+
+/**
+ * How much less a year of a plan costs than twelve months of it, in whole percent (rounded as the marketing site does).
+ * Undefined without both verified prices, or when a year saves nothing.
+ */
+export function yearlySaving(products: BillingProduct[] | undefined, type: "personal_subscription" | "team_subscription") {
+  const price = (interval: BillingInterval) =>
+    products?.find((p) => p.catalog_type === type && p.interval === interval && p.price_verified)?.unit_amount
+  const month = price("month")
+  const year = price("year")
+  if (!month || !year) return undefined
+  const off = Math.round((1 - year / (12 * month)) * 100)
+  return off > 0 ? off : undefined
 }
 
 /** The rows of a plan card, the same on every card. */

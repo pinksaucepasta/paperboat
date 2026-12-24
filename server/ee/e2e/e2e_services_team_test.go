@@ -49,7 +49,7 @@ func TestE2ETeamServices(t *testing.T) {
 		if err := find("personal"); err != nil {
 			return err
 		}
-		if err := e.teamWrite(owner, "team", "machine", "transfer-to-team", e2eTeam, machine.id, "--confirm", machine.id); err != nil {
+		if err := e.teamWrite(owner, "team", "machine", "transfer-to-team", e2eTeam, machine.id, "--yes"); err != nil {
 			return err
 		}
 		return waitFor(30*time.Second, func() error { return find(e2eTeam) })

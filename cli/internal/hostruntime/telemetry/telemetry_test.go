@@ -92,7 +92,7 @@ func TestDefaultMetricVocabularyHasFixedCardinality(t *testing.T) {
 		{"paperboat_runtime_network_changes_total", map[string]string{"reason": "default_route", "action": "rebind"}},
 		{"paperboat_runtime_network_generation", nil},
 		{"paperboat_runtime_terminal_events_total", map[string]string{"event": "slow_consumer"}},
-		{"paperboat_runtime_delivery_total", map[string]string{"kind": "preview", "result": "failed"}},
+		{"paperboat_runtime_delivery_total", map[string]string{"kind": "tunnel", "result": "failed"}},
 		{"paperboat_runtime_cleanup_total", map[string]string{"kind": "upload", "result": "preserved"}},
 		{"paperboat_runtime_serve_events_total", map[string]string{"event": "lease_loss", "result": "expired"}},
 	}

@@ -15,9 +15,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
-/** A tunnel's or preview's IP rules: who may reach it by address, checked by the edge before your app. */
-export function IpRules({ kind, id }: { kind: "tunnel" | "preview"; id: string }) {
-  const query = useApiQuery(ipRulesQuery(kind, id))
+/** A tunnel's IP rules: who may reach it by address, checked by the edge before your app. */
+export function IpRules({ id }: { id: string }) {
+  const query = useApiQuery(ipRulesQuery(id))
   const loading = (
     <div className="flex h-12 items-center border-b border-divider">
       <Skeleton className="h-4 w-48" />
@@ -30,7 +30,7 @@ export function IpRules({ kind, id }: { kind: "tunnel" | "preview"; id: string }
       </Section>
     )
   // A saved list remounts the form, so its draft starts from what the server holds.
-  return <RulesForm key={JSON.stringify(query.data)} kind={kind} id={id} saved={query.data} />
+  return <RulesForm key={JSON.stringify(query.data)} id={id} saved={query.data} />
 }
 
 /** What the saved lists miss because they name only one kind of address (the server's sentences). */
@@ -54,7 +54,7 @@ export function rulesSummary({ allow, deny }: Rules): string {
     .join(", ")
 }
 
-function RulesForm({ kind, id, saved }: { kind: "tunnel" | "preview"; id: string; saved: SavedRules }) {
+function RulesForm({ id, saved }: { id: string; saved: SavedRules }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useShellState<Rules>("tunnels/ip-rules.tsx:draft", {
     allow: saved.allow ?? [],
@@ -63,9 +63,9 @@ function RulesForm({ kind, id, saved }: { kind: "tunnel" | "preview"; id: string
   const [editing, setEditing] = useShellState("tunnels/ip-rules.tsx:editing", false)
   const dirty = JSON.stringify(draft) !== JSON.stringify({ allow: saved.allow ?? [], deny: saved.deny ?? [] })
   const save = useMutation({
-    mutationFn: () => saveIpRules(kind, id, draft),
+    mutationFn: () => saveIpRules(id, draft),
     onSuccess: async ({ notes }) => {
-      await queryClient.invalidateQueries({ queryKey: ["ip-rules", kind, id] })
+      await queryClient.invalidateQueries({ queryKey: ["ip-rules", id] })
       toast.success("IP rules saved", { description: notes.join(" ") || undefined })
     },
   })

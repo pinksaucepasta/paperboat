@@ -582,7 +582,7 @@ func TestChosenServerOnlyPinsItsOwnDomain(t *testing.T) {
 // the device once compared with "active", so no machine ever offered a terminal or took files (pbvm2, 2026-12-15).
 func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 	// One machine exactly as the test server listed it to its account.
-	const listed = `{"permissions":["terminal","exec","managed_ssh","files","preview_manage","tunnel_manage","private_access"],
+	const listed = `{"permissions":["terminal","exec","managed_ssh","files","tunnel_manage","private_access"],
 		"id":"machine_83d685c7","alias":"mobiletest-m1","state":"online","online":true,"platform":"linux",
 		"capabilities":{"file_receive":{"configured":true,"observed":true},"terminal_host":{"configured":true,"observed":true}},
 		"assigned_ip":"127.100.1.1"}`

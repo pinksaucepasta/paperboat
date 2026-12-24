@@ -9,16 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/admission"
-	"github.com/pinksaucepasta/paperboat/server/internal/limits"
-	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
-	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
-	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
-	"github.com/pinksaucepasta/paperboat/shared/edgeports"
-	"github.com/pinksaucepasta/paperboat/shared/installline"
-	"github.com/pinksaucepasta/paperboat/shared/peeridentity"
-	"github.com/pinksaucepasta/paperboat/shared/sshnames"
-	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -29,6 +19,17 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
+	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installline"
+	"github.com/pinksaucepasta/paperboat/shared/peeridentity"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
 type Environment string
@@ -81,7 +82,7 @@ type Config struct {
 	Environment            Environment       `json:"environment"`
 	// LogLevel is the lowest level the server writes. Every answered request is a Debug line.
 	LogLevel slog.Level `json:"log_level"`
-	// Domain is the preview and tunnel domain, the one domain every other public name derives from (domain.go).
+	// Domain is the tunnel domain, the one domain every other public name derives from (domain.go).
 	// Required in production.
 	Domain string `json:"domain"`
 	// StateDirectory holds the keys the server makes itself (state.go), created once with mode 0600. Empty: nothing is
@@ -114,7 +115,6 @@ type Config struct {
 	ManagedSSH        ManagedSSH       `json:"managed_ssh"`
 	BreakGlass        BreakGlass       `json:"break_glass"`
 	TerminalSessions  TerminalSessions `json:"terminal_sessions"`
-	Preview           Preview          `json:"preview"`
 	Tunnel            Tunnel           `json:"tunnel"`
 	TestFixtures      TestFixtures     `json:"test_fixtures"`
 	Certificates      Certificates     `json:"certificates"`
@@ -138,19 +138,21 @@ type Config struct {
 type HTTPConfig struct {
 	BrowserLoginOrigin string `json:"browser_login_origin"`
 	// BrowserLoginExtraOrigins are further consoles that may sign in (a dev console next to the production one); the primary is
-	// BrowserLoginOrigin, the one clients and links name and the only one edges send browsers to for a preview or tunnel
+	// BrowserLoginOrigin, the one clients and links name and the only one edges send browsers to for a tunnel
 	// sign-in. PAPERBOAT_BROWSER_LOGIN_ORIGIN takes them as a comma list.
-	BrowserLoginExtraOrigins []string      `json:"browser_login_extra_origins"`
-	Address                  string        `json:"address"`
-	PublicBaseURL            string        `json:"public_base_url"`
-	AllowedOrigins           []string      `json:"allowed_origins"`
-	ReadHeaderTimeout        time.Duration `json:"read_header_timeout"`
-	RequestTimeout           time.Duration `json:"request_timeout"`
-	ShutdownTimeout          time.Duration `json:"shutdown_timeout"`
-	IdleTimeout              time.Duration `json:"idle_timeout"`
-	MaxHeaderBytes           int           `json:"max_header_bytes"`
-	MaxBodyBytes             int64         `json:"max_body_bytes"`
-	TrustedProxyCIDRs        []string      `json:"trusted_proxy_cidrs"`
+	BrowserLoginExtraOrigins []string `json:"browser_login_extra_origins"`
+	Address                  string   `json:"address"`
+	PublicBaseURL            string   `json:"public_base_url"`
+	AllowedOrigins           []string `json:"allowed_origins"`
+	// AdminOrigin is the admin panel's address, for the links that open it and for sign-in providers (PAPERBOAT_ADMIN_ORIGIN).
+	AdminOrigin       string        `json:"admin_origin"`
+	ReadHeaderTimeout time.Duration `json:"read_header_timeout"`
+	RequestTimeout    time.Duration `json:"request_timeout"`
+	ShutdownTimeout   time.Duration `json:"shutdown_timeout"`
+	IdleTimeout       time.Duration `json:"idle_timeout"`
+	MaxHeaderBytes    int           `json:"max_header_bytes"`
+	MaxBodyBytes      int64         `json:"max_body_bytes"`
+	TrustedProxyCIDRs []string      `json:"trusted_proxy_cidrs"`
 }
 
 // NormalizeIssuer returns the canonical server identity used in CLI
@@ -378,12 +380,6 @@ type TerminalSessions struct {
 	OperationMaxAge time.Duration `json:"operation_max_age"`
 }
 
-type Preview struct {
-	BaseDomain string `json:"base_domain"`
-	// SharedFileMaxBytes is the largest Inbox file that can be shared as a link (a file preview).
-	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
-}
-
 // TestFixtures confines the final re-check runner's DNS records: names must sit under Domain, in the Cloudflare zone
 // ZoneID (the server's own DNS token writes them). The runner's token is Secrets.TestFixturesToken; without it nothing
 // is mounted.
@@ -393,6 +389,8 @@ type TestFixtures struct {
 
 type Tunnel struct {
 	BaseDomain string `json:"base_domain"`
+	// SharedFileMaxBytes is the largest Inbox file that can be shared as a link.
+	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
 	// ReservedSubdomains are labels under BaseDomain no tunnel owner may choose as their address (our own
 	// hostnames and names that read as official). Replacing the list in the configuration replaces these.
 	ReservedSubdomains []string `json:"reserved_subdomains"`
@@ -435,7 +433,7 @@ type Certificates struct {
 	// DNSWriteBase, when set, confines every DNS write to TXT records at or under this name
 	// (a staging server sharing a key with a production zone).
 	DNSWriteBase string `json:"dns_write_base"`
-	// ManageEdgeWildcards makes the server publish the preview and runtime wildcard names (A/AAAA of every ready,
+	// ManageEdgeWildcards makes the server publish the tunnel and runtime wildcard names (A/AAAA of every ready,
 	// non-draining managed edge). A hand-made wildcard record makes the first publication conflict until it is deleted.
 	ManageEdgeWildcards             bool          `json:"manage_edge_wildcards"`
 	CAAResolver                     string        `json:"caa_resolver"`
@@ -714,8 +712,7 @@ func Default() Config {
 		BreakGlass:        BreakGlass{PickupThreshold: 0.9, PickupTimeout: 20 * time.Minute, OnlineWindow: 2 * time.Hour, MintDrain: 65 * time.Minute, Batch: 500, Interval: 2 * time.Second},
 		UserMachines:      UserMachines{PairingLifetime: 10 * time.Minute, OfflineAfter: 90 * time.Second, ExpiredAccessSessionRetention: 7 * 24 * time.Hour, AllowedPlatforms: []string{"darwin", "linux", "windows"}, RuntimeListenPort: 38080},
 		TerminalSessions:  TerminalSessions{OperationTimeout: 15 * time.Second, RetryBackoff: time.Second, WorkerInterval: time.Second, MaxAttemptsBeforeAlert: 10, OperationMaxAge: 30 * 24 * time.Hour},
-		Preview:           Preview{BaseDomain: "preview.localhost", SharedFileMaxBytes: 2 << 30},
-		Tunnel:            Tunnel{BaseDomain: "tunnels.localhost", ReservedSubdomains: defaultReservedSubdomains(), AddressMoveTimeout: 5 * time.Minute, AddressCooldown: 24 * time.Hour},
+		Tunnel:            Tunnel{BaseDomain: "tunnel.localhost", SharedFileMaxBytes: 2 << 30, ReservedSubdomains: defaultReservedSubdomains(), AddressMoveTimeout: 5 * time.Minute, AddressCooldown: 24 * time.Hour},
 		ConfigSync: ConfigSync{
 			Mode:             "disabled",
 			ManifestContract: "paperboat-manifest-v1", ManifestMaxBytes: 256 << 10,
@@ -732,7 +729,7 @@ func Default() Config {
 			MachinesURL:                "http://localhost:3000/dashboard/machines",
 			ClientID:                   "paperboat",
 			MintActiveKeyID:            "current",
-			AllowedScopes:              []string{"account:read", "clients:revoke", "machines:read", "machines:connect", "session:refresh", "diagnostics:upload", "previews:read", "previews:write", "tunnels:read", "tunnels:write", "operations:read", "operations:write"},
+			AllowedScopes:              []string{"account:read", "clients:revoke", "machines:read", "machines:connect", "session:refresh", "diagnostics:upload", "tunnels:read", "tunnels:write", "operations:read", "operations:write"},
 			DeviceGrantLifetime:        30 * time.Minute,
 			AccessTokenLifetime:        15 * time.Minute,
 			RefreshTokenLifetime:       peeridentity.MaxCertificateLifetime, // idle time a session survives: as long as a machine certificate lives
@@ -851,6 +848,9 @@ func (c Config) Validate() error {
 	if c.HTTP.MaxHeaderBytes <= 0 {
 		errs = append(errs, fmt.Errorf("http.max_header_bytes must be positive"))
 	}
+	if origin, e := url.Parse(c.HTTP.AdminOrigin); c.HTTP.AdminOrigin != "" && (e != nil || origin.Scheme != "https" && (origin.Scheme != "http" || c.Environment == EnvironmentProduction) || c.HTTP.AdminOrigin != strings.ToLower(origin.Scheme+"://"+origin.Host)) {
+		errs = append(errs, fmt.Errorf("PAPERBOAT_ADMIN_ORIGIN must be an origin as a browser sends it, such as https://admin.example.com"))
+	}
 	for _, loginOrigin := range append([]string{c.HTTP.BrowserLoginOrigin}, c.HTTP.BrowserLoginExtraOrigins...) {
 		if loginOrigin == "" {
 			continue
@@ -866,14 +866,12 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("http.browser_login_origin must be written as a browser sends it: lower case, no default port, no trailing dot"))
 			continue
 		}
-		// The console must not live inside a preview or tunnel domain: those hosts run customer apps. A reserved
-		// label directly under it (app.<domain> on a one-domain install) is no customer app: no tunnel or preview
-		// can take it, and the session cookies are __Host- cookies a sibling host cannot set.
-		for _, domain := range []string{c.Preview.BaseDomain, c.Tunnel.BaseDomain} {
-			label, inside := strings.CutSuffix(origin.Hostname(), "."+domain)
-			if domain != "" && (origin.Hostname() == domain || inside && (strings.Contains(label, ".") || !slices.Contains(c.Tunnel.ReservedSubdomains, label))) {
-				errs = append(errs, fmt.Errorf("http.browser_login_origin must not be inside a preview or tunnel domain"))
-			}
+		// The console must not live inside the tunnel domain: its hosts run customer apps. A reserved label directly
+		// under it (app.<domain> on a one-domain install) is no customer app: no tunnel can take it, and the session
+		// cookies are __Host- cookies a sibling host cannot set.
+		label, inside := strings.CutSuffix(origin.Hostname(), "."+c.Tunnel.BaseDomain)
+		if c.Tunnel.BaseDomain != "" && (origin.Hostname() == c.Tunnel.BaseDomain || inside && (strings.Contains(label, ".") || !slices.Contains(c.Tunnel.ReservedSubdomains, label))) {
+			errs = append(errs, fmt.Errorf("http.browser_login_origin must not be inside the tunnel domain"))
 		}
 	}
 	if c.HTTP.MaxBodyBytes <= 0 {
@@ -945,19 +943,16 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.RuntimeBaseDomain) == "" || c.UserMachines.RuntimeListenPort < 1024 {
 			errs = append(errs, fmt.Errorf("the user-machine runtime route is required in production"))
 		}
-		// An edge refuses to start with a runtime domain equal to, inside or above the preview or tunnel domain, and the
-		// server hands these three to every edge it enrols: fail here, naming the setting, not on the edge.
-		if err := edgeports.CheckRouteDomains(c.Preview.BaseDomain, c.Tunnel.BaseDomain, c.RuntimeBaseDomain); err != nil {
-			errs = append(errs, fmt.Errorf("runtime_base_domain (PAPERBOAT_RUNTIME_BASE_DOMAIN) overlaps the preview or tunnel domain (PAPERBOAT_DOMAIN sets both; set PAPERBOAT_RUNTIME_BASE_DOMAIN to a name outside it): %w", err))
-		}
-		if c.Preview.BaseDomain != c.Tunnel.BaseDomain {
-			errs = append(errs, fmt.Errorf("separate tunnel domain not supported yet; set the tunnel domain (%s) equal to the preview domain (%s): the platform certificate and wildcard DNS cover one preview and tunnel domain", c.Tunnel.BaseDomain, c.Preview.BaseDomain))
+		// An edge refuses to start with a runtime domain equal to, inside or above the tunnel domain, and the
+		// server hands both to every edge it enrols: fail here, naming the setting, not on the edge.
+		if err := edgeports.CheckRouteDomains(c.Tunnel.BaseDomain, c.RuntimeBaseDomain); err != nil {
+			errs = append(errs, fmt.Errorf("runtime_base_domain (PAPERBOAT_RUNTIME_BASE_DOMAIN) overlaps the tunnel domain (PAPERBOAT_DOMAIN sets both; set PAPERBOAT_RUNTIME_BASE_DOMAIN to a name outside it): %w", err))
 		}
 		if strings.TrimSpace(c.ReleaseBaseURL) == "" {
 			errs = append(errs, fmt.Errorf("release_base_url (PAPERBOAT_RELEASE_BASE_URL) is required in production: build the image with PAPERBOAT_DEFAULT_RELEASE_BASE_URL or set it"))
 		}
-		if strings.TrimSpace(c.Preview.BaseDomain) == "" || strings.TrimSpace(c.Tunnel.BaseDomain) == "" {
-			errs = append(errs, fmt.Errorf("preview and tunnel base domains are required in production"))
+		if strings.TrimSpace(c.Tunnel.BaseDomain) == "" {
+			errs = append(errs, fmt.Errorf("tunnel.base_domain (PAPERBOAT_TUNNEL_BASE_DOMAIN) is required in production"))
 		}
 	}
 	if c.ReleaseDirectory != "" && !filepath.IsAbs(c.ReleaseDirectory) {
@@ -980,8 +975,8 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("terminal_sessions limits and timings must be positive"))
 	}
 
-	if c.Preview.SharedFileMaxBytes < 1<<20 || c.Preview.SharedFileMaxBytes > 1<<40 {
-		errs = append(errs, fmt.Errorf("preview.shared_file_max_bytes must be between 1 MiB and 1 TiB"))
+	if c.Tunnel.SharedFileMaxBytes < 1<<20 || c.Tunnel.SharedFileMaxBytes > 1<<40 {
+		errs = append(errs, fmt.Errorf("tunnel.shared_file_max_bytes must be between 1 MiB and 1 TiB"))
 	}
 	if c.ConfigSync.MaxFileBytes < 1 || c.ConfigSync.MaxFileBytes > 100<<20 ||
 		c.ConfigSync.MaxBatchBytes < c.ConfigSync.MaxFileBytes || c.ConfigSync.MaxBatchBytes > 500<<20 ||
@@ -1007,7 +1002,7 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.CLIAuth.VerificationURL) == "" || strings.TrimSpace(c.CLIAuth.MachinesURL) == "" || strings.TrimSpace(c.CLIAuth.ClientID) == "" || len(c.CLIAuth.AllowedScopes) == 0 {
 		errs = append(errs, fmt.Errorf("cli_auth verification_url, machines_url, client_id, and allowed_scopes are required"))
 	}
-	for _, requiredScope := range []string{"machines:read", "machines:connect", "previews:read", "previews:write", "tunnels:read", "tunnels:write", "operations:read", "operations:write"} {
+	for _, requiredScope := range []string{"machines:read", "machines:connect", "tunnels:read", "tunnels:write", "operations:read", "operations:write"} {
 		found := false
 		for _, configuredScope := range c.CLIAuth.AllowedScopes {
 			if configuredScope == requiredScope {
@@ -1088,9 +1083,6 @@ func (c Config) Validate() error {
 		if _, err := sshnames.New(c.LocalAccessBaseDomain, c.PublishedSSHEndings()); err != nil {
 			errs = append(errs, fmt.Errorf("ssh_endings: %w", err))
 		}
-	}
-	if !validEndpointBaseDomain(c.Preview.BaseDomain) {
-		errs = append(errs, fmt.Errorf("preview.base_domain must be a DNS hostname"))
 	}
 	if !validEndpointBaseDomain(c.Tunnel.BaseDomain) {
 		errs = append(errs, fmt.Errorf("tunnel.base_domain must be a DNS hostname"))

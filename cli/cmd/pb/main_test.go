@@ -492,7 +492,6 @@ func TestGroupsExecuteDeclaredFlagsIntoActions(t *testing.T) {
 		wantStrings map[string]string
 		wantBools   map[string]bool
 	}{
-		{name: "auth login json", source: authCobraCommand, child: "login", args: []string{"login", "--json"}, wantBools: map[string]bool{"json": true}},
 		{name: "auth status json", source: authCobraCommand, child: "status", args: []string{"status", "--json"}, wantBools: map[string]bool{"json": true}},
 		{name: "config show json", source: configCobraCommand, child: "show", args: []string{"show", "--json"}, wantBools: map[string]bool{"json": true}},
 	}

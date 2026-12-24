@@ -11,11 +11,11 @@ import (
 
 // What a workspace domain is for, chosen when it is added.
 const (
-	DomainForTunnels = "tunnels" // public names of tunnels and previews
+	DomainForTunnels = "tunnels" // public names of tunnels
 	DomainForPrivate = "private" // the machines' names on the workspace's own computers and phones
 )
 
-// WorkspaceDomain is a domain added to the active workspace (GET/POST /v1/domains). Tunnel and preview
+// WorkspaceDomain is a domain added to the active workspace (GET/POST /v1/domains). Tunnel and temporary tunnel
 // hostnames one level under a verified domain use it without a DNS step of their own.
 type WorkspaceDomain struct {
 	ID          string                  `json:"id"`
@@ -56,7 +56,7 @@ type WorkspaceDomainFailure struct {
 }
 
 type WorkspaceDomainUse struct {
-	Kind             string `json:"kind"` // tunnel or preview
+	Kind             string `json:"kind"` // tunnel
 	ID               string `json:"id"`
 	Name             string `json:"name"`
 	Hostname         string `json:"hostname"`

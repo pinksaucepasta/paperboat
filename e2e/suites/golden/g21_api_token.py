@@ -67,7 +67,7 @@ def run(t):
         t.check(REFUSED.search(text), f'the refusal does not say the token is no longer valid: {text[-600:]!r}')
 
     with t.step('a new sign-in with the revoked token is refused'):
-        consumer.pb('auth', 'logout', timeout=60)
+        consumer.pb('logout', timeout=60)
         again = consumer.pb('login', '--api-token', '-', '--json', input=token + '\n', timeout=120)
         t.check(again.code != 0, 'signing in with a revoked token succeeded')
         t.check(token not in again.stdout + again.stderr, 'the refusal printed the token')

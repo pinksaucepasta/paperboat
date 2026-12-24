@@ -14,6 +14,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`h-full antialiased ${fontClasses}`}
     >
+      {/* The installation's public settings, before the app's own scripts read them. */}
+      <head>
+        {/* eslint-disable-next-line @next/next/no-sync-scripts -- it must run before the app does */}
+        <script src="/runtime-config.js" />
+      </head>
       <body className="min-h-full">
         <Providers>{children}</Providers>
       </body>

@@ -5,7 +5,8 @@ import { api, apiAction, ApiError, idempotencyKey, type Data, type Schemas, type
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { normalizeName } from "@/lib/enrollment"
 import { queryKeys } from "@/lib/query-keys"
-import { pauseTunnelById, stopPreview } from "@/lib/tunnels"
+import { closedPorts, settling, ufwLine, updating, validRegionId } from "@/lib/selfhost"
+import { pauseTunnelById, stopTunnel } from "@/lib/tunnels"
 
 /*
  * A workspace's own servers (`/v1/selfhost/...`), each in a region the owner names (servers of one region back each other up).
@@ -31,7 +32,7 @@ export function scopeOf(workspace: Workspace | undefined) {
     : { kind: "account" as const, id: undefined }
 }
 
-const scopeQuery = (scope: ReturnType<typeof scopeOf>) =>
+export const scopeQuery = (scope: ReturnType<typeof scopeOf>) =>
   new URLSearchParams({ scope_kind: scope.kind, ...(scope.id && { scope_id: scope.id }) })
 
 export const networkKeys = {
@@ -117,19 +118,21 @@ const write = <T>(path: string, method: string, body?: unknown) =>
 export const createJoin = (scope: ReturnType<typeof scopeOf>, server: { region: string; id: string; name: string }) =>
   write<Join>(`selfhost/joins?${scopeQuery(scope)}`, "POST", server)
 
-const serverPath = (server: Server) => `selfhost/servers/${encodeURIComponent(server.server_id)}`
+type Scope = ReturnType<typeof scopeOf>
+/** One node as the workspace `scope` has it: without the scope the server takes the signed-in person's own. */
+const serverPath = (id: string, action: string, scope: Scope) => `selfhost/servers/${encodeURIComponent(id)}${action}?${scopeQuery(scope)}`
 
 /** Renames a server or changes what it runs. A role that is turned off first moves its work to your other servers. */
-export const changeServer = (server: Server, change: Schemas["SelfhostServerChange"]) =>
-  write<Server>(serverPath(server), "PATCH", change)
+export const changeServer = (scope: Scope, server: { server_id: string }, change: Schemas["SelfhostServerChange"]) =>
+  write<Server>(serverPath(server.server_id, "", scope), "PATCH", change)
 
-export const removeServer = (server: Server) => write(serverPath(server), "DELETE")
+export const removeServer = (scope: Scope, server: { server_id: string }) => write(serverPath(server.server_id, "", scope), "DELETE")
 
 /** Asks the server to update to the newest release at its next check-in (within a minute). */
-export const updateServer = (server: Server) => write<Server>(`${serverPath(server)}/update`, "POST", {})
+export const updateServer = (scope: Scope, server: { server_id: string }) => write<Server>(serverPath(server.server_id, "/update", scope), "POST", {})
 
 /** Looks at the server's ports from outside; the server does its part within about a minute. */
-export const checkPorts = (server: Server) => write<Server>(`${serverPath(server)}/port-check`, "POST", {})
+export const checkPorts = (scope: Scope, server: { server_id: string }) => write<Server>(serverPath(server.server_id, "/port-check", scope), "POST", {})
 
 /** Creates a region; its ID never changes (409 `region_exists`: the ID is taken, or the name, which it then names). */
 export const createRegion = (scope: ReturnType<typeof scopeOf>, name: string, id: string) =>
@@ -141,7 +144,7 @@ export const regionIdFor = (name: string) =>
     .replace(/^[^a-z]+/, "")
     .slice(0, 40)
     .replace(/-+$/, "")
-export const validRegionId = (id: string) => /^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id)
+export { closedPorts, ufwLine, updating, validRegionId }
 
 /** Renames only the display name; the slug, machines, pairs and pools are untouched. */
 export const renameRegion = (scope: ReturnType<typeof scopeOf>, region: Region, name: string) =>
@@ -157,28 +160,6 @@ export const deleteRegion = (scope: ReturnType<typeof scopeOf>, region: Region) 
  */
 export const refreshNetwork = (queryClient: QueryClient) =>
   Promise.all([["selfhost"], ["relays"], ["edges"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })))
-
-/** An update the server is still running (it reports each step). */
-export const updating = (server: Server) =>
-  Boolean(server.update && !["succeeded", "rolled_back", "failed"].includes(server.update.state))
-
-/** Something about the server changes by itself soon. */
-const settling = (server: Server) =>
-  updating(server) || server.ports.checking || Boolean(server.tunnels.until ?? server.relay.until)
-
-/** The ports that must be open and are not. */
-export const closedPorts = (ports: ServerPort[]) => ports.filter((port) => port.state === "closed" && !port.optional)
-
-/** The command that lets a server's ports in with ufw. */
-export function ufwLine(ports: ServerPort[]) {
-  const rule = (protocol: string) => {
-    const open = [
-      ...new Set(ports.filter((port) => port.protocol === protocol).map((port) => port.ports.replace("-", ":"))),
-    ]
-    return open.length ? [`sudo ufw allow proto ${protocol} to any port ${open.join(",")}`] : []
-  }
-  return [...rule("tcp"), ...rule("udp")].join(" && ")
-}
 
 export const savePool = (capability: Capability, scope: ReturnType<typeof scopeOf>, pool: Pool) => {
   const effective = capability === "relay" ? scopeOf(undefined) : scope
@@ -210,7 +191,7 @@ export type EdgePair = Data<"/v1/edges/pair">
 export type PairKind = EdgePair["kind"]
 
 /**
- * The workspace's pair of regions (where its tunnels and previews are served); null while none is
+ * The workspace's pair of regions (where its tunnels are served); null while none is
  * assigned (404 edge_pair_unassigned). Machines pick between the two by what they measure.
  */
 export const edgePairQuery = (workspace: string) =>
@@ -237,21 +218,21 @@ export const saveEdgePair = (workspace: string, choice: PairChoice) =>
     fallback_region: choice.fallbackRegion,
   })
 
-/** A preview or tunnel still running on the current edges: what blocks a switch (409 previews_running). */
-export type LiveItem = { kind: "preview" | "tunnel"; id: string; name: string }
+/** A tunnel still running on the current edges: what blocks a switch (409 tunnels_running). */
+export type LiveItem = { id: string; name: string; /** It ends when it is stopped; the others are paused. */ temporary?: boolean }
 
-/** What the server refused a switch for, from its 409 `previews_running` error; undefined for any other error. */
+/** What the server refused a switch for, from its 409 `tunnels_running` error; undefined for any other error. */
 export function liveOf(error: unknown): { count: number; items: LiveItem[] } | undefined {
-  if (!(error instanceof ApiError) || error.code !== "previews_running") return undefined
+  if (!(error instanceof ApiError) || error.code !== "tunnels_running") return undefined
   const details = (error.details ?? {}) as { count?: number; items?: LiveItem[] }
   const items = Array.isArray(details.items) ? details.items : []
   return { count: Number(details.count ?? items.length), items }
 }
 
-/** Ends what is running: previews stop, tunnels pause (they keep their routes). Every item is tried; the first failure is thrown after. */
+/** Ends what is running: temporary tunnels stop, the others pause (they keep their routes). Every item is tried; the first failure is thrown after. */
 async function stopLive(items: LiveItem[]) {
   const results = await Promise.allSettled(
-    items.map((item) => (item.kind === "preview" ? stopPreview(item.id) : pauseTunnelById(item.id))),
+    items.map((item) => (item.temporary ? stopTunnel(item.id) : pauseTunnelById(item.id))),
   )
   const failed = results.find((result) => result.status === "rejected")
   if (failed) throw failed.reason

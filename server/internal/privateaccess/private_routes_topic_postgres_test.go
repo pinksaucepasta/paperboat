@@ -69,8 +69,8 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 		t.Fatal("serving the route did not publish private_routes")
 	}
 	// No change: lease renewal, observation refresh and a carrier renewal that only moves expires_at.
-	exec(`UPDATE paperboat.preview_leases SET lease_deadline=lease_deadline+interval '1 minute', last_renewed_at=now() WHERE id=$1`, f.previewID)
-	exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_at=now() WHERE endpoint_id=$1`, f.previewID)
+	exec(`UPDATE paperboat.tunnel_leases SET lease_deadline=lease_deadline+interval '1 minute', last_renewed_at=now() WHERE tunnel_id=$1`, f.leaseID)
+	exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_at=now() WHERE endpoint_id=$1`, f.leaseID)
 	exec(`UPDATE paperboat.runtime_carrier_attachments SET expires_at=expires_at+interval '1 minute', admission=jsonb_set(admission,'{expires_at}','"2099-01-01T00:00:00Z"') WHERE machine_id=$1`, f.hostID)
 	if got := generation(f.accountID); got != base {
 		t.Fatalf("time-only refreshes moved private_routes %d -> %d", base, got)
@@ -91,15 +91,15 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 	for _, step := range []struct{ name, change string }{
 		{"edge stops serving it", `UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1`},
 		{"edge serves it again", `UPDATE paperboat.endpoint_edge_assignments SET observed_ready=true WHERE endpoint_id=$1`},
-		{"audience changes", `UPDATE paperboat.endpoints SET access_mode='public' WHERE id=$1`},
+		{"audience changes", `UPDATE paperboat.endpoints SET access_mode='public' WHERE tunnel_id=$1`},
 		{"route hostname changes", `UPDATE paperboat.endpoint_routes SET hostname='moved-'||hostname, revision=revision+1 WHERE endpoint_id=$1`},
-		{"preview stops", `UPDATE paperboat.preview_leases SET terminal_state='stopped',stopped_at=now() WHERE id=$1`},
+		{"tunnel ends", `UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`},
 	} {
 		name, change := step.name, step.change
 		before := generation(f.accountID)
 		waiting := wait()
 		started := time.Now()
-		exec(change, f.previewID)
+		exec(change, f.leaseID)
 		select {
 		case changed := <-waiting:
 			if changed[machineevents.TopicPrivateRoutes] <= before || time.Since(started) > 3*time.Second {
@@ -109,18 +109,18 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 			t.Fatalf("%s: waiter was not woken", name)
 		}
 	}
-	// Nobody opens a public preview through a machine: its changes wake the app's wait, never the account's machines.
-	exec(`UPDATE paperboat.preview_leases SET access_mode='public' WHERE id=$1`, f.previewID)
+	// Nobody opens a public tunnel through a machine: its changes wake the app's wait, never the account's machines.
+	exec(`UPDATE paperboat.tunnels SET access_mode='public' WHERE id=$1`, f.leaseID)
 	before := generation(f.accountID)
-	app, err := hub.WaitAccount(ctx, f.accountID, map[string]int64{machineevents.TopicPreviewRoutes: 0}, time.Second)
-	if err != nil || app[machineevents.TopicPreviewRoutes] == 0 {
+	app, err := hub.WaitAccount(ctx, f.accountID, map[string]int64{machineevents.TopicTunnelRoutes: 0}, time.Second)
+	if err != nil || app[machineevents.TopicTunnelRoutes] == 0 {
 		t.Fatalf("app baseline = %v, %v", app, err)
 	}
 	for _, change := range []string{
 		`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1`,
 		`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=true WHERE endpoint_id=$1`,
-		`UPDATE paperboat.runtime_carrier_attachments SET edge_process_epoch=edge_process_epoch||'x' WHERE machine_id=(SELECT agent_machine_id FROM paperboat.endpoints WHERE id=$1)`,
-		`UPDATE paperboat.endpoints SET desired_state='removed' WHERE id=$1`,
+		`UPDATE paperboat.runtime_carrier_attachments SET edge_process_epoch=edge_process_epoch||'x' WHERE machine_id=(SELECT agent_machine_id FROM paperboat.endpoints WHERE tunnel_id=$1)`,
+		`UPDATE paperboat.endpoints SET desired_state='removed' WHERE tunnel_id=$1`,
 	} {
 		changed := make(chan map[string]int64, 1)
 		go func() {
@@ -128,10 +128,10 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 			changed <- got
 		}()
 		time.Sleep(200 * time.Millisecond)
-		exec(change, f.previewID)
+		exec(change, f.leaseID)
 		select {
 		case got := <-changed:
-			if got[machineevents.TopicPreviewRoutes] <= app[machineevents.TopicPreviewRoutes] {
+			if got[machineevents.TopicTunnelRoutes] <= app[machineevents.TopicTunnelRoutes] {
 				t.Fatalf("%s: the app's wait answered %v", change, got)
 			}
 			app = got
@@ -140,12 +140,12 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 		}
 	}
 	if got := generation(f.accountID); got != before {
-		t.Fatalf("changes of a public preview moved private_routes %d -> %d", before, got)
+		t.Fatalf("changes of a public tunnel moved private_routes %d -> %d", before, got)
 	}
 	// It becomes private again: every machine must hear of it.
-	exec(`UPDATE paperboat.endpoints SET access_mode='private' WHERE id=$1`, f.previewID)
+	exec(`UPDATE paperboat.endpoints SET access_mode='private' WHERE tunnel_id=$1`, f.leaseID)
 	if got := generation(f.accountID); got <= before {
-		t.Fatal("a preview made private did not move private_routes")
+		t.Fatal("a tunnel made private did not move private_routes")
 	}
 	if got := generation(f.otherAccountID); got != 0 {
 		t.Fatalf("another account's private_routes moved to %d", got)

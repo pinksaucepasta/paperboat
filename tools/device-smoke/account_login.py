@@ -83,7 +83,6 @@ def remote_login(pb, arguments):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--auth-alias', action='store_true')
     parser.add_argument('--reauth', action='store_true')
     args = parser.parse_args()
     pb = winhost.pb_path()
@@ -91,14 +90,13 @@ def main():
     current = invoke(pb, 'auth', 'status', '--json')
     if not current['signed_in'] or current['account']['id'] != enrolled['account_id']:
         raise RuntimeError('sign-in test requires the enrolled machine account')
-    prefix = ['auth'] if args.auth_alias else []
     if not args.reauth:
-        logout = invoke(pb, *prefix, 'logout', '--json')
+        logout = invoke(pb, 'logout', '--json')
         if logout['signed_out'] is not True or logout['server_revocation'] != 'complete':
             raise RuntimeError('logout did not confirm local and server revocation')
         if invoke(pb, 'auth', 'status', '--json')['signed_in'] is not False:
             raise RuntimeError('auth status remained signed in after logout')
-    login = [*prefix, 'login', '--no-browser', '--json']
+    login = ['login', '--no-browser', '--json']
     if args.reauth:
         login.append('--reauth')
     (remote_login if winhost.device() else local_login)(pb, login)
@@ -111,7 +109,7 @@ def main():
     if invoke(pb, 'doctor', '--json')['overall'] != 'healthy':
         raise RuntimeError('machine did not remain healthy after login/logout')
     result = {'check': 'browser-login', 'status': 'PASS',
-              'command': 'auth login' if args.auth_alias else 'login',
+              'command': 'login',
               'same_enrolled_account': True, 'enrollment_preserved': True,
               'mode': 'reauth' if args.reauth else 'logout-login', 'signed_in': True}
     if not args.reauth:

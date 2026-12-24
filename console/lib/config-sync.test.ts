@@ -1,13 +1,5 @@
 import { expect, test } from "bun:test"
-import { configSyncRule, errorDetail, machinesStop } from "@/lib/config-sync"
-
-test("a team repository's copied rule names its address and branch for every machine", () => {
-  expect(JSON.parse(configSyncRule({ url: "https://github.example.test/acme/dotfiles.git", default_branch: "trunk" }))).toEqual({
-    dst: ["machine:*"],
-    repository: "https://github.example.test/acme/dotfiles.git",
-    branch: "trunk",
-  })
-})
+import { errorDetail, machinesStop } from "@/lib/config-sync"
 
 test("removing a team repository says how many machines stop syncing it", () => {
   expect(machinesStop(1)).toBe("1 machine stops syncing this repository. Files already on them stay.")

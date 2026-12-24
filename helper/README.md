@@ -2,8 +2,8 @@
 
 `pbh` installs and manages a self-hosted Paperboat relay and/or tunnel edge on one Linux host. The
 relay carries your machines' connections when they cannot reach each other directly; the edge serves
-your tunnels. Add a server in the console (Network, your region, Add server): it gives you one line to run on the server,
-which installs pbh and adds the server to that region. Then you choose there what it runs.
+your tunnels. Add a node in the console (Network, your region, Add node): it gives you one line to run on the machine,
+which installs pbh and adds the node to that region. Then you choose there what it runs.
 
 Requirements: Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64 or arm64, systemd, Docker (the installer adds it
 from Docker's official apt repository when missing), and public inbound connectivity.
@@ -16,7 +16,7 @@ curl -fsSL https://get.pprbt.dev/selfhost | sh                                  
 sudo pbh update                                                                    # the newest version later, keeps your data
 ```
 
-The token is for one server and lasts one hour. The console shows which ports the server's firewall must let in, and checks
+The token is for one node and lasts one hour. The console shows which ports the node's firewall must let in, and checks
 them from outside once it is added.
 Ports, certificates, DNS and flood protection are described in [deploy/README.md](deploy/README.md).
 
@@ -132,14 +132,13 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 
 | Command | What it does |
 |---|---|
-| `pbh install` | Install or upgrade the node and its systemd service (`paperboat-selfhost.service`). |
-| `pbh selfhost code` | Print the claim address and a fresh single-use code. |
+| `pbh install` | Add this machine as a node with an install line, or upgrade the node and its systemd service (`paperboat-selfhost.service`). |
 | `pbh status` | Show the service state. |
 | `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |
 | `pbh journal [part]` | Size the host journal that keeps the containers' logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a container part, print its Docker logging as JSON. |
 | `pbh restart [part]` | Restart the service, or only one part. |
 | `pbh update` | Update to the newest signed release on a server, to the version its server runs on a node, or to `--to`; every stable version stays installable (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--abort`. |
-| `pbh doctor` | Check that the parts on this machine run, and with an edge or relay that it can serve public tunnel ports (firewall, connection limits, reachability from the control plane). |
+| `pbh doctor` | Check that the parts on this machine run, and with an edge or relay that it can serve public tunnel ports (firewall, connection limits, reachability from the control plane). On the server's own machine the provider's firewall can't be checked: it lists the ports to open there. |
 | `pbh uninstall` | Remove the service and containers, keeping identity and configuration unless `--remove-data` is given (it asks first; `--yes` for scripts). |
 | `pbh serve` | Run the node in the foreground; the systemd unit runs this. |
 | `pbh check-host`, `pbh version` | Check that the host is supported; print the version. |

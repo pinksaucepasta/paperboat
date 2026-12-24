@@ -287,7 +287,7 @@ func configConflictLines(item api.ConfigSyncEnvironmentState) []string {
 
 func configConflictCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "conflict", Short: "Inspect and resolve configuration conflicts"}
-	list := &cobra.Command{Use: "list [environment]", Short: "List current path conflicts", Args: commandArgs(cobra.MaximumNArgs(1)), RunE: actionRun(configConflictList)}
+	list := &cobra.Command{Use: "list [machine]", Short: "List current path conflicts", Args: commandArgs(cobra.MaximumNArgs(1)), RunE: actionRun(configConflictList)}
 	list.Flags().Bool("json", false, "print JSON")
 	show := &cobra.Command{Use: "show <machine> <path>", Short: "Show a current path conflict", Args: commandArgs(cobra.ExactArgs(2)), RunE: actionRun(configConflictShow)}
 	show.Flags().Bool("json", false, "print JSON")
@@ -525,9 +525,9 @@ func selectConfigEnvironments(items []api.ConfigSyncEnvironmentState, requested 
 		return matches, nil
 	}
 	if len(matches) > 1 {
-		return nil, configSyncRefusal(fmt.Sprintf("Configuration environment %q is ambiguous; use its stable ID from `pb config status`.", requested))
+		return nil, configSyncRefusal(fmt.Sprintf("Configuration machine %q is ambiguous; use its stable ID from `pb config status`.", requested))
 	}
-	return nil, configSyncRefusal(fmt.Sprintf("Configuration environment %q was not found. Run `pb config status` to see the machines with configuration.", requested))
+	return nil, configSyncRefusal(fmt.Sprintf("Configuration machine %q was not found. Run `pb config status` to see the machines with configuration.", requested))
 }
 
 func findConfigConflict(item api.ConfigSyncEnvironmentState, requested string) (api.ConfigSyncPathSummary, error) {

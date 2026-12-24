@@ -82,10 +82,10 @@ loss, storage outage, or expiration; keep the local safe diagnostic export when 
 
 | Boundary | Evidence exported |
 | --- | --- |
-| Server control HTTP | Fixed product family (identity, accounts, teams, billing, admin, machines, terminal/SSH, environment, configuration, files, tunnels/previews, releases, edge/network, support), outcome and duration; safe PB reference and trace linkage |
+| Server control HTTP | Fixed product family (identity, accounts, teams, billing, admin, machines, terminal/SSH, environment, configuration, files, tunnels, releases, edge/network, support), outcome and duration; safe PB reference and trace linkage |
 | WorkOS, Stripe, GitHub and other configured provider clients | Dependency span and outcome/latency, without outgoing diagnostic headers or provider URLs/responses |
 | PostgreSQL | Query outcome and duration as child spans where an operation context exists; otherwise bounded independent operations; pool acquired/idle/total, acquire wait/cancellation snapshots; no SQL or arguments |
-| Background workers | Named start/termination/failure/cancellation and supervised panic evidence; DNS/certificate, preview lease, connector/configuration and health events from existing typed producers; team retention/entitlement/billing reconciliation results |
+| Background workers | Named start/termination/failure/cancellation and supervised panic evidence; DNS/certificate, temporary tunnel lease, connector/configuration and health events from existing typed producers; team retention/entitlement/billing reconciliation results |
 | Existing server metrics | All registered bounded metrics and platform counters: identity/connect, terminal operations/retries/snapshots, credentials/revocations, node/route/usage, DNS/certificates, connectors, streams/bytes/queues and request duration |
 | Process/exporter | Goroutines, heap bytes, local report drop and cleanup failure counts, plus per-signal configuration/status |
 | Native CLI/daemon | Fixed command outcomes, owned control HTTP, approved lifecycle/diagnostic failure/recovery and existing runtime metric snapshots; see native operations runbook |
@@ -159,8 +159,8 @@ every component**; each component has one sampling value, and the numbers below 
 | Component | Value | Default | At the expected load |
 |---|---|---|---|
 | server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.0005 | 135 req/s today (PLAN.md PR-03): 0.07 tx/s, 5.8k a day. Ten times the traffic needs a rate ten times lower |
-| console, server and browser | `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | 0.01 | about 2 req/s plus as many page loads: 3.5k a day |
-| admin panel | `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | 0.1 | a few operators, about 0.1 req/s: under 1k a day |
+| console, server and browser | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` | 0.01 | about 2 req/s plus as many page loads: 3.5k a day |
+| admin panel | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` | 0.1 | a few operators, about 0.1 req/s: under 1k a day |
 | relay, edge | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` (`reporting.DefaultTracesSampleRate`) | 0.005 | a process starts at most 128 spans a minute (`maxTraces`), so 128/60 x 0.005 = 0.011 tx/s per process however busy; with six relay and edge processes (an assumption: three regions, one relay and one edge each) that is under 0.07 tx/s, under 6k a day; each further relay or edge process adds 0.011 tx/s, so lower the rate if a region runs many slots |
 | pb (every machine) | `PB_SENTRY_TRACES_SAMPLE_RATE` (`errorreport.DefaultTracesSampleRate`) | 0 (off) | see below |
 
@@ -242,7 +242,7 @@ report OK only when every worker is healthy. Known worker failures are not suppr
 This uses one monitor, not one paid schedule per worker. At most 46 health metric
 observations are produced per minute alongside the independently bounded metric
 snapshot collector. The progress wrapper covers lifecycle exits/panics, while
-actual loop hooks cover machines, configuration, previews, connector rotation
+actual loop hooks cover machines, configuration, temporary tunnels, connector rotation
 and drain, DNS, team jobs, edge reconciliation, diagnostic cleanup, and mounted
 certificate workers. Per-item durable retry outcomes remain the owning
 subsystem's operational metrics; successful batch completion means the batch

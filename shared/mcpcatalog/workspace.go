@@ -144,7 +144,7 @@ func inviteToTeam(ctx context.Context, c *Caller, in teamInviteInput) (any, erro
 func explainPolicy(ctx context.Context, c *Caller, in struct {
 	Workspace
 	From   string `json:"from,omitempty" jsonschema:"user:<email> or another subject the policy names"`
-	To     string `json:"to,omitempty" jsonschema:"machine:<name>, tag:<name>, preview:<name>, tunnel:<name>, service:<machine>/<name>"`
+	To     string `json:"to,omitempty" jsonschema:"machine:<name>, tag:<name>, tunnel:<name>, service:<machine>/<name>"`
 	Action string `json:"action,omitempty" jsonschema:"terminal, exec, files, ssh, ports or another action the policy names"`
 	Port   int    `json:"port,omitempty"`
 }) (any, error) {
@@ -268,10 +268,7 @@ var overviewTool = New(Tool{Name: "overview", Title: "Overview", Toolset: "overv
 			return machines, nil
 		})
 		part("tunnels", func() (any, error) {
-			return count("active", "active", func(t row) any { return pick(tunnelRow(t), "name", "url", "access") }, "tunnels")
-		})
-		part("previews", func() (any, error) {
-			return count("active", "active", func(p row) any { return pick(previewRow(p), "id", "url", "access") }, "previews")
+			return count("live", "live", func(t row) any { return pick(tunnelRow(t), "name", "url", "access", "temporary") }, "tunnels")
 		})
 		part("services", func() (any, error) {
 			return count("", "published", func(s row) any { return text(s, "fqdn") }, "services")

@@ -23,7 +23,7 @@ const subscribe = (onChange: () => void) => {
   media.addEventListener("change", onChange)
   return () => media.removeEventListener("change", onChange)
 }
-/** A screen too narrow for panes side by side. */
+/** A phone's width: no panes there. A tab that has several shows the one in use; the others keep running. */
 export const useNarrow = () => useSyncExternalStore(subscribe, () => window.matchMedia(narrowQuery).matches, () => false)
 
 export function PaneArea({

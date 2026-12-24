@@ -19,29 +19,16 @@ type Placement struct {
 	NodeID         *string `json:"node_id"`
 }
 
-func resourceTable(kind string) (string, error) {
-	switch kind {
-	case "preview":
-		return "paperboat.preview_leases", nil
-	case "tunnel":
-		return "paperboat.tunnels", nil
-	}
-	return "", ErrInvalid
-}
-func (s *Service) Placement(ctx context.Context, actor, kind, id string) (Placement, error) {
-	table, err := resourceTable(kind)
-	if err != nil {
-		return Placement{}, err
-	}
+func (s *Service) Placement(ctx context.Context, actor, tunnel string) (Placement, error) {
 	var exists bool
-	if err = s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM `+table+` WHERE id=$1 AND account_id=$2)`, id, actor).Scan(&exists); err != nil {
+	if err := s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnels WHERE id=$1 AND account_id=$2)`, tunnel, actor).Scan(&exists); err != nil {
 		return Placement{}, err
 	}
 	if !exists {
 		return Placement{}, ErrUnauthorized
 	}
 	var installation, node string
-	err = s.database.SQL().QueryRowContext(ctx, `SELECT p.installation_id,i.node_id FROM paperboat.selfhost_placements p JOIN paperboat.selfhost_installations i ON i.id=p.installation_id WHERE p.resource_kind=$1 AND p.resource_id=$2`, kind, id).Scan(&installation, &node)
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT p.installation_id,i.node_id FROM paperboat.selfhost_placements p JOIN paperboat.selfhost_installations i ON i.id=p.installation_id WHERE p.resource_kind='tunnel' AND p.resource_id=$1`, tunnel).Scan(&installation, &node)
 	if err == sql.ErrNoRows {
 		return Placement{}, nil
 	}
@@ -50,26 +37,18 @@ func (s *Service) Placement(ctx context.Context, actor, kind, id string) (Placem
 	}
 	return Placement{&installation, &node}, nil
 }
-func (s *Service) SetPlacement(ctx context.Context, actor, kind, id string, installation *string) (Placement, error) {
-	table, err := resourceTable(kind)
-	if err != nil {
-		return Placement{}, err
-	}
+func (s *Service) SetPlacement(ctx context.Context, actor, tunnel string, installation *string) (Placement, error) {
 	var out Placement
-	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (placeErr error) {
-		out, placeErr = setPlacementTx(ctx, tx, actor, kind, table, id, installation)
+	err := s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (placeErr error) {
+		out, placeErr = setPlacementTx(ctx, tx, actor, tunnel, installation)
 		return placeErr
 	})
 	return out, err
 }
 
-func setPlacementTx(ctx context.Context, tx *db.Tx, actor, kind, table, id string, installation *string) (Placement, error) {
+func setPlacementTx(ctx context.Context, tx *db.Tx, actor, tunnel string, installation *string) (Placement, error) {
 	var owner, endpoint string
-	endpointColumn := "endpoint"
-	if kind == "tunnel" {
-		endpointColumn = "stable_endpoint"
-	}
-	err := tx.QueryRow(ctx, `SELECT account_id,`+endpointColumn+` FROM `+table+` WHERE id=$1 FOR UPDATE`, id).Scan(&owner, &endpoint)
+	err := tx.QueryRow(ctx, `SELECT account_id,stable_endpoint FROM paperboat.tunnels WHERE id=$1 FOR UPDATE`, tunnel).Scan(&owner, &endpoint)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && owner != actor {
 		return Placement{}, ErrUnauthorized
 	}
@@ -78,19 +57,15 @@ func setPlacementTx(ctx context.Context, tx *db.Tx, actor, kind, table, id strin
 	}
 	var mode string
 	var team sql.NullString
-	if err = tx.QueryRow(ctx, `SELECT paperboat.publication_workspace_team($1,$2),paperboat.workspace_edge_mode($3,paperboat.publication_workspace_team($1,$2))`, kind, id, owner).Scan(&team, &mode); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT paperboat.publication_workspace_team('tunnel',$1),paperboat.workspace_edge_mode($2,paperboat.publication_workspace_team('tunnel',$1))`, tunnel, owner).Scan(&team, &mode); err != nil {
 		return Placement{}, err
 	}
 	if (installation == nil && mode != "managed-only") || (installation != nil && mode != "self-hosted-only") {
 		return Placement{}, ErrPlacementMode
 	}
 	if installation != nil {
-		domainTable, resourceColumn := "paperboat.preview_domains", "preview_id"
-		if kind == "tunnel" {
-			domainTable, resourceColumn = "paperboat.tunnel_domains", "tunnel_id"
-		}
 		var verified bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+domainTable+` WHERE `+resourceColumn+`=$1 AND deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=workspace_domain_id AND wd.ownership_state='verified') AND conflict_state='clear')`, id).Scan(&verified); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=workspace_domain_id AND wd.ownership_state='verified') AND conflict_state='clear')`, tunnel).Scan(&verified); err != nil {
 			return Placement{}, err
 		}
 		if !verified {
@@ -101,7 +76,7 @@ func setPlacementTx(ctx context.Context, tx *db.Tx, actor, kind, table, id strin
 	var targets []string
 	selectedHost := ""
 	if installation == nil {
-		_, err = tx.Exec(ctx, `DELETE FROM paperboat.selfhost_placements WHERE resource_kind=$1 AND resource_id=$2`, kind, id)
+		_, err = tx.Exec(ctx, `DELETE FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1`, tunnel)
 	} else {
 		var node, v4, v6 string
 		err = tx.QueryRow(ctx, `SELECT i.node_id,n.endpoint_host,coalesce(host(n.public_ingress_ipv4),''),coalesce(host(n.public_ingress_ipv6),'') FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1 AND i.capability='tunnel' AND i.state='active' AND i.claim_complete AND i.scope_kind<>'global' AND paperboat.node_workspace_edge_eligible(i.node_id,$2,$3) FOR SHARE OF i,n`, *installation, owner, team).Scan(&node, &selectedHost, &v4, &v6)
@@ -111,7 +86,7 @@ func setPlacementTx(ctx context.Context, tx *db.Tx, actor, kind, table, id strin
 		if err != nil {
 			return out, err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO paperboat.selfhost_placements(resource_kind,resource_id,installation_id) VALUES($1,$2,$3) ON CONFLICT(resource_kind,resource_id) DO UPDATE SET installation_id=excluded.installation_id`, kind, id, *installation)
+		_, err = tx.Exec(ctx, `INSERT INTO paperboat.selfhost_placements(resource_kind,resource_id,installation_id) VALUES('tunnel',$1,$2) ON CONFLICT(resource_kind,resource_id) DO UPDATE SET installation_id=excluded.installation_id`, tunnel, *installation)
 		out = Placement{installation, &node}
 		for _, value := range []string{v4, v6} {
 			if value != "" {
@@ -125,15 +100,10 @@ func setPlacementTx(ctx context.Context, tx *db.Tx, actor, kind, table, id strin
 	if err != nil {
 		return out, err
 	}
+	// An edge's snapshot filters on node_route_eligible, so the move takes effect on its next pull.
 	// The resource lock serializes domain creation and placement changes.
-	if err = retargetDomains(ctx, tx, kind, id, endpoint, selectedHost, targets); err != nil {
+	if err = retargetDomains(ctx, tx, tunnel, endpoint, selectedHost, targets); err != nil {
 		return out, err
-	}
-	// A tunnel needs no edge update: its edge snapshot filters on node_route_eligible, so the move takes effect on the next pull.
-	if kind != "tunnel" {
-		if _, err = tx.Exec(ctx, `UPDATE paperboat.preview_leases SET edge_state='pending' WHERE id=$1`, id); err != nil {
-			return out, err
-		}
 	}
 	return out, nil
 }

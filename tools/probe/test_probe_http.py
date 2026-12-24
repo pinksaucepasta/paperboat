@@ -82,7 +82,7 @@ class Failed(unittest.TestCase):
     def test_only_the_first_and_last_failure_of_an_edge_keep_the_body(self):
         lines = [json.dumps({"utc": str(i), "edge": "e", "served_by": "e", "result": "404", "reference": "", "body": "b",
                              "headers": []}) for i in range(4)]
-        step = probe_http.failed("preview", 3, "x", lines, True)
+        step = probe_http.failed("temporary", 3, "x", lines, True)
         self.assertEqual(["body" in e for e in step["evidence"]], [True, False, False, True])
         self.assertTrue(step["recovered"])
 

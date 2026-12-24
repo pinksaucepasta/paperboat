@@ -27,11 +27,11 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
@@ -84,7 +84,7 @@ func TestSelfhostTunnelOperatorProcessOnPostgres(t *testing.T) {
 		t.Fatal(e)
 	}
 	edge.SetCertificateDistribution(distribution.Handler())
-	verifier, e := previewattachment.NewDBPreviewEdgeRequestVerifier(database, managed)
+	verifier, e := carrierauth.NewDBLeaseEdgeRequestVerifier(database, managed)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -94,7 +94,7 @@ func TestSelfhostTunnelOperatorProcessOnPostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	accessorHandler, e := privateaccess.NewAccessorHTTPHandler(accessors, enrollment, privateaccess.PreviewEdgeVerifierAdapter{Verifier: verifier})
+	accessorHandler, e := privateaccess.NewAccessorHTTPHandler(accessors, enrollment, privateaccess.LeaseEdgeVerifierAdapter{Verifier: verifier})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -248,7 +248,7 @@ func TestSelfhostTunnelOperatorProcessOnPostgres(t *testing.T) {
 	}
 	revocationsPath := writeJSON("revocations.json", revocations)
 	usagePath := writeJSON("usage.key", map[string]string{"key_id": saved.UsageKeyID, "edge_node_id": saved.NodeID, "private_key": base64.RawURLEncoding.EncodeToString(private)})
-	deploymentPath := writeJSON("deployment.json", map[string]any{"self_hosted": true, "browser_access_enabled": false, "control_url": api.URL, "credential_issuer": api.URL, "control_credential_file": credentialPath, "control_ca_file": caPath, "jwks_file": jwksPath, "revocations_file": revocationsPath, "usage_signing_key_file": usagePath, "infrastructure_tls_cert_file": certPath, "infrastructure_tls_key_file": keyPath, "connector_advertise_host": host, "carrier_tcp_listen_address": tcpAddress, "carrier_quic_listen_address": quicAddress, "public_https_listen_address": httpsAddress, "private_https_listen_address": privateAddress, "public_http_listen_address": httpAddress, "preview_base_domain": "preview.example.test", "tunnel_base_domain": "tunnel.example.test", "runtime_base_domain": "runtime.example.test", "trusted_proxy_cidrs": []string{}, "public_routes": []any{}, "node_capacity": 32, "control_interval": int64(time.Second), "control_timeout": int64(5 * time.Second), "max_body_bytes": int64(50 << 20), "max_header_bytes": int64(32 << 10)})
+	deploymentPath := writeJSON("deployment.json", map[string]any{"self_hosted": true, "browser_access_enabled": false, "control_url": api.URL, "credential_issuer": api.URL, "control_credential_file": credentialPath, "control_ca_file": caPath, "jwks_file": jwksPath, "revocations_file": revocationsPath, "usage_signing_key_file": usagePath, "infrastructure_tls_cert_file": certPath, "infrastructure_tls_key_file": keyPath, "connector_advertise_host": host, "carrier_tcp_listen_address": tcpAddress, "carrier_quic_listen_address": quicAddress, "public_https_listen_address": httpsAddress, "private_https_listen_address": privateAddress, "public_http_listen_address": httpAddress, "tunnel_base_domain": "tunnel.example.test", "runtime_base_domain": "runtime.example.test", "trusted_proxy_cidrs": []string{}, "public_routes": []any{}, "node_capacity": 32, "control_interval": int64(time.Second), "control_timeout": int64(5 * time.Second), "max_body_bytes": int64(50 << 20), "max_header_bytes": int64(32 << 10)})
 	args := []string{"-node-id", saved.NodeID, "-edge-pool", saved.EdgePool, "-relay-id", saved.NodeID, "-relay-region", "test", "-relay-name", name, "-health-address", healthAddress, "-deployment-config", deploymentPath, "-state-path", filepath.Join(stateDir, "state.json")}
 	logPath := filepath.Join(dir, "process.log")
 	log, e := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY, 0600)

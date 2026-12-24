@@ -163,14 +163,8 @@ func parseDefaultAccess(c *collector, path string, v hujson.Value) *DefaultAcces
 	var out DefaultAccess
 	for _, m := range members(c, path, o) {
 		fp := pointer(path, m.name)
-		var field *string
-		switch m.name {
-		case "previews":
-			field = &out.Previews
-		case "tunnels":
-			field = &out.Tunnels
-		default:
-			c.add(fp, "unknown_field", "unknown field %q; allowed: previews, tunnels", m.name)
+		if m.name != "tunnels" {
+			c.add(fp, "unknown_field", "unknown field %q; allowed: tunnels", m.name)
 			continue
 		}
 		mode, ok := str(c, fp, m.value)
@@ -181,7 +175,7 @@ func parseDefaultAccess(c *collector, path string, v hujson.Value) *DefaultAcces
 			c.add(fp, "unknown_access", "%q is not an access; use public, private or team", mode)
 			continue
 		}
-		*field = mode
+		out.Tunnels = mode
 	}
 	return &out
 }

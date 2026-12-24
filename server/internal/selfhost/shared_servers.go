@@ -66,7 +66,7 @@ func normalShareCode(typed string) string {
 
 // CreateShareCode makes a code for server id. Only its hash is kept.
 func (s *Service) CreateShareCode(ctx context.Context, actor string, scope Scope, id string) (ShareCode, error) {
-	scope, err := s.serverScope(ctx, actor, scope, id, true)
+	scope, err := s.serverScope(ctx, actor, scope, id, true, false)
 	if err != nil {
 		return ShareCode{}, err
 	}
@@ -234,9 +234,16 @@ func (s *Service) useServer(ctx context.Context, tx *db.Tx, actor string, scope 
 
 // auditShare writes what actor did in scope about a server, in scope's own activity: the others see nothing of it.
 func (s *Service) auditShare(ctx context.Context, tx *db.Tx, event, server, name, actor string, scope Scope, changes ...audit.Change) error {
-	return audit.NewWriter(s.database).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: event, ResourceType: "selfhost_installation", ResourceID: server, // the kind whose activity goes to the scope in the metadata
+	return audit.NewWriter(s.database).WriteTx(ctx, tx, shareEvent(event, server, name, actor, scope, changes...))
+}
 
-		TargetName: name, Changes: changes, Metadata: map[string]any{"name": name, "scope_kind": scope.Kind, "scope_id": scope.ID}})
+func shareEvent(event, server, name, actor string, scope Scope, changes ...audit.Change) audit.Event {
+	actorType := audit.ActorUser
+	if scope.Kind == "global" {
+		actorType = audit.ActorAdmin
+	}
+	return audit.Event{ActorUserID: actor, ActorType: actorType, EventType: event, ResourceType: "selfhost_installation", ResourceID: server, // the kind whose activity goes to the scope in the metadata
+		TargetName: name, Changes: changes, Metadata: map[string]any{"name": name, "scope_kind": scope.Kind, "scope_id": scope.ID}}
 }
 
 var bothRoles = []string{"tunnel", "relay"}
@@ -324,6 +331,8 @@ func settleRole(ctx context.Context, tx *db.Tx, server, capability string, scope
 			return "", err
 		}
 		return node, drainAndMove(ctx, tx, node)
+	case scope.Kind == "global": // no workspace's pool follows a node for everyone
+		return "", nil
 	case on:
 		return "", startUsing(ctx, tx, node, capability, scope)
 	case wanted:
@@ -367,6 +376,9 @@ func (s *Service) afterRoleChange(ctx context.Context, scope Scope, drained ...s
 	// Left out of the transaction because it can be refused: a public port of scope may be taken where its tunnel has to move. That is
 	// for scope to solve, and must not keep it on a server it stopped using.
 	err := s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if scope.Kind == "global" {
+			return nil
+		}
 		ws := edgeset.Scope{Kind: scope.Kind, ID: scope.ID}
 		if err := edgeset.LockWorkspace(ctx, tx, ws); err != nil {
 			return err

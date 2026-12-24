@@ -5,8 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useState } from "react"
+import { useFeature } from "@/lib/features"
 import { clientConfigQuery, meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
-import { billingKey, billingQuery, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
+import { billingKey, useBilling, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
 import {
   changeTeamMachine,
   assignableRoles,
@@ -29,6 +30,7 @@ import {
 } from "@/lib/teams"
 import { setWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
+import { InfoTip } from "@/components/info-tip"
 import { CopyButton, useCopy } from "@/components/copy-button"
 import { InviteDialog } from "@/components/team/invite-dialog"
 import { TeamSecurity } from "@/components/team/team-security"
@@ -63,10 +65,10 @@ import { PageTitle } from "@/components/page-main"
  * Who can do what, from the server's rules (teams/service.go Mutate, teams-business.md). A member
  * managed by the company directory changes role only through the directory, and can always leave.
  */
-function permissions(actor: TeamRole, target: TeamMember, you: boolean) {
+function permissions(actor: TeamRole, target: TeamMember, you: boolean, sells: boolean) {
   const owner = actor === "owner"
   const managed = Boolean(target.directory_managed)
-  const roles = you || managed ? [] : assignableRoles(actor, target.role)
+  const roles = you || managed ? [] : assignableRoles(actor, target.role, sells)
   return {
     roles,
     transfer: owner && !you && !managed,
@@ -90,15 +92,15 @@ type TeamTab = "members" | "security" | "storage"
 const tabTitles = { members: "Members", security: "Security", storage: "Storage" }
 
 /** The tabs a role sees. Security (SSO, directory) is for the owner, admins and auditors; the bucket for owner and admins. */
-function teamTabs(role: TeamRole): TeamTab[] {
-  const security: TeamTab[] = teamLive.security ? ["security"] : []
+function teamTabs(role: TeamRole, sso: boolean): TeamTab[] {
+  const security: TeamTab[] = teamLive.security && sso ? ["security"] : []
   if (role === "owner" || role === "admin") return ["members", ...security, "storage"]
   if (role === "auditor") return ["members", ...security]
   return ["members"]
 }
 
 function TeamTabs({ team, role, tab }: { team: string; role: TeamRole; tab: TeamTab }) {
-  const tabs = teamTabs(role)
+  const tabs = teamTabs(role, useFeature("team_sso"))
   if (tabs.length < 2) return null
   return (
     <div className="-mb-4">
@@ -118,8 +120,9 @@ function TeamTabs({ team, role, tab }: { team: string; role: TeamRole; tab: Team
 export function TeamManage({ workspace }: { workspace: Workspace }) {
   const team = useApiQuery(teamQuery(workspace.id))
   const invitations = useApiQuery(teamInvitationsQuery(workspace.id))
-  const billing = useApiQuery(billingQuery(workspace))
+  const billing = useBilling(workspace)
   const me = useApiQuery(meQuery)
+  const sso = useFeature("team_sso")
   const [view, setView] = useShellState<"members" | "invitations">("team/team-members.tsx:view", "members")
   const [search, setSearch] = useShellState("team/team-members.tsx:search", "")
   const [inviting, setInviting] = useShellState("team/team-members.tsx:inviting", false)
@@ -161,7 +164,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const usedSeats = billing.data?.seats_used ?? members.length
   const freeSeats = billing.data ? Math.max(0, billing.data.seats_bought - billing.data.seats_used) : undefined
   const name = team.data.display_name || team.data.team_id
-  const tabs = teamTabs(actor)
+  const tabs = teamTabs(actor, sso)
   const shows = (id: TeamTab) => tab === id && tabs.includes(id)
 
   return (
@@ -310,19 +313,22 @@ function TeamIdLine({ id }: { id: string }) {
       <span>Team ID</span>
       <span className="font-mono text-foreground">{id}</span>
       <CopyButton value={id} label="Copy team ID" />
-      <span>for pb commands and the API</span>
+      <InfoTip label="About the team ID">For pb commands and the API.</InfoTip>
     </p>
   )
 }
 
 /** A suspended team keeps its members but nothing else works (409 team_suspended on changes). */
 function SuspendedNotice({ billing }: { billing: boolean }) {
+  const sells = useFeature("billing")
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-destructive/5 px-4 py-3 text-sm dark:bg-destructive/10">
       <span className="text-destructive">
         This team is suspended: members, machines and sharing are paused until it is restored.
       </span>
-      {billing ? (
+      {!sells ? (
+        <span className="text-muted-foreground">Ask your admin to restore it.</span>
+      ) : billing ? (
         <Button nativeButton={false} render={<Link href="/billing" />}>
           Restore billing
         </Button>
@@ -500,7 +506,8 @@ function MemberRow({
     null,
   )
   const refresh = useRefreshTeam(team.team_id)
-  const can = permissions(actor, member, you)
+  const sells = useFeature("billing")
+  const can = permissions(actor, member, you, sells)
   const role = useMutation({
     mutationFn: (next: string) => teamAction(team, "role", { account_id: member.account_id, role: next }),
     onSuccess: refresh,
@@ -547,7 +554,7 @@ function MemberRow({
         open={confirm === "remove"}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={`Remove ${who}?`}
-        description={`${who} loses access to the team’s machines, environment and config now. The seat stays in the plan until its end date and can be reused.`}
+        description={`${who} loses access to the team’s machines, environment and config now.${sells ? " The seat stays in the plan until its end date and can be reused." : ""}`}
         action="Remove"
         pending="Removing…"
         mutation={{
@@ -848,6 +855,7 @@ function LeaveDialog({ team, onClose }: { team: Team; onClose: () => void }) {
 
 /** Owners delete (billing must be cancelled first); everyone else leaves. DESIGN.md: Danger zone. */
 function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
+  const sells = useFeature("billing")
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const [open, setOpen] = useState(false)
@@ -857,7 +865,7 @@ function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
         title={owner ? "Delete team" : "Leave team"}
         description={
           owner
-            ? "Members lose access, team ENV and config are deleted, and machines return to their owners. Cancel the plan in Billing first."
+            ? "Members lose access, team ENV and config are deleted, and machines return to their owners." + (sells ? " Cancel the plan in Billing first." : "")
             : "You lose access to the team’s machines, environment and config."
         }
         action={owner ? "Delete team" : "Leave team"}

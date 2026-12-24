@@ -204,7 +204,7 @@ export const reachableMachines = (access: Schemas["PolicyAccess"][]) => [
 export function reachableTargets(access: Schemas["PolicyAccess"][]) {
   const rows = new Map<string, { action: string; ports?: string }[]>()
   for (const { target, action, ports } of access) {
-    const name = target === "env:team" ? "Team ENV" : target.replace(/^machine:/, "").replace(/^(service|preview|tunnel):/, (_, kind) => (kind === "service" ? "service " : "tunnel "))
+    const name = target === "env:team" ? "Team ENV" : target.replace(/^machine:/, "").replace(/^(service|tunnel):/, (_, kind) => (kind === "service" ? "service " : "tunnel "))
     const actions = rows.get(name) ?? []
     if (!actions.some((entry) => entry.action === action)) actions.push({ action, ports })
     rows.set(name, actions)
@@ -256,7 +256,6 @@ export const machineActions = [
   "exec",
   "managed_ssh",
   "files",
-  "preview_manage",
   "tunnel_manage",
   "private_access",
   "inspect",
@@ -269,7 +268,6 @@ export const actionLabels: Record<string, string> = {
   exec: "Run commands",
   managed_ssh: "SSH, SCP and SFTP",
   files: "Files",
-  preview_manage: "Temporary tunnels",
   tunnel_manage: "Tunnels",
   private_access: "Private access",
   inspect: "Inspect requests",

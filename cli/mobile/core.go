@@ -226,6 +226,7 @@ func (c *Core) methods() map[string]handler {
 		"machine.setDeviceType": c.setDeviceType,
 		"machine.rename":        c.renameMachine,
 		"service.wake":          c.wakeService,
+		"service.wakeStatus":    c.wakeStatus,
 		"exit.list":             c.exitList, // exit.go
 		"exit.set":              c.exitSet,
 		"vpn.routes":            c.vpnRoutes,

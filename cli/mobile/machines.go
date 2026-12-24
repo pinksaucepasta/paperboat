@@ -580,7 +580,7 @@ func apiFailure(step string, err error) error {
 	var refused *api.APIError
 	if !errors.As(err, &refused) {
 		var undecodable *api.ResponseDecodeError
-		if errors.As(err, &undecodable) || errors.Is(err, api.ErrPreviewLeaseInvalid) || errors.Is(err, api.ErrUnsafeTunnelResponse) {
+		if errors.As(err, &undecodable) || errors.Is(err, api.ErrTunnelLeaseInvalid) || errors.Is(err, api.ErrUnsafeTunnelResponse) {
 			return failure("server", step+". The server's answer was not valid; try again, and update the app if it repeats.", err)
 		}
 		return failure("network", step+". Check the connection and try again.", err)

@@ -23,9 +23,9 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap TestStage
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap TestTask39PublishNativeFixture
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync TestGitHubProviderAcceptance
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync TestGitHubProviderRejectsProtectedPush
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview TestServerIssuedSharedPreviewRuntime
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview TestTask26CrossRepositoryBrowserDaemon
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview TestTask27LazyDaemonInterop
+github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease TestServerIssuedSharedLeaseRuntime
+github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease TestTask26CrossRepositoryBrowserDaemon
+github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease TestTask27LazyDaemonInterop
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime TestEnvironmentLiveExistingCustody
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime TestProductionEnvironmentKeySourceLiveIntegration
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime TestTask43ConnectedTerminalJoinConsumer
@@ -73,4 +73,4 @@ github.com/pinksaucepasta/paperboat/edge/internal/edgehttp TestTask30TwoEdgeProc
 github.com/pinksaucepasta/paperboat/edge/internal/edgehttp TestTask32LinkedEdgeFixture
 github.com/pinksaucepasta/paperboat/edge/internal/edgehttp TestTask35CPrepare
 github.com/pinksaucepasta/paperboat/edge/internal/edgehttp TestTask365ServerIssuedTLSProcesses
-github.com/pinksaucepasta/paperboat/edge/internal/runtime TestTRK36SustainedPreviewTunnelSoak
+github.com/pinksaucepasta/paperboat/edge/internal/runtime TestTRK36SustainedTunnelSoak

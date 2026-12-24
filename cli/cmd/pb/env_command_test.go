@@ -37,7 +37,7 @@ func TestEnvironmentVariableCommandSurfaceKeepsValuesOutOfArguments(t *testing.T
 	if setCommand.Flags().Lookup("value") != nil || setCommand.Flags().Lookup("value-stdin") == nil || setCommand.Flags().Lookup("value-file") == nil || setCommand.Flags().Lookup("team") == nil || setCommand.Flags().Lookup("machine") == nil {
 		t.Fatalf("set flags expose an unsafe value input: %v", setCommand.Flags().FlagUsages())
 	}
-	if unsetCommand, _, _ := root.Find([]string{"env", "unset"}); unsetCommand.Flags().Lookup("yes") == nil || unsetCommand.Flags().Lookup("confirm") == nil || !unsetCommand.Flags().Lookup("confirm").Hidden || unsetCommand.Flags().Lookup("value") != nil {
+	if unsetCommand, _, _ := root.Find([]string{"env", "unset"}); unsetCommand.Flags().Lookup("yes") == nil || unsetCommand.Flags().Lookup("value") != nil {
 		t.Fatalf("unset flags are incorrect: %v", unsetCommand.Flags().FlagUsages())
 	}
 	if listCommand, _, _ := root.Find([]string{"env", "list"}); listCommand.Flags().Lookup("json") == nil || listCommand.Flags().Lookup("team") == nil || listCommand.Flags().Lookup("machine") == nil {
@@ -53,14 +53,14 @@ func TestEnvironmentVariableCommandSurfaceKeepsValuesOutOfArguments(t *testing.T
 			t.Fatalf("find new command %v: command=%v err=%v", path, command, err)
 		}
 	}
-	if cancel, _, _ := root.Find([]string{"env", "rotate", "cancel"}); cancel.Flags().Lookup("confirm") == nil {
-		t.Fatal("rotation cancel omitted typed confirmation")
+	if cancel, _, _ := root.Find([]string{"env", "rotate", "cancel"}); cancel.Flags().Lookup("yes") == nil {
+		t.Fatal("rotation cancel omitted --yes")
 	}
-	if remove, _, _ := root.Find([]string{"env", "remove"}); remove.Flags().Lookup("confirm") == nil {
-		t.Fatal("vault remove omitted local-custody confirmation")
+	if remove, _, _ := root.Find([]string{"env", "remove"}); remove.Flags().Lookup("yes") == nil {
+		t.Fatal("vault remove omitted --yes")
 	}
-	if reset, _, _ := root.Find([]string{"env", "reset"}); reset.Flags().Lookup("confirm") == nil || reset.Flags().Lookup("recovery-file") == nil {
-		t.Fatal("vault reset omitted confirmation or recovery file")
+	if reset, _, _ := root.Find([]string{"env", "reset"}); reset.Flags().Lookup("yes") == nil || reset.Flags().Lookup("recovery-file") == nil {
+		t.Fatal("vault reset omitted --yes or recovery file")
 	}
 }
 
@@ -297,11 +297,11 @@ func TestENVRecipientRecoveryAdviceRequiresUnmixedCause(t *testing.T) {
 		t.Fatalf("mixed lock and I/O failure received misleading recovery: %q", mixedLock)
 	}
 	pureAuth := (&envHostRefreshFailure{cause: &api.APIError{Status: 401}}).Error()
-	if !strings.Contains(pureAuth, "pb auth login") {
+	if !strings.Contains(pureAuth, "pb login") {
 		t.Fatalf("pure authorization rejection lost recovery: %q", pureAuth)
 	}
 	mixedAuth := (&envHostRefreshFailure{cause: errors.Join(&api.APIError{Status: 401}, operational)}).Error()
-	if strings.Contains(mixedAuth, "pb auth login") || !strings.Contains(mixedAuth, "pb env resume") {
+	if strings.Contains(mixedAuth, "pb login") || !strings.Contains(mixedAuth, "pb env resume") {
 		t.Fatalf("mixed authorization and I/O failure received misleading recovery: %q", mixedAuth)
 	}
 
@@ -319,7 +319,7 @@ func TestENVRecoveryCauseInspectionRejectsCyclicAndOversizedTrees(t *testing.T) 
 		t.Fatal("cyclic cause was accepted as an ordinary ENV state")
 	}
 	cycleMessage := (&envHostRefreshFailure{cause: cycle}).Error()
-	if !strings.Contains(cycleMessage, "pb env resume") || strings.Contains(cycleMessage, "pb auth login") {
+	if !strings.Contains(cycleMessage, "pb env resume") || strings.Contains(cycleMessage, "pb login") {
 		t.Fatalf("cyclic cause did not receive bounded generic recovery: %q", cycleMessage)
 	}
 	causes := make([]error, 17)
@@ -352,11 +352,11 @@ func TestEnvironmentVariableUnsetCommandUsesEncryptedManagerAndYes(t *testing.T)
 
 	configPath := filepath.Join(shorttemp.Dir(t), "config.json")
 	var preview bytes.Buffer
-	previewCommand := newEnvironmentTestCommand(strings.NewReader(""), &preview)
-	previewCommand.SetContext(ctx)
-	previewCommand.Flags().String("config", configPath, "")
-	addYesFlag(previewCommand)
-	if err := unsetEnvironmentVariableForScope(previewCommand, "", "", "API_MODE"); err == nil || err.(exitCodeError).code != 2 {
+	temporaryCommandOf := newEnvironmentTestCommand(strings.NewReader(""), &preview)
+	temporaryCommandOf.SetContext(ctx)
+	temporaryCommandOf.Flags().String("config", configPath, "")
+	addYesFlag(temporaryCommandOf)
+	if err := unsetEnvironmentVariableForScope(temporaryCommandOf, "", "", "API_MODE"); err == nil || err.(exitCodeError).code != 2 {
 		t.Fatalf("unconfirmed error=%v", err)
 	}
 	if len(fixture.control.recordRequests) != 1 || len(fixture.control.sourceRefreshes) != 0 {

@@ -5,19 +5,19 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
-	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
-	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
-	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 	"net"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
+	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 )
 
 // newCertificateRuntime is the server's concrete managed-TLS composition.
@@ -66,7 +66,6 @@ func newCertificateRuntime(ctx context.Context, database *db.DB, cfg config.Conf
 		return nil, fmt.Errorf("%w: platform edge targets: %w", tunnelv1.ErrCertificateRuntimeUnavailable, err)
 	}
 	platformBases, platformTargets := platformWildcardInputs(certificateConfig.ChallengeType(), tunnelcert.PlatformCertificateBases{
-		PreviewBaseDomain: cfg.Preview.BaseDomain,
 		TunnelBaseDomain:  cfg.Tunnel.BaseDomain,
 		RuntimeBaseDomain: cfg.RuntimeBaseDomain,
 	}, platformEdges.Resolve)

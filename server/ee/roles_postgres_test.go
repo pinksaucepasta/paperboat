@@ -52,7 +52,6 @@ var roleRequests = []struct{ method, path, body, allowed string }{
 	{"GET", "/v1/flows?workspace=roles-team", "", "OABUM"},
 	{"GET", "/v1/flows/export?workspace=roles-team&format=csv", "", "OABUM"},
 	{"GET", "/v1/usage?workspace=roles-team&start=2020-01-01T00:00:00Z&end=2020-01-02T00:00:00Z", "", "OABUM"},
-	{"GET", "/v1/previews?workspace=roles-team", "", "OABUM"},
 	{"GET", "/v1/tunnels?workspace=roles-team", "", "OABUM"},
 	{"GET", "/v1/services?workspace=roles-team", "", "OABUM"},
 	{"GET", "/v1/domains?workspace=roles-team", "", "OABUM"},

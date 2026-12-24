@@ -57,11 +57,17 @@ func inputFits(kind string, in Input) bool {
 	return in.Revision == 0 && !in.Legal && (create || (in.Email == "" && in.Role == "")) && (revoke || in.SessionID == "") && (!revoke || in.SessionID != "") && (!create || (in.Email != "" && in.Role != ""))
 }
 
-func staffAction(ctx context.Context, tx *db.Tx, actor, kind, target string, in Input, out *Result) error {
+func (s *Service) staffAction(ctx context.Context, tx *db.Tx, actor, kind, target string, in Input, out *Result) error {
 	var err error
 	switch kind {
 	case "operator_create":
 		var invitation operatorauth.Invitation
+		if s.changed != nil {
+			if invitation, err = operatorauth.InviteAccountTx(ctx, tx, in.Email, in.Role); err == nil {
+				*out = Result{ResourceID: invitation.OperatorID, State: "active"}
+			}
+			break
+		}
 		if invitation, err = operatorauth.InviteTx(ctx, tx, in.Email, in.Role); err == nil {
 			expires := invitation.ExpiresAt
 			*out = Result{ResourceID: invitation.OperatorID, State: "invited", SetupToken: invitation.Token, ExpiresAt: &expires}
@@ -72,7 +78,13 @@ func staffAction(ctx context.Context, tx *db.Tx, actor, kind, target string, in 
 			*out = Result{ResourceID: target, State: state}
 		}
 	case "operator_mfa_reset":
-		if err = operatorauth.ResetMFATx(ctx, tx, actor, target); err == nil {
+		if err = operatorauth.ResetMFATx(ctx, tx, actor, target); err == nil && s.changed != nil {
+			var userID string
+			if err = tx.QueryRow(ctx, `SELECT user_id FROM operator_accounts WHERE id=$1`, target).Scan(&userID); err == nil {
+				err = s.changed(ctx, tx, userID)
+			}
+		}
+		if err == nil {
 			*out = Result{ResourceID: target, State: "mfa_reset"}
 		}
 	case "operator_sessions_revoke":

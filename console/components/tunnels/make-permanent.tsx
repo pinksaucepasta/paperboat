@@ -1,10 +1,9 @@
 "use client"
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { ApiError } from "@/lib/api"
-import { addressParts, makePermanent, previewQuery, type Preview } from "@/lib/tunnels"
+import { addressParts, makePermanent, tunnelQuery, type TemporaryTunnel } from "@/lib/tunnels"
 import { nameProblem } from "@/components/tunnels/tunnel-rename"
 import { ErrorMessage } from "@/components/error-reference"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
@@ -14,22 +13,21 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useShellState } from "@/lib/use-shell-state"
 
-/** Turns a live preview into a tunnel, from its row or its page, and opens the tunnel. */
-export function MakePermanentDialog({ preview, onClose }: { preview: Preview; onClose: () => void }) {
+/** Keeps a live temporary tunnel, from its row or its page. */
+export function MakePermanentDialog({ tunnel, onClose }: { tunnel: TemporaryTunnel; onClose: () => void }) {
   const queryClient = useQueryClient()
-  const router = useRouter()
-  const [name, setName] = useShellState("tunnels/make-permanent.tsx:name", addressParts(preview.endpoint).label)
+  const [name, setName] = useShellState("tunnels/make-permanent.tsx:name", addressParts(tunnel.stable_endpoint).label)
   const final = name.trim()
   const save = useMutation({
-    mutationFn: (name: string) => makePermanent(preview.id, name),
-    onSuccess: (tunnel, name) => {
-      // The preview's own page follows its tunnel_id to the tunnel, replacing itself; a list opens it.
-      const listed = window.location.pathname !== `/previews/${encodeURIComponent(preview.id)}`
-      queryClient.setQueryData(previewQuery(preview.id).queryKey, { ...preview, tunnel_id: tunnel })
+    mutationFn: (name: string) => makePermanent(tunnel.id, name),
+    onSuccess: async (_, name) => {
+      // Its page and its row are the lasting tunnel's once they are read again.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: tunnelQuery(tunnel.id).queryKey }),
+        queryClient.invalidateQueries({ queryKey: ["tunnels"] }),
+      ])
       toast.success(`${name} is permanent`)
       onClose()
-      if (listed) router.push(`/tunnels/${encodeURIComponent(tunnel)}`)
-      void queryClient.invalidateQueries({ queryKey: ["tunnels"] })
     },
   })
   const taken = save.error instanceof ApiError && save.error.code === "tunnel_name_conflict"

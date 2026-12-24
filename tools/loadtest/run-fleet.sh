@@ -49,7 +49,7 @@ if [ -n "${PAPERBOAT_FLEET_PROXY:-}" ]; then
 }
 localhost:${PROXY_ADDR##*:} {
 	tls internal
-	@compressible expression \`(method('GET') && path('/v1/machines', '/v1/machines/*/terminal-sessions', '/v1/terminal-sessions', '/v1/previews', '/v1/tunnels', '/v1/machine-services')) || (method('POST') && path('/v1/machine-peer-identity/status'))\`
+	@compressible expression \`(method('GET') && path('/v1/machines', '/v1/machines/*/terminal-sessions', '/v1/terminal-sessions', '/v1/tunnels', '/v1/machine-services')) || (method('POST') && path('/v1/machine-peer-identity/status'))\`
 	encode @compressible zstd gzip
 	reverse_proxy $LISTEN {
 		stream_close_delay 10m

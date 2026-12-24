@@ -13,7 +13,8 @@ import {
   type Usage,
   type Workspace,
 } from "@/lib/api"
-import { allowanceWindow, billingQuery, usageWindowStart } from "@/lib/billing"
+import { useFeature } from "@/lib/features"
+import { allowanceWindow, useBilling, usageWindowStart } from "@/lib/billing"
 import { formatBytes } from "@/lib/format"
 import { loadState } from "@/lib/load-state"
 import { defaultUsagePeriod, usageParams, usagePeriods, type UsagePeriod } from "@/lib/usage-period"
@@ -39,8 +40,10 @@ export type TrafficPeriod = UsagePeriod | "billing"
  * the workspace's billing answers. `machine` narrows it to one machine.
  */
 export function useTraffic(workspace: Workspace | undefined, wanted: string, machine?: string | null) {
-  const billing = useApiQuery(billingQuery(workspace))
-  const billingFailed = loadState(billing) === "failed"
+  const billing = useBilling(workspace)
+  // A server that sells no plans has no billing period.
+  const sells = useFeature("billing")
+  const billingFailed = !sells || loadState(billing) === "failed"
   const periods: Record<string, string> = {
     ...(!billingFailed && {
       billing: !billing.data || allowanceWindow(billing.data).start ? "This billing period" : "This month",

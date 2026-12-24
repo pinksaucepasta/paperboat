@@ -49,8 +49,9 @@ export const roleOrder: Record<string, number> = { owner: 0, admin: 1, billing: 
  * an admin manages only people without member management (not owners or admins) and never makes
  * an admin. Empty when the actor may not change the target's role.
  */
-export function assignableRoles(actor: string, target: string): string[] {
-  const all = teamLive.businessRoles ? ["admin", "billing", "auditor", "member"] : ["admin", "member"]
+export function assignableRoles(actor: string, target: string, sells = true): string[] {
+  // The billing role exists only where the server sells plans.
+  const all = !teamLive.businessRoles ? ["admin", "member"] : ["admin", ...(sells ? ["billing"] : []), "auditor", "member"]
   if (target === "owner") return []
   if (actor === "owner") return all
   if (actor === "admin" && teamLive.businessRoles && target !== "admin") return all.filter((role) => role !== "admin")
@@ -277,7 +278,6 @@ export const machineCapabilities = [
   { id: "exec", label: "Run commands", hint: "Run a command and read its output." },
   { id: "managed_ssh", label: "SSH, SCP and SFTP", hint: "Connect with ssh and copy files with scp, sftp and rsync." },
   { id: "files", label: "Files and transfers", hint: "Send files to and receive files from the machine." },
-  { id: "preview_manage", label: "Temporary tunnels", hint: "Share its ports with tunnels that end by themselves." },
   { id: "tunnel_manage", label: "Tunnels", hint: "Create, change and remove its tunnels." },
   {
     id: "private_access",
@@ -337,8 +337,8 @@ export async function moveMachine(team: Pick<TeamSummary, "team_id">, machineId:
   })
 }
 
-/** Attaches one of your previews or tunnels to a team you run, or detaches it; nobody can use it until granted. */
-export async function attachResource(team: Pick<TeamSummary, "team_id">, kind: "preview" | "tunnel", id: string, active: boolean) {
+/** Attaches one of your tunnels to a team you run, or detaches it; nobody can use it until granted. */
+export async function attachResource(team: Pick<TeamSummary, "team_id">, id: string, active: boolean) {
   const expected_generation = await freshGeneration(team)
   return api<TeamSummary>(`${teamPath(team.team_id)}/resources`, {
     method: "POST",
@@ -346,25 +346,19 @@ export async function attachResource(team: Pick<TeamSummary, "team_id">, kind: "
     body: JSON.stringify({
       operation_id: idempotencyKey(),
       expected_generation,
-      resource_kind: kind,
+      resource_kind: "tunnel",
       resource_id: id,
       active,
     }),
   })
 }
 
-export type GrantKind = "env" | "preview" | "tunnel"
+export type GrantKind = "env" | "tunnel"
 /** What a grant lets a member do, per kind, in plain words (the server's permission names). */
 export const grantPermissions: Record<GrantKind, { id: string; label: string }[]> = {
   env: [
     { id: "read", label: "Read names" },
     { id: "write", label: "Change variables" },
-  ],
-  preview: [
-    { id: "use", label: "Open" },
-    { id: "manage", label: "Manage" },
-    { id: "inspect", label: "Inspect requests" },
-    { id: "replay", label: "Replay requests" },
   ],
   tunnel: [
     { id: "use", label: "Open" },

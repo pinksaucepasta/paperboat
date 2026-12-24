@@ -1,14 +1,14 @@
 # Install a self-hosted node
 
-Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64/arm64, systemd and public inbound connectivity are required. Install
-first; no account, team, or global scope is assigned by installation.
+Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64/arm64, systemd and public inbound connectivity are required. There
+is one way to add a node: the install line.
 
 ```sh
-curl -fsSL https://get.pprbt.dev/selfhost | sh                              # a new machine: asks what to set up
-# Without a terminal, say what to run; nothing else is required:
-curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --relay
-curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --edge
-curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --both
+# A node: copy this line, with its token, from the console (Network, your region, Add node) or, for everyone on a Paperboat,
+# from its admin panel (Regions, the region, Add node):
+curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>
+# A Paperboat of your own: asks what to set up. On a machine that has a node it upgrades the node:
+curl -fsSL https://get.pprbt.dev/selfhost | sh
 ```
 
 The installer is one fixed script. It takes the version GitHub marks Latest (a release that only our own servers try never is), the `selfhost-<version>` release of it, downloads the package
@@ -20,28 +20,27 @@ install before anything changes) and enables a protected system service. The hel
 the images with host networking and a protected state mount; runtime binaries are not
 installed on the host. Re-running the same command upgrades in place and keeps data.
 Official packages know the public-address endpoint of the deployment they were built for,
-so the host's public IP is detected automatically. Pass `--endpoint-host` (a public IP or
-DNS name) to override it, for example behind NAT or on a multi-homed host. No domain is
+so the host's public IP is detected automatically. Pass `--endpoint-host` (the public IP)
+to override it, for example behind NAT or on a multi-homed host. No domain is
 required to install or claim. Public browser and runtime routes require customer-owned
 domain configuration in the dashboard before publication; do not use a Paperboat-managed
 domain for a self-hosted route.
 
-The console's install line (**Network**, a region, **Add server**) carries `--api` and a join token (in the environment, so no other user of the server can read it): the token is for one server
+The install line carries `--api` and a join token (in the environment, so no other user of the server can read it): the token is for one server
 and one hour, only its hash is kept on the server, the installer hands it to pbh in an owner-only file, and pbh neither
 stores nor prints it. pbh asks where the server goes before it installs anything, and once its claim listener runs it
 sends its address and claim code; the control plane then claims it there. It keeps trying for ten minutes while TCP 7277 is closed.
-Both roles are installed. Which of them runs is chosen in the console; pbh reads it at its check-in every minute and
+Both roles are installed. Which of them runs is chosen in the console or the admin panel; pbh reads it at its check-in every minute and
 starts or stops the containers.
 
-Paperboat global nodes use the separate authenticated operator enrollment API with Operator-Target set to the claim address, and an Idempotency-Key. The bootstrap TLS key is pinned by the code; ownership
-is assigned only by the authenticated control-plane claim. The code lasts fifteen
-minutes, is single-use, and contains no account or team identity. Treat it as a
-secret. Generate a fresh unclaimed code with `pbh selfhost code`.
+A node for everyone also gets its DNS name and the domains it serves with the line, and it is added only once every port it needs
+answers from outside: the admin panel shows which one is closed. The bootstrap TLS key is pinned by the claim code, which pbh
+sends with its address and never prints; ownership is assigned only by the authenticated control-plane claim.
 
 Tunnel edge ownership is exclusive per workspace: choose managed-only or
 self-hosted-only. There is no mixed tunnel pool or managed fallback. A workspace
 may select up to 32 enrolled tunnel installations; Paperboat chooses at most two
-ready selected edges for a tunnel publication and one for a preview. Relay pools
+ready selected edges for a tunnel publication and one for a temporary tunnel. Relay pools
 remain Personal-scoped and retain mixed or self-hosted-only modes.
 
 Set each self-hosted hostname's A/AAAA records to exactly the verified public
@@ -174,9 +173,9 @@ Shutdown drains and removes only containers labelled for that installation and
 keeps its protected state. A foreign container with a colliding name is refused.
 No Docker daemon network configuration is changed when Docker is already present.
 
-An install line sets the region. A node Paperboat runs takes `--region <name>`, or asks for it on a terminal. Users see the region, not the server: servers enrolled with the same region
+The install line sets the region. Users see the region, not the server: servers enrolled with the same region
 back each other up, spread load, and let a machine be replaced without downtime.
-Re-run the installer to upgrade images. Existing roles, custom ports, domains,
+Re-run the installer to upgrade images. Existing roles, ports, domains,
 region, name, TLS paths, claim and private identity are read from the protected
 installation; they do not need to be repeated. Conflicting settings flags are
 refused before the upgrade. Externally managed trust and certificate files are

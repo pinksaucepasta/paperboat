@@ -5,29 +5,44 @@ import { Name, Table } from "@/components/data-table"
 import { MachinesList } from "@/components/customers/machines"
 import { ErrorBlock } from "@/components/error-block"
 import { NeedsAttention, Page, Panel } from "@/components/page"
+import { UpdatesPage } from "@/components/updates/updates"
 import { OldestAllowed } from "@/components/releases/oldest"
 import { CurrentRelease, RollOutDialog, SignedFileDialog, targetName } from "@/components/releases/rollout"
 import { CopyButton } from "@/components/copy-button"
 import { Button } from "@/components/ui/button"
 import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { formatCount, formatPlatform } from "@/lib/format"
-import { byVersion, type Request, type SignedDecision } from "@/lib/releases"
+import { byDecision, byVersion, requestFile, type Request, type SignedDecision } from "@/lib/releases"
 
 const systems = ["darwin", "linux", "windows"]
 
-const asked = (r: Request) => {
-  const where = `on ${targetName(r)}`
+const asked = (requests: Request[]) => {
+  const [r] = requests
+  const where = requests.length === 1 ? `on ${targetName(r)}` : `on ${requests.length} systems`
   if (r.action === "promote") return `Send ${r.version} to ${r.rollout_percentage}% ${where}`
   return `${r.action === "pause" ? "Pause" : r.action === "quarantine" ? "Stop" : "Withdraw"} ${r.version} ${where}`
 }
 
+function save(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 export default function ReleasesPage() {
-  // A server someone runs themselves gets its releases from us: it has only versions and updates to show.
+  // A server someone runs themselves gets its releases from us: the page is then Updates.
   const publishes = useFeature("releases")
-  const admin = useCan("admin") && publishes
+  return publishes ? <Releases /> : <UpdatesPage />
+}
+
+function Releases() {
+  const admin = useCan("admin")
   const [dialog, setDialog] = useState<"sign" | "roll-out">()
   const versions = useApiQuery<Data<"/v1/admin/fleet/versions">>(["fleet-versions"], "/v1/admin/fleet/versions", 60_000)
-  const rollouts = useApiQuery<Data<"/v1/admin/fleet/rollouts">>(["fleet-rollouts"], publishes ? "/v1/admin/fleet/rollouts" : null, 60_000)
+  const rollouts = useApiQuery<Data<"/v1/admin/fleet/rollouts">>(["fleet-rollouts"], "/v1/admin/fleet/rollouts", 60_000)
   const newest = useApiQuery<Schemas["AdminClientUpdatePolicy"]>(["oldest", "pb"], admin ? "/v1/admin/client-update-policy" : null)
   // Signing is optional: a server without it answers that it is not set up, and the page leaves it out.
   const requests = useApiQuery<{ requests: Request[] }>(["signing", "requests"], admin ? "/v1/admin/release-authority/requests?limit=200" : null, 60_000)
@@ -38,28 +53,28 @@ export default function ReleasesPage() {
   return (
     <Page title="Releases">
       <NeedsAttention
-        items={(requests.data?.requests ?? [])
-          .filter((r) => r.status === "pending")
-          .map((r) => ({
-            key: r.id,
-            title: `Waits for signatures: ${asked(r)}`,
-            detail: "Send the request to the signers, then add the file they return.",
-            action: (
-              <span className="flex items-center gap-2">
-                <CopyButton value={JSON.stringify(r)} label="Copy the request" />
-                <Button size="lg" onClick={() => setDialog("sign")}>
-                  Add signed file
-                </Button>
-              </span>
-            ),
-          }))}
+        items={byDecision((requests.data?.requests ?? []).filter((r) => r.status === "pending")).map((group) => ({
+          key: group[0].id,
+          title: `Waits for signatures: ${asked(group)}`,
+          detail: `${group.length > 1 ? `${group.map(targetName).join("; ")}. ` : ""}Send the request to the signers, then add the file they return.`,
+          action: (
+            <span className="flex flex-wrap items-center gap-2">
+              <CopyButton value={requestFile(group)} label="Copy the request" />
+              <Button size="lg" variant="outline" onClick={() => save(`release-request-${group[0].version}-${group[0].action}.json`, requestFile(group))}>
+                Download request
+              </Button>
+              <Button size="lg" onClick={() => setDialog("sign")}>
+                Add signed file
+              </Button>
+            </span>
+          ),
+        }))}
       />
-      {publishes &&
-        (rollouts.isError && !rollouts.data ? (
-          <ErrorBlock what="the current release" error={rollouts.error} retry={() => rollouts.refetch()} />
-        ) : (
-          <CurrentRelease rollout={current} latest={newest.data?.latest_version} signed={signed} />
-        ))}
+      {rollouts.isError && !rollouts.data ? (
+        <ErrorBlock what="the current release" error={rollouts.error} retry={() => rollouts.refetch()} />
+      ) : (
+        <CurrentRelease rollout={current} latest={newest.data?.latest_version} signed={signed} />
+      )}
       <Panel
         title="Who runs what"
         action={
@@ -79,7 +94,7 @@ export default function ReleasesPage() {
             rowKey={(r) => `${r.official}/${r.version}`}
             empty="No machine has said its version yet."
             columns={[
-              { header: "Version", cell: (r) => <Name href={r.version ? `/machines?version=${encodeURIComponent(r.version)}` : undefined} title={r.version || "Unknown"} below={!publishes ? undefined : !r.official ? "Not one of our releases" : r.version === current?.version ? "Current release" : undefined} /> },
+              { header: "Version", cell: (r) => <Name href={r.version ? `/machines?version=${encodeURIComponent(r.version)}` : undefined} title={r.version || "Unknown"} below={!r.official ? "Not one of our releases" : r.version === current?.version ? "Current release" : undefined} /> },
               {
                 header: "Share",
                 className: "w-40 sm:w-56",

@@ -45,7 +45,7 @@ def discovery_hosts(target):
         host = urlparse((region or {}).get('api_origin') or '').hostname
         if host:
             found.add(host.lower().rstrip('.'))
-    for key in ('preview_base_domain', 'tunnel_base_domain', 'runtime_base_domain'):
+    for key in ('tunnel_base_domain', 'tunnel_base_domain', 'runtime_base_domain'):
         value = data.get(key)
         if isinstance(value, str) and value and '/' not in value and ' ' not in value:
             found.add(value.lower().rstrip('.'))

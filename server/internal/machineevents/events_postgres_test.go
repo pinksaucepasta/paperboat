@@ -82,7 +82,7 @@ func TestHostIsToldAboutAChangeWithoutPollingOnPostgres(t *testing.T) {
 		for topic, generation := range known {
 			seen[topic] = generation
 		}
-		// Creating the machines published their inventory and the preview writes below move private_routes; the
+		// Creating the machines published their inventory and the tunnel writes below move private_routes; the
 		// host in this test only consumes the topics it passes in known.
 		for _, topic := range []string{TopicInventory, TopicPrivateRoutes} {
 			if _, ok := known[topic]; ok {
@@ -110,9 +110,9 @@ func TestHostIsToldAboutAChangeWithoutPollingOnPostgres(t *testing.T) {
 	waiting := wait(machine, map[string]int64{}, 20*time.Second)
 	bystander := wait(other, map[string]int64{}, 1500*time.Millisecond)
 	waitSubscribed(t, hub, machine, other, accountKey(account))
-	publish([]string{machine}, TopicPreviews)
+	publish([]string{machine}, TopicTunnels)
 	r := <-waiting
-	if r.err != nil || r.changed[TopicPreviews] != 1 || len(r.changed) != 1 || r.after > 2*time.Second {
+	if r.err != nil || r.changed[TopicTunnels] != 1 || len(r.changed) != 1 || r.after > 2*time.Second {
 		t.Fatalf("woken wait = %+v", r)
 	}
 	if b := <-bystander; b.err != nil || len(b.changed) != 0 {
@@ -134,12 +134,12 @@ func TestHostIsToldAboutAChangeWithoutPollingOnPostgres(t *testing.T) {
 		t.Fatalf("a topic the host does not wait on woke it: %+v", r)
 	}
 	// A host that was away compares what it knew: an older generation is answered at once, a current one waits.
-	publish([]string{machine}, TopicPreviews)
+	publish([]string{machine}, TopicTunnels)
 	publish([]string{machine}, TopicMachineAccess)
-	if r := <-wait(machine, map[string]int64{TopicPreviews: 1}, 5*time.Second); r.err != nil || r.changed[TopicPreviews] != 2 || r.changed[TopicMachineAccess] != 1 || r.after > time.Second {
+	if r := <-wait(machine, map[string]int64{TopicTunnels: 1}, 5*time.Second); r.err != nil || r.changed[TopicTunnels] != 2 || r.changed[TopicMachineAccess] != 1 || r.after > time.Second {
 		t.Fatalf("catch-up wait = %+v", r)
 	}
-	if r := <-wait(machine, map[string]int64{TopicPreviews: 2, TopicMachineAccess: 1}, 600*time.Millisecond); r.err != nil || len(r.changed) != 0 {
+	if r := <-wait(machine, map[string]int64{TopicTunnels: 2, TopicMachineAccess: 1}, 600*time.Millisecond); r.err != nil || len(r.changed) != 0 {
 		t.Fatalf("up-to-date wait = %+v", r)
 	}
 	// A rolled-back write publishes nothing.
@@ -153,24 +153,24 @@ func TestHostIsToldAboutAChangeWithoutPollingOnPostgres(t *testing.T) {
 	if err := tx.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if r := <-wait(machine, map[string]int64{TopicPreviews: 2, TopicMachineAccess: 1}, 600*time.Millisecond); r.err != nil || len(r.changed) != 0 {
+	if r := <-wait(machine, map[string]int64{TopicTunnels: 2, TopicMachineAccess: 1}, 600*time.Millisecond); r.err != nil || len(r.changed) != 0 {
 		t.Fatalf("rolled-back publish was seen: %+v", r)
 	}
-	// Writes that already exist in the product publish on their own (triggers): a preview for the
+	// Writes that already exist in the product publish on their own (triggers): a temporary tunnel of the
 	// machine and an access session for it.
-	waiting = wait(machine, map[string]int64{TopicPreviews: 2, TopicMachineAccess: 1}, 20*time.Second)
+	waiting = wait(machine, map[string]int64{TopicTunnels: 2, TopicMachineAccess: 1}, 20*time.Second)
 	waitSubscribed(t, hub, machine, accountKey(account))
-	exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,lease_deadline) VALUES($1,$2,$3,$3,$4,'session','foreground','http','127.0.0.1:3000',now()+interval '1 hour')`, "preview_"+stamp, "https://p-"+stamp+".preview.example.test", account, machine)
-	if r := <-waiting; r.err != nil || r.changed[TopicPreviews] != 3 {
-		t.Fatalf("a new preview did not wake its machine: %+v", r)
+	testutil.LeasedTunnel{ID: "leased_" + stamp, Host: "p-" + stamp + ".tunnels.example.test", Account: account, Machine: machine}.Insert(t, database.SQL())
+	if r := <-waiting; r.err != nil || r.changed[TopicTunnels] != 3 {
+		t.Fatalf("a new temporary tunnel did not wake its machine: %+v", r)
 	}
-	exec(`UPDATE paperboat.preview_leases SET lease_deadline=now()+interval '2 hours',last_renewed_at=now() WHERE id=$1`, "preview_"+stamp)
-	if r := <-wait(machine, map[string]int64{TopicPreviews: 3, TopicMachineAccess: 1}, 600*time.Millisecond); r.err != nil || len(r.changed) != 0 {
+	exec(`UPDATE paperboat.tunnel_leases SET lease_deadline=now()+interval '2 hours',last_renewed_at=now() WHERE tunnel_id=$1`, "leased_"+stamp)
+	if r := <-wait(machine, map[string]int64{TopicTunnels: 3, TopicMachineAccess: 1}, 600*time.Millisecond); r.err != nil || len(r.changed) != 0 {
 		t.Fatalf("a lease renewal woke the host: %+v", r)
 	}
-	exec(`UPDATE paperboat.preview_leases SET terminal_state='stopped',stopped_at=now() WHERE id=$1`, "preview_"+stamp)
-	if r := <-wait(machine, map[string]int64{TopicPreviews: 3, TopicMachineAccess: 1}, 5*time.Second); r.err != nil || r.changed[TopicPreviews] != 4 {
-		t.Fatalf("a stopped preview did not wake its machine: %+v", r)
+	exec(`UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now(),generation=generation+1 WHERE id=$1`, "leased_"+stamp)
+	if r := <-wait(machine, map[string]int64{TopicTunnels: 3, TopicMachineAccess: 1}, 5*time.Second); r.err != nil || r.changed[TopicTunnels] != 4 {
+		t.Fatalf("an ended temporary tunnel did not wake its machine: %+v", r)
 	}
 	for _, bad := range []string{"unknown_topic"} {
 		if _, err := hub.Wait(ctx, machine, map[string]int64{bad: 0}, time.Second); err == nil {
@@ -190,20 +190,20 @@ func TestHostIsToldAboutAChangeWithoutPollingOnPostgres(t *testing.T) {
 		var pid int
 		return database.SQL().QueryRowContext(ctx, listening+` AND pid<>$1`, killed).Scan(&pid) == nil
 	})
-	waiting = wait(machine, map[string]int64{TopicPreviews: 4, TopicMachineAccess: 1}, 20*time.Second)
+	waiting = wait(machine, map[string]int64{TopicTunnels: 4, TopicMachineAccess: 1}, 20*time.Second)
 	waitSubscribed(t, hub, machine)
-	publish([]string{machine}, TopicPreviews)
-	if r := <-waiting; r.err != nil || r.changed[TopicPreviews] != 5 || r.after > 3*time.Second {
+	publish([]string{machine}, TopicTunnels)
+	if r := <-waiting; r.err != nil || r.changed[TopicTunnels] != 5 || r.after > 3*time.Second {
 		t.Fatalf("wait after the LISTEN session was killed = %+v", r)
 	}
 	// F21-09: on shutdown a held wait answers "no change" at once, and so does every later wait.
-	held := wait(machine, map[string]int64{TopicPreviews: 5, TopicMachineAccess: 1}, 20*time.Second)
+	held := wait(machine, map[string]int64{TopicTunnels: 5, TopicMachineAccess: 1}, 20*time.Second)
 	waitSubscribed(t, hub, machine, accountKey(account))
 	hub.Drain()
 	if r := <-held; r.err != nil || len(r.changed) != 0 || r.after > 2*time.Second {
 		t.Fatalf("held wait on drain = %+v", r)
 	}
-	if r := <-wait(machine, map[string]int64{TopicPreviews: 5, TopicMachineAccess: 1}, 20*time.Second); r.err != nil || len(r.changed) != 0 || r.after > time.Second {
+	if r := <-wait(machine, map[string]int64{TopicTunnels: 5, TopicMachineAccess: 1}, 20*time.Second); r.err != nil || len(r.changed) != 0 || r.after > time.Second {
 		t.Fatalf("wait after drain = %+v", r)
 	}
 }
@@ -307,9 +307,9 @@ func TestWritesThatChangeWhatAHostCachesPublishTheirTopicsOnPostgres(t *testing.
 	expect("services change", moved(TopicMachineServices, all, func() { services(`[]`) }), map[string]bool{laptop: true, outsider: false})
 	expect("services leave inventory", moved(TopicInventory, all, func() { services(`[{"port":8080,"address_family":"ipv4"}]`) }), map[string]bool{laptop: false, server: false, outsider: false})
 
-	// previews: only the owner machine reads a lease (its host runtime and the observer waiting on it), so only it is told.
-	expect("preview", moved(TopicPreviews, all, func() {
-		exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,lease_deadline) VALUES($1,$2,$3,$3,$4,'session','foreground','http','127.0.0.1:3000',now()+interval '1 hour')`, "preview_"+stamp, "https://p-"+stamp+".preview.example.test", account, server)
+	// tunnels: only the owner machine reads its tunnels (its host runtime and the observer waiting on it), so only it is told.
+	expect("temporary tunnel", moved(TopicTunnels, all, func() {
+		testutil.LeasedTunnel{ID: "leased_" + stamp, Host: "p-" + stamp + ".tunnels.example.test", Account: account, Machine: server}.Insert(t, database.SQL())
 	}), map[string]bool{laptop: false, server: true, outsider: false})
 
 	// peer_network: new keys or a revocation reach the account's machines.

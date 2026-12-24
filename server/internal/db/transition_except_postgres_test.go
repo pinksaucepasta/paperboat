@@ -48,8 +48,6 @@ func TestTransitionTableTriggersAreLinearOnPostgres(t *testing.T) {
 			"route_id,account_id,machine_id,session_id,edge_process_epoch,admission", "'r'||g,'a'||g%100,'m'||g,'s'||g,'p','{}'::jsonb", "session_id=session_id||'x'"},
 		{"endpoints", "publish_private_routes_endpoints", "old_rows", "new_rows",
 			"id,account_id,desired_state,access_mode", "'ep'||g,'a'||g%100,'active','private'", "desired_state=CASE WHEN desired_state='active' THEN 'removed' ELSE 'active' END"},
-		{"preview_leases", "publish_private_routes_leases", "old_rows", "new_rows",
-			"id,account_id,terminal_state,access_mode", "'pl'||g,'a'||g%100,'active','private'", "terminal_state=CASE WHEN terminal_state='active' THEN 'expired' ELSE 'active' END"},
 		{"team_members", "publish_team_members_recording_policy", "old_members", "new_members",
 			"team_id,account_id,active,role", "'t'||g%50,'a'||g%2000,true,'member'", "active=NOT active"},
 		{"team_members", "publish_team_memberships", "old_members", "new_members",

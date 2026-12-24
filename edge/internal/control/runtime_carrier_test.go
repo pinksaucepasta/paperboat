@@ -52,7 +52,7 @@ func TestRuntimeCarrierControlRequiresCompleteBoundSnapshot(t *testing.T) {
 			case "wrong_epoch":
 				value.Binding.EdgeProcessEpoch = "other_epoch"
 			case "wrong_kind":
-				value.RouteKind = "preview_public_https_wss"
+				value.RouteKind = "tunnel_http_wss"
 			case "wrong_key":
 				value.Binding.MachineIdentityThumbprint = "sha256:wrong"
 			case "stale_revision":
@@ -77,7 +77,7 @@ func TestRuntimeCarrierControlRequiresCompleteBoundSnapshot(t *testing.T) {
 					t.Fatal("missing authenticated runtime control binding")
 				}
 				request, _ := io.ReadAll(r.Body)
-				if string(request) != `{"edge_node_id":"edge_1","process_epoch":"edge_epoch_1","capabilities":["endpoints","tunnel_endpoints","endpoint_deltas"]}` {
+				if string(request) != `{"edge_node_id":"edge_1","process_epoch":"edge_epoch_1","capabilities":["endpoints","tunnel_endpoints"]}` {
 					t.Fatalf("request %s", request)
 				}
 				return response(http.StatusOK, string(encoded)), nil

@@ -22,16 +22,10 @@ func customizationPath(command *cobra.Command) (string, error) {
 }
 
 func customizationCommand() *cobra.Command {
-	root := &cobra.Command{Use: "customize", Short: "Customize local shortcuts, command defaults, and TUI appearance", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error {
-		if jsonOutputRequested(c) {
-			return showPreferences(c)
-		}
-		return actionHomeSettings(c)
-	}}
-	root.Flags().Bool("json", false, "print local preferences instead of opening the editor")
-	root.Long = `Customize local shortcuts, command defaults, themes, accent colors, keybindings,
-list density, home order and visibility, favorite actions, columns and preview panels.
-Changes stay in a draft until Save changes; leaving a changed draft offers discard.
+	root := &cobra.Command{Use: "customize", Short: "Import, check or reset local shortcuts, command defaults and appearance", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error { return c.Help() }}
+	root.Long = `Local shortcuts, command defaults, themes, accent colors, keybindings,
+list density, home order and visibility, favorite actions, columns and tunnel panels.
+Edit them with pb config. In the editor, changes stay in a draft until Save changes; leaving a changed draft offers discard.
 Preferences are stored alongside the selected CLI config in a .preferences.json file.
 They are local only and are not synchronized to the account.
 
@@ -42,13 +36,13 @@ reserved. Explicit flags override configured defaults. Use explain to inspect an
 invocation without executing it. Use --no-customization to bypass preferences.
 
 Themes are terminal, dark, light and mono. Arrow keys, Enter, Escape and Ctrl+C stay
-available. Settings cannot be hidden. Preview URL, status, errors
+available. Settings cannot be hidden. Temporary tunnel URL, status, errors
 and controls remain visible even when optional panels are hidden.
 
 The editor validates changes and detects concurrent saves. Invalid preferences can
 be repaired with import or reset; these commands remain available without loading
-the invalid file. --json displays preferences without starting the editor.`
-	root.Example = "  pb config customize\n  pb config customize path\n  pb config customize show --json\n  pb config customize explain -- mac -- uptime\n  pb config customize import ./preferences.json\n  pb config customize reset"
+the invalid file.`
+	root.Example = "  pb config customize path\n  pb config customize show --json\n  pb config customize explain -- mac -- uptime\n  pb config customize import ./preferences.json\n  pb config customize reset"
 	show := &cobra.Command{Use: "show", Short: "Show the local preference document", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error { return showPreferences(c) }}
 	path := &cobra.Command{Use: "path", Short: "Print the local preference file path", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error {
 		path, err := customizationPath(c)
@@ -346,7 +340,7 @@ func editPreferenceAppearance(c *cobra.Command, doc *preferences.Document) error
 
 func editPreferenceKeys(c *cobra.Command, doc *preferences.Document) error {
 	baseCtx := c.Context()
-	names := []string{"up", "down", "select", "back", "preview_open", "preview_background", "preview_tunnel", "preview_stop"}
+	names := []string{"up", "down", "select", "back", "tunnel_open", "tunnel_background", "tunnel_permanent", "tunnel_stop"}
 	for {
 		items := []selector.Item{{ID: "done", Title: "Done", Action: true}}
 		for _, name := range names {
@@ -381,11 +375,11 @@ func editPreferenceKeys(c *cobra.Command, doc *preferences.Document) error {
 	}
 }
 
-var preferenceColumnCatalog = map[string][]string{"machines": preferences.ColumnIDs("machines"), "sessions": preferences.ColumnIDs("sessions"), "previews": preferences.ColumnIDs("previews"), "tunnels": preferences.ColumnIDs("tunnels")}
+var preferenceColumnCatalog = map[string][]string{"machines": preferences.ColumnIDs("machines"), "sessions": preferences.ColumnIDs("sessions"), "tunnels": preferences.ColumnIDs("tunnels")}
 
 func editPreferenceFields(c *cobra.Command, doc *preferences.Document) error {
 	for {
-		choice, err := chooseHomeAction(c, "Columns & panels", []selector.Item{{ID: "machines", Title: "Machine details"}, {ID: "sessions", Title: "Session details"}, {ID: "previews", Title: "Temporary tunnel list details"}, {ID: "tunnels", Title: "Tunnel list details"}, {ID: "panels", Title: "Live tunnel panels", Description: "URL, status, errors, and controls always remain visible"}, {ID: "done", Title: "Done", Action: true}})
+		choice, err := chooseHomeAction(c, "Columns & panels", []selector.Item{{ID: "machines", Title: "Machine details"}, {ID: "sessions", Title: "Session details"}, {ID: "tunnels", Title: "Tunnel list details"}, {ID: "panels", Title: "Live tunnel panels", Description: "URL, status, errors, and controls always remain visible"}, {ID: "done", Title: "Done", Action: true}})
 		if err != nil {
 			return err
 		}
@@ -393,7 +387,7 @@ func editPreferenceFields(c *cobra.Command, doc *preferences.Document) error {
 			return nil
 		}
 		if choice.ID == "panels" {
-			doc.TUI.PreviewPanels, err = editPreferenceOrder(c, "Live tunnel panels", preferences.PreviewPanelIDs(), nil, doc.TUI.PreviewPanels, nil)
+			doc.TUI.TunnelPanels, err = editPreferenceOrder(c, "Live tunnel panels", preferences.TunnelPanelIDs(), nil, doc.TUI.TunnelPanels, nil)
 		} else {
 			if doc.TUI.Columns == nil {
 				doc.TUI.Columns = map[string][]string{}

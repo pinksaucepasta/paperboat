@@ -60,10 +60,10 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
       ELSE coalesce(m.owner_team_id=$4 AND machine_management_allowed($1,m.id),false) END,
  EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND (NOT $3::boolean OR $4::text IS NULL OR b.team_id=$4)),
  coalesce(CASE WHEN $3::boolean AND $4::text IS NOT NULL THEN
-   CASE WHEN team_machine_bound_for($1,$4,m.id) THEN (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) capability WHERE
+   CASE WHEN team_machine_bound_for($1,$4,m.id) THEN (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) capability WHERE
     NOT isempty(CASE WHEN capability='private_access' THEN workspace_policy_ports($1,$4,m.id,capability) ELSE workspace_policy_rule_ports($1,$4,m.id,capability) END)
     OR capability='private_access' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=m.id AND n.scope='machine' AND service_reach_allowed($1,$4,n.id,NULL))) END
-  ELSE (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) capability WHERE
+  ELSE (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) capability WHERE
    CASE WHEN own.clean THEN true WHEN NOT $3::boolean THEN machine_capability_allowed($1,m.id,capability)
      OR capability='private_access' AND (m.user_id<>$1 OR m.owner_team_id IS NOT NULL) AND EXISTS(SELECT 1 FROM machine_port_names n JOIN team_resource_bindings b
       ON b.resource_kind='machine' AND b.resource_id=n.machine_id AND b.active WHERE n.machine_id=m.id AND n.scope='machine' AND service_reach_allowed($1,b.team_id,n.id,NULL))
@@ -131,7 +131,7 @@ func (s *Service) holdToScope(ctx context.Context, account string, ids []string,
 		return nil
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,a.action FROM unnest($2::text[]) m(id)
- CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access','exit_node']) a(action)
+ CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access','exit_node']) a(action)
  WHERE api_token_scope_sees($1,m.id,ARRAY[a.action])`, token, ids)
 	if err != nil {
 		return err

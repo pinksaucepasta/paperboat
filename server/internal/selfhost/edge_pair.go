@@ -200,8 +200,8 @@ ORDER BY n.id LIMIT 100`, id, now, ws.Account, workspaceTeam(ws))
 
 // SetEdgePair makes primary and the backup fallback (region ids; fallback may be empty) the workspace's pair through the machinery that already
 // assigns edges: the tunnel pool policy (both Paperboat's regions or both the workspace's own), the stored pair
-// that placement consults, and the tunnels/previews topics that make its machines look again. Switching between
-// Paperboat's regions and its own servers is refused while previews or tunnels run (LivePublicationsError), as the
+// that placement consults, and the tunnels topic that makes its machines look again. Switching between
+// Paperboat's regions and its own servers is refused while tunnels run (LivePublicationsError), as the
 // pool is. Errors name regions, never nodes.
 func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, kind, primary, fallback string) (EdgePair, error) {
 	if kind != "managed" && kind != "self_hosted" {

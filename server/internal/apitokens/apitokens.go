@@ -97,9 +97,13 @@ type Service struct {
 	audit  *audit.Writer
 	limits config.APITokens
 	// key encrypts a created token's secret for its Idempotency-Key retry window.
-	key string
-	now func() time.Time
+	key         string
+	now         func() time.Time
+	ownAccounts bool
 }
+
+// UseOwnAccounts has a token made only from where people may sign in (signinrules).
+func (s *Service) UseOwnAccounts() { s.ownAccounts = true }
 
 func New(store *db.DB, writer *audit.Writer, limits config.APITokens, encryptionKey string) *Service {
 	return &Service{db: store, audit: writer, limits: limits, key: encryptionKey, now: time.Now}

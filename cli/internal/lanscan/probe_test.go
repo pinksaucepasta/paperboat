@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -59,6 +60,18 @@ func TestProbeReportsOpenPortsOfOneHostOnly(t *testing.T) {
 	for _, address := range dialed {
 		if !strings.HasPrefix(address, "192.168.1.20:") {
 			t.Fatalf("dialed %s, outside the one published host", address)
+		}
+	}
+}
+
+// A host that refuses a connection is on; one that lets it time out is not.
+func TestUpCountsARefusalAsAnAnswer(t *testing.T) {
+	for refusal, want := range map[error]bool{syscall.ECONNREFUSED: true, context.DeadlineExceeded: false} {
+		prober := testProber(nil, func(context.Context, string) (net.Conn, error) {
+			return nil, &net.OpError{Op: "dial", Err: refusal}
+		})
+		if up, err := prober.Up(context.Background(), "192.168.1.20", []int{8081}); err != nil || up != want {
+			t.Errorf("%v: up=%v err=%v, want %v", refusal, up, err, want)
 		}
 	}
 }

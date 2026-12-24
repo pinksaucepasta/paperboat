@@ -10,9 +10,9 @@ pb-team-machine-remove - Revoke a team-owned machine without personal takeover
 
 
 .SH DESCRIPTION
-Revoke a team-owned machine's enrollment without handing it to a person. --confirm must
-repeat the exact machine ID. If the machine was lost or compromised, rotate the team's ENV keys
-afterwards.
+Revoke a team-owned machine's enrollment without handing it to a person. This cannot be
+undone: in a terminal pb asks you to type the machine's name; a script passes --yes. If the machine
+was lost or compromised, rotate the team's ENV keys afterwards.
 The change applies to the team as it is now. A script that must not act on a team it has not
 seen can pass --generation with the number from pb team get: any other generation is refused.
 
@@ -21,10 +21,6 @@ JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--confirm\fP=""
-	exact machine identifier acknowledging the ownership or revocation effect
-
-.PP
 \fB--generation\fP=0
 	refuse the change unless this is the team's current generation (default: the current one)
 
@@ -35,6 +31,10 @@ JSON output is supported with --json.
 .PP
 \fB--json\fP[=false]
 	print canonical JSON
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -56,7 +56,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb team machine remove acme m_abc123 --confirm m_abc123
+  pb team machine remove acme m_abc123
 .EE
 
 

@@ -37,7 +37,7 @@ const (
 	minimumRefreshInterval = time.Second
 	// All ordinary wakes share a bounded debounce: topic moves from one change arrive together.
 	defaultEventRefreshSpacing = 2 * time.Second
-	// Previews and terminals for completion are not announced: they are read when everything is, and again after someone
+	// Temporary tunnels and terminals for completion are not announced: they are read when everything is, and again after someone
 	// completed a name from a list older than this.
 	inventoryProjectionFreshness = 15 * time.Second
 	// While the server's change stream is healthy the periodic refresh is only a safety net.
@@ -441,7 +441,7 @@ func (i *Inventory) refresh(ctx context.Context, reads Reads) (refreshErr error)
 		i.completion, i.completionAt = localapi.CompletionSnapshot{}, time.Time{}
 		i.completionMu.Unlock()
 	}
-	// A partial list (machine names, without previews or sessions the server could not list) is
+	// A partial list (machine names, without temporary tunnels or sessions the server could not list) is
 	// published only while there is no good projection yet, so a fresh daemon still completes machine
 	// names; an existing projection is kept through the outage.
 	i.completionMu.RLock()
@@ -645,7 +645,7 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 			SelectedPath:      "none",
 			StandbyPath:       "none",
 			TransferReadiness: capabilityReadiness(machine.Online, machine.Capabilities.FileReceive),
-			PreviewReadiness:  capabilityReadiness(machine.Online, machine.Capabilities.PreviewLaunch),
+			LeaseReadiness:    capabilityReadiness(machine.Online, machine.Capabilities.TunnelHost),
 			SSHReadiness:      sshReadiness(machine, generation),
 			SSHUser:           machine.SSHUser,
 			SSHPort:           machine.SSHPort,
@@ -706,7 +706,7 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 		}
 		if len(status.Health) == 0 {
 			// Every degraded readiness names why: a machine that just came online has services still starting
-			// (managed SSH before it reports, transfer or preview before they are observed).
+			// (managed SSH before it reports, transfer or temporary tunnel before they are observed).
 			if item, ok := startingServicesHealth(status); ok {
 				status.Health = []localapi.HealthItem{item}
 			}
@@ -766,7 +766,7 @@ func updateHealth(machine api.UserMachine) string {
 // startingServicesHealth is the item for readiness that is degraded while nothing else explains it.
 func startingServicesHealth(status localapi.MachineStatus) (localapi.HealthItem, bool) {
 	var starting []string
-	for _, service := range []struct{ name, readiness string }{{"SSH", status.SSHReadiness}, {"file transfer", status.TransferReadiness}, {"previews", status.PreviewReadiness}} {
+	for _, service := range []struct{ name, readiness string }{{"SSH", status.SSHReadiness}, {"file transfer", status.TransferReadiness}, {"tunnels", status.LeaseReadiness}} {
 		if service.readiness == "degraded" {
 			starting = append(starting, service.name)
 		}

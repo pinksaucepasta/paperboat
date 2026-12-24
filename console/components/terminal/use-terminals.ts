@@ -7,6 +7,7 @@ import { neighbour, paneIds, paneShortcut, withSizes, type Direction, type PaneS
 import { closeTerminal, startShell, terminalKeys, terminalQuery } from "@/lib/terminal/queries"
 import { terminalCanAttach } from "@/lib/terminal/use-terminal-connection"
 import { canHostTerminal } from "@/components/terminal/new-terminal"
+import { useNarrow } from "@/components/terminal/pane-layout"
 import {
   addTab,
   closePane,
@@ -77,6 +78,7 @@ export function useTerminals(
   const target = here && { id: here.id, name: here.name || machine?.alias || "" }
 
   const { abandon, retry } = useShellStarts(open.panes, setOpen)
+  const narrow = useNarrow()
 
   // The address follows the pane with the keyboard, so a reload or a shared link opens that terminal.
   const shownId = shown?.pane.id
@@ -104,7 +106,8 @@ export function useTerminals(
     if (own) own.focus()
     else held?.blur()
   })
-  useEffect(() => moveKeyboard(focus?.on), [tab?.key, tab?.pane, tab?.zoomed, focus])
+  // `narrow` too: the pane's element moves then, and an element that moves loses the focus.
+  useEffect(() => moveKeyboard(focus?.on), [tab?.key, tab?.pane, tab?.zoomed, narrow, focus])
 
   const change = (next: (now: Open) => Open, keyboard: "tab" | "terminal" = "terminal") => {
     setOpen(next)
@@ -147,7 +150,7 @@ export function useTerminals(
     })
 
   useShortcuts((found, repeat) => {
-    if (!tab) return false
+    if (!tab || narrow) return false
     if ("split" in found) {
       // A held key splits once.
       if (!repeat) split(tab.key, found.split)
@@ -171,6 +174,7 @@ export function useTerminals(
     blocked,
     target,
     shown,
+    narrow,
     add,
     split,
     zoom,

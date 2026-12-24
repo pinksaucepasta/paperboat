@@ -50,7 +50,7 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 		calls:    make(chan struct{}, 16),
 	}
 	observer := &trk35IntegrationRouteObserver{failNext: errTrk35IntegrationLostACK}
-	canonical, err := route.NewRegistryWithOptions("", "", route.GenerationRegistryOptions{})
+	canonical, err := route.NewRegistryWithOptions("", route.GenerationRegistryOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire first route stream: %v", err)
 	}
-	heldStream, err := carrier.OpenRouteStream(context.Background(), match.Rule, "hold_trk35_old")
+	heldStream, err := secondPair.openRouteStream(context.Background(), match.Rule, "hold_trk35_old")
 	if err != nil {
 		_ = lease.Close()
 		t.Fatalf("open first carrier stream: %v", err)
@@ -288,7 +288,7 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	if err := carrierRoutes.Detach(thirdPair.server); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := carrier.OpenRouteStream(context.Background(), recoveredMatch.Rule, "stale_trk35"); !errors.Is(err, edgehttp.ErrDataCarrierRouteUnavailable) {
+	if err := carrierRoutes.ProbeRoutes(context.Background(), []route.RouteRule{recoveredMatch.Rule}); !errors.Is(err, edgehttp.ErrDataCarrierRouteUnavailable) {
 		t.Fatalf("detached carrier accepted stale route session: %v", err)
 	}
 	if err := thirdPair.Close(); err != nil {
@@ -392,10 +392,6 @@ func (c *trk35IntegrationCarrier) ProbeRoutes(ctx context.Context, rules []route
 	return c.registry.ProbeRoutes(ctx, rules)
 }
 
-func (c *trk35IntegrationCarrier) OpenRouteStream(ctx context.Context, rule route.RouteRule, requestID string) (io.ReadWriteCloser, error) {
-	return c.registry.OpenRouteStream(ctx, rule, requestID)
-}
-
 func (c *trk35IntegrationCarrier) setProbeError(err error) {
 	c.mu.Lock()
 	c.probeErr = err
@@ -493,17 +489,18 @@ func (p *trk35IntegrationCarrierPair) acceptHostStreams(ctx context.Context) {
 
 func (p *trk35IntegrationCarrierPair) serveHostStream(ctx context.Context, stream *testCarrierStream, open connectorprotocol.StreamOpen) {
 	defer stream.Close()
+	if open.Kind == "connector_ready" { // the edge's readiness probe: the host acknowledges with one byte
+		p.probes.Add(1)
+		_, _ = stream.Write([]byte{1})
+		_, _ = io.Copy(io.Discard, stream)
+		return
+	}
 	reader := bufio.NewReader(stream)
 	request, err := http.ReadRequest(reader)
 	if err != nil || open.Kind != "https" || request.Method != http.MethodGet {
 		return
 	}
 	defer request.Body.Close()
-	if request.URL.Path == "/" && request.Header.Get("Connection") == "close" {
-		p.probes.Add(1)
-		_, _ = io.WriteString(stream, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
-		return
-	}
 	if request.URL.Path != "/held" {
 		return
 	}
@@ -516,6 +513,14 @@ func (p *trk35IntegrationCarrierPair) serveHostStream(ctx context.Context, strea
 		return
 	}
 	_, _ = io.Copy(io.Discard, reader)
+}
+
+// openRouteStream opens an HTTPS stream of rule to this carrier's host, as the edge's forwarding does.
+func (p *trk35IntegrationCarrierPair) openRouteStream(ctx context.Context, rule route.RouteRule, requestID string) (io.ReadWriteCloser, error) {
+	id := p.server.Identity()
+	return p.server.OpenStreamWithLifetime(ctx, context.Background(), connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion,
+		AccountID: id.AccountID, TunnelID: id.TunnelID, ConnectorID: id.ConnectorID, SessionID: id.SessionID, ProcessGeneration: id.ProcessGeneration,
+		Generation: id.Generation, RouteID: rule.RouteID, RequestID: requestID, Kind: "https"})
 }
 
 func (p *trk35IntegrationCarrierPair) waitHeld(ctx context.Context, requestID string) (*testCarrierStream, error) {

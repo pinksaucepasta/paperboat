@@ -52,7 +52,7 @@ export function ConfigRepositories() {
       action={
         <Button variant="outline" size="lg" onClick={() => setConnecting(true)}>
           <PlusIcon data-icon="inline-start" />
-          Connect
+          Connect a repository
         </Button>
       }
     >
@@ -124,12 +124,13 @@ export function ConfigRepositories() {
 const usedBy = (count: number) =>
   count === 0 ? "Not used" : `Used by ${count} ${count === 1 ? "machine" : "machines"}`
 
-function ConnectDialog({ onClose }: { onClose: () => void }) {
+/** `url` and `branch` open it on a Git URL already filled in (a policy rule's repository). */
+export function ConnectDialog({ onClose, url, branch }: { onClose: () => void; url?: string; branch?: string }) {
   const queryClient = useQueryClient()
   // GitHub repositories can be picked once a GitHub account is connected; any Git URL always works.
   const linked = (useApiQuery(githubStatusQuery).data?.accounts.length ?? 0) > 0
   const [chosen, setSource] = useShellState<"github" | "git">("config/repositories.tsx:chosen", "github")
-  const source = linked ? chosen : "git"
+  const source = url || !linked ? "git" : chosen
   const done = () => {
     void queryClient.invalidateQueries({ queryKey: ["config-sync"] })
     onClose()
@@ -138,7 +139,7 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogTitle>Connect a repository</DialogTitle>
-        {linked && (
+        {linked && !url && (
           <ToggleGroup
             value={[source]}
             onValueChange={(value) => value[0] && setSource(value[0] as "github" | "git")}
@@ -160,7 +161,7 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
             }
             onDone={done}
           />
-        ) : <GitUrlForm onDone={done} onCancel={onClose} />}
+        ) : <GitUrlForm url={url} branch={branch} onDone={done} onCancel={onClose} />}
       </DialogContent>
     </Dialog>
   )
@@ -298,10 +299,11 @@ export function ConnectGitHubPrompt({ message }: { message: string }) {
   )
 }
 
-function GitUrlForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
-  const [url, setUrl] = useShellState("config/repositories.tsx:url", "")
+function GitUrlForm(props: { url?: string; branch?: string; onDone: () => void; onCancel: () => void }) {
+  const { onDone, onCancel } = props
+  const [url, setUrl] = useShellState(`config/repositories.tsx:url:${props.url ?? ""}`, props.url ?? "")
   const [name, setName] = useShellState("config/repositories.tsx:name", "")
-  const [branch, setBranch] = useShellState("config/repositories.tsx:branch", "main")
+  const [branch, setBranch] = useShellState(`config/repositories.tsx:branch:${props.url ?? ""}`, props.branch || "main")
   const connect = useMutation({
     mutationFn: () =>
       connectRepository({

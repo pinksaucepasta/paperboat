@@ -2,7 +2,7 @@
 import { check, drive, fail, see, textOf, where } from "./lib.mjs"
 import { PROBLEM, main, open, settled, sound } from "./pages.mjs"
 
-const EMPTY = "Add your own domain once, then use any name under it for your tunnels and previews."
+const EMPTY = "Add your own domain once, then use names under it for your tunnels or your machines."
 
 await drive(async (h) => {
   const page = await h.page({ viewport: { width: 1280, height: 1600 } })

@@ -133,7 +133,7 @@ func TestBrowserLoginAliasesApprovalAndRecovery(t *testing.T) {
 	if _, e = store.Load(srv.URL); !errors.Is(e, config.ErrNoCredentials) {
 		t.Fatalf("unvalidated session saved: %v", e)
 	}
-	_, e = runBrowserLogin(t, ctx, path, "auth", "login", "--no-browser")
+	_, e = runBrowserLogin(t, ctx, path, "login", "--no-browser")
 	if e == nil {
 		t.Fatal("failed enrollment activated login")
 	}
@@ -151,7 +151,7 @@ func TestBrowserLoginAliasesApprovalAndRecovery(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	out, e = runBrowserLogin(t, ctx, path, "auth", "login", "--no-browser")
+	out, e = runBrowserLogin(t, ctx, path, "login", "--no-browser")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -200,7 +200,7 @@ func TestBrowserLoginCancelPreservesExistingAccount(t *testing.T) {
 	if e := store.Save(config.Profile{Issuer: srv.URL, Account: config.Account{ID: "usr_old"}, CLIClientSessionID: "cls_old"}, config.Credential{AccessToken: "old-access", RefreshToken: "old-refresh"}); e != nil {
 		t.Fatal(e)
 	}
-	_, e := runBrowserLogin(t, ctx, path, "auth", "login", "--change-account", "--no-browser")
+	_, e := runBrowserLogin(t, ctx, path, "login", "--change-account", "--no-browser")
 	if !errors.Is(e, context.Canceled) || !cancelled {
 		t.Fatalf("cancel err=%v called=%v", e, cancelled)
 	}
@@ -267,7 +267,7 @@ func TestBrowserLoginWaitSurvivesInterruptionsButNotCtrlC(t *testing.T) {
 		cancel()
 	}()
 	path, _ := browserLoginFixture(t, srv.URL)
-	_, err := runBrowserLogin(t, ctx, path, "auth", "login", "--no-browser")
+	_, err := runBrowserLogin(t, ctx, path, "login", "--no-browser")
 	if !errors.Is(err, context.Canceled) || authorizations != 1 || polls != 5 {
 		t.Fatalf("err=%v sign-in links=%d polls=%d, want the same link polled until Ctrl-C", err, authorizations, polls)
 	}
@@ -322,7 +322,7 @@ func TestBrowserLoginCancellationFailureRetainsCauseAndReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx = supportref.WithContext(ctx, reference)
-	_, err := runBrowserLogin(t, ctx, path, "auth", "login", "--change-account", "--no-browser")
+	_, err := runBrowserLogin(t, ctx, path, "login", "--change-account", "--no-browser")
 	if !errors.Is(err, context.Canceled) || cancelAttempts != 1 {
 		t.Fatalf("cancel request lost the user cancellation: err=%v attempts=%d", err, cancelAttempts)
 	}
@@ -358,7 +358,7 @@ func TestBrowserLoginCancellationFailureRetainsCauseAndReference(t *testing.T) {
 		}
 	})
 	resumeCtx = supportref.WithContext(resumeCtx, reference)
-	if _, err := runBrowserLogin(t, resumeCtx, path, "auth", "login", "--change-account", "--no-browser"); !errors.Is(err, context.Canceled) {
+	if _, err := runBrowserLogin(t, resumeCtx, path, "login", "--change-account", "--no-browser"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("resumed login did not preserve its later cancellation: %v", err)
 	}
 	if cancelAttempts != 3 || authorizations != 2 {

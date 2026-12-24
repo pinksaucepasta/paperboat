@@ -30,7 +30,7 @@ var ErrServiceLimit = errors.New("workspace service limit reached")
 // publishing on the machine. ErrDenied means the actor does not manage the machine.
 var ErrPublishDenied = errors.New("publishing services is denied by policy")
 
-// ErrNoMAC refuses waking a service that is not a host service with a MAC address from discovery.
+// ErrNoMAC refuses waking a service that is not a host service whose MAC its machine has learned.
 var ErrNoMAC = errors.New("service has no MAC address")
 
 // NameTakenError refuses a name the machine (or the workspace, for all-machines and top-level names) already uses
@@ -94,8 +94,12 @@ SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.p
  coalesce(c.ports_check_requested_at>now()-$10::integer*interval '1 second',false),coalesce(host(c.address),''),coalesce(c.mac::text,''),c.created_by,coalesce(u.display_name,''),c.created_at,
  c.scope='top_level' AND EXISTS(SELECT 1 FROM ws other WHERE other.alias=c.name),
  c.scope='machine' AND paperboat.machine_management_allowed($1,c.machine_id),c.kind<>'port' AND paperboat.viewer_reaches_service($1,c.id),
- (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id),c.k,c.total
+ (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id),c.k,c.total,
+ CASE WHEN w.error<>'' THEN 'not_sent' WHEN w.answered THEN 'on' WHEN NOT w.answered THEN 'no_answer'
+  WHEN NOT w.taken AND w.requested_at<now()-interval '30 seconds' THEN 'not_sent' WHEN w.requested_at>now()-interval '3 minutes' THEN 'waiting' ELSE '' END,
+ w.requested_at,coalesce(w.error,'')
 FROM counted c LEFT JOIN paperboat.users u ON u.id=c.created_by
+ LEFT JOIN paperboat.machine_lan_wakes w ON w.service_id=c.id AND w.requested_at>now()-interval '10 minutes'
 WHERE $7='' OR (c.k,c.id)>($8::text,$7::text)
 ORDER BY c.k,c.id LIMIT $3 OFFSET $9`
 
@@ -188,9 +192,16 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
 	for rows.Next() {
 		var r listedService
+		var wake wire.WakeState
+		var woken sql.NullTime
 		if e = rows.Scan(&r.ID, &r.MachineID, &r.MachineAlias, &r.Name, &r.Kind, &r.Scope, &r.Port, &r.Target, &r.Ports, &r.PortsChecking, &r.Address, &r.MAC,
-			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.Shadowed, &r.CanManage, &r.ReachableByYou, &r.HostCount, &r.key, &total); e != nil {
+			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.Shadowed, &r.CanManage, &r.ReachableByYou, &r.HostCount, &r.key, &total,
+			&wake.State, &woken, &wake.Error); e != nil {
 			return nil, 0, e
+		}
+		if wake.State != "" {
+			wake.RequestedAt = woken.Time
+			r.Wake = &wake
 		}
 		r.CanManage = r.CanManage || (r.Scope != wire.ScopeMachine && admin)
 		r.FQDN = s.serviceFQDN(r.Service)
@@ -557,11 +568,22 @@ func (s *Service) WakeService(ctx context.Context, actor string, scope workspace
 				return e
 			}
 		}
-		if c.kind != wire.KindHost || c.mac == "" {
+		if c.kind != wire.KindHost {
+			return ErrNoMAC
+		}
+		// The packet leaves from the sharing machine: offline, it can neither wake the device nor reach it.
+		var online bool
+		if e = tx.QueryRowContext(ctx, `SELECT online AND state='online' FROM paperboat.user_machines WHERE id=$1`, c.machine).Scan(&online); e != nil {
+			return e
+		}
+		if !online {
+			return ErrMachineOffline
+		}
+		if c.mac == "" {
 			return ErrNoMAC
 		}
 		if _, e = tx.ExecContext(ctx, `INSERT INTO paperboat.machine_lan_wakes(service_id,machine_id,requested_by) VALUES ($1,$2,$3)
- ON CONFLICT (service_id) DO UPDATE SET requested_by=EXCLUDED.requested_by,requested_at=now()`, id, c.machine, actor); e != nil {
+ ON CONFLICT (service_id) DO UPDATE SET requested_by=EXCLUDED.requested_by,requested_at=now(),taken=false,answered=NULL,error=''`, id, c.machine, actor); e != nil {
 			return e
 		}
 		if _, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, c.machine); e != nil {

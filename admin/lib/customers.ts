@@ -1,4 +1,5 @@
 import type { Schemas } from "@/lib/api"
+import { publicConfig } from "@/lib/runtime-config"
 
 export type Scope = "personal" | "team"
 
@@ -29,7 +30,7 @@ export const paymentName = (o: Schemas["OperatorBillingOperation"]) => operation
 
 /** "https://…/customers/<id>" in the Stripe dashboard this deployment uses; nothing when it is not set. */
 export const stripeUrl = (customer: string | undefined) => {
-  const dashboard = process.env.NEXT_PUBLIC_STRIPE_DASHBOARD_URL
+  const dashboard = publicConfig().stripeDashboardUrl
   return customer && dashboard ? `${dashboard.replace(/\/$/, "")}/customers/${encodeURIComponent(customer)}` : undefined
 }
 

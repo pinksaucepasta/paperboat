@@ -7,7 +7,6 @@ export const permissionDetails: Record<(typeof machineActions)[number], string> 
   exec: "Run commands with pb exec",
   managed_ssh: "Connect with SSH, SCP and SFTP",
   files: "Send and receive files",
-  preview_manage: "Create and stop temporary tunnels",
   tunnel_manage: "Create and manage tunnels",
   private_access: "Reach machine ports privately",
   inspect: "Inspect requests through tunnels",

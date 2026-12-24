@@ -1,3 +1,115 @@
 @import "../../packages/ui/styles/globals.css";
 /* The classes of this app; the shared stylesheet names those of the shared components. */
 @source "../";
+
+/*
+ * The sea on the overview (components/paperboat-card.tsx): the sky's colours and the sun or moon follow the viewer's
+ * clock (lib/sky.ts), two smooth waves and the boat crossing slowly. Only transform and opacity move.
+ */
+.sky {
+  container-type: size;
+  background: linear-gradient(var(--t), var(--b));
+}
+.sky-body {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  margin: -16px;
+}
+.sky-sun {
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--s1) 55%, var(--s2));
+  box-shadow:
+    0 0 14px 2px color-mix(in srgb, var(--s2) 60%, transparent),
+    0 0 46px 14px color-mix(in srgb, var(--s2) 38%, transparent);
+}
+.sky-moon {
+  filter: drop-shadow(0 0 9px #e9e4cf59);
+}
+.sky-star {
+  position: absolute;
+  border-radius: 50%;
+  background: white;
+  animation: sky-twinkle ease-in-out infinite alternate;
+}
+@keyframes sky-twinkle {
+  from {
+    opacity: var(--lo);
+  }
+  to {
+    opacity: var(--hi);
+  }
+}
+.sky-bird {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: white;
+  will-change: transform;
+}
+.sky-bird svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+/* Each wave is wider than the card by one tile and slides back by exactly one, so the loop has no seam. */
+.sky-wave {
+  position: absolute;
+  left: 0;
+  right: -180px;
+  height: 40px;
+  will-change: transform;
+}
+.sky-wave-a {
+  --tile: -180px;
+  bottom: -10px;
+  background: white;
+  opacity: var(--wa);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='40'%3E%3Cpath d='M0 7C32.4 7 57.6 0 90 0S147.6 7 180 7V40H0Z'/%3E%3C/svg%3E") repeat-x;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='40'%3E%3Cpath d='M0 7C32.4 7 57.6 0 90 0S147.6 7 180 7V40H0Z'/%3E%3C/svg%3E") repeat-x;
+  animation: sky-wave 16s linear infinite;
+}
+.sky-wave-d {
+  --tile: -130px;
+  bottom: -19px;
+  background: var(--d);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='40'%3E%3Cpath d='M0 6C23.4 6 41.6 0 65 0S106.6 6 130 6V40H0Z'/%3E%3C/svg%3E") repeat-x;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='40'%3E%3Cpath d='M0 6C23.4 6 41.6 0 65 0S106.6 6 130 6V40H0Z'/%3E%3C/svg%3E") repeat-x;
+  animation: sky-wave 11s linear infinite;
+}
+@keyframes sky-wave {
+  to {
+    transform: translate3d(var(--tile), 0, 0);
+  }
+}
+/* Two boats one card width apart: as one leaves on the right, the other comes in on the left. */
+.sky-sail {
+  position: absolute;
+  left: 0;
+  bottom: 15px;
+  width: 100%;
+  height: 24px;
+  animation: sky-sail 45s linear -28s infinite;
+  will-change: transform;
+}
+.sky-sail > :last-child {
+  left: -100cqw;
+}
+@keyframes sky-sail {
+  to {
+    transform: translate3d(100cqw, 0, 0);
+  }
+}
+/* Still: the boat past the words. */
+@media (prefers-reduced-motion: reduce) {
+  .sky-wave,
+  .sky-sail,
+  .sky-star {
+    animation: none;
+  }
+  .sky-sail {
+    transform: translateX(66cqw);
+  }
+}

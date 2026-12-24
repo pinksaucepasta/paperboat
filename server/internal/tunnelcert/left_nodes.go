@@ -16,13 +16,10 @@ const leftNodesSQL = `SELECT e.certificate_id,n.id,n.process_epoch,max(e.edge_as
 FROM paperboat.tunnel_certificate_edge_distributions e JOIN paperboat.tunnel_certificate_records c ON c.id=e.certificate_id AND c.expires_at>now()
 JOIN paperboat.control_tunnel_nodes n ON n.id=e.edge_node_id
 JOIN paperboat.selfhost_installations i ON i.node_id=n.id AND i.capability='tunnel' AND i.scope_kind<>'global'
-LEFT JOIN paperboat.tunnels t ON t.id=c.tunnel_id LEFT JOIN paperboat.preview_leases p ON p.id=c.preview_id
-CROSS JOIN LATERAL (SELECT coalesce(t.owner_team_id,p.owner_team_id) AS team) o
+LEFT JOIN paperboat.tunnels t ON t.id=c.tunnel_id
 WHERE n.last_heartbeat_at>now()-interval '15 seconds'
- AND NOT paperboat.selfhost_node_usable_v1(i.id,CASE WHEN o.team IS NULL THEN 'account' ELSE 'team' END,coalesce(o.team,c.account_id))
+ AND NOT paperboat.selfhost_node_usable_v1(i.id,CASE WHEN t.owner_team_id IS NULL THEN 'account' ELSE 'team' END,coalesce(t.owner_team_id,c.account_id))
  AND NOT EXISTS (SELECT 1 FROM paperboat.tunnel_route_ready_edges_v1 r WHERE r.tunnel_id=c.tunnel_id AND r.route_id=c.route_id AND r.edge_node_id=n.id)
- AND NOT EXISTS (SELECT 1 FROM paperboat.preview_routes r WHERE r.preview_id=c.preview_id AND r.edge_node_id=n.id AND r.expires_at>now()
-  AND r.state IN ('pending','admitted','edge_ready','ready'))
 GROUP BY e.certificate_id,n.id ORDER BY e.certificate_id,n.id LIMIT $1`
 
 type leftNode struct {

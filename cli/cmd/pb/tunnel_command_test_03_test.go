@@ -175,7 +175,7 @@ func TestTunnelRouteMutationReportsTerminalFailureWithoutWait(t *testing.T) {
 		operation.Phase = "failed"
 		operation.State = "failed"
 		operation.Progress = 100
-		operation.Error = &api.PreviewTunnelAPIError{Schema: api.TunnelV1Schema, Kind: "error", Code: "origin_unreachable", Component: "edge", Message: "origin unavailable", Outcome: "failed", RequestID: "request_1", CorrelationID: operation.CorrelationID}
+		operation.Error = &tunnelv1.APIError{Schema: api.TunnelV1Schema, Kind: "error", Code: "origin_unreachable", Component: "edge", Message: "origin unavailable", Outcome: "failed", RequestID: "request_1", CorrelationID: operation.CorrelationID}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRouteMutation{Route: route, Operation: operation, Changed: true}})
 	})
 	command := tunnelCobraCommandV1()

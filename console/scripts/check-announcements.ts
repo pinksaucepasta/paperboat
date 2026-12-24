@@ -35,13 +35,13 @@ const view = () => ({
 
 const answers: Record<string, () => unknown> = {
   "/v1/me": () => sampleFor("GET /v1/me", { id: "usr_check", email: "person@example.test", display_name: "Person", created_at: ago(60 * 24 * 30) }),
-  "/v1/workspaces": () => ({ items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] }),
+  "/v1/workspaces": () => ({ items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] }),
   "/v1/billing/workspaces/personal": () =>
     sampleFor("GET /v1/billing/workspaces/personal", { state: "free", allowance_bytes: null, usage_bytes: 0, allowance_period_start: ago(60 * 24 * 3), allowance_period_end: new Date(Date.now() + 27 * 864e5).toISOString(), topups: [], limits: {}, can_manage: true, granted: false }),
   "/v1/billing/workspaces/personal/products": () => ({ items: [] }),
   "/v1/client-configuration": () => ({
     version: "1", cli_verification_url: "https://example.test/cli", machines_url: "https://example.test/machines", abuse_mailbox: "abuse@example.test", issuer: "https://example.test",
-    installer_base_url: "https://example.test", console_url: ORIGIN, local_access_base_domain: "local.example.test", preview_base_domain: "preview.example.test",
+    installer_base_url: "https://example.test", console_url: ORIGIN, local_access_base_domain: "local.example.test",
     tunnel_base_domain: "tunnel.example.test", runtime_base_domain: "runtime.example.test",
   }),
   "/v1/auth/csrf": () => ({ csrf_token: "csrf-check" }),
@@ -172,7 +172,7 @@ await step("a banner that cannot be dismissed has no dismiss button", async () =
 })
 
 await step("dismissing hides the banner at once and the server remembers it across a reload and a new browser", async () => {
-  state.banner = { id: "ann_beta2", title: "New: previews are faster.", body: "", link_url: "/billing", severity: "info", dismissible: true }
+  state.banner = { id: "ann_beta2", title: "New: tunnels are faster.", body: "", link_url: "/billing", severity: "info", dismissible: true }
   const { context, page } = await open({ width: 1440, height: 900 })
   await banner(page).waitFor({ timeout: 20000 })
   await page.getByRole("button", { name: "Dismiss announcement" }).click()

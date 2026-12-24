@@ -40,7 +40,7 @@ import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 /*
  * Domains you add to the workspace once (ngrok reserved domains, Vercel team domains), each for one purpose. For tunnels:
- * verified by one _acme-challenge CNAME, then any name under it serves tunnels and previews with HTTPS from the domain's
+ * verified by one _acme-challenge CNAME, then any name under it serves tunnels with HTTPS from the domain's
  * certificate. For private access: your machines' names under it, which only the workspace's computers and phones open.
  */
 
@@ -386,21 +386,12 @@ function PublicNames({ domain }: { domain: WorkspaceDomain }) {
             {domain.used_by.map((use) => (
               <li key={`${use.kind}-${use.hostname}`} className="flex min-h-11 items-center gap-3 text-sm">
                 <span className="min-w-0 flex-1 truncate font-mono text-code">{use.hostname}</span>
-                {use.kind === "tunnel" ? (
-                  <Link
-                    href={`/tunnels/${encodeURIComponent(use.id)}`}
-                    className="truncate text-muted-foreground hover:text-foreground"
-                  >
-                    Tunnel {use.name}
-                  </Link>
-                ) : (
-                  <Link
-                    href={`/previews/${encodeURIComponent(use.id)}`}
-                    className="truncate text-muted-foreground hover:text-foreground"
-                  >
-                    Temporary tunnel
-                  </Link>
-                )}
+                <Link
+                  href={`/tunnels/${encodeURIComponent(use.id)}`}
+                  className="truncate text-muted-foreground hover:text-foreground"
+                >
+                  Tunnel {use.name}
+                </Link>
               </li>
             ))}
             {domain.used_by_others > 0 && (

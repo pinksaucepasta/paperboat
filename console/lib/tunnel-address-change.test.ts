@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { addressChangeReason, addressParts, canMakePermanent, tunnelQuery, type Preview } from "@/lib/tunnels"
+import { addressChangeReason, addressParts, canMakePermanent, tunnelQuery, type TemporaryTunnel } from "@/lib/tunnels"
 
 describe("address change", () => {
   test("the base domain comes from the tunnel's own address, never from a constant", () => {
@@ -23,7 +23,7 @@ describe("address change", () => {
   })
 })
 
-test("a live preview of a service can be made permanent, a shared file cannot", () => {
-  const at = (scheme: string) => canMakePermanent({ target: { scheme, address: "x" } } as Preview)
+test("a temporary tunnel to a service can be made permanent, a shared file cannot", () => {
+  const at = (scheme: string) => canMakePermanent({ target: { scheme, address: "x" } } as TemporaryTunnel)
   expect([at("http"), at("tcp"), at("file")]).toEqual([true, true, false])
 })

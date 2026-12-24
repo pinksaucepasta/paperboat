@@ -131,11 +131,6 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 		base.CredentialClass = "ssh_operation"
 		base.Scopes = []string{"ssh:operate"}
 		base.OperationID = frame.OperationID
-	case "preview.launch.v1":
-		base.CredentialClass = "preview_launch"
-		base.Scopes = []string{"preview:launch"}
-		base.OperationID = frame.OperationID
-		base.SingleUse = true
 	case server.TunnelCreateCapability:
 		base.CredentialClass = "tunnel_create"
 		base.Scopes = []string{"tunnel:create"}

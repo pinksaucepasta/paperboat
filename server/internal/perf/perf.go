@@ -26,7 +26,7 @@ var seedSQL string
 var budgetsJSON []byte
 
 // Endpoint is one measured request. Path may contain {team_machine}, {solo_machine}, {solo_tunnel} and
-// {solo_preview}, resolved from the seeded data.
+// {solo_temporary}, resolved from the seeded data.
 type Endpoint struct {
 	Actor      string  `json:"actor"`
 	Path       string  `json:"path"`

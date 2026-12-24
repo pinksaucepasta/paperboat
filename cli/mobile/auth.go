@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -29,7 +29,7 @@ type session struct {
 	profile  config.Profile
 	source   *auth.Source
 	tunnel   *tunnel.PeerTerminalTunnel
-	private  *preview.NativePrivateTCPAccess
+	private  *tunnellease.NativePrivateTCPAccess
 	issuer   string
 	receiver *receiver      // collects files sent to this device (inbox_receive.go)
 	events   *accountEvents // the account long poll (account_events.go)
@@ -171,7 +171,7 @@ func (c *Core) openSession(profile config.Profile) (*session, error) {
 		return nil, failure("internal", "Paperboat could not start its network on this phone. Restart the app.", err)
 	}
 	s := &session{profile: profile, source: source, tunnel: peer, issuer: c.issuer, workspace: c.savedWorkspace(profile.Account.ID), scope: c.scopes.Add(1)}
-	s.private, err = preview.NewNativePrivateTCPAccess(preview.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession, DialPackets: peer.DialPrivatePackets})
+	s.private, err = tunnellease.NewNativePrivateTCPAccess(tunnellease.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession, DialPackets: peer.DialPrivatePackets})
 	if err != nil {
 		_ = peer.Close()
 		return nil, failure("internal", "Paperboat could not start private access on this phone. Restart the app.", err)

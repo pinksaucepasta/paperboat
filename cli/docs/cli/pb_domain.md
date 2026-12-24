@@ -6,7 +6,7 @@ Add your own domains to the workspace
 
 Add a domain you control (example.com or dev.example.com) once. After its DNS records
 are in place and it shows verified, any name one level under it (app.example.com) can be used by
-tunnels and previews with --domain, with HTTPS from one shared certificate. A domain added with
+tunnels with --domain, with HTTPS from one shared certificate. A domain added with
 --for private names your machines instead (homelab.example.com), on your own computers and phones only.
 
 Add domains you control to the active workspace once, then use any name one level under a verified domain for tunnels (--domain), or one domain for your machines (--for private). Team domains are added and removed by owners and admins.

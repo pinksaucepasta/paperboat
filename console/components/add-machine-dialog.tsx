@@ -28,6 +28,7 @@ import {
   type Shell,
 } from "@/lib/enrollment"
 import { awaitPresence } from "@/lib/presence"
+import { useFeature } from "@/lib/features"
 import { FieldName } from "@/components/fields"
 import { CommandBlock } from "@/components/command-block"
 import { PickMachine } from "@/components/share-machine-dialog"
@@ -375,6 +376,11 @@ const machineLimit = new ApiError(
   "This workspace has reached its plan’s machine limit. Remove machines you no longer use, or upgrade your plan.",
 )
 
+/** The same on a server without plans, where only its safety limit refuses. */
+const safetyLimit = new ApiError(409, "machine_limit_reached", "This server has no room for another machine. Remove machines you no longer use.", {
+  plan: "none",
+})
+
 function EnrollmentStatus({
   state,
   failure,
@@ -384,8 +390,9 @@ function EnrollmentStatus({
   failure?: string
   onRetry: () => void
 }) {
+  const sells = useFeature("billing")
   if (state === "failed_retryable" && failure === "machine_limit_reached")
-    return <LimitReached error={machineLimit} removeMachines />
+    return <LimitReached error={sells ? machineLimit : safetyLimit} removeMachines />
   if (state === "expired" || state === "cancelled" || state === "denied" || state === "failed_retryable") {
     return (
       <span className="flex items-center gap-2">

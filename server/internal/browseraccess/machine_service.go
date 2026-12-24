@@ -77,6 +77,6 @@ func applyMachineServicePrincipal(ctx context.Context, tx *db.Tx, a authority, a
 		return a, true, e
 	}
 	a.team, a.td = selected.TeamID, decision
-	a.previewOwnerSession = selected.Fingerprint()
+	a.leaseOwnerSession = selected.Fingerprint()
 	return a, true, nil
 }

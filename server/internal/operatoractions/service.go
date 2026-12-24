@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
@@ -90,6 +91,14 @@ type Service struct {
 	audit       *audit.Writer
 	mail        config.TransactionalMail
 	mailEnabled bool
+	// changed ends the sign-ins of an account and tells its person; set on a server with its own accounts.
+	changed func(ctx context.Context, tx *db.Tx, userID string) error
+}
+
+// UseOwnAccounts says whoever joins the admin panel is an account of this server already. changed ends an account's sign-ins after
+// its second factor was reset.
+func (s *Service) UseOwnAccounts(changed func(ctx context.Context, tx *db.Tx, userID string) error) {
+	s.changed = changed
 }
 
 func NewService(store *db.DB) *Service { return &Service{store: store, audit: audit.NewWriter(store)} }
@@ -200,7 +209,7 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 				return err
 			}
 		case "operator_create", "operator_disable", "operator_enable", "operator_mfa_reset", "operator_sessions_revoke":
-			if err = staffAction(ctx, tx, actorID, kind, target, input, &result); err != nil {
+			if err = s.staffAction(ctx, tx, actorID, kind, target, input, &result); err != nil {
 				return err
 			}
 		case "publication_block", "publication_unblock":
@@ -347,7 +356,10 @@ func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban boo
 		version++
 	}
 	if ban {
-		if err := revokeUserAuthority(ctx, tx, target, "account_suspended"); err != nil {
+		if err := operatorauth.AccountEndsTx(ctx, tx, target); err != nil {
+			return mapStaffError(err) // the last admin stays
+		}
+		if err := RevokeUserAuthority(ctx, tx, target, "account_suspended"); err != nil {
 			return err
 		}
 	}
@@ -355,13 +367,14 @@ func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban boo
 	return nil
 }
 
-// revokeUserAuthority ends the account's sessions and tokens: browser sessions and access grants, CLI sessions with
+// RevokeUserAuthority ends the account's sessions and tokens: browser sessions and access grants, CLI sessions with
 // their tokens, personal API tokens, recipes, pending device grants and machine access sessions. The state changes are
 // the ones the revoke triggers publish to hosts (migrations 202/203), so open SSH sessions end within seconds. Peer
 // network certificates are not revoked here: a new one needs a live CLI session, and an endpoint that is already
 // connected keeps its identity until the certificate expires (account deletion revokes them).
-// A ban and an operator's session revoke share it; only the ban also changes the account's status.
-func revokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) error {
+// A ban, an operator's session revoke and the first confirmation of an address share it; only the ban also changes the
+// account's status.
+func RevokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) error {
 	for _, statement := range []struct {
 		query      string
 		withReason bool // the query's $2 is the revocation reason
@@ -376,6 +389,12 @@ func revokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) 
 		{`UPDATE recipes SET revoked_at=now(),revoked_by=$2 WHERE account_id=$1 AND revoked_at IS NULL`, true},
 		{`UPDATE device_grants SET state='denied',denied_at=coalesce(denied_at,now()),version=version+1 WHERE user_id=$1 AND state IN('pending','approved')`, false},
 		{`UPDATE user_machine_access_sessions SET state='revoked',revoked_at=coalesce(revoked_at,now()),revocation_reason=$2,updated_at=now() WHERE user_id=$1 AND state='active'`, true},
+		// A server with its own accounts.
+		{`DELETE FROM pending_sign_ins WHERE user_id=$1`, false},
+		{`DELETE FROM sign_in_links WHERE user_id=$1`, false},
+		{`DELETE FROM sign_in_provider_trips WHERE user_id=$1`, false},
+		{`DELETE FROM agent_tokens WHERE user_id=$1`, false},
+		{`DELETE FROM agent_consents WHERE user_id=$1`, false},
 	} {
 		args := []any{target}
 		if statement.withReason {
@@ -385,7 +404,7 @@ func revokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) 
 			return err
 		}
 	}
-	return nil
+	return operatorauth.EndSessionsTx(ctx, tx, target)
 }
 
 // sessionsRevokeAction ends all of the account's sessions and tokens and leaves the account usable: it can sign
@@ -407,7 +426,7 @@ func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target, session string
 		*out = Result{ResourceID: target, State: status, Version: version}
 		return endSession(ctx, tx, target, session)
 	}
-	if err := revokeUserAuthority(ctx, tx, target, "operator_revoked"); err != nil {
+	if err := RevokeUserAuthority(ctx, tx, target, "operator_revoked"); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE users SET version=version+1,updated_at=now() WHERE id=$1`, target); err != nil {

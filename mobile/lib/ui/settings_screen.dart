@@ -109,7 +109,9 @@ class SettingsScreen extends StatelessWidget {
               ),
               const SectionHeader('File transfers'),
               const _SaveFolderRow(),
-              if (models.files.transferMode != null)
+              // Over relays that are all the owner's own, transfers are always Unlimited.
+              if (models.files.transferMode != null &&
+                  !models.session.features.contains('own_accounts'))
                 RadioGroup<TransferMode>(
                   groupValue: models.files.transferMode,
                   onChanged: (mode) {

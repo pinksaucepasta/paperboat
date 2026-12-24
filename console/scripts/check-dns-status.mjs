@@ -72,7 +72,7 @@ const api = createServer((request, response) => {
   const path = new URL(request.url, "http://x").pathname.replace(/^\/v1\//, "")
   const answers = {
     me: { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" },
-    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] },
+    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] },
     domains: { items: [domain()] },
     announcements: { banner: null, notices: [], unread: 0 },
   }

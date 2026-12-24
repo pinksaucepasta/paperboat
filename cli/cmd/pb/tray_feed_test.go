@@ -135,6 +135,8 @@ type feedFake struct {
 	deadlines   map[adminapi.Op]time.Duration
 	opened      []string
 	openErr     error
+	terminals   [][]string
+	terminalErr error
 	pbCalls     [][]string
 	pbFn        func(args []string) ([]byte, error)
 	elevated    [][]string
@@ -231,6 +233,12 @@ func (f *feedFake) pbRuns() [][]string {
 func (f *feedFake) deps() trayFeedDeps {
 	return trayFeedDeps{
 		admin: f.admin,
+		terminal: func(argv []string) error {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.terminals = append(f.terminals, argv[1:])
+			return f.terminalErr
+		},
 		open: func(link string) error {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -647,6 +655,8 @@ func TestTraySSHCommandSuitsWhatTheMachineListsAndSSHDomain(t *testing.T) {
 func TestTrayFeedConsoleActionsOpenTheRightPages(t *testing.T) {
 	f, fake, out := readyFeed(t)
 	f.setAccount(&localapi.AccountStatus{ConsoleURL: testConsole}, "ws 1")
+	fake.terminalErr = errNoTerminal // only then is the Console's terminal opened
+	f.setState(func(s *tray.State) { s.Machines = []localapi.MachineStatus{{ID: "m1", Alias: "build-box"}} })
 	for action, want := range map[string]string{
 		tray.ActionTerminal + ":m1":       testConsole + "/terminals/new?machine=m1&workspace=ws+1",
 		tray.ActionMachinePage + ":a b/c": testConsole + "/machines/a%20b%2Fc",
@@ -660,6 +670,18 @@ func TestTrayFeedConsoleActionsOpenTheRightPages(t *testing.T) {
 		if links := fake.openedLinks(); len(links) != before+1 || links[len(links)-1] != want {
 			t.Errorf("%s opened %v, want %s", action, links[before:], want)
 		}
+	}
+	if len(out.notifications(t)) != 0 {
+		t.Fatalf("notifications %+v", out.notifications(t))
+	}
+}
+
+func TestTrayFeedOpenTerminalRunsPBConnectInATerminal(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	f.setState(func(s *tray.State) { s.Machines = []localapi.MachineStatus{{ID: "m1", Alias: "build-box"}} })
+	f.do(t.Context(), tray.ActionTerminal+":m1")
+	if len(fake.terminals) != 1 || !slices.Equal(fake.terminals[0], []string{"connect", "--", "build-box"}) || len(fake.openedLinks()) != 0 {
+		t.Fatalf("terminals %v, links %v", fake.terminals, fake.openedLinks())
 	}
 	if len(out.notifications(t)) != 0 {
 		t.Fatalf("notifications %+v", out.notifications(t))

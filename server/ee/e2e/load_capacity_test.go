@@ -18,7 +18,6 @@ import (
 	"io"
 	"maps"
 	"math/rand/v2"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -37,7 +36,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
-	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
 	"github.com/pinksaucepasta/paperboat/shared/routeobservation"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
@@ -174,44 +172,6 @@ func (c *capacity) operation(ctx context.Context, m fleetMachine, name, method, 
 	})
 }
 
-// launches answers for the edges and the machines behind them: the server sends each new preview there. The machine accepts it
-// and reports it ready as soon as the server has seen every edge serve it (preview/endpoint_carrier.go in cli).
-func (c *capacity) launches(ctx context.Context, t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:443")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var launch previewdispatch.Request
-		if err := json.NewDecoder(r.Body).Decode(&launch); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		m, known := c.fleet[launch.OwnerMachineID]
-		if !known || r.URL.Path != "/v1/preview-launches" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(previewdispatch.Outcome{Schema: launch.Schema, Kind: launch.Kind, PreviewID: launch.PreviewID, OperationID: launch.OperationID, State: "accepted", Generation: launch.ExpectedGeneration})
-		go func() {
-			for wait := 250 * time.Millisecond; ctx.Err() == nil; wait = min(2*wait, 2*time.Second) {
-				status, _ := c.operation(ctx, m, "preview ready", http.MethodPost, "/v1/previews/"+launch.PreviewID+"/readiness", launch.OperationID, launch.LeaseETag, func(string) any {
-					return map[string]any{"owner_machine_id": m.id, "owner_session_id": launch.OwnerSessionID, "allocation_state": "ready", "edge_state": "ready", "origin_state": "ready"}
-				})
-				if status < 300 && status != 0 {
-					return
-				}
-				sleepFor(ctx, wait)
-			}
-		}()
-	})}
-	go func() { <-ctx.Done(); server.Close() }()
-	go func() {
-		_ = server.ServeTLS(listener, os.Getenv("PAPERBOAT_FLEET_EDGE_CERT"), os.Getenv("PAPERBOAT_FLEET_EDGE_KEY"))
-	}()
-}
-
 func (c *capacity) browser(ctx context.Context, m fleetMachine, name, method, path string, body []byte) (int, []byte) {
 	return c.do(ctx, name, method, path, body, func(r *http.Request) {
 		r.AddCookie(&http.Cookie{Name: auth.DevSessionCookieName, Value: m.cookie})
@@ -249,7 +209,7 @@ func (c *capacity) observePorts(ctx context.Context, m fleetMachine, ports []mac
 	c.machine(ctx, m, "runtime-observations", http.MethodPost, "/v1/runtime-observations", func(string) any {
 		now := time.Now().UTC()
 		body := map[string]any{"environment_id": m.env, "resource_id": m.id, "reporter_version": "fleet-sim", "sampled_at": now,
-			"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host"},
+			"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "ssh_host"},
 				"worker_generation": 1, "os_boot_id": "boot-" + m.id, "worker_service_scope": "user", "connector_state": "ready", "connector_generation": 1, "observed_at": now}}
 		if ports != nil {
 			body["machine_services"] = machineservices.Snapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: 1, BootID: "boot-0123456789abcdef", StartedAt: capacityStarted,
@@ -293,7 +253,7 @@ func (c *capacity) told(ctx context.Context, m fleetMachine, topics map[string]i
 	if moved("config", "recording_policy", "machine_access", "tunnels") {
 		c.observe(ctx, m)
 	}
-	if moved("previews", "tunnels") {
+	if moved("tunnels") {
 		c.attach(ctx, m)
 	}
 	if moved("tunnels") {
@@ -316,7 +276,7 @@ func (c *capacity) told(ctx context.Context, m fleetMachine, topics map[string]i
 
 func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
 	topics := map[string]int64{}
-	for _, name := range []string{"machine_access", "peer_network", "previews", "tunnels", "config", "inventory", "private_routes", "machine_services", "recording_policy", "stored_files", "team_inbox", "lan_requests", "edges", "presence"} {
+	for _, name := range []string{"machine_access", "peer_network", "tunnels", "config", "inventory", "private_routes", "machine_services", "recording_policy", "stored_files", "team_inbox", "lan_requests", "edges", "presence"} {
 		topics[name] = 0
 	}
 	delay, settled := time.Duration(0), false
@@ -359,9 +319,9 @@ func sleepFor(ctx context.Context, d time.Duration) {
 	}
 }
 
-// edge polls and reports as an edge does: its carriers and their readiness every 5 s, its endpoint routes held 25 s.
+// edge polls and reports as an edge does: its carriers and their readiness every 5 s, a tunnel change request held 25 s.
 func (c *capacity) edge(ctx context.Context, node string) {
-	capabilities := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints, runtimewire.CapabilityEndpointDeltas}
+	capabilities := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
 	post := func(name, path string, request any) (int, []byte) {
 		body, _ := json.Marshal(request)
 		return c.do(ctx, name, http.MethodPost, path, body, func(r *http.Request) {
@@ -380,29 +340,17 @@ func (c *capacity) edge(ctx context.Context, node string) {
 	tunnelsChanged := make(chan struct{}, 1)
 	go c.edgeTunnels(ctx, node, post, tunnelsChanged)
 	go func() {
-		since, tunnelsAt := "", ""
+		since := ""
 		for ctx.Err() == nil {
-			status, raw := post("edge endpoint-admissions", runtimewire.EdgeEndpointPullPath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Capabilities: capabilities, Since: since, WaitMilliseconds: 25_000})
-			var answer runtimewire.Snapshot
+			status, raw := post("edge tunnel-changes", runtimewire.EdgeTunnelChangesPath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Capabilities: capabilities, Since: since, WaitMilliseconds: runtimewire.MaximumChangeWaitMilliseconds})
+			var answer runtimewire.TunnelChanges
 			if status == http.StatusOK && json.Unmarshal(raw, &answer) == nil && answer.Cursor != "" {
 				since = answer.Cursor
-				if answer.TunnelsChangedAt != "" && answer.TunnelsChangedAt != tunnelsAt {
-					tunnelsAt = answer.TunnelsChangedAt
+				if answer.Everything || len(answer.RouteIDs) != 0 {
 					select {
 					case tunnelsChanged <- struct{}{}:
 					default:
 					}
-				}
-				var ready []runtimewire.Observation
-				if answer.Carriers != nil {
-					for _, carrier := range *answer.Carriers {
-						for _, a := range carrier.Admissions() {
-							ready = append(ready, runtimewire.Observation{RouteID: a.Binding.RouteID, AttachmentGeneration: a.AttachmentGeneration, SessionID: a.Binding.SessionID, Ready: true})
-						}
-					}
-				}
-				for batch := range slices.Chunk(ready, 500) {
-					observe(batch)
 				}
 			}
 			sleepFor(ctx, 200*time.Millisecond)
@@ -454,7 +402,7 @@ func (c *capacity) edge(ctx context.Context, node string) {
 	}
 }
 
-// edgeTunnels is the edge's RouteWorker: it reads its lasting tunnels when told they changed and else every 10 s
+// edgeTunnels is the edge's RouteWorker: it reads its tunnels when told they changed and else every 10 s
 // (routeQuietGap) and reports new ones prepared and then ready; every 5 s what the server does not have as ready, and all of
 // them every 2 minutes (RouteWorker.reportReady).
 func (c *capacity) edgeTunnels(ctx context.Context, node string, post func(name, path string, request any) (int, []byte), changed <-chan struct{}) {
@@ -527,10 +475,10 @@ func (c *capacity) edgeTunnels(ctx context.Context, node string, post func(name,
 }
 
 // capacityPages are the lists the console and pb read.
-var capacityPages = []string{"/v1/machines?limit=50", "/v1/workspaces", "/v1/machine-services", "/v1/terminal-sessions", "/v1/previews", "/v1/tunnels"}
+var capacityPages = []string{"/v1/machines?limit=50", "/v1/workspaces", "/v1/machine-services", "/v1/terminal-sessions", "/v1/tunnels"}
 
 // busy adds a busy hour's actions at its own rate until ctx ends: per machine per hour, 60 list reads (console, app and menu
-// bar), 2 terminals opened and closed, a dev server started and stopped twice, half a preview, half a lasting tunnel, and 30 minutes of a metered
+// bar), 2 terminals opened and closed, a dev server started and stopped twice, half a temporary tunnel, half a lasting one, and 30 minutes of a metered
 // stream (one usage report a minute). only names the one activity to add, empty adds all.
 func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.WaitGroup, only string) {
 	every := func(name string, perMachineHour float64, action func(fleetMachine)) {
@@ -579,11 +527,11 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 		}
 		c.observePorts(ctx, m, ports)
 	})
-	every("preview", 0.5, func(m fleetMachine) {
+	every("temporary tunnel", 0.5, func(m fleetMachine) {
 		expires := time.Now().UTC().Add(time.Hour)
-		c.machine(ctx, m, "preview create", http.MethodPost, "/v1/previews", func(string) any {
-			return map[string]any{"owner_machine_id": m.id, "owner_session_id": "busy_" + strconv.FormatInt(rand.Int64(), 36), "owner_session_kind": "local_lease",
-				"target": map[string]any{"scheme": "http", "address": "127.0.0.1:3000"}, "access_mode": "public", "expires_at": expires, "domains": []string{}}
+		c.machine(ctx, m, "temporary tunnel create", http.MethodPost, "/v1/tunnels", func(string) any {
+			return map[string]any{"lease": map[string]any{"owner_machine_id": m.id, "owner_session_id": "busy_" + strconv.FormatInt(rand.Int64(), 36), "owner_session_kind": "local_lease"},
+				"origin": map[string]any{"scheme": "http", "address": "127.0.0.1:3000"}, "access_mode": "public", "expires_at": expires}
 		})
 	})
 	every("tunnel", 0.5, func(m fleetMachine) {
@@ -601,7 +549,7 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 }
 
 // capacityActivities are busy's, each measured alone with PAPERBOAT_CAPACITY_FEATURES=1.
-var capacityActivities = []string{"lists", "terminal", "dev server", "preview", "tunnel", "stream"}
+var capacityActivities = []string{"lists", "terminal", "dev server", "temporary tunnel", "tunnel", "stream"}
 
 func capacityMemory(container string) string {
 	raw, _ := exec.Command("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", container).Output()
@@ -644,7 +592,6 @@ func TestCapacityRun(t *testing.T) {
 	for _, m := range fleet {
 		c.fleet[m.id] = m
 	}
-	c.launches(ctx, t)
 	var wg sync.WaitGroup
 	attached := time.Now()
 	attachers := make(chan struct{}, 32)
@@ -898,12 +845,12 @@ func TestCapacityRun(t *testing.T) {
 	}
 	measureBusy("busy hour", "")
 	online("after the busy hour")
-	// Created is not enough: the edges must serve it, and a preview's machine must have been believed when it said ready.
+	// Created is not enough: the edges must serve it, and a temporary tunnel's machine must have been believed when it said ready.
 	sleepFor(ctx, 10*time.Second)
-	t.Logf("TUNNELS after the busy hour: %d lasting created, %d served by every edge; %d previews created, %d reported ready",
+	t.Logf("TUNNELS after the busy hour: %d lasting created, %d served by every edge; %d temporary created, %d reported ready",
 		queryInt(t, store, `SELECT count(*) FROM paperboat.endpoints WHERE kind='tunnel'`),
 		queryInt(t, store, `SELECT count(DISTINCT e.id) FROM paperboat.endpoints e JOIN paperboat.endpoint_routes r ON r.endpoint_id=e.id WHERE e.kind='tunnel' AND paperboat.endpoint_route_ready(r.id,now(),true)`),
-		queryInt(t, store, `SELECT count(*) FROM paperboat.preview_leases`), queryInt(t, store, `SELECT count(*) FROM paperboat.preview_leases WHERE edge_state='ready'`))
+		queryInt(t, store, `SELECT count(*) FROM paperboat.tunnel_leases`), queryInt(t, store, `SELECT count(*) FROM paperboat.tunnel_leases WHERE edge_state='ready'`))
 	if os.Getenv("PAPERBOAT_CAPACITY_FEATURES") != "" {
 		for _, only := range capacityActivities {
 			measureBusy("only "+only, only)

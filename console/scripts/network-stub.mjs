@@ -251,10 +251,10 @@ export async function startNetworkStub() {
         return ok(response, {
           items: [
             {
-              id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" },
+              id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" },
               ...(state.own && { private_domain: state.own.hostname, private_domain_ready: state.own.ready }),
             },
-            { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } },
+            { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { tunnels: "public" } },
           ],
         })
       if (path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
@@ -263,7 +263,7 @@ export async function startNetworkStub() {
           ...answerFor(path),
           installer_base_url: "https://get.example.test",
           local_access_base_domain: domain,
-          preview_base_domain: "preview.example.test",
+
           tunnel_base_domain: "tunnel.example.test",
           runtime_base_domain: "run.example.test",
         })
@@ -392,7 +392,14 @@ export async function startNetworkStub() {
     }
     if (method === "POST" && /^workspaces\/[^/]+\/policy\/validate$/.test(path))
       return ok(response, { valid: true, errors: [], tests: { passed: 0, failed: 0 }, access_changes: [] })
-    if (method === "POST" && /^services\/[^/]+\/wake$/.test(path)) return ok(response, { state: "pending" }, 202)
+    const woken = path.match(/^services\/([^/]+)\/wake$/)
+    if (method === "POST" && woken) {
+      // The machine sends the packet, then finds the device on a few seconds later.
+      const wake = { requested_at: iso(), state: "waiting" }
+      state.services.find((n) => n.id === woken[1]).wake = wake
+      setTimeout(() => (wake.state = "on"), 3_000)
+      return ok(response, { state: "pending" }, 202)
+    }
     const one = state.services.find((n) => path === `services/${n.id}`)
     if (method === "PATCH" && one) {
       const { name, add_ports = [], remove_ports = [] } = await read(request)

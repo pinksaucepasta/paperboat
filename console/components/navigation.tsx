@@ -1,7 +1,8 @@
 "use client"
 
 import { usePathname } from "next/navigation"
-import { navigationGroups } from "@/lib/sections"
+import { useFeatures } from "@/lib/features"
+import { navigationGroups, served } from "@/lib/sections"
 import { NavigationGroups } from "@/components/app-sidebar"
 
 export function ActiveNavigation() {
@@ -13,9 +14,10 @@ export function Navigation({ pathname }: { pathname: string | null }) {
     pathname !== null &&
     (href === "/"
       ? pathname === "/" || pathname.startsWith("/machines/")
-      : // A preview is in the Tunnels list, a recording in Terminals.
+      : // A recording is in Terminals.
         pathname.startsWith(href) ||
-        (href === "/tunnels" && pathname.startsWith("/previews")) ||
         (href === "/terminals" && pathname.startsWith("/recordings/")))
-  return <NavigationGroups groups={navigationGroups} isActive={isActive} />
+  const features = useFeatures()
+  const groups = navigationGroups.map((group) => ({ ...group, items: group.items.filter((item) => served(item, features)) }))
+  return <NavigationGroups groups={groups} isActive={isActive} />
 }

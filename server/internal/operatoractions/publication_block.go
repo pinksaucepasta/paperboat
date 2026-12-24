@@ -78,7 +78,7 @@ func (s *Service) publicationAction(ctx context.Context, tx *db.Tx, actorID, tar
 // publicationHostPattern is a DNS name: the host reaches a mail Subject and the edge snapshot, so no other character gets in.
 var publicationHostPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
-// ownerAccountTx is the account serving hostname, or nil when no live preview or tunnel route holds it.
+// ownerAccountTx is the account serving hostname, or nil when no live tunnel route holds it.
 func ownerAccountTx(ctx context.Context, tx *db.Tx, host string) any {
 	var account string
 	if err := tx.QueryRow(ctx, `SELECT e.account_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id

@@ -2,6 +2,7 @@
 // checked against the server's own types. `check-admin.mjs` drives the panel against it, `shots.mjs` takes pictures.
 // The operator session's name picks the role and how much there is: "admin", "support", "billing", "operations",
 // "admin-none" (an empty Paperboat) and "admin-one" (one of everything).
+import { selfhostFeatures, selfhostReads } from "./selfhost-fixture.mjs"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import http from "node:http"
@@ -94,8 +95,8 @@ const tunnel = (i: number): S["OperatorTunnel"] => ({
 
 const report = (i: number): S["AbuseReport"] => ({
   id: `abuse_${reference(`r${i}`).slice(8)}`,
-  hostname: pick(["secure-login-verify.tunnels.example.test", "free-games.tunnels.example.test", "invoice-2231.tunnels.example.test"], i),
-  url: `https://${pick(["secure-login-verify", "free-games", "invoice-2231"], i)}.tunnels.example.test/account/confirm?id=${i}`,
+  hostname: pick(["secure-login-verify.tunnels.example.test", "free-games.tunnels.example.test", "parcel-2231.tunnels.example.test"], i),
+  url: `https://${pick(["secure-login-verify", "free-games", "parcel-2231"], i)}.tunnels.example.test/account/confirm?id=${i}`,
   reason: pick(["phishing", "malware", "spam", "other"] as const, i),
   details: pick(["It copies our bank’s sign-in page and asks for the card PIN. Customers got the link by text message this morning.", "The download is flagged by three scanners.", ""], i),
   reporter_email: i % 2 ? "" : "abuse@bank.example.com",
@@ -108,7 +109,7 @@ const report = (i: number): S["AbuseReport"] => ({
 const block = (i: number): S["OperatorBlock"] => ({
   id: `blk_${i}`,
   kind: i % 2 ? "ip" : "address",
-  value: i % 2 ? pick(["198.51.100.0/24", "2001:db8:44::/48", "192.0.2.7"], i) : pick(["invoice-2231.tunnels.example.test", "casino-bonus.tunnels.example.test"], i / 2),
+  value: i % 2 ? pick(["198.51.100.0/24", "2001:db8:44::/48", "192.0.2.7"], i) : pick(["parcel-2231.tunnels.example.test", "casino-bonus.tunnels.example.test"], i / 2),
   reason: pick(["Copies a bank’s sign-in page", "Thousands of sign-ups in an hour", "Spreads malware"], i),
   legal: i === 2,
   ...(i % 2 === 0 && { owner: person(i + 4) }),
@@ -160,6 +161,22 @@ const installation = (id: string, node_id: string, endpoint_host: string, over: 
   region: "eu",
   ...over,
 })
+// shared/edgeports ServerPorts
+export const portRules = (tunnels: boolean, relay: boolean, closed: string[] = []): S["SelfhostServerPort"][] =>
+  (
+    [
+      ["tcp", "7277", "pairing"],
+      ...(tunnels ? [["tcp", "443", "https"], ["udp", "443", "http3", true], ["tcp", "80", "http", true], ["tcp", "7272", "carrier"], ["udp", "7273", "carrier"], ["tcp", "10000-59999", "tcp_tunnels", true], ["udp", "10000-59999", "udp_tunnels", true]] : []),
+      ...(relay ? [["tcp", "7274", "relay"], ["udp", "7274", "relay_address"], ["udp", "7275", "relay"]] : []),
+    ] as [S["SelfhostServerPort"]["protocol"], string, S["SelfhostServerPort"]["use"], boolean?][]
+  ).map(([protocol, ports, use, optional = false]) => ({ protocol, ports, use, optional, state: closed.includes(`${protocol} ${ports}`) ? "closed" : "open" }))
+/** The ports of a node that is being added: UDP 443 is needed for one for everyone. */
+export const joinRules = (closed: string[]) => portRules(true, true, closed).map((rule) => (rule.protocol === "udp" && rule.ports === "443" ? { ...rule, optional: false } : rule))
+/** A node for everyone as its install line added it: one server, two nodes. */
+export const selfhostServer = (id: string, name: string, region: string, node_ids: string[], over: Partial<S["SelfhostServer"]> = {}): S["SelfhostServer"] => ({
+  server_id: `srv_${id}`, id, name, region, address: "203.0.113.7", created_at: ago(30 * day), paired: true, last_seen_at: ago(4000), version: "2026.12.20.1",
+  tunnels: { on: true, ready: true }, relay: { on: true, ready: true }, node_ids, ports: { rules: portRules(true, true), checked_at: ago(5 * minute), checking: false }, ...over,
+})
 const hosts = ["eu-helsinki-1.nodes.example.test", "eu-helsinki-2.nodes.example.test", "eu-frankfurt-1.nodes.example.test"]
 const nodes = [
   node({ id: "relay_1", endpoint_host: hosts[0], roles: ["relay"] }),
@@ -174,10 +191,10 @@ const event = (i: number): S["OperatorAuditEvent"] => {
   const kinds: Partial<S["OperatorAuditEvent"]>[] = [
     { action: "user.banned", phrase: "banned", area: "account", target: { kind: "account", id: "usr_1003", name: mail(3), display_name: names[3] }, reason: "Sent phishing mail from two machines", note: "Third report this week.", changes: [{ field: "status", before: "active", after: "banned" }] },
     { action: "region.changed", phrase: "changed the region", area: "operators", target: { kind: "region", id: "eu", name: "Europe" }, changes: [{ field: "display_name", before: "EU", after: "Europe" }] },
-    { action: "hostname.blocked", phrase: "blocked the address", area: "network", target: { kind: "hostname", id: "invoice-2231.tunnels.example.test", name: "invoice-2231.tunnels.example.test" }, reason: "Copies a bank’s sign-in page" },
+    { action: "hostname.blocked", phrase: "blocked the address", area: "network", target: { kind: "hostname", id: "parcel-2231.tunnels.example.test", name: "parcel-2231.tunnels.example.test" }, reason: "Copies a bank’s sign-in page" },
     { action: "machine.removed", phrase: "removed the machine", area: "machines", actor: { kind: "user", id: "usr_1000", email: mail(0), display_name: names[0] }, target: { kind: "machine", id: "host_309", name: "raspberrypi-9" } },
     { action: "operator.disabled", phrase: "disabled the operator", area: "operators", target: { kind: "operator", id: "operator_x", name: "former@example.test", display_name: "Peter Novak" }, result: "denied", reason: "forbidden" },
-    { action: "node.drained", phrase: "finished emptying the server", area: "operators", actor: { kind: "system", id: "" }, target: { kind: "node", id: "relay_2", name: hosts[1] } },
+    { action: "node.drained", phrase: "finished emptying the node", area: "operators", actor: { kind: "system", id: "" }, target: { kind: "node", id: "relay_2", name: hosts[1] } },
   ]
   return {
     id: `evt_${i}`,
@@ -216,9 +233,19 @@ function worldOf(size: "many" | "one" | "none") {
     blocks: some(7, block),
     regions: has ? [region("eu", "Europe", { servers: 3, down: 1 }), ...(size === "many" ? [region("us-east", "US East", { machines: 890, load_percent: 71, bytes_month: 9.4e12 }), region("asia-southeast", "Southeast Asia", { machines: 77, load_percent: 12, bytes_month: 2.2e11, servers: 1 }), region("sa", "South America", { enabled: false, machines: 0, servers: 1, bytes_month: 0, load_percent: undefined })] : [])] : [],
     nodes: has ? structuredClone(size === "many" ? nodes : nodes.slice(0, 2)) : [],
-    installations: has
-      ? nodes.slice(0, size === "many" ? 6 : 2).map((n, i) => installation(`inst_${i}`, n.id, n.endpoint_host, { ready: n.ready, version: n.version, ...(n.version === "2026.12.11.2" && { update_available: "2026.12.20.1" }) }))
+    servers: has
+      ? [
+          selfhostServer("eu-helsinki-1", "Helsinki 1", "eu", ["relay_1", "edge_1"]),
+          ...(size === "many"
+            ? [
+                selfhostServer("eu-helsinki-2", "Helsinki 2", "eu", ["relay_2", "edge_2"], { version: "2026.12.11.2", update_available: "2026.12.20.1" }),
+                selfhostServer("eu-frankfurt-1", "Frankfurt 1", "eu", ["relay_3", "edge_3"], { tunnels: { on: true, ready: false }, relay: { on: true, ready: false } }),
+              ]
+            : []),
+        ]
       : [],
+    join: undefined as S["SelfhostJoin"] | undefined,
+    joining: { region: "", id: "", name: "" },
     mainServers: [
       { id: "srv_1", region: "hel", state: "active", version: "2026.12.20.1", commit: "4f1c2ab", started_at: ago(3 * day), last_seen_at: ago(4000), healthy: true, public_address: "203.0.113.10" },
       ...(size === "many" ? [{ id: "srv_2", region: "hel", state: "draining", version: "2026.12.11.2", commit: "11ab2cd", started_at: ago(12 * day), last_seen_at: ago(4000), healthy: true, public_address: "203.0.113.11" } as const] : []),
@@ -253,12 +280,12 @@ function worldOf(size: "many" | "one" | "none") {
       ? ([
           { id: "ann_1", kind: "banner", title: "Short maintenance on Sunday", body: "Tunnels pause for about a minute between 06:00 and 06:10 UTC.", severity: "warning", dismissible: true, audience_kind: "all", starts_at: ago(3 * hour), ends_at: new Date(Date.now() + 2 * day).toISOString(), created_by: "root@example.test", created_at: ago(4 * hour), updated_at: ago(4 * hour), state: "live", reads: 0, dismissals: 214 },
           { id: "ann_2", kind: "notice", title: "New region: Southeast Asia", body: "Machines nearby use it by themselves.", link_url: "/network/regions", severity: "info", dismissible: true, audience_kind: "plan", audience_value: "team", starts_at: ago(6 * day), created_by: "root@example.test", created_at: ago(6 * day), updated_at: ago(6 * day), state: "live", reads: 1290, dismissals: 0 },
-          { id: "ann_3", kind: "notice", title: "Please update your server oslo-1", body: "It runs 2026.11.28.1, 2026.12.20.1 is out.", severity: "info", dismissible: true, audience_kind: "team", audience_value: "team_200", starts_at: ago(9 * day), ends_at: ago(2 * day), created_by: "ops@example.test", created_at: ago(9 * day), updated_at: ago(9 * day), state: "ended", reads: 3, dismissals: 0 },
+          { id: "ann_3", kind: "notice", title: "Please update your node oslo-1", body: "It runs 2026.11.28.1, 2026.12.20.1 is out.", severity: "info", dismissible: true, audience_kind: "team", audience_value: "team_200", starts_at: ago(9 * day), ends_at: ago(2 * day), created_by: "ops@example.test", created_at: ago(9 * day), updated_at: ago(9 * day), state: "ended", reads: 3, dismissals: 0 },
         ] as S["OperatorAnnouncement"][]).slice(0, size === "many" ? 3 : 1)
       : [],
     mails: (size === "many" ? [{ id: "ntc_1", kind: "terms_change", audience_kind: "all", subject: "Our terms change on 1 February", html: "", recipients: 18432, created_by: "root@example.test", created_at: ago(20 * day) }] : []) as S["OperatorNotice"][],
     floors: { pb: { minimum_version: size === "many" ? "2026.11.1.1" : "", reason: size === "many" ? "Older versions lose their connection when a server restarts." : "", ...(size === "many" && { enforce_at: ago(30 * day) }) } } as Record<string, Partial<S["AdminClientUpdatePolicy"]>>,
-    requests: (size === "many" ? [{ id: "rar_1", release_id: "rel_2026.12.20.1", action: "promote", version: "2026.12.20.1", platform: "linux", architecture: "amd64", policy_revision: 5, rollout_percentage: 100, status: "pending", created_at: ago(40 * minute) }] : []) as Record<string, unknown>[],
+    requests: (size === "many" ? ["linux/amd64", "darwin/arm64"].map((t, i) => ({ id: `rar_${i + 1}`, release_id: "rel_2026.12.20.1", action: "promote", version: "2026.12.20.1", platform: t.split("/")[0], architecture: t.split("/")[1], policy_revision: 5, rollout_percentage: 100, status: "pending", created_at: ago(40 * minute) })) : []) as Record<string, unknown>[],
     emergency: { ready: false, run: undefined as S["BreakGlassRun"] | undefined },
     maintenance: { on: false, text: "", servers: 3, servers_on: 0, servers_on_by_file: [] } as S["MaintenanceStatus"],
     problems: has ? [problem(1, "Server in Frankfurt is not answering", "No report for 5 minutes, and no answer from outside.", "now", 6 * minute), ...(size === "many" ? [problem(2, "Tests fail on main", "The test workflow has been red since the last commit.", "today", 3 * hour), problem(3, "Database disk is 82% full", "Full in about 9 days.", "later", 2 * day, 1)] : [])] : [],
@@ -268,6 +295,20 @@ function worldOf(size: "many" | "one" | "none") {
   }
 }
 export type World = ReturnType<typeof worldOf>
+
+/** A small company's own server: what its lists hold is what its overview counts. */
+function ownServer(w: World): World {
+  const machines = w.machines.slice(0, 9).map((m, i) => ({ ...m, owner: person(i % 6), created_at: ago(i * 11 * day + hour), version: i % 4 === 3 ? "2026.12.23" : "2026.12.30", too_old: false, update_target: undefined, update_state: undefined, update_error: undefined }))
+  const users = w.users.slice(0, 6).map((u, i) => ({ ...u, plan: "", billing_state: "free" as const, machines: machines.filter((m) => m.owner?.id === u.id).length, created_at: ago(i * 9 * day + hour) }))
+  const teams = w.teams.slice(0, 2).map((t, i) => ({ ...t, plan: "", billing_state: "free" as const, seats: [4, 2][i], members: [4, 2][i], machines: machines.filter((m) => m.team_id === t.id).length, created_at: ago((i + 1) * 20 * day) }))
+  const places = [["fra", "Frankfurt", 5, "2026.12.30"], ["bom", "Mumbai", 3, "2026.12.23"], ["iad", "Virginia", 1, "2026.12.23"]] as const
+  const regions = places.map(([id, name, reached]) => region(id, name, { servers: 1, machines: reached, load_percent: 6, bytes_month: reached * 4.5e9 }))
+  const nodes = places.flatMap(([id, name, , version]) => (["relay", "edge"] as const).map((role) => node({ id: `${role}_${id}`, endpoint_host: `${id}-1.nodes.example.test`, roles: [role], region_id: id, edge_pool: id, site: name, version, carriers: 6, load_percent: 6 })))
+  const servers = places.map(([id, name, , version]) => selfhostServer(`${id}-1`, name, id, [`relay_${id}`, `edge_${id}`], { version }))
+  const mainServers = w.mainServers.slice(0, 1).map((server) => ({ ...server, region: "fra", version: "2026.12.30" }))
+  const announcements = w.announcements.filter((a) => a.audience_kind !== "plan")
+  return { ...w, announcements, machines, users, teams, regions, nodes, servers, mainServers, tunnels: w.tunnels.slice(0, 3), reports: [], blocks: [], problems: [], fixed: [] }
+}
 
 const versionsRows = (w: World): S["OperatorFleetVersionRow"][] =>
   w.size === "none"
@@ -374,15 +415,16 @@ function read(w: World, url: URL, session: string): unknown {
       return paged("items", w.nodes.filter((n) => !q("region") || n.region_id === q("region")), url, (n) => n.id)
     case "server-nodes":
       return paged("nodes", w.mainServers, url, (n) => n.id)
+    case "problems":
+      return { checked_at: ago(30_000), mail: true, open: [], fixed: [] }
     case "main-servers": {
       const part = (machine_id: string, name: string, kind: "database" | "console"): S["MainServer"] => ({ machine_id, name, parts: [kind], version: versions[0], address: "203.0.113.20", last_report_at: ago(4000), silent: false, disks: [], certificates: [], problems: 0 })
       return { machines: w.size === "none" ? [] : [part("m_db", "db-1", "database"), part("m_web", "web-1", "console")], elsewhere: [] } satisfies S["MainServers"]
     }
-    case "selfhost": {
-      if (id === "install-options") return { installer_url: "https://get.example.test/selfhost", node_domain: "nodes.example.test", server_flags: ["--preview-domain", "tunnels.example.test"], claim_port: 7277, inbound: { relay: [], edge: [], both: [] } } satisfies S["SelfhostInstallOptions"]
-      const rows = w.installations.filter((i) => !q("region") || i.region === q("region"))
-      return installationsPage(rows)
-    }
+    case "selfhost":
+      if (id === "ports") return joinRules([]).map(({ state: _, ...rule }) => rule)
+      if (id === "joins") return w.join ?? refuse(404, "join_not_found", "Join not found.")
+      return w.servers
     case "fleet": {
       const rows = versionsRows(w)
       const machines = rows.reduce((n, r) => n + r.machines, 0)
@@ -457,13 +499,13 @@ function read(w: World, url: URL, session: string): unknown {
           users: { total: w.users.length, new_week: w.users.filter((u) => u.created_at > ago(7 * day)).length, unpaid: failed(w.users) },
           teams: { total: w.teams.length, new_week: w.teams.filter((t) => t.created_at > ago(7 * day)).length, unpaid: failed(w.teams) },
         }),
-        ...(allowed(role, "operations") && { traffic_month_bytes: has ? 1.29e13 : 0, ...(has && { release: { version: versions[0], machines: 1349, updated: 1077 } }) }),
+        ...(allowed(role, "operations") && { traffic_month_bytes: has ? w.regions.reduce((sum, r) => sum + (r.bytes_month ?? 0), 0) : 0, ...(has && { release: { version: versions[0], machines: 1349, updated: 1077 } }) }),
       } satisfies S["OperatorOverview"]
     }
     case "sentry":
       return paged("issues", Array.from({ length: w.size === "none" ? 0 : 7 }, (_, i): S["SentryIssue"] => ({ project: pick(["paperboat-server", "paperboat-native", "paperboat-console"], i), id: String(9100 + i), short_id: pick(["PAPERBOAT-SERVER", "PAPERBOAT-NATIVE", "PAPERBOAT-CONSOLE"], i) + `-${41 + i}`, url: `https://errors.example.test/org/issues/${9100 + i}`, level: pick(["error", "warning", "fatal"], i), status: i === 4 ? "resolved" : "unresolved", count: [214, 31, 2, 9, 77, 1, 5][i], first_seen: ago((i + 1) * 2 * day), last_seen: ago(i * 3 * hour + 4 * minute) })), url, (x) => x.id, "cursor")
     case "support": {
-      const kinds = [["terminal", "open", "machine_unreachable"], ["paperboat-server", "http_tunnels", "region_unavailable"], ["paperboat-server", "http_billing", "payment_provider_unavailable"], ["cli", "install", "download_failed"]]
+      const kinds = [["terminal", "open", "machine_unreachable"], ["paperboat-server", "http_tunnels", "region_unavailable"], ["paperboat-server", "http_files", "storage_unavailable"], ["cli", "install", "download_failed"]]
       const shown = Array.from({ length: w.size === "none" ? 0 : w.size === "one" ? 1 : 9 }, (_, i): S["OperatorSupportReference"] & { request: string } => {
         const [component, operation, code] = pick(kinds, i)
         return { support_reference: i ? reference(`err${i}`) : reference("err"), owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 4), last_seen: ago(20 * minute + i * 47 * minute), reports: i ? 1 : 3, component, operation, code, release: pick(versions, i), request: `request_${reference(`req${i % 7}`).slice(8)}` }
@@ -504,6 +546,41 @@ function read(w: World, url: URL, session: string): unknown {
 
 export type Write = { method: string; path: string; target: string; reason: string; body: Record<string, unknown> }
 
+/** The join line, and what changes a node for everyone (/v1/admin/selfhost/joins, …/servers/{id}[/update|/port-check]). */
+function writeSelfhost(w: World, method: string, part: string, serverId: string, verb: string | undefined, body: Record<string, unknown>): unknown {
+  if (part === "joins") {
+    w.joining = body as World["joining"]
+    w.join = { join_id: "join1", expires_at: new Date(Date.now() + hour).toISOString() }
+    return { ...w.join, command: "curl -fsSL https://get.example.test/selfhost | PAPERBOAT_JOIN=pbj_0123456789abcdefghijklmnopqrstuvwxyzABCDEF sh -s -- --api https://api.example.test" }
+  }
+  const server = w.servers.find((x) => x.server_id === serverId)
+  if (!server) return refuse(404, "server_not_found", "Server not found.")
+  const own = w.nodes.filter((n) => server.node_ids?.includes(n.id))
+  if (method === "DELETE") {
+    w.servers = w.servers.filter((x) => x !== server)
+    w.nodes = w.nodes.filter((n) => !own.includes(n))
+    return {}
+  }
+  if (verb === "update") return Object.assign(server, { update: { id: "u1", target_version: "2026.12.20.1", state: "downloading", updated_at: ago(0) } })
+  if (verb === "port-check") {
+    server.ports = { ...server.ports, checking: true }
+    setTimeout(() => (server.ports = { rules: portRules(server.tunnels.on, server.relay.on), checked_at: ago(0), checking: false }), 2000)
+    return server
+  }
+  const served = w.servers.some((x) => x !== server && x.region === server.region && x.tunnels.on && x.tunnels.ready)
+  if (body.tunnels === false && !served) return refuse(409, "last_serving_edge", "This is the last node that serves tunnels in a region that is turned on. Add another node there first, or turn the region off.")
+  for (const role of ["tunnels", "relay"] as const) {
+    if (!(role in body)) continue
+    const on = Boolean(body[role])
+    server[role] = { on, ready: on }
+    for (const n of own) if (n.roles.includes(role === "relay" ? "relay" : "edge")) Object.assign(n, { state: on ? "active" : "draining", ready: on, carriers: on ? n.carriers : 0 })
+  }
+  if (body.id) server.id = String(body.id)
+  if (body.name) server.name = String(body.name)
+  server.ports = { ...server.ports, rules: portRules(server.tunnels.on, server.relay.on) }
+  return server
+}
+
 /** What a write answers, and its effect on what is read next. */
 function write(w: World, { method, path, body, reason }: Write): unknown {
   const [area, id, action, last] = path.replace("/v1/admin/", "").split("/").map(decodeURIComponent)
@@ -526,16 +603,7 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
   if (area === "nodes" && action === "resume") change(w.nodes.find((n) => n.id === id), { state: "active" })
   if (area === "nodes" && action === "site") change(w.nodes.find((n) => n.id === id), { site: String(body.site) })
   if (area === "nodes" && action === "retire") w.nodes = w.nodes.filter((n) => n.id !== id)
-  if (area === "selfhost" && method === "DELETE") w.installations = w.installations.filter((i) => i.installation_id !== action)
-  if (area === "selfhost" && last === "update") change(w.installations.find((i) => i.installation_id === action), { update: { id: "u1", target_version: "2026.12.20.1", state: "downloading", updated_at: ago(0) } })
-  if (area === "selfhost" && id === "port-checks") return { checks: [{ protocol: "tcp", port: 443, family: "ipv4", reachable: body.address !== "203.0.113.99", detail: "" }] } satisfies S["SelfhostPortChecks"]
-  if (area === "selfhost" && id === "enrollments") {
-    const host = "eu-oslo-1.nodes.example.test"
-    const added = ["relay_9", "edge_9"].map((n) => installation(`inst_${n}`, n, host, { version: "2026.12.20.1" }))
-    w.installations.push(...added)
-    w.nodes.push(node({ id: "relay_9", endpoint_host: host, roles: ["relay"], site: undefined, carriers: 0 }), node({ id: "edge_9", endpoint_host: host, roles: ["edge"], site: undefined, carriers: 0 }))
-    return { installations: added }
-  }
+  if (area === "selfhost") return writeSelfhost(w, method, id, action, last, body)
   if (area === "client-update-policy") return body
   if (area === "announcements" && !id) w.announcements.unshift({ ...(body as unknown as S["OperatorAnnouncement"]), id: "ann_new", state: "live", starts_at: ago(0), created_by: "root@example.test", created_at: ago(0), updated_at: ago(0), reads: 0, dismissals: 0 })
   if (area === "announcements" && action === "retract") change(w.announcements.find((a) => a.id === id), { state: "retracted" })
@@ -565,7 +633,7 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
 
 // The server's own rules (which role, where a write's target comes from, whether it asks why), read from its source, so
 // the fixture refuses what the real guard refuses.
-const policies = [...readFileSync(new URL("../../server/internal/httpapi/operator_handlers.go", import.meta.url), "utf8").matchAll(/^\s*"(GET|POST|PUT|DELETE) (\/v1\/[^"]+)":\s*\{"(\w+)", "([^"]*)", "([^"]*)", "[^"]*", (true|false)\}/gm)].map((m) => ({
+const policies = [...readFileSync(new URL("../../server/internal/httpapi/operator_handlers.go", import.meta.url), "utf8").matchAll(/^\s*"(GET|POST|PUT|PATCH|DELETE) (\/v1\/[^"]+)":\s*\{"(\w+)", "([^"]*)", "([^"]*)", "[^"]*", (true|false)\}/gm)].map((m) => ({
   method: m[1],
   path: new RegExp(`^${m[2].replaceAll(/\{(\w+)\}/g, "(?<$1>[^/]+)")}$`),
   may: m[3],
@@ -589,7 +657,7 @@ export function startFixture(port: number) {
   const world = (session: string) => {
     const known = worlds.get(session)
     if (known) return known
-    const made = worldOf(session.endsWith("-none") ? "none" : session.endsWith("-one") ? "one" : "many")
+    const made = session.endsWith("-selfhost") ? ownServer(worldOf("many")) : worldOf(session.endsWith("-none") ? "none" : session.endsWith("-one") ? "one" : "many")
     worlds.set(session, made)
     return made
   }
@@ -649,8 +717,11 @@ export function startFixture(port: number) {
         case "/v1/operator/logout":
           return send(204, undefined, { "set-cookie": "pb-operator-session=; Path=/; Max-Age=0" })
       }
+      // A server with its own accounts: the sign-in requests need no session.
+      const own = session.endsWith("-selfhost")
+      if (url.pathname.startsWith("/v1/auth/")) return own && url.pathname in selfhostReads ? answer(selfhostReads[url.pathname]) : refused(404, "not_on_this_server", "This server does not have this.")
       if (!me) return refused(401, "unauthenticated", "Sign in required.")
-      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: world(session).size === "none" ? [] : ["billing", "status_page", "releases", "error_tracker"], mfa: pending.get(session) ?? "verified" } })
+      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: own ? selfhostFeatures : world(session).size === "none" ? [] : ["billing", "status_page", "releases", "error_tracker", "analytics"], mfa: pending.get(session) ?? "verified" } })
       if (url.pathname.startsWith("/v1/operator/")) {
         if (req.headers["x-csrf-token"] !== "csrf-fixture") return refused(403, "forbidden", "Operator session or CSRF token is invalid.")
         const step = url.pathname.replace("/v1/operator/", "")
@@ -667,6 +738,7 @@ export function startFixture(port: number) {
       }
       if (pending.has(session)) return refused(403, "forbidden", "Operator sign-in is required.")
       if ([...failing].some((path) => url.pathname.startsWith(path))) return refused(503, "unavailable", "This part is unavailable.")
+      if (own && url.pathname in selfhostReads) return answer(selfhostReads[url.pathname])
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))
       if (!policy || !allowed(me.role, policy.may)) return refused(403, "forbidden", "This staff role cannot perform this action.")
       if (req.method === "GET") return answer(read(world(session), url, session))

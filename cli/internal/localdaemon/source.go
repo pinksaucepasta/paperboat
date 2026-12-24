@@ -163,19 +163,19 @@ func (s AuthenticatedMachineSource) ListCompletionItems(ctx context.Context, mac
 	}
 	client := api.New(s.ServerURL, credential, s.HTTPClient)
 	items := machineCompletionItems(machines)
-	// Machine names complete even when the preview or session lists cannot be read: those lists are
+	// Machine names complete even when the temporary tunnel or session lists cannot be read: those lists are
 	// only added to them. The failure is still returned for the refresh to report.
-	var previews []localapi.CompletionItem
+	var leases []localapi.CompletionItem
 	var partial error
 	var wait sync.WaitGroup
 	wait.Go(func() {
-		previews, partial = previewCompletionItems(ctx, client, machines, maximumCompletionItems-len(items))
+		leases, partial = tunnelCompletionItems(ctx, client, machines, maximumCompletionItems-len(items))
 	})
 	// One catalog page for the caller's own sessions on every machine, stored rows only: listing
 	// each machine separately cost N requests per daemon per refresh (O(N²) across an account).
 	sessions, err := client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"mine"}, "closed": {"false"}})
 	wait.Wait()
-	items = append(items, previews...)
+	items = append(items, leases...)
 	if err != nil {
 		partial = errors.Join(partial, inventorySourceFailure("completion_list", err))
 	}

@@ -100,13 +100,13 @@ func handoverAdmission(t *testing.T, machinePublic ed25519.PublicKey) runtimewir
 		EdgeEndpoints: []string{"h2://127.0.0.1:7272", "h3://127.0.0.1:7273"}, Hostname: handoverHost, RouteKind: runtimewire.RouteKind, RouteRevision: 1, ExpiresAt: time.Now().Add(time.Hour)}
 }
 
-// One edge process of TestEdgeHandoverKeepsThePreviewAndTheHostCarrierUp: the real carrier
+// One edge process of TestEdgeHandoverKeepsTheLeaseAndTheHostCarrierUp: the real carrier
 // component and runtime worker on handover sockets, and a public listener that answers each
-// request through the host's carrier (waiting for it like the gateway's pending-preview wait).
+// request through the host's carrier (waiting for it like the gateway's pending-tunnel wait).
 func TestEdgeHandoverHelperProcess(t *testing.T) {
 	role := os.Getenv("PB_EDGE_HANDOVER_ROLE")
 	if role == "" {
-		t.Skip("helper process for TestEdgeHandoverKeepsThePreviewAndTheHostCarrierUp")
+		t.Skip("helper process for TestEdgeHandoverKeepsTheLeaseAndTheHostCarrierUp")
 	}
 	dir, tcpAddress, quicAddress, publicAddress := os.Getenv("PB_EDGE_HANDOVER_DIR"), os.Getenv("PB_EDGE_HANDOVER_TCP"), os.Getenv("PB_EDGE_HANDOVER_QUIC"), os.Getenv("PB_EDGE_HANDOVER_PUBLIC")
 	machinePublic, err := base64.RawURLEncoding.DecodeString(os.Getenv("PB_EDGE_HANDOVER_MACHINE"))
@@ -132,15 +132,11 @@ func TestEdgeHandoverHelperProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: handoverEpoch})
+	routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: handoverEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoints, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: handoverEpoch})
-	if err != nil {
-		t.Fatal(err)
-	}
-	worker := &edgeruntime.RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpoints, Interval: 5 * time.Minute, Timeout: time.Second}
+	worker := &edgeruntime.RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: 5 * time.Minute, Timeout: time.Second}
 	if err := worker.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -226,10 +222,10 @@ func TestEdgeHandoverHelperProcess(t *testing.T) {
 }
 
 // Item 4 of the 2026-11-05 edge-deploy outage: an edge hands over to its replacement while a
-// host carrier and an existing preview are in use. Every preview request during the switch is
+// host carrier and an existing temporary tunnel are in use. Every tunnel request during the switch is
 // answered, and the host is never without a live carrier: it dials the replacement on the edge
 // GOAWAY (TCP), keeps serving on the draining one, and the old carrier closes only after.
-func TestEdgeHandoverKeepsThePreviewAndTheHostCarrierUp(t *testing.T) {
+func TestEdgeHandoverKeepsTheLeaseAndTheHostCarrierUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	dir := t.TempDir()
@@ -336,7 +332,7 @@ func TestEdgeHandoverKeepsThePreviewAndTheHostCarrierUp(t *testing.T) {
 	}
 	dial()
 
-	// The existing preview, fetched continuously through the whole handover.
+	// The existing temporary tunnel, fetched continuously through the whole handover.
 	var failures, fromOld, fromNew atomic.Int64
 	stop := make(chan struct{})
 	var clients sync.WaitGroup
@@ -354,7 +350,7 @@ func TestEdgeHandoverKeepsThePreviewAndTheHostCarrierUp(t *testing.T) {
 				response, err := client.Get("http://" + publicAddress + "/")
 				if err != nil {
 					failures.Add(1)
-					t.Logf("preview request: %v", err)
+					t.Logf("tunnel request: %v", err)
 					continue
 				}
 				body, _ := io.ReadAll(response.Body)
@@ -362,7 +358,7 @@ func TestEdgeHandoverKeepsThePreviewAndTheHostCarrierUp(t *testing.T) {
 				switch {
 				case response.StatusCode != http.StatusOK:
 					failures.Add(1)
-					t.Logf("preview answered %d: %s", response.StatusCode, body)
+					t.Logf("temporary tunnel answered %d: %s", response.StatusCode, body)
 				case strings.HasPrefix(string(body), "old "):
 					fromOld.Add(1)
 				case strings.HasPrefix(string(body), "new "):
@@ -383,7 +379,7 @@ func TestEdgeHandoverKeepsThePreviewAndTheHostCarrierUp(t *testing.T) {
 	close(stop)
 	clients.Wait()
 	if failures.Load() != 0 {
-		t.Fatalf("%d preview requests failed across the edge handover", failures.Load())
+		t.Fatalf("%d tunnel requests failed across the edge handover", failures.Load())
 	}
 	if everOffline.Load() {
 		t.Fatal("the host had no live carrier during the handover")

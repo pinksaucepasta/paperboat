@@ -35,17 +35,14 @@ var tokenAreas = map[string]struct{ Read, Change []string }{
 	},
 	"tunnels": {
 		Read: []string{
-			"GET /v1/previews", "GET /v1/previews/{preview_id}", "GET /v1/previews/{preview_id}/domains", "GET /v1/previews/{preview_id}/domains/{domain_id}",
-			"GET /v1/previews/{preview_id}/events", "GET /v1/previews/{preview_id}/ip-rules", "GET /v1/previews/{preview_id}/readiness",
 			"GET /v1/tunnels", "GET /v1/tunnels/{tunnel_id}", "GET /v1/tunnels/{tunnel_id}/domains", "GET /v1/tunnels/{tunnel_id}/domains/{domain_id}",
 			"GET /v1/tunnels/{tunnel_id}/events", "GET /v1/tunnels/{tunnel_id}/ip-rules", "GET /v1/tunnels/{tunnel_id}/routes",
 			"GET /v1/tunnels/{tunnel_id}/routes/{route_id}", "GET /v1/tunnels/{tunnel_id}/status",
 		},
 		Change: []string{
-			"PATCH /v1/previews/{preview_id}", "DELETE /v1/previews/{preview_id}", "POST /v1/previews/{preview_id}/domains",
-			"DELETE /v1/previews/{preview_id}/domains/{domain_id}", "PUT /v1/previews/{preview_id}/ip-rules", "POST /v1/previews/{preview_id}/make-permanent",
 			"PATCH /v1/tunnels/{tunnel_id}", "DELETE /v1/tunnels/{tunnel_id}", "POST /v1/tunnels/{tunnel_id}/domains",
 			"DELETE /v1/tunnels/{tunnel_id}/domains/{domain_id}", "PUT /v1/tunnels/{tunnel_id}/ip-rules", "POST /v1/tunnels/{tunnel_id}/pause",
+			"POST /v1/tunnels/{tunnel_id}/make-permanent",
 			"POST /v1/tunnels/{tunnel_id}/resume", "POST /v1/tunnels/{tunnel_id}/routes", "PATCH /v1/tunnels/{tunnel_id}/routes/{route_id}",
 			"DELETE /v1/tunnels/{tunnel_id}/routes/{route_id}",
 		},

@@ -4,7 +4,7 @@ Inspect the regions tunnels are served from
 
 ### Synopsis
 
-Inspect the regions that serve the active workspace's tunnels and previews: Paperboat's
+Inspect the regions that serve the active workspace's tunnels: Paperboat's
 regions, or the regions of the self-hosted servers you selected. Listing a region never grants
 a route admission.
 

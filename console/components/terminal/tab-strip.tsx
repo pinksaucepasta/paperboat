@@ -39,6 +39,7 @@ export function TabChip({
   onClose,
   onCloseOthers,
   onNew,
+  splits,
   onSplit,
   onNextPane,
   onStep,
@@ -54,6 +55,8 @@ export function TabChip({
   onClose: (focus: "tab" | "terminal") => void
   onCloseOthers: () => void
   onNew?: () => void
+  /** The menu offers panes; not on a phone. */
+  splits: boolean
   onSplit?: (direction: Direction) => void
   /** Only when the tab has several panes. */
   onNextPane?: () => void
@@ -68,7 +71,7 @@ export function TabChip({
     action()
   }
   const names = shortcutNames(/^Mac/i.test(navigator.platform))
-  const hint = (keys: string) => <ContextMenuShortcut className="pl-4 max-sm:hidden">{keys}</ContextMenuShortcut>
+  const hint = (keys: string) => <ContextMenuShortcut className="pl-4">{keys}</ContextMenuShortcut>
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -125,22 +128,26 @@ export function TabChip({
           <PlusIcon />
           <span className="truncate">New terminal{machine?.name && ` on ${machine.name}`}</span>
         </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem disabled={!onSplit} onClick={onSplit && choose(() => onSplit("row"))}>
-          <SquareSplitHorizontalIcon />
-          Split right
-          {hint(names.row)}
-        </ContextMenuItem>
-        <ContextMenuItem disabled={!onSplit} onClick={onSplit && choose(() => onSplit("column"))}>
-          <SquareSplitVerticalIcon />
-          Split down
-          {hint(names.column)}
-        </ContextMenuItem>
-        {onNextPane && (
-          <ContextMenuItem inset onClick={choose(onNextPane)}>
-            Next pane
-            {hint(names.move)}
-          </ContextMenuItem>
+        {splits && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem disabled={!onSplit} onClick={onSplit && choose(() => onSplit("row"))}>
+              <SquareSplitHorizontalIcon />
+              Split right
+              {hint(names.row)}
+            </ContextMenuItem>
+            <ContextMenuItem disabled={!onSplit} onClick={onSplit && choose(() => onSplit("column"))}>
+              <SquareSplitVerticalIcon />
+              Split down
+              {hint(names.column)}
+            </ContextMenuItem>
+            {onNextPane && (
+              <ContextMenuItem inset onClick={choose(onNextPane)}>
+                Next pane
+                {hint(names.move)}
+              </ContextMenuItem>
+            )}
+          </>
         )}
         <ContextMenuSeparator />
         <ContextMenuItem disabled={!closable} onClick={choose(() => onClose("terminal"))}>

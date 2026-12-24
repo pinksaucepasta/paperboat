@@ -60,11 +60,11 @@ func recordingsCobraCommand() *cobra.Command {
 	keyGroup := &cobra.Command{Use: "key", Short: "Manage a team's recording key", Long: "Manage the team recording key that terminal recordings are sealed to. A team member who holds a copy of the current key can replace it with `pb recordings key replace`: the new key is made and signed on this computer, and machines accept it only through that signature.", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error { return command.Help() }}
 	replace := &cobra.Command{Use: "replace", Short: "Replace the team's recording key with a new one signed by your copy of the current key", Long: "Replace the team's recording key.\n\nThe new key is made and signed here with your ENV vault: only a member who holds a copy of the current key can sign the next one, so machines follow it through the signed chain and never because the server says so. Everyone who can replay gets a copy of the new key, and older recordings stay readable through a link sealed to it. The key and its private halves never leave this computer in plaintext.\n\nNeeds the security permission on the team and an unlocked ENV vault (`pb env unlock`).", Args: commandArgs(cobra.NoArgs), RunE: actionRun(recordingsKeyReplace)}
 	replace.Flags().String("team", "", "team whose key to replace; defaults to the active workspace")
-	replace.Flags().String("confirm", "", "the team id, typed to confirm")
+	addYesFlag(replace)
 	replace.Flags().Bool("json", false, "print JSON")
 	reset := &cobra.Command{Use: "reset", Short: "Replace a recording key nobody holds any more; older recordings become unreadable", Long: "Reset the team's recording key when nobody holds it any more.\n\nOnly the team owner can. The new key is made here and signed with your ENV vault's writer key, the identity the ENV team-vault reset uses; machines accept it only because that signature verifies under the key they pinned for the team, never because the server says so. Everyone who can replay gets a copy of the new key. Recordings made before cannot be opened by anyone, you included: use `pb recordings key replace` instead while any member still holds the key.\n\nNeeds an unlocked ENV vault (`pb env unlock`).", Args: commandArgs(cobra.NoArgs), RunE: actionRun(recordingsKeyReset)}
 	reset.Flags().String("team", "", "team whose key to reset; defaults to the active workspace")
-	reset.Flags().String("confirm", "", "the team id, typed to confirm")
+	addYesFlag(reset)
 	reset.Flags().Bool("json", false, "print JSON")
 	status := &cobra.Command{Use: "status", Short: "Show the team's recording key generation, whether you hold a copy and who is waiting for one", Long: "Show the state of the team's recording key without changing it: the current generation (0 when the team has none yet; it is created when the first recording starts), whether you hold a copy of it, and which viewers with an ENV vault still wait for a copy. No key material is printed.", Args: commandArgs(cobra.NoArgs), RunE: actionRun(recordingsKeyStatus)}
 	status.Flags().String("team", "", "team to show; defaults to the active workspace")
@@ -88,12 +88,12 @@ func recordingsKeyReset(c *command.Context) error {
 	if team == "" || team == wire.PersonalWorkspace {
 		return localArgumentError("name the team with --team <team-id>; resetting is for teams")
 	}
-	if c.String("confirm") != team {
-		return localArgumentError("resetting the key makes every recording made before it unreadable; type the team to confirm: --confirm " + team)
-	}
 	parent, ok := c.Context.Value(confirmationCommandKey{}).(*cobra.Command)
 	if !ok {
 		return errors.New("resetting the key requires CLI command context")
+	}
+	if err := confirmPermanent(parent, "Reset the recording key of "+team+"? Every recording made before it becomes unreadable.", teamName(parent, team)); err != nil {
+		return err
 	}
 	vault, err := envDependenciesOf(parent.Context()).passwordVault(parent)
 	if err != nil {
@@ -139,12 +139,12 @@ func recordingsKeyReplace(c *command.Context) error {
 	if team == "" || team == wire.PersonalWorkspace {
 		return localArgumentError("name the team with --team <team-id>; a personal workspace's key is replaced in the console")
 	}
-	if c.String("confirm") != team {
-		return localArgumentError("replacing the key requires --confirm " + team)
-	}
 	parent, ok := c.Context.Value(confirmationCommandKey{}).(*cobra.Command)
 	if !ok {
 		return errors.New("replacing the key requires CLI command context")
+	}
+	if err := confirmMutation(parent, "", "Replace the recording key of "+team+"?"); err != nil {
+		return err
 	}
 	vault, err := envDependenciesOf(parent.Context()).passwordVault(parent)
 	if err != nil {

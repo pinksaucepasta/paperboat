@@ -11,6 +11,7 @@ HOST=$1 VERSION=$2
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd)
 . "$HERE/ct_env.sh" # CT_DOCKER: HOST's docker command (SMOKE_CT_DOCKER)
 PUBLISHED=${SMOKE_SELFHOST_ORIGIN:?set SMOKE_SELFHOST_ORIGIN to the published self-host installer URL, https://get.<release domain>/selfhost}
+NEW_LINE=${SMOKE_SELFHOST_LINE_COMMAND:?set SMOKE_SELFHOST_LINE_COMMAND to a command that prints an unused install line (console, Add node, or admin panel, Add node); remove the nodes there afterwards}
 IMAGES=${SMOKE_SELFHOST_IMAGES:-ghcr.io/pinksaucepasta/paperboat}
 LOGS=${SMOKE_RESULTS_DIR:-$HERE/results}/selfhost; mkdir -p "$LOGS"; chmod 700 "$LOGS"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=20 "$HOST")
@@ -25,7 +26,7 @@ failed=0
 row() { # ID command...
   local id=$1 start=$SECONDS rc=0 detail; shift
   "$@" >"$LOGS/$id.log" 2>&1 </dev/null || rc=$?
-  sed -i -E 's/pbh1\.[A-Za-z0-9._-]+/pbh1.<redacted>/g' "$LOGS/$id.log"
+  sed -i -E 's/pbj_[A-Za-z0-9_-]+/pbj_<redacted>/g' "$LOGS/$id.log"
   detail=$(grep -E '^(PASS|FAIL)' "$LOGS/$id.log" | tail -2 | tr '\n' ' ')
   if [ $rc = 0 ]; then printf '%-28s %-5s %6ss  %s\n' "$id" PASS $((SECONDS - start)) "${detail:0:150}"
   else failed=1; printf '%-28s %-5s %6ss  %s\n' "$id" FAIL $((SECONDS - start)) "exit $rc: ${detail:-$(tail -1 "$LOGS/$id.log")} (log $LOGS/$id.log)" | cut -c1-300; fi
@@ -44,17 +45,23 @@ images() { # every service image of VERSION is a multi-arch manifest
   [ $rc != 0 ] || echo "PASS server, relay and edge $VERSION are linux/amd64 and linux/arm64"
   return $rc
 }
-fresh_host() { DOCKER="$CT_DOCKER" PAPERBOAT_QUALIFY_OLD_TAG=$VERSION timeout 900 sh "$QUALIFY" --ssh "$HOST" --both --published "$PUBLISHED"; }
+two_lines() { bash -c "$NEW_LINE" && bash -c "$NEW_LINE"; }
+fresh_host() {
+  local lines; lines=$(two_lines) || { echo 'FAIL no install lines'; return 1; }
+  PAPERBOAT_QUALIFY_LINES=$lines DOCKER="$CT_DOCKER" PAPERBOAT_QUALIFY_OLD_TAG=$VERSION timeout 900 sh "$QUALIFY" --ssh "$HOST" --published "$PUBLISHED"
+}
 on_host() { # qualify arguments: run on HOST, whose Docker holds the throwaway systemd container
   tar -czf - -C "$REPO" tools/fresh-host.sh -C "$REPO/.build/covf" qualify.sh |
     "${SSH[@]}" 'rm -rf covf-pbq && mkdir -p covf-pbq/.build/covf && tar -xzf - -C covf-pbq && mv covf-pbq/qualify.sh covf-pbq/.build/covf/' &&
-    "${SSH[@]}" "cd covf-pbq && DOCKER='$CT_DOCKER' PAPERBOAT_QUALIFY_OLD_TAG=$VERSION timeout 900 sh .build/covf/qualify.sh $* --published $PUBLISHED"
+    two_lines | "${SSH[@]}" "cd covf-pbq && PAPERBOAT_QUALIFY_LINES=\$(cat) DOCKER='$CT_DOCKER' PAPERBOAT_QUALIFY_OLD_TAG=$VERSION timeout 900 sh .build/covf/qualify.sh $* --published $PUBLISHED"
 }
-commands() { "${SSH[@]}" "sh -s -- $PUBLISHED" <"$HERE/selfhost_commands.sh"; }
+commands() { # the line comes first on the same input, never on a command line
+  { bash -c "$NEW_LINE" && cat "$HERE/selfhost_commands.sh"; } | "${SSH[@]}" 'IFS= read -r INSTALL_LINE; export INSTALL_LINE; exec sh -s'
+}
 
 row selfhost-images images
 row selfhost-install:ubuntu fresh_host
-row selfhost-install:debian12 on_host --base debian:12 --both
+row selfhost-install:debian12 on_host --base debian:12
 row selfhost-refusal:ubuntu20 on_host --base ubuntu:20.04 --expect-refusal
 row selfhost-commands commands
 exit $failed

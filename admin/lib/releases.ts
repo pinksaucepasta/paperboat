@@ -26,14 +26,39 @@ export function latestDecisions(signed: SignedDecision[]): SignedDecision[] {
 /** The number a new decision needs: decisions about one version and system count up. */
 export const aheadOf = (d: Target, signed: SignedDecision[]) => Math.max(0, ...signed.filter((s) => targetOf(s) === targetOf(d)).map((s) => s.policy_revision)) + 1
 
-/** A pasted signed file, or nothing when it is not one. */
-export function releaseFile(text: string): { release_id: string } | undefined {
-  if (!text.trim() || text.length > 64 << 10) return
+type SignedFile = { release_id: string }
+const isSigned = (value: unknown): value is SignedFile => Boolean(value) && typeof value === "object" && typeof (value as SignedFile).release_id === "string"
+
+/** The signed decisions in a pasted or chosen answer: one, or a list with one per system. Nothing when it is not that. */
+export function releaseFiles(text: string): SignedFile[] | undefined {
+  // The server takes 64 KiB a decision; there is one per system.
+  if (!text.trim() || text.length > 640 << 10) return
   try {
     const value: unknown = JSON.parse(text)
-    if (value && typeof value === "object" && "release_id" in value && typeof value.release_id === "string") return value as { release_id: string }
+    const all = Array.isArray(value) ? value : [value]
+    if (all.length > 0 && all.every(isSigned)) return all
   } catch {}
 }
+
+/** The answer files as one text: a single file as it is, several as one list. A file that is no answer stays as it is. */
+export function joinFiles(texts: string[]): string {
+  if (texts.length === 1) return texts[0]
+  const all = texts.map(releaseFiles)
+  return all.every((files) => files !== undefined) ? JSON.stringify(all.flat()) : texts.join("\n")
+}
+
+/** Requests that are one decision asked for on several systems, so they travel to the signers in one file. */
+export function byDecision(requests: Request[]): Request[][] {
+  const groups = new Map<string, Request[]>()
+  for (const r of requests) {
+    const key = `${r.release_id}/${r.action}/${r.rollout_percentage}`
+    groups.set(key, [...(groups.get(key) ?? []), r])
+  }
+  return [...groups.values()]
+}
+
+/** What goes to the signers: the request as they take it, or a list of them. */
+export const requestFile = (requests: Request[]) => JSON.stringify(requests.length === 1 ? requests[0] : requests)
 
 export type VersionRow = { version: string; official: boolean; machines: number; online: number; by: Record<string, number> }
 

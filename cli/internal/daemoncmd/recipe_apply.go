@@ -29,13 +29,13 @@ import (
 )
 
 // A machine paired from a recipe (PLAN F26) applies its recipe's sections by running this pb's own
-// commands (pb preview, pb tunnel create, pb config sync apply, pb env hook), each an "ensure": what
+// commands (pb tunnel create, pb config sync apply, pb env hook), each an "ensure": what
 // exists and matches is left alone, what is missing is created, what the recipe no longer lists is
 // removed. It re-reads GET /v1/recipe-machine when the server moves the machine's "recipe" topic, on
 // start, and otherwise rarely; a failed section is retried with backoff (15 s doubling to 30 min).
 const (
 	recipeIdleRefresh = 30 * time.Minute
-	// The first apply can race the host runtime starting after pairing (its preview owner files appear
+	// The first apply can race the host runtime starting after pairing (its state files appear
 	// seconds later), so the first retry comes soon.
 	recipeFirstRetry   = 15 * time.Second
 	recipeMaximumRetry = 30 * time.Minute
@@ -44,11 +44,10 @@ const (
 )
 
 // recipeApplyState is what earlier applies created, so re-applying is a no-op and removed sections
-// can be undone. Keys of Previews and Tunnels are the section's canonical JSON; values are the names
-// pb printed. An expired preview stays listed, so it is never started again.
+// can be undone. Keys of Tunnels are the section's canonical JSON; values are the names
+// pb printed. An expired tunnel stays listed, so it is never started again.
 type recipeApplyState struct {
 	Revision int64             `json:"revision"`
-	Previews map[string]string `json:"previews"`
 	Tunnels  map[string]string `json:"tunnels"`
 	// Services maps a published service's spec key to its name; ExitNode is true while this machine's
 	// exit-node offer from the recipe stands.
@@ -187,7 +186,7 @@ func recipeMachineName(stateRoot, machineID string) string {
 }
 
 // jsonData returns the object of a pb --json result: its "data" envelope, or the bare resource that
-// pb preview and pb tunnel print.
+// pb tunnel prints.
 func jsonData(out []byte) map[string]any {
 	var object map[string]any
 	_ = json.Unmarshal(out, &object)
@@ -201,9 +200,6 @@ func (a *recipeApplier) load() recipeApplyState {
 	state := recipeApplyState{}
 	if data, err := os.ReadFile(a.statePath); err == nil {
 		_ = json.Unmarshal(data, &state)
-	}
-	if state.Previews == nil {
-		state.Previews = map[string]string{}
 	}
 	if state.Tunnels == nil {
 		state.Tunnels = map[string]string{}
@@ -238,9 +234,6 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 			return
 		}
 		sections[section] = map[string]any{"ok": true}
-	}
-	if len(r.Preview) > 0 || len(state.Previews) > 0 {
-		note("preview", a.ensure(ctx, state.Previews, previewSpecs(r.Preview), "preview", func(name string) []string { return []string{"preview", "stop", name, "--json"} }))
 	}
 	if len(r.Tunnel) > 0 || len(state.Tunnels) > 0 {
 		note("tunnel", a.ensure(ctx, state.Tunnels, tunnelSpecs(r.Tunnel, a.machineName()), "tunnel", func(name string) []string { return []string{"tunnel", "delete", name, "--json"} }))
@@ -361,31 +354,14 @@ func specKey(kind string, v any) string {
 	return kind + ":" + string(b)
 }
 
-func previewSpecs(previews []recipe.Preview) map[string][]string {
-	out := map[string][]string{}
-	for _, p := range previews {
-		args := []string{"preview", strconv.Itoa(p.Port), "--background", "--ttl", recipeDuration(p.TTL), "--json"}
-		if p.Private {
-			args = append(args, "--private")
-		}
-		if p.Team {
-			args = append(args, "--team")
-		}
-		if p.HostHeader != "" {
-			args = append(args, "--host-header", p.HostHeader)
-		}
-		if p.Domain != "" {
-			args = append(args, "--domain", p.Domain)
-		}
-		out[specKey("preview", p)] = args
-	}
-	return out
-}
-
 func tunnelSpecs(tunnels []recipe.Tunnel, machine string) map[string][]string {
 	out := map[string][]string{}
 	for _, t := range tunnels {
-		args := []string{"tunnel", "create", firstNonEmptyString(t.Name, machine), "--json"}
+		name := firstNonEmptyString(t.Name, machine)
+		if t.Name == "" && t.Port != 0 && len(tunnels) > 1 { // two of them cannot share the machine's name
+			name += "-" + strconv.Itoa(t.Port)
+		}
+		args := []string{"tunnel", "create", name, "--json"}
 		if t.Port != 0 {
 			args = append(args, "--port", strconv.Itoa(t.Port))
 		} else {
@@ -399,6 +375,9 @@ func tunnelSpecs(tunnels []recipe.Tunnel, machine string) map[string][]string {
 		}
 		if t.Domain != "" {
 			args = append(args, "--domain", t.Domain)
+		}
+		if t.HostHeader != "" {
+			args = append(args, "--host-header", t.HostHeader)
 		}
 		if t.TTL != "" {
 			args = append(args, "--ttl", recipeDuration(t.TTL))

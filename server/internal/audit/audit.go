@@ -131,12 +131,12 @@ func through(ctx context.Context, actor ActorType) (ActorType, string) {
 }
 
 // WriteTunnelTx stores an event of the tunnel tables, which carry their own ids and times, with who and from where of ctx.
-func WriteTunnelTx(ctx context.Context, q *dbsqlc.Queries, event dbsqlc.InsertPreviewTunnelAuditEventParams) error {
+func WriteTunnelTx(ctx context.Context, q *dbsqlc.Queries, event dbsqlc.InsertTunnelAuditEventParams) error {
 	actor, token := through(ctx, ActorType(event.ActorType))
 	client := ClientFrom(ctx)
 	event.ActorType, event.ActorTokenID = string(actor), token
 	event.ClientIp, event.UserAgent = truncate(client.IP, 64), truncate(client.UserAgent, 256)
-	_, err := q.InsertPreviewTunnelAuditEvent(ctx, event)
+	_, err := q.InsertTunnelAuditEvent(ctx, event)
 	return err
 }
 

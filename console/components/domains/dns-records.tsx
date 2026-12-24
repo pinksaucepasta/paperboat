@@ -74,7 +74,7 @@ export function DnsHealth({ health }: { health: WorkspaceDomain["dns_health"] })
 }
 
 /**
- * The DNS badge of a tunnel's or preview's own domain: its entry in the Domains list (the same name, or the entry it sits
+ * The DNS badge of a tunnel's own domain: its entry in the Domains list (the same name, or the entry it sits
  * under: the longest one), so the status is the list's. Without an entry it offers to add the domain there.
  * Healthy DNS says nothing: a badge on this name alone would make the others beside it look broken.
  */
@@ -110,7 +110,7 @@ function problem(record: DomainRecord, all: DomainRecord[]): string | undefined 
   if (record.record_status === "missing" && record.purpose === "private_access")
     return "Not in DNS yet. Names under this domain open once it is."
   if (record.record_status === "missing" && record.purpose === "region_routing")
-    return "Not in DNS yet. Until it is, TCP and UDP tunnels in this region are at your server’s IP address."
+    return "Not in DNS yet. Until it is, TCP and UDP tunnels in this region are at your node’s IP address."
   if (record.record_status === "missing")
     return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
   if (record.record_status !== "wrong_address") return undefined

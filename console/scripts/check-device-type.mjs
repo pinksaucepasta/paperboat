@@ -59,7 +59,7 @@ const answers = (path, method, body) => {
   }
   return found ?? ({
     me: { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" },
-    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] },
+    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] },
     announcements: { banner: null, notices: [], unread: 0 },
     // The console's relay asks for a CSRF token before it forwards a PATCH.
     "auth/csrf": { csrf_token: "stub" },

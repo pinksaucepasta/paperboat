@@ -153,7 +153,7 @@ func runCountedToTheEnd(t *testing.T, machines []localapi.MachineStatus, answer 
 }
 
 func countedMachine(owner string) localapi.MachineStatus {
-	return localapi.MachineStatus{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", Ownership: "personal", OwnerAccount: owner, Platform: "linux", Eligible: true, RuntimeState: "ready", Generation: 1, SelectedPath: "none", StandbyPath: "none", TransferReadiness: "ready", PreviewReadiness: "ready", SSHReadiness: "ready",
+	return localapi.MachineStatus{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", Ownership: "personal", OwnerAccount: owner, Platform: "linux", Eligible: true, RuntimeState: "ready", Generation: 1, SelectedPath: "none", StandbyPath: "none", TransferReadiness: "ready", LeaseReadiness: "ready", SSHReadiness: "ready",
 		NATMappingIPv4: "unknown", NATMappingIPv6: "unknown", CaptivePortal: "unknown", PMTU: "unknown", RouterProtocol: "unknown", RouterMapping: "unknown", MappingLifetime: "unknown", UpdateHealth: "unknown"}
 }
 

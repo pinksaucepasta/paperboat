@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
 )
 
@@ -45,9 +46,21 @@ func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 	}
 	line("ID", "NAME", "LINK", "ACCESS", "STATE")
 	for _, item := range items {
-		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, item.DesiredState)
+		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, tunnelState(item))
 	}
 	return table.Flush()
+}
+
+// tunnelState is what a list says about a tunnel: a temporary one also says so, with how it is doing.
+func tunnelState(tunnel api.Tunnel) string {
+	if tunnel.Lease == nil {
+		return tunnel.DesiredState
+	}
+	state := "temporary, " + strings.ReplaceAll(tunnel.Lease.State, "_", " ")
+	if link := shareLinkOf(tunnel, ""); link.deadline != nil && link.deadline.After(serverclock.Now()) {
+		state += ", ends " + relativeTime(link.deadline)
+	}
+	return state
 }
 
 func tunnelListCommand() *cobra.Command {
@@ -65,7 +78,7 @@ func tunnelListCommand() *cobra.Command {
 			return err
 		}
 		out, err := retryTunnelRead(ctx, func() (api.TunnelPage, error) {
-			return client.ListTunnelsV1Filtered(ctx, cursor, limit, inventoryFilters(command))
+			return client.ListTunnelsV1(ctx, cursor, limit, inventoryFilters(command))
 		})
 		if err != nil {
 			return err
@@ -137,7 +150,7 @@ func tunnelStateCommand(action string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if action == "delete" {
+		if action == "delete" && current.Lease == nil { // a temporary one ends by itself anyway
 			if err := confirmMutation(command, "tunnel-delete:"+current.ID+":"+current.ETag, fmt.Sprintf("Delete tunnel %s (%s)? Endpoints, routes and domain bindings will be removed. User-owned DNS records and audit history remain.", current.Name, current.ID)); err != nil {
 				return err
 			}

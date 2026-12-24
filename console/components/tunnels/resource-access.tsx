@@ -14,12 +14,11 @@ import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/u
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 
-type Kind = "preview" | "tunnel"
 /**
- * Who in the team may open or manage this preview or tunnel: one row per member with their permissions
+ * Who in the team may open or manage this tunnel: one row per member with their permissions
  * together, granted and revoked here by the team's owners and admins (the team page lists members and roles only).
  */
-export function ResourceAccess({ kind, id, team }: { kind: Kind; id: string; team: string }) {
+export function ResourceAccess({ id, team }: { id: string; team: string }) {
   const queryClient = useQueryClient()
   const data = useApiQuery(teamQuery(team)).data
   const [adding, setAdding] = useState(false)
@@ -28,10 +27,10 @@ export function ResourceAccess({ kind, id, team }: { kind: Kind; id: string; tea
   const names = memberNames(data)
   const name = (account: string) => names.get(account) ?? account
   const label = (permission: string) =>
-    grantPermissions[kind].find((entry) => entry.id === permission)?.label ?? permission
+    grantPermissions.tunnel.find((entry) => entry.id === permission)?.label ?? permission
   const rows = new Map<string, string[]>()
   for (const grant of data.grants)
-    if (grant.active && grant.resource_kind === kind && grant.resource_id === id)
+    if (grant.active && grant.resource_kind === "tunnel" && grant.resource_id === id)
       rows.set(grant.account_id, [...(rows.get(grant.account_id) ?? []), grant.permission])
   const refresh = () => queryClient.invalidateQueries({ queryKey: teamQuery(team).queryKey })
   return (
@@ -55,20 +54,20 @@ export function ResourceAccess({ kind, id, team }: { kind: Kind; id: string; tea
         </Button>
       </div>
       {adding && (
-        <GiveAccess kind={kind} id={id} team={data} names={names} onClose={() => setAdding(false)} onDone={refresh} />
+        <GiveAccess id={id} team={data} names={names} onClose={() => setAdding(false)} onDone={refresh} />
       )}
       {revoking && (
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setRevoking(null)}
           title={`Revoke ${name(revoking)}'s access?`}
-          description={`${name(revoking)} loses ${(rows.get(revoking) ?? []).map(label).join(", ").toLowerCase()} on this ${kind}.`}
+          description={`${name(revoking)} loses ${(rows.get(revoking) ?? []).map(label).join(", ").toLowerCase()} on this tunnel.`}
           action="Revoke"
           pending="Revoking…"
           mutation={{
             mutationFn: async () => {
               for (const permission of rows.get(revoking) ?? [])
-                await setResourceGrant(data, { account: revoking, kind, resource: id, permission }, false)
+                await setResourceGrant(data, { account: revoking, kind: "tunnel", resource: id, permission }, false)
             },
             onSuccess: refresh,
           }}
@@ -79,14 +78,12 @@ export function ResourceAccess({ kind, id, team }: { kind: Kind; id: string; tea
 }
 
 function GiveAccess({
-  kind,
   id,
   team,
   names,
   onClose,
   onDone,
 }: {
-  kind: Kind
   id: string
   team: Team
   names: Map<string, string>
@@ -94,10 +91,10 @@ function GiveAccess({
   onDone: () => void
 }) {
   const [account, setAccount] = useState("")
-  const [chosen, setChosen] = useState<string[]>([grantPermissions[kind][0].id])
+  const [chosen, setChosen] = useState<string[]>([grantPermissions.tunnel[0].id])
   const save = useMutation({
     mutationFn: async () => {
-      for (const permission of chosen) await setResourceGrant(team, { account, kind, resource: id, permission }, true)
+      for (const permission of chosen) await setResourceGrant(team, { account, kind: "tunnel", resource: id, permission }, true)
     },
     onSuccess: () => {
       onDone()
@@ -133,7 +130,7 @@ function GiveAccess({
             </NativeSelect>
           </Field>
           <ul className="flex flex-col gap-2.5">
-            {grantPermissions[kind].map((entry) => (
+            {grantPermissions.tunnel.map((entry) => (
               <li key={entry.id}>
                 <label className="flex cursor-pointer items-center gap-2.5 text-sm">
                   <Checkbox

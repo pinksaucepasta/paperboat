@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	sharedtunnel "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
+
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -32,7 +34,7 @@ func updateTunnelFields(ctx context.Context, tx *db.Tx, input PatchRecord, now t
 	if input.ExpiresAt != nil {
 		expiresAt = sql.NullTime{Time: input.ExpiresAt.UTC(), Valid: true}
 	}
-	tunnel, err := tx.Queries().UpdatePreviewTunnelFieldsV1(ctx, dbsqlc.UpdatePreviewTunnelFieldsV1Params{
+	tunnel, err := tx.Queries().UpdateTunnelFieldsV1(ctx, dbsqlc.UpdateTunnelFieldsV1Params{
 		NameSet: input.Name != nil, Name: name, AccessModeSet: input.AccessMode != nil, AccessMode: accessMode,
 		ExpiresAtSet: input.ExpirySet, ExpiresAt: expiresAt, Now: now, ID: input.TunnelID,
 		AccountID: input.AccountID, ExpectedGeneration: input.ExpectedGeneration,
@@ -254,7 +256,7 @@ func translate(err error) error {
 				return regionChoiceError{pgErr.Message} // names the port and the tunnel
 			case "custom_hostname_region":
 				return regionHostnameError{pgErr.Message}
-			case "tunnels_stable_endpoint_key", "managed_hostname_reserved":
+			case "tunnels_live_stable_endpoint", "managed_hostname_reserved":
 				return ErrEndpointConflict
 			case "tunnel_address_holds_incoming":
 				return ErrAddressChangePending
@@ -315,14 +317,14 @@ func newRouteID(tunnelID string) string {
 	// Route IDs are opaque to callers, but retaining the complete durable tunnel
 	// identity makes the deterministic child key collision-free for generated
 	// tunnel IDs and searchable in incident logs.
-	return "rte_" + tunnelID + "_default"
+	return sharedtunnel.DefaultRouteID(tunnelID)
 }
 
 // decoratePublicEndpoints changes only API return values. The durable managed
 // endpoint remains the internal identity used by config generation and switching.
 // A tunnel that serves only public TCP or UDP ports is shown at host:port (its first port): no https link opens it. The host is
 // its entry region's name or, on own edges, IP address; it is down while no edge of that region serves.
-// As for previews (decoratePreviewEndpoints), a self-hosted URL is shown only once
+// As for temporary tunnels (decorateLeaseEndpoints), a self-hosted URL is shown only once
 // its certificate is ready, and a route needs an exact custom domain to have one.
 func (r *SQLRepository) decoratePublicEndpoints(ctx context.Context, tunnels []dbsqlc.Tunnel) error {
 	if len(tunnels) == 0 {

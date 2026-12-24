@@ -45,7 +45,8 @@ import { useMachineDomains } from "@/lib/machine-domains"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
-import { apiTokensPage, navigationGroups } from "@/lib/sections"
+import { useFeatures } from "@/lib/features"
+import { apiTokensPage, navigationGroups, served } from "@/lib/sections"
 import { exitId } from "@/lib/services"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
@@ -80,7 +81,6 @@ const types: Record<SearchType, { title: string; icon: Icon }> = {
   machine: { title: "Machines", icon: LaptopIcon },
   terminal: { title: "Terminals", icon: TerminalWindowIcon },
   tunnel: { title: "Tunnels", icon: PlugsIcon },
-  preview: { title: "Temporary tunnels", icon: PlugsIcon },
   port_name: { title: "Services", icon: ShareNetworkIcon },
   domain: { title: "Domains", icon: GlobeIcon },
   recording: { title: "Recordings", icon: RecordIcon },
@@ -90,7 +90,7 @@ const types: Record<SearchType, { title: string; icon: Icon }> = {
 }
 const typeOrder = Object.keys(types) as SearchType[]
 /** Results with something to copy. */
-const copyable: SearchType[] = ["machine", "tunnel", "preview", "port_name"]
+const copyable: SearchType[] = ["machine", "tunnel", "port_name"]
 const widest = 50
 
 const pages = [
@@ -243,7 +243,7 @@ function Palette({
     {
       id: "tunnel",
       title: "New tunnel",
-      words: "create share port public url preview tcp udp",
+      words: "create share port public url temporary tcp udp",
       icon: PlugsIcon,
       run: () => start("tunnel"),
     },
@@ -290,13 +290,14 @@ function Palette({
 
   // Everything below is already in this browser, so it answers before the search does.
   const has = (text: string) => matches(text, typed)
+  const features = useFeatures()
   const team = workspace?.kind === "team"
   const recents = readRecents(account, ws).filter((item) => Object.hasOwn(types, item.type) && (!typed || has(`${item.name} ${item.detail ?? ""}`)))
   const shownActions = actions.filter((action) => !typed || has(`${action.title} ${action.words ?? ""}`))
-  const shownPages = pages.filter((page) => !typed || has(page.title))
+  const shownPages = pages.filter((page) => served(page, features) && (!typed || has(page.title)))
   const shownSettings = typed
     ? settingsIndex
-        .filter((entry) => (!entry.team || team) && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
+        .filter((entry) => served(entry, features) && (!entry.team || team) && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
         .sort((a, b) => Number(has(b.title)) - Number(has(a.title)))
         .slice(0, 6)
     : []
@@ -349,7 +350,7 @@ function Palette({
 
   const resultGroup = ({ type, items, more }: { type: SearchType; items: Copyable[]; more: boolean }) => (
     // Temporary tunnels go on under the tunnels' heading.
-    <CommandGroup key={type} heading={type === "preview" ? (groups.some((group) => group.type === "tunnel") ? undefined : types.tunnel.title) : types[type].title}>
+    <CommandGroup key={type} heading={types[type].title}>
       {items.map((item) => (
         <SearchRow
           key={item.id}

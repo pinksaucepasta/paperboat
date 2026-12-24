@@ -13,7 +13,7 @@ import (
 
 // productionEnv carries every name production's server.env set on 2026-12-14 (names only; every value is a
 // placeholder that keeps the relationships between production's values: one infrastructure domain, a separate
-// console/brand domain, a separate preview/tunnel domain and a separate local-access domain).
+// console/brand domain, a separate tunnel domain and a separate local-access domain).
 func productionEnv() (map[string]string, map[string]string) {
 	env := map[string]string{
 		"PAPERBOAT_ENV":                                            "production",
@@ -77,7 +77,6 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_POSTHOG_HOST":                                   "https://eu.posthog.com",
 		"PAPERBOAT_POSTHOG_PERSONAL_API_KEY_FILE":                  "/run/secrets/paperboat_posthog_personal_api_key",
 		"PAPERBOAT_POSTHOG_PROJECT_ID":                             "12345",
-		"PAPERBOAT_PREVIEW_BASE_DOMAIN":                            "apps-example.test",
 		"PAPERBOAT_PROVIDERS_FAKE_MODE":                            "true",
 		"PAPERBOAT_PUBLIC_BASE_URL":                                "https://api.example.test",
 		"PAPERBOAT_RELEASE_BASE_URL":                               "https://get.example.test",
@@ -162,7 +161,7 @@ var productionDerived = []string{
 	"PAPERBOAT_CERTIFICATES_POLL_INTERVAL", "PAPERBOAT_CERTIFICATES_PROPAGATION_TIMEOUT", "PAPERBOAT_CERTIFICATES_RETRY_BASE",
 	"PAPERBOAT_CERTIFICATES_RETRY_MAX", "PAPERBOAT_DIAGNOSTICS_RETENTION", "PAPERBOAT_SENTRY_LOGS_ENABLED",
 	"PAPERBOAT_SENTRY_METRICS_ENABLED", "PAPERBOAT_STRIPE_BASE_URL", "PAPERBOAT_WORKOS_BASE_URL",
-	// derived from PAPERBOAT_DOMAIN, the API address and the console origin (the preview, tunnel, allowed-origin, site and mail-sender names stay explicit, as in production)
+	// derived from PAPERBOAT_DOMAIN, the API address and the console origin (the tunnel, allowed-origin, site and mail-sender names stay explicit, as in production)
 	"PAPERBOAT_CLI_VERIFICATION_URL", "PAPERBOAT_MACHINES_URL", "PAPERBOAT_MAIL_CONSOLE_ORIGIN",
 	"PAPERBOAT_RUNTIME_BASE_DOMAIN", "PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE",
 	"PAPERBOAT_TEST_FIXTURES_DOMAIN", "PAPERBOAT_TEST_FIXTURES_ZONE_ID",
@@ -195,8 +194,8 @@ func TestProductionConfigUnchanged(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Mail.SiteURL != "https://example-site.test" || !slices.Contains(cfg.HTTP.AllowedOrigins, "https://example-site.test") || cfg.Preview.BaseDomain != "apps-example.test" || cfg.Tunnel.BaseDomain != "apps-example.test" {
-		t.Fatalf("production's explicit names changed: site %q origins %v preview %q tunnel %q", cfg.Mail.SiteURL, cfg.HTTP.AllowedOrigins, cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain)
+	if cfg.Mail.SiteURL != "https://example-site.test" || !slices.Contains(cfg.HTTP.AllowedOrigins, "https://example-site.test") || cfg.Tunnel.BaseDomain != "apps-example.test" {
+		t.Fatalf("production's explicit names changed: site %q origins %v tunnel %q", cfg.Mail.SiteURL, cfg.HTTP.AllowedOrigins, cfg.Tunnel.BaseDomain)
 	}
 	got, want := goldenView(t, cfg), map[string]any{}
 	b, err := os.ReadFile("testdata/production_config.json")

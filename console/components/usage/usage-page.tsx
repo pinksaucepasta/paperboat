@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { useFeature } from "@/lib/features"
 import { trafficBreakdown, useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
 import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
@@ -25,7 +26,7 @@ import { ListHead, ListTable } from "@/components/list-table"
 
 /*
  * How much traffic Paperboat carried and which way it went: directly between machines, through a
- * relay, or through an edge (tunnels and previews). From `GET /v1/usage`; these are measurements,
+ * relay, or through an edge (tunnels). From `GET /v1/usage`; these are measurements,
  * not a bill. Top to bottom: what is left of this month's allowance (workspace-wide only), then, under one
  * period selector, the traffic by path over time and who used it (per machine; per resource on a machine's tab).
  * Layout after Vercel's Usage (allowance with its reset on top, one period for everything below, a ranked table),
@@ -40,20 +41,19 @@ export function MachineUsage() {
 
 /** Whose relays and edges carried the traffic. Direct traffic uses none, so it counts only for "all". */
 const sources: Record<TrafficSource, string> = { all: "Combined", managed: "Managed", self_hosted: "Self-hosted" }
+/** The same on a server without billing, where "managed" is the server's own nodes. */
+const ownServerSources: Record<TrafficSource, string> = { all: "All", managed: "Global nodes", self_hosted: "Own nodes" }
 
 const kindLabels: Record<string, string> = {
   machine: "Machine",
   terminal_session: "Terminal",
   tunnel: "Tunnel",
-  preview: "Tunnel",
-  preview_lease: "Tunnel",
   file_transfer: "Files",
   // Native consumers (server/internal/resourceusage/native.go).
   terminal: "Terminal",
   exec: "Commands",
   ssh: "SSH",
   file: "Files",
-  private_http: "Private access",
   private_tcp: "Private access",
   private_udp: "Private access",
   inspector: "Request inspector",
@@ -65,9 +65,12 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
   const { scope } = useListScope(tabMachine)
   const [wanted, setPeriod] = useUrlFilter("period", "billing")
   const [through, setSource] = useUrlFilter("hosting", "all")
-  const source = (through in sources ? through : "all") as TrafficSource
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted, scope)
   const data = usage.data
+  const sells = useFeature("billing")
+  // Without billing there is nothing to tell apart until the workspace's own nodes carried something.
+  const choice = sells || Boolean(data?.totals.by_path.some((path) => path.hosting === "self_hosted"))
+  const source = (choice && through in sources ? through : "all") as TrafficSource
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
@@ -84,9 +87,11 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
           <FilterChip
             filter={{ key: "period", label: "Period", value: period, options: periods, onChange: (next) => setPeriod(next!), required: true }}
           />
-          <FilterChip
-            filter={{ key: "hosting", label: "Relays and edges", value: source, options: sources, onChange: (next) => setSource(next!), required: true }}
-          />
+          {choice && (
+            <FilterChip
+              filter={{ key: "hosting", label: "Relays and edges", value: source, options: sells ? sources : ownServerSources, onChange: (next) => setSource(next!), required: true }}
+            />
+          )}
         </div>
       </div>
       {loadState(waiting) === "failed" ? (

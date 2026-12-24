@@ -22,23 +22,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
-type machineVerifierFunc func(context.Context, *http.Request, []byte) (previewattachment.MachineProof, error)
+type machineVerifierFunc func(context.Context, *http.Request, []byte) (carrierauth.MachineProof, error)
 
-func (f machineVerifierFunc) VerifyMachineRequest(ctx context.Context, r *http.Request, body []byte) (previewattachment.MachineProof, error) {
+func (f machineVerifierFunc) VerifyMachineRequest(ctx context.Context, r *http.Request, body []byte) (carrierauth.MachineProof, error) {
 	return f(ctx, r, body)
 }
 
-type edgeVerifierFunc func(context.Context, *http.Request, []byte) (previewattachment.PreviewEdgeIdentity, error)
+type edgeVerifierFunc func(context.Context, *http.Request, []byte) (carrierauth.LeaseEdgeIdentity, error)
 
-func (f edgeVerifierFunc) VerifyPreviewEdgeRequest(ctx context.Context, r *http.Request, body []byte) (previewattachment.PreviewEdgeIdentity, error) {
+func (f edgeVerifierFunc) VerifyLeaseEdgeRequest(ctx context.Context, r *http.Request, body []byte) (carrierauth.LeaseEdgeIdentity, error) {
 	return f(ctx, r, body)
 }
 
@@ -49,7 +49,7 @@ func TestRuntimeCarrierVerifierFailuresKeepExpectedDenialsAndReportOutages(t *te
 	defer slog.SetDefault(previousLogger)
 
 	const canary = "PRIVATE_MACHINE_ERROR_CANARY"
-	outage := errors.Join(previewattachment.ErrUnauthorized, fmt.Errorf("%s: %w", canary, syscall.EIO))
+	outage := errors.Join(carrierauth.ErrUnauthorized, fmt.Errorf("%s: %w", canary, syscall.EIO))
 	tests := []struct {
 		name, path, body, operation string
 		handler                     *Handler
@@ -61,8 +61,8 @@ func TestRuntimeCarrierVerifierFailuresKeepExpectedDenialsAndReportOutages(t *te
 			name: "machine proof outage",
 			path: runtimewire.HostPath,
 			body: `{}`,
-			handler: &Handler{Machine: machineVerifierFunc(func(context.Context, *http.Request, []byte) (previewattachment.MachineProof, error) {
-				return previewattachment.MachineProof{}, outage
+			handler: &Handler{Machine: machineVerifierFunc(func(context.Context, *http.Request, []byte) (carrierauth.MachineProof, error) {
+				return carrierauth.MachineProof{}, outage
 			})},
 			operation:  "http_other",
 			wantStatus: http.StatusServiceUnavailable,
@@ -72,8 +72,8 @@ func TestRuntimeCarrierVerifierFailuresKeepExpectedDenialsAndReportOutages(t *te
 			name: "edge verifier outage",
 			path: runtimewire.EdgePullPath,
 			body: `{"edge_node_id":"edge_1","process_epoch":"epoch_1"}`,
-			handler: &Handler{Edge: edgeVerifierFunc(func(context.Context, *http.Request, []byte) (previewattachment.PreviewEdgeIdentity, error) {
-				return previewattachment.PreviewEdgeIdentity{}, outage
+			handler: &Handler{Edge: edgeVerifierFunc(func(context.Context, *http.Request, []byte) (carrierauth.LeaseEdgeIdentity, error) {
+				return carrierauth.LeaseEdgeIdentity{}, outage
 			})},
 			operation:  "http_edge",
 			wantStatus: http.StatusServiceUnavailable,
@@ -83,8 +83,8 @@ func TestRuntimeCarrierVerifierFailuresKeepExpectedDenialsAndReportOutages(t *te
 			name: "expected machine denial",
 			path: runtimewire.HostPath,
 			body: `{}`,
-			handler: &Handler{Machine: machineVerifierFunc(func(context.Context, *http.Request, []byte) (previewattachment.MachineProof, error) {
-				return previewattachment.MachineProof{}, previewattachment.ErrUnauthorized
+			handler: &Handler{Machine: machineVerifierFunc(func(context.Context, *http.Request, []byte) (carrierauth.MachineProof, error) {
+				return carrierauth.MachineProof{}, carrierauth.ErrUnauthorized
 			})},
 			wantStatus: http.StatusUnauthorized,
 			wantCode:   "device_identity_invalid",
@@ -93,8 +93,8 @@ func TestRuntimeCarrierVerifierFailuresKeepExpectedDenialsAndReportOutages(t *te
 			name: "expected edge denial",
 			path: runtimewire.EdgePullPath,
 			body: `{"edge_node_id":"edge_1","process_epoch":"epoch_1"}`,
-			handler: &Handler{Edge: edgeVerifierFunc(func(context.Context, *http.Request, []byte) (previewattachment.PreviewEdgeIdentity, error) {
-				return previewattachment.PreviewEdgeIdentity{}, previewattachment.ErrUnauthorized
+			handler: &Handler{Edge: edgeVerifierFunc(func(context.Context, *http.Request, []byte) (carrierauth.LeaseEdgeIdentity, error) {
+				return carrierauth.LeaseEdgeIdentity{}, carrierauth.ErrUnauthorized
 			})},
 			wantStatus: http.StatusUnauthorized,
 			wantCode:   "edge_identity_invalid",
@@ -163,7 +163,7 @@ func TestRuntimeAttachmentRejectsAmbiguousRequests(t *testing.T) {
 			t.Fatalf("accepted ambiguous request %s", body)
 		}
 	}
-	p := previewattachment.MachineProof{UserID: "account_1", MachineID: "machine_1", OperationID: "operation_1", InstallationGeneration: 1}
+	p := carrierauth.MachineProof{UserID: "account_1", MachineID: "machine_1", OperationID: "operation_1", InstallationGeneration: 1}
 	r := runtimewire.Request{OperationID: p.OperationID, ProcessID: "process_1", WorkerGeneration: 1, InstallationGeneration: 1, RuntimeListenPort: 38080}
 	if !validRequest(p, r) {
 		t.Fatal("valid request rejected")
@@ -234,11 +234,11 @@ VALUES($1,'default','1.0','epoch_runtime','ready',true,now(),'first-region','fir
 VALUES($1,'default','1.0','epoch_backup','ready',true,now(),'second-region','second-domain',ARRAY['edge']::text[],ARRAY['http3','http2']::text[],0,now(),now()+interval '1 hour','backup.example.test',7272,7273,$2,'fixture certificate')`, backupNode, "sha256:"+strings.Repeat("2", 64))
 	exec(`UPDATE control_tunnel_nodes SET public_ingress_ipv4=CASE WHEN id=$1 THEN '192.0.2.10'::inet ELSE '192.0.2.11'::inet END,public_ingress_verified_at=now() WHERE id IN ($1,$2)`, node, backupNode)
 	service := &Service{DB: database}
-	proof := previewattachment.MachineProof{UserID: account, MachineID: machine, OperationID: "operation_runtime", InstallationGeneration: 1}
+	proof := carrierauth.MachineProof{UserID: account, MachineID: machine, OperationID: "operation_runtime", InstallationGeneration: 1}
 	request := runtimewire.Request{OperationID: proof.OperationID, ProcessID: "process_runtime", WorkerGeneration: 1, InstallationGeneration: 1, RuntimeListenPort: 48080}
 	// The placement pins node as primary: the attach otherwise orders the edges by a per-machine hash.
 	exec(`INSERT INTO machine_edge_placements(machine_id,account_id,installation_generation,worker_generation,primary_node_id,primary_process_epoch,secondary_node_id,secondary_process_epoch,observed_at) VALUES($1,$2,1,1,$3,'epoch_runtime',$4,'epoch_backup',now())`, machine, account, node, backupNode)
-	edge := previewattachment.PreviewEdgeIdentity{NodeID: node, ProcessEpoch: "epoch_runtime"}
+	edge := carrierauth.LeaseEdgeIdentity{NodeID: node, ProcessEpoch: "epoch_runtime"}
 	a, err := service.Attach(ctx, proof, request)
 	// The primary is whichever of the two edges hashes first for this machine: the answer holds exactly these two.
 	if err == nil && (a.Backup == nil || len(a.More) != 0 || a.Binding.EdgeNodeID == a.Backup.Binding.EdgeNodeID ||
@@ -295,7 +295,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if got := dnsAddresses(); len(got) != 0 {
 		t.Fatalf("unobserved runtime edge was advertised in DNS: %v", got)
 	}
-	verifier, err := previewattachment.NewDBPreviewEdgeRequestVerifier(database, "runtime-test-edge-credential-0000000000000000")
+	verifier, err := carrierauth.NewDBLeaseEdgeRequestVerifier(database, "runtime-test-edge-credential-0000000000000000")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 		}
 
 	}
-	admission, err := service.Pull(ctx, edge, nil)
+	admission, err := pull(service, ctx, edge, nil)
 	if err != nil || len(admission) != 1 {
 		t.Fatalf("pull count=%d error=%v", len(admission), err)
 	}
@@ -367,8 +367,8 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if got := dnsAddresses(); len(got) != 1 || got[node] != "192.0.2.10" {
 		t.Fatalf("DNS after the first carrier is ready = %v, want only %s", got, node)
 	}
-	backupEdge := previewattachment.PreviewEdgeIdentity{NodeID: backupNode, ProcessEpoch: "epoch_backup"}
-	backupAdmissions, err := service.Pull(ctx, backupEdge, nil)
+	backupEdge := carrierauth.LeaseEdgeIdentity{NodeID: backupNode, ProcessEpoch: "epoch_backup"}
+	backupAdmissions, err := pull(service, ctx, backupEdge, nil)
 	if err != nil || len(backupAdmissions) != 1 || backupAdmissions[0].Binding.EdgeNodeID != backupNode {
 		t.Fatalf("backup pull count=%d error=%v", len(backupAdmissions), err)
 	}
@@ -391,14 +391,14 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if err != nil || len(legacyRows) != 0 {
 		t.Fatal("runtime route leaked through legacy edge projection")
 	}
-	var previewSessionID string
-	if err := database.SQL().QueryRowContext(ctx, `SELECT preview_session_id FROM runtime_carrier_attachments WHERE route_id=$1 AND edge_node_id=$2`, route, node).Scan(&previewSessionID); err != nil {
+	var leaseSessionID string
+	if err := database.SQL().QueryRowContext(ctx, `SELECT lease_session_id FROM runtime_carrier_attachments WHERE route_id=$1 AND edge_node_id=$2`, route, node).Scan(&leaseSessionID); err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{a.Binding.SessionID, previewSessionID} {
+	for _, value := range []string{a.Binding.SessionID, leaseSessionID} {
 		assertCanonicalCarrierSession(t, value)
 	}
-	if onNode.Binding.SessionID == previewSessionID || onNode.Binding.TunnelID != route || onNode.Binding.ConnectorID != machine {
+	if onNode.Binding.SessionID == leaseSessionID || onNode.Binding.TunnelID != route || onNode.Binding.ConnectorID != machine {
 		t.Fatal("carrier identity lost route/principal/receiver isolation")
 	}
 	renewed, err := service.Attach(ctx, proof, request)
@@ -452,12 +452,12 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if replacement.AttachmentGeneration <= a.AttachmentGeneration || replacement.Binding.SessionID == a.Binding.SessionID {
 		t.Fatal("edge replacement did not fence carrier")
 	}
-	var reboundPreviewSessionID string
-	if err := database.SQL().QueryRowContext(ctx, `SELECT preview_session_id FROM runtime_carrier_attachments WHERE route_id=$1 AND edge_node_id=$2`, route, node).Scan(&reboundPreviewSessionID); err != nil {
+	var reboundLeaseSessionID string
+	if err := database.SQL().QueryRowContext(ctx, `SELECT lease_session_id FROM runtime_carrier_attachments WHERE route_id=$1 AND edge_node_id=$2`, route, node).Scan(&reboundLeaseSessionID); err != nil {
 		t.Fatal(err)
 	}
-	if reboundPreviewSessionID != previewSessionID {
-		t.Fatal("same worker edge epoch renewal replaced shared preview session")
+	if reboundLeaseSessionID != leaseSessionID {
+		t.Fatal("same worker edge epoch renewal replaced shared tunnel session")
 	}
 	if err = service.Observe(ctx, edge, []runtimewire.Observation{observation}); !errors.Is(err, ErrStale) {
 		t.Fatal("old edge observation accepted")
@@ -532,7 +532,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if err = service.Observe(ctx, backupEdge, []runtimewire.Observation{backupObservation}); err != nil {
 		t.Fatal("admitted runtime edge heartbeat rejected after credential expiry")
 	}
-	values, err := service.Pull(ctx, backupEdge, nil)
+	values, err := pull(service, ctx, backupEdge, nil)
 	if err != nil || len(values) == 0 || !values[0].ExpiresAt.After(time.Now()) {
 		t.Fatal("current carrier did not receive fresh admission metadata")
 	}
@@ -552,7 +552,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if got := dnsAddresses(); len(got) != 0 {
 		t.Fatalf("revoked runtime edge remained advertised in DNS: %v", got)
 	}
-	admission, err = service.Pull(ctx, edge, nil)
+	admission, err = pull(service, ctx, edge, nil)
 	if err != nil || len(admission) != 0 {
 		t.Fatal("revoked machine remains in edge snapshot")
 	}
@@ -598,7 +598,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if got := dnsAddresses(); len(got) != 0 {
 		t.Fatalf("customer edge remained advertised for managed runtime hostname: %v", got)
 	}
-	if admissions, err := service.Pull(ctx, backupEdge, nil); err != nil || len(admissions) != 0 {
+	if admissions, err := pull(service, ctx, backupEdge, nil); err != nil || len(admissions) != 0 {
 		t.Fatalf("customer edge retained runtime authority: count=%d err=%v", len(admissions), err)
 	}
 	managed, err := service.Attach(ctx, proof, request)
@@ -614,7 +614,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	exec(`UPDATE control_tunnel_nodes SET endpoint_host='backup.example.test' WHERE id=$1`, backupNode)
 	// A self-hosted-only workspace keeps its terminals on Paperboat's managed edge at Paperboat's own hostname: the
 	// managed edge is the first carrier and the route's active edge, its own server a second carrier for its
-	// previews and tunnels that never carries terminals.
+	// tunnels that never carries terminals.
 	customer, err := service.Attach(ctx, proof, request)
 	if err != nil || customer.Binding.EdgeNodeID != node || customer.Hostname != machine+".runtime.example.test" || customer.Backup == nil || customer.Backup.Binding.EdgeNodeID != backupNode || len(customer.More) != 0 || customer.ActiveEdgeNodeID != node || len(customer.TerminalEdgeNodeIDs) != 1 || customer.TerminalEdgeNodeIDs[0] != node {
 		t.Fatalf("self-hosted-only runtime did not take a managed terminal edge and its own server: %#v err=%v", customer, err)

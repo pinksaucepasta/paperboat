@@ -383,6 +383,14 @@ class FakeCore implements Core {
   Future<void> wakeService(String serviceId) async =>
       calls.add('service.wake $serviceId');
 
+  Map<String, WakeStatus> wake = {};
+
+  @override
+  Future<Map<String, WakeStatus>> wakeStatus(String machineId) async {
+    calls.add('service.wakeStatus $machineId');
+    return wake;
+  }
+
   ExitNodes exits = const ExitNodes([]);
 
   @override
@@ -589,7 +597,7 @@ class FakeCore implements Core {
   @override
   Future<String> consoleUrl() async => consoleAddress;
 
-  Set<String> features = {'billing', 'config_sync'};
+  Set<String> features = {'billing'};
 
   @override
   Future<Set<String>> serverFeatures() async => features;

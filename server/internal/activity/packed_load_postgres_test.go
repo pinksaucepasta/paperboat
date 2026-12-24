@@ -79,8 +79,8 @@ func (f *packedFixture) measureReads() {
 	const year = 365 * 24 * time.Hour
 	ws := "team:" + f.team
 	middle := int64(f.count(`SELECT cursor_sequence FROM audit_reference WHERE activity_workspace_id=$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 125000`, ws))
-	var preview string
-	if err := f.store.SQL().QueryRowContext(context.Background(), `SELECT resource_id FROM audit_reference WHERE resource_type='preview_lease' AND activity_workspace_id=$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 20000`, ws).Scan(&preview); err != nil {
+	var tunnel string
+	if err := f.store.SQL().QueryRowContext(context.Background(), `SELECT resource_id FROM audit_reference WHERE resource_type='tunnel' AND activity_workspace_id=$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 20000`, ws).Scan(&tunnel); err != nil {
 		f.t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -92,7 +92,7 @@ func (f *packedFixture) measureReads() {
 		{"first page", 0, Query{}, nil}, {"page from half a year ago", middle, Query{}, nil}, {"search, no match in a year", 0, Query{Search: "nothing like it"}, nil}, {"search, many matches", 0, Query{Search: "émile"}, nil},
 		{"search, half a year ago", middle, Query{Search: "émile"}, nil}, {"machine", 0, Query{MachineID: audittest.Machine(3)}, nil}, {"person", 0, Query{Actor: "person.1@example.test"}, nil},
 		{"unknown person", 0, Query{Actor: "nobody"}, nil}, {"action", 0, Query{Action: "machine.access_started"}, nil}, {"rare action", 0, Query{Action: "member.left"}, nil}, {"area", 0, Query{Area: "billing"}, nil},
-		{"denied", 0, Query{Result: "denied"}, nil}, {"one old preview", 0, Query{Target: preview}, nil}, {"three old days", 0, Query{Since: time.Now().Add(-203 * 24 * time.Hour), Until: time.Now().Add(-200 * 24 * time.Hour)}, nil},
+		{"denied", 0, Query{Result: "denied"}, nil}, {"one old tunnel", 0, Query{Target: tunnel}, nil}, {"three old days", 0, Query{Since: time.Now().Add(-203 * 24 * time.Hour), Until: time.Now().Add(-200 * 24 * time.Hour)}, nil},
 		{"a member's own", 0, Query{}, &audit.Own{Account: "nobody", Machines: []string{audittest.Machine(3)}, Since: []time.Time{time.Unix(0, 0)}}},
 		{"a member with nothing", 0, Query{}, &audit.Own{Account: "nobody", Machines: []string{}, Since: []time.Time{}}},
 	} {

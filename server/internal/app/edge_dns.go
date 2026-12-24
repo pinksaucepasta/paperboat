@@ -25,7 +25,7 @@ func NewDNSRecords(database *db.DB, cfg config.Config, domains ...string) (*tunn
 		return nil, err
 	}
 	var bases []string
-	for _, base := range append(domains, cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), cfg.TestFixtures.Domain) {
+	for _, base := range append(domains, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), cfg.TestFixtures.Domain) {
 		if base != "" {
 			bases = append(bases, base)
 		}
@@ -103,18 +103,18 @@ func infrastructureDomain(cfg config.Config) string {
 		return ""
 	}
 	_, domain, _ := strings.Cut(strings.ToLower(base.Hostname()), ".")
-	if !strings.Contains(domain, ".") || domain == cfg.Preview.BaseDomain || domain == cfg.Tunnel.BaseDomain || domain == cfg.RuntimeBaseDomain {
+	if !strings.Contains(domain, ".") || domain == cfg.Tunnel.BaseDomain || domain == cfg.RuntimeBaseDomain {
 		return ""
 	}
 	return domain
 }
 
 // edgeDNSWorker withdraws the per-hostname DNS records edges used to get, then idles on an empty list: managed
-// tunnel, preview and runtime names are covered by DNS-only wildcards on every managed edge (the apex and runtime
+// tunnel, tunnel and runtime names are covered by DNS-only wildcards on every managed edge (the apex and runtime
 // wildcards), and a custom domain's CNAME points at the resource's own managed name, so nothing is
 // published any more. Each publication row that still holds records, or is not verified, has its provider records
 // deleted by exact provider id and ends up verified with none.
-// The same leader loop also points, when configured, the preview and runtime wildcard names at every ready managed
+// The same leader loop also points, when configured, the tunnel and runtime wildcard names at every ready managed
 // edge, every 10 s.
 func edgeDNSWorker(database *db.DB, publisher *tunnelcert.AddressReconciler, wildcards *edgeWildcards, names *selfhost.NodeNames, settling func() bool) func(context.Context) error {
 	return func(ctx context.Context) error {

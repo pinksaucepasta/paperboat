@@ -58,7 +58,6 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.CLIAuth.MachinesURL = "https://console." + base + "/machines"
 			cfg.LocalAccessBaseDomain = "local." + base
 			cfg.SSHEndings = []string{"box." + base}
-			cfg.Preview.BaseDomain = "public." + base
 			cfg.Tunnel.BaseDomain = "public." + base
 			cfg.RuntimeBaseDomain = "runtime." + base
 			cfg.Mail.AbuseMailbox = "abuse@mail." + base
@@ -79,7 +78,6 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 				"installer_server_url":     "https://api." + base,
 				"console_url":              "https://console." + base,
 				"local_access_base_domain": "local." + base,
-				"preview_base_domain":      "public." + base,
 				"tunnel_base_domain":       "public." + base,
 				"runtime_base_domain":      "runtime." + base,
 				"abuse_mailbox":            "abuse@mail." + base,
@@ -105,6 +103,19 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 	}
 }
 
+func TestOnlyAServerWithItsOwnAccountsPublishesItsUsageStatisticsProject(t *testing.T) {
+	a := config.Analytics{PostHogCaptureHost: "https://stats.example.test", PostHogCaptureKey: "phc_own"}
+	if got := ownUsageStatistics([]string{"own_accounts"}, a); got == nil || got.Host != a.PostHogCaptureHost || got.Key != a.PostHogCaptureKey {
+		t.Fatalf("own project = %+v", got)
+	}
+	if got := ownUsageStatistics([]string{"billing"}, a); got != nil {
+		t.Fatalf("the hosted service publishes %+v", got)
+	}
+	if got := ownUsageStatistics([]string{"own_accounts"}, config.Analytics{}); got != nil {
+		t.Fatalf("nothing connected publishes %+v", got)
+	}
+}
+
 func TestPrivacyURLNamesThePolicyOnTheConfiguredSite(t *testing.T) {
 	for site, want := range map[string]string{
 		"":                           "",
@@ -124,7 +135,7 @@ func TestClientConfigurationRejectsMissingOrInvalidDeployment(t *testing.T) {
 		"unsafe ssh ending":       func(c *config.Config) { c.SSHEndings = []string{"com"} },
 		"missing installer":       func(c *config.Config) { c.ReleaseBaseURL = "" },
 		"credential in installer": func(c *config.Config) { c.ReleaseBaseURL = "https://private:secret@get.example.test" },
-		"invalid preview":         func(c *config.Config) { c.Preview.BaseDomain = "*.public.example.test" },
+		"invalid tunnel domain":   func(c *config.Config) { c.Tunnel.BaseDomain = "*.public.example.test" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := config.Default()

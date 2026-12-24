@@ -42,7 +42,6 @@ type Topic string
 const (
 	TopicMachineAccess Topic = "machine_access"
 	TopicPeerNetwork   Topic = "peer_network"
-	TopicPreviews      Topic = "previews"
 	TopicTunnels       Topic = "tunnels"
 	TopicConfig        Topic = "config"
 	TopicInventory     Topic = "inventory"

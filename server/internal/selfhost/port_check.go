@@ -22,7 +22,40 @@ type PortCheck struct {
 }
 
 // PortCheckError names every required port and family the control plane could not reach.
-type PortCheckError struct{ Failed []PortCheck }
+type PortCheckError struct {
+	Failed []PortCheck
+	Checks []PortCheck // every port that was looked at
+}
+
+// seen is what the check saw, as a server's ports are stored: closed when it is on either address.
+func (e *PortCheckError) seen() map[string]string {
+	out := map[string]string{}
+	for _, c := range e.Checks {
+		if c.Port == 0 {
+			continue
+		}
+		key := c.Protocol + "/" + strconv.Itoa(c.Port)
+		if !c.Reachable {
+			out[key] = portClosed
+		} else if out[key] == "" {
+			out[key] = portOpen
+		}
+	}
+	return out
+}
+
+// joinMessage names the closed ports for whoever runs an install line.
+func (e *PortCheckError) joinMessage() string {
+	var closed []string
+	for _, c := range e.Failed {
+		name := strings.ToUpper(c.Protocol) + " " + strconv.Itoa(c.Port)
+		if c.Family == "ipv6" {
+			name += " over IPv6"
+		}
+		closed = append(closed, name)
+	}
+	return "Paperboat can’t reach this node at " + strings.Join(closed, ", ") + ". Open what is missing in your cloud provider’s firewall."
+}
 
 func (e *PortCheckError) Error() string {
 	var parts, other []string
@@ -113,5 +146,5 @@ func portCheckFailure(checks []PortCheck) error {
 	if failed == nil {
 		return nil
 	}
-	return &PortCheckError{Failed: failed}
+	return &PortCheckError{Failed: failed, Checks: checks}
 }

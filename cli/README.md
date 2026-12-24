@@ -32,15 +32,15 @@ pb ls                        # list your machines
 pb login                     # sign in / add this computer through browser approval
 pb machine add               # print Linux/macOS and Windows install commands
 pb auth status               # show the active account for the configured server
-pb auth logout               # revoke and remove this installation's session
+pb logout               # revoke and remove this installation's session
 pb doctor                    # find out what is wrong and repair it
 pb Studio -- git status      # execute an exact argv vector on a machine
 pb exec Studio --cwd /src -- make test
 pb config path|show          # inspect the local config
-pb preview 3000              # publish a local port (pb 3000 does the same)
-pb preview unix:///tmp/app.sock # publish a local Unix socket
-pb preview 3000 --private    # only you can open it (--allow EMAIL adds people)
-pb preview access PREVIEW --allow ana@example.com # add or remove people later (pb tunnel access does the same)
+pb tunnel 3000              # publish a local port (pb 3000 does the same)
+pb tunnel unix:///tmp/app.sock # publish a local Unix socket
+pb tunnel 3000 --private    # only you can open it (--allow EMAIL adds people)
+pb tunnel access TUNNEL --allow ana@example.com # add or remove people later
 ```
 
 Flags may appear before or after the environment name.
@@ -64,18 +64,18 @@ From anywhere on home, Ctrl+S shares a port and Ctrl+T sends files. Typing a por
 
 Screens need a terminal. Scripts use the commands with `--json`; without a terminal no command asks a question.
 
-`pb preview` or `pb tunnel` without a target opens the same Share a port screen: it lists the ports something
+`pb tunnel` without a target opens the Share a port screen: it lists the ports something
 listens on here and the links you already have. Enter makes a link and copies it; Tab sets who can open it,
-how long it lives and a permanent name on one screen. With `pb preview PORT` in a terminal, `o` opens the URL, `c`
-copies it, `b` hands the preview to the daemon, `t` makes it permanent, and `s` or Ctrl+C stops it. Both keep the URL: a permanent
-one becomes a tunnel with the same access and custom domains and no time limit, as `pb preview make-permanent PREVIEW` does. Redirected and JSON output do not start a screen.
+how long it lives and a permanent name on one screen. With `pb tunnel PORT` in a terminal, `o` opens the URL, `c`
+copies it, `b` hands the temporary tunnel to the daemon, `t` makes it permanent, and `s` or Ctrl+C stops it. Both keep the URL: a permanent
+one becomes a tunnel with the same access and custom domains and no time limit, as `pb tunnel make-permanent TUNNEL` does. Redirected and JSON output do not start a screen.
 
 ## Make the CLI yours
 
-Open **Settings** from the home screen, or run `pb config customize`. Settings
+Open **Settings** from the home screen, or run `pb config`. Settings
 covers your account, workspace and CLI configuration, and its preference editors cover shortcuts, command defaults, themes and accent colors, keybindings,
 list density, mouse on/off, home order/visibility, favorite shortcut actions, list detail columns,
-and live preview panels. Changes remain in a draft until **Save changes**. Escape returns to the previous screen. Leaving a changed
+and live tunnel panels. Changes remain in a draft until **Save changes**. Escape returns to the previous screen. Leaving a changed
 draft offers to discard it. Saving checks for edits made by another process.
 
 Preferences are local to this machine. Find the editable JSON file with
@@ -93,19 +93,18 @@ For example:
     "mac": {"command": ["ssh"], "args": ["mac", "{args}"]},
     "upload": {"command": ["scp"], "args": ["{args}", "{1}", "mac:{2}"]}
   },
-  "port_action": "preview",
-  "defaults": {"preview": {"ttl": "30m"}},
+  "defaults": {"tunnel": {"ttl": "30m"}},
   "tui": {
     "theme": "dark",
     "accent": "#7C9CFF",
     "density": "comfortable",
     "mouse": "on",
-    "home_order": ["previews", "machines", "sessions"],
+    "home_order": ["share", "machines", "sessions"],
     "home_hidden": ["team"],
     "favorites": ["mac", "upload"],
     "keys": {"up": "alt+k", "down": "alt+j"},
-    "columns": {"machines": ["status", "platform"], "previews": ["access", "state"]},
-    "preview_panels": ["access", "target", "expiry", "domains"]
+    "columns": {"machines": ["status", "platform"], "tunnels": ["access", "state"]},
+    "tunnel_panels": ["access", "target", "expiry", "domains"]
   }
 }
 ```
@@ -135,9 +134,8 @@ pb --no-customization config path --json
 pb config customize reset
 ```
 
-Typing `pb 3000` starts a preview. Setting `port_action` to `tunnel` selects durable
-creation and asks for a tunnel name interactively; scripts use the explicit
-`pb tunnel create NAME --port 3000` command. Explicit command flags override configured
+Typing `pb 3000` is short for `pb tunnel 3000`: a tunnel that ends by itself. `pb tunnel create NAME 3000` makes one
+that stays. Explicit command flags override configured
 defaults, which override built-in defaults. Authentication, secret inputs, confirmations,
 JSON output, and config/server selection cannot be supplied as command defaults.
 `--no-customization` bypasses the preference file entirely for predictable automation
@@ -147,10 +145,10 @@ preferences are invalid. JSON results and raw remote terminal content are never 
 Themes are `terminal`, `dark`, `light`, and `mono`; accents accept `#RRGGBB` or ANSI
 color numbers 0–255. Arrow keys, Enter, Escape, and Ctrl+C remain available. Navigation
 bindings accept supported modifier/function keys without consuming ordinary filter text;
-preview actions can use letters. The editor validates conflicting and reserved keys.
+temporary tunnel actions can use letters. The editor validates conflicting and reserved keys.
 Hidden home sections remain available as explicit commands; **Settings** cannot be
 hidden. An explicit empty column/panel array hides optional details;
-preview URL, status, errors, and controls remain visible. Preferences are bounded to
+temporary tunnel URL, status, errors, and controls remain visible. Preferences are bounded to
 128 KiB, 64 shortcuts and 64 command-default entries. The adjacent `.lock` file is an
 OS-managed concurrency lock; its presence does not mean an editor is still running.
 
@@ -163,13 +161,13 @@ lists current command capabilities, and command help is available in JSON as wel
 
 JSON mode never opens a TUI or asks for confirmation. Supply explicit arguments and
 confirmation flags; otherwise the command returns a structured error before the action.
-Foreground preview domain changes emit JSON Lines after the initial lease projection.
+Foreground temporary tunnel domain changes emit JSON Lines after the initial lease projection.
 Login emits JSON Lines with the approval URL and final account result without
 opening a browser. Execution and other documented streaming commands also use JSON Lines.
 Vault commands accept `--password-file` (an absolute, owner-only file) or
 `--password-stdin` in JSON mode. Passwords are bounded to 1024 bytes and preserved
 exactly, including trailing newlines. Recovery uses a separate `--recovery-input-file`;
-destructive operations retain their explicit confirmation requirements.
+destructive operations need `--yes`.
 
 Raw terminal/SSH streams, shell-completion scripts, the visual status-bar preview, and
 long-running daemon entrypoints are not JSON data commands; requesting JSON returns a
@@ -193,23 +191,23 @@ attempted and failed; `pb env host show` shows the machine's delivery state. Val
 applied only when a process launches, so `pb env host show` reports a delivery as applied
 after the next command or terminal starts, not before.
 
-## Preview a local target
+## Share a local target
 
-`pb preview <port|url|path>` exposes a local service through a
-temporary Paperboat preview. The stable host runtime owns the authenticated carrier and
+`pb tunnel <port|url|path>` exposes a local service through a
+temporary Paperboat tunnel. The stable host runtime owns the authenticated carrier and
 keeps the server lease, route, and origin readiness synchronized.
 
 ```sh
-pb preview 3000
-pb preview http://127.0.0.1:8080
-pb preview unix:///tmp/app.sock --ttl 1h
-pb preview 3000 --background --ttl 1h
-pb preview 3000 --domain preview.example.com
-pb preview 3000 --private
+pb tunnel 3000
+pb tunnel http://127.0.0.1:8080
+pb tunnel unix:///tmp/app.sock --ttl 1h
+pb tunnel 3000 --background --ttl 1h
+pb tunnel 3000 --domain tunnel.example.com
+pb tunnel 3000 --private
 ```
 
-Preview and tunnel list commands accept `--cursor` and `--limit`, with `--q`, `--state`, and `--owner`
-filters for preview and tunnel inventories. Human output prints an exact next-page
+Tunnel list commands accept `--cursor` and `--limit`, with `--q`, `--state`, and `--owner`
+filters for tunnel inventories. Human output prints an exact next-page
 invocation when more results exist; JSON preserves `next_cursor`. The Share a port screen
 lists your links; Ctrl+L there filters them on the server.
 
@@ -223,11 +221,11 @@ Use `pb team invitations` to discover invitations received by your account and
 invitation with `pb team invitation ID`; accept with `pb team accept ID`, or cancel
 with `pb team cancel-invite TEAM ID`. The Teams home menu provides these actions.
 
-Use `pb preview list` or `pb preview status <preview>` to inspect previews;
+Use `pb tunnel list` or `pb tunnel show <tunnel>` to inspect temporary tunnels;
 `stop` and `delete` both withdraw one. Background ownership defaults to 30 minutes and is
 capped at 24 hours; it keeps the same URL through a daemon or host-service restart and is
 not restored after reboot. `--domain` attaches a verified
-custom domain and may be repeated. Private preview
+custom domain and may be repeated. Private temporary tunnel
 hostnames are routed through the narrow local Paperboat proxy; browsers receive no
 Paperboat credential, cookie, or redirect flow.
 
@@ -326,7 +324,7 @@ installations. Relay pools remain Personal-scoped and support mixed or self-host
 Self-hosted browser and runtime publications require customer-owned domains. Set
 their DNS records to exactly the verified public ingress addresses Paperboat
 selects for each publication, then explicitly verify DNS again after each pool or
-placement change. Stop active previews and tunnels in a workspace before switching
+placement change. Stop active tunnels in a workspace before switching
 between managed-only and self-hosted-only tunnel ownership.
 `pb tunnel status <tunnel>` checks a particular tunnel.
 
@@ -342,12 +340,12 @@ Use `pb update` for an official update, or `pb update --from <path>` to install 
 executable or an official `.pb-update` bundle (`pb update bundle`, for offline machines)
 from this computer through the same service. Existing terminal sessions and established
 managed SSH connections retain their owners while new work uses the updated runtime.
-Finite operations finish before replacement, and previews and tunnels restart.
+Finite operations finish before replacement, and tunnels restart.
 The initial migration from an older runtime requires its existing work to stop.
 
 A machine can initiate
 authorized operations and can receive the incoming services its access policy allows.
-Terminal, managed SSH, native file receiving, and preview/tunnel serving are on by
+Terminal, managed SSH, native file receiving, and tunnel serving are on by
 default; a deny rule in the policy turns one off (pb policy set).
 
 `pb pair` performs the same unified-machine enrollment when invoked by a dashboard-issued
@@ -434,7 +432,7 @@ pb team machine unshare research MACHINE_ID
 ```
 
 The seven exact capabilities are `terminal`, `exec`, `managed_ssh` (including SCP, SFTP and
-rsync), `files`, `preview_manage`, `tunnel_manage`, and `private_access` (private access to
+rsync), `files`, `tunnel_manage`, and `private_access` (private access to
 the machine's authorized ports, available only while the team allows private access). All-member grants apply to current
 and future accepted members; selected-member grants apply to one accepted account.
 Their capabilities combine. Saving a grant replaces that audience's capability list;
@@ -446,8 +444,7 @@ No machine grant implies ENV administration, public publication or resharing.
 A personal owner who is also a team owner/admin can explicitly transfer the enrollment:
 
 ```sh
-pb team machine transfer-to-team research MACHINE_ID \
-  --confirm MACHINE_ID
+pb team machine transfer-to-team research MACHINE_ID
 ```
 
 The team then controls the enrollment, other personal team shares are withdrawn, and the
@@ -458,16 +455,15 @@ A team owner or admin can undo that, and give the machine back to the personal a
 enrolled it:
 
 ```sh
-pb team machine transfer-to-personal research MACHINE_ID \
-  --confirm MACHINE_ID
+pb team machine transfer-to-personal research MACHINE_ID
 ```
 
 The machine keeps its id, keys and history and is not re-enrolled; the team's grants, shares
 and requests for it end, and the account sees it as a personal machine under its own plan
 limits. The enroller must still be in the team (their credentials stay on the machine, so no
-other account can take it), and previews and tunnels the team owns on it must be ended first.
-`pb team machine remove` requires the same exact confirmation and revokes the team-owned
-enrollment. Deleting the team also revokes its team-owned enrollments, without converting
+other account can take it), and tunnels the team owns on it must be ended first.
+`pb team machine remove` asks you to type the machine's name and revokes the team-owned
+enrollment. All three take `--yes` in scripts. Deleting the team also revokes its team-owned enrollments, without converting
 them to personal property. Personal machines remain personal; withdrawing a share or
 leaving the team removes that team's access. Use the dashboard's Teams page for the same
 ownership and grant controls; Machines shows current ownership and your permissions.

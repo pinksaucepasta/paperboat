@@ -30,7 +30,7 @@ func TestOpenAPIFreezesCLIContractSchemas(t *testing.T) {
 	assertExactCLIScopes(t, client, "CLIClientSession")
 	tokenSetProperties := objectValue(t, doc.Components.Schemas["TokenSet"]["properties"], "TokenSet.properties")
 	scope := objectValue(t, tokenSetProperties["scope"], "TokenSet.scope")
-	if scope["const"] != "account:read clients:revoke diagnostics:upload operations:read operations:write previews:read previews:write machines:connect machines:read session:refresh tunnels:read tunnels:write" {
+	if scope["const"] != "account:read clients:revoke diagnostics:upload operations:read operations:write machines:connect machines:read session:refresh tunnels:read tunnels:write" {
 		t.Fatalf("TokenSet.scope const = %v", scope["const"])
 	}
 	descriptor := doc.Components.Schemas["EnvironmentConnectionDescriptor"]
@@ -224,16 +224,15 @@ func assertExactCLIScopes(t *testing.T, schema map[string]any, name string) {
 	t.Helper()
 	properties := objectValue(t, schema["properties"], name+".properties")
 	scopes := objectValue(t, properties["scopes"], name+".scopes")
-	if scopes["minItems"] != float64(12) || scopes["maxItems"] != float64(12) || scopes["uniqueItems"] != true {
-		t.Fatalf("%s does not require exactly twelve unique scopes: %#v", name, scopes)
+	if scopes["minItems"] != float64(10) || scopes["maxItems"] != float64(10) || scopes["uniqueItems"] != true {
+		t.Fatalf("%s does not require exactly ten unique scopes: %#v", name, scopes)
 	}
 	items := objectValue(t, scopes["items"], name+".scopes.items")
 	actual := stringSet(t, items["enum"], name+".scopes.items.enum")
 	expected := map[string]bool{
 		"account:read": true, "clients:revoke": true, "machines:read": true,
 		"machines:connect": true, "session:refresh": true, "diagnostics:upload": true,
-		"previews:read": true, "previews:write": true, "tunnels:read": true,
-		"tunnels:write": true, "operations:read": true, "operations:write": true,
+		"tunnels:read": true, "tunnels:write": true, "operations:read": true, "operations:write": true,
 	}
 	if !reflect.DeepEqual(actual, expected) {
 		t.Fatalf("%s scopes = %#v", name, actual)

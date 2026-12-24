@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"os"
 	"strings"
 	"testing"
@@ -36,7 +37,7 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	}
 	stamp := time.Now().UnixNano()
 	email, password := fmt.Sprintf("mfa-%d@example.test", stamp), "a sufficiently long operator password"
-	encoded, err := passwordHash(password)
+	encoded, err := credentials.HashPassword(context.Background(), password)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,16 +80,16 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	}
 	clock := time.Now()
 	s.Now = func() time.Time { return clock }
-	code, _ := TOTPCode(enrollment.Secret, clock)
+	code, _ := credentials.TOTPCode(enrollment.Secret, clock)
 	codes, _, err := s.EnrollConfirm(ctx, first.Token, first.CSRF, code)
-	if err != nil || len(codes) != recoveryCodeCount {
+	if err != nil || len(codes) != credentials.RecoveryCodeCount {
 		t.Fatalf("confirm: %d codes %v", len(codes), err)
 	}
 	if _, err = s.Authenticate(ctx, first.Token, first.CSRF, true); err != nil {
 		t.Fatalf("a confirmed session is complete: %v", err)
 	}
 	var expires time.Time
-	if err = store.SQL().QueryRowContext(ctx, `SELECT expires_at FROM paperboat.operator_sessions WHERE token_hash=$1`, hash(first.Token)).Scan(&expires); err != nil || time.Until(expires) < 7*time.Hour {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT expires_at FROM paperboat.operator_sessions WHERE token_hash=$1`, credentials.Hash(first.Token)).Scan(&expires); err != nil || time.Until(expires) < 7*time.Hour {
 		t.Fatalf("the complete session lasts hours, not the pending quarter hour: %v %v", expires, err)
 	}
 	if _, err = s.EnrollStart(ctx, first.Token, first.CSRF); !errors.Is(err, ErrMFAState) {
@@ -103,8 +104,8 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	if _, err = s.Verify(ctx, second.Token, second.CSRF, code); !errors.Is(err, ErrMFAInvalid) {
 		t.Fatalf("replay of a used code: %v", err)
 	}
-	clock = clock.Add(totpPeriod * time.Second)
-	next, _ := TOTPCode(enrollment.Secret, clock)
+	clock = clock.Add(credentials.TOTPPeriod * time.Second)
+	next, _ := credentials.TOTPCode(enrollment.Secret, clock)
 	if _, err = s.Verify(ctx, second.Token, second.CSRF, next); err != nil {
 		t.Fatalf("verify: %v", err)
 	}
@@ -132,10 +133,10 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	if _, err = s.RegenerateRecoveryCodes(ctx, third.Token, third.CSRF, "000000"); !errors.Is(err, ErrMFAInvalid) {
 		t.Fatalf("regenerate with a wrong code: %v", err)
 	}
-	clock = clock.Add(totpPeriod * time.Second)
-	fresh, _ := TOTPCode(enrollment.Secret, clock)
+	clock = clock.Add(credentials.TOTPPeriod * time.Second)
+	fresh, _ := credentials.TOTPCode(enrollment.Secret, clock)
 	replaced, err := s.RegenerateRecoveryCodes(ctx, third.Token, third.CSRF, fresh)
-	if err != nil || len(replaced) != recoveryCodeCount || replaced[0] == codes[0] {
+	if err != nil || len(replaced) != credentials.RecoveryCodeCount || replaced[0] == codes[0] {
 		t.Fatalf("regenerate: %v %v", replaced, err)
 	}
 	sixth, _ := s.Login(ctx, email, password)
@@ -148,8 +149,8 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 
 	// Changing the password needs the present one and a fresh code together, and ends the other sessions.
 	changed := "another sufficiently long password"
-	clock = clock.Add(totpPeriod * time.Second)
-	fresh, _ = TOTPCode(enrollment.Secret, clock)
+	clock = clock.Add(credentials.TOTPPeriod * time.Second)
+	fresh, _ = credentials.TOTPCode(enrollment.Secret, clock)
 	if err = s.ChangePassword(ctx, third.Token, third.CSRF, "not the password", changed, fresh); !errors.Is(err, ErrMFAInvalid) {
 		t.Fatalf("a wrong present password: %v", err)
 	}
@@ -186,14 +187,14 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	if _, err = s.ReplaceStart(ctx, third.Token, third.CSRF, fresh); !errors.Is(err, ErrMFAInvalid) {
 		t.Fatalf("a used code must not start it: %v", err)
 	}
-	clock = clock.Add(totpPeriod * time.Second)
-	fresh, _ = TOTPCode(enrollment.Secret, clock)
+	clock = clock.Add(credentials.TOTPPeriod * time.Second)
+	fresh, _ = credentials.TOTPCode(enrollment.Secret, clock)
 	nextApp, err := s.ReplaceStart(ctx, third.Token, third.CSRF, fresh)
 	if err != nil || nextApp.Secret == "" || nextApp.Secret == enrollment.Secret {
 		t.Fatalf("start replacing: %v", err)
 	}
-	clock = clock.Add(totpPeriod * time.Second)
-	old, _ := TOTPCode(enrollment.Secret, clock)
+	clock = clock.Add(credentials.TOTPPeriod * time.Second)
+	old, _ := credentials.TOTPCode(enrollment.Secret, clock)
 	if _, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, old); !errors.Is(err, ErrMFAInvalid) {
 		t.Fatalf("a code of the present app must not confirm the next: %v", err)
 	}
@@ -201,20 +202,20 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	if _, err = s.Verify(ctx, seventh.Token, seventh.CSRF, old); err != nil {
 		t.Fatalf("the present app works until the next is proven: %v", err)
 	}
-	proof, _ := TOTPCode(nextApp.Secret, clock)
-	if codes, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, proof); err != nil || len(codes) != recoveryCodeCount {
+	proof, _ := credentials.TOTPCode(nextApp.Secret, clock)
+	if codes, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, proof); err != nil || len(codes) != credentials.RecoveryCodeCount {
 		t.Fatalf("finish replacing: %d codes %v", len(codes), err)
 	}
 	if _, err = s.Authenticate(ctx, seventh.Token, "", false); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("the other sessions end with the old app: %v", err)
 	}
-	clock = clock.Add(totpPeriod * time.Second)
+	clock = clock.Add(credentials.TOTPPeriod * time.Second)
 	eighth, _ := s.Login(ctx, email, password)
-	stale, _ := TOTPCode(enrollment.Secret, clock)
+	stale, _ := credentials.TOTPCode(enrollment.Secret, clock)
 	if _, err = s.Verify(ctx, eighth.Token, eighth.CSRF, stale); !errors.Is(err, ErrMFAInvalid) {
 		t.Fatalf("the replaced app is dead: %v", err)
 	}
-	current, _ := TOTPCode(nextApp.Secret, clock)
+	current, _ := credentials.TOTPCode(nextApp.Secret, clock)
 	if _, err = s.Verify(ctx, eighth.Token, eighth.CSRF, current); err != nil {
 		t.Fatalf("the new app signs in: %v", err)
 	}
@@ -222,8 +223,8 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	// Five wrong codes in a row lock the operator and end the pending sessions. The correct password in between
 	// does not start the count again.
 	fifth, _ := s.Login(ctx, email, password)
-	for i := range maxFailures {
-		if i == maxFailures-1 {
+	for i := range credentials.MaxFailures {
+		if i == credentials.MaxFailures-1 {
 			if fifth, err = s.Login(ctx, email, password); err != nil {
 				t.Fatalf("sign in again before the last guess: %v", err)
 			}
@@ -241,7 +242,7 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	var failed, locked int
 	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type='operator.sign_in_failed'`, id).Scan(&failed)
 	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type IN ('operator.authenticator_added','operator.signed_in','operator.recovery_code_used')`, id).Scan(&locked)
-	if failed < maxFailures || locked != 6 {
+	if failed < credentials.MaxFailures || locked != 6 {
 		t.Fatalf("audit: %d failed, %d successes", failed, locked)
 	}
 }
@@ -283,7 +284,7 @@ func codeTestOperator(t *testing.T) (s *Service, id string, clock *time.Time, co
 	}
 	now := time.Now()
 	return &Service{Store: store, SecretKey: key, Now: func() time.Time { return now }}, id, &now, func(at time.Time) string {
-		c, err := TOTPCode(secret, at)
+		c, err := credentials.TOTPCode(secret, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -303,12 +304,12 @@ func TestWrongCodesLockEveryPlaceThatAsksForOne(t *testing.T) {
 		}
 	}
 	token, csrf := "token-"+id, "csrf-"+id
-	exec(`INSERT INTO paperboat.operator_sessions(token_hash,csrf_hash,operator_id,expires_at,mfa_pending) VALUES($1,$2,$3,now()+interval '1 hour',false)`, hash(token), hash(csrf), id)
+	exec(`INSERT INTO paperboat.operator_sessions(token_hash,csrf_hash,operator_id,expires_at,mfa_pending) VALUES($1,$2,$3,now()+interval '1 hour',false)`, credentials.Hash(token), credentials.Hash(csrf), id)
 	if _, err := s.ReplaceStart(ctx, token, csrf, code(*clock)); err != nil {
 		t.Fatal(err)
 	}
-	*clock = clock.Add(totpPeriod * time.Second)
-	for i := range maxFailures {
+	*clock = clock.Add(credentials.TOTPPeriod * time.Second)
+	for i := range credentials.MaxFailures {
 		if _, err := s.RegenerateRecoveryCodes(ctx, token, csrf, "wrong!"); !errors.Is(err, ErrMFAInvalid) {
 			t.Fatalf("wrong code %d: %v", i+1, err)
 		}
@@ -336,7 +337,7 @@ func TestAnOperatorNamesThemselves(t *testing.T) {
 	s, id, _, _ := codeTestOperator(t)
 	ctx := context.Background()
 	token, csrf := "token-"+id, "csrf-"+id
-	if _, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_sessions(token_hash,csrf_hash,operator_id,expires_at,mfa_pending) VALUES($1,$2,$3,now()+interval '1 hour',false)`, hash(token), hash(csrf), id); err != nil {
+	if _, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_sessions(token_hash,csrf_hash,operator_id,expires_at,mfa_pending) VALUES($1,$2,$3,now()+interval '1 hour',false)`, credentials.Hash(token), credentials.Hash(csrf), id); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{" ", "two\nlines", strings.Repeat("a", 81)} {
@@ -374,13 +375,13 @@ func TestCheckTOTPSpendsACurrentCodeOnce(t *testing.T) {
 	if err = s.CheckTOTP(ctx, id, code(clock)); !errors.Is(err, ErrMFAInvalid) {
 		t.Fatalf("the same code twice: %v", err)
 	}
-	if err = s.CheckTOTP(ctx, id, code(clock.Add(-totpPeriod*time.Second))); !errors.Is(err, ErrMFAInvalid) {
+	if err = s.CheckTOTP(ctx, id, code(clock.Add(-credentials.TOTPPeriod*time.Second))); !errors.Is(err, ErrMFAInvalid) {
 		t.Fatalf("a code of an earlier step than the spent one: %v", err)
 	}
-	if err = s.CheckTOTP(ctx, id, code(clock.Add(totpPeriod*time.Second))); err != nil {
+	if err = s.CheckTOTP(ctx, id, code(clock.Add(credentials.TOTPPeriod*time.Second))); err != nil {
 		t.Fatalf("the next step's code is inside the tolerance: %v", err)
 	}
-	if err = s.CheckTOTP(ctx, id, code(clock.Add(10*totpPeriod*time.Second))); !errors.Is(err, ErrMFAInvalid) {
+	if err = s.CheckTOTP(ctx, id, code(clock.Add(10*credentials.TOTPPeriod*time.Second))); !errors.Is(err, ErrMFAInvalid) {
 		t.Fatalf("a code far in the future: %v", err)
 	}
 	if err = s.CheckTOTP(ctx, id, "abcd-efgh-ijkl-mnop"); !errors.Is(err, ErrMFAInvalid) {

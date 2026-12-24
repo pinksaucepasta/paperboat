@@ -48,8 +48,6 @@
       "machines:connect",
       "session:refresh",
       "diagnostics:upload",
-      "previews:read",
-      "previews:write",
       "tunnels:read",
       "tunnels:write",
       "operations:read",

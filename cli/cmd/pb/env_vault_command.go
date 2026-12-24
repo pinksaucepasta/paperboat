@@ -247,7 +247,7 @@ func addPasswordVaultCommands(root *cobra.Command) {
 			return runPasswordVaultRemove(command)
 		},
 	}
-	remove.Flags().String("confirm", "", "exact confirmation phrase: REMOVE LOCAL ENV <account_id>")
+	addYesFlag(remove)
 	addVaultJSONFlag(remove)
 	root.AddCommand(remove)
 	reset := &cobra.Command{
@@ -258,7 +258,7 @@ func addPasswordVaultCommands(root *cobra.Command) {
 			return runPasswordVaultReset(command)
 		},
 	}
-	reset.Flags().String("confirm", "", "exact confirmation phrase: RESET ENV <account_id>")
+	addYesFlag(reset)
 	reset.Flags().String("recovery-file", "", "save a newly generated recovery code to a new absolute file path")
 	addVaultPasswordFlags(reset)
 	addVaultJSONFlag(reset)
@@ -277,9 +277,8 @@ func runPasswordVaultReset(command *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	confirmation, _ := command.Flags().GetString("confirm")
-	if confirmation != "RESET ENV "+manager.AccountID {
-		return localArgumentError("--confirm must exactly match `RESET ENV <account_id>`")
+	if err := confirmPermanent(command, "Delete your variables and start over?", accountEmail(command, manager.AccountID)); err != nil {
+		return err
 	}
 	password, explicit, err := readVaultPasswordSource(command)
 	if err != nil {
@@ -328,14 +327,25 @@ func runPasswordVaultRemove(command *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	confirmation, _ := command.Flags().GetString("confirm")
-	if confirmation != "REMOVE LOCAL ENV "+manager.AccountID {
-		return localArgumentError("vault remove requires --confirm `REMOVE LOCAL ENV <account_id>`")
+	if err := confirmMutation(command, "", "Forget the keys to your variables on this machine? `pb env unlock` brings them back."); err != nil {
+		return err
 	}
 	if err := manager.Store.RemovePasswordVault(manager.Issuer, manager.AccountID); err != nil {
 		return safeEnvironmentVariableCommandError(command.Context(), err)
 	}
 	return writeVaultResult(command, "remove", "This machine no longer holds the keys to your variables. The variables themselves were not changed; pb env unlock brings the keys back.", map[string]any{"removed": true, "remote_unchanged": true})
+}
+
+// accountEmail is what a person types to confirm deleting their own variables.
+func accountEmail(command *cobra.Command, accountID string) func() (string, error) {
+	return func() (string, error) {
+		client, err := backendForCommand(command)
+		if err != nil {
+			return "", err
+		}
+		me, err := client.Me(command.Context())
+		return firstNonEmpty(me.Email, accountID), err
+	}
 }
 
 func saveNewVaultRecoveryCode(path string) ([]byte, error) {

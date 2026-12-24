@@ -204,7 +204,7 @@ type MachineCapability struct {
 
 type MachineCapabilities struct {
 	FileReceive          MachineCapability `json:"file_receive"`
-	PreviewLaunch        MachineCapability `json:"preview_launch"`
+	TunnelHost           MachineCapability `json:"tunnel_host"`
 	TerminalHost         MachineCapability `json:"terminal_host"`
 	SessionHost          MachineCapability `json:"session_host"`
 	KeepAwake            MachineCapability `json:"keep_awake"`
@@ -228,6 +228,20 @@ type MachineEnrollmentStart struct {
 	BootstrapToken string    `json:"bootstrap_token"`
 	ServerURL      string    `json:"server_url"`
 	ExpiresAt      time.Time `json:"expires_at"`
+}
+
+// MachineEnrollment is how far a started enrollment has come.
+type MachineEnrollment struct {
+	State          string `json:"state"`
+	MachineID      string `json:"machine_id"`
+	RequestedAlias string `json:"requested_alias"`
+	FailureCode    string `json:"failure_code"`
+}
+
+func (c *Client) MachineEnrollment(ctx context.Context, id string) (MachineEnrollment, error) {
+	var out MachineEnrollment
+	err := c.do(ctx, http.MethodGet, "/v1/machine-enrollments/"+url.PathEscape(id), nil, &out)
+	return out, err
 }
 
 // StartMachineEnrollment creates the single-use credential used by the

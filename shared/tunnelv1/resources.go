@@ -51,6 +51,9 @@ type Tunnel struct {
 	RouteCount int     `json:"route_count,omitempty"`
 	// Protocols are what all its routes serve, sorted: http, tcp, tls and udp. With Target.
 	Protocols []string `json:"protocols,omitempty"`
+	// Lease is set while the tunnel is temporary: it ends with its lease. Domains then lists its custom domains.
+	Lease   *Lease   `json:"lease,omitempty"`
+	Domains []Domain `json:"domains,omitempty"`
 }
 
 // Region is a region of Paperboat's edges or of the workspace's own. Online: an edge of it serves now.
@@ -64,9 +67,11 @@ type Region struct {
 type Target struct {
 	Scheme  string `json:"scheme"`
 	Address string `json:"address"`
+	// HostHeader is the Host the service receives instead of the public one (a temporary tunnel's http, https and h2c targets).
+	HostHeader string `json:"host_header,omitempty"`
 }
 
-// EffectiveAccessSignInFree is a public preview or HTTP tunnel on the Free plan: browser page loads sign in first.
+// EffectiveAccessSignInFree is a public temporary tunnel or HTTP tunnel on the Free plan: browser page loads sign in first.
 const EffectiveAccessSignInFree = "signin_required_free"
 
 // AddressChange is the state of a tunnel's last address change: State "moving" (the new address is published
@@ -225,7 +230,6 @@ type LogEntry struct {
 	Kind          string         `json:"kind"`
 	ID            string         `json:"id"`
 	TunnelID      string         `json:"tunnel_id,omitempty"`
-	PreviewID     string         `json:"preview_id,omitempty"`
 	RouteID       string         `json:"route_id,omitempty"`
 	ConnectorID   string         `json:"connector_id,omitempty"`
 	SessionID     string         `json:"session_id,omitempty"`

@@ -87,7 +87,7 @@ func TestOperatorAuthenticationDatabaseOutageReachesFinalHTTPReporter(t *testing
 			if response.Code != http.StatusServiceUnavailable {
 				t.Fatalf("status = %d, want 503: %s", response.Code, response.Body.String())
 			}
-			if strings.Contains(response.Body.String(), sessionCanary) || strings.Contains(response.Body.String(), "database is closed") {
+			if strings.Contains(response.Body.String(), sessionCanary) || strings.Contains(response.Body.String(), "closed pool") {
 				t.Fatalf("public error exposed private or driver text: %s", response.Body.String())
 			}
 
@@ -103,7 +103,7 @@ func TestOperatorAuthenticationDatabaseOutageReachesFinalHTTPReporter(t *testing
 			}
 			// The fault event names the driver's cause; the public response, checked above, does not.
 			message, _ := event["error_message"].(string)
-			if event["error_type"] == "" || !strings.Contains(message, "database is closed") {
+			if event["error_type"] == "" || !strings.Contains(message, "closed pool") {
 				t.Fatalf("fault event lost its cause: %s", logs.String())
 			}
 			if strings.Contains(logs.String(), sessionCanary) || strings.Contains(logs.String(), "PRIVATE_CSRF_CANARY") {
@@ -176,7 +176,7 @@ func TestOperatorInfrastructureClosedStoreReachesFinalReporter(t *testing.T) {
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("closed store status = %d, want 503: %s", response.Code, response.Body.String())
 	}
-	if strings.Contains(response.Body.String(), "database is closed") {
+	if strings.Contains(response.Body.String(), "closed pool") {
 		t.Fatalf("public infrastructure response exposed driver text: %s", response.Body.String())
 	}
 	var event map[string]any
@@ -345,6 +345,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	defer func() {
 		store.Pool().Exec(ctx, `DELETE FROM operator_infrastructure_operations WHERE actor_user_id=$1`, operatorID)
 		store.Pool().Exec(ctx, `DELETE FROM selfhost_installations WHERE node_id=$1`, nodeID)
+		store.Pool().Exec(ctx, `DELETE FROM selfhost_servers WHERE server_id=$1`, "srv_"+nodeID)
 		store.Pool().Exec(ctx, `DELETE FROM control_tunnel_nodes WHERE id=$1`, nodeID)
 		store.Pool().Exec(ctx, `DELETE FROM operator_regions WHERE id=$1`, regionID)
 	}()
@@ -363,11 +364,17 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if _, err = store.Pool().Exec(ctx, `INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),'\x00','managed fixture','relay','global','global',$1,true)`, nodeID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = store.Pool().Exec(ctx, `INSERT INTO selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'global','global',rtrim(left($2::text,40),'-'),'managed fixture',$2::text,'93.184.216.35')`, "srv_"+nodeID, regionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Pool().Exec(ctx, `UPDATE selfhost_installations SET server_id=$2 WHERE id=$1`, nodeID, "srv_"+nodeID); err != nil {
+		t.Fatal(err)
+	}
 	// Ours are one list, a customer's are part of their record: the first cannot be asked for the second.
-	for path, want := range map[string]int{"/v1/admin/selfhost/installations": 200, "/v1/admin/selfhost/installations?scope_kind=account&scope_id=" + user.ID: 400,
+	for path, want := range map[string]int{"/v1/admin/selfhost/servers": 200, "/v1/admin/selfhost/servers?scope_kind=account&scope_id=" + user.ID: 400,
 		"/v1/admin/accounts/" + user.ID + "/servers?limit=5": 200, "/v1/admin/teams/team_none/servers": 200} {
 		listed := request("GET", path, "", false)
-		if ours := strings.Contains(listed.Body.String(), nodeID); listed.Code != want || ours != (path == "/v1/admin/selfhost/installations") {
+		if ours := strings.Contains(listed.Body.String(), nodeID); listed.Code != want || ours != (path == "/v1/admin/selfhost/servers") {
 			t.Fatalf("%s: %d %s", path, listed.Code, listed.Body.String())
 		}
 	}

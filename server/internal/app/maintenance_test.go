@@ -48,6 +48,11 @@ func TestBackgroundWorkStopsUnlessItIsListed(t *testing.T) {
 	if !found {
 		t.Fatal("the workers are not gated")
 	}
+	// A worker named `observed` is wrapped where it is declared, which is where the gate applies.
+	list = strings.ReplaceAll(list, "observed := observedWorker(", "")
+	if strings.Count(list, "observed :=") != 0 {
+		t.Error("`observed` is built outside observedWorker")
+	}
 	for _, added := range regexp.MustCompile(`append\(serverWorkers, (\S+)`).FindAllStringSubmatch(list, -1) {
 		if !strings.HasPrefix(added[1], "observed") && !strings.HasPrefix(added[1], "progress.Gate(") {
 			t.Errorf("a worker outside the gate: %s", added[0])

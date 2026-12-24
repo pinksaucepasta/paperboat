@@ -29,7 +29,7 @@ import (
 // certificate distribution paths refuse a process that has not registered
 // (server/internal/tunnelcert/distribution_identity_sql.go), and the runtime, private access and
 // browser access paths refuse one the server has not recorded as ready
-// (server/internal/previewattachment/identity.go verifyPreviewEdgeNodeSQL).
+// (server/internal/carrierauth/identity.go verifyLeaseEdgeNodeSQL).
 type readinessControl struct {
 	t         *testing.T
 	revoked   string
@@ -44,7 +44,7 @@ type readinessControl struct {
 }
 
 func readyGated(path string) bool {
-	return path == runtimewire.EdgePullPath || path == runtimewire.EdgeObservePath || path == runtimewire.EdgeEndpointPullPath ||
+	return path == runtimewire.EdgePullPath || path == runtimewire.EdgeObservePath || path == runtimewire.EdgeTunnelChangesPath ||
 		path == control.PrivateAccessCarrierAdmissionsPath || path == control.PrivateAccessGrantAuthorizePath ||
 		path == nodemesh.PeersPath || path == nodemesh.HoldersPath || strings.HasPrefix(path, "/v1/edge/browser-access/")
 }
@@ -98,10 +98,10 @@ func (c *readinessControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"admissions":[]}`, runtimewire.Schema))
 	case runtimewire.EdgeObservePath:
 		w.WriteHeader(http.StatusNoContent)
-	case runtimewire.EdgeEndpointPullPath:
-		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"carriers":[],"cursor":"c1"}`, runtimewire.Schema))
+	case runtimewire.EdgeTunnelChangesPath:
+		answer(fmt.Sprintf(`{"schema":%q,"cursor":"c1","everything":false,"route_ids":[]}`, runtimewire.Schema))
 	case control.PrivateAccessCarrierAdmissionsPath:
-		answer(`{"schema":"paperboat.preview-tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`)
+		answer(`{"schema":"paperboat.tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`)
 	case nodemesh.PeersPath:
 		answer(fmt.Sprintf(`{"peers":[],"observed_at":%q}`, time.Now().UTC().Format(time.RFC3339)))
 	case nodemesh.HoldersPath:
@@ -265,7 +265,6 @@ func startEdgeAgainst(t *testing.T, fake *readinessControl, starting func(config
 		"public_https_listen_address":  freePublicHTTPSPort(t),
 		"private_https_listen_address": freePort(t, "tcp"),
 		"public_http_listen_address":   freePort(t, "tcp"),
-		"preview_base_domain":          "preview.example.test",
 		"tunnel_base_domain":           "tunnels.example.test",
 		"runtime_base_domain":          "runtime.example.test",
 		"control_interval":             time.Second,
@@ -309,7 +308,7 @@ func startEdgeAgainst(t *testing.T, fake *readinessControl, starting func(config
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		fake.mu.Lock()
-		done := fake.readyPull[runtimewire.EdgePullPath] && fake.readyPull[runtimewire.EdgeEndpointPullPath] && fake.readyPull[control.PrivateAccessCarrierAdmissionsPath]
+		done := fake.readyPull[runtimewire.EdgePullPath] && fake.readyPull[runtimewire.EdgeTunnelChangesPath] && fake.readyPull[control.PrivateAccessCarrierAdmissionsPath]
 		refusals, pulls := append([]string(nil), fake.refusals...), fmt.Sprint(fake.readyPull)
 		fake.mu.Unlock()
 		if len(refusals) != 0 {

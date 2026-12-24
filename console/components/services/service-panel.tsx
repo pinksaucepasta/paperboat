@@ -40,7 +40,7 @@ import { ListPager } from "@/components/list-pager"
 import { SearchField } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
-import { PanelSection } from "@/components/services/panel-section"
+import { PanelSection } from "@/components/panel-section"
 import type { PublishDraft } from "@/components/services/publish-dialog"
 import { typeLabels } from "@/components/services/service-types"
 import { ListSkeleton } from "@/components/skeletons"
@@ -49,13 +49,17 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet"
 
-/** Asks the publishing machine to wake a host (Wake-on-LAN). */
-export function useWake(service: Service) {
+/** Asks the publishing machine to wake a host (Wake-on-LAN). `told`: say so in a toast, where no panel shows what follows. */
+export function useWake(service: Service, told = false) {
   const ws = useWorkspace()?.id ?? ""
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => wakeService(ws, service.id),
-    onSuccess: () =>
-      toast.success(`${service.machine_alias} is waking ${service.name}`, { description: "It can take a minute to start." }),
+    onSuccess: async () => {
+      if (told)
+        toast.success(`${service.machine_alias} is waking ${service.name}`, { description: "It can take a minute to start." })
+      await queryClient.invalidateQueries({ queryKey: ["services"] })
+    },
     onError: (error) => errorToast(`Couldn’t wake ${service.name}`, error),
   })
 }
@@ -73,6 +77,7 @@ export function ServicePanel({
   const machine = useMachine(service.machine_id).data
   const [host, setHost] = useState<SubnetHost | null>(null)
   const alias = service.machine_alias
+  const offline = machine?.online === false
   // Said first when nothing below would work yet.
   const denied = service.scope !== "all_machines" && !service.reachable_by_you
   return (
@@ -90,10 +95,12 @@ export function ServicePanel({
         )}
         <SheetTitle className="truncate text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
         <p className="text-sm text-muted-foreground">{host ? `Device · ${host.ip} near ${alias}` : `${typeLabels[service.kind]} · ${describe(service)}`}</p>
-        {machine && !machine.online && (
+        {offline && (
           <p className="mt-1 flex items-center gap-2 text-sm">
             <StatusDot online={false} letters="small" />
-            {alias} is offline. This answers once it is back.
+            {service.kind === "host" && !host
+              ? `${alias} is offline, so ${service.name} can’t be reached or woken.`
+              : `${alias} is offline. This answers once it is back.`}
           </p>
         )}
       </SheetHeader>
@@ -116,7 +123,7 @@ export function ServicePanel({
             <Address address={service.address} url={browserUrl(service)} other={other} />
             <Connect address={service.address} ports={service.ports} checking={service.ports_checking} machine={alias} />
             <Ports service={service} />
-            {service.mac && <Wake service={service} />}
+            <Wake service={service} offline={offline} />
           </>
         ) : (
           <>
@@ -326,20 +333,69 @@ function Ports({ service }: { service: Service }) {
   )
 }
 
-function Wake({ service }: { service: Service }) {
+function Wake({ service, offline }: { service: Service; offline: boolean }) {
   const wake = useWake(service)
+  if (!service.mac)
+    return (
+      <PanelSection title="Wake">
+        <p className="text-muted-foreground">
+          Turn {service.name} on once so {service.machine_alias} can learn how to wake it.
+        </p>
+      </PanelSection>
+    )
+  const waiting = wake.isPending || service.wake?.state === "waiting"
   return (
     <PanelSection title="Wake">
       <div className="flex items-center justify-between gap-4">
         <p className="text-muted-foreground">
           Network card <span className="font-mono text-code whitespace-nowrap">{service.mac}</span>
         </p>
-        <Button variant="outline" size="lg" disabled={wake.isPending} onClick={() => wake.mutate()}>
+        <Button variant="outline" size="lg" disabled={offline || waiting} onClick={() => wake.mutate()}>
           <PowerIcon data-icon="inline-start" />
-          {wake.isPending ? "Waking…" : "Wake"}
+          {waiting && !offline ? "Waking…" : "Wake"}
         </Button>
       </div>
+      <p className="text-xs text-muted-foreground">
+        Works only if Wake-on-LAN is on in the device’s settings, usually over a cable.
+      </p>
+      {!offline && <WakeResult service={service} />}
     </PanelSection>
+  )
+}
+
+/** What became of the last wake: the publishing machine checks whether the device came on. */
+function WakeResult({ service }: { service: Service }) {
+  const { state, error } = service.wake ?? {}
+  if (!state) return null
+  return (
+    <div role="status" className="flex flex-col gap-2">
+      {state === "waiting" && (
+        <p className="flex items-center gap-2 text-muted-foreground">
+          <CircleNotchIcon className="size-3.5 animate-spin" />
+          Checking for {service.name}…
+        </p>
+      )}
+      {state === "on" && <p>{service.name} is on.</p>}
+      {state === "not_sent" && (
+        <>
+          <p>{service.machine_alias} could not send the wake packet.</p>
+          {error && <p className="break-words text-muted-foreground">{error}</p>}
+        </>
+      )}
+      {state === "no_answer" && (
+        <>
+          <p>{service.name} did not wake up.</p>
+          <ol className="flex list-decimal flex-col gap-1 pl-4 text-muted-foreground">
+            <li>
+              Wake-on-LAN is off in its BIOS/UEFI or system settings (Windows: network adapter, Power Management; NAS: power
+              settings).
+            </li>
+            <li>It is on Wi-Fi; most devices only wake by cable.</li>
+            <li>It was unplugged or has no standby power.</li>
+          </ol>
+        </>
+      )}
+    </div>
   )
 }
 

@@ -1,5 +1,5 @@
 // Package favorites stores a user's favorites. A Service lists them and sets or clears one for a
-// machine, session or preview owned by the signed-in user.
+// machine or session owned by the signed-in user.
 package favorites
 
 import (
@@ -7,9 +7,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -79,7 +80,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Favorite, error) {
 
 func (s *Service) Set(ctx context.Context, userID, kind, resourceID string, favorite bool) error {
 	kind, resourceID = strings.TrimSpace(kind), strings.TrimSpace(resourceID)
-	if kind != "machine" && kind != "session" && kind != "preview" {
+	if kind != "machine" && kind != "session" {
 		return ErrInvalid
 	}
 	if resourceID == "" {
@@ -185,8 +186,6 @@ func favoriteVisibleInWorkspace(ctx context.Context, q *dbsqlc.Queries, userID s
 		}
 		return err == nil, err
 	default:
-		// Preview favorites have no active producer; do not disclose stale rows
-		// through a workspace-scoped collection.
 		return false, nil
 	}
 }

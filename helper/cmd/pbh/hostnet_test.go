@@ -82,9 +82,6 @@ func TestSetupMovesTheOutgoingRangeAndUninstallRestoresIt(t *testing.T) {
 	if file, _ := os.ReadFile(f.paths.sysctl); string(file) != "net.ipv4.ip_local_port_range = 60000 65535\n" {
 		t.Fatalf("sysctl file = %q", file)
 	}
-	if !strings.Contains(out.String(), "cloud firewall") || !strings.Contains(out.String(), "10000-59999") {
-		t.Fatalf("no cloud rule printed: %q", out.String())
-	}
 	if err := removeHostNetwork(t.Context(), f.run, f.paths, &out); err != nil {
 		t.Fatal(err)
 	}

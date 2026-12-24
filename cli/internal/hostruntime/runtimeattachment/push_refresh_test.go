@@ -43,7 +43,7 @@ func TestEngineTunnelsRefetchOnPushAndHourly(t *testing.T) {
 			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"data":{"tunnels":[]}}`)), Request: r}, nil
 		}))
 		service.tunnelsServed = true
-		engine := &EngineTunnels{Service: service, Events: events}
+		engine := &EngineTunnels{Service: service, Events: events, Keeper: testKeeper(t, nil)}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan struct{})

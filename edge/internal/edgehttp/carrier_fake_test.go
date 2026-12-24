@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 type testCarrierStream struct {
@@ -485,7 +486,7 @@ func (r *DataCarrierRouteRegistry) entryFor(rule route.RouteRule, requestID stri
 // deleted as dead).
 func newTestSharedTLSListener(t *testing.T, listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string) *SharedTLSListener {
 	t.Helper()
-	return newSharedTLSListener(listener, authority, routes, httpsHostname, infrastructureHostname, nil, nil, nil)
+	return newSharedTLSListener(listener, authority, routes, httpsHostname, infrastructureHostname, nil, nil)
 }
 
 // newTestGenerationRegistry builds a route registry through the live options constructor.
@@ -499,8 +500,37 @@ func newTestGenerationRegistry(t testing.TB) *route.GenerationRegistry {
 }
 
 // newSharedTLSListener is a listener that already runs.
-func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, previewHTTPSAuthority func(context.Context, string) error, observe func(context.Context, string, error)) *SharedTLSListener {
-	l := prepareSharedTLSListener(listener, authority, routes, httpsHostname, infrastructureHostname, admittedHTTPSHostname, previewHTTPSAuthority, observe)
+func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, observe func(context.Context, string, error)) *SharedTLSListener {
+	l := prepareSharedTLSListener(listener, authority, routes, httpsHostname, infrastructureHostname, admittedHTTPSHostname, observe)
 	go l.run()
 	return l
+}
+
+// temporaryTunnel serves one temporary tunnel's route from server's carrier, as the edge does: the carrier registry holds
+// the machine's replica of the route and the route registry matches its name.
+func temporaryTunnel(t testing.TB, server *datacarrier.Server, hostname, access string, adjust ...func(*route.RouteRule)) (*DataCarrierRouteRegistry, *route.Registry, route.RouteRule) {
+	t.Helper()
+	id := server.Identity()
+	routeID := tunnelv1.DefaultRouteID(id.TunnelID)
+	rule := route.RouteRule{ID: routeID, RouteID: routeID, Target: routeID, Temporary: true, Kind: route.TunnelHTTPSWSS, Protocol: "http", Hostname: hostname, MatchType: route.MatchExact, PathPrefix: "/", AccessMode: access, ObservedState: "ready",
+		AccountID: id.AccountID, HostID: id.HostID, TunnelID: id.TunnelID, ConnectorID: id.ConnectorID, ConnectorSessionID: id.SessionID, ConnectorProcessGeneration: id.ProcessGeneration, ConfigGeneration: id.Generation, Generation: 1,
+		RouteGeneration: 1, AssignmentID: "assignment_1", AssignmentGeneration: 1, ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		Node: "edge_1", EdgeProcessEpoch: "edge_epoch_1", EdgeFailureDomain: "region_01"}
+	for _, change := range adjust {
+		change(&rule)
+	}
+	carriers, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = carriers.Close() })
+	if err := carriers.AttachReplica(server, "key", "thumb", replicaState(rule, id.Generation, rule.AssignmentID, "region_01", time.Millisecond, 8)); err != nil {
+		t.Fatal(err)
+	}
+	routes := route.NewRegistry("runtime.example.test")
+	t.Cleanup(func() { _ = routes.Close() })
+	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	return carriers, routes, rule
 }

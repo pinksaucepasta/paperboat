@@ -11,7 +11,7 @@ import (
 )
 
 // writePlanLimitReached answers a new resource refused past its plan's count limit with the
-// typed code (machine_limit_reached, preview_limit_reached, browser_terminal_limit_reached, raw_tunnels_limit_reached),
+// typed code (machine_limit_reached, tunnel_limit_reached, browser_terminal_limit_reached, raw_tunnels_limit_reached),
 // the limit, the plan and the console Billing page to upgrade from.
 func writePlanLimitReached(w http.ResponseWriter, r *http.Request, err error) bool {
 	var limit *planlimits.LimitError
@@ -57,12 +57,12 @@ func planLimitMessage(l *planlimits.LimitError) string {
 	}
 }
 
-// writePreviewTunnelLimitReached answers a new preview or tunnel past the plan's active limit in
-// the preview/tunnel error schema: nothing was created, upgrading or stopping one is the way out.
-func writePreviewTunnelLimitReached(w http.ResponseWriter, r *http.Request, err error) bool {
+// writeTunnelLimitReached answers a new tunnel past the plan's active limit in
+// the tunnel error schema: nothing was created, upgrading or stopping one is the way out.
+func writeTunnelLimitReached(w http.ResponseWriter, r *http.Request, err error) bool {
 	var teamLimit *teams.LimitError
 	if errors.As(err, &teamLimit) {
-		writePreviewTunnelError(w, r, http.StatusConflict, "team_limit", fmt.Sprintf("Team limit reached: %d of %d %s. Remove one you no longer need and retry. No resource was created.", teamLimit.Used, teamLimit.Limit, teamLimit.Noun()), "unchanged", false, "remove_unused_entries")
+		writeTunnelAPIError(w, r, http.StatusConflict, "team_limit", fmt.Sprintf("Team limit reached: %d of %d %s. Remove one you no longer need and retry. No resource was created.", teamLimit.Used, teamLimit.Limit, teamLimit.Noun()), "unchanged", false, "remove_unused_entries")
 		return true
 	}
 	var limit *planlimits.LimitError
@@ -74,6 +74,6 @@ func writePreviewTunnelLimitReached(w http.ResponseWriter, r *http.Request, err 
 	if limit.Plan == planlimits.None {
 		action = "remove_unused_entries"
 	}
-	writePreviewTunnelErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit)+" Nothing was changed.", "unchanged", false, action, planLimitDetails(limit))
+	writeTunnelErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit)+" Nothing was changed.", "unchanged", false, action, planLimitDetails(limit))
 	return true
 }

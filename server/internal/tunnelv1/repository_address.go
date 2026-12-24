@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -32,7 +33,7 @@ type AddressCheck struct {
 const portsOnlySQL = `(SELECT bool_and(r.protocol IN ('tcp','udp')) IS TRUE FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.deleted_at IS NULL)`
 
 // CheckAddress reads the stored (unmasked) endpoint. A tunnel's hostname is reserved in managed_hostnames for its
-// whole life (and after deletion), so this covers tunnels, previews and machine hostnames alike; a name another
+// whole life (and after deletion), so this covers tunnels, temporary tunnels and machine hostnames alike; a name another
 // tunnel is moving to or just left (tunnel_address_holds) is not free either, nor is a region's name: DNS has names under it.
 func (r *SQLRepository) CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error) {
 	var check AddressCheck
@@ -334,7 +335,7 @@ WHERE h.hostname=$1 AND h.kind='incoming' FOR UPDATE OF h SKIP LOCKED`, newHost)
 		return translate(err)
 	}
 	queries := tx.Queries()
-	tunnel, err := queries.GetPreviewTunnel(ctx, dbsqlc.GetPreviewTunnelParams{ID: tunnelID, AccountID: accountID})
+	tunnel, err := queries.GetTunnel(ctx, dbsqlc.GetTunnelParams{ID: tunnelID, AccountID: accountID})
 	if err != nil {
 		return translate(err)
 	}
@@ -418,8 +419,10 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 // AllowedViewers is how many people the lists of each tunnel that has one let in.
 //
 // EntryRegions is the region of each tunnel with public TCP or UDP ports.
+//
+// Leases is the lease of each temporary tunnel.
 func (r *SQLRepository) ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error) {
-	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, Targets: map[string]RouteTarget{}, AllowedViewers: map[string]int{}, EntryRegions: map[string]EntryRegion{}}
+	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, Targets: map[string]RouteTarget{}, AllowedViewers: map[string]int{}, EntryRegions: map[string]EntryRegion{}, Leases: map[string]leaseFacts{}}
 	if len(tunnelIDs) == 0 {
 		return facts, nil
 	}
@@ -458,7 +461,15 @@ UNION ALL
 SELECT p.resource_id,'viewers','','',NULL::timestamptz,sum(CASE p.audience WHEN 'owner' THEN 0 WHEN 'specific_emails' THEN cardinality(p.allowed_emails) ELSE 1 END)::int
 FROM paperboat.browser_viewer_policies p JOIN paperboat.tunnels t ON t.id=p.resource_id AND t.account_id=$1
 JOIN paperboat.tunnel_routes r ON r.id=p.route_id AND r.deleted_at IS NULL
-WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<>'public' GROUP BY p.resource_id`, accountID, tunnelIDs)
+WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<>'public' GROUP BY p.resource_id
+UNION ALL
+SELECT l.tunnel_id,'lease','',jsonb_build_object('owner_session_id',l.owner_session_id,'owner_session_kind',l.owner_session_kind,'deadline',l.lease_deadline,
+  'last_renewed_at',l.last_renewed_at,'end_reason',l.end_reason,'host_header',r.host_override,
+  -- A managed name resolves to every live managed edge and edges do not forward, so each must serve the route first. A
+  -- customer's own edges are reached by their own domain.
+  'served',paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)<>'managed-only' OR paperboat.endpoint_route_ready(r.id,now(),true))::text,NULL::timestamptz,0
+FROM paperboat.tunnel_leases l JOIN paperboat.tunnels t ON t.id=l.tunnel_id JOIN paperboat.tunnel_routes r ON r.id='rte_'||t.id||'_default'
+WHERE t.account_id=$1 AND t.id=ANY($2::text[])`, accountID, tunnelIDs)
 	if err != nil {
 		return ViewFacts{}, translate(err)
 	}
@@ -500,6 +511,14 @@ WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<
 			facts.EntryRegions[id] = region
 			continue
 		}
+		if change.State == "lease" {
+			var lease leaseFacts
+			if err := json.Unmarshal([]byte(change.ReasonCode), &lease); err != nil {
+				return ViewFacts{}, err
+			}
+			facts.Leases[id] = lease
+			continue
+		}
 		if change.State == "attached" {
 			facts.AttachedTeams[id] = append(facts.AttachedTeams[id], change.Hostname)
 			continue
@@ -509,5 +528,9 @@ WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<
 		}
 		facts.AddressChanges[id] = change
 	}
-	return facts, translate(rows.Err())
+	if err := rows.Err(); err != nil || len(facts.Leases) == 0 {
+		return facts, translate(err)
+	}
+	facts.LeaseDomains, err = r.leaseDomains(ctx, slices.Collect(maps.Keys(facts.Leases)))
+	return facts, err
 }

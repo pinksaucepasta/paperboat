@@ -18,7 +18,7 @@ import {
   type Audience,
   type Mode,
 } from "@/components/tunnels/free-browser-gate"
-import { canPreview } from "@/components/tunnels/machine-choice"
+import { canTunnel } from "@/components/tunnels/machine-choice"
 import { Starting } from "@/components/tunnels/starting"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -29,7 +29,7 @@ import { useShellState } from "@/lib/use-shell-state"
 /*
  * Share a file as a link (like Vercel's drop.new), from the Files page: a new file dropped here, or one
  * already in a machine's Inbox ("Share link" in its row menu). The machine, who can open it and when it ends
- * are filled-in rows above the drop zone, so dropping is the only step. The links are previews, so they stay
+ * are filled-in rows above the drop zone, so dropping is the only step. The links are temporary tunnels, so they stay
  * listed under Tunnels.
  */
 
@@ -45,10 +45,10 @@ const lifetimes = [
  */
 type Destination = { kind: "machine"; id: string; label: string }
 const destinationValue = (destination: Destination) => `${destination.kind}:${destination.id}`
-// A machine hosts a share when it can serve previews, receive files and carry the terminal connection the upload rides.
+// A machine hosts a share when it can run tunnels, receive files and carry the terminal connection the upload rides.
 const destinationsOf = (machines: Machine[]): Destination[] =>
   machines
-    .filter((machine) => canPreview(machine) && canUpload(machine))
+    .filter((machine) => canTunnel(machine) && canUpload(machine))
     .map((machine) => ({ kind: "machine", id: machine.id, label: machine.alias }))
 
 type HostInput = { file: File; workspace: string; access: Mode; hours: number }
@@ -104,10 +104,10 @@ type Shared = { id: string; hostName: string; name: string; opens: boolean }
 export function ShareDialog({ source, onClose }: { source: ShareSource; onClose: () => void }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  // The workspace's default for new previews, which a shared file is; it closes for a workspace not known yet.
+  // The workspace's default for new tunnels, which a shared file's link is; it closes for a workspace not known yet.
   const [chosenAccess, setAudience] = useShellState<Audience | undefined>("files/share-dialog.tsx:access", undefined)
   const gated = useBrowserGated()
-  const usual = workspace?.default_access.previews ?? "private"
+  const usual = workspace?.default_access.tunnels ?? "private"
   const audience = chosenAccess ?? audienceOf(usual, gated)
   const [hours, setHours] = useShellState("files/share-dialog.tsx:hours", 24)
   const [shared, setShared] = useShellState<Shared>("files/share-dialog.tsx:shared")
@@ -174,7 +174,7 @@ function Setting({ label, children }: { label: string; children: React.ReactNode
 
 /** Who can open it and when it ends: the two defaults both kinds of share have. */
 function SettingsRows({ settings }: { settings: Settings }) {
-  const teamDefault = useWorkspace()?.default_access.previews === "team"
+  const teamDefault = useWorkspace()?.default_access.tunnels === "team"
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,9rem)] gap-3">
       <Setting label="Who can open it">

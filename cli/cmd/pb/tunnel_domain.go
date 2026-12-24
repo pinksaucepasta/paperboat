@@ -53,11 +53,11 @@ func domainListCommand() *cobra.Command {
 
 func domainAddCommand() *cobra.Command {
 	command := tunnelCommand("add <tunnel> <hostname>", "Serve a tunnel route at a hostname under a verified workspace domain (pb domain add)", cobra.ExactArgs(2), func(command *cobra.Command, args []string) error {
-		host := strings.ToLower(args[1])
-		route, _ := command.Flags().GetString("route")
-		if !validTunnelCLIHostname(host) {
-			return errors.New("domain hostname is invalid")
+		host, err := api.NormalizeHostname(args[1])
+		if err != nil {
+			return err
 		}
+		route, _ := command.Flags().GetString("route")
 		c, ctx, e := tunnelClient(command)
 		if e != nil {
 			return e

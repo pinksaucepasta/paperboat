@@ -16,7 +16,7 @@ const workspaceOf = `CASE WHEN owner_team_id IS NOT NULL THEN 'team:'||owner_tea
 // everyone is each counted thing (id) with its workspace (ws).
 var everyone = map[Kind]string{
 	Machines:         `SELECT id,CASE WHEN owner_team_id IS NOT NULL THEN 'team:'||owner_team_id ELSE 'personal:'||user_id END AS ws FROM live_user_machines WHERE owner_team_id IS NOT NULL OR seat_state='occupied'`,
-	Publications:     `SELECT id,` + workspaceOf + ` AS ws FROM (SELECT p.id,p.owner_team_id,p.account_id FROM ` + countPreviews + ` UNION ALL SELECT t.id,t.owner_team_id,t.account_id FROM ` + countTunnels + `) o`,
+	Publications:     `SELECT id,` + workspaceOf + ` AS ws FROM (SELECT t.id,t.owner_team_id,t.account_id FROM ` + countTunnels + `) o`,
 	RawTunnels:       `SELECT id,` + workspaceOf + ` AS ws FROM (SELECT t.id,t.owner_team_id,t.account_id FROM ` + countRawTunnels + `) o`,
 	BrowserTerminals: `SELECT resource_id AS id,workspace_id AS ws FROM ` + countTerminals,
 }

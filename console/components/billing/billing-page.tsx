@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react"
 import { ApiError, idempotencyKey, useApiQuery, useWorkspace, type Workspace } from "@/lib/api"
 import {
   billingProductsQuery,
+  yearlySaving,
   allowanceWindow,
   formatAllowance,
   planEnded,
@@ -31,7 +32,9 @@ import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { confirmFor, PaymentConfirming, PaymentLate } from "@/components/billing/payment-pending"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
+import { YearlyLabel } from "@/components/billing/yearly-label"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { RememberedEmpty } from "@/components/remembered-empty"
@@ -41,20 +44,19 @@ import { useShellState } from "@/lib/use-shell-state"
 
 const intervals: Record<BillingInterval, string> = { month: "Monthly", year: "Yearly" }
 /** How long the page waits for Stripe's webhook to activate a plan after Checkout returns. */
-const confirmFor = 60_000
 
 export function BillingPage() {
   const time = useTimeFormat()
   const workspace = useWorkspace()
   const billing = useApiQuery(billingQuery(workspace))
-  const confirming = useConfirmingCheckout(workspace, billing.data)
+  const checkout = useConfirmingCheckout(workspace, billing.data)
   const subscribed = Boolean(billing.data?.product_code) && !planEnded(billing.data!, time.now)
   // Whether there was a plan last time: a paid workspace loads as its plan, any other as Free and what it can buy.
   const lastPaid = useLastCount(
     `billing-paid:${useWorkspaceId()}:`,
     billing.data && time.now ? Number(subscribed && !billing.data.granted) : undefined,
   )
-  const offered = Boolean(billing.data) && (!subscribed || Boolean(billing.data?.granted)) && !confirming
+  const offered = Boolean(billing.data) && (!subscribed || Boolean(billing.data?.granted)) && !checkout.confirming && !checkout.late
   const products = useApiQuery({ ...billingProductsQuery(workspace), enabled: Boolean(workspace) && offered })
   // The Free card shows what Free has and what is used of it, so the Plan section leaves those rows to it.
   const compared = offered && !subscribed && !products.isError && (!products.data || products.data.some((product) => product.price_verified))
@@ -74,7 +76,12 @@ export function BillingPage() {
   if (billing.isError) return <LoadError what="billing" error={billing.error} retry={() => billing.refetch()} />
   return (
     <div className="flex flex-col gap-10">
-      <Plan workspace={workspace} billing={billing.data} confirming={confirming} compared={compared} />
+      <Plan workspace={workspace} billing={billing.data} confirming={checkout.confirming} compared={compared} />
+      {checkout.late && (
+        <div className="-mt-6">
+          <PaymentLate onRefresh={checkout.refresh} />
+        </div>
+      )}
       {subscribed && !offered && !billing.data.can_manage && (
         <p className="-mt-6 text-sm text-muted-foreground">Only the owner and billing admins can change the plan.</p>
       )}
@@ -88,12 +95,13 @@ export function BillingPage() {
 
 /**
  * After Checkout returns to `?checkout=done`, the plan activates when Stripe's webhook lands, a
- * few seconds later. Until then the page polls and says so; it gives up after a minute.
+ * few seconds later. Until then the page polls and says so; after a minute it stops polling and says the payment is
+ * still unconfirmed, until a refresh shows the plan.
  */
 function useConfirmingCheckout(workspace: Workspace | undefined, billing: BillingWorkspace | undefined) {
   const queryClient = useQueryClient()
   // Read once on the first client render; nothing shows before hydration (the plan is loading).
-  const [since, setSince] = useState(() =>
+  const [since] = useState(() =>
     typeof window !== "undefined" && new URL(window.location.href).searchParams.get("checkout") === "done"
       ? // eslint-disable-next-line no-restricted-syntax -- browser only (window check); nothing renders from it before hydration
         Date.now()
@@ -118,16 +126,20 @@ function useConfirmingCheckout(workspace: Workspace | undefined, billing: Billin
       track("checkout_completed", { workspace_kind: workspace?.kind ?? "personal", product })
     }
   }, [active, billing, product, workspace?.kind, track])
+  const [late, setLate] = useState(false)
+  const refresh = () => {
+    if (workspace) void queryClient.invalidateQueries({ queryKey: billingQuery(workspace).queryKey })
+  }
   useEffect(() => {
-    if (!active || !workspace) return
+    if (!active || !workspace || late) return
     const timer = setInterval(() => {
       // eslint-disable-next-line no-restricted-syntax -- in an interval, not during render
-      if (Date.now() - since! > confirmFor) return setSince(null)
+      if (Date.now() - since! > confirmFor) return setLate(true)
       void queryClient.invalidateQueries({ queryKey: billingQuery(workspace).queryKey })
     }, 2000)
     return () => clearInterval(timer)
-  }, [active, since, workspace, queryClient])
-  return active
+  }, [active, late, since, workspace, queryClient])
+  return { confirming: active && !late, late: active && late, refresh }
 }
 
 function Plan({
@@ -165,9 +177,7 @@ function Plan({
     <Section title="Plan" action={manage}>
       <Row label="Plan">
         {confirming ? (
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <CircleNotchIcon className="size-3.5 animate-spin" /> Confirming payment…
-          </span>
+          <PaymentConfirming />
         ) : ended ? (
           "Free"
         ) : billing.product && billing.granted ? (
@@ -249,7 +259,9 @@ function Plans({
 }) {
   const time = useTimeFormat()
   const subscribe = billing.granted
-  const [interval, intervalToggle] = usePlanInterval()
+  const [interval, intervalToggle] = usePlanInterval(
+    yearlySaving(products.data, workspace.kind === "team" ? "team_subscription" : "personal_subscription"),
+  )
   const terms = usePurchaseTerms()
   const loading = <PlansSkeleton team={workspace.kind === "team"} />
   if (products.isPending) return loading
@@ -362,7 +374,7 @@ const productCard = (product: BillingProduct) => ({
   extras: extras[product.catalog_type as keyof typeof extras] ?? [],
 })
 
-function usePlanInterval() {
+function usePlanInterval(off?: number) {
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
   const toggle = (
     <ToggleGroup
@@ -373,7 +385,7 @@ function usePlanInterval() {
     >
       {Object.entries(intervals).map(([value, label]) => (
         <ToggleGroupItem key={value} value={value}>
-          {label}
+          {value === "year" ? <YearlyLabel off={off} /> : label}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

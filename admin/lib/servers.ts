@@ -1,30 +1,39 @@
 import type { Schemas } from "@/lib/api"
+import { updateSteps, updating } from "@/lib/selfhost"
 
 export type Node = Schemas["OperatorNode"]
-export type Installation = Schemas["SelfhostInstallation"]
+export type SelfhostServer = Schemas["SelfhostServer"]
 
-/** One of our servers. It does two jobs (tunnels, and connections that can't be direct), which the API lists one by one. */
-export type Server = { host: string; name: string; nodes: Node[]; installations: Installation[] }
+/** A row of a region: a node added with its install line, or nodes of no such server, one row per address. */
+export type Server = { key: string; host: string; name: string; city?: string; nodes: Node[]; server?: SelfhostServer }
 
-/** The servers behind the two lists: what shares an address is one server. */
-export function serversOf(nodes: Node[], installations: Installation[]): Server[] {
-  const servers = new Map<string, Server>()
-  const at = (host: string) => {
-    const found = servers.get(host) ?? { host, name: host, nodes: [], installations: [] }
-    servers.set(host, found)
-    return found
-  }
-  for (const node of nodes) at(node.endpoint_host).nodes.push(node)
-  for (const installation of installations) at(installation.endpoint_host).installations.push(installation)
-  for (const server of servers.values()) server.name = server.nodes.find((n) => n.site)?.site || server.installations[0]?.name || server.host
-  return [...servers.values()].sort((a, b) => a.name.localeCompare(b.name) || a.host.localeCompare(b.host))
+/** A server's two jobs are two nodes, named by its `node_ids`; what is left shares an address. */
+export function serversOf(nodes: Node[], servers: SelfhostServer[]): Server[] {
+  const taken = new Set<string>()
+  const city = (of: Node[]) => of.find((n) => n.site)?.site
+  const rows: Server[] = servers.map((server) => {
+    const own = nodes.filter((n) => server.node_ids?.includes(n.id))
+    for (const n of own) taken.add(n.id)
+    return { key: server.server_id, host: own[0]?.endpoint_host || server.address, name: server.name, city: city(own), nodes: own, server }
+  })
+  const rest = new Map<string, Node[]>()
+  for (const n of nodes) if (!taken.has(n.id)) rest.set(n.endpoint_host, [...(rest.get(n.endpoint_host) ?? []), n])
+  for (const [host, own] of rest) rows.push({ key: host, host, name: city(own) || host, nodes: own })
+  return rows.sort((a, b) => a.name.localeCompare(b.name) || a.host.localeCompare(b.host))
 }
+
+const roleOf = (n: Node) => (n.roles.includes("relay") ? "relay" : "tunnels")
+
+/** Its nodes without those of a role that is switched off: they are drained on purpose. */
+export const onNodes = ({ nodes, server }: Server) => (server ? nodes.filter((n) => server[roleOf(n)].on) : nodes)
 
 const out = (n: Node) => n.state === "draining" || (n.state === "offline" && !n.ready)
 
-export type ServerState = "running" | "busy" | "emptying" | "out" | "down" | "adding"
-export function stateOf({ nodes }: Server): ServerState {
-  if (nodes.length === 0) return "adding"
+export type ServerState = "running" | "busy" | "emptying" | "out" | "down" | "adding" | "off"
+export function stateOf(row: Server): ServerState {
+  if (row.nodes.length === 0) return "adding"
+  const nodes = onNodes(row)
+  if (nodes.length === 0) return "off"
   if (nodes.every(out)) return nodes.some((n) => n.carriers > 0) ? "emptying" : nodes.some((n) => n.state === "draining") ? "out" : "down"
   if (nodes.some((n) => !n.ready)) return "down"
   return nodes.some((n) => n.in_rotation === false) ? "busy" : "running"
@@ -37,25 +46,18 @@ export const stateNames: Record<ServerState, string> = {
   out: "Out of service",
   down: "Not answering",
   adding: "Being added",
-}
-
-const steps: Record<string, string> = {
-  requested: "waiting for the server",
-  downloading: "downloading",
-  verifying: "checking the signature",
-  swapping: "keeping the old version",
-  checking: "installing",
+  off: "Turned off",
 }
 
 /** How its last update goes or went, or the version that waits for it. */
-export function updateOf({ installations, nodes }: Server): { version: string; note?: string; bad?: boolean; available?: string; running: boolean } {
-  const update = installations.find((i) => i.update)?.update
-  const available = installations.find((i) => i.update_available)?.update_available
-  const version = nodes.find((n) => n.version)?.version || installations.find((i) => i.version)?.version || ""
-  const running = Boolean(update && update.state in steps)
-  if (update && running) return { version, running, note: `Updating to ${update.target_version}: ${steps[update.state]}` }
+export function updateOf({ server, nodes }: Server): { version: string; note?: string; bad?: boolean; available?: string; running: boolean } {
+  const update = server?.update
+  const available = server?.update_available
+  const version = nodes.find((n) => n.version)?.version || server?.version || ""
+  const running = Boolean(server && updating(server))
+  if (update && running) return { version, running, note: `Updating to ${update.target_version}: ${(updateSteps[update.state] ?? update.state).replace("the server", "the node")}` }
   if (update && update.state !== "succeeded" && update.target_version !== version) return { version, running, available, bad: true, note: `Update to ${update.target_version} ${update.state === "rolled_back" ? "was undone" : "failed"}` }
-  if (installations.some((i) => i.update_required)) return { version, running, available, bad: true, note: "Too old, must update" }
+  if (server?.update_required) return { version, running, available, bad: true, note: "Too old, must update" }
   return { version, running, available, note: available && `${available} is out` }
 }
 
@@ -73,17 +75,6 @@ export const slug = (text: string) =>
     .replaceAll(/[^a-z0-9]+/g, "-")
     .replaceAll(/^-+|-+$/g, "")
 
-/** The next free name for a server of this region in that city: helsinki-1, helsinki-2. */
-export function serverLabel(region: string, city: string, servers: Server[]): string {
-  const base = slug(city)
-  let n = 1
-  while (servers.some((s) => s.host.startsWith(`${region}-${base}-${n}.`))) n++
-  return base && `${base}-${n}`
-}
-
-/** The one command for the new server. Its name in the DNS is <region>-<label>.<domain>, which the server publishes and insists on. */
-export const installCommand = (o: Schemas["SelfhostInstallOptions"], region: string, label: string) =>
-  [`curl -fsSL ${o.installer_url} | ${o.version ? `PB_VERSION=${o.version} ` : ""}sh -s --`, "--both", `--endpoint-host ${region}-${label}.${o.node_domain}`, `--region ${region}`, `--name ${label}`, ...o.server_flags].join(" ")
 
 /** The command for another server of the control plane itself; it prints an address and a code, and waits. */
 export const mainCommand = (region: string, number: string, host: string) =>

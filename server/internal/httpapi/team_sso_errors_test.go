@@ -19,7 +19,6 @@ func TestTeamSSORequiredMapsEverywhere(t *testing.T) {
 	}
 	for name, write := range map[string]func(http.ResponseWriter, *http.Request, error){
 		"workspace": writeWorkspaceError,
-		"preview":   writePreviewLeaseError,
 		"tunnel":    writeTunnelError,
 		"favorite":  func(w http.ResponseWriter, r *http.Request, err error) { writeFavoriteWorkspaceError(w, r, err) },
 	} {

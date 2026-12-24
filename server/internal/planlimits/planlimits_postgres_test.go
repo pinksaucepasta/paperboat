@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 func testStore(t *testing.T) *db.DB {
@@ -120,7 +121,7 @@ func TestMachineLimitsAtTheirBoundariesPostgres(t *testing.T) {
 	refused(t, check(t, store, Scope{Team: team}, Machines), Team, 150)
 }
 
-// Previews and tunnels count together, only while active; open browser terminals count distinct
+// Temporary and lasting tunnels count together, only while active; an ended or expired one never counts; open browser terminals count distinct
 // terminal sessions, so a reconnect or another viewer of an open terminal is always admitted.
 func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	store := testStore(t)
@@ -136,7 +137,7 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		bg := context.Background()
-		for _, q := range []string{`DELETE FROM paperboat.native_usage_authorities WHERE machine_id=$1`, `DELETE FROM paperboat.preview_leases WHERE owner_machine_id=$1`, `DELETE FROM paperboat.tunnels WHERE created_by_host_id=$1`, `DELETE FROM paperboat.user_machines WHERE id=$1`} {
+		for _, q := range []string{`DELETE FROM paperboat.native_usage_authorities WHERE machine_id=$1`, `DELETE FROM paperboat.tunnels WHERE created_by_host_id=$1`, `DELETE FROM paperboat.user_machines WHERE id=$1`} {
 			_, _ = store.SQL().ExecContext(bg, q, machine)
 		}
 		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.users WHERE id=$1`, user)
@@ -145,19 +146,23 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$1,'pl-pub','linux','amd64','/w','online','occupied')`, machine, user)
 	exec(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, machine)
 	personal := Scope{Account: user}
-	preview := func(id, state string) {
+	past := time.Now().Add(-time.Minute)
+	leased := func(name string, l testutil.LeasedTunnel) {
 		t.Helper()
-		exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,lease_deadline,owner_session_kind,terminal_state,stopped_at)
- VALUES($1,$5,$2,$2,$3,'s','http','127.0.0.1:1',now()+interval '1 hour','foreground',$4,CASE WHEN $4='active' THEN NULL ELSE now() END)`, id, user, machine, state, "https://plpv"+fmt.Sprint(len(id))+"-"+x+".preview.example.test")
+		l.ID, l.Host, l.Account, l.Machine = "pl_"+name+"_"+x, "pl-"+name+"-"+x+".tunnels.example.test", user, machine
+		l.Insert(t, store.SQL())
 	}
-	preview("pl_pv_stopped_"+x, "stopped")
-	preview("pl_pv_live_"+x, "active")
+	leased("stopped", testutil.LeasedTunnel{EndReason: "stopped"})
+	// Ran out, and the worker has not deleted them yet: they serve nothing any more, so they hold no place.
+	leased("lapsed", testutil.LeasedTunnel{Created: past.Add(-time.Hour), Deadline: past})
+	leased("expired", testutil.LeasedTunnel{Created: past.Add(-time.Hour), Deadline: past, Expires: past})
+	leased("live", testutil.LeasedTunnel{})
 	if err := check(t, store, personal, Publications); err != nil {
-		t.Fatalf("one active preview of 2: %v", err)
+		t.Fatalf("one running temporary tunnel of 2: %v", err)
 	}
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state) VALUES($1,$2,'t',$5,$4,$3,$2,'active')`, "pl_tn_"+x, user, machine, "https://pltn-"+x+".tunnel.example.test", "endpoint_"+uuid.NewString())
 	refused(t, check(t, store, personal, Publications), Free, 2)
-	// Only live counts (user rule): with the machine offline its preview and tunnel serve nothing.
+	// Only live counts (user rule): with the machine offline its tunnels serve nothing.
 	exec(`UPDATE paperboat.user_machines SET online=false,state='offline' WHERE id=$1`, machine)
 	if err := check(t, store, personal, Publications); err != nil {
 		t.Fatalf("publications of an offline machine counted: %v", err)
@@ -193,12 +198,12 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	}
 	refused(t, browser("term_b_"+x), Free, 1)
 
-	// A workspace on its own edges has no limit on previews and tunnels.
+	// A workspace on its own edges has no limit on tunnels.
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state) VALUES($1,$2,'t',$5,$4,$3,$2,'active')`, "pl_tn2_"+x, user, machine, "https://pltn2-"+x+".tunnel.example.test", "endpoint_"+uuid.NewString())
 	refused(t, check(t, store, personal, Publications), Free, 2)
 	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,'{}')`, user)
 	if err := check(t, store, personal, Publications); err != nil {
-		t.Fatalf("a self-hosted workspace was limited to its plan's previews and tunnels: %v", err)
+		t.Fatalf("a self-hosted workspace was limited to its plan's tunnels: %v", err)
 	}
 	// Browser terminals always go through Paperboat's edges: the plan's limit still applies on your own edges.
 	refused(t, browser("term_b_"+x), Free, 1)

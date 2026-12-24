@@ -10,20 +10,20 @@
 | Helper to tunnel | single-use connector admission | environment, helper, generation, edge pool, replay | server/provider credentials |
 | Server to tunnel | edge-control credential | node, route revision, connector generation, operation ID | user/runtime reusable credentials |
 | Tunnel to server | usage credential | node, counter epoch, route ownership, monotonic counter | request/response content or headers |
-| Public preview to target | public route only | exact normalized host, current route revision, readiness | control routes, helper APIs, private metadata |
+| Public tunnel to target | public route only | exact normalized host, current route revision, readiness | control routes, helper APIs, private metadata |
 | Config source to helper | config assignment credential | assignment/revision, environment, warning consent, limits | repository credential or unrelated paths |
 | Update source to helper | update credential plus artifact signature | environment, channel, digest, signature, rollback policy | signing private key |
 
 ## Required Negative Cases
 
 - Downgrade: no mutual version or missing required capability fails before mutation.
-- Confused deputy: credentials for terminal, upload, preview, config, connector,
+- Confused deputy: credentials for terminal, upload, tunnel, config, connector,
   edge control, usage, or update are rejected at every other audience and operation.
 - Cross-environment: every resource and credential binding is checked together; errors do
   not distinguish another owner's resource from an unknown resource.
 - Replay: single-use token IDs are consumed atomically; mutation operation IDs return the
   recorded result only for byte-equivalent canonical requests.
-- Enumeration: unauthorized lookup, delete, route collision, and preview removal expose a
+- Enumeration: unauthorized lookup, delete, route collision, and tunnel removal expose a
   common `not_found_or_forbidden` result.
 - Request smuggling: edge and helper reject conflicting content lengths, invalid transfer
   encoding, illegal header bytes, ambiguous authority/host, and hop-by-hop forwarded headers.

@@ -57,7 +57,7 @@ func TestIssueInspectorCredentialDeniesAndRejectsUnsafe(t *testing.T) {
 	server := inspectorIssueServer(t, http.StatusForbidden, `{"error":{"code":"inspector_not_authorized","message":"denied"}}`, &seen)
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "user-token"}, server.Client())
-	_, err := client.IssueInspectorCredential(context.Background(), "preview", "prv_01", "prv_01", "replay")
+	_, err := client.IssueInspectorCredential(context.Background(), "tunnel", "tun_01", "rte_01", "replay")
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Code != "inspector_not_authorized" || apiErr.Status != http.StatusForbidden {
 		t.Fatalf("err = %v, want inspector_not_authorized denial", err)

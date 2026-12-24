@@ -58,11 +58,11 @@ func TestTunnelListOfAThousandTunnelsOnPostgres(t *testing.T) {
 	var best time.Duration
 	for range 3 { // the best of three: one slow run on a shared test host is not the plan
 		started := time.Now()
-		page, err := store.Queries().ListPreviewTunnelsV1(ctx, dbsqlc.ListPreviewTunnelsV1Params{AccountID: actor, RowLimit: 50, MachineID: machine})
+		page, err := store.Queries().ListTunnelsV1(ctx, dbsqlc.ListTunnelsV1Params{AccountID: actor, RowLimit: 50, MachineID: machine})
 		if err != nil || len(page) != 50 {
 			t.Fatalf("page = %d tunnels, %v; want 50", len(page), err)
 		}
-		total, err := store.Queries().CountPreviewTunnelsV1(ctx, dbsqlc.CountPreviewTunnelsV1Params{AccountID: actor, MachineID: machine})
+		total, err := store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: actor, MachineID: machine})
 		if err != nil || total != tunnels {
 			t.Fatalf("total = %d, %v; want %d", total, err, tunnels)
 		}

@@ -8,7 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -117,7 +117,7 @@ func TestCheckSubdomainErrorsAreNotAnswers(t *testing.T) {
 	service := testService(t, repository, sequentialID())
 	repository.managementErr = ErrNotFound
 	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "prv_1", "helloworld", ""); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("a preview or unknown ID = %v, want ErrNotFound", err)
+		t.Fatalf("a temporary tunnel or unknown ID = %v, want ErrNotFound", err)
 	}
 	repository.managementErr = nil
 	cause := errors.New("database is down")
@@ -138,10 +138,10 @@ func TestSharedActorsCannotChangeAnAddress(t *testing.T) {
 	label := "helloworld"
 	if _, err := service.PatchTunnel(context.Background(), testRequest(false), "tun_1", PatchTunnelRequest{
 		Subdomain: &label, MutationInput: MutationInput{ExpectedGeneration: 1, IdempotencyKey: "op_patch_1", RequestHash: testHash()},
-	}); !errors.Is(err, previewtunnelapi.ErrForbidden) || repository.patch.TunnelID != "" {
+	}); !errors.Is(err, tunnelapi.ErrForbidden) || repository.patch.TunnelID != "" {
 		t.Fatalf("shared patch = %v (reached repository: %v)", err, repository.patch.TunnelID != "")
 	}
-	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "tun_1", label, ""); !errors.Is(err, previewtunnelapi.ErrForbidden) {
+	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "tun_1", label, ""); !errors.Is(err, tunnelapi.ErrForbidden) {
 		t.Fatalf("shared check = %v", err)
 	}
 }

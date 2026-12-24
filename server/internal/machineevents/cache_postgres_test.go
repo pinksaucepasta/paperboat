@@ -12,11 +12,11 @@ func TestWaitWithNothingNewReadsNothingOnPostgres(t *testing.T) {
 	f := newAccountWaitFixture(t)
 	machine := f.mine + "_m"
 	waitListening(t, f.ctx, f.database)
-	known, err := f.hub.Wait(f.ctx, machine, map[string]int64{TopicPreviews: 0, TopicInventory: 0}, 50*time.Millisecond)
+	known, err := f.hub.Wait(f.ctx, machine, map[string]int64{TopicTunnels: 0, TopicInventory: 0}, 50*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, topic := range []string{TopicPreviews, TopicInventory} {
+	for _, topic := range []string{TopicTunnels, TopicInventory} {
 		if _, ok := known[topic]; !ok {
 			known[topic] = 0
 		}
@@ -43,8 +43,8 @@ func TestWaitWithNothingNewReadsNothingOnPostgres(t *testing.T) {
 		topic string
 		run   func() error
 	}{
-		{TopicPreviews, func() error {
-			return Publish(f.ctx, f.database.Pool(), []string{machine}, TopicPreviews)
+		{TopicTunnels, func() error {
+			return Publish(f.ctx, f.database.Pool(), []string{machine}, TopicTunnels)
 		}},
 		{TopicInventory, func() error { return PublishAccount(f.ctx, f.database.Pool(), f.mine, TopicInventory) }},
 	} {

@@ -6,7 +6,6 @@ import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { regionHref } from "@/components/links"
 import { Page, Panel } from "@/components/page"
-import { MainServers } from "@/components/regions/main-servers"
 import { AddRegionDialog, type Region } from "@/components/regions/dialogs"
 import { Button } from "@/components/ui/button"
 import { useCan } from "@/lib/api"
@@ -45,12 +44,12 @@ export default function RegionsPage() {
                   <Name
                     href={regionHref(r.id)}
                     title={r.display_name}
-                    below={!r.enabled ? "Turned off" : r.down > 0 ? <span className="text-destructive">{count(r.down, "server is", "servers are")} not answering</span> : undefined}
+                    below={!r.enabled ? "Turned off" : r.down > 0 ? <span className="text-destructive">{count(r.down, "node is", "nodes are")} not answering</span> : undefined}
                     wrong={r.enabled ? (r.down > 0 ? "down" : undefined) : "off"}
                   />
                 ),
               },
-              { header: "Servers", className: "hidden w-28 sm:table-cell", cell: (r) => r.servers },
+              { header: "Nodes", className: "hidden w-28 sm:table-cell", cell: (r) => r.servers },
               { header: "Machines", className: "w-28", cell: (r) => formatCount(r.machines) },
               { header: "Traffic this month", className: "hidden w-40 md:table-cell", cell: (r) => formatBytes(r.bytes_month) },
               { header: "Load", className: "hidden w-24 md:table-cell", cell: (r) => (r.load_percent === undefined ? "None" : `${Math.round(r.load_percent)}%`) },
@@ -58,7 +57,6 @@ export default function RegionsPage() {
           />
         )}
       </Panel>
-      <MainServers />
       {adding && <AddRegionDialog open onOpenChange={setAdding} onDone={(id) => router.push(regionHref(id))} />}
     </Page>
   )

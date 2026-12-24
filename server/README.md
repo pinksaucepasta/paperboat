@@ -3,7 +3,7 @@
 The control plane for Paperboat. It owns identity, billing and metering, enrolled-machine
 lifecycle, config-repository assignment, authorization, and tunnel policy.
 
-Live terminal, upload, and preview traffic does not pass through this service.
+Live terminal, upload, and temporary tunnel traffic does not pass through this service.
 `paperboat-server` decides, authorizes, meters, and orchestrates.
 
 ## Development
@@ -126,7 +126,7 @@ That key also encrypts what people may type secrets into: recipe files and tunne
 
 Tuning values (limits, lifetimes, timeouts, retries, provider endpoints) live in `Default()`
 in `internal/config/config.go`, the one place they change; the environment carries only the
-inputs below. `PAPERBOAT_DOMAIN` is the preview and tunnel domain and every other public name
+inputs below. `PAPERBOAT_DOMAIN` is the tunnel domain and every other public name
 derives from it (`internal/config/domain.go`, after Pangolin's one base domain): `api.<domain>`
 (public URL), then under the API host's parent (the infrastructure domain) `app.` (console),
 `runtime.` (machine runtime hosts and edge carrier tunnels: a wildcard certificate and DNS records
@@ -134,11 +134,11 @@ of their own), `local.` (local-access names `<port>.<alias>.local.<infra>`, reso
 split DNS on clients, like Tailscale's ts.net, Headscale's `dns.base_domain` and NetBird's DNS
 domain) and `challenges.` (ACME DNS-01 zone). Those labels are reserved tunnel names, and the
 console sits at `app.` beside the API. The apex is your own site: it is not an allowed origin or the mail
-site unless you set `PAPERBOAT_MAIL_SITE_URL`. Previews and tunnels share `preview.<domain>` (production refuses
+site unless you set `PAPERBOAT_MAIL_SITE_URL`. Tunnels share `tunnel.<domain>` (production refuses
 a different tunnel domain). With one domain the server publishes its global node names under the domain
 itself. A field
-set in a config file keeps its value. Add your preview domain to the
-[Public Suffix List](https://publicsuffix.org/submit/): customer previews are subdomains of it, and
+set in a config file keeps its value. Add your tunnel domain to the
+[Public Suffix List](https://publicsuffix.org/submit/): customer tunnels are subdomains of it, and
 without a listing browsers treat them and the console as one site (shared cookies, no site isolation).
 Derivation never strips a label into a public suffix (`example.co.uk` and `x.vercel.app` have no parent
 of their own).
@@ -160,8 +160,9 @@ Required in production:
 
 Overrides, only where a deployment differs from the derived names:
 
-- `PAPERBOAT_PUBLIC_BASE_URL`: the API on another domain (production keeps it apart from the preview domain)
+- `PAPERBOAT_PUBLIC_BASE_URL`: the API on another domain (production keeps it apart from the tunnel domain)
 - `PAPERBOAT_BROWSER_LOGIN_ORIGIN`: console origins, comma-separated, primary first
+- `PAPERBOAT_ADMIN_ORIGIN`: the admin panel, on a server with its own accounts
 - `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`, `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`, `PAPERBOAT_SSH_ENDINGS`, `PAPERBOAT_MAIL_FROM`
 - `PAPERBOAT_RELEASE_BASE_URL` (default: the official release feed) and `PAPERBOAT_RELEASE_DIRECTORY` (only a server
   that publishes its own releases)
@@ -197,7 +198,7 @@ Diagnostics object storage (required in production):
 - `PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE`
 
 Managed certificates (`PAPERBOAT_CERTIFICATES_*`, required in production): see
-`deploy/.env.example` and [the certificate runbook](docs/runbooks/preview-tunnel-control-plane.md).
+`deploy/.env.example` and [the certificate runbook](docs/runbooks/tunnel-control-plane.md).
 
 Browser sessions require both values and the existing server encryption key. The
 server encrypts WorkOS refresh credentials in PostgreSQL, refreshes them before
@@ -375,7 +376,7 @@ for approval, so give it only the machines and permissions the agent needs. Acti
 
 ### What an agent may do
 
-- **Machines, previews, tunnels, services, teams and policies** can be read once connected, exactly as far as the person
+- **Machines, tunnels, services, teams and policies** can be read once connected, exactly as far as the person
   sees them. Everything else, including reading activity and recipes, is **off when an agent connects**: a tool that names
   a scope needs its toolset (`hostedToolsets`) turned on by the person for that ONE authorization in the console
   (`PATCH /v1/mcp-clients/{id}`). That route and `GET`/approve/deny of an approval take the person's browser session with

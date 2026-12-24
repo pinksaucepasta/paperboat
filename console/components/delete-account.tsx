@@ -1,5 +1,6 @@
 "use client"
 
+import { useFeature } from "@/lib/features"
 import { WarningIcon } from "@phosphor-icons/react"
 import { useMutation } from "@tanstack/react-query"
 import Link from "next/link"
@@ -48,20 +49,23 @@ export function DeleteAccount() {
 
 function WhatGoes({ preview }: { preview: DeletionPreview }) {
   const { date } = useTimeFormat()
+  const sells = useFeature("billing")
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
   return (
     <Section title="What is deleted">
       <Row label="Machines">{count(preview.machines, "machine", "machines")} removed from Paperboat</Row>
       <Row label="Environment variables">{count(preview.env_vaults, "personal vault", "personal vaults")}</Row>
-      <Row label="Tunnels">{count(preview.tunnels + preview.previews, "tunnel", "tunnels")}</Row>
+      <Row label="Tunnels">{count(preview.tunnels, "tunnel", "tunnels")}</Row>
       <Row label="Config sync">{preview.config_sync ? "Your config sync setup" : "Not set up"}</Row>
       <Row label="Inbox">{count(preview.inbox_items, "item", "items")}</Row>
       <Row label="API tokens">{count(preview.api_tokens, "API token", "API tokens")}</Row>
-      <Row label="Subscription">
-        {preview.subscription
-          ? `${planLabel(preview.subscription.plan)} ends now${preview.subscription.period_end ? `, not at ${date(preview.subscription.period_end, "date")}` : ""}`
-          : "None"}
-      </Row>
+      {sells && (
+        <Row label="Subscription">
+          {preview.subscription
+            ? `${planLabel(preview.subscription.plan)} ends now${preview.subscription.period_end ? `, not at ${date(preview.subscription.period_end, "date")}` : ""}`
+            : "None"}
+        </Row>
+      )}
       <Row label="Teams">
         {preview.teams_deleted.length
           ? `${preview.teams_deleted.map((team) => team.name).join(", ")} (you are the only member)`

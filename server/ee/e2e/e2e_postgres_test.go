@@ -75,7 +75,7 @@ func TestE2EServe(t *testing.T) {
 	cfg.CLIAuth.VerificationURL, cfg.CLIAuth.MachinesURL = base+"/cli", base+"/machines"
 	cfg.LocalAccessBaseDomain, cfg.RuntimeBaseDomain = "local.example.test", "runtime.example.test"
 	// One public base, as production: the managed wildcard certificate covers both.
-	cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "public.example.test", "public.example.test"
+	cfg.Tunnel.BaseDomain = "public.example.test"
 	// TestE2ECore's edge: claimed by the operator, certificates from Pebble.
 	if acme := os.Getenv("PAPERBOAT_E2E_ACME_URL"); acme != "" {
 		e2eEdgeConfig(t, &cfg, acme)
@@ -174,7 +174,7 @@ func TestE2EServe(t *testing.T) {
 		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e','usr_e2e','sub_e2e','connected-test','active',7,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
 		// assertUDP's tunnel: the account is on Free, which has no TCP or UDP tunnels.
 		`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_e2e_udp','personal:usr_e2e','raw_tunnels',1,'e2e','e2e')`,
-		// Its public previews are fetched by code with no key, and on Free a link is open to its people only.
+		// Its public temporary tunnels are fetched by code with no key, and on Free a link is open to its people only.
 		`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_e2e_open','personal:usr_e2e','public_browser',1,'e2e','e2e')`,
 		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e3','` + e2eMatrixAccount + `','sub_e2e3','connected-test','active',40,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
 		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e2','usr_e2e2','sub_e2e2','connected-test','active',3,1073741824,now()-interval '1 hour',now()+interval '1 day')`,

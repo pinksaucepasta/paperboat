@@ -33,7 +33,7 @@ type ResourceLimits struct {
 	MaxInputDecisions      int
 	HistoryBytes           uint64
 	MaxConcurrentTransfers int
-	MaxPreviewTargets      int
+	MaxLeaseTargets        int
 	MaxConcurrentProbes    int
 	MaxConcurrentOps       int
 }
@@ -44,12 +44,12 @@ func TerminalCeilingMessage() string {
 	return fmt.Sprintf("This machine has reached its ceiling of %d open terminals. Close some with `pb session close`, then retry.", CurrentResources().MaxSessions)
 }
 
-// DefaultResources is the built-in set; its terminals / attachments / preview targets are the
+// DefaultResources is the built-in set; its terminals / attachments / tunnel targets are the
 // shared/clientcaps defaults (the server's values, server/internal/limits) and stay the safety ceiling.
 var DefaultResources = withCaps(ResourceLimits{MaxInputDecisions: 10_000, HistoryBytes: 64 << 10, MaxConcurrentTransfers: 2, MaxConcurrentProbes: 8, MaxConcurrentOps: 32}, clientcaps.Default())
 
 func withCaps(r ResourceLimits, c clientcaps.Caps) ResourceLimits {
-	r.MaxSessions, r.MaxAttachments, r.MaxPreviewTargets = c.MachineTerminals, c.MachineAttachments, c.MachinePreviewTargets
+	r.MaxSessions, r.MaxAttachments, r.MaxLeaseTargets = c.MachineTerminals, c.MachineAttachments, c.MachineLeaseTargets
 	return r
 }
 
@@ -75,7 +75,7 @@ func (c Config) Validate() error {
 	if resources == (ResourceLimits{}) {
 		resources = DefaultResources
 	}
-	if resources.MaxSessions < 1 || resources.MaxSessions > DefaultResources.MaxSessions || resources.MaxAttachments < 1 || resources.MaxAttachments > DefaultResources.MaxAttachments || resources.MaxInputDecisions < 1 || resources.MaxInputDecisions > 100_000 || resources.HistoryBytes < 1 || resources.HistoryBytes > 64<<20 || resources.MaxConcurrentTransfers < 1 || resources.MaxConcurrentTransfers > 16 || resources.MaxPreviewTargets < 1 || resources.MaxPreviewTargets > DefaultResources.MaxPreviewTargets || resources.MaxConcurrentProbes < 1 || resources.MaxConcurrentProbes > 64 || resources.MaxConcurrentOps < 1 || resources.MaxConcurrentOps > 256 {
+	if resources.MaxSessions < 1 || resources.MaxSessions > DefaultResources.MaxSessions || resources.MaxAttachments < 1 || resources.MaxAttachments > DefaultResources.MaxAttachments || resources.MaxInputDecisions < 1 || resources.MaxInputDecisions > 100_000 || resources.HistoryBytes < 1 || resources.HistoryBytes > 64<<20 || resources.MaxConcurrentTransfers < 1 || resources.MaxConcurrentTransfers > 16 || resources.MaxLeaseTargets < 1 || resources.MaxLeaseTargets > DefaultResources.MaxLeaseTargets || resources.MaxConcurrentProbes < 1 || resources.MaxConcurrentProbes > 64 || resources.MaxConcurrentOps < 1 || resources.MaxConcurrentOps > 256 {
 		return fmt.Errorf("resource limits exceed runtime bounds: %w", ErrInvalid)
 	}
 	return nil

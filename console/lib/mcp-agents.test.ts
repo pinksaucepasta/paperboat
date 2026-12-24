@@ -105,14 +105,14 @@ test("each agent event reads as a phrase with the agent, the tool, the outcome a
   expect(phrase("agent.sign_in_expired", { client_name: "Cursor" })).toBe("Cursor signed out: its sign-in expired")
   expect(phrase("agent.disconnected")).toBe("Disconnected an AI agent")
   expect(
-    phrase("agent.permissions_changed", { client_name: "Cursor", gained: ["machines", "tunnels"], lost: ["previews"] }),
-  ).toBe("Allowed Cursor: Machines, Tunnels; No longer allows Cursor: Temporary tunnels")
+    phrase("agent.permissions_changed", { client_name: "Cursor", gained: ["machines", "tunnels"], lost: ["network"] }),
+  ).toBe("Allowed Cursor: Machines, Tunnels; No longer allows Cursor: Services and local devices")
   expect(phrase("agent.permissions_changed", { client_name: "Cursor" })).toBe("Changed what Cursor may do")
   expect(phrase("agent_approval.requested", { tool: "tunnel_delete" })).toBe("Approval needed: Delete a tunnel")
   expect(phrase("agent_approval.approved", { tool: "tunnel_delete" })).toBe("Approved Delete a tunnel")
-  expect(phrase("agent_approval.denied", { tool: "preview_stop" })).toBe("Denied Stop a temporary tunnel")
-  expect(phrase("agent_approval.used", { tool: "preview_stop" })).toBe("Ran Stop a temporary tunnel with your approval")
-  expect(phrase("agent_approval.expired", { tool: "preview_stop" })).toBe("Approval for Stop a temporary tunnel expired")
+  expect(phrase("agent_approval.denied", { tool: "tunnel_delete" })).toBe("Denied Delete a tunnel")
+  expect(phrase("agent_approval.used", { tool: "tunnel_delete" })).toBe("Ran Delete a tunnel with your approval")
+  expect(phrase("agent_approval.expired", { tool: "tunnel_delete" })).toBe("Approval for Delete a tunnel expired")
   expect(phrase("agent.tool_called", { client_name: "Claude Code", tool: "machine_update", outcome: "ok", source: "local" })).toBe(
     "Claude Code used Change a machine (succeeded, on your computer)",
   )

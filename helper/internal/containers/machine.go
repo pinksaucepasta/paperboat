@@ -42,7 +42,6 @@ type Machine struct {
 type NodeSetup struct {
 	Region        string `json:"region"`
 	EndpointHost  string `json:"endpoint_host"`
-	PreviewDomain string `json:"preview_domain"`
 	TunnelDomain  string `json:"tunnel_domain"`
 	RuntimeDomain string `json:"runtime_domain"`
 }

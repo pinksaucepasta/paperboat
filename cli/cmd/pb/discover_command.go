@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -15,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 var errDiscoverStillBusy = errors.New("the scan is still running")
@@ -126,9 +128,8 @@ func publishHint(alias string, n api.Neighbor) string {
 
 func wakeCobraCommand() *cobra.Command {
 	command := &cobra.Command{Use: "wake <service>", Short: "Wake a published LAN host with Wake-on-LAN", Long: `Ask the machine that published a LAN host to send it a Wake-on-LAN magic packet. The
-machine must be online on the same network as the host, and the host's MAC address must
-be known: it is recorded when you publish a host that pb discover has seen. <service> is
-<name>.<machine> or its id.`, Example: "  pb wake nas.homelab",
+machine must be online on the same network as the host. It learns how to wake the host the
+first time it sees it turned on. <service> is <name>.<machine> or its id.`, Example: "  pb wake nas.homelab",
 		Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 			client, err := backendClient(actionContext(command, args))
 			if err != nil {
@@ -138,19 +139,86 @@ be known: it is recorded when you publish a host that pb discover has seen. <ser
 			if err != nil {
 				return err
 			}
+			offline := refusalError(fmt.Sprintf("%s is offline, so %s can't be reached or woken.", found.MachineAlias, found.Name))
 			if err := client.WakeService(command.Context(), found.ID); err != nil {
 				var refused *api.APIError
 				if errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Code == "no_mac" {
-					return refusalError(fmt.Sprintf("%s has no MAC address to wake: run pb discover %s, then publish the host again so its MAC is recorded", found.FQDN, found.MachineAlias))
+					return refusalError(fmt.Sprintf("Turn %s on once so %s can learn how to wake it.", found.Name, found.MachineAlias))
+				}
+				if errors.As(err, &refused) && refused.Code == "machine_offline" {
+					return offline
 				}
 				return friendlyCommandError(err)
 			}
 			if wantsJSON(command) {
 				return writeJSON(command.OutOrStdout(), map[string]string{"id": found.ID, "fqdn": found.FQDN, "state": "requested"})
 			}
-			_, err = fmt.Fprintf(command.OutOrStdout(), "Asked %s to send a wake-up packet to %s. It can take a minute to start.\n", found.MachineAlias, found.FQDN)
+			if _, err = fmt.Fprintf(command.OutOrStdout(), "Asked %s to send a wake-up packet to %s. It can take a minute to start.\n", found.MachineAlias, found.FQDN); err != nil {
+				return err
+			}
+			if out, ok := command.OutOrStdout().(*os.File); !ok || !term.IsTerminal(int(out.Fd())) {
+				return nil
+			}
+			state, err := waitForWake(command.Context(), client, found, wakeAnswerEvery, wakeAnswerWait)
+			if err != nil {
+				return friendlyCommandError(err)
+			}
+			_, err = fmt.Fprintln(command.OutOrStdout(), wakeOutcome(found, state))
 			return err
 		}}
 	command.Flags().Bool("json", false, "print JSON")
 	return command
+}
+
+const (
+	wakeAnswerEvery = 5 * time.Second
+	wakeAnswerWait  = 150 * time.Second // the machine gives the device two minutes, then reports
+)
+
+// waitForWake reads the service until the wake just asked for has an outcome: before is the service as it was, so an
+// earlier wake's outcome is not taken for this one. A zero state means none was reported in time.
+func waitForWake(ctx context.Context, client *api.Client, before api.Service, every, limit time.Duration) (wire.WakeState, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return wire.WakeState{}, nil
+			}
+			return wire.WakeState{}, ctx.Err()
+		case <-time.After(every):
+		}
+		services, err := client.ListServices(ctx, before.MachineID)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return wire.WakeState{}, nil
+		} else if err != nil {
+			return wire.WakeState{}, err
+		}
+		for _, s := range services {
+			if s.ID == before.ID && s.Wake != nil && s.Wake.State != wire.WakeWaiting && (before.Wake == nil || s.Wake.RequestedAt.After(before.Wake.RequestedAt)) {
+				return *s.Wake, nil
+			}
+		}
+	}
+}
+
+// wakeOutcome says what happened, in the console's words.
+func wakeOutcome(service api.Service, state wire.WakeState) string {
+	switch state.State {
+	case wire.WakeOn:
+		return service.Name + " is on."
+	case wire.WakeNoAnswer:
+		return service.Name + ` did not wake up. Usual reasons:
+  1. Wake-on-LAN is off in its BIOS/UEFI or system settings (Windows: network adapter, Power Management; NAS: power settings).
+  2. It is on Wi-Fi; most devices only wake by cable.
+  3. It was unplugged or has no standby power.`
+	case wire.WakeNotSent:
+		text := service.MachineAlias + " could not send the wake packet."
+		if state.Error != "" {
+			text += " " + state.Error
+		}
+		return text
+	}
+	return fmt.Sprintf("%s has not reported whether %s came on.", service.MachineAlias, service.Name)
 }

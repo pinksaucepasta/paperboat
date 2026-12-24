@@ -6,7 +6,7 @@
 // With APP_URL it drives a panel that runs already (its server and status service at FIXTURE_PORT).
 import { spawn } from "node:child_process"
 import { limit, measure } from "../../console/scripts/text-centering.mjs"
-import { emergencyRun, reference, startFixture } from "./fixture.mts"
+import { emergencyRun, joinRules, portRules, reference, selfhostServer, startFixture } from "./fixture.mts"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const APP_PORT = Number(process.env.APP_PORT ?? 3199)
@@ -57,8 +57,20 @@ const open = async (path) => {
   await p.locator("main main").waitFor()
   await ready()
 }
-/** A picture of the window, when SHOTS names a folder. */
-const shot = async (name) => process.env.SHOTS && (await p.waitForTimeout(400), await p.screenshot({ path: `${process.env.SHOTS}/${name}.png` }))
+/** Pictures of the window, dark and light, when SHOTS names a folder. */
+const shot = async (name) => {
+  if (!process.env.SHOTS) return
+  const size = p.viewportSize()
+  for (const [suffix, view] of [["", size], ["-390", { width: 390, height: 844 }]]) {
+    await p.setViewportSize(view)
+    for (const colorScheme of ["dark", "light"]) {
+      await p.emulateMedia({ colorScheme })
+      await p.waitForTimeout(400)
+      await p.screenshot({ path: `${process.env.SHOTS}/${name}${suffix}-${colorScheme}.png` })
+    }
+  }
+  await p.setViewportSize(size)
+}
 const ready = () => p.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'))
 const main = () => p.locator("main main")
 const has = (text) => main().getByText(text).first().waitFor()
@@ -147,7 +159,7 @@ try {
     await p.waitForURL(`${ORIGIN}/overview`)
     await has("Server in Frankfurt is not answering")
     const titles = await p.locator("nav a, [data-sidebar] a").evaluateAll((links) => [...new Set(links.map((a) => new URL(a.href).pathname))].filter((path) => path !== "/"))
-    const wanted = ["overview", "errors", "users", "teams", "machines", "abuse", "regions", "releases", "announcements", "analytics", "audit", "settings"].map((x) => `/${x}`)
+    const wanted = ["overview", "errors", "users", "teams", "machines", "abuse", "regions", "servers", "releases", "announcements", "analytics", "audit", "settings"].map((x) => `/${x}`)
     expect(wanted.every((x) => titles.includes(x)), `the menu has ${titles}`)
     for (const path of wanted) {
       await p.locator(`a[href="${path}"]`).first().click()
@@ -193,16 +205,16 @@ try {
   })
   await step("a server someone runs themselves shows nothing that only ours has", async () => {
     const ours = p
-    p = await signedIn("admin-none")
+    p = await signedIn("admin-selfhost")
     try {
       await open("/overview")
+      await has("2 open problems")
       expect((await p.getByRole("tab", { name: "Status page" }).count()) === 0, "a status page")
-      expect((await main().getByText(/Failed payments|Current release|Problems/).count()) === 1, "payments, a release or problems nobody watches")
+      expect((await main().getByText(/Failed payments|Current release/).count()) === 0, "payments or a release")
       await open("/overview?tab=problems")
-      await has("Nothing waits for you.")
+      await has("This installation")
       await open("/releases")
-      await has("Who runs what")
-      expect((await main().getByText(/Oldest|Roll out/).count()) === 0, "release controls")
+      expect((await main().getByText(/Oldest|Roll out|Who runs what/).count()) === 0, "release controls")
       await open("/errors")
       expect((await p.getByRole("tab").count()) === 0, "an error tracker")
     } finally {
@@ -213,7 +225,7 @@ try {
   await step("nothing yet: every list says so", async () => {
     const full = p
     p = await signedIn("admin-none")
-    const lists = [["/users", "No users yet."], ["/teams", "No teams yet."], ["/machines", "No machines yet."], ["/abuse", "No open reports."], ["/abuse?tab=blocked", "Nothing is blocked."], ["/regions", "No regions yet."], ["/announcements", "Nothing announced yet."], ["/releases", "No machine has said its version yet."], ["/errors", "No errors in the last seven days."], ["/audit", "Nothing yet."]]
+    const lists = [["/users", "No users yet."], ["/teams", "No teams yet."], ["/machines", "No machines yet."], ["/abuse", "No open reports."], ["/abuse?tab=blocked", "Nothing is blocked."], ["/regions", "No regions yet."], ["/announcements", "Nothing announced yet."], ["/errors", "No errors in the last seven days."], ["/audit", "Nothing yet."]]
     try {
       for (const [path, said] of lists) {
         await open(path)
@@ -321,22 +333,103 @@ try {
     await dialog().getByText("Block 198.51.100.77").waitFor()
     expect((await confirm("Block", { reason: REASON }))[0].body.cidr === "198.51.100.77", "the wrong address")
   })
-  await step("regions: a server goes out of service, and is removed after its own name is typed", async () => {
+  await step("regions: a node goes out of service, and is removed after its own ID is typed", async () => {
     await open("/regions")
     await row("Europe").click()
     await p.waitForURL(`${ORIGIN}/regions/eu`)
     await inMenu("eu-helsinki-1", "Take out of service")
     const out = await confirm("Take out", { reason: REASON })
-    expect(out.length === 2 && out.every((w) => w.path.endsWith("/drain-move")), "not both jobs of the server")
+    expect(out.length === 2 && out.every((w) => w.path.endsWith("/drain-move")), "not both jobs of the node")
     await gone()
     await row("eu-helsinki-1").getByText("Running").waitFor({ state: "detached" })
-    await inMenu("eu-helsinki-1", "Remove server")
+    await inMenu("eu-helsinki-1", "Remove node")
     const removed = await confirm("Remove", { reason: REASON, name: "eu-helsinki-1" })
-    expect(removed.some((w) => w.path.endsWith("/retire")) && removed.some((w) => w.method === "DELETE"), "something of the server stays")
+    expect(removed.length === 1 && removed[0].method === "DELETE" && removed[0].path === "/v1/admin/selfhost/servers/srv_eu-helsinki-1", JSON.stringify(removed))
+    await row("eu-helsinki-1").waitFor({ state: "detached" })
+  })
+  const sentLast = () => fixture.writes.at(-1)
+  await step("regions: Add node is a name, the ports, one line, a wait that names a closed port, then what it runs", async () => {
+    const w = fixture.world("admin")
+    await open("/regions/eu")
+    await button("Add node")
+    await dialog().locator("[data-port]").first().waitFor()
+    expect((await dialog().locator("[data-port]").count()) === 11, "not every port")
+    expect((await dialog().locator('[data-port="UDP 443"] td').last().textContent()) === "Yes", "UDP 443 is offered as optional")
+    await dialog().getByLabel("Name").fill("Oslo")
+    await dialog().getByLabel("ID", { exact: true }).fill("osl-1")
+    await shot("add-1-form")
+    await dialog().getByRole("button", { name: "Get the install line" }).click()
+    await dialog().getByRole("heading", { name: "Run this on Oslo" }).waitFor()
+    expect(sentLast().path === "/v1/admin/selfhost/joins" && sentLast().target === "eu" && JSON.stringify(sentLast().body) === JSON.stringify({ region: "eu", id: "osl-1", name: "Oslo" }), JSON.stringify(sentLast()))
+    expect((await dialog().locator("code").count()) === 1, "not one line")
+    await dialog().getByText("Waiting for the node").waitFor()
+    await shot("add-2-line")
+    w.join = { ...w.join, failure: "TCP 7272 on 203.0.113.7 does not answer. Open it in the node’s firewall and at your cloud provider.", ports: { rules: joinRules(["tcp 7272"]), checked_at: new Date().toISOString(), checking: false } }
+    await dialog().getByText(/TCP 7272 on 203.0.113.7 does not answer/).waitFor()
+    await dialog().getByText("It checks again by itself every few seconds.").waitFor()
+    const closed = await dialog().locator("[data-closed]").textContent()
+    expect(closed.includes("To open it in the node’s own firewall with ufw:") && closed.includes("sudo ufw allow proto tcp to any port 7272") && !closed.includes("cloud provider"), closed)
+    expect((await dialog().locator('[data-port="UDP 443"]').textContent()).includes("Open"), "UDP 443 is missing")
+    await dialog().locator("[data-closed]").scrollIntoViewIfNeeded()
+    await shot("add-3-closed-port")
+    w.servers.push(selfhostServer("osl-1", "Oslo", "eu", ["relay_9", "edge_9"], { ports: { rules: portRules(true, true, ["tcp 7272"]), checked_at: new Date().toISOString(), checking: false } }))
+    w.nodes.push(...["relay_9", "edge_9"].map((id, i) => ({ ...w.nodes.at(-1), id, roles: [i ? "edge" : "relay"], endpoint_host: "eu-oslo-1.nodes.example.test", site: undefined, ready: true, carriers: 0 })))
+    w.join = { join_id: "join1", expires_at: w.join.expires_at, server_id: "srv_osl-1" }
+    await dialog().getByText("Oslo is added").waitFor()
+    expect((await dialog().getByRole("switch", { name: "Tunnels" }).isChecked()) && (await dialog().getByRole("switch", { name: "Relay" }).isChecked()), "a switch is off")
+    await shot("add-4-added")
+    await dialog().getByRole("button", { name: "Check again" }).click()
+    await dialog().locator("[data-closed]").waitFor({ state: "detached" })
+    expect(sentLast().path === "/v1/admin/selfhost/servers/srv_osl-1/port-check" && sentLast().target === "srv_osl-1", JSON.stringify(sentLast()))
+    await dialog().getByRole("button", { name: "Done" }).click()
+    await gone()
+    await row("Oslo").waitFor()
+    await shot("region-page")
+    expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page scrolls sideways")
+  })
+  await step("regions: a node’s panel asks before a job goes off, says the server’s refusal, and removes it", async () => {
+    await open("/regions/eu")
+    await row("eu-helsinki-2").getByRole("button", { name: "Helsinki 2" }).click()
+    await dialog().getByRole("heading", { name: "Helsinki 2" }).waitFor()
+    await shot("panel")
+    await p.setViewportSize({ width: 390, height: 844 })
+    expect(await dialog().evaluate((el) => el.scrollWidth <= el.clientWidth), "the panel scrolls sideways on a phone")
+    await p.setViewportSize({ width: 1440, height: 1000 })
+    const alert = p.getByRole("alertdialog")
+    await dialog().getByRole("switch", { name: "Relay" }).click()
+    await alert.getByText("The region’s other nodes take over.").waitFor()
+    await shot("switch-off")
+    await alert.getByRole("button", { name: "Turn off" }).click()
+    await alert.waitFor({ state: "detached" })
+    expect(sentLast().method === "PATCH" && JSON.stringify(sentLast().body) === '{"relay":false}' && sentLast().target === "srv_eu-helsinki-2", JSON.stringify(sentLast()))
+    await dialog().getByText("Off on this node.").waitFor()
+    // Every other node stops serving tunnels, so this is the last one.
+    for (const other of fixture.world("admin").servers) if (other.id !== "eu-helsinki-2") other.tunnels = { on: true, ready: false }
+    await open("/regions/eu")
+    await row("eu-helsinki-2").getByRole("button", { name: "Helsinki 2" }).click()
+    await dialog().getByRole("switch", { name: "Tunnels" }).click()
+    await alert.getByText("No other node of this region serves tunnels.").waitFor()
+    await shot("switch-off-last")
+    await alert.getByRole("button", { name: "Turn off" }).click()
+    await alert.getByText("Add another node there first, or turn the region off.").waitFor()
+    for (const width of [390, 1440]) {
+      await p.setViewportSize({ width, height: 1000 })
+      await p.waitForTimeout(300)
+      expect(await alert.evaluate((el) => el.scrollWidth <= el.clientWidth), `the refusal spills out of the question at ${width}`)
+    }
+    await shot("switch-off-refused")
+    await alert.getByRole("button", { name: "Cancel" }).click()
+    await alert.waitFor({ state: "detached" })
+    expect(await dialog().getByRole("switch", { name: "Tunnels" }).isChecked(), "the switch stays off")
+    await dialog().getByRole("button", { name: "Remove node" }).click()
+    const removed = await confirm("Remove", { reason: REASON, name: "eu-helsinki-2" })
+    expect(removed[0].method === "DELETE", JSON.stringify(removed))
+    await gone()
+    await row("eu-helsinki-2").waitFor({ state: "detached" })
   })
   await step("releases: raise the oldest allowed version", async () => {
     await open("/releases")
-    await inMenu("Servers for tunnels", "Change")
+    await inMenu("Nodes for tunnels", "Change")
     const [w] = await confirm("Save", { reason: REASON, fields: { Version: "2026.12.11.2" } })
     expect(w.body.minimum_version === "2026.12.11.2", JSON.stringify(w))
   })
@@ -537,6 +630,40 @@ try {
     await p.locator("[data-operator-name]").click()
     await p.getByRole("menuitem", { name: "Sign out" }).click()
     await p.waitForURL(/\/login/)
+  })
+  // ---- a server someone runs themselves
+  p = await signedIn("admin-selfhost")
+  await step("a server without billing never speaks of plans", async () => {
+    const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
+    const found = []
+    const read = async (where) => {
+      for (const line of (await p.locator("body").innerText()).split("\n")) if (banned.some((word) => word.test(line))) found.push(`${where}: ${line.trim().slice(0, 80)}`)
+    }
+    const pages = ["/overview", "/overview?tab=problems", "/users", "/users/usr_1000", "/users/usr_1000?tab=machines", "/users/usr_1000?tab=tunnels", "/users/usr_1000?tab=sign-ins", "/teams", "/teams/team_200", "/teams/team_200?tab=members", "/errors", "/machines", "/abuse", "/regions", "/regions/fra", "/releases", "/servers", "/announcements", "/audit", "/settings?tab=sign-in", "/settings?tab=file", "/settings?tab=me", "/settings?tab=emergency"]
+    for (const path of pages) {
+      await open(path)
+      await read(path)
+      // Every label of a details list is one line high, wide and on a phone.
+      for (const width of [390, 1440]) {
+        await p.setViewportSize({ width, height: 1000 })
+        const tall = await p.evaluate(() => [...document.querySelectorAll("dl dt")].filter((dt) => dt.offsetParent && dt.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(dt).lineHeight)).map((dt) => dt.textContent))
+        found.push(...tall.map((label) => `${path}: label "${label}" wraps at ${width}`))
+      }
+    }
+    for (const [path, name] of [["/users", "Invite person"], ["/teams", "Create team"], ["/servers", "Add machine"], ["/settings?tab=sign-in", "Add provider"], ["/announcements", "New announcement"]]) {
+      await open(path)
+      await button(name)
+      await dialog().waitFor()
+      await read(name)
+    }
+    for (const typed of ["", "bill", "plan", "money"]) {
+      await open("/users")
+      await p.keyboard.press("Control+k")
+      await dialog().waitFor()
+      await p.keyboard.type(typed)
+      await read(`command palette "${typed}"`)
+    }
+    expect(found.length === 0, found.slice(0, 6).join(" | "))
   })
   await step("no page threw, and none asked another origin", async () => expect(noise.length === 0, noise.slice(0, 3).join(" | ")))
 } catch (error) {

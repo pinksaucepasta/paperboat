@@ -97,7 +97,7 @@ func TestEventRouteJSONKeepsTheRequestTimeout(t *testing.T) {
 		accept    string
 		streaming bool
 	}{{"", false}, {"application/json", false}, {"text/event-stream", true}} {
-		req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events", nil)
+		req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/prv_1/events", nil)
 		if c.accept != "" {
 			req.Header.Set("Accept", c.accept)
 		}
@@ -145,15 +145,6 @@ func TestEdgeBrowserTerminalControlUpgradesPastTheRequestTimeout(t *testing.T) {
 	}
 	if _, message, err := connection.Read(ctx); err != nil || string(message) != "ticket" {
 		t.Fatalf("echo = %q, %v; want the socket to outlive the request timeout", message, err)
-	}
-}
-
-// The edge's endpoint pull is held up to 25 s for a change, past the request timeout; the same path by GET is not.
-func TestEdgeEndpointPullSkipsTheRequestTimeout(t *testing.T) {
-	for method, want := range map[string]bool{http.MethodPost: true, http.MethodGet: false} {
-		if got := isStreamingRoute(httptest.NewRequest(method, "/v1/edge/runtime/endpoint-admissions", nil)); got != want {
-			t.Fatalf("%s endpoint pull: streaming=%v, want %v", method, got, want)
-		}
 	}
 }
 
