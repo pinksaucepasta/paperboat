@@ -125,7 +125,7 @@ func chooseRuleFrom(rules []RouteRule, index *ruleIndex, host, requestPath strin
 		}
 	}
 	var best routeCandidate
-	found := false
+	found, tied := false, false // tied: another rule is as good as best, so neither may win
 	for _, rule := range order {
 		if !routeAccepting(rule) {
 			continue
@@ -141,13 +141,16 @@ func chooseRuleFrom(rules []RouteRule, index *ruleIndex, host, requestPath strin
 		}
 		comparison := compareCandidates(candidate, best)
 		if comparison > 0 {
-			best = candidate
+			best, tied = candidate, false
 		} else if comparison == 0 {
-			return RouteRule{}, ErrMatchConflict
+			tied = true
 		}
 	}
 	if !found {
 		return RouteRule{}, ErrNoMatch
+	}
+	if tied {
+		return RouteRule{}, ErrMatchConflict
 	}
 	return best.rule, nil
 }
