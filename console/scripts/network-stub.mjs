@@ -267,7 +267,7 @@ export async function startNetworkStub() {
           ...answerFor(path),
           installer_base_url: "https://get.example.test",
           local_access_base_domain: domain,
-
+          ssh_endings: ["ssh.example.test", domain],
           tunnel_base_domain: "tunnel.example.test",
           runtime_base_domain: "run.example.test",
         })

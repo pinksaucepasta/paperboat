@@ -40,7 +40,7 @@ const answers: Record<string, () => unknown> = {
     sampleFor("GET /v1/billing/workspaces/personal", { state: "free", allowance_bytes: null, usage_bytes: 0, allowance_period_start: ago(60 * 24 * 3), allowance_period_end: new Date(Date.now() + 27 * 864e5).toISOString(), topups: [], limits: {}, can_manage: true, granted: false }),
   "/v1/billing/workspaces/personal/products": () => ({ items: [] }),
   "/v1/client-configuration": () => ({
-    version: "1", cli_verification_url: "https://example.test/cli", machines_url: "https://example.test/machines", abuse_mailbox: "abuse@example.test", issuer: "https://example.test",
+    version: "1", cli_verification_url: "https://example.test/cli", machines_url: "https://example.test/machines", support_email: "contact@example.test", issuer: "https://example.test",
     installer_base_url: "https://example.test", console_url: ORIGIN, local_access_base_domain: "local.example.test",
     tunnel_base_domain: "tunnel.example.test", runtime_base_domain: "runtime.example.test",
   }),

@@ -627,15 +627,15 @@ pair is build-host and database-test-host, and both run at Oracle Cloud (AS31898
 outage takes both; the fallback needs a host at a second provider to close it.
 
 Abuse and takedowns (edge abuse plan 3.6): anyone reports a link with `POST /v1/abuse-reports` (no account;
-the marketing form posts there; the abuse mailbox is server config `mail.abuse_mailbox`, served as
-`abuse_mailbox` in `GET /v1/client-configuration` for the marketing page and named in takedown mail); operators read `GET /v1/admin/abuse-reports`
+the marketing form posts there; the support email is server config `mail.support_email`, served as
+`support_email` in `GET /v1/client-configuration` for the marketing page and named in takedown mail); operators read `GET /v1/admin/abuse-reports`
 and take a hostname down with `POST /v1/admin/publications/{hostname}/block` (`Operator-Reason` = what the owner is told, `report_id` = the report,
 body `{"revision":1,"legal":false}`). The server withholds the name's ingress decisions, every edge answers
 the fixed takedown page (451 when legal, else 403) within one snapshot poll without contacting the origin, and
 the owning account is emailed. `.../unblock` restores it; the row stays as evidence. Target: phishing down
 within 1 h of a credible report in working hours, 24 h worst case.
 
-Public Suffix List (prerequisites shipped; the user files the request, with `mail.abuse_mailbox` as the
+Public Suffix List (prerequisites shipped; the user files the request, with `mail.support_email` as the
 abuse contact): list the configured temporary tunnel and
 tunnel base domains in the PSL private section, add the `_psl` TXT record the PSL maintainers ask for on
 each, and keep wildcard DNS per name. Paperboat sets no cookie on those domains: edge cookies are host-only

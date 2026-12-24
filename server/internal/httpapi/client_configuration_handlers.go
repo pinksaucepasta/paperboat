@@ -24,8 +24,8 @@ type clientConfigurationResponse struct {
 	Version            string   `json:"version"`
 	CLIVerificationURL string   `json:"cli_verification_url"`
 	MachinesURL        string   `json:"machines_url"`
-	// AbuseMailbox is where abuse is reported by email (the marketing abuse page shows it).
-	AbuseMailbox string `json:"abuse_mailbox,omitempty"`
+	// SupportEmail is the one address people write to; the site and the panels show it.
+	SupportEmail string `json:"support_email,omitempty"`
 	// PrivacyURL is the privacy policy page of the marketing site (mail.site_url); the mobile app's About page links it.
 	PrivacyURL string `json:"privacy_url,omitempty"`
 	// Features are the optional things this server has (shared/serverfeature). A client ignores a name it does not know.
@@ -78,7 +78,7 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 		RuntimeBaseDomain:     cfg.RuntimeBaseDomain,
 		CLIVerificationURL:    cfg.CLIAuth.VerificationURL,
 		MachinesURL:           cfg.CLIAuth.MachinesURL,
-		AbuseMailbox:          cfg.Mail.AbuseMailbox,
+		SupportEmail:          cfg.Mail.SupportEmail,
 		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
 		Features:              opts.Features,
 		PurchaseConsent:       opts.PurchaseConsent,

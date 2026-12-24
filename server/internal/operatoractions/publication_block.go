@@ -109,8 +109,8 @@ WHERE b.hostname=$1 AND u.email_verified AND u.primary_email<>''`, host).Scan(&a
 
 func blockedMessage(policy config.TransactionalMail, address, host, reason, reference string) transactionalmail.Message {
 	contact := "reply to this email"
-	if policy.AbuseMailbox != "" {
-		contact = "write to " + policy.AbuseMailbox
+	if policy.SupportEmail != "" {
+		contact = "write to " + policy.SupportEmail
 	}
 	return transactionalmail.Compose(policy, address, "Paperboat: "+host+" was disabled", transactionalmail.Content{
 		Heading: host + " was disabled",
