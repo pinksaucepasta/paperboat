@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react"
 import { ApiError, idempotencyKey, useApiQuery, useWorkspace, type Workspace } from "@/lib/api"
 import {
   billingProductsQuery,
+  yearlySaving,
   allowanceWindow,
   formatAllowance,
   planEnded,
@@ -32,6 +33,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
+import { YearlyLabel } from "@/components/billing/yearly-label"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { RememberedEmpty } from "@/components/remembered-empty"
@@ -249,7 +251,9 @@ function Plans({
 }) {
   const time = useTimeFormat()
   const subscribe = billing.granted
-  const [interval, intervalToggle] = usePlanInterval()
+  const [interval, intervalToggle] = usePlanInterval(
+    yearlySaving(products.data, workspace.kind === "team" ? "team_subscription" : "personal_subscription"),
+  )
   const terms = usePurchaseTerms()
   const loading = <PlansSkeleton team={workspace.kind === "team"} />
   if (products.isPending) return loading
@@ -362,7 +366,7 @@ const productCard = (product: BillingProduct) => ({
   extras: extras[product.catalog_type as keyof typeof extras] ?? [],
 })
 
-function usePlanInterval() {
+function usePlanInterval(off?: number) {
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
   const toggle = (
     <ToggleGroup
@@ -373,7 +377,7 @@ function usePlanInterval() {
     >
       {Object.entries(intervals).map(([value, label]) => (
         <ToggleGroupItem key={value} value={value}>
-          {label}
+          {value === "year" ? <YearlyLabel off={off} /> : label}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

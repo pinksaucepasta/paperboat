@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { useFeature } from "@/lib/features"
 import { idempotencyKey, meQuery, needsSso, useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
-import { billingLive, notLiveTitle } from "@/lib/billing"
+import { billingLive, billingProductsQuery, notLiveTitle, yearlySaving } from "@/lib/billing"
 import {
   answerInvitation,
   createPaidTeam,
@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
+import { YearlyLabel } from "@/components/billing/yearly-label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { SectionHeading } from "@/components/section"
@@ -253,6 +254,8 @@ function CreateTeamForm() {
   const terms = usePurchaseTerms()
   const sells = useFeature("billing")
   const paid = sells && billingLive.paidTeamCreate
+  const workspace = useWorkspace()
+  const products = useApiQuery({ ...billingProductsQuery(workspace), enabled: paid && Boolean(workspace) })
   // One operation per distinct order: changing the team, seats or interval is a new order.
   const key = useMemo(() => idempotencyKey(), [id, seats, period, terms]) // eslint-disable-line react-hooks/exhaustive-deps
   const valid = teamIdPattern.test(id)
@@ -320,7 +323,9 @@ function CreateTeamForm() {
             disabled={!paid}
           >
             <ToggleGroupItem value="month">Monthly</ToggleGroupItem>
-            <ToggleGroupItem value="year">Yearly</ToggleGroupItem>
+            <ToggleGroupItem value="year">
+              <YearlyLabel off={yearlySaving(products.data, "team_subscription")} />
+            </ToggleGroupItem>
           </ToggleGroup>
           <span className="text-xs text-muted-foreground">
             {paid
