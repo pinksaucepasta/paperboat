@@ -64,7 +64,7 @@ export function CliSessions() {
         <Skeleton className="my-0.5 h-4 w-32" />
         <Skeleton className="my-0.5 h-4 w-48" />
       </div>
-      <Skeleton className="h-7 w-16" />
+      <Skeleton className="h-8 w-16" />
     </div>
   ))
   return (
