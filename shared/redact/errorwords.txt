@@ -614,6 +614,7 @@ awaiting_enrollment
 awaiting_payment
 awaits
 away
+aws
 aws4_request
 back
 backend
