@@ -7,5 +7,5 @@ test/fixtures
 # Notes and docs are wrapped by hand.
 *.md
 
-# Formatting these changed the built pages (spaces appeared around inline text), so they stay as written.
+# prettier-plugin-astro adds visible spaces between inline elements.
 *.astro
