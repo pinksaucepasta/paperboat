@@ -54,6 +54,7 @@ function ViewerForm({ tunnel, policy, onSaved }: { tunnel: Tunnel; policy: Viewe
     return queryClient.invalidateQueries({ queryKey: ["tunnel", tunnel.id] })
   }
   const save = useMutation({
+    mutationKey: ["viewers", tunnel.id],
     mutationFn: (mutation: Parameters<typeof saveViewerPolicy>[1]) => saveViewerPolicy(tunnel.id, mutation),
     onSuccess: async () => {
       await refresh()

@@ -302,7 +302,8 @@ for (const { name: view, ...device } of views)
         pass(`${at}: the new tunnel's address is whole (${kind})`, await given.evaluate((e) => e.parentElement.scrollWidth <= e.parentElement.clientWidth))
         await shot(`ports-live-${kind}`)
         await dialog.getByRole("button", { name: "Done" }).click()
-        await page.getByRole("button", { name: `Copy ${ip}:24567` }).filter({ visible: true }).first().waitFor()
+        // A phone's list has no address column: there the tunnel's page, below, is where the address is shown.
+        if (view === "desktop") await page.getByRole("button", { name: `Copy ${ip}:24567` }).filter({ visible: true }).first().waitFor()
         await shot(`list-${kind}`)
         await named(placed.postDataJSON().name).getByRole("link").first().click()
         await change.waitFor()
@@ -314,7 +315,8 @@ for (const { name: view, ...device } of views)
       await page.goto(`${origin}/tunnels`)
       await named("quiet-lake-07").waitFor()
       pass(`${at}: temporary and lasting tunnels are in one list`, (await named("webhooks").count()) === 1 && !/\bpreviews?\b/i.test(await page.locator("body").innerText())) // the console never says it
-      pass(`${at}: one with no time limit ends when stopped, not at its renewed lease`, /until stopped/.test(await named("quiet-lake-07").innerText()))
+      // A phone's list has no status column.
+      if (view === "desktop") pass(`${at}: one with no time limit ends when stopped, not at its renewed lease`, /until stopped/.test(await named("quiet-lake-07").innerText()))
 
       // A web app on a machine somebody shares with you gets a temporary tunnel.
       await page.route(/\/v1\/machines(\?|$)/, async (route) => {
@@ -335,7 +337,8 @@ for (const { name: view, ...device } of views)
 
       // The one just made, from its row: refused under a name in use and at the plan's limit, then made permanent.
       const row = page.getByRole("row", { name: /fresh-breeze/ }).first()
-      const host = (await row.getByRole("button", { name: /^Copy / }).innerText()).trim()
+      // Read from the row also where its address column is hidden; the page below must show the same.
+      const host = (await row.getByRole("button", { name: /^Copy /, includeHidden: true }).getAttribute("aria-label")).replace(/^Copy /, "")
       await row.getByRole("button", { name: /^Actions for/ }).click()
       await page.getByRole("menuitem", { name: "Make permanent…" }).click()
       const keep = dialog.locator("#permanent-name")
@@ -402,8 +405,10 @@ for (const { name: view, ...device } of views)
       pass(`${at}: Ended is a filter that comes off`, (await page.locator("[data-filter=state]").count()) === 0)
 
       const grafana = named("grafana")
-      await grafana.getByRole("button", { name: "Copy grafana.tunnel.example.test" }).click()
-      pass(`${at}: an address copies itself`, (await page.evaluate(() => navigator.clipboard.readText())) === "grafana.tunnel.example.test")
+      if (view === "desktop") {
+        await grafana.getByRole("button", { name: "Copy grafana.tunnel.example.test" }).click()
+        pass(`${at}: an address copies itself`, (await page.evaluate(() => navigator.clipboard.readText())) === "grafana.tunnel.example.test")
+      }
       await grafana.getByRole("link").click()
       await page.waitForURL(`${origin}/tunnels/tunnel_t1`)
       pass(`${at}: a row opens its page`, true)
