@@ -80,10 +80,13 @@ func (m *Manager) recoverSessions(ctx context.Context) error {
 				session.exit.ExitedAt = *record.ExitedAt
 			}
 		}
-		if _, duplicate := m.sessions[record.ID]; duplicate || m.names[record.Name] != "" {
+		if _, duplicate := m.sessions[record.ID]; duplicate {
 			return ErrInvalidSession
 		}
-		m.sessions[record.ID], m.names[record.Name] = session, record.ID
+		m.sessions[record.ID] = session
+		if !m.nameTakenLocked(record.Name, record.ID) {
+			m.names[record.Name] = record.ID
+		}
 	}
 	return nil
 }

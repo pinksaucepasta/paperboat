@@ -60,7 +60,7 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 			return out, err
 		}
 		defer func() { resultErr = errors.Join(resultErr, durable.Close()) }()
-		records, err := durable.BoundedSessionMetadata(ctx, maxRetainedRecordsPerOwner, workloadbridge.MaxBodyBytes)
+		records, err := durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
 		if err != nil {
 			return out, err
 		}

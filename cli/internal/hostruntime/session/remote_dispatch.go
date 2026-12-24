@@ -597,7 +597,7 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 		if err := decodeRemoteRequest(body, &args); err != nil {
 			return nil, ErrInvalidSession
 		}
-		v0 := m.List()
+		v0 := WithoutOldestClosed(m.List())
 		return json.Marshal(struct{ V0 []Snapshot }{v0})
 	default:
 		return nil, ErrInvalidSession

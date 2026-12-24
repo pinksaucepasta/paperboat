@@ -3,7 +3,9 @@ package session
 import (
 	"context"
 	"io"
+	"slices"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
@@ -61,6 +63,38 @@ func (m *Manager) List() []Snapshot {
 	}
 	sort.Slice(snapshots, func(i, j int) bool { return snapshots[i].Name < snapshots[j].Name })
 	return snapshots
+}
+
+// MaxListedRecords is how many terminals a list has room for: the server takes no longer report from a machine
+// (usermachines maxTerminalStateObservations).
+const MaxListedRecords = 1024
+
+// WithoutOldestClosed is a list that fits. Closed terminals stay for 30 days and count towards nothing: the oldest of
+// them are left out, not deleted.
+func WithoutOldestClosed(snapshots []Snapshot) []Snapshot {
+	excess := len(snapshots) - MaxListedRecords
+	if excess <= 0 {
+		return snapshots
+	}
+	var closed []Snapshot
+	for _, snapshot := range snapshots {
+		if snapshot.State == Closed {
+			closed = append(closed, snapshot)
+		}
+	}
+	slices.SortFunc(closed, func(a, b Snapshot) int { return a.endedAt().Compare(b.endedAt()) })
+	leftOut := make(map[string]bool, excess)
+	for _, snapshot := range closed[:min(excess, len(closed))] {
+		leftOut[snapshot.ID] = true
+	}
+	return slices.DeleteFunc(snapshots, func(snapshot Snapshot) bool { return leftOut[snapshot.ID] })
+}
+
+func (s Snapshot) endedAt() time.Time {
+	if s.Exit == nil {
+		return time.Time{}
+	}
+	return s.Exit.ExitedAt
 }
 
 func (m *Manager) get(sessionID string) (*managedSession, error) {

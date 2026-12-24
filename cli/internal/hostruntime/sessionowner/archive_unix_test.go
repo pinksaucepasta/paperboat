@@ -135,8 +135,8 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if len(snapshots) != 1 || snapshots[0].ID != record.ID || snapshots[0].State != session.Closed {
 		t.Fatalf("closed history unavailable: count=%d error=%v", len(snapshots), remote.LastError())
 	}
-	if _, e = remote.Create(ctx, session.CreateRequest{ID: "collision", Name: record.Name, Command: routerShellCommand(shell, workspace, "exec sleep 60")}); !errors.Is(e, session.ErrSessionExists) {
-		t.Fatalf("history name admission: %v", e)
+	if _, e = remote.Create(ctx, session.CreateRequest{ID: "same-name", Name: record.Name, Command: routerShellCommand(shell, workspace, "exec sleep 60")}); e != nil {
+		t.Fatalf("the name of a closed terminal refused a new one: %v", e)
 	}
 	created, e := remote.Create(ctx, session.CreateRequest{ID: "new-terminal", Name: "fresh-name", Command: routerShellCommand(shell, workspace, "exec sleep 60")})
 	if e != nil {
