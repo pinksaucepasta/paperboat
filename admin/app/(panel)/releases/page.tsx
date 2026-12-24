@@ -12,14 +12,24 @@ import { CopyButton } from "@/components/copy-button"
 import { Button } from "@/components/ui/button"
 import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { formatCount, formatPlatform } from "@/lib/format"
-import { byVersion, type Request, type SignedDecision } from "@/lib/releases"
+import { byDecision, byVersion, requestFile, type Request, type SignedDecision } from "@/lib/releases"
 
 const systems = ["darwin", "linux", "windows"]
 
-const asked = (r: Request) => {
-  const where = `on ${targetName(r)}`
+const asked = (requests: Request[]) => {
+  const [r] = requests
+  const where = requests.length === 1 ? `on ${targetName(r)}` : `on ${requests.length} systems`
   if (r.action === "promote") return `Send ${r.version} to ${r.rollout_percentage}% ${where}`
   return `${r.action === "pause" ? "Pause" : r.action === "quarantine" ? "Stop" : "Withdraw"} ${r.version} ${where}`
+}
+
+function save(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 export default function ReleasesPage() {
@@ -43,21 +53,22 @@ function Releases() {
   return (
     <Page title="Releases">
       <NeedsAttention
-        items={(requests.data?.requests ?? [])
-          .filter((r) => r.status === "pending")
-          .map((r) => ({
-            key: r.id,
-            title: `Waits for signatures: ${asked(r)}`,
-            detail: "Send the request to the signers, then add the file they return.",
-            action: (
-              <span className="flex items-center gap-2">
-                <CopyButton value={JSON.stringify(r)} label="Copy the request" />
-                <Button size="lg" onClick={() => setDialog("sign")}>
-                  Add signed file
-                </Button>
-              </span>
-            ),
-          }))}
+        items={byDecision((requests.data?.requests ?? []).filter((r) => r.status === "pending")).map((group) => ({
+          key: group[0].id,
+          title: `Waits for signatures: ${asked(group)}`,
+          detail: `${group.length > 1 ? `${group.map(targetName).join("; ")}. ` : ""}Send the request to the signers, then add the file they return.`,
+          action: (
+            <span className="flex flex-wrap items-center gap-2">
+              <CopyButton value={requestFile(group)} label="Copy the request" />
+              <Button size="lg" variant="outline" onClick={() => save(`release-request-${group[0].version}-${group[0].action}.json`, requestFile(group))}>
+                Download request
+              </Button>
+              <Button size="lg" onClick={() => setDialog("sign")}>
+                Add signed file
+              </Button>
+            </span>
+          ),
+        }))}
       />
       {rollouts.isError && !rollouts.data ? (
         <ErrorBlock what="the current release" error={rollouts.error} retry={() => rollouts.refetch()} />

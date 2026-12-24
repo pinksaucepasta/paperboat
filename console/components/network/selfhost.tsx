@@ -2,7 +2,6 @@
 
 import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { toast } from "sonner"
 import { managesWorkspace, useApiQuery, type Workspace } from "@/lib/api"
 import {
   changeServer,
@@ -19,8 +18,10 @@ import {
   updateServer,
 } from "@/lib/network"
 import type { Role, Selfhost, Server } from "@/lib/selfhost"
+import { CommandBlock } from "@/components/command-block"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 
 /** The workspace's own servers, for the pages shared with the admin panel. */
 export function useSelfhost(workspace: Workspace | undefined): Selfhost {
@@ -97,7 +98,7 @@ export function RemoveServer({
         open={removing}
         onOpenChange={setRemoving}
         title={`Remove ${server.name}?`}
-        description={`${lost ? `${lost} ` : ""}It leaves this account only. pbh stays on the machine until someone runs “sudo pbh uninstall --remove-data” there.`}
+        description={`${lost ? `${lost} ` : ""}It leaves this account only.`}
         action="Remove node"
         pending="Removing…"
         confirmName={server.name}
@@ -105,11 +106,23 @@ export function RemoveServer({
           mutationFn: () => removeServer(scope, server),
           onSuccess: async () => {
             await source.refresh()
-            toast.success(`${server.name} removed`)
             onRemoved()
           },
         }}
       />
     </>
+  )
+}
+
+/** After Remove: what deletes Paperboat from the server itself, kept on screen until closed. */
+export function RemovedServerDialog({ name, onClose }: { name: string; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="gap-4 sm:max-w-md">
+        <DialogTitle>{name} removed</DialogTitle>
+        <p className="text-sm text-muted-foreground">pbh stays on the machine until someone runs this there:</p>
+        <CommandBlock command="sudo pbh uninstall --remove-data" />
+      </DialogContent>
+    </Dialog>
   )
 }

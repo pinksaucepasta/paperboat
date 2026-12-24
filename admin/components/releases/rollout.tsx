@@ -7,9 +7,10 @@ import { ChoiceField, LongField, optionsOf, TextField } from "@/components/field
 import { Facts, Panel } from "@/components/page"
 import { ActionMenu, type DialogControl, type RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
+import { Input } from "@/components/ui/input"
 import { operatorAction, type ActionHeaders, type Schemas } from "@/lib/api"
 import { count, formatCount, formatPlatform } from "@/lib/format"
-import { aheadOf, isVersion, latestDecisions, releaseFile, type Decision, type SignedDecision } from "@/lib/releases"
+import { aheadOf, isVersion, joinFiles, latestDecisions, releaseFiles, type Decision, type SignedDecision } from "@/lib/releases"
 import { useTimeFormat } from "@/lib/use-time-format"
 
 type Rollout = Schemas["OperatorFleetRollout"]
@@ -96,19 +97,33 @@ export function RollOutDialog({ latest, signed, ...control }: { latest?: string;
 /** Add the file the signers returned; it is acted on at once. */
 export function SignedFileDialog(control: DialogControl) {
   const [text, setText] = useState("")
-  const file = releaseFile(text)
+  const files = releaseFiles(text)
+  const wrong = text.trim() !== "" && !files
   return (
     <ActionDialog
       {...control}
       wide
       title="Add the signed file"
       description="Machines act on it at once. Only a newer signed decision replaces it."
-      target={file?.release_id ?? "release"}
+      target={files?.[0].release_id ?? "release"}
       submitLabel="Add"
-      valid={file !== undefined}
-      run={(h) => operatorAction("POST", "/v1/admin/release-authority/bundles", h, file)}
+      valid={files !== undefined}
+      // One at a time, each with its own retry key: trying again after a failure repeats none of those already taken.
+      run={async (h) => {
+        for (const [i, file] of files!.entries()) await operatorAction("POST", "/v1/admin/release-authority/bundles", { ...h, target: file.release_id, key: `${h.key}-${i}`.slice(0, 128) }, file)
+      }}
     >
-      <LongField label="Signed file" value={text} onChange={setText} rows={8} className="font-mono text-xs" spellCheck={false} wrong={text.trim() !== "" && !file} hint={text.trim() !== "" && !file ? "This is not a signed release file." : "Paste all of it."} />
+      <Input
+        type="file"
+        accept=".json,application/json"
+        multiple
+        aria-label="Choose the signed file"
+        onChange={async (e) => {
+          const chosen = [...(e.target.files ?? [])]
+          if (chosen.length > 0) setText(joinFiles(await Promise.all(chosen.map((f) => f.slice(0, 640 << 10).text()))))
+        }}
+      />
+      <LongField label="Signed file" value={text} onChange={setText} rows={8} className="font-mono text-xs" spellCheck={false} wrong={wrong} hint={wrong ? "This is not a signed release file." : "Choose the file, or paste all of it."} />
     </ActionDialog>
   )
 }

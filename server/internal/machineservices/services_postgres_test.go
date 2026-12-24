@@ -580,11 +580,67 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 		t.Fatalf("waking twice: %v", e)
 	}
 	requests, e = f.s.LANRequests(f.ctx, f.machine)
-	if e != nil || requests.Discovery != nil || !reflect.DeepEqual(requests.Wakes, []wire.WakeRequest{{ServiceID: cam.ID, MAC: "aa:bb:cc:dd:ee:02", Target: "192.168.1.20"}}) {
+	if e != nil || requests.Discovery != nil || len(requests.Wakes) != 1 {
 		t.Fatalf("wake requests %+v %v", requests, e)
+	}
+	woken := requests.Wakes[0]
+	if woken.ServiceID != cam.ID || woken.MAC != "aa:bb:cc:dd:ee:02" || woken.Target != "192.168.1.20" || !reflect.DeepEqual(woken.Ports, []int{8081}) {
+		t.Fatalf("wake request %+v", woken)
+	}
+	if w := f.get(cam.ID).Wake; w == nil || w.State != wire.WakeWaiting || !w.RequestedAt.Equal(woken.RequestedAt) {
+		t.Fatalf("waking %+v", w)
+	}
+	outcome := wire.WakeReport{ServiceID: cam.ID, RequestedAt: woken.RequestedAt, Answered: true}
+	if e = f.s.RecordWake(f.ctx, f.machine+"-other", outcome); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("wake result from another machine: %v", e)
+	}
+	if e = f.s.RecordWake(f.ctx, f.machine, outcome); e != nil {
+		t.Fatal(e)
+	}
+	if w := f.get(cam.ID).Wake; w == nil || w.State != wire.WakeOn {
+		t.Fatalf("woken %+v", w)
 	}
 	if requests, e = f.s.LANRequests(f.ctx, f.machine); e != nil || len(requests.Wakes) != 0 {
 		t.Fatalf("wake handed over twice: %+v %v", requests, e)
+	}
+	// A host published while its device was off has no MAC: the publishing machine is asked for it, and only its
+	// answer for that target is stored, once. A later scan that sees the address teaches it too.
+	box := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "box", Target: "192.168.1.30", Ports: "22", MachineID: f.machine})
+	tv := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "tv", Target: "192.168.1.31", Ports: "22", MachineID: f.machine})
+	requests, e = f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || len(requests.MACs) != 2 {
+		t.Fatalf("unknown MACs %+v %v", requests, e)
+	}
+	learned := wire.LearnedMAC{ServiceID: box.ID, Target: "192.168.1.30", MAC: "aa:bb:cc:dd:ee:30"}
+	if e = f.s.RecordMAC(f.ctx, f.machine+"-other", learned); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("MAC from another machine: %v", e)
+	}
+	wrong := learned
+	wrong.Target = "192.168.1.31"
+	if e = f.s.RecordMAC(f.ctx, f.machine, wrong); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("MAC for another address: %v", e)
+	}
+	for _, mac := range []string{learned.MAC, "aa:bb:cc:dd:ee:99"} {
+		learned.MAC = mac
+		if e = f.s.RecordMAC(f.ctx, f.machine, learned); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if got := f.get(box.ID).MAC; got != "aa:bb:cc:dd:ee:30" {
+		t.Fatalf("learned MAC %q", got)
+	}
+	f.exec(`UPDATE paperboat.machine_lan_discoveries SET requested_at=now()-interval '1 minute' WHERE machine_id=$1`, f.machine)
+	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); e != nil {
+		t.Fatal(e)
+	}
+	requests, _ = f.s.LANRequests(f.ctx, f.machine)
+	if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
+		{IP: "192.168.1.31", MAC: "aa:bb:cc:dd:ee:31", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now},
+	}}); e != nil {
+		t.Fatal(e)
+	}
+	if got := f.get(tv.ID).MAC; got != "aa:bb:cc:dd:ee:31" {
+		t.Fatalf("scanned MAC %q", got)
 	}
 	// A failed scan keeps no neighbours; an offline machine is not asked.
 	f.exec(`UPDATE paperboat.machine_lan_discoveries SET requested_at=now()-interval '1 minute' WHERE machine_id=$1`, f.machine)
@@ -602,6 +658,9 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	f.exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, f.machine)
 	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); !errors.Is(e, machineservices.ErrMachineOffline) {
 		t.Fatalf("offline machine: %v", e)
+	}
+	if e = f.s.WakeService(f.ctx, f.owner, f.personal, nas.ID); !errors.Is(e, machineservices.ErrMachineOffline) {
+		t.Fatalf("wake through an offline machine: %v", e)
 	}
 }
 

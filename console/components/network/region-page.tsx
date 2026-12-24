@@ -9,7 +9,7 @@ import { useNow } from "@/lib/use-now"
 import { useShellState } from "@/lib/use-shell-state"
 import { RemoveRegionAction, RenameRegionDialog } from "@/components/network/region-dialogs"
 import { NodeShare } from "@/components/network/node-sharing"
-import { RemoveServer, useSelfhost } from "@/components/network/selfhost"
+import { RemovedServerDialog, RemoveServer, useSelfhost } from "@/components/network/selfhost"
 import { ServerTable } from "@/components/network/server-table"
 import { AddServerDialog } from "@/components/selfhost/add-dialog"
 import { ServerPanel } from "@/components/selfhost/server-panel"
@@ -33,6 +33,7 @@ export function RegionPage({ id }: { id?: string }) {
   const now = useNow()
   const [dialog, setDialog] = useShellState<"rename" | "remove" | "add" | undefined>("network/region-page.tsx:dialog")
   const [open, setOpen] = useShellState("network/region-page.tsx:server", "")
+  const [removed, setRemoved] = useShellState("network/region-page.tsx:removed", "")
   const enabled = Boolean(workspace) && id !== undefined
   const regions = useApiQuery({ ...regionsQuery(scope), enabled })
   const all = useApiQuery({ ...serversQuery(scope), enabled })
@@ -145,12 +146,22 @@ export function RegionPage({ id }: { id?: string }) {
               status={serverState(selected, now)}
               share={<NodeShare scope={scope} server={selected} />}
               remove={
-                <RemoveServer source={source} scope={scope} server={selected} servers={all.data ?? []} onRemoved={() => setOpen("")} />
+                <RemoveServer
+                  source={source}
+                  scope={scope}
+                  server={selected}
+                  servers={all.data ?? []}
+                  onRemoved={() => {
+                    setOpen("")
+                    setRemoved(selected.name)
+                  }}
+                />
               }
             />
           )}
         </SheetContent>
       </Sheet>
+      {removed && <RemovedServerDialog name={removed} onClose={() => setRemoved("")} />}
       {region && dialog === "rename" && (
         <RenameRegionDialog scope={scope} region={region} onClose={() => setDialog(undefined)} />
       )}

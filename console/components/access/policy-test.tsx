@@ -1,6 +1,7 @@
 "use client"
 
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query"
+import Link from "next/link"
 import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
 import {
   actionLabels,
@@ -209,8 +210,10 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
           </span>
           {decision.allowed && decision.key_delivered === false && (
             <span data-key-delivered="false">
-              The team ENV key isn’t delivered to them yet: a key holder runs{" "}
-              <code className="font-mono text-code">pb env grants sync</code>.
+              The team ENV key isn’t delivered to them yet.{" "}
+              <Link href="/environment/settings" className="underline underline-offset-2">
+                Give them the key
+              </Link>
             </span>
           )}
           <span>

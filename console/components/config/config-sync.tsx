@@ -25,9 +25,10 @@ import {
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
-import { ConfigRepositories } from "@/components/config/repositories"
+import { ConfigRepositories, ConnectDialog } from "@/components/config/repositories"
+import { applyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
 import { TeamRepositories } from "@/components/config/team-repositories"
-import { SyncActions } from "@/components/config/sync-actions"
+import { canApprove, canForce, SyncActions } from "@/components/config/sync-actions"
 import { useListScope } from "@/components/list-scope"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Detail } from "@/components/detail"
@@ -111,9 +112,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
 
   if (scope) {
     return environments[0] ? (
-      <MachineSync environment={environments[0]} />
+      <MachineSync environment={environments[0]} machine={machine} />
     ) : (
-      <NotSetUp name={machine?.alias ?? "This machine"} />
+      <NotSetUp name={machine?.alias ?? "This machine"} machine={machine} />
     )
   }
   return (
@@ -146,7 +147,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   )
 }
 
-function NotSetUp({ name }: { name?: string }) {
+function NotSetUp({ name, machine }: { name?: string; machine?: Machine }) {
   return (
     <Empty className="py-16">
       <EmptyHeader>
@@ -155,11 +156,12 @@ function NotSetUp({ name }: { name?: string }) {
         </EmptyMedia>
         <EmptyTitle>{name ? `${name} doesn’t sync config` : "No machine syncs config yet"}</EmptyTitle>
         <EmptyDescription>
-          Keep your shell and editor settings in a Git repository, the same on every machine. Set it up on a machine:
+          Keep your shell and editor settings in a Git repository, the same on every machine.
+          {!machine && " Set it up on a machine:"}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent className="w-full max-w-sm">
-        <CommandBlock command="pb config sync init" />
+        {machine ? <StartSync machine={machine} /> : <CommandBlock command="pb config sync init" />}
         <SchemaHelp file="config-sync" />
       </EmptyContent>
     </Empty>
@@ -193,10 +195,9 @@ function AllMachines(props: {
                 ? "Files on a machine changed in two places"
                 : `Files on ${conflicted} machines changed in two places`}
             </p>
-            <p className="text-muted-foreground">{conflictNote}</p>
-            <div className="mt-2">
-              <CommandBlock command="pb config conflict" />
-            </div>
+            <p className="text-muted-foreground">
+              These files changed on the machine and in the repository. Open the machine to choose which to keep.
+            </p>
           </div>
         </div>
       )}
@@ -355,7 +356,7 @@ function MachineTable(props: {
   )
 }
 
-function MachineSync({ environment }: { environment: ConfigEnvironment }) {
+function MachineSync({ environment, machine }: { environment: ConfigEnvironment; machine?: Machine }) {
   const workspace = useWorkspace()?.id ?? "personal"
   const source = environment.source
   const state = syncState(environment)
@@ -365,10 +366,15 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
   const rule = useQuery(configRuleQuery(environment.machine_id, workspace)).data
   // A policy that keeps the machine to its rule's repository leaves no other to choose.
   const locked = rule?.matched && !rule.allow_other_repository
+  // Keeping one side of a conflict is explained once, above the conflicts.
   const actions = actionLabels(
-    (environment.recovery_actions ?? []).filter((action) => !(locked && action === "choose_repository")),
+    (environment.recovery_actions ?? []).filter(
+      (action) =>
+        !(locked && action === "choose_repository") && !(conflicts.length && action.startsWith("keep_")),
+    ),
   )
   const detail = errorDetail(environment)
+  const mine = useOwnMachine(machine)
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-1.5">
@@ -404,19 +410,40 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
         </dl>
       </section>
 
-      <PolicyRule machineId={environment.machine_id} workspace={workspace} source={source} />
+      {machine && !environment.repository_name && (
+        <section className="flex flex-col gap-3">
+          <SectionHeading title="Start syncing" />
+          <StartSync machine={machine} />
+        </section>
+      )}
+
+      <PolicyRule
+        machineId={environment.machine_id}
+        workspace={workspace}
+        source={source}
+        mine={mine}
+        // Without a repository yet, Start syncing above already has the command.
+        apply={environment.repository_name ? applyCommand(environment.alias) : undefined}
+      />
 
       <SyncActions environment={environment} />
 
       {conflicts.length > 0 && (
-        <PathList title="Conflicts" paths={conflicts} note={conflictNote} command="pb config conflict" />
+        <PathList
+          title="Conflicts"
+          paths={conflicts}
+          note={`These files changed on the machine and in the repository. To choose file by file, run this on the machine with --keep machine or --keep repository.${
+            canForce(environment) ? " Pull or Push above replaces every file instead." : ""
+          }`}
+          command={`pb config conflict resolve ${environment.alias} <path> --keep repository`}
+        />
       )}
       {review.length > 0 && (
         <PathList
           title="Waiting for approval"
           paths={review}
-          note="Repository changes waiting for approval on the machine:"
-          command="pb config approve"
+          note={canApprove(environment) ? undefined : "Repository changes waiting for approval on the machine:"}
+          command={canApprove(environment) ? undefined : "pb config approve"}
         />
       )}
       {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
@@ -446,7 +473,9 @@ function MachineSyncSkeleton() {
 }
 
 /** The policy rule that picks this machine's repository, when one matches. */
-function PolicyRule({ machineId, workspace, source }: { machineId: string; workspace: string; source?: string }) {
+function PolicyRule(props: { machineId: string; workspace: string; source?: string; mine: boolean; apply?: string }) {
+  const { machineId, workspace, source, mine, apply } = props
+  const [connecting, setConnecting] = useState(false)
   const rule = useQuery(configRuleQuery(machineId, workspace)).data
   if (!rule?.matched) return null
   return (
@@ -470,17 +499,28 @@ function PolicyRule({ machineId, workspace, source }: { machineId: string; works
           This machine uses its recipe’s repository, which comes before the rule.
         </p>
       )}
-      {rule.state === "connect_on_apply" && (
+      {rule.state === "connect_on_apply" && !mine && (
+        <p className="text-sm text-muted-foreground">
+          The repository isn’t connected yet. Its owner’s apply connects it.
+        </p>
+      )}
+      {rule.state === "connect_on_apply" && mine && (
         <>
-          <p className="text-sm text-muted-foreground">The repository isn’t connected yet. Connect it and apply:</p>
-          <CommandBlock command="pb config sync apply" />
+          <p className="text-sm text-muted-foreground">
+            The repository isn’t connected yet. Applying connects it, or connect it first.
+          </p>
+          <Button variant="outline" size="lg" className="self-start" onClick={() => setConnecting(true)}>
+            Connect a repository
+          </Button>
+          {connecting && (
+            <ConnectDialog url={rule.repository} branch={rule.branch} onClose={() => setConnecting(false)} />
+          )}
+          {apply && <CommandBlock command={apply} />}
         </>
       )}
     </section>
   )
 }
-
-const conflictNote = "These files changed on the machine and in the repository. Choose which to keep on the machine:"
 
 function PathList({
   title,

@@ -35,8 +35,8 @@ export function PolicyEditor({
   workspace: string
   policy: Policy
   text: string
-  /** The text is the saved file with one rule added by a link ("Allow others"). */
-  added?: boolean
+  /** The list a link ("Allow others", "Assign machines") added one rule to; the text is the saved file plus that rule. */
+  added?: "rules" | "config_sync"
   onChange: (text: string) => void
   onSaved: () => void
 }) {
@@ -98,7 +98,9 @@ export function PolicyEditor({
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
       {added && (
         <p className="text-sm" role="status">
-          A rule for every member was added at the top of “rules”. Change who it is for, then review and save.
+          {added === "rules"
+            ? "A rule for every member was added at the top of “rules”. Change who it is for, then review and save."
+            : "A rule for every machine was added at the top of “config_sync”. Change which machines it is for, then review and save."}
           {workspace !== "personal" &&
             (parsePolicy(text) as { allow_private_access?: boolean } | undefined)?.allow_private_access !== true &&
             text.includes('"private_access"') &&

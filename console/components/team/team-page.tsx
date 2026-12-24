@@ -1,6 +1,6 @@
 "use client"
 
-import { CircleNotchIcon, EnvelopeSimpleIcon, MinusIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react"
+import { EnvelopeSimpleIcon, MinusIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { confirmFor, PaymentConfirming, PaymentLate } from "@/components/billing/payment-pending"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { YearlyLabel } from "@/components/billing/yearly-label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -52,7 +53,7 @@ export function TeamPage() {
 /**
  * Back from Checkout (`?created=<team>`): the team exists once the payment webhook lands, a moment
  * after the redirect. Refreshes the workspace list until it shows up, then opens the team.
- * Returns the team being confirmed, or undefined.
+ * Returns the team being confirmed (`late` once the page stopped asking by itself), or undefined.
  */
 function useConfirmedTeam(workspaceIds: string[] | undefined) {
   const queryClient = useQueryClient()
@@ -61,7 +62,7 @@ function useConfirmedTeam(workspaceIds: string[] | undefined) {
     () => new URLSearchParams(window.location.search).get("created"),
     () => null,
   )
-  const [gaveUp, setGaveUp] = useState(false)
+  const [late, setLate] = useState(false)
   const arrived = Boolean(created && workspaceIds?.includes(created))
   useEffect(() => {
     if (!created) return
@@ -71,14 +72,18 @@ function useConfirmedTeam(workspaceIds: string[] | undefined) {
       return
     }
     const timer = setInterval(() => queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey }), 2000)
-    // Stop waiting after a minute; the team still appears in the list once it exists.
-    const stop = setTimeout(() => setGaveUp(true), 60_000)
+    // Stop asking after a while and say so; the team still appears in the list once it exists.
+    const stop = setTimeout(() => {
+      clearInterval(timer)
+      setLate(true)
+    }, confirmFor)
     return () => {
       clearInterval(timer)
       clearTimeout(stop)
     }
   }, [created, arrived, queryClient])
-  return created && !arrived && !gaveUp ? created : undefined
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
+  return created && !arrived ? { team: created, late, refresh } : undefined
 }
 
 /** In Personal: the teams you belong to, invitations waiting for you, and creating a team. */
@@ -140,11 +145,14 @@ function Teams() {
         </section>
       )}
 
-      {confirming && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <CircleNotchIcon className="size-4 animate-spin" /> Confirming payment for {confirming}…
-        </p>
-      )}
+      {confirming &&
+        (confirming.late ? (
+          <PaymentLate team={confirming.team} onRefresh={confirming.refresh} />
+        ) : (
+          <div className="text-sm">
+            <PaymentConfirming team={confirming.team} />
+          </div>
+        ))}
 
       <section className="flex flex-col gap-3">
         <SectionHeading title="Your teams" />

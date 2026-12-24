@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { aheadOf, byVersion, isVersion, latestDecisions, releaseFile, type SignedDecision } from "@/lib/releases"
+import { aheadOf, byDecision, byVersion, isVersion, joinFiles, latestDecisions, releaseFiles, requestFile, type Request, type SignedDecision } from "@/lib/releases"
 
 const signed = (policy_revision: number, over: Partial<SignedDecision> = {}): SignedDecision => ({ id: `b${policy_revision}`, release_id: "rel_2026.12.1.1", action: "promote", version: "2026.12.1.1", platform: "linux", architecture: "amd64", rollout_percentage: 10, imported_at: "", policy_revision, ...over })
 
@@ -14,9 +14,21 @@ describe("releases", () => {
     expect(aheadOf(signed(0), all)).toBe(4)
     expect(aheadOf(signed(0, { version: "2026.12.2.1" }), all)).toBe(1)
   })
-  test("only a JSON object that names its release is a signed file", () => {
-    expect(releaseFile('{"release_id":"rel_1","signatures":[]}')?.release_id).toBe("rel_1")
-    for (const text of ["", "[]", "{", "null", '{"release_id":1}']) expect(releaseFile(text)).toBeUndefined()
+  test("only JSON objects that name their release are signed files", () => {
+    expect(releaseFiles('{"release_id":"rel_1","signatures":[]}')).toEqual([{ release_id: "rel_1", signatures: [] } as never])
+    expect(releaseFiles('[{"release_id":"rel_1"},{"release_id":"rel_2"}]')?.map((f) => f.release_id)).toEqual(["rel_1", "rel_2"])
+    for (const text of ["", "[]", "{", "null", '{"release_id":1}', '[{"release_id":"rel_1"},{}]']) expect(releaseFiles(text)).toBeUndefined()
+  })
+  test("several answer files are read as one list, and a wrong one is not dropped", () => {
+    expect(releaseFiles(joinFiles(['{"release_id":"rel_1"}', '[{"release_id":"rel_2"}]']))?.length).toBe(2)
+    expect(releaseFiles(joinFiles(['{"release_id":"rel_1"}', "junk"]))).toBeUndefined()
+  })
+  test("one decision on several systems is one request file", () => {
+    const request = (architecture: string, action: Request["action"] = "promote") => ({ ...signed(1, { architecture, action }), status: "pending", created_at: "" })
+    const groups = byDecision([request("amd64"), request("arm64"), request("amd64", "pause")])
+    expect(groups.map((g) => g.length)).toEqual([2, 1])
+    expect(JSON.parse(requestFile(groups[0]))).toHaveLength(2)
+    expect(JSON.parse(requestFile(groups[1])).action).toBe("pause")
   })
   test("one row per version over all systems", () => {
     const row = (version: string, platform: string, machines: number, official = true) => ({ version, platform, machines, official, online: 1, users: 1, teams: 0 })

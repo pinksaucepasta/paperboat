@@ -43,9 +43,17 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
 
   if (updateNeedsAttention(machine)) {
     return (
-      <Hint label="Update needs attention">
-        <WarningCircleIcon className="size-4 text-destructive" />
-      </Hint>
+      <>
+        <Hint label="Update needs attention" onClick={() => setOpen(true)}>
+          <WarningCircleIcon className="size-4 text-destructive" />
+        </Hint>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent className="gap-4 sm:max-w-md">
+            <DialogTitle>Update {machine.alias}</DialogTitle>
+            <AttentionSteps />
+          </DialogContent>
+        </Dialog>
+      </>
     )
   }
   const view = updateView(update)
@@ -109,11 +117,20 @@ export function UpdateAttention({ machine }: { machine: Machine }) {
           <WarningCircleIcon className="size-4 text-destructive" />
           Update needs attention
         </h2>
-        <p className="text-sm text-muted-foreground">
-          The last update didn’t finish and this machine couldn’t recover on its own. Run this on the machine to
-          install the current release.
-        </p>
       </div>
+      <AttentionSteps />
+    </div>
+  )
+}
+
+/** Why the update stopped and the one command that fixes it: the machine page's panel and the list's dialog. */
+function AttentionSteps() {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted-foreground">
+        The last update didn’t finish and this machine couldn’t recover on its own. Run this on the machine to install
+        the current release.
+      </p>
       <CommandBlock command="pb update" />
     </div>
   )
