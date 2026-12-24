@@ -28,4 +28,12 @@ func TestTeamSSORequiredMapsEverywhere(t *testing.T) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 	}
+	// These learn it from the team, whether or not the request names a workspace.
+	for name, write := range map[string]func(http.ResponseWriter, *http.Request, error){"browser access": browserAccessError, "inspector": inspectorError} {
+		w := httptest.NewRecorder()
+		write(w, httptest.NewRequest("POST", "/v1/browser-access/issue", nil), teams.ErrSSORequired)
+		if w.Code != 403 || !strings.Contains(w.Body.String(), `"team_sso_required"`) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
 }

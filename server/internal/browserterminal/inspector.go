@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -37,7 +38,7 @@ func (a MachineAuthorizer) ResolveInspector(ctx context.Context, userID, credent
 	}
 	credential, err := a.Inspector.ResolveBrowserCredential(ctx, userID, credentialID)
 	if err != nil {
-		if inspectaccess.IsExactExpectedRejection(err) {
+		if err != teams.ErrSSORequired && inspectaccess.IsExactExpectedRejection(err) {
 			return Decision{}, ErrForbidden
 		}
 		return Decision{}, err

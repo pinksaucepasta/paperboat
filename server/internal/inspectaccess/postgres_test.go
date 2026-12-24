@@ -229,6 +229,25 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 			t.Fatalf("team credential used with a token of %q = %v", pin, err)
 		}
 	}
+	// Who holds it through a team needs that team's SSO sign-in, for a new one and to keep one open.
+	exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team)
+	_, issued := issue(mate, "tunnel", tunnel, route, "inspect")
+	_, opened := svc.ResolveBrowserCredential(ctx, mate, mateTunnel.CredentialID)
+	_, used := authorize(owner, mateTunnel.Token, "tunnel", tunnel, route, "inspect")
+	_, found := svc.Targets(ctx, mate, tunnel, "inspect")
+	for what, err := range map[string]error{"issue": issued, "open": opened, "use": used, "targets": found} {
+		if err != teams.ErrSSORequired {
+			t.Errorf("%s with the SSO sign-in due: %v", what, err)
+		}
+	}
+	if _, err := issue(owner, "tunnel", tunnel, route, "inspect"); err != nil {
+		t.Errorf("the owner of the tunnel is asked for the team's SSO: %v", err)
+	}
+	exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, team, mate)
+	if _, err := issue(mate, "tunnel", tunnel, route, "inspect"); err != nil {
+		t.Errorf("after the SSO sign-in: %v", err)
+	}
+	exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, team)
 	if renewed, err := svc.Renew(ctx, owner, ownerTunnel.CredentialID, 5*time.Minute); err != nil || renewed.Before(ownerTunnel.ExpiresAt) {
 		t.Fatalf("tunnel renew=%v err=%v", renewed, err)
 	}

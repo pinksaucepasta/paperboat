@@ -127,3 +127,11 @@ test("the page's HTML is the brand screen with a spinner, not a blank page, unti
   expect(html).toContain("brand-bar")
   expect(html).toContain("animate-spin")
 })
+
+test("a member whose team's SSO sign-in is due is led to it and back to the same tunnel", () => {
+  const page = renderToStaticMarkup(
+    <Problem error={new ApiError(403, "team_sso_required", "Use SSO.")} transaction="t1" />,
+  )
+  expect(page).toContain("Sign in with your company’s SSO")
+  expect(page).toContain("/.paperboat/access/login?switch=1&amp;transaction_id=t1")
+})
