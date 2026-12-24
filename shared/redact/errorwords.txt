@@ -7240,8 +7240,6 @@ sessionname
 sessionowner
 sessions
 sessions_and_tokens_to_revoke
-sessions_per_account
-sessions_per_token
 sessions_revoked
 sessions_snapshot
 set
