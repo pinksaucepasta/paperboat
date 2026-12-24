@@ -4,6 +4,8 @@ import { useState } from "react"
 import { BlockDialog } from "@/components/abuse/block-dialogs"
 import { ActionDialog } from "@/components/action-dialog"
 import { DataTable, Name } from "@/components/data-table"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/dialog"
+import { Facts } from "@/components/page"
 import { Owner, personName } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
 import { copyAction, type RowAction } from "@/components/row-menu"
@@ -14,6 +16,10 @@ import { useCursorList } from "@/lib/paging"
 import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 
 type Block = Schemas["OperatorBlock"]
+
+const reasonOf = (b: Block) => (b.legal ? `${b.reason} (asked for by a court or authority)` : b.reason)
+const ownerOf = (b: Block, people: boolean) => (b.kind === "ip" ? "Anyone using it" : b.owner ? (people ? <Owner person={b.owner} /> : personName(b.owner)) : "Nobody")
+const untilOf = (b: Block) => (b.expires_at ? <Time iso={b.expires_at} relative /> : b.running ? "No end" : "Ended")
 
 function unblock(b: Block): RowAction {
   return {
@@ -35,6 +41,7 @@ export function Blocked() {
   const [typed, setTyped, q] = useUrlSearch("q")
   const [state, setState] = useUrlParam("state")
   const [adding, setAdding] = useState(false)
+  const [open, setOpen] = useState<Block>()
   const list = useCursorList<Data<"/v1/admin/blocks">>("/v1/admin/blocks", { q, state })
   return (
     <div className="flex flex-col gap-3">
@@ -54,14 +61,33 @@ export function Blocked() {
         empty={q ? "Nothing blocked matches." : state ? "Nothing was unblocked yet." : "Nothing is blocked."}
         actions={(b) => [copyAction(b.kind === "ip" ? "IP" : "address", b.value), ...(b.running && (b.kind === "address" || admin) ? [unblock(b)] : [])]}
         columns={[
-          { header: "Blocked", cell: (b) => <Name title={b.value} /> },
-          { header: "Reason", className: "hidden w-1/5 sm:table-cell", cell: (b) => (b.legal ? `${b.reason} (asked for by a court or authority)` : b.reason) },
-          { header: "Owner", className: "hidden w-36 lg:table-cell", cell: (b) => (b.kind === "ip" ? "Anyone using it" : b.owner ? people ? <Owner person={b.owner} /> : personName(b.owner) : "Nobody") },
+          { header: "Blocked", cell: (b) => <Name title={b.value} onOpen={() => setOpen(b)} /> },
+          { header: "Reason", className: "hidden w-1/5 sm:table-cell", cell: reasonOf },
+          { header: "Owner", className: "hidden w-36 lg:table-cell", cell: (b) => ownerOf(b, people) },
           { header: "By", className: "hidden w-36 xl:table-cell", cell: (b) => b.blocked_by || "Paperboat" },
-          { header: "Until", className: "hidden w-32 sm:table-cell", cell: (b) => (b.expires_at ? <Time iso={b.expires_at} relative /> : b.running ? "No end" : "Ended") },
+          { header: "Until", className: "hidden w-32 sm:table-cell", cell: untilOf },
           { header: "Since", className: "w-32", cell: (b) => <Time iso={b.created_at} relative /> },
         ]}
       />
+      {open && (
+        <Dialog open onOpenChange={(shown) => !shown && setOpen(undefined)}>
+          <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="wrap-anywhere">{open.value}</DialogTitle>
+            </DialogHeader>
+            <Facts
+              single
+              rows={[
+                ["Reason", reasonOf(open)],
+                ["Owner", ownerOf(open, people)],
+                ["By", open.blocked_by || "Paperboat"],
+                ["Since", <Time key="s" iso={open.created_at} />],
+                ["Until", untilOf(open)],
+              ]}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       {adding && <BlockDialog admin={admin} open onOpenChange={setAdding} />}
     </div>
   )
