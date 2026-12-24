@@ -51,6 +51,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
 var version = "development"
@@ -514,7 +515,11 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		reporter.ObserveFailure(ctx, "browser_terminal_stream", cause)
 	}
 	tunnelWake := make(chan struct{}, 1)
-	runtimeWorker := &edgeruntime.RuntimeCarrierWorker{Ready: nodeReady, OnTunnelsChanged: func() {
+	accessChanges := &edgehttp.AccessChanges{}
+	var browserAccess *edgehttp.BrowserAccess
+	runtimeWorker := &edgeruntime.RuntimeCarrierWorker{Ready: nodeReady, OnTunnelsChanged: func(changed runtimeattachment.TunnelChanges) {
+		browserAccess.ForgetAnswers(changed.RouteIDs, changed.Everything)
+		accessChanges.Changed(changed.RouteIDs, changed.Everything)
 		client.RoutesChanged() // the wake's route pull must ask the server, not reuse an "unchanged" answer
 		select {
 		case tunnelWake <- struct{}{}:
@@ -691,9 +696,8 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	})
 	privateConnections := edgehttp.NewPrivateAccessConnectionRegistry()
 	privateConnections.Revalidate = revalidatePrivate
-	var browserAccess *edgehttp.BrowserAccess
 	if deployment.BrowserAccessEnabled {
-		browserAccess = &edgehttp.BrowserAccess{Authority: &control.BrowserAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, SignInTimeout: deployment.ControlTimeout,
+		browserAccess = &edgehttp.BrowserAccess{Changes: accessChanges, Authority: &control.BrowserAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, SignInTimeout: deployment.ControlTimeout,
 			OnFailure: func(ctx context.Context, cause error) { reportInternalFailure(ctx, reporter, cause) }}
 		publicTCP.SetBrowserAccess(browserAccess)
 	}
@@ -738,6 +742,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	}
 	privateAccessBridge, err := edgehttp.NewPrivateAccessStreamBridge(edgehttp.PrivateAccessStreamBridgeConfig{
 		Maintenance: maintenanceMode,
+		Changes:     accessChanges,
 		IdleTimeout: deployment.PublicTCPIdle(),
 		OnFailure: func(ctx context.Context, phase string, cause error) {
 			if reporting.SupportReference(ctx) == "" {

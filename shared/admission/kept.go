@@ -55,6 +55,13 @@ func (k *Kept[V]) Put(key string, value V, expires time.Time) {
 	k.answers[key] = keptAnswer[V]{value, expires}
 }
 
+// DropWhere drops every answer gone says so of.
+func (k *Kept[V]) DropWhere(gone func(V) bool) {
+	k.mu.Lock()
+	maps.DeleteFunc(k.answers, func(_ string, answer keptAnswer[V]) bool { return gone(answer.value) })
+	k.mu.Unlock()
+}
+
 func (k *Kept[V]) Drop(key string) {
 	k.mu.Lock()
 	delete(k.answers, key)

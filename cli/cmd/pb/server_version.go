@@ -41,7 +41,6 @@ const (
 // The parts of a join a test replaces.
 var (
 	registeredServer = readRegisteredServer
-	adminCall        = adminapi.Call
 	runElevated      = adminclient.RunElevated
 	restartJoined    = startInstalledPB
 )
@@ -208,7 +207,7 @@ func installLineFor(ctx context.Context, server, version string, cause error) st
 	if err != nil {
 		return ""
 	}
-	base, err := installerBase(discovery.InstallerBaseURL)
+	base, err := installerBase(discovery)
 	if err != nil {
 		return ""
 	}

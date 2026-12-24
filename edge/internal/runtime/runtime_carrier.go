@@ -44,7 +44,7 @@ type RuntimeCarrierWorker struct {
 	Ready <-chan struct{}
 	// OnTunnelsChanged, when set, runs when tunnel routes of this edge changed: the RouteWorker pulls them, and would
 	// otherwise wait for its control interval.
-	OnTunnelsChanged func()
+	OnTunnelsChanged func(changed runtimewire.TunnelChanges)
 	// runtimeSet is the latest runtime admissions; only the worker goroutine touches it.
 	runtimeSet []runtimewire.Admission
 	// runtimeCursor is the server's cursor of the last runtime answer ("" asks for the full set).
@@ -320,7 +320,7 @@ func (w *RuntimeCarrierWorker) watchTunnelChanges(ctx context.Context) {
 		case changes.Everything || len(changes.RouteIDs) > 0:
 			since = changes.Cursor
 			slog.Info("tunnel_routes_changed", "routes", len(changes.RouteIDs), "everything", changes.Everything)
-			w.OnTunnelsChanged()
+			w.OnTunnelsChanged(changes)
 		default:
 			since = changes.Cursor
 			pause = w.ChangesInterval - time.Since(started)

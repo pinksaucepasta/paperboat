@@ -54,6 +54,8 @@ type BrowserAccess struct {
 	// keyAnswers holds the decisions of access keys for their own life (10 s): a script's requests do not each wait for the
 	// server, and a deleted key stops within that time.
 	keyAnswers runtimeadmission.Kept[connectorprotocol.IngressDecision]
+	// Changes tells open connections that access to their route changed.
+	Changes *AccessChanges
 }
 type browserDecisionKey struct{}
 
@@ -588,7 +590,8 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	ctx := context.WithValue(lease.Context(), browserDecisionKey{}, d)
 	input.GrantID, input.Token = d.GrantID, ""
 	fresh := true
-	stopWatch := lease.Poll(func(check context.Context) error {
+	notices, stopNotices := b.Changes.watch(id)
+	stopWatch := lease.PollNotified(notices, func(check context.Context) error {
 		if fresh { // Poll starts with a check; this request was just admitted
 			fresh = false
 			return nil
@@ -609,7 +612,7 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		d = next
 		return nil
 	})
-	return r.WithContext(ctx), func() { lease.Close(); stopWatch() }, true
+	return r.WithContext(ctx), func() { lease.Close(); stopWatch(); stopNotices() }, true
 }
 
 func hasBrowserDecision(ctx context.Context, m route.RouteMatch) bool {
