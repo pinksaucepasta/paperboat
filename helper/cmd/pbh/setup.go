@@ -45,7 +45,7 @@ type asker struct {
 	addresses   func() []string // of this machine
 	answered    *string         // the answers so far, shown above the next question
 	esc         *string         // what Esc does, for the footer
-	refused     *string         // why the last answer has to be given again, shown once by choose
+	refused     *string         // why the last answer has to be given again, shown once by choose and text
 }
 
 func terminalAsker(ctx context.Context, out io.Writer) asker {
@@ -58,7 +58,9 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 			return row.ID, err
 		},
 		text: func(title, about, initial string, good func(string) error) (string, error) {
-			return prompt.Text(prompt.TextOptions{Context: ctx, Header: *answered, Back: *esc, Title: title, Description: about, Initial: initial, Output: out, Validate: func(v string) error {
+			problem := sentence(*refused)
+			*refused = ""
+			return prompt.Text(prompt.TextOptions{Context: ctx, Problem: problem, Header: *answered, Back: *esc, Title: title, Description: about, Initial: initial, Output: out, Validate: func(v string) error {
 				if err := good(v); err != nil {
 					return errors.New(sentence(err.Error()))
 				}
@@ -593,7 +595,7 @@ func dropStorage(file *settings.File) error {
 }
 
 // storage asks for the owner's S3; the storage on this machine needs no answer.
-func (a asker) storage(_ context.Context, file *settings.File) error {
+func (a asker) storage(ctx context.Context, file *settings.File) error {
 	next, err := settings.Parse(file.Text()) // Esc in between changes nothing
 	if err != nil {
 		return err
@@ -612,26 +614,56 @@ func (a asker) storage(_ context.Context, file *settings.File) error {
 			return err
 		}
 	}
-	about := ""
 	for {
 		for _, field := range []database.PlaceField{
 			{Name: "ENDPOINT", Needed: true, Help: "What is the S3 address?", Hint: "For example s3.eu-central-1.example.com."}, {Name: "REGION", Needed: true, Help: "Which region is the bucket in?"}, {Name: "BUCKET", Needed: true, Help: "What is the bucket called?"},
 			{Name: "ACCESS_KEY", Needed: true, Secret: true, Help: "What is the access key ID?"}, {Name: "SECRET_KEY", Needed: true, Secret: true, Help: "What is the secret access key?"},
 		} {
-			if err := a.field(next, installation.StorageToS3Prefix, field, about); err != nil {
+			if err := a.field(next, installation.StorageToS3Prefix, field); err != nil {
 				return err
 			}
-			about = ""
 		}
 		if err := a.pathStyle(next, installation.StorageToS3Prefix); err != nil {
 			return err
 		}
 		if _, err = containers.OwnStorage(next.Value); err == nil {
+			err = a.tryStorage(ctx, next)
+		}
+		if err == nil {
 			*file = *next
 			return nil
 		}
-		about = err.Error()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		a.refuse("The file storage does not work: " + sentence(err.Error()) + " Check the answers.")
 	}
+}
+
+// tryStorage tries the owner's S3 the way a backup place is tried, in a folder of its own that is empty again afterwards.
+func (a asker) tryStorage(ctx context.Context, file *settings.File) error {
+	if file.Get(installation.HTTPSProxy) != "" {
+		return nil // pgBackRest cannot use a proxy, the server can: a good storage would be refused
+	}
+	b, err := database.ParseBackups(func(name string) (string, error) {
+		switch field, ours := strings.CutPrefix(name, installation.BackupToPrefix); {
+		case name == installation.BackupSchedule:
+			return "daily", nil
+		case !ours:
+			return "", nil
+		case field == "TYPE":
+			return "s3", nil
+		case field == "PATH":
+			return "/paperboat-check", nil
+		default:
+			return file.Value(installation.StorageToS3Prefix + field)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(a.out, "Checking the file storage")
+	return a.testPlace(ctx, b)
 }
 
 func (a asker) pathStyle(file *settings.File, prefix string) error {

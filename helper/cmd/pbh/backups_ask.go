@@ -122,7 +122,7 @@ func (a asker) place(ctx context.Context, file *settings.File, try func(context.
 			return err
 		}
 		for _, field := range fieldsOf(kind) {
-			if err := a.field(file, installation.BackupToPrefix, field, ""); err != nil {
+			if err := a.field(file, installation.BackupToPrefix, field); err != nil {
 				return err
 			}
 		}
@@ -146,16 +146,13 @@ func (a asker) place(ctx context.Context, file *settings.File, try func(context.
 	}
 }
 
-// field asks for one setting; about stands below the question when there is something to say.
-func (a asker) field(file *settings.File, prefix string, field database.PlaceField, about string) error {
+// field asks for one setting.
+func (a asker) field(file *settings.File, prefix string, field database.PlaceField) error {
 	name := prefix + field.Name
 	if field.Name == "PATH_STYLE" {
 		return a.pathStyle(file, prefix)
 	}
-	title := field.Help
-	if about == "" {
-		about = field.Hint
-	}
+	title, about := field.Help, field.Hint
 	good := func(v string) error {
 		if field.Needed && strings.TrimSpace(v) == "" {
 			return errors.New("this answer is needed")

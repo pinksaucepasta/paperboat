@@ -30,6 +30,7 @@ type TextOptions struct {
 	Stdin       *os.File
 	Output      io.Writer
 	Validate    func(string) error
+	Problem     string // what was wrong with the last answer
 }
 
 type textModel struct {
@@ -66,6 +67,9 @@ func Text(options TextOptions) (string, error) {
 	input.SetValue(options.Initial)
 	input.Focus()
 	model := textModel{options: options, input: input, width: 80}
+	if options.Problem != "" {
+		model.err = errors.New(options.Problem)
+	}
 	var programOptions []tea.ProgramOption
 	if options.Context != nil {
 		programOptions = append(programOptions, tea.WithContext(options.Context))
