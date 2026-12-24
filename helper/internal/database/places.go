@@ -413,7 +413,7 @@ func postgresIDs() (int, int, error) {
 	return uid, gid, err
 }
 
-// options gives the script's lines for this place as repository n, and writes the key files they name.
+// options are pgBackRest's lines for this place as repository n. It writes the key files they name.
 func (p Place) options(n int) (string, error) {
 	f := p.Fields
 	var out strings.Builder
@@ -484,38 +484,6 @@ func knownHostName(host, port string) string {
 		return host
 	}
 	return "[" + host + "]:" + port
-}
-
-// setupLines is the script's stdin for setup and configure: every setting it takes, and the key files it refers to.
-func (b Backups) setupLines(keys MachineKeys) (string, error) {
-	if len(b.Places) == 0 || len(b.Places) > 2 {
-		return "", errors.New("there is no backup place")
-	}
-	port, err := clusterPort()
-	if err != nil {
-		return "", err
-	}
-	if port == 0 {
-		return "", errors.New("the database of this machine is not installed")
-	}
-	queue, err := queueMax()
-	if err != nil {
-		return "", err
-	}
-	var out strings.Builder
-	fmt.Fprintf(&out, "PG_VERSION=%s\nPG_CLUSTER=%s\nPASSPHRASE=%s\nKEEP_DAYS=%d\nANY_SECOND=%t\nQUEUE_MAX=%s\nRUNNER=pbh database\n",
-		pgVersion, pgCluster, keys.BackupPassphrase, b.KeepDays, b.AnySecond, queue)
-	if b.Schedule != "" {
-		fmt.Fprintf(&out, "SCHEDULE=%s\n", b.Schedule)
-	}
-	for i, p := range b.Places {
-		lines, err := p.options(i + 1)
-		if err != nil {
-			return "", err
-		}
-		out.WriteString(lines)
-	}
-	return out.String(), nil
 }
 
 // queueMax bounds the changes that wait on the disk while a place is away: a tenth of the database's disk, 1 to 32 GiB.

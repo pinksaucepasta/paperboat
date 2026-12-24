@@ -1,5 +1,5 @@
 // Package database is the PostgreSQL of a self-hosted Paperboat on this machine: installing it, backing it up with pgBackRest
-// (backup.sh, the same script our own cloud uses) and bringing it back on an empty machine.
+// and bringing it back on an empty machine.
 package database
 
 import (

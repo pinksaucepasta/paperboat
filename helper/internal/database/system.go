@@ -10,20 +10,58 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
 
 type command struct {
 	user  string // run as this user; "" is pbh's own (root)
+	idle  bool   // at low processor and disk priority: the database goes first
 	stdin string
-	env   []string // added to the fixed short environment
+	env   []string  // added to the fixed short environment
+	log   io.Writer // gets everything it prints, as it comes; nil: nobody
+}
+
+// commandError is a program that ended with an error. line is the last one it printed.
+type commandError struct {
+	program, line string
+	code          int // -1 when it did not run or was stopped by a signal
+}
+
+func (e *commandError) Error() string { return e.program + ": " + e.line }
+
+// tail keeps the end of what a program prints.
+type tail struct{ b []byte }
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if extra := len(t.b) - 16<<10; extra > 0 {
+		t.b = t.b[extra:]
+	}
+	return len(p), nil
+}
+
+// lockedWriter lets a program's two outputs share one writer.
+type lockedWriter struct {
+	mu sync.Mutex
+	to io.Writer
+}
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.to.Write(p)
 }
 
 // run runs a program with a short fixed environment and returns its stdout. The error holds the last line the program
-// printed, so callers must not pass secrets as arguments or in SQL a program echoes.
+// printed, so callers must not pass secrets as arguments or in SQL a program echoes. When ctx ends, the program and all it
+// started are stopped.
 func run(ctx context.Context, c command, name string, args ...string) (string, error) {
 	program := name
+	if c.idle {
+		args, name = append([]string{"-n", "10", "ionice", "-c", "3", name}, args...), "nice"
+	}
 	if c.user != "" {
 		args, name = append([]string{"-u", c.user, "--", name}, args...), "runuser"
 	}
@@ -34,17 +72,34 @@ func run(ctx context.Context, c command, name string, args ...string) (string, e
 	var out bytes.Buffer
 	last := &tail{}
 	cmd.Stdout, cmd.Stderr = &out, last
-	cmd.WaitDelay = 10 * time.Second
+	if c.log != nil {
+		log := &lockedWriter{to: c.log}
+		cmd.Stdout, cmd.Stderr = io.MultiWriter(&out, log), io.MultiWriter(last, log)
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = 30 * time.Second
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
+			if cmd.Process != nil {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // whatever did not stop when asked
+			}
 			return "", fmt.Errorf("%s did not finish: %w", filepath.Base(program), ctx.Err())
 		}
 		line := strings.TrimSpace(string(last.b))
+		if line == "" { // pgBackRest says on stdout what went wrong
+			line = strings.TrimSpace(out.String())
+		}
 		line = line[strings.LastIndexByte(line, '\n')+1:]
 		if line == "" {
 			line = err.Error()
 		}
-		return "", fmt.Errorf("%s: %s", filepath.Base(program), line)
+		failed := &commandError{program: filepath.Base(program), line: line, code: -1}
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			failed.code = exit.ExitCode()
+		}
+		return "", failed
 	}
 	return out.String(), nil
 }

@@ -1,6 +1,6 @@
 # Database backups (pgBackRest)
 
-Production Postgres has one backup: **pgBackRest**, driven by one script, [backup.sh](../../helper/internal/database/backup.sh), installed on the database
+Production Postgres has one backup: **pgBackRest**, driven by one script, [backup.sh](backup.sh), installed on the database
 host as `paperboat-backup` and run there by hand as root. WAL archiving plus a weekly full and daily differential backup to an
 off-site SFTP repository (a Hetzner Storage Box sub-account), encrypted with aes-256-cbc. Restores to any second in the
 last ~4 weeks. The schedule is cron, as in the pgBackRest user guide ("Schedule a Backup"); restores follow its
@@ -10,15 +10,10 @@ last ~4 weeks. The schedule is cron, as in the pgBackRest user guide ("Schedule 
 An env file on the operator machine, mode 600, `KEY=VALUE` lines (read by `setup` on stdin, never sourced):
 
     PG_VERSION=17
-    repo1-type=sftp
-    repo1-path=/home            # the sub-account home inside its SFTP chroot; "/" is not writable
-    repo1-sftp-host=<sub-account>.your-storagebox.de
-    repo1-sftp-host-port=23
-    repo1-sftp-host-user=<sub-account>
-    repo1-sftp-private-key-file=/var/lib/postgresql/.ssh/storagebox_ed25519
-    repo1-sftp-host-key-check-type=strict
-    repo1-sftp-known-host=/var/lib/postgresql/.ssh/known_hosts
-    repo1-sftp-host-key-hash-type=sha256
+    REPO_HOST=<sub-account>.your-storagebox.de
+    REPO_PORT=23
+    REPO_USER=<sub-account>
+    REPO_PATH=/home            # the sub-account home inside its SFTP chroot; "/" is not writable
     PASSPHRASE=<openssl rand -base64 48>
 
 Keep the passphrase in the operator password store too: it lives only there and in `/etc/pgbackrest/pgbackrest.conf`
@@ -30,7 +25,7 @@ is installed on the sub-account, and the repo host key is in `~postgres/.ssh/kno
 
 ## Commands (on the database host, as root)
 
-    scp helper/internal/database/backup.sh root@<db>:/usr/local/sbin/paperboat-backup   # from a checkout; again after a change
+    scp deploy/pgbackrest/backup.sh root@<db>:/usr/local/sbin/paperboat-backup   # from a checkout; again after a change
     ssh root@<db> paperboat-backup setup < <env file>
     paperboat-backup backup full|diff
     paperboat-backup verify
