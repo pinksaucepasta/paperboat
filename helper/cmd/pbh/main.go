@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -45,11 +46,8 @@ func versionLine() string {
 
 // Official helper packages receive the configured address endpoint at build time.
 var defaultAddressURL string
-var defaultRelayImage string
-var defaultEdgeImage string
 
-// defaultReleaseURL is the signed release feed (https://HOST/tuf). A server installation has no parent server to ask
-// for updates, so its pbh update reads this feed; relays and edges ask the server that claimed them.
+// defaultReleaseURL is Paperboat's signed release feed (https://HOST/tuf), where every pbh gets its updates.
 var defaultReleaseURL string
 
 const defaultState = "/var/lib/paperboat-selfhost"
@@ -210,6 +208,17 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 			return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
 		}
 		fmt.Fprintln(out, "Supported self-host operating system and architecture.")
+		api, token, err := joinLine(fs)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(token, containers.MainCodePrefix) {
+			parts, err := containers.CodeParts(ctx, api, "", token)
+			if err != nil {
+				return joinError(err)
+			}
+			return runnable(parts, false)
+		}
 		joiner, err := joinerFromFlags(fs)
 		if err != nil || joiner == nil {
 			return err
@@ -271,6 +280,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return cmd.Run()
 	case "doctor":
 		return doctor(ctx, args[1:], out)
+	case "update-task":
+		return updateTask(ctx, args[1:], out)
 	case "update-apply":
 		return updateApply(ctx, args[1:], out)
 	case "logs":
@@ -283,6 +294,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return updateCommand(ctx, args[1:], out)
 	case "uninstall":
 		return uninstall(ctx, args[1:], out)
+	case "database": // cron runs this (the backup schedule), so help does not list it
+		return database.RunScheduled(ctx, out, version, args[1:])
 	default:
 		if strings.HasPrefix(args[0], "-") {
 			return usage("unknown flag " + args[0] + "; run pbh help")
@@ -309,8 +322,8 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	addJoinFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
 	noService := fs.Bool("no-service", false, "initialize without systemd (isolated testing)")
-	relayImage := fs.String("relay-image", defaultRelayImage, "configured relay container image")
-	edgeImage := fs.String("edge-image", defaultEdgeImage, "configured edge container image")
+	relayImage := fs.String("relay-image", "", "relay container image (default: this release's own)")
+	edgeImage := fs.String("edge-image", "", "edge container image (default: this release's own)")
 	if done, err := parseFlags(fs, args, out); done {
 		return err
 	}
@@ -336,6 +349,18 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		if err := servicePackageReady(filepath.Join(defaultBinaries, "pbh")); err != nil {
 			return err
 		}
+	}
+	if err := releaseImages(map[string]*string{"relay": relayImage, "edge": edgeImage}); err != nil {
+		return err
+	}
+	images := containers.Images{Relay: *relayImage, Edge: *edgeImage}
+	if api, token, err := joinLine(fs); err != nil {
+		return err
+	} else if strings.HasPrefix(token, containers.MainCodePrefix) {
+		return installMachine(ctx, fs, *dir, api, token, images, *noService, out)
+	}
+	if _, err := containers.LoadMachine(*dir); !errors.Is(err, os.ErrNotExist) {
+		return commandError("this machine runs Paperboat from " + settingsPath + ": change the file and run pbh apply")
 	}
 	sentry, err := sentryFromFlags(fs)
 	if err != nil {
@@ -378,7 +403,6 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 			}
 		}
 	}()
-	images := containers.Images{Relay: *relayImage, Edge: *edgeImage}
 	selected := strings.Split(strings.ReplaceAll(enable, "both", "relay,tunnel"), ",")
 	for _, capability := range selected {
 		if _, err := images.Image(capability); err != nil {
@@ -444,7 +468,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		return nil
 	}
 	if joiner != nil {
-		return completeJoin(ctx, joiner, *dir, out)
+		return completeJoin(ctx, joiner.Add, *dir, "This server is added. The console shows it, and there you choose what it runs.", out)
 	}
 	fmt.Fprintln(out, "Paperboat self-host installed. No account or workspace is assigned yet.")
 	return run(ctx, []string{"selfhost", "code", "--state-dir", *dir}, out)
@@ -453,6 +477,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 // serve runs the installation. A claim address already in use is reported by
 // name, because the service journal is the only place the operator will look.
 func serve(ctx context.Context, dir string, out io.Writer, observe func(context.Context, string, error)) error {
+	go followInstallation(ctx, dir, out)
 	server := func() error { return containers.ServeServer(ctx, dir, out) }
 	node := func() error { return serveNode(ctx, dir, out, observe) }
 	switch {

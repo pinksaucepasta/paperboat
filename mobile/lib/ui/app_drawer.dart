@@ -50,6 +50,9 @@ const webGroups = <(String, List<WebPage>)>[
   ),
 ];
 
+/// Pages only some servers have, by the server's name for it (shared/serverfeature).
+const _needs = {'/billing': 'billing', '/config': 'config_sync'};
+
 /// The console sidebar as Material 3's own navigation drawer: it keeps the status-bar inset, clips the scrolled list
 /// and paints the selected pill itself. Everything that is not one of the app's own pages goes in as a child.
 class AppDrawer extends StatelessWidget {
@@ -139,7 +142,11 @@ class AppDrawer extends StatelessWidget {
             for (final (group, pages) in webGroups) ...[
               _inset(SectionHeader(group)),
               if (group == 'Monitor') _destination(Destination.usage, waiting),
-              for (final p in pages)
+              for (final p in pages.where(
+                (p) =>
+                    !_needs.containsKey(p.path) ||
+                    models.session.features.contains(_needs[p.path]),
+              ))
                 _inset(
                   ListTile(
                     leading: Icon(p.icon),

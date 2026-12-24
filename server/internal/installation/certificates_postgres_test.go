@@ -65,7 +65,7 @@ func newRequest(t *testing.T, curve elliptic.Curve, names ...string) string {
 // while the next is ordered.
 func TestEachMachineGetsACertificateForItsOwnNamesOnPostgres(t *testing.T) {
 	ctx, machines := machinesOnPostgres(t)
-	now := time.Now().UTC().Truncate(time.Second)
+	now := time.Now().UTC().Truncate(time.Second).Add(time.Minute) // later than every request below
 	machines.Now = func() time.Time { return now }
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

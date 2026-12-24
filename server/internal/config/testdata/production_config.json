@@ -121,8 +121,7 @@
     "sessions_per_account": 100,
     "operations_per_token": 32,
     "operations_per_account": 128
-   },
-   "self_hosted_ceiling": 10000
+   }
   },
   "fair_use": {
    "terminal_mbit": 10

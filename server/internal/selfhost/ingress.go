@@ -69,9 +69,9 @@ func publicIngressIP(ip netip.Addr) bool {
 func (s *Service) VerifyIngress(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	var node, host, epoch, scopeKind string
+	var node, host, epoch, kind string
 	var pin []byte
-	if err := s.database.SQL().QueryRowContext(ctx, `SELECT n.id,n.endpoint_host,n.process_epoch,n.tls_spki_sha256,i.scope_kind FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1 AND i.state='active' AND i.capability='tunnel' AND (i.expires_at IS NULL OR i.expires_at>now()) AND `+nodeLiveSQL, id).Scan(&node, &host, &epoch, &pin, &scopeKind); err != nil {
+	if err := s.database.SQL().QueryRowContext(ctx, `SELECT n.id,n.endpoint_host,n.process_epoch,n.tls_spki_sha256,i.scope_kind FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1 AND i.state='active' AND i.capability='tunnel' AND (i.expires_at IS NULL OR i.expires_at>now()) AND `+nodeLiveSQL, id).Scan(&node, &host, &epoch, &pin, &kind); err != nil {
 		if err == sql.ErrNoRows {
 			return ErrIngress
 		}
@@ -87,7 +87,7 @@ func (s *Service) VerifyIngress(ctx context.Context, id string) error {
 		}
 		return err
 	}
-	v4, v6, err := probeIngress(ctx, host, node, credential, func(ip netip.Addr) bool { return s.ingressIP(ip, scopeKind) }, func(ip netip.Addr) *http.Transport { return pinnedIngressTransport(pin, ip) })
+	v4, v6, err := probeIngress(ctx, host, node, credential, s.ingressFor(kind), func(ip netip.Addr) *http.Transport { return pinnedIngressTransport(pin, ip) })
 	if err != nil {
 		return err
 	}

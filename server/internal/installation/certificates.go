@@ -76,7 +76,7 @@ var ErrCertificateNames = errors.New("the signing request is not for this machin
 
 // Certificate takes the signing request of the machine that sent r and answers with its certificate.
 func (c *Certificates) Certificate(ctx context.Context, r *http.Request, body []byte) (Certificate, error) {
-	id, parts, err := c.Machines.machine(ctx, r, body)
+	id, parts, err := c.Machines.Signer(ctx, r, body)
 	if err != nil {
 		return Certificate{}, err
 	}

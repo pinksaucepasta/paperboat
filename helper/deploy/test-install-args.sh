@@ -37,7 +37,7 @@ grep -q 'incomplete' <<< "$out" || fail "a line without its token: $out"
 mkdir -p "$tmp/join"; cp "$tmp"/bin/* "$tmp/join"
 printf '#!/bin/sh\nfor last; do :; done\ncase $last in *SHA256SUMS) echo "# paperboat-release selfhost-2026.12.24.1" > "$last"; for a in amd64 arm64; do printf "%%064d  paperboat-selfhost-linux-$a.tar.gz\\n" 0; done >> "$last" ;; *) : > "$last" ;; esac\n' > "$tmp/join/curl"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/join/ssh-keygen"
-printf '#!/bin/sh\n[ "$1" = -tzf ] && exit 0\nfor last; do :; done\nprintf "#!/bin/sh\\necho pbh \\"\\$@\\" >> $join_log\\nwhile [ \\$1 != --join-file ]; do shift; done\\nstat -c %%%%a \\$2 >> $join_log\\ncat \\$2 >> $join_log\\nexit 9\\n" > "$last/pbh"\nchmod +x "$last/pbh"\n' > "$tmp/join/tar"
+printf '#!/bin/sh\n[ "$1" = -tzf ] && exit 0\nfor last; do :; done\nprintf "#!/bin/sh\\necho pbh \\"\\$@\\" >> $join_log\\nwhile [ \\$1 != --join-file ]; do shift; done\\nstat -c %%%%a \\$2 >> $join_log\\ncat \\$2 >> $join_log\\nexit 9\\n" > "$last/pbh"\nchmod +x "$last/pbh"\necho "{}" > "$last/images.json"\n' > "$tmp/join/tar"
 export join_log=$tmp/join.log
 chmod +x "$tmp"/join/*
 PATH="$tmp/join:$PATH" PB_VERSION=2026.12.24.1 PAPERBOAT_JOIN=pbj_secret setsid sh "$installer" --endpoint-host 203.0.113.10 --api https://api.example.test < /dev/null > "$tmp/join.out" 2>&1 &&

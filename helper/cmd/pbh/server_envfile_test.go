@@ -1,20 +1,31 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 )
 
-// useSettings gives this test its own settings file.
+// testServerNames are what the tests' server image says it reads; what pbh sets itself is among them.
+var testServerNames = containers.ServerSettingNames{
+	Plain: []string{"PAPERBOAT_DOMAIN", "PAPERBOAT_OPERATOR_EMAIL", "PAPERBOAT_TUNNEL_BASE_DOMAIN", "PAPERBOAT_CERTIFICATES_DNS_PROVIDER", "PAPERBOAT_MAIL_SITE_URL",
+		"PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET", "PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT", "PAPERBOAT_ENV", "PAPERBOAT_STATE_DIRECTORY", "PAPERBOAT_TRUSTED_PROXY_CIDRS", "PAPERBOAT_SENTRY_ENABLED"},
+	Secrets: []string{"PAPERBOAT_DATABASE_DSN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_WORKOS_API_KEY", "PAPERBOAT_CERTIFICATES_DNS_SETTINGS",
+		"PAPERBOAT_DIAGNOSTICS_ACCESS_KEY", "PAPERBOAT_DIAGNOSTICS_SECRET_KEY", "PAPERBOAT_SESSION_KEYS"},
+}
+
+// useSettings gives this test its own settings file, and a server image that names testServerNames.
 func useSettings(t *testing.T, text string) string {
 	t.Helper()
-	previous := settingsPath
+	previous, ask := settingsPath, askServer
+	askServer = func(context.Context, string) (containers.ServerSettingNames, error) { return testServerNames, nil }
 	settingsPath = filepath.Join(t.TempDir(), "paperboat.env")
-	t.Cleanup(func() { settingsPath = previous })
+	t.Cleanup(func() { settingsPath, askServer = previous, ask })
 	if err := os.WriteFile(settingsPath, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +37,7 @@ func parseTestEnv(text string, extra map[string]string) (envFileChange, error) {
 	if err != nil {
 		return envFileChange{}, err
 	}
-	return serverSettings(file, extra, "/state/server/secrets")
+	return serverSettings(file, extra, "/state/server/secrets", testServerNames)
 }
 
 const required = "PAPERBOAT_DOMAIN=example.test\nPAPERBOAT_OPERATOR_EMAIL=ops@example.test\n"

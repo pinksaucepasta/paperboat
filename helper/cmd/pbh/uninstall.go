@@ -72,17 +72,17 @@ func defaultUninstallEnv() uninstallEnv {
 		},
 		removeLogs: containers.RemoveJournalSetup,
 		removeLocal: func() error {
-			if containers.ServerInstalled(defaultState) {
-				return removeServerLocal(defaultState)
+			if _, err := containers.LoadMachine(defaultState); containers.ServerInstalled(defaultState) || !errors.Is(err, os.ErrNotExist) {
+				return removeMainLocal(defaultState)
 			}
 			return selfhost.RemoveLocal(defaultState)
 		},
 	}
 }
 
-// removeServerLocal deletes a server installation's local data: the proxy's certificates, the settings and the state directory.
+// removeMainLocal deletes what a main machine keeps: the proxy's certificates, the settings and the state directory.
 // The database is the owner's and is never touched.
-func removeServerLocal(dir string) error {
+func removeMainLocal(dir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if err := containers.TeardownServer(ctx, dir, true); err != nil {

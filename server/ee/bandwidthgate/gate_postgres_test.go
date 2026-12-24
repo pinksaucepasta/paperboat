@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 func gateStore(t *testing.T) *db.DB {
@@ -428,11 +430,11 @@ func TestPaidAccountsPostgres(t *testing.T) {
 	f := newGateFixture(t, store)
 	paid := func() bool {
 		t.Helper()
-		got, err := PaidAccounts(context.Background(), store, []string{f.user})
+		got, err := Plans(context.Background(), store, []string{f.user})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return got[f.user]
+		return !slices.Contains(got[f.user], limits.Free)
 	}
 	plan := func(workspace, product string) {
 		f.exec(`UPDATE paperboat.billing_workspaces SET state='active',product_code=$2,quantity=1,period_start=now()-interval '1 hour',period_end=now()+interval '1 hour' WHERE id=$1`, workspace, product)

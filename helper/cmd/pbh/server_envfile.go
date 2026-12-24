@@ -6,13 +6,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
-	"github.com/pinksaucepasta/paperboat/shared/serverenv"
 )
 
 // settingsPath is the one settings file (prior art: Headscale's one config file whose secrets are a value or a file
@@ -50,13 +50,25 @@ type envFileChange struct {
 	domain, email string            // PAPERBOAT_DOMAIN and PAPERBOAT_OPERATOR_EMAIL, which pbh's proxy needs too
 }
 
-// serverSettings takes the server's part out of the settings file and checks every name in it: one that neither pbh nor
-// the server knows is refused, so a typo is found. extra are settings the parts on this machine give the server.
-func serverSettings(file *settings.File, extra map[string]string, secretsDir string) (envFileChange, error) {
+// setByPbh are the server's settings pbh gives it itself (its proxy, slots, state and release directories, and error
+// reporting on only with the owner's own DSN); the file may not.
+var setByPbh = []string{
+	"PAPERBOAT_ENV", "PAPERBOAT_HTTP_ADDRESS", "PAPERBOAT_STATE_DIRECTORY",
+	"PAPERBOAT_RELEASE_DIRECTORY", "PAPERBOAT_TRUSTED_PROXY_CIDRS", "PAPERBOAT_SENTRY_ENABLED",
+}
+
+// askServer is replaced by tests (it runs the server image).
+var askServer = containers.AskServerSettings
+
+// serverSettings takes the server's part out of the settings file and checks every name in it against known, the names the
+// server image reads: one that neither pbh nor the image knows is refused, so a typo is found. extra are settings the parts
+// on this machine give the server.
+func serverSettings(file *settings.File, extra map[string]string, secretsDir string, known containers.ServerSettingNames) (envFileChange, error) {
+	secret := func(name string) bool { return slices.Contains(known.Secrets, name) }
 	change := envFileChange{secrets: map[string]string{}}
 	values := map[string]string{}
 	add := func(name, value string) error {
-		if !serverenv.Secret(name) {
+		if !secret(name) {
 			values[name] = value
 			return nil
 		}
@@ -75,7 +87,9 @@ func serverSettings(file *settings.File, extra map[string]string, secretsDir str
 		value := s.Value
 		var err error
 		switch {
-		case serverenv.Secret(name):
+		case slices.Contains(setByPbh, name):
+			err = fmt.Errorf("%s is set by pbh, not the settings file", s.Name)
+		case secret(name):
 			if isFile {
 				var data []byte
 				if data, err = settings.ReadBounded(value); err != nil {
@@ -83,7 +97,7 @@ func serverSettings(file *settings.File, extra map[string]string, secretsDir str
 				}
 				value = string(data)
 			}
-		case isFile || !serverenv.Allowed(name):
+		case isFile || !slices.Contains(known.Plain, name):
 			err = refusedSetting(s.Name)
 		}
 		if err == nil {
@@ -119,12 +133,10 @@ func serverSettings(file *settings.File, extra map[string]string, secretsDir str
 
 func refusedSetting(key string) error {
 	switch {
-	case serverenv.PbhOwned(key):
-		return fmt.Errorf("%s is set by pbh, not the settings file", key)
 	case strings.HasSuffix(key, "_FILE"):
 		return fmt.Errorf("%s: the server reads no secret by that name", key)
 	case strings.HasPrefix(key, "PAPERBOAT_"):
-		return fmt.Errorf("the server image does not know %s", key)
+		return fmt.Errorf("The server image does not know %s.", key)
 	}
 	return fmt.Errorf("%s is not a PAPERBOAT_ setting", key)
 }

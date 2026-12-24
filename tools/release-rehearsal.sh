@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Release rehearsal (deploy/README.md "Release deploy"): the whole deploy/release.py flow on one throwaway CircleCI machine
 # (tools/ci-job.sh job `release`; tools/circle-test.sh release). Everything is built here and gone with the job:
-# PostgreSQL, pbh built from this commit running the server as production does (`pbh install --server`, systemd, its own
+# PostgreSQL, pbh built from this commit running the server as production does (`pbh apply`, systemd, its own
 # Caddy with the internal CA, PAPERBOAT_ENV=production), three stand-in edge+relay "regions" (india, eu, us; containers
 # replaced the way pbh install replaces them) and a two-slot console. Three runs, each checked:
 #   1. the good build, with the checks forced red once pbh routes 5% to it: release.py aborts pbh, which sends every
@@ -27,7 +27,7 @@ proxy_image="caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5
 
 step "images (server from $commit) and pbh"
 build_server() { docker build -q -t "$1" --build-arg PAPERBOAT_VERSION="$2" --build-arg PAPERBOAT_COMMIT="$commit" \
-  -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
+  --build-arg PAPERBOAT_DEFAULT_RELEASE_BASE_URL="https://get.$domain" -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
 build_server paperboat-server:new 2026.01.01.2
 build_server paperboat-server:current 2026.01.01.1 # its own version, so an answer names the server that gave it
 for role in relay edge; do # the real images: India runs them under pbh; the stand-in regions only need the labels
@@ -37,12 +37,21 @@ for role in relay edge; do # the real images: India runs them under pbh; the sta
     "$role" "$(printf '0%.0s' {1..40})" | docker build -q -t "rehearsal-$role:old" - >/dev/null
 done
 gobin=$("$repo/tools/go-ensure.sh"); export PATH=$gobin:$PATH GOTOOLCHAIN=local
+# The current server comes the way a release's does: from a registry, by the digest in the image list beside pbh.
+docker run -d --name rh-registry -p 127.0.0.1:5000:5000 registry:2 >/dev/null
+current=127.0.0.1:5000/paperboat-server:current
+docker tag paperboat-server:current "$current"
+for _ in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:5000/v2/ 2>/dev/null && break; sleep 1; done
+docker push -q "$current" >/dev/null
+current_digest=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$current" | sed -n 's#^127.0.0.1:5000/.*@##p' | head -n1)
+[[ "$current_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "the registry gave no digest: $current_digest"
+printf '{"version":"2026.01.01.1","images":{"server":"%s@%s","caddy":"%s"}}\n' "$current" "$current_digest" "$proxy_image" > /tmp/images.json
 (cd "$repo/helper" && CGO_ENABLED=0 go build -trimpath -o /tmp/pbh -ldflags "-X main.version=2026.01.01.1 -X main.commit=$commit \
-  -X main.defaultServerImage=paperboat-server:current -X main.defaultProxyImage=$proxy_image \
   -X main.defaultAddressURL=https://$api/selfhost/address -X main.defaultReleaseURL=https://get.$domain/tuf" ./cmd/pbh)
 sudo install -D -m 0755 /tmp/pbh /usr/local/lib/paperboat-selfhost/pbh && sudo install -m 0755 /tmp/pbh /usr/local/bin/pbh
+sudo install -m 0644 /tmp/images.json /usr/local/lib/paperboat-selfhost/images.json
 
-step "stack: PostgreSQL, then pbh install --server"
+step "stack: PostgreSQL, then pbh apply"
 rm -rf "$work"; mkdir -p "$work"/{secrets,probe,console}; chmod 700 "$work"; cd "$work"
 cp "$repo"/tools/probe/status_report.py probe/
 pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
@@ -56,6 +65,7 @@ command -v psql >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y
 printf '127.0.0.1 %s get.%s\n' "$api" "$domain" | sudo tee -a /etc/hosts >/dev/null
 # The server's one settings file: plain settings, secrets inline and as NAME_FILE (pbh copies them owner-only).
 cat > server.env <<EOF
+PAPERBOAT_PARTS=server
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_OPERATOR_EMAIL=ops@$domain
 PAPERBOAT_DATABASE_DSN_FILE=$work/secrets/db
@@ -70,11 +80,12 @@ PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true
 PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=$work/secrets/access
 PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=$work/secrets/secret
 EOF
-chmod 600 server.env
-sudo pbh install --server --env-file "$work/server.env" --tls internal || fail "pbh install --server"
+sudo install -D -m 0600 server.env /etc/paperboat/paperboat.env && rm server.env
+sudo pbh apply --tls internal || fail "pbh apply"
 sudo cp "$pbh_state/server/internal-ca.crt" /usr/local/share/ca-certificates/release-rehearsal.crt && sudo update-ca-certificates >/dev/null
 version() { curl -fsS "$@" "https://$api/v1/server-version" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["version"])'; }
 [ "$(version)" = 2026.01.01.1 ] || fail "the current server does not answer through pbh's Caddy"
+sudo grep -qF "\"$current@$current_digest\"" "$pbh_state/server.json" || fail "pbh did not run the server its image list names by digest"
 ( while [ ! -e "$work/watch-stop" ]; do curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 "https://$api/v1/server-version"; sleep 0.2; done > "$work/watch.txt" ) &
 watcher=$!
 
@@ -185,8 +196,8 @@ wait $breaker || true; rm -f broken-server
 steps | grep -q '"server": "red: .*rolled back"' || fail "run 1 did not stop at server with a rollback: $(steps)"
 grep -qx 2026.01.01.2 next-red.txt || fail "run 1: Paperboat-Route: next did not reach the new server: $(sort next-red.txt | uniq -c)"
 grep -q 'update --abort\|stopped by pbh update --abort' run-red.log || fail "run 1: pbh was not asked to stop"
-[ "$(serving)" = paperboat-server:current ] || fail "run 1 left $(serving) serving"
-[ "$(servers | wc -l)" = 1 ] && servers | grep -q ' paperboat-server:current$' || fail "run 1 left these servers: $(servers)"
+[ "$(serving)" = "$current" ] || fail "run 1 left $(serving) serving"
+[ "$(servers | wc -l)" = 1 ] && servers | grep -qF " $current" || fail "run 1 left these servers: $(servers)"
 sudo grep -q lb_policy "$pbh_state/server/Caddyfile" && fail "run 1 left an upgrade route"
 [ "$(version)" = 2026.01.01.1 ] || fail "run 1: the current server does not answer"
 grep -q 'paperboat-backup restore' run-red.log || fail "run 1 did not print the restore advice"

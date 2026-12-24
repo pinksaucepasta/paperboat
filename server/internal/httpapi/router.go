@@ -18,6 +18,7 @@ import (
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
+	"github.com/pinksaucepasta/paperboat/server/internal/updates"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/abusereports"
@@ -201,6 +202,8 @@ type Options struct {
 	InstallationMachines *installed.Machines
 	// InstallationCertificates are their proxies' certificates; nil without a DNS company.
 	InstallationCertificates *installed.Certificates
+	InstallationHealth       InstallationHealthAPI
+	InstallationUpdates      *updates.Service
 }
 
 // tunnelMachineAuth mirrors the preview machine-auth boundary: machine
@@ -252,6 +255,10 @@ func NewRouter(opts Options) http.Handler {
 		registerOperatorRoutes(mux, opts)
 		if opts.InstallationMachines != nil {
 			registerInstallationMachines(mux, opts)
+			registerInstallationUpdates(mux, opts)
+		}
+		if opts.InstallationHealth != nil {
+			registerInstallationHealth(mux, opts)
 		}
 		registerOperatorAuthentication(mux, opts)
 		if opts.Extend != nil {
@@ -471,11 +478,12 @@ func NewRouter(opts Options) http.Handler {
 			// Regions are console-only: a browser session, never an API token (a token's workspace binding is not checked here).
 			regionWrite := requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, account))
 			if opts.Selfhost.Service != nil {
+				_, nodeVersion := opts.Config.InstallerSelection() // a node runs its server's version
 				opts.Selfhost.registerServers(mux, func(next http.Handler) http.Handler { return requireBrowserSession(opts.Auth, next) },
 					func(next http.Handler) http.Handler {
 						return requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, next))
 					},
-					strings.TrimRight(opts.Config.ReleaseBaseURL, "/")+"/selfhost", opts.Selfhost.Service.ControlURL)
+					strings.TrimRight(opts.Config.ReleaseBaseURL, "/")+"/selfhost", nodeVersion, opts.Selfhost.Service.ControlURL)
 			}
 			mux.Handle("GET /v1/selfhost/regions", requireBrowserSession(opts.Auth, account))
 			mux.Handle("POST /v1/selfhost/regions", regionWrite)

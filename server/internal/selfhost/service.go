@@ -72,11 +72,16 @@ func New(database *db.DB, encryptionKey string) *Service {
 // still resolved once and pinned, and every node still proves its credential.
 func (s *Service) AllowPrivateIngress() { s.allowPrivateIngress = true }
 
-// ingressIP reports whether a node may be reached at ip: a public address, or one of a private network when an admin added the node
-// (scope global) or the deployment allows it. Loopback, link-local and cloud metadata addresses are never one.
-func (s *Service) ingressIP(ip netip.Addr, scopeKind string) bool {
+// ingressIP reports whether anybody's node may be reached at ip: a public address, or a private one when allowed.
+func (s *Service) ingressIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	return publicIngressIP(ip) || (scopeKind == "global" || s.allowPrivateIngress) && tunnelcert.PrivateAddress(ip)
+	return publicIngressIP(ip) || s.allowPrivateIngress && tunnelcert.PrivateAddress(ip)
+}
+
+// ingressFor is ingressIP for a node of this kind of scope. A machine an admin adds for everybody (global) may stand in the
+// private network of the server; anybody else could use such an address to look around in there.
+func (s *Service) ingressFor(kind string) func(netip.Addr) bool {
+	return func(ip netip.Addr) bool { return s.ingressIP(ip) || kind == "global" && tunnelcert.PrivateAddress(ip) }
 }
 
 func (s *Service) available() bool {
@@ -111,12 +116,12 @@ func publicKey(v string) (ed25519.PublicKey, error) {
 func validLabel(v string, max int) bool {
 	return len(v) > 0 && len(v) <= max && strings.TrimSpace(v) == v && strings.IndexFunc(v, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) }) < 0
 }
-func (s *Service) validHost(v, scopeKind string) bool {
+func validHost(v string, allowed func(netip.Addr) bool) bool {
 	if !validLabel(v, 253) {
 		return false
 	}
 	if ip, e := netip.ParseAddr(v); e == nil {
-		return s.ingressIP(ip, scopeKind)
+		return allowed(ip)
 	}
 	if strings.ContainsAny(v, " /:@?#\\") {
 		return false

@@ -41,7 +41,7 @@ type PortProbe struct {
 // back, on "udp" to send nonce back; on a node port (edgeports.NodeMin-NodeMax, held by the edge or relay, so pbh cannot listen
 // there) an accepted connection counts, with no nonce. Of the node ports on "udp" only
 // the relay's STUN port (edgeports.RelayWSS) is asked one STUN binding request. Only the credential's own node is ever
-// dialed, only a public address (a private one of a node an admin added), and only these ports,
+// dialed, only a public address (a private one when the deployment allows it, or an admin added the node), and only these ports,
 // so the probe cannot scan anything else.
 func (s *Service) ProbePort(ctx context.Context, credential, transport string, port int, nonce string) (PortProbe, error) {
 	validNonce := len(nonce) >= 16 && len(nonce) <= 64 && strings.Trim(nonce, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == ""
@@ -66,13 +66,13 @@ func (s *Service) ProbePort(ctx context.Context, credential, transport string, p
 	}
 	// Only the addresses ingress verification proved are dialed, never endpoint_host: the node chose
 	// that name, so resolving it would let a node point the control plane anywhere.
-	var v4, v6, scopeKind string
+	var v4, v6, kind string
 	var verified bool
 	err := s.database.SQL().QueryRowContext(ctx, `SELECT coalesce(host(n.public_ingress_ipv4),''),
 coalesce(host(n.public_ingress_ipv6),''),n.public_ingress_verified_at IS NOT NULL,i.scope_kind
 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
 WHERE i.runtime_hash=$1 AND i.state='active' AND i.claim_complete
-AND(i.expires_at IS NULL OR i.expires_at>$2)`, digest(credential), s.now().UTC()).Scan(&v4, &v6, &verified, &scopeKind)
+AND(i.expires_at IS NULL OR i.expires_at>$2)`, digest(credential), s.now().UTC()).Scan(&v4, &v6, &verified, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PortProbe{}, ErrUnauthorized
 	}
@@ -89,7 +89,7 @@ AND(i.expires_at IS NULL OR i.expires_at>$2)`, digest(credential), s.now().UTC()
 			addresses = append(addresses, ip)
 		}
 	}
-	return probeNodePort(ctx, addresses, transport, port, check, func(ip netip.Addr) bool { return s.ingressIP(ip, scopeKind) }, dial), nil
+	return probeNodePort(ctx, addresses, transport, port, check, s.ingressFor(kind), dial), nil
 }
 
 // probeNodePort dials the first allowed address and runs check on the connection, all

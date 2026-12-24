@@ -26,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
@@ -471,6 +472,28 @@ func TestMachineAddPrintsOneShotEnrollmentCommands(t *testing.T) {
 	}
 }
 
+func TestInstallLinesNameAnOwnServerAndItsVersion(t *testing.T) {
+	own := clientapi.ClientConfiguration{InstallerServerURL: "https://api.example.test", InstallerVersion: "2026.12.24.1"}
+	variables, err := installerVariables(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := posixInstallCommand("https://get.example.test", variables...), "curl -fsSL https://get.example.test | PB_SERVER='https://api.example.test' PB_VERSION='2026.12.24.1' sh"; got != want {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: "https://api.example.test", InstallerVersion: "1'; rm x"}); err != nil || len(variables) != 1 {
+		t.Fatalf("a version that is none: %q %v", variables, err)
+	}
+	for _, bad := range []string{"https://api.example.test/'; rm x", "file:///x", "x"} {
+		if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: bad}); err == nil {
+			t.Errorf("%q became %q", bad, variables)
+		}
+	}
+	if variables, err := installerVariables(clientapi.ClientConfiguration{}); err != nil || variables != nil {
+		t.Fatalf("our own server: %q %v", variables, err)
+	}
+}
+
 func TestInstallCommandsPutVariablesOnTheShellThatReadsThem(t *testing.T) {
 	if got, want := posixInstallCommand("https://get.example.test"), "curl -fsSL https://get.example.test | sh"; got != want {
 		t.Fatalf("posix = %q, want %q", got, want)
@@ -479,7 +502,7 @@ func TestInstallCommandsPutVariablesOnTheShellThatReadsThem(t *testing.T) {
 		t.Fatalf("windows = %q, want %q", got, want)
 	}
 	for _, bad := range []string{"http://get.example.test", "https://user@get.example.test", "https://get.example.test?x=1", "https://get.example.test#f", ""} {
-		if _, err := installerBase(bad); err == nil {
+		if _, err := installerBase(clientapi.ClientConfiguration{InstallerBaseURL: bad}); err == nil {
 			t.Fatalf("installer address %q was accepted", bad)
 		}
 	}

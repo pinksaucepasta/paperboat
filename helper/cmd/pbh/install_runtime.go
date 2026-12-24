@@ -166,7 +166,7 @@ func ensureRuntimeImages(ctx context.Context, images containers.Images, capabili
 		}
 		fmt.Fprintf(out, "Preparing %s image %s\n", capability, image)
 		pull, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		err = containers.EnsureImage(pull, image)
+		err = containers.EnsureImage(pull, image, nil)
 		cancel()
 		if err != nil {
 			return fmt.Errorf("%w: %w", commandError("runtime image is not available; check network access to the image registry and rerun, nothing was changed"), err)

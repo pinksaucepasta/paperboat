@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // serverInstall is one run of `pbh apply`: the configuration it applies and what it replaces.
@@ -90,9 +92,6 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 			return err
 		}
 		return containers.SaveServerConfig(in.dir, *c)
-	}
-	if err := ensureServerImages(ctx, *c, out); err != nil {
-		return err
 	}
 	// Before the containers start, so they log to the journal it sizes (as install does for a relay or edge).
 	if _, err := setupJournal(ctx, pbhSetting, out); err != nil {
@@ -194,17 +193,46 @@ func serverWait(r containers.UpgradeRequest) time.Duration {
 	return serverInstallTimeout + 2*containers.MigrateTimeout + r.Duration() + containers.ServerDrainTimeout
 }
 
-func ensureServerImages(ctx context.Context, c containers.ServerConfig, out io.Writer) error {
+// ensureServerImages fetches what is not on this machine yet, private images with the settings file's registry login. It
+// runs before anything changes.
+func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *settings.File, out io.Writer) error {
+	known, err := registryLogin(file)
+	if err != nil {
+		return err
+	}
 	for _, image := range []string{c.Images.Server, c.Images.Proxy} {
 		fmt.Fprintf(out, "Preparing image %s\n", image)
 		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
-		err := containers.EnsureImage(pull, image)
+		var login *containers.RegistryLogin
+		if containers.SameRegistry(image, c.Images.Server) {
+			login = known
+		}
+		err := containers.EnsureImage(pull, image, login)
 		cancel()
+		if errors.Is(err, containers.ErrRegistryLogin) {
+			return withMessage(fmt.Sprintf("the image registry refused %s and %s; correct them in %s, nothing was changed", installation.RegistryUser, installation.RegistryToken, settingsPath), err)
+		}
 		if err != nil {
 			return fmt.Errorf("%w: %w", commandError("image "+image+" is not available; check network access to the registry and rerun, nothing was changed"), err)
 		}
 	}
 	return nil
+}
+
+// registryLogin is the settings file's login for private images, nil without one.
+func registryLogin(file *settings.File) (*containers.RegistryLogin, error) {
+	user := file.Get(installation.RegistryUser)
+	token, err := file.Value(installation.RegistryToken)
+	if err != nil {
+		return nil, commandError(settingsPath + ": " + err.Error())
+	}
+	if (user == "") != (token == "") {
+		return nil, commandError(fmt.Sprintf("%s: %s and %s go together", settingsPath, installation.RegistryUser, installation.RegistryToken))
+	}
+	if user == "" {
+		return nil, nil
+	}
+	return &containers.RegistryLogin{User: user, Token: token}, nil
 }
 
 // checkServerHost runs before a first install changes anything: the ports Caddy and the server bind are free, and
@@ -270,7 +298,7 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ti
 	}
 }
 
-// waitPublicHTTPS waits until the proxy serves both names with a valid certificate. With TLSInternal it first copies
+// waitPublicHTTPS waits until the proxy serves its names with a valid certificate. With TLSInternal it first copies
 // the proxy's CA out (clients must trust it) and checks against that CA.
 func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig, timeout time.Duration) error {
 	wait, cancel := context.WithTimeout(ctx, timeout)
@@ -296,7 +324,7 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 		}
 		select {
 		case <-wait.Done():
-			hint := fmt.Sprintf("check that %s and %s point at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them)", c.APIHost(), c.DownloadHost())
+			hint := fmt.Sprintf("check that %s points at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them)", strings.Join(c.Hosts(), " and "))
 			if c.TLS == containers.TLSInternal {
 				hint = "check pbh logs proxy"
 			}
