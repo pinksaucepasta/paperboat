@@ -351,6 +351,7 @@ func (m *Manager) deleteAtGeneration(sessionID string, expectedGeneration uint64
 	}
 	m.mu.Lock()
 	delete(m.sessions, sessionID)
+	session.archive.clear()
 	delete(m.names, session.name)
 	m.mu.Unlock()
 	m.endRecording(sessionID)

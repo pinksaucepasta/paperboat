@@ -322,6 +322,7 @@ func (m *Manager) applyWindowSizeLocked(session *managedSession) error {
 	if err != nil {
 		return err
 	}
+	session.archive.append(event.StartSequence, resizeOutput, dimensions, session.modes.Modes())
 	_, _ = session.fanout.PublishOwned(event)
 	m.queueOutputPersistence(session, event)
 	return m.persist(context.Background(), session)
@@ -402,6 +403,7 @@ func (m *Manager) clearOutputLocked(ctx context.Context, session *managedSession
 		// A stopped terminal must not offer its old output to a new attach,
 		// even if durable cleanup failed. Recovery retries durable deletion.
 		session.history.Clear()
+		session.archive.clear()
 		if stopped {
 			session.fanout.Release()
 		}
