@@ -60,9 +60,12 @@ func CheckSDKCount(ctx context.Context, query func(context.Context, string, ...a
 		return err
 	}
 	limits := current.Load().limits.SDK
+	// A session counts while either of its credentials works: with both expired nothing brings it back.
 	// token is an API token id (sessions and operations) or a recipe id (operations).
 	perToken, perAccount := limits.SessionsPerToken, limits.SessionsPerAccount
-	from := `FROM paperboat.cli_client_sessions c JOIN paperboat.api_tokens t ON t.id=c.api_token_id WHERE c.user_id=$1 AND c.state='active' AND c.revoked_at IS NULL AND t.revoked_at IS NULL AND t.expires_at>now()`
+	from := `FROM paperboat.cli_client_sessions c JOIN paperboat.api_tokens t ON t.id=c.api_token_id WHERE c.user_id=$1 AND c.state='active' AND c.revoked_at IS NULL AND t.revoked_at IS NULL AND t.expires_at>now()
+ AND (EXISTS(SELECT 1 FROM paperboat.cli_refresh_tokens r WHERE r.cli_client_session_id=c.id AND r.state='active' AND r.expires_at>now())
+  OR EXISTS(SELECT 1 FROM paperboat.cli_access_tokens a WHERE a.cli_client_session_id=c.id AND a.revoked_at IS NULL AND a.expires_at>now()))`
 	owner := `t.id`
 	if kind == "operations" {
 		perToken, perAccount, owner = limits.OperationsPerToken, limits.OperationsPerAccount, `coalesce(c.api_token_id,c.recipe_id)`
