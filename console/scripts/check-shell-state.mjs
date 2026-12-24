@@ -312,7 +312,17 @@ const cases = [
     "Command palette: open with its text",
     "/tunnels",
     async (p) => {
-      if (!(await p.getByPlaceholder("Search or run a command").count())) await p.keyboard.press("Control+k")
+      if (!(await p.getByPlaceholder("Search or run a command").count())) {
+        // Ctrl K does nothing until the header has hydrated: the key's name (Ctrl K) is rendered only then.
+        await p.waitForFunction(
+          () =>
+            /Mac|iPhone|iPad/.test(navigator.platform) ||
+            [...document.querySelectorAll('button[aria-label="Search"] kbd')].some(
+              (key) => key.textContent === "Ctrl K",
+            ),
+        )
+        await p.keyboard.press("Control+k")
+      }
       if (await p.getByPlaceholder("Search or run a command").count())
         await p.getByPlaceholder("Search or run a command").fill("netw")
     },
