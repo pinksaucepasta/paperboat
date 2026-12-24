@@ -41,7 +41,7 @@ func TestAMachineWithoutTheServer(t *testing.T) {
 	for text, want := range map[string]string{
 		"PAPERBOAT_PARTS=node\n":    "PAPERBOAT_SERVER_URL is missing",
 		"PAPERBOAT_PARTS=admin\n":   "PAPERBOAT_SERVER_URL is missing",
-		"PAPERBOAT_PARTS=storage\n": "cannot run the storage",
+		"PAPERBOAT_PARTS=storage\n": "the storage only runs on the server's machine",
 		"PAPERBOAT_PARTS=node\nPAPERBOAT_SERVER_URL=https://api.example.test\nPAPERBOAT_DATABASE_DSN=x\n": "line 3: PAPERBOAT_DATABASE_DSN belongs",
 		"PAPERBOAT_PARTS=node\nPAPERBOAT_SERVER_URL=https://api.example.test\n":                           "",
 	} {
@@ -93,7 +93,7 @@ func TestALineWithAPartThatCannotRunChangesNothing(t *testing.T) {
 	t.Cleanup(func() { settingsPath = before })
 	fs := newJoinTestFlags(server.ca)
 	err := installMachine(t.Context(), fs, t.TempDir(), server.url, "pbm_1", containers.Images{}, false, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "cannot run the storage") {
+	if err == nil || !strings.Contains(err.Error(), "the storage only runs on the server's machine") {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

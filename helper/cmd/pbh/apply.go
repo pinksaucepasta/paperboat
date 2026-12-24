@@ -106,9 +106,6 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := runnable(here, true); err != nil {
-		return err
-	}
 	if err := releaseImages(map[string]*string{"relay": &node.Relay, "edge": &node.Edge}); err != nil {
 		return err
 	}

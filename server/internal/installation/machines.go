@@ -50,7 +50,7 @@ const (
 )
 
 var (
-	ErrParts           = errors.New("name the parts the machine runs, each once; the file storage only runs beside the server")
+	ErrParts           = errors.New("name the parts the machine runs, each once; the server and its file storage only run on the server's machine")
 	ErrRunsElsewhere   = errors.New("another machine runs this part")
 	ErrRunsServer      = selfhost.ErrMachineRunsServer
 	ErrMachineNotFound = selfhost.ErrMachineNotFound
@@ -70,6 +70,11 @@ func many(part string) bool {
 	return part == string(installation.Node) || part == string(installation.Watcher)
 }
 
+// onServerOnly reports a part that no line of the admin panel can add: pbh runs it on the server's machine.
+func onServerOnly(part string) bool {
+	return !slices.Contains(installation.AwayParts, installation.Part(part))
+}
+
 func validParts(parts []string) bool {
 	seen := map[string]bool{}
 	for _, part := range parts {
@@ -85,7 +90,7 @@ func validParts(parts []string) bool {
 // server's own machine (paperboat-server admin machine-code): the machine that joins with it takes its parts over from one that is
 // gone, as after a restore.
 func (m *Machines) CreateCode(ctx context.Context, operator string, parts []string) (text string, expires time.Time, err error) {
-	if !validParts(parts) {
+	if !validParts(parts) || operator != "" && slices.ContainsFunc(parts, onServerOnly) {
 		return "", expires, ErrParts
 	}
 	secret := make([]byte, 32)

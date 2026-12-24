@@ -329,7 +329,7 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 	if err != nil {
 		return joinError(err)
 	}
-	if err := runnable(parts, false); err != nil {
+	if err := runnable(parts); err != nil {
 		return err
 	}
 	file, err := settings.Load(settingsPath)
@@ -395,7 +395,7 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 
 // applyOtherMachine is pbh apply on a machine that does not run the server.
 func applyOtherMachine(ctx context.Context, dir string, file *settings.File, parts []installation.Part, images containers.Images, pageImages containers.ServerImages, check, noService, unattended bool, out io.Writer) error {
-	if err := runnable(parts, false); err != nil {
+	if err := runnable(parts); err != nil {
 		return err
 	}
 	server := strings.TrimRight(file.Get(installation.ServerAddress), "/")
@@ -456,15 +456,11 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 	})
 }
 
-// runnable refuses parts this pbh cannot run on a machine with or without the server.
-func runnable(parts []installation.Part, server bool) error {
-	can := []installation.Part{installation.Node, installation.Watcher, installation.Database, installation.Console, installation.Admin}
-	if server {
-		can = append(can, installation.Storage, installation.Server)
-	}
+// runnable refuses parts that only run on the server's machine.
+func runnable(parts []installation.Part) error {
 	for _, part := range parts {
-		if !slices.Contains(can, part) {
-			return commandError(fmt.Sprintf("this pbh cannot run the %s here yet; take it out of %s", part, installation.PartsHere))
+		if !slices.Contains(installation.AwayParts, part) {
+			return commandError(fmt.Sprintf("the %s only runs on the server's machine; take it out of %s", part, installation.PartsHere))
 		}
 	}
 	return nil

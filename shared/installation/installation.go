@@ -20,6 +20,9 @@ const (
 // Parts are all parts, in the order pbh starts them.
 var Parts = []Part{Database, Storage, Server, Console, Admin, Node, Watcher}
 
+// AwayParts are the parts a machine without the server can run: what a line of the admin panel's Main servers may add.
+var AwayParts = []Part{Database, Console, Admin, Node, Watcher}
+
 // SettingsFile is the one settings file: owner root, mode 0600, KEY=VALUE lines with comments. A secret is NAME=value or
 // NAME_FILE=path.
 const SettingsFile = "/etc/paperboat/paperboat.env"

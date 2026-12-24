@@ -229,7 +229,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 			if err != nil {
 				return joinError(err)
 			}
-			return runnable(parts, false)
+			return runnable(parts)
 		}
 		joiner, err := joinerFromFlags(fs)
 		if err != nil || joiner == nil {
