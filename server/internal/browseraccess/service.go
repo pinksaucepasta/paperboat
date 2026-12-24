@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	transactionTTL = 120 * time.Second
+	transactionTTL = 10 * time.Minute // a company's sign-in with a second factor, or a new account, takes minutes
 	handoffTTL     = 30 * time.Second
 	decisionTTL    = 10 * time.Second
 )
