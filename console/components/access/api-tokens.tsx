@@ -3,10 +3,11 @@
 import { KeyIcon, PlusIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
+import { useState } from "react"
 import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
-import { actionLabels, apiTokensQuery, madeBy, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
+import { apiTokensQuery, madeBy, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
-import { areaNames, targetName } from "@/lib/token-scope"
+import { accessSummary, permissionLines } from "@/lib/token-scope"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useNow } from "@/lib/use-now"
 import { Time } from "@/components/time"
@@ -23,6 +24,7 @@ import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
+import { LogDrawer } from "@/components/logs/log-table"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -127,24 +129,6 @@ export function ApiTokens() {
   )
 }
 
-/** Full access, or Limited with its areas and then one line per scope entry: the actions, then where. */
-function Access({ token: { scope, permissions } }: { token: APIToken }) {
-  if (!scope && !permissions) return <>Full access</>
-  const areas = areaNames(permissions)
-  return (
-    <>
-      <span className="block">Limited</span>
-      {areas.length > 0 && <span className="block text-muted-foreground">{areas.join(", ")}</span>}
-      {scope?.map((entry, index) => (
-        <span key={index} className="block text-muted-foreground">
-          {entry.allow.map((action) => actionLabels[action] ?? action).join(", ")} on{" "}
-          {entry.dst.map((target) => (target === "machine:*" ? "all machines" : targetName(target))).join(", ")}
-        </span>
-      ))}
-    </>
-  )
-}
-
 const soon = 7 * 86_400_000
 
 function TokenTable({
@@ -166,6 +150,7 @@ function TokenTable({
   const me = useApiQuery(meQuery).data
   const ownerOf = (token: APIToken) => madeBy(token.created_by, token.created_by_name, me?.email)
   const active = state === "active"
+  const [open, setOpen] = useState<APIToken>()
   return (
     <>
       <ListTable>
@@ -175,16 +160,16 @@ function TokenTable({
           {team && <col className="hidden w-[18%] lg:table-column" />}
           <col className="hidden w-36 sm:table-column" />
           <col className={active ? "w-24 sm:w-32" : "w-44"} />
-          {active && <col className="w-24" />}
+          {active && <col className="w-22 sm:w-24" />}
         </colgroup>
         <ListHead>
-            <th>Name</th>
-            <th className="hidden md:table-cell">Access</th>
-            {team && <th className="hidden lg:table-cell">Owner</th>}
-            <th className="hidden sm:table-cell">Last used</th>
-            <th>{active ? "Expires" : "Ended"}</th>
-            {active && <th aria-label="Actions" />}
-          </ListHead>
+          <th>Name</th>
+          <th className="hidden md:table-cell">Access</th>
+          {team && <th className="hidden lg:table-cell">Owner</th>}
+          <th className="hidden sm:table-cell">Last used</th>
+          <th>{active ? "Expires" : "Ended"}</th>
+          {active && <th aria-label="Actions" />}
+        </ListHead>
         <tbody className="divide-y divide-divider border-b border-divider">
           {!tokens && (
             <TableRowsSkeleton
@@ -200,37 +185,30 @@ function TokenTable({
             />
           )}
           {tokens?.map((token) => (
-            <tr key={token.id} data-token={token.name} className="[&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
+            <tr
+              key={token.id}
+              data-token={token.name}
+              data-log-row={token.id}
+              className="relative hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2"
+            >
               <td>
-                <span className="block truncate font-medium" title={token.name}>
+                {/* The whole row opens the details; Revoke sits above this button. */}
+                <button
+                  type="button"
+                  className="block w-full truncate text-left font-medium after:absolute after:inset-0"
+                  title={token.name}
+                  onClick={() => setOpen(token)}
+                >
                   {token.name}
-                </span>
-                {/* On a narrow screen the other columns fold under the name. */}
-                <span className="block text-xs text-muted-foreground md:hidden">
-                  <Access token={token} />
-                </span>
-                <span className="block text-xs text-muted-foreground lg:hidden">
-                  {team && ownerOf(token)}
-                  <span className="sm:hidden">
-                    {team && " · "}
-                    {token.last_used_at ? (
-                      <>
-                        used <Time iso={token.last_used_at} relative />
-                      </>
-                    ) : (
-                      "never used"
-                    )}
-                  </span>
+                </button>
+                {/* On a narrow screen one line under the name says what the hidden columns would. */}
+                <span className="block truncate text-xs text-muted-foreground lg:hidden">
+                  <span className="md:hidden">{accessSummary(token)}</span>
+                  {team && <span className="hidden md:inline">{ownerOf(token)}</span>}
                 </span>
               </td>
-              <td className="hidden break-words md:table-cell">
-                <Access token={token} />
-              </td>
-              {team && (
-                <td className="hidden truncate text-muted-foreground lg:table-cell">
-                  {ownerOf(token)}
-                </td>
-              )}
+              <td className="hidden truncate md:table-cell">{accessSummary(token)}</td>
+              {team && <td className="hidden truncate text-muted-foreground lg:table-cell">{ownerOf(token)}</td>}
               <td className="hidden text-muted-foreground sm:table-cell">
                 {token.last_used_at ? <Time iso={token.last_used_at} relative /> : "Never"}
               </td>
@@ -251,7 +229,12 @@ function TokenTable({
               </td>
               {active && (
                 <td className="text-right">
-                  <Button variant="outline" onClick={() => onRevoke(token)} aria-label={`Revoke ${token.name}`}>
+                  <Button
+                    className="relative z-10"
+                    variant="outline"
+                    onClick={() => onRevoke(token)}
+                    aria-label={`Revoke ${token.name}`}
+                  >
                     Revoke
                   </Button>
                 </td>
@@ -265,7 +248,44 @@ function TokenTable({
           {searching ? "No tokens match" : active ? "No active tokens" : "No revoked or expired tokens"}
         </p>
       )}
+      {open && (
+        <LogDrawer
+          open
+          onOpenChange={(next) => !next && setOpen(undefined)}
+          rowId={open.id}
+          title={open.name}
+          fields={[
+            ["Access", accessSummary(open)],
+            ["Owner", team && ownerOf(open)],
+            ["Last used", open.last_used_at ? <Time key="used" iso={open.last_used_at} relative /> : "Never"],
+            [
+              open.revoked_at ? "Revoked" : active ? "Expires" : "Expired",
+              <Time key="end" iso={open.revoked_at ?? open.expires_at} relative />,
+            ],
+          ]}
+        >
+          <Permissions label="Areas" lines={permissionLines(open).areas} />
+          <Permissions label="On machines" lines={permissionLines(open).onMachines} />
+        </LogDrawer>
+      )}
     </>
+  )
+}
+
+function Permissions({ label, lines }: { label: string; lines: [name: string, value: string][] }) {
+  if (lines.length === 0) return null
+  return (
+    <section className="w-full not-first:mt-4" data-token-permissions>
+      <h3 className="pb-1.5 font-medium">{label}</h3>
+      <ul className="border-t border-divider">
+        {lines.map(([name, value]) => (
+          <li key={name} className="flex justify-between gap-6 border-b border-divider py-1.5">
+            <span className="shrink-0">{name}</span>
+            <span className="min-w-0 text-right break-words text-muted-foreground">{value}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
