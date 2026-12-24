@@ -215,7 +215,7 @@ try {
   const listRow = page.locator('tr[data-region="home-lab"]:visible')
   await listRow.waitFor(slow)
   check("new region: name and ID are sent", JSON.stringify(state.posts.create.at(-1)) === JSON.stringify({ name: "Home lab", id: "home-lab" }), JSON.stringify(state.posts.create))
-  check("region row: name, ID, Empty, 0 nodes", /Home lab home-lab Empty 0 nodes/.test(await text(listRow)), await text(listRow))
+  check("region row: name, ID, Empty, 0 nodes", /Home lab Empty home-lab 0 nodes/.test(await text(listRow)), await text(listRow))
   await page.getByRole("button", { name: "New region" }).first().click()
   await dialog.getByLabel("Name").fill("home LAB")
   await dialog.getByRole("button", { name: "Create region" }).click()
@@ -228,7 +228,6 @@ try {
   await listRow.getByRole("link").click()
   await page.waitForURL("**/network/regions/home-lab", slow)
   const card = page.locator("main main:visible") // the page's own main sits inside the layout's
-  const regionStatus = page.locator('div[data-region="home-lab"] [data-region-status]')
   await card.getByText("No nodes yet").waitFor(slow)
   check("empty region: loads, with one way to add a server", (await card.getByRole("button", { name: "Add node" }).count()) === 1 && (await card.getByText(/Couldn.t load/).count()) === 0)
   check("empty region: no Edges and Relays", !/Add edge|Add relay|Edges|Relays/.test(await text(card)))
@@ -287,9 +286,10 @@ try {
   )
   const row = (id) => card.locator(`[data-server="${id}"]`)
   await row("ny-1").waitFor(slow)
-  await regionStatus.filter({ hasText: /^Ready$/ }).waitFor(slow)
-  check("list: name, ID, what it runs, Ready", /Frankfurt fra-1 Tunnels and relay Ready/.test(await text(row("fra-1"))), await text(row("fra-1")))
-  check("list: a server that only relays", /Relay Ready/.test(await text(row("fra-2"))), await text(row("fra-2")))
+  await page.locator('div[data-region="home-lab"]').getByRole("button", { name: "Ready", exact: true }).waitFor(slow)
+  const isReady = async (id) => (await row(id).getByRole("button", { name: "Ready", exact: true }).count()) === 1
+  check("list: name, ID, what it runs, Ready", /Frankfurt fra-1 Tunnels and relay/.test(await text(row("fra-1"))) && (await isReady("fra-1")), await text(row("fra-1")))
+  check("list: a server that only relays", /Relay/.test(await text(row("fra-2"))) && (await isReady("fra-2")), await text(row("fra-2")))
   check("list: closed ports are counted", /2 ports are closed/.test(await text(row("ny-1"))), await text(row("ny-1")))
   await screen("9-servers")
 

@@ -4,6 +4,7 @@ import type { Server } from "@/lib/network"
 import { serverState } from "@/lib/selfhost"
 import { useNow } from "@/lib/use-now"
 import { ListHead, ListRow, ListTable } from "@/components/list-table"
+import { HoverTip } from "@/components/hover-tip"
 import { StatusDot } from "@/components/status-dot"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
@@ -54,23 +55,28 @@ export function ServerTable({
             return (
               <ListRow key={server.server_id} data-server={server.id}>
                 <td>
-                  <button
-                    type="button"
-                    onClick={() => onOpen?.(server)}
-                    className="flex w-full min-w-0 flex-col text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
-                  >
-                    <span className="w-full truncate font-medium">{server.name}</span>
+                  <div className="flex min-w-0 flex-col">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpen?.(server)}
+                        className="min-w-0 truncate text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                      >
+                        {server.name}
+                      </button>
+                      <HoverTip label={state.label} content={<StatusDot online={state.ok} warn={state.warn} bad={state.bad} letters="mixed" />} />
+                    </span>
                     <span className="w-full truncate font-mono text-xs text-muted-foreground">{server.id}</span>
-                  </button>
+                  </div>
                 </td>
                 <td className="hidden truncate text-muted-foreground sm:table-cell">{runsLabel(server)}</td>
                 <td>
-                  <span className="flex items-center gap-2 text-muted-foreground">
-                    <StatusDot online={state.ok} warn={state.warn} />
-                    <span className="line-clamp-2" data-server-status>
+                  {/* The dot says ready and turned off; anything else needs its words. */}
+                  {state.label !== "Ready" && state.label !== "Turned off" && (
+                    <span className="line-clamp-2 text-muted-foreground" data-server-status>
                       {state.label}
                     </span>
-                  </span>
+                  )}
                 </td>
                 <td className="hidden truncate text-muted-foreground lg:table-cell">
                   {server.last_seen_at && <Time iso={server.last_seen_at} relative />}

@@ -14,6 +14,7 @@ import { ServerTable } from "@/components/network/server-table"
 import { AddServerDialog } from "@/components/selfhost/add-dialog"
 import { ServerPanel } from "@/components/selfhost/server-panel"
 import { LoadError } from "@/components/load-error"
+import { HoverTip } from "@/components/hover-tip"
 import { StatusDot } from "@/components/status-dot"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
@@ -67,6 +68,7 @@ export function RegionPage({ id }: { id?: string }) {
           <div className="flex min-w-0 flex-col gap-1" data-region={id}>
             <div className="flex min-w-0 items-center gap-1">
               <PageTitle>{region ? region.name : <Skeleton className="my-1 h-6 w-40" />}</PageTitle>
+              {state && <HoverTip label={regionStateLabel[state]} className="mx-1" content={<StatusDot online={state === "ready"} warn={state === "degraded"} />} />}
               {region && manage && (
                 <Button
                   variant="ghost"
@@ -82,9 +84,12 @@ export function RegionPage({ id }: { id?: string }) {
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               {state ? (
                 <>
-                  <StatusDot online={state === "ready"} warn={state === "degraded"} />
-                  <span data-region-status>{regionStateLabel[state]}</span>
-                  <span aria-hidden>·</span>
+                  {state !== "ready" && (
+                    <>
+                      <span data-region-status>{regionStateLabel[state]}</span>
+                      <span aria-hidden>·</span>
+                    </>
+                  )}
                   <span className="font-mono text-xs">{id}</span>
                 </>
               ) : (

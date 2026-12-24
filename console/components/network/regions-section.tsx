@@ -12,6 +12,7 @@ import { AddServerDialog } from "@/components/selfhost/add-dialog"
 import { AddNode } from "@/components/network/node-sharing"
 import { NewRegionDialog } from "@/components/network/region-dialogs"
 import { useSelfhost } from "@/components/network/selfhost"
+import { HoverTip } from "@/components/hover-tip"
 import { StatusDot } from "@/components/status-dot"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
@@ -84,7 +85,6 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
           </colgroup>
           <ListHead>
             <th>Region</th>
-            <th>Status</th>
             <th className="hidden sm:table-cell">Nodes</th>
             <th aria-label="Open" />
           </ListHead>
@@ -94,7 +94,6 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
                 rows={lastRows || 2}
                 columns={[
                   { bar: "w-28", second: "w-16" },
-                  { bar: "w-16", dot: true },
                   { className: "hidden sm:table-cell", bar: "w-16" },
                   { className: "text-right", bar: "size-4" },
                 ]}
@@ -103,19 +102,23 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
               regions.data.map((region) => (
                 <ListRow key={region.id} data-region={region.id}>
                   <td>
-                    <Link
-                      href={`/network/regions/${encodeURIComponent(region.id)}`}
-                      className="flex min-w-0 flex-col outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
-                    >
-                      <span className="truncate font-medium">{region.name}</span>
+                    <div className="flex min-w-0 flex-col">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Link
+                          href={`/network/regions/${encodeURIComponent(region.id)}`}
+                          className="min-w-0 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                        >
+                          {region.name}
+                        </Link>
+                        <HoverTip label={regionStateLabel[regionState(region)]} content={<StatusDot online={regionState(region) === "ready"} warn={regionState(region) === "degraded"} letters="mixed" />} />
+                        {regionState(region) !== "ready" && (
+                          <span data-region-status className="shrink-0 text-xs text-muted-foreground">
+                            {regionStateLabel[regionState(region)]}
+                          </span>
+                        )}
+                      </span>
                       <span className="truncate font-mono text-xs text-muted-foreground">{region.id}</span>
-                    </Link>
-                  </td>
-                  <td>
-                    <span className="flex items-center gap-2 text-muted-foreground">
-                      <StatusDot online={regionState(region) === "ready"} warn={regionState(region) === "degraded"} />
-                      <span data-region-status>{regionStateLabel[regionState(region)]}</span>
-                    </span>
+                    </div>
                   </td>
                   <td className="hidden text-muted-foreground sm:table-cell">{count(region.machines)}</td>
                   <td className="text-right text-muted-foreground">
