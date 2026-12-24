@@ -32,7 +32,7 @@ const environmentUserMachine = "machine"
 
 func selectEnvironment(ctx context.Context, client *api.Client, title string) (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return "", errors.New("an environment is required in non-interactive use")
+		return "", errors.New("a machine is required in non-interactive use")
 	}
 	var machines []api.UserMachine
 	load := func(loadCtx context.Context) error {
@@ -106,7 +106,7 @@ func defaultEnvironmentFrom(machines []api.UserMachine, rememberedID, workspace 
 				return rememberedID, nil
 			}
 		}
-		return "", fmt.Errorf("last environment %q is not available in the selected %s workspace; choose a machine in this workspace or run `pb switch <workspace>`", rememberedID, workspaceDisplayName(workspace))
+		return "", fmt.Errorf("last machine %q is not available in the selected %s workspace; choose a machine in this workspace or run `pb switch <workspace>`", rememberedID, workspaceDisplayName(workspace))
 	}
 	if len(machines) == 1 {
 		return machines[0].ID, nil
@@ -118,7 +118,7 @@ func defaultEnvironmentFrom(machines []api.UserMachine, rememberedID, workspace 
 	for _, machine := range machines {
 		choices = append(choices, fmt.Sprintf("%s (%s)", machine.Alias, machine.ID))
 	}
-	return "", fmt.Errorf("multiple environments are available: %s; choose one with `pb <machine>`", strings.Join(choices, ", "))
+	return "", fmt.Errorf("multiple machines are available: %s; choose one with `pb <machine>`", strings.Join(choices, ", "))
 }
 
 func defaultWorkspaceEnvironment(ctx context.Context, commandContext *command.Context, client *api.Client, cfg *config.Config) (string, error) {

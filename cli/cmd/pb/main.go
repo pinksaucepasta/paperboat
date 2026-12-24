@@ -390,7 +390,7 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 
 func newRootCommand() *cobra.Command {
 	root := &cobra.Command{
-		Use:   "pb [environment] [new]",
+		Use:   "pb [machine] [new]",
 		Short: "Your machines, terminals, links and files",
 		Long: `Run pb alone in a terminal to see your machines and running sessions, share a port and send files.
 In scripts, use the commands below with --json: they never open a menu or ask a question.

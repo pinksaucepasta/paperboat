@@ -121,7 +121,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		return nil
 	}
 	if c.Args().Len() > 2 {
-		return localArgumentError("expected an environment and optional `new`")
+		return localArgumentError("expected a machine and optional `new`")
 	}
 	if c.Args().Len() == 2 && c.Args().Get(1) != "new" {
 		return localArgumentError("second argument must be `new`")
@@ -522,7 +522,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 	}
 	if err := rememberWorkspaceEnvironment(c, d.cfg, info.MachineID); err != nil {
 		closeErr := conn.Close()
-		return fmt.Errorf("remember connected environment: %w", errors.Join(err, closeErr))
+		return fmt.Errorf("remember connected machine: %w", errors.Join(err, closeErr))
 	}
 	if useStatusBar {
 		bar.SetConnection("connected")

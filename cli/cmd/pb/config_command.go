@@ -27,7 +27,7 @@ func configCobraCommand() *cobra.Command {
 		run        command.Action
 		flags      func(*cobra.Command)
 	}{
-		{"status [environment]", "Show configuration synchronization status", cobra.MaximumNArgs(1), configStatus, func(c *cobra.Command) { c.Flags().Bool("json", false, "print JSON") }},
+		{"status [machine]", "Show configuration synchronization status", cobra.MaximumNArgs(1), configStatus, func(c *cobra.Command) { c.Flags().Bool("json", false, "print JSON") }},
 		{"unassign <machine>", "Remove a config repository assignment", cobra.ExactArgs(1), configUnassign, func(c *cobra.Command) {
 			c.Flags().Bool("json", false, "print JSON")
 			addYesFlag(c)

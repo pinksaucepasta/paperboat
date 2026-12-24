@@ -581,7 +581,7 @@ func TestSessionCloseAllRequiresConfirmationAndRejectsSessionArgument(t *testing
 	defer srv.Close()
 	writeTestProfile(t, dir, configPath, srv.URL)
 	var output bytes.Buffer
-	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all"}, &output, &output); code != 2 || mutated || !strings.Contains(output.String(), "Environment: demo (um_1)") || !strings.Contains(output.String(), "Open sessions to close: 1") || !strings.Contains(output.String(), "run it again with --yes") {
+	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all"}, &output, &output); code != 2 || mutated || !strings.Contains(output.String(), "Machine: demo (um_1)") || !strings.Contains(output.String(), "Open sessions to close: 1") || !strings.Contains(output.String(), "run it again with --yes") {
 		t.Fatalf("code=%d mutated=%t output=%q", code, mutated, output.String())
 	}
 
