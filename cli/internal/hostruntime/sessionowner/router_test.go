@@ -321,40 +321,27 @@ func TestRouterBoundsCatalogAndFailsClosedOnOverLimitOwnerList(t *testing.T) {
 	}
 }
 
-func TestRouterRejectsDuplicateSessionIDsAndMismatchedOwnerIdentity(t *testing.T) {
+func TestRouterRejectsAMalformedOwnerListAndMismatchedOwnerIdentity(t *testing.T) {
 	first, firstWorkspace, shell := newRouterTestManager(t)
 	second, secondWorkspace, _ := newRouterTestManager(t)
 	firstGeneration, secondGeneration := generation(21), generation(22)
 	firstOwner := authenticatedRouterOwner(t, firstGeneration, first, firstWorkspace, shell)
 	secondOwner := authenticatedRouterOwner(t, secondGeneration, second, secondWorkspace, shell)
-	sharedID := "terminal_00000000-0000-4000-8000-000000000021"
-	for index, entry := range []struct {
-		manager   *session.Manager
-		workspace string
-		name      string
-	}{
-		{first, firstWorkspace, "collision-one"},
-		{second, secondWorkspace, "collision-two"},
-	} {
-		if _, err := entry.manager.Create(context.Background(), session.CreateRequest{
-			ID:      sharedID,
-			Name:    entry.name,
-			Command: routerShellCommand(shell, entry.workspace, "exec sleep 60"),
-		}); err != nil {
-			t.Fatalf("seed duplicate ID owner %d: %v", index, err)
-		}
-	}
 	metadata := map[string]Owner{
 		firstGeneration:  {Descriptor: firstOwner.Descriptor},
 		secondGeneration: {Descriptor: secondOwner.Descriptor},
 	}
-	available := map[string]Owner{firstGeneration: firstOwner, secondGeneration: secondOwner}
+	twice := secondOwner
+	twice.Call = func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+		return json.Marshal(struct{ V0 []session.Snapshot }{[]session.Snapshot{{ID: "same", Name: "one"}, {ID: "same", Name: "two"}}})
+	}
+	available := map[string]Owner{firstGeneration: firstOwner, secondGeneration: twice}
 	router, err := NewRouter(firstGeneration, metadata, 2, ensureRouterOwner(available))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := router.Call(context.Background(), "List", []byte(`{}`)); !errors.Is(err, session.ErrOwnerUnavailable) {
-		t.Fatalf("duplicate session ID across stores must fail closed: %v", err)
+		t.Fatalf("one owner listing a session twice must fail closed: %v", err)
 	}
 
 	mismatchedIdentity := secondOwner
@@ -439,6 +426,74 @@ func TestRouterSerializesConcurrentCreateAtGlobalLimit(t *testing.T) {
 	}
 	if successes != 1 || limited != 1 || len(manager.List()) != 1 {
 		t.Fatalf("global capacity overbooked: successes=%d limited=%d sessions=%#v", successes, limited, manager.List())
+	}
+}
+
+// Two owners that hold one session, or two sessions of one name, once refused every new terminal of the machine with
+// "terminal owner unavailable" for as long as both stayed (TestE2EUpdateAccess). The copy with a process is the session.
+func TestRouterOpensNewTerminalsBesideASessionTwoOwnersHold(t *testing.T) {
+	const shared = "terminal_00000000-0000-4000-8000-000000000021"
+	for name, test := range map[string]struct {
+		old, active           session.CreateRequest
+		closeOld, closeActive bool
+		listed                int
+		fromOld               bool
+	}{
+		"both run":              {old: session.CreateRequest{ID: shared, Name: "shared"}, active: session.CreateRequest{ID: shared, Name: "shared"}, listed: 1},
+		"only the old one runs": {old: session.CreateRequest{ID: shared, Name: "shared"}, active: session.CreateRequest{ID: shared, Name: "shared"}, closeActive: true, listed: 1, fromOld: true},
+		"only the new one runs": {old: session.CreateRequest{ID: shared, Name: "shared"}, active: session.CreateRequest{ID: shared, Name: "shared"}, closeOld: true, listed: 1},
+		"one name":              {old: session.CreateRequest{ID: "one", Name: "shared"}, active: session.CreateRequest{ID: "two", Name: "shared"}, listed: 2},
+	} {
+		// The catalog is read in the order of the generations: neither order may matter.
+		for _, generations := range [][2]string{{generation(23), generation(24)}, {generation(24), generation(23)}} {
+			t.Run(name+" "+generations[0][30:], func(t *testing.T) {
+				oldManager, oldWorkspace, shell := newRouterTestManager(t)
+				activeManager, activeWorkspace, _ := newRouterTestManager(t)
+				for _, seed := range []struct {
+					manager   *session.Manager
+					workspace string
+					request   session.CreateRequest
+					stop      bool
+				}{{oldManager, oldWorkspace, test.old, test.closeOld}, {activeManager, activeWorkspace, test.active, test.closeActive}} {
+					seed.request.Command = routerShellCommand(shell, seed.workspace, "exec sleep 60")
+					if _, err := seed.manager.Create(context.Background(), seed.request); err != nil {
+						t.Fatal(err)
+					}
+					if seed.stop {
+						if _, err := seed.manager.Close(context.Background(), seed.request.ID); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				available := map[string]Owner{
+					generations[0]: authenticatedRouterOwner(t, generations[0], oldManager, oldWorkspace, shell),
+					generations[1]: authenticatedRouterOwner(t, generations[1], activeManager, activeWorkspace, shell),
+				}
+				router, err := NewRouter(generations[1], map[string]Owner{generations[0]: {Descriptor: available[generations[0]].Descriptor}, generations[1]: {Descriptor: available[generations[1]].Descriptor}}, 8, ensureRouterOwner(available))
+				if err != nil {
+					t.Fatal(err)
+				}
+				remote, err := router.Service()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := remote.Create(context.Background(), session.CreateRequest{ID: "new", Name: "new", Command: routerShellCommand(shell, activeWorkspace, "exec sleep 60")}); err != nil {
+					t.Fatalf("a new terminal was refused: %v", err)
+				}
+				if listed := remote.List(); len(listed) != test.listed+1 {
+					t.Fatalf("listed %#v, %v", listed, remote.LastError())
+				}
+				if test.listed == 1 {
+					want := generations[1]
+					if test.fromOld {
+						want = generations[0]
+					}
+					if got := router.sessions[shared].generation; got != want {
+						t.Fatalf("the session is served by %s, want %s", got, want)
+					}
+				}
+			})
+		}
 	}
 }
 

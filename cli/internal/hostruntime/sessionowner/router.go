@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -269,17 +270,23 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		if len(out.V0) > maxRetainedRecordsPerOwner {
 			return routerImage{}, session.ErrResourceLimit
 		}
+		own := make(map[string]bool, len(out.V0))
 		for _, snapshot := range out.V0 {
 			if snapshot.ID == "" || snapshot.Name == "" {
 				return routerImage{}, session.ErrOwnerUnavailable
 			}
-			if _, exists := image.byID[snapshot.ID]; exists {
+			if own[snapshot.ID] {
 				return routerImage{}, session.ErrOwnerUnavailable
 			}
-			for _, existing := range image.snapshots {
-				if existing.Name == snapshot.Name {
-					return routerImage{}, session.ErrSessionExists
+			own[snapshot.ID] = true
+			// Two owners holding one session, or one name, is that session's trouble: it must not refuse every new
+			// terminal of the machine. The copy with a process stands; of two alike, the active owner's.
+			if other, exists := image.byID[snapshot.ID]; exists {
+				live, otherLive := holdsProcess(snapshot.State), holdsProcess(other.state)
+				if otherLive && !live || live == otherLive && generation != active {
+					continue
 				}
+				image.snapshots = slices.DeleteFunc(image.snapshots, func(s session.Snapshot) bool { return s.ID == snapshot.ID })
 			}
 			if len(image.byID) >= maxRetainedRecordsPerOwner*r.maxOwners {
 				return routerImage{}, session.ErrResourceLimit
@@ -303,6 +310,10 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		return image.snapshots[i].Name < image.snapshots[j].Name
 	})
 	return image, nil
+}
+
+func holdsProcess(state session.State) bool {
+	return state != session.Closed && state != session.Exited && state != session.Deleted
 }
 
 // Bound the whole health/inventory exchange, like derphttp.Client.connect's
