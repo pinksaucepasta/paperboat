@@ -202,13 +202,14 @@ server_extras() {
       [ -n "$RUN" ] || grep -q "\"Action\":\"pass\".*\"Test\":\"$t\"" "$events/predpool.jsonl" || { echo "the tiny-pool test $t skipped or did not run"; failed=1; }
     done
   fi
-  step "migration tests (each on its own empty database)"
+  step "migration tests (each on its own empty database, as an ordinary user: a migration that needs a superuser fails)"
+  psql -h localhost -U postgres -qc "create role ordinary login password 'ordinary_test'"
   tests=$(grep -l PAPERBOAT_MIGRATION_TEST_DATABASE_DSN internal/db/*_test.go | xargs grep -ho '^func Test[A-Za-z0-9_]*' | sed 's/^func //')
   [ -z "$RUN" ] || tests=$(grep -E -- "$RUN" <<<"$tests" || true)
   for t in $tests; do
     n=$((n + 1))
-    psql -h localhost -U postgres -qc "create database lane_migration_${n}_test"
-    PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
+    psql -h localhost -U postgres -qc "create database lane_migration_${n}_test owner ordinary"
+    PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://ordinary:ordinary_test@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
       check python3 "$wrapper" --save "$events/migrations.jsonl" go test -race -count=1 -run "^${t}\$" ./internal/db
   done
 }
