@@ -333,6 +333,7 @@ install_chromium() { # what the scripted browser checks read: PW_MODULE and PW_C
 console_browser() { # against stub servers, no real one
   in_dir console bun run terminal:wasm; in_dir console bun run vault:wasm
   in_dir console node scripts/run-network-checks.mjs
+  in_dir console timeout 600 node scripts/check-regions.mjs # its own stub and console
   (cd console && exec node scripts/pages-stub.mjs) >/tmp/ci-output/pages-stub.log 2>&1 &
   (cd console && PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 \
     WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback exec bunx next dev -p 3171) >/tmp/ci-output/console-dev.log 2>&1 &
@@ -354,12 +355,21 @@ status_tests() { # the status Worker's own tests and type check (status/lib/deci
   step "status: the problems page in a browser"
   install_chromium
   in_dir status node dev/check-problems.mjs /tmp/ci-output/shots
+  step "status: build"; in_dir status bun run build
 }
 
 marketing_tests() { # after status_tests, whose bun and `bun install` it uses
   step "marketing: formatted and type-checked"
   in_dir marketing bun run format:check
   PAPERBOAT_SITE_URL=https://www.example.test in_dir marketing bun run check # the config refuses to load without an address
+  [ -n "${CIRCLECI:-}" ] || return 0 # the build reads marketing/.env, which may be someone's own elsewhere
+  step "marketing: build, and check:site with this commit's pb"
+  node marketing/checks/stub-server.mjs & local stub=$!
+  printf '%s\n' PAPERBOAT_API_URL=http://127.0.0.1:18080 PAPERBOAT_SITE_URL=https://www.example.test \
+    PAPERBOAT_SOURCE_URL=http://127.0.0.1:18080/paperboat >marketing/.env
+  in_dir cli go build -o /tmp/site-pb ./cmd/pb
+  in_dir marketing bun run check:status; in_dir marketing bun run build; PB_BIN=/tmp/site-pb in_dir marketing bun run check:site
+  kill "$stub"
 }
 
 policy_job() {

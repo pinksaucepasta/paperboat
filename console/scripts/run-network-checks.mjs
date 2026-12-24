@@ -1,6 +1,6 @@
 // Runs the Network browser checks against the stub control plane (network-stub.mjs) and the console from this checkout.
 //   PW_CHROMIUM=<chrome> [PW_MODULE=<playwright-core index.mjs>] node scripts/run-network-checks.mjs
-// check-regions.mjs starts its own stub and console, and check-flow-state.mjs needs flow-state-mock.mjs: run those by hand.
+// check-regions.mjs starts its own stub and console (ci-job.sh runs it after this); check-flow-state.mjs needs flow-state-mock.mjs: by hand.
 // Prints PASS/FAIL per step of every check and a summary; exits 1 when a check failed.
 import { spawn } from "node:child_process"
 import { mkdtempSync, writeFileSync } from "node:fs"
