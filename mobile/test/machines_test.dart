@@ -1046,7 +1046,7 @@ void main() {
       expect(core.calls, contains('tunnels.list m1 "" '));
       await tab(tester, 'Tunnels');
       expect(find.text('localhost:3000'), findsOneWidget);
-      expect(dotSaying('Live'), findsOneWidget);
+      expect(dotSaying('Live'), findsNWidgets(2)); // the web and UDP tunnels
       expect(find.text('Only me'), findsOneWidget);
       await tester.tap(find.text('p1.tunnel.example.test'));
       await settle(tester);

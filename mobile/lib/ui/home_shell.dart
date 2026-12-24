@@ -193,6 +193,7 @@ class _HomeShellState extends State<HomeShell> {
             child: IconButton(
               tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
               onPressed: () => _scaffold.currentState?.openDrawer(),
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
               icon: Transform.translate(
                 offset: const Offset(2, 0),
                 child: Badge(
