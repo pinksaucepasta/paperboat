@@ -70,7 +70,7 @@ func newLeaseFixture(t *testing.T, mode string) leaseFixture {
 	key := sha256.Sum256([]byte("browseringress-machine-key:" + suffix))
 	publicKey := base64.RawURLEncoding.EncodeToString(key[:])
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,public_identity_key,installation_generation,worker_generation,worker_service_scope,connector_state) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,$4,1,1,'system','ready')`, machine, owner, "env_bi_"+suffix, publicKey)
-	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,state,ready,capacity,last_heartbeat_at,roles,transports,registry_expires_at,region,failure_domain,capacity_observed_at) VALUES($1,'test','1.0',$2,'edge.example.test',24001,24002,'edge.example.test',25001,25002,'sha256:'||repeat('b',64),'test-public-certificate-chain','ready',true,'{}',$3,'{edge}','{http3}',$3::timestamptz+interval '1 hour','test-region','test-domain',$3)`, node, epoch, now)
+	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,state,ready,capacity,last_heartbeat_at,roles,transports,registry_expires_at,region,failure_domain,capacity_observed_at) VALUES($1,'test','1.0',$2,'edge.example.test',24001,24002,'edge.example.test',25001,25002,'sha256:'||repeat('b',64),'test-public-certificate-chain','ready',true,'{}',$3,'{edge}','{http2,http3}',$3::timestamptz+interval '1 hour','test-region','test-domain',$3)`, node, epoch, now)
 	// The edge's decision needs the machine's environment to be its own workspace.
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state) VALUES($1,$2,$3,'active')`, "env_bi_"+suffix, machine, owner)
 	testutil.LeasedTunnel{ID: lease, Host: host, Account: owner, Machine: machine, Session: "owner-session-bi-" + suffix, AccessMode: mode, Created: now, Ready: true}.Insert(t, store.SQL())
@@ -156,7 +156,7 @@ func TestListOnAPublicTemporaryTunnelServesPageLoadDecisionsOnlyPostgres(t *test
 	}
 }
 
-// A browser viewer's decision on an edge rests on that edge serving the route, not on the tunnel's readiness
+// A browser viewer's decision on an edge rests on the route's assignment to that edge, not on the tunnel's readiness
 // (its summary), which waits for every holder and the host's retry: india/anvit 2026-12-17 02:40Z served a new one
 // ~6 s after us-west-1. Same rule as the public decision.
 func TestTemporaryTunnelServedByThisEdgeBeforeReadinessPostgres(t *testing.T) {
@@ -165,8 +165,8 @@ func TestTemporaryTunnelServedByThisEdgeBeforeReadinessPostgres(t *testing.T) {
 	if !f.serves(t, "team") {
 		t.Fatal("the edge serving the tunnel got no decision before readiness")
 	}
-	// Only that edge: one that has not reported serving the route has no row and no decision.
-	f.exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE route_id=$1`, f.route())
+	// Only that edge: one the route is no longer assigned to has no decision.
+	f.exec(`UPDATE paperboat.endpoint_edge_assignments SET desired='removed' WHERE route_id=$1`, f.route())
 	if f.serves(t, "team") {
 		t.Fatal("an edge that does not serve the tunnel got a decision")
 	}

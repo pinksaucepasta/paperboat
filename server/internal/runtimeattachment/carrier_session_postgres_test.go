@@ -6,6 +6,7 @@ import (
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
@@ -17,8 +18,10 @@ func TestCarrierSessionReplacementKeepsEndpointRouteOnPostgres(t *testing.T) {
 	leased := testutil.LeasedTunnel{ID: lease, Host: host}
 	f.leaseRows(t, &leased)
 	capable := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
-	if _, err := pull(f.service, ctx, f.edge, capable); err != nil {
-		t.Fatal(err)
+	for _, edge := range []carrierauth.LeaseEdgeIdentity{f.edge, f.backupEdge} {
+		if _, err := pull(f.service, ctx, edge, capable); err != nil {
+			t.Fatal(err)
+		}
 	}
 	request := f.request
 	request.Capabilities = capable
