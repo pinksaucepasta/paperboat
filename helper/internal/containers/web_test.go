@@ -68,3 +68,29 @@ func TestBothPagesGetTheClientAddressKey(t *testing.T) {
 		}
 	}
 }
+
+// The console may keep a name outside the domain, and a changed setting starts the page again.
+func TestThePagesFollowTheirSettings(t *testing.T) {
+	dir := t.TempDir()
+	c := testServerConfig()
+	c.Images.Console, c.Console = "console:1", "console.example.test"
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	spec := func() string { return argsSpec(webArgs(c, "o", false, c.webParts(dir)[0], 0)) }
+	before := spec()
+	if err := WritePrivateFile(PageSettingsFile(dir, "console"), []byte("PAPERBOAT_DOCS_URL=https://docs.example.test\n")); err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Join(c.webParts(dir)[0].env, " ")
+	if spec() == before || !strings.Contains(args, "--env-file "+PageSettingsFile(dir, "console")) || !strings.Contains(args, "WORKOS_REDIRECT_URI=https://console.example.test/auth/callback") {
+		t.Errorf("%s", args)
+	}
+	if !slices.Contains(c.Hosts(), "console.example.test") || slices.Contains(c.Hosts(), "app.pb.example.test") {
+		t.Errorf("hosts %v", c.Hosts())
+	}
+	c.Console = "http://console.example.test"
+	if c.Validate() == nil {
+		t.Error("an address without TLS was accepted")
+	}
+}

@@ -3,7 +3,9 @@ package containers
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -30,13 +32,13 @@ const ConsoleKeyName = "PAPERBOAT_CONSOLE_CLIENT_IP_KEY"
 func (c ServerConfig) webParts(dir string) []webPart {
 	api := "https://" + c.APIHost()
 	all := []webPart{
-		{"console", c.ConsoleHost(), c.Images.Console, [2]string{"3100", "3101"}, []string{"--env-file", webEnvFile(dir), "--env", "PAPERBOAT_SERVER_URL=" + api}},
+		{"console", c.ConsoleHost(), c.Images.Console, [2]string{"3100", "3101"}, []string{"--env-file", webEnvFile(dir), "--env", "PAPERBOAT_SERVER_URL=" + api, "--env", "WORKOS_REDIRECT_URI=https://" + c.ConsoleHost() + "/auth/callback"}},
 		{"admin", c.AdminHost(), c.Images.Admin, [2]string{"3200", "3201"}, []string{"--env-file", webEnvFile(dir), "--env", "ADMIN_PAPERBOAT_SERVER_URL=" + api, "--env", "ADMIN_ORIGIN=https://" + c.AdminHost()}},
 	}
 	here := all[:0]
 	for _, p := range all {
 		if p.image != "" {
-			p.env = append(p.env, proxyEnvironmentArgs(dir)...)
+			p.env = append(append(p.env, proxyEnvironmentArgs(dir)...), pageSettingsArgs(dir, p.role)...)
 			here = append(here, p)
 		}
 	}
@@ -44,8 +46,13 @@ func (c ServerConfig) webParts(dir string) []webPart {
 }
 
 // ConsoleHost and AdminHost are the names of the console and the admin panel (the server derives the console's too).
-func (c ServerConfig) ConsoleHost() string { return "app." + c.Domain }
-func (c ServerConfig) AdminHost() string   { return "admin." + c.Domain }
+func (c ServerConfig) ConsoleHost() string {
+	if c.Console != "" {
+		return c.Console
+	}
+	return "app." + c.Domain
+}
+func (c ServerConfig) AdminHost() string { return "admin." + c.Domain }
 
 // FilesHost is the name of the file storage pbh runs.
 func (c ServerConfig) FilesHost() string { return "files." + c.Domain }
@@ -83,6 +90,21 @@ func ConsoleKey(dir string, create bool) (string, error) {
 // WriteConsoleKey keeps the key the settings file names.
 func WriteConsoleKey(dir, key string) error {
 	return WritePrivateFile(webEnvFile(dir), []byte(ConsoleKeyName+"="+key+"\n"))
+}
+
+// PageSettingsFile holds what the settings file says for one page, "console" or "admin", as NAME=value lines.
+func PageSettingsFile(dir, role string) string {
+	return filepath.Join(dir, "server", role+"-settings.env")
+}
+
+// pageSettingsArgs gives a page its settings; the label has it start again when they change.
+func pageSettingsArgs(dir, role string) []string {
+	data, err := readPrivateFile(PageSettingsFile(dir, role), maxServerConfigBytes)
+	if err != nil {
+		return nil
+	}
+	sum := sha256.Sum256(data)
+	return []string{"--env-file", PageSettingsFile(dir, role), "--label", "dev.paperboat.page-settings=" + hex.EncodeToString(sum[:8])}
 }
 
 // startWeb has every page of this machine run with its present settings, a changed one beside the one that serves, and sets where the

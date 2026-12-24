@@ -25,7 +25,7 @@ func NewDNSRecords(database *db.DB, cfg config.Config, domains ...string) (*tunn
 		return nil, err
 	}
 	var bases []string
-	for _, base := range append(domains, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), cfg.TestFixtures.Domain) {
+	for _, base := range append(domains, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), installationNames(cfg)[parts.Console], cfg.TestFixtures.Domain) {
 		if base != "" {
 			bases = append(bases, base)
 		}

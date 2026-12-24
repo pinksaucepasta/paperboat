@@ -432,7 +432,7 @@ func printServerDone(out io.Writer, in serverInstall) {
 type serverFiles map[string][]byte // nil value: the file did not exist
 
 func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, error) {
-	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir)}
+	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir), containers.PageSettingsFile(dir, "console"), containers.PageSettingsFile(dir, "admin")}
 	for name := range secrets {
 		paths = append(paths, filepath.Join(containers.ServerSecretsDir(dir), name))
 	}

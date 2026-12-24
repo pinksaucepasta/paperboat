@@ -65,6 +65,8 @@ type ServerConfig struct {
 	// OverDNS: the server makes the certificate of the proxy over DNS (proxycert), so the proxy asks nobody for one and needs no port
 	// open to the internet.
 	OverDNS bool `json:"certificates_over_dns,omitempty"`
+	// Console is the console's name when the settings give it another one than app.<Domain> (PAPERBOAT_BROWSER_LOGIN_ORIGIN).
+	Console string `json:"console_host,omitempty"`
 	// Storage: pbh runs the file storage here, which browsers and computers reach through the proxy.
 	Storage bool `json:"storage,omitempty"`
 }
@@ -206,6 +208,9 @@ func (c ServerConfig) Validate() error {
 	}
 	if !imagePattern.MatchString(c.Images.Server) || !imagePattern.MatchString(c.Images.Proxy) {
 		return errors.New("the server and proxy images are missing or invalid")
+	}
+	if c.Console != "" && !ValidDomain(c.Console) {
+		return errors.New("PAPERBOAT_BROWSER_LOGIN_ORIGIN must begin with https:// and a lowercase DNS name")
 	}
 	for _, image := range []string{c.Images.Console, c.Images.Admin} {
 		if image != "" && !imagePattern.MatchString(image) {
