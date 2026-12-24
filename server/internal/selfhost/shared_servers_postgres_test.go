@@ -513,10 +513,7 @@ func TestSharingNeverPutsOneNumberOnANodeTwice(t *testing.T) {
 	if f.mayUse(f.lisa, "tunnel") {
 		t.Fatal("a refused account uses the node")
 	}
-	route := func(state string, number int) {
-		f.exec(`UPDATE paperboat.tunnel_routes SET desired_state=$1 WHERE public_tcp_port=$2 AND tunnel_id IN (SELECT id FROM paperboat.tunnels WHERE account_id=$3)`, state, number, f.lisa)
-	}
-	route("deleted", 21001)
+	f.exec(`UPDATE paperboat.tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE public_tcp_port=21001 AND tunnel_id IN (SELECT id FROM paperboat.tunnels WHERE account_id=$1)`, f.lisa)
 	if err := f.tunnel(f.lisa, "lisas-new", 21002); err != nil {
 		t.Fatal(err)
 	}
