@@ -118,7 +118,7 @@ JOIN tunnel_routes r ON r.id=er.tunnel_route_id AND r.tunnel_id=t.id
 -- A lateral lookup by route id, fenced (OFFSET 0): under this query's written join order a plain join to the view
 -- recomputed it over every route in the database for each row.
 CROSS JOIN LATERAL (SELECT v.effective_access_mode,v.viewer_policy_generation FROM paperboat.current_tunnel_route_viewer_policy v WHERE v.route_id=r.id OFFSET 0) viewer_policy
-LEFT JOIN LATERAL (
+JOIN LATERAL (
  SELECT COALESCE(r.match_hostname,substring(t.stable_endpoint from 9)) AS hostname,r.id AS publication_id,r.generation AS publication_generation
  WHERE EXISTS(SELECT 1 FROM paperboat.tunnel_has_name(t.id,COALESCE(r.match_hostname,substring(t.stable_endpoint from 9))) n
   WHERE n.custom OR r.protocol IN ('tcp','udp') OR paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only')
