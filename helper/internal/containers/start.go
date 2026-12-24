@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -185,6 +186,23 @@ func (l *Launcher) runtimeSpec(ctx context.Context, capability, image string) (s
 	return argsSpec(args), nil
 }
 
+// localServer are the docker flags of a node on the machine of its own server: the node reaches the server's name on this
+// machine, whatever DNS says, and the edge hands the names of the installation to the proxy beside it.
+func localServer(stateDir, capability string) ([]string, error) {
+	c, err := LoadServerConfig(stateDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"--add-host", c.APIHost() + ":127.0.0.1"}
+	if capability == "tunnel" {
+		args = append(args, "--env", edgeports.LocalHTTPSEnv+"="+localHTTPS+" "+strings.Join(c.Hosts(), " "))
+	}
+	return args, nil
+}
+
 // runArgs is the docker run command of capability's container named name, and the warnings to show when it starts.
 func (l *Launcher) runArgs(ctx context.Context, capability, image, name string) ([]string, []string, error) {
 	var warnings []string
@@ -199,7 +217,11 @@ func (l *Launcher) runArgs(ctx context.Context, capability, image, name string) 
 		// Every docker stop (pbh stop, pbh restart edge, a Docker restart) lets the edge drain its open streams.
 		args = append(args, "--stop-timeout", strconv.Itoa(int(DrainTimeout/time.Second)))
 	}
-	args = append(args, sentry...)
+	local, err := localServer(l.StateDir, capability)
+	if err != nil {
+		return nil, nil, err
+	}
+	args = append(append(args, local...), sentry...)
 	args = append(args, ContainerLogging(journaldAvailable(ctx), capability).dockerArgs()...)
 	required := reportingRequirement(l.StateDir)
 	if len(required) != 0 && len(sentry) == 0 {

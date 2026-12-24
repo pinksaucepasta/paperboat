@@ -32,11 +32,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )

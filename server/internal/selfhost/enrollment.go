@@ -29,10 +29,11 @@ import (
 )
 
 type EnrollRequest struct {
-	Address string   `json:"address"`
-	Code    string   `json:"code"`
-	Scope   Scope    `json:"scope"`
-	join    *joining // the owner's server the machine becomes; nil for Paperboat's own nodes
+	Address string       `json:"address"`
+	Code    string       `json:"code"`
+	Scope   Scope        `json:"scope"`
+	join    *joining     // the owner's server the machine becomes; nil for Paperboat's own nodes
+	machine *machineNode // the machine of the installation whose node this is
 }
 type Component struct {
 	Capability     string `json:"capability"`
@@ -114,7 +115,7 @@ func parseCode(code string) ([]byte, string, error) {
 	}
 	return pin, parts[2], nil
 }
-func (s *Service) claimTarget(ctx context.Context, address string) (host, addressPort string, err error) {
+func claimTarget(ctx context.Context, address string, allowed func(netip.Addr) bool) (host, addressPort string, err error) {
 	if address == "" || len(address) > 300 || strings.ContainsAny(address, "/@?#\\ ") {
 		return "", "", ErrInvalid
 	}
@@ -137,7 +138,7 @@ func (s *Service) claimTarget(ctx context.Context, address string) (host, addres
 		return "", "", ErrUnreachable
 	}
 	for _, ip := range ips {
-		if !s.ingressIP(ip) {
+		if !allowed(ip) {
 			return "", "", ErrInvalid
 		}
 	}
@@ -291,7 +292,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 	if e != nil {
 		return nil, e
 	}
-	host, address, e := s.claimTarget(ctx, in.Address)
+	host, address, e := claimTarget(ctx, in.Address, s.ingressFor(scope.Kind))
 	claimAddress := address
 	if s.DialAddress != nil {
 		address, e = s.DialAddress(ctx, in.Address)
@@ -319,7 +320,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 		return nil, e
 	}
 	inspection.Signature = sig
-	if inspection.Version != 1 || inspection.Nonce != nonce || !validLabel(inspection.Name, 80) || !s.validHost(inspection.EndpointHost) || len(inspection.Components) < 1 || len(inspection.Components) > 2 {
+	if inspection.Version != 1 || inspection.Nonce != nonce || !validLabel(inspection.Name, 80) || !validHost(inspection.EndpointHost, s.ingressFor(scope.Kind)) || len(inspection.Components) < 1 || len(inspection.Components) > 2 {
 		return nil, ErrInvalid
 	}
 	block, _ := pem.Decode([]byte(inspection.InfrastructureTLSCertificate))
@@ -351,6 +352,9 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 		if len(inspection.Components) != 2 || inspection.Components[0].Region != j.region || inspection.Components[1].Region != j.region {
 			return nil, invalidRegion("This machine was installed for something else. Run `sudo pbh uninstall` on it, then the install line again.")
 		}
+	}
+	if in.machine != nil && !in.machine.matches(inspection) {
+		return nil, errMachineSetup
 	}
 	return &inspected{scope: scope, inspection: inspection, client: client, target: target, claimAddress: claimAddress, secret: secret, pin: pin, closeIdle: transport.CloseIdleConnections}, nil
 }
@@ -394,7 +398,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 			return nil, e
 		}
 	}
-	components, claimID, created, e := s.reserve(ctx, actor, scope, inspection, n.pin, in.join, n.claimAddress, addresses)
+	components, claimID, created, e := s.reserve(ctx, actor, scope, inspection, n.pin, in.join, in.machine, n.claimAddress, addresses)
 	if e != nil {
 		return nil, e
 	}
@@ -451,7 +455,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	}
 	return s.ListScoped(ctx, actor, scope, operator)
 }
-func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Inspection, pin []byte, join *joining, claimAddress string, addresses []string) (registered []RegisteredComponent, resultClaimID string, created bool, returnErr error) {
+func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Inspection, pin []byte, join *joining, machine *machineNode, claimAddress string, addresses []string) (registered []RegisteredComponent, resultClaimID string, created bool, returnErr error) {
 	tx, e := s.database.SQL().BeginTx(ctx, nil)
 	if e != nil {
 		return nil, "", false, e
@@ -467,10 +471,16 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	if e = lockScope(ctx, tx, scope); e != nil {
 		return nil, "", false, e
 	}
+	var holders []string
 	// A global node's name is its DNS name, checked under a lock on the name: a workspace's server holding it refuses
 	// the enrolment; a global node holding it is replaced once this one's claim verifies (supersede).
 	if scope.Kind == "global" && s.Names != nil {
-		if _, e = nameHolders(ctx, tx, i.EndpointHost, key); e != nil {
+		if holders, e = nameHolders(ctx, tx, i.EndpointHost, key); e != nil {
+			return nil, "", false, e
+		}
+	}
+	if machine != nil {
+		if e = s.bindMachine(ctx, tx, machine, key, holders); e != nil {
 			return nil, "", false, e
 		}
 	}
@@ -493,6 +503,9 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 		return nil, "", false, ErrLimit
 	}
 	name, server := i.Name, sql.NullString{}
+	if machine != nil {
+		name = machine.name
+	}
 	if join != nil {
 		name = join.name
 		if server.String, e = join.reserveServer(ctx, tx, key, claimAddress, s.now()); e != nil {

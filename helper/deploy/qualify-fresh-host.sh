@@ -9,7 +9,7 @@
 #     (the same run on a real machine reached over ssh with passwordless sudo, e.g. amd64 hardware;
 #      Docker stays installed afterwards, everything pbh created is removed)
 # Needs docker (set DOCKER="sudo docker" if required), PAPERBOAT_SELFHOST_RELAY_IMAGE and
-# PAPERBOAT_SELFHOST_EDGE_IMAGE (published images). Everything it creates is removed on exit.
+# PAPERBOAT_SELFHOST_EDGE_IMAGE (published images, each with its @sha256 digest). Everything it creates is removed on exit.
 set -eu
 base=ubuntu:24.04 enable=relay platform='' refusal=false published='' ssh=''
 while [ "$#" -gt 0 ]; do
@@ -46,8 +46,11 @@ if [ -z "$published" ]; then
 step "build the $arch package and installer"
 export PAPERBOAT_SELFHOST_ADDRESS_URL=https://address.example.test/selfhost/address
 # Server mode is not qualified here; its images only need to be valid references for the build.
-export PAPERBOAT_SELFHOST_SERVER_IMAGE=${PAPERBOAT_SELFHOST_SERVER_IMAGE:-example.test/server:1}
-export PAPERBOAT_SELFHOST_PROXY_IMAGE=${PAPERBOAT_SELFHOST_PROXY_IMAGE:-example.test/caddy:2}
+unused=example.test/unused@sha256:$(printf '%064d' 0)
+export PAPERBOAT_SELFHOST_IMAGES="relay $PAPERBOAT_SELFHOST_RELAY_IMAGE
+edge $PAPERBOAT_SELFHOST_EDGE_IMAGE
+server $unused
+caddy $unused"
 export PAPERBOAT_SELFHOST_RELEASE_URL=${PAPERBOAT_SELFHOST_RELEASE_URL:-https://releases.example.test/tuf}
 version=2026.01.01.1
 "$repo/helper/deploy/package-selfhost.sh" "$version" "$arch" "$work/site" >/dev/null
@@ -130,6 +133,7 @@ if [ -n "$published" ]; then
  for capability in $(echo "$enable" | sed 's/both/relay tunnel/'); do
   ref=$(printf '%s' "$current" | sed -E "s/.*\"$capability\":\"([^\"]*)\".*/\1/")
   flag=$capability; [ "$flag" != tunnel ] || flag=edge # the edge serves the tunnel capability; pbh names its image --edge-image
+  ref=${ref%@*} # name:tag@sha256:<digest>
   old_args="$old_args --$flag-image ${ref%:*}:$old_tag"
  done
  inside "$installer $mode_flag $endpoint $old_args" > "$work/out4" 2>&1 || { tail -30 "$work/out4"; fail "switching to the older images failed"; }

@@ -8,7 +8,7 @@ import (
 
 type updateDependencies struct {
 	daemonSnapshot func(context.Context) (localapi.Snapshot, error)
-	releaseVersion func(context.Context) (string, error) // the signed official release version, read without the updater
+	releaseVersion func(context.Context) (string, error) // the version the server names, checked in our signed list; "" when it names none
 }
 
 type updateDependenciesKey struct{}

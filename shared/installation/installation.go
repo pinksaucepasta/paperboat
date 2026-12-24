@@ -28,6 +28,7 @@ const SettingsFile = "/etc/paperboat/paperboat.env"
 const (
 	PartsHere     = "PAPERBOAT_PARTS"      // the parts on this machine, separated by commas
 	ServerAddress = "PAPERBOAT_SERVER_URL" // the installation's server, on a machine that does not run it
+	Address       = "PAPERBOAT_ADDRESS"    // where others reach this machine: its public address when missing, or one inside a private network
 
 	DNSProvider = "PAPERBOAT_DNS_PROVIDER" // the libdns module's name; its fields follow DNSPrefix
 
@@ -62,7 +63,7 @@ const (
 )
 
 var settings = map[string]bool{
-	PartsHere: true, ServerAddress: true, DNSProvider: true,
+	PartsHere: true, ServerAddress: true, Address: true, DNSProvider: true,
 	ServerImage: true, RegistryUser: true, RegistryToken: true, ReleaseChannel: true,
 	BackupSchedule: true, BackupAnySecond: true, BackupKeepDays: true,
 	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,
@@ -80,4 +81,15 @@ func PbhReads(name string) bool {
 		}
 	}
 	return false
+}
+
+// ShownSettingsFile is what pbh apply leaves in the server's state directory for the admin panel: the settings file as a JSON list
+// of ShownSetting.
+const ShownSettingsFile = "settings-file.json"
+
+// ShownSetting is one setting as the admin panel shows it; a secret comes without its value.
+type ShownSetting struct {
+	Name   string `json:"name"`
+	Value  string `json:"value,omitempty"`
+	Secret bool   `json:"secret"`
 }

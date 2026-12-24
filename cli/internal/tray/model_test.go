@@ -213,3 +213,28 @@ func TestLongHealthLineStaysNarrow(t *testing.T) {
 		}
 	}
 }
+
+// Each way a computer can stand to its server's version has its own row, and only an installable one is clickable.
+func TestUpdateRows(t *testing.T) {
+	for state, want := range map[string]string{
+		"waiting":   "Update waiting: 2026.12.18.0  <update>",
+		"available": "Update available: 2026.12.18.0  <update>",
+		"needed":    "Update needed: 2026.12.18.0  <update>",
+		"held":      "Waiting for an open SSH session  (disabled)\nUpdate now: 2026.12.18.0  <update>",
+		"updating":  "Updating to 2026.12.18.0…  (disabled)",
+		"newer":     "Newer than your server: ask your admin  (disabled)",
+		"withdrawn": "2026.12.16.0 was withdrawn: tell your admin  (disabled)",
+		"unknown":   "Server names an unknown version: tell your admin  (disabled)",
+	} {
+		s := DemoStates()["update-available"]
+		s.Update.State, s.Update.Held, s.Update.ServerVersion = state, "ssh stream", "2026.12.16.0"
+		if text := Build(s).Text(); !strings.Contains(text, "\n"+want+"\n") {
+			t.Errorf("%s: no %q in:\n%s", state, want, text)
+		}
+	}
+	s := DemoStates()["update-available"]
+	s.Update.State = ""
+	if text := Build(s).Text(); strings.Contains(text, "2026.12.18.0") {
+		t.Errorf("nothing to say, but:\n%s", text)
+	}
+}

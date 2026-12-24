@@ -28,6 +28,9 @@ func TestNextChannelLifecycle(t *testing.T) {
 		}
 		versions := map[string]string{}
 		for name, info := range targets.Signed.Targets {
+			if isVersionTarget(name) {
+				continue
+			}
 			if isSelfhostTarget(name) {
 				versions[name] = selfhostTargetPattern.FindStringSubmatch(name)[1]
 				continue
@@ -81,7 +84,7 @@ func TestNextChannelLifecycle(t *testing.T) {
 		if err := publishTestChannel(t, repository, version, channel); err != nil {
 			return err
 		}
-		return addSelfhost(repository, version, bundles, channel)
+		return addTestSelfhost(t, repository, version, bundles, channel)
 	}
 
 	if err := release("2026.12.01.1", "stable"); err != nil {

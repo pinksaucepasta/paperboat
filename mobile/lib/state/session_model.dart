@@ -11,6 +11,15 @@ class SessionModel extends ChangeNotifier {
   Account? account;
   AppInfo? appInfo;
 
+  /// What this account's server has beyond what every server has; empty until it answered.
+  Set<String> features = const {};
+
+  void setFeatures(Set<String> names) {
+    if (setEquals(names, features)) return;
+    features = names;
+    notifyListeners();
+  }
+
   String _deviceName = '';
 
   /// This device's name as the server has it; its model name until the server answers.
@@ -53,6 +62,7 @@ class SessionModel extends ChangeNotifier {
 
   void signedIn(Account who) {
     account = who;
+    features = const {}; // each account's server is judged alone
     _deviceName = ''; // each account has its own name for this device
     _set(SessionPhase.signedIn);
   }

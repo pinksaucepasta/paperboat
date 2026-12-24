@@ -75,7 +75,7 @@ func validateConfig(c Config) error {
 		return errors.New("claim listen port must be a number from 1 to 65535")
 	}
 	// The claim listener and the edge's and relay's loopback listeners share the node's TCP ports with the components.
-	reserved := map[int]bool{edgeports.EdgeHealth: true, edgeports.EdgePrivateHTTPS: true, edgeports.RelayHealth: true, edgeports.RelayTunnel: true}
+	reserved := map[int]bool{edgeports.EdgeHealth: true, edgeports.EdgePrivateHTTPS: true, edgeports.RelayHealth: true, edgeports.RelayTunnel: true, edgeports.LocalHTTPS: true}
 	if n, err := strconv.Atoi(claimPort); err == nil {
 		reserved[n] = true
 	}

@@ -13,6 +13,9 @@ Usage: pbh <command> [flags]
 
 Commands:
   install         install or upgrade this server and its systemd service
+  (no command)    ask what to set up here, or show the settings to change them
+  apply           make this machine what /etc/paperboat/paperboat.env says (--check only checks)
+  admin link      print a one-time link into the admin panel, for the first or a locked-out admin
   selfhost code   print a fresh single-use code for the admin panel (servers Paperboat runs)
   status          show the paperboat-selfhost service state
   logs            show the relay and edge logs (--follow, --since, --lines)
@@ -27,7 +30,7 @@ Commands:
   version         print the pbh version
 
 Run pbh <command> --help for a command's description and flags.
-Set PAPERBOAT_DEBUG=1 to also print a command's structured diagnostic records.
+Add --debug to any command to also print its structured diagnostic records.
 `
 
 // commandHelp is the paragraph printed above a command's flags by `pbh <command> --help`.
@@ -40,16 +43,17 @@ new one). Re-running the same command upgrades in place and keeps data. A new in
 --region): the region is where users see this server; add more servers with the same region to spread
 load and replace machines without downtime. An upgrade keeps the stored region. Needs root (it re-runs itself with sudo) unless
 --no-service is given.
-With --server it installs the Paperboat server instead: the server container against an existing PostgreSQL,
-and Caddy for HTTPS on api.<domain>. Its settings are one file, --env-file: KEY=VALUE lines with the names the
-server reads (PAPERBOAT_DOMAIN, PAPERBOAT_OPERATOR_EMAIL, PAPERBOAT_DATABASE_DSN, ...); a secret is NAME=value or
-NAME_FILE=<path>, which pbh copies owner-only and passes by path. The new server checks the file before anything
-changes. It runs the database migrations before the server starts, and waits until https://api.<domain>/healthz
-answers. Re-running pbh install with a new image or settings file upgrades it beside the serving server (see pbh
-update --help); a settings file given again replaces the whole file.
 Examples:
-  pbh install --both --endpoint-host edge.example.com
-  pbh install --server --env-file /root/paperboat-server.env`,
+  pbh install --both --endpoint-host edge.example.com`,
+	"apply": `Make this machine what the settings file /etc/paperboat/paperboat.env says: the parts named in
+PAPERBOAT_PARTS, with the settings of the server and of pbh in one file. KEY=VALUE lines with # comments, owner root,
+mode 0600; a secret is NAME=value or NAME_FILE=<path>, and containers get only its path. A name nobody knows is
+refused. The new server checks the file before anything changes; then it starts beside the serving one (see pbh update
+--help). --check says whether the settings are good and what would change, and changes nothing.
+Needs root (it re-runs itself with sudo).
+Examples:
+  pbh apply --check
+  pbh apply`,
 	"logs": `Show the logs of this installation's relay and edge containers. Name relay or edge for one; without a
 name both are shown, each line marked with its component. --lines (default 200, at most 10000) and --since
 (for example 10m) bound what is read; --follow keeps streaming until interrupted. Needs root (it re-runs
@@ -60,11 +64,13 @@ Examples:
 	"journal": `Size the host journal that keeps the server, edge and relay logs, the way pbh install and update do:
 logs are capped by size only (the oldest lines go first, with no age limit) and the journal never takes its disk
 below a free-space floor. PAPERBOAT_LOG_MAX_SIZE (default 32G) sets the cap and PAPERBOAT_LOG_KEEP_FREE (default
-10G) the floor; a value set once is kept by later installs and updates. Logs survive every container recreate:
+10G) the floor, both in the settings file; a value set once is kept. Logs survive every container recreate:
 read them with journalctl -t paperboat-edge (or -relay, -server). Named server, edge or relay, it also prints that
 container's Docker logging as JSON. Needs root (it re-runs itself with sudo).
 Examples:
-  sudo PAPERBOAT_LOG_MAX_SIZE=20G pbh journal`,
+  pbh journal edge`,
+	"admin link": `Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
+locked out. It works once, for one hour. Run it on the machine of the server. Needs root (it re-runs itself with sudo).`,
 	"restart": `Restart the paperboat-selfhost service (relay and edge), or only the relay or the edge when named. A named
 component is stopped and the service starts it again; restart waits until it runs. Needs root (it re-runs
 itself with sudo).
@@ -77,7 +83,7 @@ previous version is restored (with the exact error shown) when the new one fails
 the current and the new version and asks to confirm on a terminal; --yes skips the question; --to VERSION takes that signed
 release instead (an older one goes back). Needs root (it re-runs itself with sudo).
 On a server installation the new server starts beside the serving one, with no gap for users:
-  1. the new server's own configuration check with the new settings (--env-file), before anything changes; going
+  1. the new server's own configuration check with the settings file, before anything changes; going
      back to an older server is refused when a post-deployment migration it predates has run, unless a schema-skew
      check passed for the pair (--schema-skew-ok);
   2. the restore point (UTC) is printed and kept in the status, then pre-deployment migrations only;
@@ -87,7 +93,7 @@ On a server installation the new server starts beside the serving one, with no g
   4. at 100% the previous server drains and stops; only then the post-deployment migrations run.
 A red step sends every request back to the previous server, stops the new one and restores the files.
 --force skips the steps; --abort stops a running upgrade; --server-image REF rolls out a build that is not a
-signed release. PAPERBOAT_UPGRADE_HOLD and PAPERBOAT_UPGRADE_STEPS set the defaults.
+signed release. PAPERBOAT_UPGRADE_HOLD and PAPERBOAT_UPGRADE_STEPS in the settings file set the defaults.
 Examples:
   pbh update --to 2026.12.20.0
   pbh update --server-image registry.example.com/paperboat/server:test --hold 10m`,
