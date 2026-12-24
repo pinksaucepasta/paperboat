@@ -64,7 +64,7 @@ func TestUndecryptableTokenIsDisconnected(t *testing.T) {
 	cfg.GitHub.OAuthScopes = []string{"repo"}
 	service := NewService(store, audit.NewWriter(store), &FakeClient{}, cfg)
 
-	if _, err := service.ResolvePrivateRepository(ctx, userID, "1"); err != ErrNotConnected {
+	if _, _, err := service.ResolvePrivateRepository(ctx, userID, "1"); err != ErrNotConnected {
 		t.Fatalf("ResolvePrivateRepository error = %v, want ErrNotConnected", err)
 	}
 	status, err := service.Status(ctx, userID)
