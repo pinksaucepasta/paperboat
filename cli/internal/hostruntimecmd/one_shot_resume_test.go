@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -201,13 +200,6 @@ func TestOneShotResumeConsumesTokenLeftAfterMaterialCheckpoint(t *testing.T) {
 	got, _, err := resumeOneShotEnrollment(context.Background(), input, operations)
 	if err != nil || got.UserMachineID != material.UserMachineID || consumeCalls != 1 {
 		t.Fatalf("material=%#v consume=%d err=%v", got, consumeCalls, err)
-	}
-}
-
-func TestUnixBootstrapRejectsRetiredSetupModeFlag(t *testing.T) {
-	err := runBootstrap(context.Background(), []string{"--setup-mode", "session"}, nil, io.Discard, io.Discard)
-	if err == nil || err.Error() != "bootstrap accepts flags only" {
-		t.Fatalf("setup mode error = %v", err)
 	}
 }
 

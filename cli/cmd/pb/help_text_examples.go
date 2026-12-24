@@ -60,6 +60,12 @@ var exampleHelpTexts = map[string]helpText{
   pb session unshare session_abc123`},
 	"pb team activity export": {Example: `
   pb team activity export acme --output activity.csv`},
+	"pb account bucket get": {Example: `
+  pb account bucket get`},
+	"pb account bucket remove": {Example: `
+  pb account bucket remove`},
+	"pb account bucket set": {Example: `
+  pb account bucket set --endpoint https://s3.example.com --region eu-1 --bucket my-files --access-key-id KEYID`},
 	"pb team bucket get": {Example: `
   pb team bucket get acme`},
 	"pb team bucket remove": {Example: `

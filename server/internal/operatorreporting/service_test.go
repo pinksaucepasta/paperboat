@@ -61,6 +61,25 @@ func TestIssuesOfTheConfiguredProjectsOnly(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	answer, status = good, 200
+	latest := server.Config.Handler
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); strings.HasSuffix(r.URL.Path, "/issues/") {
+			if q.Get("query") != "is:resolved" || q.Get("sort") != "-last_seen" || q.Get("limit") != "100" {
+				t.Errorf("asked for %s", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(answer))
+			return
+		}
+		latest.ServeHTTP(w, r)
+	})
+	if list, err := s.Latest(t.Context(), "is:resolved"); err != nil || len(list) != 1 || list[0].Count != 2 {
+		t.Errorf("latest: %+v %v", list, err)
+	}
+	answer = strings.ReplaceAll(good, `"count":"2"`, `"count":""`)
+	if _, err := s.Latest(t.Context(), "is:resolved"); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("an issue without a count: %v", err)
+	}
 	if _, err := s.ListIssues(t.Context(), "a\nb", 10); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a broken cursor: %v", err)
 	}

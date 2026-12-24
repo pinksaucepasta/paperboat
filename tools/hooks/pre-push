@@ -17,7 +17,7 @@ vets the same commit minutes later); gofmt, the rollback check and the source-po
 
 Where it runs: a CircleCI job of its own for each push (tools/circle-test.sh prepush: the pushed commit goes to a
 throwaway ci/ branch, one pipeline, the branch is deleted when it ends). Parallel pushes never queue behind each other,
-and nothing stays up afterwards. A failure names the CircleCI job link. It never runs on pbvm2, pbvm3, hermes or here.
+and nothing stays up afterwards. A failure names the CircleCI job link. It never runs on pbvm2, pbvm3 or here.
 PB_PREPUSH_HOST (an SSH destination or target alias) runs the same check on that Linux host instead, through
 tools/remote-test.sh, which holds the host's runner-board lock.
 

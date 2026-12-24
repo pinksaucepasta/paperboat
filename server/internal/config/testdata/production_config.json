@@ -418,6 +418,7 @@
   "object_endpoint": "https://objects.example.test",
   "object_region": "fsn1",
   "object_bucket": "paperboat-diagnostics",
+  "object_internal_address": "",
   "force_path_style": true,
   "retention": 1209600000000000
  },

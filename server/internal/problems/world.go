@@ -88,6 +88,10 @@ func (m stored) machine() Machine {
 		memory := percent(r.MemoryUsedBytes, r.MemoryBytes)
 		out.Usage.Memory = &memory
 	}
+	if r.Storage != nil {
+		used := percent(r.Storage.UsedBytes, r.Storage.Bytes)
+		out.Usage.Storage = &used
+	}
 	for _, d := range r.Disks {
 		out.Usage.Disks[d.Path] = percent(d.UsedBytes, d.Bytes)
 	}
@@ -287,6 +291,13 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 			}
 			elsewhere = append(elsewhere, e)
 		}
+	}
+	if s.Tracker != nil {
+		look, err := s.lookAtErrors(ctx, now)
+		if err != nil {
+			return w, nil, err
+		}
+		w.Errors = &look
 	}
 	return w, elsewhere, nil
 }

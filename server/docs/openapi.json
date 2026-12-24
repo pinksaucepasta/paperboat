@@ -70755,6 +70755,25 @@
                       }
                     }
                   },
+                  "storage": {
+                    "type": "object",
+                    "description": "How much of its share of the disk the file storage uses, on the machine that runs it.",
+                    "additionalProperties": false,
+                    "required": [
+                      "used_bytes",
+                      "bytes"
+                    ],
+                    "properties": {
+                      "used_bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  },
                   "backup": {
                     "type": "object",
                     "additionalProperties": false,
@@ -74433,7 +74452,6 @@
       "get": {
         "operationId": "get_v1_me_bucket",
         "summary": "Read your own bucket",
-        "x-planned": "lane 3",
         "description": "Error codes: no_bucket.",
         "security": [
           {
@@ -74485,7 +74503,6 @@
       "put": {
         "operationId": "put_v1_me_bucket",
         "summary": "Set your own bucket",
-        "x-planned": "lane 3",
         "description": "Checked with a probe object first, as a team's.",
         "security": [
           {
@@ -74548,7 +74565,6 @@
       "delete": {
         "operationId": "delete_v1_me_bucket",
         "summary": "Remove your own bucket",
-        "x-planned": "lane 3",
         "security": [
           {
             "cookieSession": [],
@@ -78611,10 +78627,6 @@
                   "version": {
                     "type": "string",
                     "maxLength": 64
-                  },
-                  "region": {
-                    "type": "string",
-                    "maxLength": 32
                   }
                 }
               }

@@ -175,7 +175,7 @@ class GatedDeployTest(unittest.TestCase):
         self.assertEqual(reason, 'a check was red after the switch')  # not the check's own text: it can name hosts
         self.assertTrue(any('relay:eu: connection refused' in line for line in out))
         # server first, through pbh, replaced outright (no traffic steps for a rollback)
-        self.assertIn('pbh update --server-image paperboat-server:1 --force', rollback[0])
+        self.assertIn('pbh apply --server-image paperboat-server:1 --force', rollback[0])
         self.assertIsNone(fake.lock)
 
     def test_a_server_rollback_that_fails_is_loud_and_exits_2(self):
