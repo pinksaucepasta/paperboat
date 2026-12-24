@@ -57,7 +57,7 @@ sudo "$lib/pbh" apply --tls internal
 sudo cat "$state/server/internal-ca.crt" >"$work/ca.crt"
 named() { sql "select string_agg(name, ',') from paperboat.installation_machines where 'console'=any(parts) and 'console'<>all(standby)"; }
 [ "$(named)" = "$(hostname)" ] || fail "the console's name is with '$(named)'"
-curl -fsSL --max-time 30 --cacert "$work/ca.crt" --resolve "app.$domain:443:127.0.0.1" "https://app.$domain/" | grep -q '<html' || fail "the console beside the server does not open"
+curl -fsSL --max-time 30 --cacert "$work/ca.crt" --resolve "app.$domain:443:127.0.0.1" "https://app.$domain/" >"$work/page" && grep -q '<html' "$work/page" || fail "the console beside the server does not open"
 
 step "a second machine"
 printf 'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus docker.io iptables ca-certificates curl socat iproute2\nCMD ["/sbin/init"]\n' | docker build -q -t pb-test-machine - >/dev/null
@@ -99,10 +99,10 @@ sudo "$lib/pbh" admin link >"$work/admin-link"
 token=$(grep -o 'https://[^ ]*' "$work/admin-link" | head -n1 | sed 's/.*[=#]//')
 curl -fsS --cacert "$work/ca.crt" --resolve "api.$domain:443:127.0.0.1" -H "Origin: https://admin.$domain" -H 'Content-Type: application/json' \
   -d "{\"token\":\"$token\",\"name\":\"Ops\",\"password\":\"correct horse battery staple\"}" "https://api.$domain/v1/auth/links/use" >/dev/null || fail "the first admin's link does not work"
-browser "https://app.$domain/" -L | grep -q '<html' || fail "the page does not open"
+browser "https://app.$domain/" -L >"$work/page" && grep -q '<html' "$work/page" || fail "the page does not open"
 browser -d '{"email":"ops@example.test","password":"correct horse battery staple"}' "https://app.$domain/api/v1/auth/password/sign-in" | tee "$work/signed-in"; echo
 grep -q '"state":"signed_in"' "$work/signed-in" || fail "nobody is signed in"
-browser "https://app.$domain/api/v1/me" | grep -q ops@example.test || fail "the console does not know who signed in"
+browser "https://app.$domain/api/v1/me" >"$work/me" && grep -q ops@example.test "$work/me" || fail "the console does not know who signed in"
 
 step "the console leaves the server's machine"
 sudo sed -i 's/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server/' "$settings"
@@ -116,7 +116,7 @@ sudo "$lib/pbh" apply
 [ "$(named)" = "$(hostname)" ] || fail "the console's name is with '$(named)'"
 
 step "uninstall leaves nothing on the second machine"
-there "$lib/pbh" uninstall --remove-data --yes | grep -q "Main servers" || fail "it does not say where to remove the machine"
+there "$lib/pbh" uninstall --remove-data --yes >"$work/gone" && grep -q "Main servers" "$work/gone" || fail "it does not say where to remove the machine"
 [ -z "$(there docker ps -aq)$(there docker volume ls -q)" ] || fail "containers or volumes are still there"
 there test ! -e "$state" || fail "$state is still there"
 sudo "$lib/pbh" uninstall --remove-data --yes
