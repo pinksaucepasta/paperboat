@@ -351,7 +351,7 @@ func TestAnAdminInvitesIntoATeam(t *testing.T) {
 	s, ctx := testService(t)
 	admin, operator := s.admin(t, ctx)
 	team := "team-" + operator[len(operator)-12:]
-	if _, err := s.Teams.Create(ctx, admin, teams.CreateRequest{TeamID: team, Name: "Team"}); err != nil {
+	if _, err := s.Teams.Create(ctx, admin, teams.CreateRequest{TeamID: team, Name: "Team", OperationID: "create-" + team}); err != nil {
 		t.Fatal(err)
 	}
 	out, err := s.Invite(ctx, operator, address("invited"), team, "member")
