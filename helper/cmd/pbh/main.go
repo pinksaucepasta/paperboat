@@ -296,6 +296,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return doctor(ctx, args[1:], out)
 	case "update-task":
 		return updateTask(ctx, args[1:], out)
+	case "update-settle":
+		return updateSettle(ctx, args[1:], out)
 	case "update-apply":
 		return updateApply(ctx, args[1:], out)
 	case "logs":

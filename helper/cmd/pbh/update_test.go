@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -23,6 +24,7 @@ type updateRecord struct {
 	detail, reference  string
 	backedUp, restored bool
 	installed          bool
+	settled            []bool
 }
 
 func fakeUpdate(record *updateRecord, verifyErr, installErr error) updateSteps {
@@ -42,6 +44,7 @@ func fakeUpdate(record *updateRecord, verifyErr, installErr error) updateSteps {
 		},
 		install: func(context.Context, string) error { record.installed = true; return installErr },
 		clean:   func() {},
+		settled: func(succeeded bool) error { record.settled = append(record.settled, succeeded); return nil },
 	}
 }
 
@@ -49,13 +52,13 @@ func fakeUpdate(record *updateRecord, verifyErr, installErr error) updateSteps {
 // a support reference; a release whose signature does not verify is refused before anything on the host changes.
 func TestRunUpdateSucceedsRollsBackAndRefusesUnsigned(t *testing.T) {
 	var ok updateRecord
-	if err := runUpdate(context.Background(), fakeUpdate(&ok, nil, nil)); err != nil || strings.Join(ok.states, ",") != "downloading,verifying,swapping,checking,succeeded" || ok.restored {
+	if err := runUpdate(context.Background(), fakeUpdate(&ok, nil, nil)); err != nil || strings.Join(ok.states, ",") != "downloading,verifying,swapping,checking,succeeded" || ok.restored || !slices.Equal(ok.settled, []bool{true}) {
 		t.Fatalf("success: %v %+v", err, ok)
 	}
 
 	var unhealthy updateRecord
 	err := runUpdate(context.Background(), fakeUpdate(&unhealthy, nil, errors.New("edge not ready in 120s")))
-	if err == nil || !unhealthy.restored || unhealthy.states[len(unhealthy.states)-1] != "rolled_back" ||
+	if err == nil || !unhealthy.restored || len(unhealthy.settled) != 0 || unhealthy.states[len(unhealthy.states)-1] != "rolled_back" ||
 		!strings.Contains(unhealthy.detail, "edge not ready in 120s") || !strings.HasPrefix(unhealthy.reference, "support_") {
 		t.Fatalf("failed health check: %v %+v", err, unhealthy)
 	}
@@ -64,7 +67,7 @@ func TestRunUpdateSucceedsRollsBackAndRefusesUnsigned(t *testing.T) {
 	// the previous files would make the service go back across post-deployment migrations.
 	var served updateRecord
 	err = runUpdate(context.Background(), fakeUpdate(&served, nil, fmt.Errorf("pbh install: %w: HTTPS late", errServed)))
-	if err == nil || served.restored || served.states[len(served.states)-1] != "failed" || !strings.Contains(served.detail, "fix forward") {
+	if err == nil || served.restored || !slices.Equal(served.settled, []bool{false}) || served.states[len(served.states)-1] != "failed" || !strings.Contains(served.detail, "fix forward") {
 		t.Fatalf("served: %v %+v", err, served)
 	}
 
@@ -190,7 +193,10 @@ func TestAFullDiskNeitherStopsTheServiceNorLeavesHalfAnUpdate(t *testing.T) {
 	// The download took the room: the new files do not fit beside the old ones.
 	var record updateRecord
 	steps := fakeUpdate(&record, nil, nil)
-	steps.backup = func() (func() error, error) { return backupInstallation([]string{pbh, list, added}) }
+	kept := t.TempDir()
+	steps.backup = func() (func() error, error) {
+		return func() error { return goBack(kept) }, keepInstallation(kept, unfinishedUpdate{To: "2026.12.02.1"}, []string{pbh, list, added})
+	}
 	steps.clean = func() { _ = os.Remove(download) }
 	stage := func() (func() error, error) {
 		return stageFiles([]stagedFile{{list, []byte("new"), 0o644}, {pbh, bytes.Repeat([]byte("n"), 120<<10), 0o755}})
@@ -255,7 +261,7 @@ func TestAServerAsksOnlyForANewerVersionOrTakesItsOwnUpdateBack(t *testing.T) {
 		}
 	}
 	version = v2
-	if err := keepWayBack(dir, v3, now); err != nil {
+	if err := keepWayBack(dir, v2, v3, now); err != nil {
 		t.Fatal(err)
 	}
 	if !may(v3, v2, now.Add(time.Hour)) {
@@ -265,7 +271,7 @@ func TestAServerAsksOnlyForANewerVersionOrTakesItsOwnUpdateBack(t *testing.T) {
 		t.Error("the way back leads further than the last update")
 	}
 	version = v3
-	if err := keepWayBack(dir, v2, now); err != nil {
+	if err := keepWayBack(dir, v3, v2, now); err != nil {
 		t.Fatal(err)
 	}
 	if may(v3, v2, now) {
