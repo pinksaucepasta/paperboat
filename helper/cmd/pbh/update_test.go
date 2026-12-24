@@ -267,6 +267,14 @@ func TestAServerAsksOnlyForANewerVersionOrTakesItsOwnUpdateBack(t *testing.T) {
 	if !may(v3, v2, now.Add(time.Hour)) {
 		t.Error("the server cannot take its own update back")
 	}
+	// The first of three nodes, when the third fails at the end of its watch.
+	longest := containers.UpgradeRequest{Hold: 23*time.Hour + 59*time.Minute}
+	if err := longest.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if !may(v3, v2, now.Add(3*(longest.Hold+time.Hour))) {
+		t.Error("with a hold of 23:59 the region cannot go back")
+	}
 	if may(v3, v1, now) || may(v3, v2, now.Add(wayBackFor+time.Minute)) || may(v2, v1, now) {
 		t.Error("the way back leads further than the last update")
 	}

@@ -163,20 +163,26 @@ func (h *SelfhostHandlers) limitPortChecks(next http.Handler) http.Handler {
 }
 
 // Join is pbh with the token of its install line. Without an address it asks where the server goes; with its address and claim code it is
-// added (JoinServer), and a machine that is a node already sends its runtime credential instead (JoinNode). The token is only ever in the body, which nothing logs.
+// added (JoinServer), and a machine that is a node already sends its runtime credential instead (JoinNode,
+// or CheckNode to only ask). The token is only ever in the body, which nothing logs.
 func (h *SelfhostHandlers) Join(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var in struct {
 		Token   string `json:"token"`
 		Address string `json:"address"`
 		Code    string `json:"code"`
+		Check   bool   `json:"check"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in) != nil || in.Token == "" || (in.Address == "") != (in.Code == "") {
 		writeError(w, r, 400, "invalid_request", "Send the token of an install line, and with it the address and code of the server or neither.")
 		return
 	}
 	if credential, ok := bearerToken(r); ok && in.Address == "" {
-		if err := h.Service.JoinNode(r.Context(), in.Token, credential); err != nil {
+		use := h.Service.JoinNode
+		if in.Check {
+			use = h.Service.CheckNode
+		}
+		if err := use(r.Context(), in.Token, credential); err != nil {
 			selfhostError(w, r, err)
 			return
 		}

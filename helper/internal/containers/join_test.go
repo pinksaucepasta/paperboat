@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,9 +19,9 @@ func TestAnInstallLineOnANodeOfThisServer(t *testing.T) {
 	var asked []string
 	serve := func() *httptest.Server {
 		s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var in map[string]string
+			var in map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&in)
-			asked = append(asked, r.URL.Path+" "+r.Header.Get("Authorization")+" "+in["token"])
+			asked = append(asked, r.URL.Path+" "+r.Header.Get("Authorization")+" "+fmt.Sprint(in["token"], " ", in["check"]))
 			_, _ = w.Write([]byte(`{"data":{}}`))
 		}))
 		t.Cleanup(s.Close)
@@ -51,7 +52,7 @@ func TestAnInstallLineOnANodeOfThisServer(t *testing.T) {
 	if err := add(other.URL); !errors.As(err, &refused) || !strings.Contains(refused.Message, own.URL) || len(asked) != 0 {
 		t.Fatalf("a line of another server: %v, asked %v", err, asked)
 	}
-	if err := add(own.URL); err != nil || len(asked) != 1 || asked[0] != "/v1/selfhost/join Bearer "+credential+" pbj_token" {
+	if err := add(own.URL); err != nil || len(asked) != 1 || asked[0] != "/v1/selfhost/join Bearer "+credential+" pbj_token false" {
 		t.Fatalf("a line of this server: %v, asked %v", err, asked)
 	}
 }
