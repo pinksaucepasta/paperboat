@@ -93,8 +93,8 @@ func TestARefusedCertificateStepEndsTheStartAndIsNamed(t *testing.T) {
 	}
 }
 
-// A process that hands over takes no certificate step any more: its replacement has the same epoch, and a step the leaving
-// one answered would be lost. When the replacement does not take over, it goes on.
+// During a hand-over neither process takes a certificate step: both have the same epoch, and a step answered by the one that
+// goes would be lost. The one that serves in the end goes on.
 func TestCertificatePullsStopWhileHandingOver(t *testing.T) {
 	var pulls atomic.Int64
 	worker := certificateWorker(t, time.Millisecond, func(*http.Request) (*http.Response, error) {
@@ -132,4 +132,20 @@ func TestCertificatePullsStopWhileHandingOver(t *testing.T) {
 	}
 	worker.Resume()
 	quiet("after the shutdown")
+
+	replacement := certificateWorker(t, time.Millisecond, func(*http.Request) (*http.Response, error) {
+		pulls.Add(1)
+		return certificatePage(t), nil
+	})
+	replacement.Pause()
+	before := pulls.Load()
+	if err := replacement.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	quiet("by a replacement that has not taken over")
+	if pulls.Load() != before {
+		t.Fatal("the replacement pulled when it started")
+	}
+	replacement.Resume()
+	pulled()
 }

@@ -32,6 +32,7 @@ type CertificateDistributionWorker struct {
 
 	mu      sync.Mutex
 	running context.Context // what Start was given; nil before Start and after Shutdown
+	paused  bool            // the other process of a hand-over has the certificate steps
 	cancel  context.CancelFunc
 	done    chan struct{}
 	lastErr error
@@ -57,10 +58,15 @@ func (w *CertificateDistributionWorker) Start(ctx context.Context) error {
 	if w == nil || w.client == nil || w.receiver == nil || ctx == nil {
 		return ErrCertificateWorkerInvalid
 	}
-	// A refused step ends the start on purpose: the server does not send it again by itself, so another try here would
-	// find nothing to do and take over without that certificate. The next process inherits it from the serving one.
-	if err := w.reconcile(ctx); err != nil && !errors.Is(err, control.ErrControlUnavailable) {
-		return err
+	w.mu.Lock()
+	paused := w.paused
+	w.mu.Unlock()
+	if !paused {
+		// A refused step ends the start on purpose: the server does not send it again to this epoch by itself, so another
+		// try here would find nothing to do and serve without that certificate. The next process has a new epoch.
+		if err := w.reconcile(ctx); err != nil && !errors.Is(err, control.ErrControlUnavailable) {
+			return err
+		}
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -68,7 +74,9 @@ func (w *CertificateDistributionWorker) Start(ctx context.Context) error {
 		return ErrCertificateWorkerInvalid
 	}
 	w.running = ctx
-	w.loopLocked()
+	if !w.paused {
+		w.loopLocked()
+	}
 	return nil
 }
 
@@ -97,14 +105,22 @@ func (w *CertificateDistributionWorker) loopLocked() {
 	}()
 }
 
-// Pause ends the pulls while this process hands over: its replacement has the same epoch, and a step only one of them can
-// take must not go to the one that leaves. A step under way is cut; the server sends it again until it has an answer.
-func (w *CertificateDistributionWorker) Pause() { _ = w.stop(context.Background()) }
+// Pause ends the pulls, or keeps Start from pulling. During a hand-over both processes have the same epoch and the server
+// takes each step's answer once, so neither takes one from the export of the certificates until it is clear who serves: a
+// step answered by the process that goes would be lost, a revocation too. A step under way is cut; it stays with the
+// server until it has an answer.
+func (w *CertificateDistributionWorker) Pause() {
+	w.mu.Lock()
+	w.paused = true
+	w.mu.Unlock()
+	_ = w.stop(context.Background())
+}
 
-// Resume pulls again after a hand-over that did not happen.
+// Resume pulls again: the replacement when it has taken over, the serving process when it did not.
 func (w *CertificateDistributionWorker) Resume() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.paused = false
 	if w.running != nil && w.cancel == nil {
 		w.loopLocked()
 	}
@@ -113,7 +129,6 @@ func (w *CertificateDistributionWorker) Resume() {
 func (w *CertificateDistributionWorker) stop(ctx context.Context) error {
 	w.mu.Lock()
 	cancel, done := w.cancel, w.done
-	w.cancel, w.done = nil, nil
 	w.mu.Unlock()
 	if cancel == nil {
 		return nil
@@ -121,10 +136,15 @@ func (w *CertificateDistributionWorker) stop(ctx context.Context) error {
 	cancel()
 	select {
 	case <-done:
-		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	w.mu.Lock()
+	if w.done == done {
+		w.cancel, w.done = nil, nil
+	}
+	w.mu.Unlock()
+	return nil
 }
 
 func (w *CertificateDistributionWorker) Shutdown(ctx context.Context) error {
