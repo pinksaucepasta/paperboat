@@ -109,14 +109,17 @@ func TestCarrierExchangeFailures(t *testing.T) {
 					t.Fatalf("%d after %d streams, want one 502", got.Code, f.streams.Load())
 				}
 			})
-			t.Run("an answer with too large a header is not repeated", func(t *testing.T) {
-				huge := "HTTP/1.1 200 OK\r\nX-Big: " + strings.Repeat("a", runtimeRouteMaxResponseHeader) + "\r\n\r\n"
-				f := newExchangeFixture(t, temporary, func(_ int32, stream io.Writer) { _, _ = io.WriteString(stream, huge) })
-				got := f.serve(http.MethodGet, "")
-				if got.Code != http.StatusBadGateway || f.streams.Load() != 1 {
-					t.Fatalf("%d after %d streams, want one 502", got.Code, f.streams.Load())
-				}
-			})
+			// Just over the limit and far over it: neither may be asked again.
+			for size, extra := range map[string]int{"just over": 0, "far over": runtimeRouteMaxResponseHeader} {
+				t.Run("an answer with a header "+size+" the limit is not repeated", func(t *testing.T) {
+					huge := "HTTP/1.1 200 OK\r\nX-Big: " + strings.Repeat("a", runtimeRouteMaxResponseHeader+extra) + "\r\n\r\n"
+					f := newExchangeFixture(t, temporary, func(_ int32, stream io.Writer) { _, _ = io.WriteString(stream, huge) })
+					got := f.serve(http.MethodGet, "")
+					if got.Code != http.StatusBadGateway || f.streams.Load() != 1 {
+						t.Fatalf("%d after %d streams, want one 502", got.Code, f.streams.Load())
+					}
+				})
+			}
 			t.Run("no first byte within the limit", func(t *testing.T) {
 				release := make(chan struct{})
 				t.Cleanup(func() { close(release) })

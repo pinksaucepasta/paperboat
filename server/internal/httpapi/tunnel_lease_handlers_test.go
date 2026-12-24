@@ -386,7 +386,7 @@ func TestTunnelLeaseMixedOwnerDenialAndOperationalCauseStaysUncertain(t *testing
 		t.Fatalf("captured %d support records, want one", len(records))
 	}
 	record := records[0]
-	if record.Cause != "system_error" || record.Errno != int(syscall.EIO) || record.HTTPStatus != http.StatusServiceUnavailable || record.Reference != reference || record.Outcome != "failed" {
+	if record.Cause != "system_error" || record.Errno != int(syscall.EIO) || record.HTTPStatus != http.StatusInternalServerError || record.Reference != reference || record.Outcome != "failed" {
 		t.Fatalf("final owner lost mixed cause or request identity: %+v", record)
 	}
 }

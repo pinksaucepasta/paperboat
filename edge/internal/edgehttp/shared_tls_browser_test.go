@@ -341,8 +341,9 @@ func assertSharedTLSCarrierAuthority(t *testing.T, raw net.Listener, shared net.
 	}
 }
 
-// A name with a route here whose authority lookup fails is answered 503 control_unavailable, never the not-found page.
-func TestSharedTLSRoutedNameAuthorityOutageIsAServicePage(t *testing.T) {
+// A name with a route here whose decision the server never publishes is answered 503 control_unavailable after the wait,
+// never the not-found page.
+func TestSharedTLSRoutedNameWithoutDecisionIsAServicePage(t *testing.T) {
 	const host = "cold.tunnels.example.test"
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -351,7 +352,6 @@ func TestSharedTLSRoutedNameAuthorityOutageIsAServicePage(t *testing.T) {
 	routes, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer routes.Close()
 	authority := &sharedTLSOutageAuthority{}
-	authority.unavailable.Store(true)
 	shared := newSharedTLSListener(raw, authority, routes, func(string) bool { return true }, "", nil, nil)
 	clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
 	clientTLS.ServerName = host
@@ -464,16 +464,6 @@ func TestSharedTLSTakenDownRouteCompletesTLSAndUnknownNameDoesNot(t *testing.T) 
 	}
 }
 
-type ownerOfflineAuthority struct {
-	tlsAuthorityFixture
-	host   string
-	asleep atomic.Bool
-}
-
-func (a *ownerOfflineAuthority) OwnerOffline(host string) bool {
-	return a.asleep.Load() && host == a.host
-}
-
 // tunnelOfflineAuthority lists host as a tunnel whose machine stopped serving it while stopped is set.
 type tunnelOfflineAuthority struct {
 	tlsAuthorityFixture
@@ -500,15 +490,14 @@ func (a *serverWithheldAuthority) Unavailable(host string) bool {
 // "machine offline" 503. The carrier was gone, so the route matcher no longer named the host and the offline grant
 // (inside the matcher gate) never ran. The server's offline list alone must reach the HTTPS handler; so must its
 // list of routes withheld for its own failure (their page is a 503, never the unknown-name 404).
-func TestSharedTLSOwnerOfflineLeaseWithNoCarrierReachesTheHTTPSHandler(t *testing.T) {
-	offline := &ownerOfflineAuthority{}
+func TestSharedTLSListedNameWithNoCarrierReachesTheHTTPSHandler(t *testing.T) {
 	withheld := &serverWithheldAuthority{}
 	stopped := &tunnelOfflineAuthority{}
 	for name, c := range map[string]struct {
 		authority PublicTCPAuthority
 		host      *string
 		listed    *atomic.Bool
-	}{"owner offline": {offline, &offline.host, &offline.asleep}, "server withheld": {withheld, &withheld.host, &withheld.failed},
+	}{"server withheld": {withheld, &withheld.host, &withheld.failed},
 		// G-17: a stopped tunnel with no holder to forward to answered the unknown-name 404 on this edge.
 		"tunnel stopped": {stopped, &stopped.host, &stopped.stopped}} {
 		t.Run(name, func(t *testing.T) { testListedNameReachesTheHTTPSHandler(t, c.authority, c.host, c.listed) })

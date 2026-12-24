@@ -25,7 +25,8 @@ func (retryInAMinute) RetryAfter() time.Duration { return time.Minute }
 type accessState struct {
 	down, revoked atomic.Bool
 	calls         atomic.Int32
-	first         func() // runs while the first browser question is with the server
+	first         func()        // runs while the first browser question is with the server
+	ttl           time.Duration // of a browser answer; only one living over 5 s is kept for an access key
 }
 
 func (s *accessState) awaitCalls(t *testing.T, n int32) {
@@ -55,7 +56,7 @@ func (a changingBrowserAuthority) Authorize(context.Context, control.BrowserAuth
 	}
 	d := a.decision
 	d.IssuedAt = time.Now().UTC()
-	d.ExpiresAt = d.IssuedAt.Add(4 * time.Second)
+	d.ExpiresAt = d.IssuedAt.Add(max(a.state.ttl, 4*time.Second))
 	return d, nil
 }
 
@@ -182,7 +183,7 @@ func TestAccessChangeEndsOpenStreams(t *testing.T) {
 // A notice forgets the kept access key answers of its route only.
 func TestAccessChangeForgetsKeptKeyAnswers(t *testing.T) {
 	m, d := browserTestMatch()
-	state := &accessState{}
+	state := &accessState{ttl: 10 * time.Second}
 	b := &BrowserAccess{Changes: &AccessChanges{}, Authority: changingBrowserAuthority{&browserAuthorityTest{decision: d}, state}}
 	ask := func() {
 		r := httptest.NewRequest("GET", "https://"+m.Host+"/", nil)
@@ -212,7 +213,7 @@ func TestAccessChangeForgetsKeptKeyAnswers(t *testing.T) {
 // asked about at once.
 func TestAccessChangeDuringAuthorizationIsNotKept(t *testing.T) {
 	m, d := browserTestMatch()
-	state := &accessState{}
+	state := &accessState{ttl: 10 * time.Second}
 	changes := &AccessChanges{}
 	b := &BrowserAccess{Changes: changes, Authority: changingBrowserAuthority{&browserAuthorityTest{decision: d}, state}}
 	state.first = func() {

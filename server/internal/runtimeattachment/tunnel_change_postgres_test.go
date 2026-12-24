@@ -1,7 +1,6 @@
 package runtimeattachment
 
 import (
-	"context"
 	"slices"
 	"testing"
 

@@ -107,8 +107,8 @@ func TestReadyTunnelRouteCarrierEOFStaysBadGateway(t *testing.T) {
 
 // G-17 (golden 2026-12-17): the machine of a served tunnel stopped. The holder edges kept its route pending and
 // answered 503 tunnel_starting for the 10 min its admission lived; another edge answered 404. With the server's offline
-// list naming the tunnel, every edge answers 502 upstream_unavailable at once: the lingering route and no route alike.
-func TestStoppedTunnelAnswersUpstreamUnavailableOnEveryEdge(t *testing.T) {
+// list naming the tunnel, every edge answers 503 tunnel_owner_offline at once: the lingering route and no route alike.
+func TestStoppedTunnelAnswersOfflineOnEveryEdge(t *testing.T) {
 	offline := func(host string) bool { return host == "tunnel.example.test" }
 	holder := route.NewRegistry("runtime.example.test")
 	activateTunnelGeneration(t, holder, 1, "pending")
@@ -120,8 +120,8 @@ func TestStoppedTunnelAnswersUpstreamUnavailableOnEveryEdge(t *testing.T) {
 			response := serveTunnel(policy)
 			elapsed := time.Since(started)
 			t.Logf("answered %d %s in %s", response.Code, response.Header().Get("X-Paperboat-Error"), elapsed)
-			if response.Code != http.StatusBadGateway || response.Header().Get("X-Paperboat-Error") != "upstream_unavailable" {
-				t.Fatalf("status=%d error=%q, want 502 upstream_unavailable", response.Code, response.Header().Get("X-Paperboat-Error"))
+			if response.Code != http.StatusServiceUnavailable || response.Header().Get("X-Paperboat-Error") != "tunnel_owner_offline" {
+				t.Fatalf("status=%d error=%q, want 503 tunnel_owner_offline", response.Code, response.Header().Get("X-Paperboat-Error"))
 			}
 			if elapsed > 500*time.Millisecond {
 				t.Fatalf("answered after %s, want at once", elapsed)

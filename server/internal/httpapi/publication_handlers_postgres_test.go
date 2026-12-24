@@ -238,7 +238,7 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 	}
 	// A cursor belongs to the filters and the account it was made for.
 	_, narrow := get(owner, "/v1/tunnels", url.Values{"limit": {"1"}, "q": {"tun_a" + x}})
-	for _, wrong := range []url.Values{{"cursor": {narrow.NextCursor}, "q": {"app"}}, {"cursor": {"bm8"}}, {"state": {"stopped"}}, {"lifetime": {"forever"}}, {"offset": {"1"}}} {
+	for _, wrong := range []url.Values{{"cursor": {narrow.NextCursor}, "q": {"app"}}, {"cursor": {"bm8"}}, {"state": {"unknown"}}, {"lifetime": {"forever"}}, {"offset": {"1"}}} {
 		if code, _ := get(owner, "/v1/tunnels", wrong); code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", wrong.Encode(), code)
 		}
