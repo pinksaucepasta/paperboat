@@ -2,7 +2,6 @@ package problems
 
 import (
 	"encoding/json"
-	"maps"
 	"os"
 	"slices"
 	"testing"
@@ -43,14 +42,8 @@ type caseProblem struct {
 	Muted        bool
 }
 
-type sharedRules struct {
-	Rules      map[string][2]any
-	ServerOnly []string `json:"server_only"`
-	WorkerOnly []string `json:"worker_only"`
-	Lines      map[string]int
-	Seconds    map[string]int
-	Margin     int
-	Findings   []struct {
+type ruleCases struct {
+	Findings []struct {
 		Name     string
 		Machines []caseMachine
 		Nodes    []caseNode
@@ -81,13 +74,13 @@ type sharedRules struct {
 	MorningOf [][2]string `json:"morning_of"`
 }
 
-func readShared(t *testing.T) sharedRules {
+func readCases(t *testing.T) ruleCases {
 	t.Helper()
-	raw, err := os.ReadFile("../../../shared/testdata/problem-rules.json")
+	raw, err := os.ReadFile("testdata/rules.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out sharedRules
+	var out ruleCases
 	if err = json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
@@ -128,36 +121,8 @@ func caseProblems(in []caseProblem) []Problem {
 	return out
 }
 
-// The status Worker runs the same file (status/test/problems.test.ts): this is what keeps the two from drifting.
-func TestRulesMatchTheStatusWorkers(t *testing.T) {
-	shared := readShared(t)
-	for name, want := range shared.Rules {
-		got, ok := Rules[name]
-		if !ok || string(got.Level) != want[0] || got.After.Seconds() != want[1] {
-			t.Errorf("rule %s: %+v, the shared file says %v", name, got, want)
-		}
-	}
-	if extra := len(Rules) - len(shared.Rules); extra != len(shared.ServerOnly) {
-		t.Errorf("%d rules are not shared, server_only names %d", extra, len(shared.ServerOnly))
-	}
-	for _, name := range shared.ServerOnly {
-		if _, ok := Rules[name]; !ok {
-			t.Errorf("server_only rule %s does not exist", name)
-		}
-	}
-	lines := map[string]int{"disk": diskLine, "database_disk": databaseDiskLine, "files": filesLine, "memory": memoryLine, "cpu": cpuLine, "ports": portsLine, "ports_full": portsFullLine}
-	if !maps.Equal(lines, shared.Lines) || margin != shared.Margin {
-		t.Errorf("lines %v margin %d, shared %v %d", lines, margin, shared.Lines, shared.Margin)
-	}
-	seconds := map[string]int{"silent_machine": int(silentMachine.Seconds()), "silent_backup": int(silentBackup.Seconds()), "mail_gap": int(mailGap.Seconds()),
-		"settle": int(settle.Seconds()), "group_wait": int(groupWait.Seconds()), "morning_utc": int(morningUTC.Seconds())}
-	if !maps.Equal(seconds, shared.Seconds) {
-		t.Errorf("times %v, shared %v", seconds, shared.Seconds)
-	}
-}
-
-func TestSharedFindings(t *testing.T) {
-	for _, c := range readShared(t).Findings {
+func TestRuleFindings(t *testing.T) {
+	for _, c := range readCases(t).Findings {
 		w := caseWorld(c.Machines, c.Nodes)
 		w.Counts, w.Open, w.Disks = c.Counts, c.Open, c.Disks
 		got := []string{}
@@ -179,9 +144,9 @@ func TestSharedFindings(t *testing.T) {
 	}
 }
 
-func TestSharedProblemLife(t *testing.T) {
-	shared := readShared(t)
-	for _, c := range shared.DaysLeft {
+func TestProblemLife(t *testing.T) {
+	cases := readCases(t)
+	for _, c := range cases.DaysLeft {
 		var days map[string]int
 		var percent int
 		var want *int
@@ -195,7 +160,7 @@ func TestSharedProblemLife(t *testing.T) {
 			t.Errorf("daysLeft(%v, %d) = %d %v", days, percent, got, ok)
 		}
 	}
-	for _, c := range shared.Advance {
+	for _, c := range cases.Advance {
 		w := caseWorld(c.Machines, nil)
 		step := Advance(caseProblems(c.Open), Findings(w), w)
 		for name, list := range map[string][]Problem{"insert": step.Insert, "update": step.Update, "end": step.End, "drop": step.Drop} {
@@ -219,7 +184,7 @@ func TestSharedProblemLife(t *testing.T) {
 		}
 		return out
 	}
-	for _, c := range shared.DueNow {
+	for _, c := range cases.DueNow {
 		problems, last := caseProblems(c.Problems), time.Time{}
 		if c.LastMailAge != nil {
 			last = ago(*c.LastMailAge)
@@ -228,13 +193,13 @@ func TestSharedProblemLife(t *testing.T) {
 			t.Errorf("due now, %s: %v, want %v", c.Name, got, c.Expect)
 		}
 	}
-	for _, c := range shared.DueMorning {
+	for _, c := range cases.DueMorning {
 		problems := caseProblems(c.Problems)
 		if got := indexes(problems, dueMorning(problems, testNow)); !slices.Equal(got, c.Expect) {
 			t.Errorf("due in the morning, %s: %v, want %v", c.Name, got, c.Expect)
 		}
 	}
-	for _, c := range shared.MorningOf {
+	for _, c := range cases.MorningOf {
 		at, err := time.Parse(time.RFC3339, c[0])
 		if err != nil || morningOf(at) != c[1] {
 			t.Errorf("morningOf(%s) = %s, want %s", c[0], morningOf(at), c[1])
@@ -242,8 +207,8 @@ func TestSharedProblemLife(t *testing.T) {
 	}
 }
 
-// What a server has and the Worker does not: its certificates, its file storage and the updates of its nodes.
-func TestServerOnlyFindings(t *testing.T) {
+// Certificates, file storage and the updates of nodes.
+func TestCertificateStorageAndUpdateFindings(t *testing.T) {
 	day := 24 * time.Hour
 	certificate := func(name string, left, life time.Duration) Certificate {
 		return Certificate{Name: name, Expires: testNow.Add(left), Issued: testNow.Add(left - life)}
