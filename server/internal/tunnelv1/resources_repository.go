@@ -1022,6 +1022,13 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return translate(err)
 		}
+		// Bound to a disabled route, the hostname is lent at once to an active one that answers there.
+		if err := handOverDomainsTx(ctx, tx, input.TunnelID, route.ID, "", input.Now); err != nil {
+			return err
+		}
+		if domain, err = q.GetTunnelDomainV1(ctx, dbsqlc.GetTunnelDomainV1Params{DomainID: domain.ID, AccountID: input.AccountID, TunnelID: input.TunnelID}); err != nil {
+			return translate(err)
+		}
 		if domain.CertificateStrategy == "none" {
 			// Passthrough has no certificate step: RefreshHealth completes it once every edge serves the binding.
 			op, err = advanceResourceOperation(ctx, q, op.ID, domain.ID, "connecting", 60, input.Now)

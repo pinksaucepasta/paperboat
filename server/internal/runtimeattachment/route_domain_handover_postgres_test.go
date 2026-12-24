@@ -111,6 +111,21 @@ VALUES($1,$2,$3,$4,$5,'exact',$1,$5,'managed','ready','reference',now()+interval
 	patch(third, state("disabled"))
 	patch(third, state("active"))
 	expect("the last one off and on", third, third)
+
+	// A hostname bound to a disabled route goes at once to the active route that answers there, and back later.
+	patch(third, state("disabled"))
+	key := "share_domain_" + f.prefix
+	bound, err := repo.CreateResourceDomain(f.ctx, tunnelv1.DomainRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, AccountID: f.account, TunnelID: tunnel, DomainID: "dom_" + key, RouteID: third,
+		Hostname: "moved." + custom, MatchType: "exact", ChallengeReference: "dns-challenge://share", DNSTarget: "target.example.test", IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)),
+		ActorID: f.account, AuditActorID: f.account, ActorType: "user", RequestID: "req_" + key, CorrelationID: "corr_" + key, Now: time.Now().UTC()})
+	if err != nil || bound.Domain.RouteID != second || bound.Domain.HomeRouteID.String != third {
+		t.Errorf("a hostname bound to a disabled route is at %q, home %q (%v), want at %q, home %q", bound.Domain.RouteID, bound.Domain.HomeRouteID.String, err, second, third)
+	}
+	patch(third, state("active"))
+	var at string
+	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT route_id FROM tunnel_domains WHERE id=$1`, "dom_"+key).Scan(&at); err != nil || at != third {
+		t.Errorf("after its route is enabled the hostname is at %q (%v), want %q", at, err, third)
+	}
 	remove(third)
 	expect("a new route at a hostname whose route is gone", add("fourth"), "route_fourth_"+f.prefix)
 }
