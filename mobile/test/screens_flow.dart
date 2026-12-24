@@ -802,7 +802,9 @@ class _StandIn extends StatelessWidget {
                       text: needle,
                       style: ++seen == total - 2
                           ? TextStyle(
-                              backgroundColor: Color(0xFF000000 | theme.selection),
+                              backgroundColor: Color(
+                                0xFF000000 | theme.selection,
+                              ),
                             )
                           : const TextStyle(
                               decoration: TextDecoration.underline,

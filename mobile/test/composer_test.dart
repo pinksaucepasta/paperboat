@@ -12,7 +12,10 @@ import 'harness.dart';
 
 void main() {
   test('paths are quoted for the machine\'s shell, as the console does', () {
-    expect(quoteRemotePath('/home/a/Inbox/photo.jpg'), '/home/a/Inbox/photo.jpg');
+    expect(
+      quoteRemotePath('/home/a/Inbox/photo.jpg'),
+      '/home/a/Inbox/photo.jpg',
+    );
     expect(
       quoteRemotePath('/home/a/Paperboat Inbox/it\'s here.jpg'),
       '\'/home/a/Paperboat Inbox/it\'"\'"\'s here.jpg\'',
@@ -43,9 +46,10 @@ void main() {
   });
 
   Future<FakeCore> open(WidgetTester tester) async {
-    final core = FakeCore()..onPick = () async => const [
-      LocalFile(uri: 'content://x/1', name: 'one.jpg', size: 3),
-    ];
+    final core = FakeCore()
+      ..onPick = () async => const [
+        LocalFile(uri: 'content://x/1', name: 'one.jpg', size: 3),
+      ];
     await pumpApp(tester, core);
     await tester.tap(find.text('nas'));
     await settle(tester);
@@ -79,56 +83,70 @@ void main() {
         ),
       );
 
-  testWidgets('the upload is retried after a failure, then text and path are pasted', (
-    tester,
-  ) async {
-    final core = await open(tester);
-    await tester.enterText(find.byType(TextField), 'what is this');
-    await addPhoto(tester);
-    await tester.tap(find.text('Send'));
-    await settle(tester);
-    transfer(core, TransferPhase.failed);
-    await settle(tester);
-    expect(find.text('Try again'), findsOneWidget);
-    expect(find.text('what is this'), findsOneWidget);
-    await tester.tap(find.text('Try again'));
-    await settle(tester);
-    expect(core.calls, containsAll(['files.pick photos', 'files.retry t1']));
-    expect(terminalControllers['h1']!.calls, isNot(contains(startsWith('submit'))));
-    transfer(core, TransferPhase.done, paths: ['/home/a/Paperboat Inbox/one.jpg']);
-    await settle(tester);
-    expect(
-      terminalControllers['h1']!.calls,
-      contains("submit what is this '/home/a/Paperboat Inbox/one.jpg' enter"),
-    );
-    expect(find.byType(TextField), findsNothing);
-  });
+  testWidgets(
+    'the upload is retried after a failure, then text and path are pasted',
+    (tester) async {
+      final core = await open(tester);
+      await tester.enterText(find.byType(TextField), 'what is this');
+      await addPhoto(tester);
+      await tester.tap(find.text('Send'));
+      await settle(tester);
+      transfer(core, TransferPhase.failed);
+      await settle(tester);
+      expect(find.text('Try again'), findsOneWidget);
+      expect(find.text('what is this'), findsOneWidget);
+      await tester.tap(find.text('Try again'));
+      await settle(tester);
+      expect(core.calls, containsAll(['files.pick photos', 'files.retry t1']));
+      expect(
+        terminalControllers['h1']!.calls,
+        isNot(contains(startsWith('submit'))),
+      );
+      transfer(
+        core,
+        TransferPhase.done,
+        paths: ['/home/a/Paperboat Inbox/one.jpg'],
+      );
+      await settle(tester);
+      expect(
+        terminalControllers['h1']!.calls,
+        contains("submit what is this '/home/a/Paperboat Inbox/one.jpg' enter"),
+      );
+      expect(find.byType(TextField), findsNothing);
+    },
+  );
 
-  testWidgets('a draft stays through closing, and long press pastes without Enter', (
-    tester,
-  ) async {
-    await open(tester);
-    await tester.enterText(find.byType(TextField), 'keep me');
-    await tester.tap(find.byTooltip('Close the composer'));
-    await settle(tester);
-    await tester.tap(find.byTooltip('Write a prompt'));
-    await settle(tester);
-    expect(find.text('keep me'), findsOneWidget);
-    await tester.longPress(find.text('Send'));
-    await settle(tester);
-    await tester.tap(find.text('Paste without Enter'));
-    await settle(tester);
-    expect(terminalControllers['h1']!.calls, contains('submit keep me'));
-  });
+  testWidgets(
+    'a draft stays through closing, and long press pastes without Enter',
+    (tester) async {
+      await open(tester);
+      await tester.enterText(find.byType(TextField), 'keep me');
+      await tester.tap(find.byTooltip('Close the composer'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Write a prompt'));
+      await settle(tester);
+      expect(find.text('keep me'), findsOneWidget);
+      await tester.longPress(find.text('Send'));
+      await settle(tester);
+      await tester.tap(find.text('Paste without Enter'));
+      await settle(tester);
+      expect(terminalControllers['h1']!.calls, contains('submit keep me'));
+    },
+  );
 
   testWidgets('send is off with a reason while reconnecting', (tester) async {
     final core = await open(tester);
     await tester.enterText(find.byType(TextField), 'later');
     core.emit(TerminalEvent(handle: 'h1', phase: TerminalPhase.reconnecting));
     await settle(tester);
-    expect(find.text('Send waits for the terminal to reconnect.'), findsOneWidget);
     expect(
-      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Send')).onPressed,
+      find.text('Send waits for the terminal to reconnect.'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Send'))
+          .onPressed,
       isNull,
     );
   });
@@ -138,7 +156,11 @@ void main() {
     Future<ComposerModel> model() async {
       final core = FakeCore();
       final settings = await Settings.load(store);
-      return ComposerModel(core, FilesModel(core, Haptics(settings), settings), settings);
+      return ComposerModel(
+        core,
+        FilesModel(core, Haptics(settings), settings),
+        settings,
+      );
     }
 
     (await model()).setText('m/s', 'half a thought');
