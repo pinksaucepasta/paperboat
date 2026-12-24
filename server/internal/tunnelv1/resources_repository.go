@@ -168,6 +168,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := openRules(tx, &route); err != nil {
 			return err
 		}
+		if err := handOverDomainsTx(ctx, tx, input.TunnelID, route.ID, "", input.Now); err != nil {
+			return err
+		}
 		updatedTunnel, err := q.BumpTunnelGenerationForResourceV1(ctx, dbsqlc.BumpTunnelGenerationForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID, Now: input.Now})
 		if err != nil {
 			return translate(err)
@@ -314,6 +317,13 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 			if err := openRules(tx, &updated); err != nil {
 				return err
 			}
+			formerName := ""
+			if routeHostname(updated) != routeHostname(current) {
+				formerName = routeHostname(current)
+			}
+			if err := handOverDomainsTx(ctx, tx, input.TunnelID, current.ID, formerName, now); err != nil {
+				return err
+			}
 			current = updated
 			tunnel, err = q.BumpTunnelGenerationForResourceV1(ctx, dbsqlc.BumpTunnelGenerationForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID, Now: now})
 			if err != nil {
@@ -420,6 +430,9 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 			return translate(err)
 		}
 		if err := openRules(tx, &current); err != nil {
+			return err
+		}
+		if err := handOverDomainsTx(ctx, tx, input.TunnelID, current.ID, "", input.Now); err != nil {
 			return err
 		}
 		tunnel, err := q.BumpTunnelGenerationForResourceV1(ctx, dbsqlc.BumpTunnelGenerationForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID, Now: input.Now})
@@ -645,6 +658,39 @@ func nameRouteTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, protocol 
 		return err
 	}
 	return nil
+}
+
+// routeHostname is the name a route itself asks for; "" for a catch-all.
+func routeHostname(route dbsqlc.TunnelRoute) string {
+	if route.WildcardSuffix.Valid {
+		return "*." + route.WildcardSuffix.String
+	}
+	return route.MatchHostname.String
+}
+
+// handOverDomainsTx keeps every hostname of the tunnel bound to a web route that answers at it: its certificate is
+// fetched, renewed and spread for that one route. When the route was deleted or disabled, or moved away from formerName,
+// another active route at the hostname takes the binding, and with none the binding stays. A hostname a disabled route
+// had besides its own name goes back to it once it is active again.
+func handOverDomainsTx(ctx context.Context, tx *db.Tx, tunnelID, movedRoute, formerName string, now time.Time) error {
+	_, err := tx.Exec(ctx, `WITH next AS (
+ SELECT d.id, COALESCE(home.id,heir.id) AS route_id,
+  CASE WHEN home.id IS NOT NULL THEN NULL WHEN d.home_route_id IS NOT NULL THEN d.home_route_id
+   WHEN holder.deleted_at IS NULL AND d.hostname<>$3 AND d.hostname IS DISTINCT FROM COALESCE(holder.match_hostname,'*.'||holder.wildcard_suffix) THEN holder.id END AS home_route_id
+ FROM paperboat.tunnel_domains d
+ JOIN paperboat.tunnel_routes holder ON holder.id=d.route_id AND holder.protocol='http'
+ LEFT JOIN paperboat.tunnel_routes home ON home.id=d.home_route_id AND home.desired_state='active' AND home.deleted_at IS NULL
+ LEFT JOIN LATERAL (SELECT r.id FROM paperboat.tunnel_routes r WHERE r.tunnel_id=d.tunnel_id AND r.id<>holder.id AND r.protocol='http'
+  AND r.desired_state='active' AND r.deleted_at IS NULL AND COALESCE(r.match_hostname,'*.'||r.wildcard_suffix)=d.hostname ORDER BY r.priority,r.id LIMIT 1) heir ON true
+ WHERE d.tunnel_id=$1 AND d.deleted_at IS NULL AND (home.id IS NOT NULL OR heir.id IS NOT NULL
+  AND (holder.desired_state<>'active' OR holder.deleted_at IS NOT NULL OR holder.id=$2 AND d.hostname=$3))
+), moved AS (
+ UPDATE paperboat.tunnel_domains d SET route_id=next.route_id,home_route_id=next.home_route_id,generation=d.generation+1,updated_at=$4
+ FROM next WHERE d.id=next.id RETURNING d.id,d.route_id
+)
+UPDATE paperboat.tunnel_certificate_records c SET route_id=moved.route_id FROM moved WHERE c.domain_id=moved.id AND c.target_kind='durable_route'`,
+		tunnelID, movedRoute, formerName, now)
+	return translate(err)
 }
 
 // validateEffectiveRouteCandidate validates the merged post-mutation route,
