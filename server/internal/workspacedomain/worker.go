@@ -240,6 +240,12 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	if err != nil {
 		return err
 	}
+	// Told before the domain is withdrawn and never holding that up: the same check run again makes the same key.
+	if row.Purpose == PurposeTunnels && row.OwnershipState == "verified" && state != "verified" {
+		if err := w.tellVerificationLost(ctx, row, name, want); err != nil {
+			workers.IterationFailure(ctx, "workspace_domain_check", "verification_lost_mail", err)
+		}
+	}
 	return w.db.Queries().ApplyWorkspaceDomainDNSObservation(ctx, dbsqlc.ApplyWorkspaceDomainDNSObservationParams{
 		ID: row.ID, OwnershipState: state, DnsFailureCode: sql.NullString{String: code, Valid: code != ""},
 		ObservedRecords: raw, PrivateReady: ready, Now: sql.NullTime{Time: now, Valid: true}, NextCheckAt: next})

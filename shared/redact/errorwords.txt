@@ -8719,6 +8719,7 @@ vaultprotocol
 vaults
 verdict
 verification
+verification_lost_mail
 verification_uri
 verification_uri_complete
 verification_url
@@ -8965,6 +8966,7 @@ workspace-bound
 workspace_certificate_pending
 workspace_domain
 workspace_domain_certificate
+workspace_domain_check
 workspace_domain_dns
 workspace_domain_id
 workspace_domain_routing

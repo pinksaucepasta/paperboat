@@ -29,7 +29,27 @@ func (w *Worker) tellRenewalFailed(ctx context.Context, row dbsqlc.WorkspaceDoma
 	if ended {
 		episode = "ended"
 	}
-	// The personal owner, or the owners and admins of the team that holds the domain.
+	key := "domain-certificate-" + episode + ":" + row.ID + ":" + ends.UTC().Format(time.RFC3339)
+	return w.tellHolders(ctx, row, key, func(address, link string) transactionalmail.Message {
+		return renewalMessage(w.wc.Mail, address, row.Hostname, CertificateFailureMessage(code), link, ends, ended, row.OwnerTeamID.Valid)
+	})
+}
+
+// tellVerificationLost mails that a verified domain's record is gone, so its tunnels are not served. The key names the
+// last check that found the record, so a later loss is told again and a second look at this one is not.
+func (w *Worker) tellVerificationLost(ctx context.Context, row dbsqlc.WorkspaceDomain, name, value string) error {
+	if !w.wc.Mail.Enabled() {
+		return nil
+	}
+	key := "domain-unverified:" + row.ID + ":" + row.DnsLastCheckedAt.Time.UTC().Format(time.RFC3339Nano)
+	return w.tellHolders(ctx, row, key, func(address, link string) transactionalmail.Message {
+		return lostMessage(w.wc.Mail, address, row.Hostname, name, value, link, row.OwnerTeamID.Valid)
+	})
+}
+
+// tellHolders queues one mail, once per key, to the domain's personal owner or to the owners and admins of the team
+// that holds it. link opens the domain page in that workspace.
+func (w *Worker) tellHolders(ctx context.Context, row dbsqlc.WorkspaceDomain, key string, compose func(address, link string) transactionalmail.Message) error {
 	query, id, workspace := `SELECT u.id,u.primary_email FROM users u
  WHERE u.id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>''`, row.AccountID, "personal"
 	if row.OwnerTeamID.Valid {
@@ -59,9 +79,7 @@ func (w *Worker) tellRenewalFailed(ctx context.Context, row dbsqlc.WorkspaceDoma
 			return err
 		}
 		for _, r := range recipients {
-			message := renewalMessage(w.wc.Mail, r.address, row.Hostname, CertificateFailureMessage(code), link, ends, ended, row.OwnerTeamID.Valid)
-			key := "domain-certificate-" + episode + ":" + row.ID + ":" + ends.UTC().Format(time.RFC3339) + ":" + r.id
-			if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, key, message); err != nil {
+			if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, key+":"+r.id, compose(r.address, link)); err != nil {
 				return err
 			}
 		}
@@ -77,10 +95,6 @@ func renewalMessage(policy config.TransactionalMail, address, hostname, reason, 
 		subject, heading = "Paperboat: the certificate for "+hostname+" has ended", "Certificate ended"
 		until = fmt.Sprintf("It ended on %s. Browsers now refuse every address under %s.", transactionalmail.Time(ends), hostname)
 	}
-	why := "You got this because this domain is yours."
-	if team {
-		why = "You got this because you are an owner or admin of the team that holds this domain."
-	}
 	return transactionalmail.Compose(policy, address, subject, transactionalmail.Content{
 		Heading: heading,
 		Paragraphs: []string{
@@ -89,6 +103,26 @@ func renewalMessage(policy config.TransactionalMail, address, hostname, reason, 
 			"Check that the domain's DNS records are still in place and that no CAA record blocks Let's Encrypt. The renewal is tried again automatically.",
 		},
 		Button: &transactionalmail.Button{Label: "Open the domain", URL: link},
-		Why:    why,
+		Why:    whyHolder(team),
 	})
+}
+
+func lostMessage(policy config.TransactionalMail, address, hostname, name, value, link string, team bool) transactionalmail.Message {
+	return transactionalmail.Compose(policy, address, "Paperboat: "+hostname+" is no longer verified", transactionalmail.Content{
+		Heading: "Domain no longer verified",
+		Paragraphs: []string{
+			fmt.Sprintf("The verification record for %s is missing or wrong. Tunnels under %s are not served until it is back.", hostname, hostname),
+			"Add this record where the domain's DNS is managed. Paperboat checks again by itself and serves the tunnels again when the record is there.",
+		},
+		Details: []transactionalmail.Detail{{Label: "Type", Value: "CNAME"}, {Label: "Name", Value: name}, {Label: "Value", Value: value}},
+		Button:  &transactionalmail.Button{Label: "Open the domain", URL: link},
+		Why:     whyHolder(team),
+	})
+}
+
+func whyHolder(team bool) string {
+	if team {
+		return "You got this because you are an owner or admin of the team that holds this domain."
+	}
+	return "You got this because this domain is yours."
 }
