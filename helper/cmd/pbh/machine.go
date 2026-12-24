@@ -53,18 +53,36 @@ func joinedMachine(dir, server string, parts []installation.Part) (*containers.M
 }
 
 func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
-	known, err := joinedMachine(in.dir, in.server, in.parts)
+	m, ready, err := joinMachine(ctx, &in, out)
 	if err != nil {
 		return err
 	}
-	m := containers.Machine{ServerURL: in.server}
+	runsNode := slices.Contains(in.parts, installation.Node)
+	switch {
+	case !runsNode && !containers.ServerInstalled(in.dir):
+		return installService(ctx) // it reports and watches
+	case !runsNode:
+		return nil
+	case ready:
+		return updateNodeImages(ctx, in, out)
+	}
+	return setUpNode(ctx, in, m, out)
+}
+
+// joinMachine makes this machine and its parts known to the server and finds its address. ready: its node is set up already.
+func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m containers.Machine, ready bool, err error) {
+	known, err := joinedMachine(in.dir, in.server, in.parts)
+	if err != nil {
+		return m, false, err
+	}
+	m = containers.Machine{ServerURL: in.server}
 	if known != nil {
 		m = *known
 	}
 	m.ControlCA = in.controlCA
-	ready, err := selfhost.RuntimeReady(in.dir)
+	ready, err = selfhost.RuntimeReady(in.dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return m, ready, err
 	}
 	runsNode := slices.Contains(in.parts, installation.Node)
 	missing := m.Missing(in.parts)
@@ -76,39 +94,31 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 	}
 	if in.address == "" && (len(missing) > 0 || runsNode && !ready) {
 		if in.address, err = publicAddress(ctx, "tcp"); err != nil {
-			return fmt.Errorf("%w: %w", commandError("this machine's address could not be found out: set "+installation.Address+" in "+settingsPath+" and run pbh apply again"), err)
+			return m, ready, fmt.Errorf("%w: %w", commandError("this machine's address could not be found out: set "+installation.Address+" in "+settingsPath+" and run pbh apply again"), err)
 		}
 	}
 	if len(missing) > 0 {
 		if in.code == "" && !containers.ServerInstalled(in.dir) {
-			return commandError(fmt.Sprintf("adding %s to this machine needs an install line: in the admin panel open Main servers and choose Add a machine", partNames(missing)))
+			return m, ready, commandError(fmt.Sprintf("adding %s to this machine needs an install line: in the admin panel open Main servers and choose Add a machine", partNames(missing)))
 		}
 		if in.code == "" {
 			if in.code, err = containers.LocalCode(ctx, in.dir, missing); err != nil {
-				return commandError(err.Error())
+				return m, ready, commandError(err.Error())
 			}
 		}
 		name, err := os.Hostname()
 		if err != nil {
-			return err
+			return m, ready, err
 		}
 		if m, err = containers.JoinInstallation(ctx, in.dir, m, in.code, name, in.address, version); err != nil {
-			return joinError(err)
+			return m, ready, joinError(err)
 		}
 		if missing := m.Missing(in.parts); len(missing) > 0 {
-			return commandError(fmt.Sprintf("the install line does not add %s, which %s names", partNames(missing), installation.PartsHere))
+			return m, ready, commandError(fmt.Sprintf("the install line does not add %s, which %s names", partNames(missing), installation.PartsHere))
 		}
 		fmt.Fprintf(out, "This machine is known to %s as %s.\n", in.server, name)
 	}
-	switch {
-	case !runsNode && !containers.ServerInstalled(in.dir):
-		return installService(ctx) // it reports and watches
-	case !runsNode:
-		return nil
-	case ready:
-		return updateNodeImages(ctx, in, out)
-	}
-	return setUpNode(ctx, in, m, out)
+	return m, ready, nil
 }
 
 // updateNodeImages moves the node to the images of this pbh.

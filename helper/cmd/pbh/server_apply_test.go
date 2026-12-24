@@ -93,7 +93,8 @@ func (h *serverHarness) count(prefix string) (n int) {
 func (h *serverHarness) install(ctx context.Context, image string, existing bool, previous containers.ServerConfig, secrets map[string]string) error {
 	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
 		Images: containers.ServerImages{Server: image, Proxy: "caddy:2"}}
-	in := serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, upgrade: containers.DefaultUpgrade}
+	in := serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, upgrade: containers.DefaultUpgrade,
+		join: func(context.Context) error { return nil }}
 	in.envFile = envFileChange{content: []byte("PAPERBOAT_DOMAIN=pb.example.test\n"), secrets: secrets}
 	return applyServerInstall(ctx, in, false, io.Discard)
 }
@@ -323,7 +324,13 @@ func TestTheCertificatesComeBeforeTheEdge(t *testing.T) {
 		asked = append(asked, address)
 		return nil
 	}
-	in := serverInstall{dir: h.dir, upgrade: containers.DefaultUpgrade, envFile: envFileChange{content: []byte("PAPERBOAT_DOMAIN=pb.example.test\n"), secrets: installSecrets("sk_1")},
+	join := func(context.Context) error {
+		if len(asked) == 0 {
+			asked = append(asked, "join") // the server makes a certificate only for a machine it knows
+		}
+		return nil
+	}
+	in := serverInstall{dir: h.dir, join: join, upgrade: containers.DefaultUpgrade, envFile: envFileChange{content: []byte("PAPERBOAT_DOMAIN=pb.example.test\n"), secrets: installSecrets("sk_1")},
 		config: containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, BehindEdge: true,
 			Images: containers.ServerImages{Server: "example.test/server:1", Proxy: "caddy:2"}}}
 	if err := installServer(t.Context(), in, false, io.Discard); err != nil {
@@ -331,7 +338,7 @@ func TestTheCertificatesComeBeforeTheEdge(t *testing.T) {
 	}
 	alone := in.config
 	alone.BehindEdge = false
-	if want := []string{alone.HTTPSAddress(), in.config.HTTPSAddress()}; !slices.Equal(asked, want) || want[0] == want[1] {
+	if want := []string{"join", alone.HTTPSAddress(), in.config.HTTPSAddress()}; !slices.Equal(asked, want) || want[1] == want[2] {
 		t.Errorf("asked at %q, want %q", asked, want)
 	}
 	if c, err := containers.LoadServerConfig(h.dir); err != nil || !c.BehindEdge {
