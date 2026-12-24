@@ -207,7 +207,8 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 
 	// A control disconnect while the old generation is active must keep the
 	// last-known-good route. Once control reconnects, a carrier/origin failure
-	// rejects the replacement without withdrawing that active generation.
+	// rejects the replacement without withdrawing that active generation or
+	// the edge's readiness (TestAnEdgeIsReadyWhileItsOnlyTunnelWaits says why).
 	source.setError(control.ErrControlUnavailable)
 	trks35IntegrationPulse(t, restartedPulse, source.calls)
 	trks35IntegrationWait(t, func() bool {
@@ -223,8 +224,8 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	trks35IntegrationWait(t, func() bool {
 		return errors.Is(restarted.LastError(), carrier.probeErrorValue()) && canonical.Generation() == 1
 	})
-	if state.Snapshot().Ready {
-		t.Fatal("failed replacement remained marked ready")
+	if !state.Snapshot().Ready {
+		t.Fatal("a replacement that waits made the edge unready, though the old route serves")
 	}
 	lkgMatch, err := canonical.Match(oldAssignment.PublicHost, "/still-live")
 	if err != nil {
