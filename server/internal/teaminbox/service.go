@@ -179,9 +179,9 @@ func (s *Service) Policy(ctx context.Context, account string) (Policy, error) {
 // status changes when someone decides the request, and retention deletes it long after.
 const effectiveStatus = `(CASE WHEN r.status='pending' AND r.expires_at<=now() THEN 'expired' ELSE r.status END)`
 
-// recipientSSODue: account $1 got request r as a member of its team and lacks the team's SSO sign-in. A sender is asked
+// RecipientSSODue: account $1 got request r as a member of its team and lacks the team's SSO sign-in. A sender is asked
 // when they send; one's own files and a former member's history have no team to ask.
-const recipientSSODue = `(r.recipient_account=$1 AND r.sender_account<>$1 AND NOT paperboat.team_member_sso_ok(r.team_id,$1)
+const RecipientSSODue = `(r.recipient_account=$1 AND r.sender_account<>$1 AND NOT paperboat.team_member_sso_ok(r.team_id,$1)
  AND EXISTS(SELECT 1 FROM paperboat.team_members me WHERE me.team_id=r.team_id AND me.account_id=$1 AND me.active))`
 
 // recipientSSOTx asks the recipient of a teammate's request for the team's SSO sign-in (teams.ErrSSORequired).
@@ -202,7 +202,7 @@ func (s *Service) List(ctx context.Context, account string) (Page, error) {
 	return out, err
 }
 
-// Inventory leaves out what a team's SSO sign-in is due for (recipientSSODue), as the list of terminals does.
+// Inventory leaves out what a team's SSO sign-in is due for (RecipientSSODue), as the list of terminals does.
 func (s *Service) Inventory(ctx context.Context, account, q, state, owner string, limit, offset int) (Page, int, error) {
 	if !safeID.MatchString(account) || limit < 1 || limit > 200 || offset < 0 {
 		return Page{}, 0, ErrInvalid
@@ -211,7 +211,7 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
  AND ($2='' OR position(lower($2) in lower(r.request_id||' '||r.team_id||' '||r.sender_account||' '||r.recipient_account))>0)
  AND ($3='' OR ` + effectiveStatus + `=$3)
  AND ($4='' OR ($4='mine' AND r.recipient_account=$1) OR ($4='shared' AND r.sender_account=$1) OR r.sender_account=$4 OR r.recipient_account=$4)
- AND (NOT $5::boolean OR r.team_id=$6) AND NOT ` + recipientSSODue
+ AND (NOT $5::boolean OR r.team_id=$6) AND NOT ` + RecipientSSODue
 	pin, pinned := workspace.Pinned(ctx)
 	args := []any{account, q, state, owner, pinned, pin.TeamID}
 	// Count and rows must describe one inventory snapshot even while requests

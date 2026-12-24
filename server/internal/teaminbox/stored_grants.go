@@ -165,7 +165,7 @@ func (s *Service) ManifestGrants(ctx context.Context, account string, ids []stri
 		out = out[:0]
 		rows, err := tx.Query(ctx, `SELECT g.request_id,g.sealed,r.stored_metadata FROM paperboat.team_inbox_manifest_grants g
  JOIN paperboat.team_inbox_requests r USING(request_id)
- WHERE g.account_id=$1 AND g.request_id=ANY($2) AND (r.sender_account=$1 OR r.recipient_account=$1) AND NOT `+recipientSSODue+`
+ WHERE g.account_id=$1 AND g.request_id=ANY($2) AND (r.sender_account=$1 OR r.recipient_account=$1) AND NOT `+RecipientSSODue+`
  AND r.stored_prefix IS NOT NULL AND r.stored_metadata IS NOT NULL ORDER BY g.request_id`, account, ids)
 		if err != nil {
 			return err
