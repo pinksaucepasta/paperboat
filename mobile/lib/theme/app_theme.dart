@@ -122,6 +122,12 @@ ThemeData buildTheme(ColorScheme scheme) {
     outlinedButtonTheme: const OutlinedButtonThemeData(variant: expressive),
     textButtonTheme: const TextButtonThemeData(variant: expressive),
     iconButtonTheme: const IconButtonThemeData(variant: expressive),
+    // Every search box (widgets/search_field.dart and Home's): 48 high, flat, its own spacing from what is in it.
+    searchBarTheme: const SearchBarThemeData(
+      elevation: WidgetStatePropertyAll(0),
+      padding: WidgetStatePropertyAll(EdgeInsets.zero),
+      constraints: BoxConstraints(minHeight: 48),
+    ),
     // One plain bar on every screen: AppBar tints itself with surfaceContainer once a list scrolls under it.
     appBarTheme: AppBarThemeData(
       backgroundColor: scheme.surface,

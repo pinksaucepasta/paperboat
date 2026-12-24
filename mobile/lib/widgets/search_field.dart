@@ -2,6 +2,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/space.dart';
 
+/// The magnifier of a search box: 20 from the edge, in the hint's colour, 12 before the text.
+class SearchIcon extends StatelessWidget {
+  const SearchIcon({super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 20, right: Space.x3),
+    child: Icon(
+      Icons.search,
+      size: 20,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+  );
+}
+
 /// The search box above a list: Material 3's search bar with a button that clears it. [onChanged] gets what was typed,
 /// '' once cleared.
 class SearchField extends StatefulWidget {
@@ -36,16 +51,21 @@ class _SearchFieldState extends State<SearchField> {
       builder: (context, _) => SearchBar(
         controller: _text,
         hintText: widget.hint,
-        elevation: const WidgetStatePropertyAll(0),
         textInputAction: TextInputAction.search,
-        leading: const Icon(Icons.search),
+        leading: const SearchIcon(),
         onChanged: widget.onChanged,
         trailing: [
-          if (_text.text.isNotEmpty)
-            IconButton(
-              tooltip: 'Clear search',
-              onPressed: _clear,
-              icon: const Icon(Icons.close),
+          if (_text.text.isEmpty)
+            const SizedBox(width: 20)
+          else
+            // The 48 target around a 20 icon: 6 more puts the X 20 from the edge.
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: IconButton(
+                tooltip: 'Clear search',
+                onPressed: _clear,
+                icon: const Icon(Icons.close, size: 20),
+              ),
             ),
         ],
       ),
