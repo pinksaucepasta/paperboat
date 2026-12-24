@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
@@ -66,7 +67,12 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 		return err
 	}
 	if in.pages != nil {
+		started := time.Now()
 		if err := applyPages(ctx, in, m, ready, out); err != nil {
+			return err
+		}
+		// Until the service has them, the pages from before still answer.
+		if _, err := waitServerReady(ctx, in.dir, "", started, serverInstallTimeout, out); err != nil {
 			return err
 		}
 		return servePages(ctx, in, out)
