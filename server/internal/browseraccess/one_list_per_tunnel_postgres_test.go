@@ -427,7 +427,7 @@ func TestWhomATeamLetsInNeedsItsSSOSignInPostgres(t *testing.T) {
 	add("the team's own tunnel", "ssoown", "private", team, false, member, boss)
 	add("a tunnel shared with the team", "ssomode", "team", "", true, member, boss, f.owner)
 	policy(add("a public link for my team", "ssomine", "public", "", true), AudienceTeam)
-	governed := add("a list on a team machine's private tunnel", "ssolist", "private", team, true, member, boss)
+	governed := add("a list on the team's private tunnel", "ssolist", "private", team, false, member, boss)
 	policy(governed, AudienceSpecificEmails, "*@company.test", "*@sub.company.test")
 	defer f.exec(`DELETE FROM paperboat.browser_viewer_policies WHERE owner_account_id=$1`, f.owner) // they name the team
 
@@ -458,6 +458,9 @@ func TestWhomATeamLetsInNeedsItsSSOSignInPostgres(t *testing.T) {
 		if _, err := f.signIn(f.owner, l.host); l.maker && err != nil {
 			t.Errorf("%s: its maker: %v", what, err)
 		}
+	}
+	if _, err := f.signIn(f.owner, links["a list on the team's private tunnel"].host); !errors.Is(err, teams.ErrSSORequired) {
+		t.Errorf("who made the team's tunnel, without the sign-in: %v, want the SSO refusal", err)
 	}
 	list, _, listed := f.tunnel("ssoemail", "public")
 	policy(list, AudienceSpecificEmails, "*@company.test")
