@@ -77,7 +77,6 @@ func init() {
 		"machines": {
 			"machine.set_up":                 "set up the machine",
 			"machine.setup_resumed":          "resumed setting up the machine",
-			"machine.replacement_retired":    "retired the replaced machine",
 			"machine.installation_resumed":   "resumed installing",
 			"machine.installation_prepared":  "prepared the installation of",
 			"machine.enrollment_started":     "started adding a machine",

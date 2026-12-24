@@ -659,7 +659,6 @@ func NewRouter(opts Options) http.Handler {
 			}
 			userMachineAuth := func(scope string, next http.Handler) http.Handler { return userMachineAuthAny([]string{scope}, next) }
 			mux.HandleFunc("POST /v1/machines/pairings", userMachinePairings(opts.Machines))
-			mux.HandleFunc("POST /v1/machines/pairings/reset", userMachinePairingReset(opts.Machines))
 			mux.HandleFunc("POST /v1/machines/pairings/owner", userMachinePairingOwner(opts.Machines, opts.MintKeys))
 			if opts.DeviceAuth != nil {
 				if opts.NativePrivateAccess != nil {
