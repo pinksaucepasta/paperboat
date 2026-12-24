@@ -50,7 +50,7 @@ function usePhoneMenu(phone: PhoneMachine) {
 }
 
 /** A phone's row of the machines table, under the same columns. */
-export function PhoneRow({ phone }: { phone: PhoneMachine }) {
+export function PhoneRow({ phone, showRecipe }: { phone: PhoneMachine; showRecipe?: boolean }) {
   const { send, entries, dialogs } = usePhoneMenu(phone)
   return (
     <RowMenus
@@ -69,19 +69,19 @@ export function PhoneRow({ phone }: { phone: PhoneMachine }) {
               <PhoneDot phone={phone} letters="mixed" className="relative z-10" />
             </div>
           </td>
-          {/* A phone has no address. */}
+          {/* A phone has no recipe, address or IP. */}
+          {showRecipe && <td className="hidden md:table-cell" />}
           <td className="hidden md:table-cell" />
-          {/* A phone has no IP. */}
-          <td className="hidden min-[1400px]:table-cell" />
+          {!showRecipe && <td className="hidden min-[1400px]:table-cell" />}
           <td className="hidden text-muted-foreground xl:table-cell">
             {phone.phone.waiting_files > 0 && `${waitingFiles(phone)} waiting`}
           </td>
-          <td className="hidden whitespace-nowrap lg:table-cell">
+          <td className={cn("hidden whitespace-nowrap", showRecipe ? "xl:table-cell" : "lg:table-cell")}>
             {phone.phone.app_version && (
               <span className="block truncate font-mono text-code text-muted-foreground">{phone.phone.app_version}</span>
             )}
           </td>
-          <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell">{phoneSystem(phone)}</td>
+          {!showRecipe && <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell">{phoneSystem(phone)}</td>}
           <td className="text-right">{actions}</td>
         </ListRow>
       )}

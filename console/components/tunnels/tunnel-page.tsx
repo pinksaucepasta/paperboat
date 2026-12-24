@@ -108,23 +108,18 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
     <>
       <LinkHeader
         title={
-          !temporary && (
-            <span className="flex min-w-0 items-center gap-2">
-              <TunnelTitle tunnel={tunnel} />
-              <TunnelDot tunnel={tunnel} over={gone} />
-            </span>
-          )
+          !temporary && <TunnelTitle tunnel={tunnel} dot={<TunnelDot tunnel={tunnel} over={gone} />} />
         }
         link={
           !temporary ? (
             (web || !listed) && <AddressValue tunnel={tunnel} />
           ) : (
-            <h1 className="text-xl font-semibold">
+            <h1 className="flex min-w-0 items-center gap-2 text-xl font-semibold">
               {gone || !address ? (
                 <span className="font-mono break-all text-muted-foreground">{hostOf(address) || "Ended tunnel"}</span>
               ) : (
                 <LinkAddress href={address} />
-              )}{" "}
+              )}
               <TunnelDot tunnel={tunnel} over={gone} />
             </h1>
           )

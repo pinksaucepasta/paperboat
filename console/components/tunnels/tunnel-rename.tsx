@@ -51,12 +51,13 @@ const inPlace =
   "h-auto rounded-none border-0 border-b border-dashed border-border bg-transparent px-0 shadow-none focus-visible:border-ring focus-visible:ring-0 dark:bg-transparent"
 
 /** The tunnel's name on its page, edited in place (DESIGN.md: hovering shows a pencil). */
-export function TunnelTitle({ tunnel }: { tunnel: Tunnel }) {
+export function TunnelTitle({ tunnel, dot }: { tunnel: Tunnel; dot?: React.ReactNode }) {
   const [editing, setEditing] = useShellState("tunnels/tunnel-rename.tsx:editing", false)
   if (editing) return <TitleEditor tunnel={tunnel} onDone={() => setEditing(false)} />
   return (
-    <div className="group/title flex min-w-0 items-center gap-1">
+    <div className="group/title flex min-w-0 items-center gap-2">
       <PageTitle>{tunnel.name}</PageTitle>
+      {dot}
       <Button
         variant="ghost"
         size="icon-lg"

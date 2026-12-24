@@ -169,7 +169,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
             <col className="hidden w-24 xl:table-column" />
             <col className="hidden w-28 xl:table-column" />
             <col className="hidden w-36 min-[1400px]:table-column" />
-            <col className="hidden w-52 sm:table-column" />
+            <col className="hidden w-56 sm:table-column" />
             <col className="w-14" />
           </colgroup>
           <ListHead>
@@ -327,9 +327,11 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
           </td>
           <td className="hidden text-muted-foreground sm:table-cell">
             <span className="flex min-w-0 items-center gap-1.5">
-              {words && <span className="truncate" title={words}>{words}</span>}
-              {words && ends && <span aria-hidden>·</span>}
-              {ends && <span className="truncate" title={ends}>{ends}</span>}
+              {(words ?? ends) && (
+                <span className="truncate" title={words && ends ? `${words} · ${ends}` : (words ?? ends)}>
+                  {words ?? ends}
+                </span>
+              )}
             </span>
           </td>
           <td className="text-right">{actions}</td>
