@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,13 +25,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/report"
+	"github.com/pinksaucepasta/paperboat/helper/internal/selfupdate"
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/tufroot"
 )
 
 var version = "development"
@@ -215,6 +219,9 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 			return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
 		}
 		fmt.Fprintln(out, "Supported self-host operating system and architecture.")
+		if err := notWithdrawn(ctx, out); err != nil {
+			return err
+		}
 		api, token, err := joinLine(fs)
 		if err != nil {
 			return err
@@ -297,6 +304,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return doctor(ctx, args[1:], out)
 	case "update-task":
 		return updateTask(ctx, args[1:], out)
+	case "update-settle":
+		return updateSettle(ctx, args[1:], out)
 	case "update-apply":
 		return updateApply(ctx, args[1:], out)
 	case "logs":
@@ -318,6 +327,29 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return usage("unknown command; run pbh help")
 	}
 }
+
+// notWithdrawn is the installer's question about the release it has just downloaded: the signed list says whether it may still be used.
+func notWithdrawn(ctx context.Context, out io.Writer) error {
+	feed, err := defaultFeed()
+	if err != nil || !releaseindex.IsVersion(version) {
+		return nil // a development build is in no list
+	}
+	cache, err := os.MkdirTemp("", "pbh-check-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(cache)
+	feed.client.Timeout = 15 * time.Second
+	err = selfupdate.Permitted(ctx, feed.url, tufroot.TrustedRoot, cache, version, runtime.GOARCH, feed.client)
+	if errors.Is(err, selfupdate.ErrWithdrawn) {
+		return withMessage("Paperboat "+version+" was withdrawn, so it is not installed. Leave out PB_VERSION to get the newest one", err)
+	}
+	if err != nil { // the package's own signature is checked already
+		fmt.Fprintf(out, "Could not check whether %s was withdrawn: %s\n", version, err)
+	}
+	return nil
+}
+
 func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.Bool("relay", false, "run a relay (the default)")
@@ -489,6 +521,10 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
+	if ready && joiner != nil {
+		fmt.Fprintln(out, "This server is added. The console shows it, and there you choose what it runs.")
+		return nil
+	}
 	if ready {
 		fmt.Fprintln(out, "Paperboat self-host service installed; existing ownership and runtime configuration preserved.")
 		return nil
@@ -594,6 +630,7 @@ func pause(ctx context.Context, d time.Duration) {
 func serveNode(ctx context.Context, dir string, out io.Writer, observe func(context.Context, string, error)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	containers.RemoveStaleLogins()
 	reapplyHostFirewall(ctx, execCommander, defaultHostPaths(dir), out)
 	roles := make(chan struct{}, 1)
 	go updateLoop(ctx, dir, out, roles)

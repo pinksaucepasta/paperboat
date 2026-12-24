@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
 // Pebble skips external authorization validation (PEBBLE_VA_ALWAYS_VALID).
@@ -37,8 +39,17 @@ func e2eCertificateRuntime(t *testing.T, database *db.DB, cfg config.Config) *tu
 		t.Fatal(err)
 	}
 	c := cfg.Certificates
+	domains, err := workspacedomain.NewWorker(database, workspacedomain.Config{ChallengeZone: c.ChallengeZone, RoutingBase: cfg.Tunnel.BaseDomain, LocalDomain: cfg.LocalAccessBaseDomain}, workspacedomain.WorkerConfig{
+		// The tests' domains have no records anywhere: no answer keeps what a test stored about them.
+		Lookup: func(context.Context, string, uint16) ([]string, error) { return nil, errors.New("no DNS in this test") },
+		Issuer: issuer, CAA: caa, Keys: secrets, MasterKeyReference: c.MasterKeyReference, IssuerName: c.Issuer, OwnerID: c.OwnerID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	runtime, err := tunnelv1.NewCertificateRuntime(tunnelv1.CertificateRuntimeConfig{
-		Database: database, Issuer: issuer, CAA: caa, Keys: secrets,
+		WorkspaceCertificates: domains,
+		Database:              database, Issuer: issuer, CAA: caa, Keys: secrets,
 		NodeCredentials:    nodeauth.Composite{selfhost.New(database, cfg.Secrets.EncryptionKey)},
 		MasterKeyReference: c.MasterKeyReference, DistributionCredential: []byte(cfg.Secrets.EdgeControlCredential),
 		IssuerName: c.Issuer, OwnerID: c.OwnerID, LockTTL: c.LockTTL,
@@ -49,6 +60,7 @@ func e2eCertificateRuntime(t *testing.T, database *db.DB, cfg config.Config) *tu
 	if err != nil {
 		t.Fatal(err)
 	}
+	runtime.WorkspaceDomains = domains
 	return runtime
 }
 

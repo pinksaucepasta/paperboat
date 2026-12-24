@@ -22,8 +22,9 @@ const (
 
 // CheckServerPorts looks at a server's ports from outside now, and asks pbh for its part (the range of public ports, where only pbh can
 // listen, and the server's own firewall) at its next check-in.
-func (s *Service) CheckServerPorts(ctx context.Context, actor, id string) (Server, error) {
-	if _, err := s.serverScope(ctx, actor, id, true); err != nil {
+func (s *Service) CheckServerPorts(ctx context.Context, actor string, scope Scope, id string) (Server, error) {
+	scope, err := s.serverScope(ctx, actor, scope, id, true)
+	if err != nil {
 		return Server{}, err
 	}
 	if _, err := s.database.SQL().ExecContext(ctx, `UPDATE paperboat.selfhost_servers SET ports_requested_at=now() WHERE server_id=$1`, id); err != nil {
@@ -32,7 +33,7 @@ func (s *Service) CheckServerPorts(ctx context.Context, actor, id string) (Serve
 	if err := s.probeServer(ctx, id); err != nil {
 		return Server{}, err
 	}
-	return s.GetServer(ctx, actor, id)
+	return s.readServer(ctx, scope, id)
 }
 
 // ReportedPorts is pbh's part of a check: whether a test connection from outside reached the range of public ports (ProbePort), and the

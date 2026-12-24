@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/shared/installline"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
@@ -57,7 +58,7 @@ func (c Config) ValidateClientDiscovery() error {
 		"cli_auth.machines_url":     c.CLIAuth.MachinesURL,
 	} {
 		u, err := url.Parse(value)
-		if err != nil || len(value) > 2048 || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && !(c.Environment != EnvironmentProduction && u.Scheme == "http")) {
+		if err != nil || len(value) > 2048 || !installline.Address(value) || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && !(c.Environment != EnvironmentProduction && u.Scheme == "http")) {
 			return fmt.Errorf("client discovery requires a valid configured %s", name)
 		}
 	}

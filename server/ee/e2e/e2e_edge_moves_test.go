@@ -27,64 +27,11 @@ func TestE2EEdgeMoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	owner := &mxAuth{session: e2eSession, csrf: e2eCSRF}
-	api := func(method, path string, body any) (map[string]any, error) {
-		raw, _ := json.Marshal(body)
-		status, data, err := e.apiAs(owner, method, path, string(raw))
-		if err == nil && status >= 300 {
-			err = fmt.Errorf("%s %s: status %d", method, path, status)
-		}
-		return data, err
-	}
-	t.Cleanup(func() {
-		if t.Failed() {
-			out, _ := e.run(20*time.Second, "docker", "logs", "--tail", "80", e.ctr(own))
-			t.Logf("--- the own edge\n%s", out)
-		}
-		_, _ = e.run(time.Minute, "docker", "rm", "-f", e.ctr(own))
-	})
-
-	e.step("the workspace's own server starts", func() error {
-		config, _ := json.Marshal(map[string]any{
-			"name": own, "endpoint_host": "@ip@", "listen": "0.0.0.0:7277",
-			"components": []map[string]any{
-				{"capability": "tunnel", "tcp_port": 7272, "quic_port": 7273, "region": "home", "failure_domain": "home"},
-				{"capability": "relay", "tcp_port": 7274, "quic_port": 7275, "region": "home", "failure_domain": "home"},
-			},
-			"tunnel_domain": "public.example.test", "runtime_domain": "runtime.example.test",
-			"control_ca": "/e2e/ca.pem",
-		})
-		_, err := e.run(time.Minute, "docker", "run", "-d", "--name", e.ctr(own), "--hostname", own, "--cap-add", "NET_ADMIN", "--add-host", e.host+":"+e.gateway,
-			"-v", e.work+":/e2e:ro", "-e", "CONFIG="+string(config), "-e", "PAPERBOAT_E2E_SELFHOST_DIR=/var/lib/own-edge", "-e", "PAPERBOAT_E2E_SELFHOST_BINARIES=/e2e/bin",
-			"paperboat-e2e-machine", "bash", "-c", `ip=$(hostname -I | cut -d' ' -f1)
-export PAPERBOAT_E2E_SELFHOST_CONFIG="${CONFIG//@ip@/$ip}"
-exec /e2e/selfhost-node.test -test.run '^TestE2ESelfhostNode$' -test.v -test.timeout 60m`)
-		return err
-	})
+	api := e.apiOf(&mxAuth{session: e2eSession, csrf: e2eCSRF})
+	e.step("the workspace's own server starts", func() error { return e.startOwnNode(own) })
 	var address, port string
 	e.step("its owner adds it and uses it for tunnels", func() error {
-		var claim struct{ Code, Address string }
-		if err := waitFor(time.Minute, func() error {
-			raw, err := e.docker(own, "cat", "/var/lib/own-edge/claim.json")
-			if err != nil {
-				return err
-			}
-			return json.Unmarshal([]byte(raw), &claim)
-		}); err != nil {
-			return err
-		}
-		address, _, _ = net.SplitHostPort(claim.Address)
-		if _, err := api(http.MethodPost, "/v1/selfhost/regions", map[string]any{"id": "home", "name": "Home"}); err != nil {
-			return err
-		}
-		join, err := api(http.MethodPost, "/v1/selfhost/joins", map[string]any{"region": "home", "id": "home-1", "name": own})
-		if err != nil {
-			return err
-		}
-		line, _ := join["command"].(string)
-		_, line, _ = strings.Cut(line, "PAPERBOAT_JOIN=")
-		token, _, _ := strings.Cut(line, " ")
-		if _, err := api(http.MethodPost, "/v1/selfhost/join", map[string]any{"token": token, "address": claim.Address, "code": claim.Code}); err != nil {
+		if address, _, err = e.addOwnNode(api, own); err != nil {
 			return err
 		}
 		return waitFor(2*time.Minute, func() error {
@@ -184,4 +131,79 @@ ip address del "$old" dev eth0; ip address add "`+ip.String()+`/${old#*/}" dev e
 		}
 		return nil
 	})
+}
+
+type e2eAPI func(method, path string, body any) (map[string]any, error)
+
+func (e *e2eCore) apiOf(account *mxAuth) e2eAPI {
+	return func(method, path string, body any) (map[string]any, error) {
+		raw, _ := json.Marshal(body)
+		status, data, err := e.apiAs(account, method, path, string(raw))
+		if err == nil && status >= 300 {
+			err = fmt.Errorf("%s %s: status %d", method, path, status)
+		}
+		return data, err
+	}
+}
+
+// startOwnNode runs a node of region home, not added to any account yet, in a container called own.
+func (e *e2eCore) startOwnNode(own string) error {
+	e.t.Cleanup(func() {
+		if e.t.Failed() {
+			out, _ := e.run(20*time.Second, "docker", "logs", "--tail", "80", e.ctr(own))
+			e.t.Logf("--- the own edge\n%s", out)
+		}
+		_, _ = e.run(time.Minute, "docker", "rm", "-f", e.ctr(own))
+	})
+	config, _ := json.Marshal(map[string]any{
+		"name": own, "endpoint_host": "@ip@", "listen": "0.0.0.0:7277",
+		"components": []map[string]any{
+			{"capability": "tunnel", "tcp_port": 7272, "quic_port": 7273, "region": "home", "failure_domain": "home"},
+			{"capability": "relay", "tcp_port": 7274, "quic_port": 7275, "region": "home", "failure_domain": "home"},
+		},
+		"tunnel_domain": "public.example.test", "runtime_domain": "runtime.example.test",
+		"control_ca": "/e2e/ca.pem",
+	})
+	_, err := e.run(time.Minute, "docker", "run", "-d", "--name", e.ctr(own), "--hostname", own, "--cap-add", "NET_ADMIN", "--add-host", e.host+":"+e.gateway,
+		"-v", e.work+":/e2e:ro", "-e", "CONFIG="+string(config), "-e", "PAPERBOAT_E2E_SELFHOST_DIR=/var/lib/own-edge", "-e", "PAPERBOAT_E2E_SELFHOST_BINARIES=/e2e/bin",
+		"paperboat-e2e-machine", "bash", "-c", `ip=$(hostname -I | cut -d' ' -f1)
+export PAPERBOAT_E2E_SELFHOST_CONFIG="${CONFIG//@ip@/$ip}"
+exec /e2e/selfhost-node.test -test.run '^TestE2ESelfhostNode$' -test.v -test.timeout 60m`)
+	return err
+}
+
+// addOwnNode adds the node in own to the account of api with an install line, and returns its address and its server id.
+func (e *e2eCore) addOwnNode(api e2eAPI, own string) (address, server string, err error) {
+	var claim struct{ Code, Address string }
+	if err = waitFor(time.Minute, func() error {
+		raw, err := e.docker(own, "cat", "/var/lib/own-edge/claim.json")
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal([]byte(raw), &claim)
+	}); err != nil {
+		return "", "", err
+	}
+	if address, _, err = net.SplitHostPort(claim.Address); err != nil {
+		return "", "", err
+	}
+	if _, err = api(http.MethodPost, "/v1/selfhost/regions", map[string]any{"id": "home", "name": "Home"}); err != nil {
+		return "", "", err
+	}
+	join, err := api(http.MethodPost, "/v1/selfhost/joins", map[string]any{"region": "home", "id": "home-1", "name": own})
+	if err != nil {
+		return "", "", err
+	}
+	line, _ := join["command"].(string)
+	_, line, _ = strings.Cut(line, "PAPERBOAT_JOIN=")
+	token, _, _ := strings.Cut(line, " ")
+	if _, err = api(http.MethodPost, "/v1/selfhost/join", map[string]any{"token": token, "address": claim.Address, "code": claim.Code}); err != nil {
+		return "", "", err
+	}
+	id, _ := join["join_id"].(string)
+	if join, err = api(http.MethodGet, "/v1/selfhost/joins/"+id, nil); err != nil {
+		return "", "", err
+	}
+	server, _ = join["server_id"].(string)
+	return address, server, nil
 }

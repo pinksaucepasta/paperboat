@@ -81,7 +81,7 @@ func (s TUFSource) resolve(ctx context.Context, version string, manual bool) (Re
 	if err != nil {
 		return Release{}, false, unavailableVersion(version, err)
 	}
-	if !activeVersionPermitted(found.Index, version) || found.Index.Version == version && found.Index.DeploymentPlan.RolloutState == releasepolicy.RolloutStateQuarantined {
+	if !activeVersionPermitted(found.Index, version) {
 		return Release{}, false, withdrawnVersion(version)
 	}
 	if found.Index.Version == version { // the newest one still has a rollout; an older one is out for everybody
@@ -169,15 +169,7 @@ func releaseFromIndex(index releaseindex.Index) (Release, bool) {
 }
 
 func activeVersionPermitted(index releaseindex.Index, version string) bool {
-	if !validVersion(version) || index.Version == version && index.Revoked || index.MinimumVersion != "" && compareVersion(version, index.MinimumVersion) < 0 {
-		return false
-	}
-	for _, revoked := range index.RevokedVersions {
-		if revoked == version {
-			return false
-		}
-	}
-	return true
+	return validVersion(version) && index.Permits(version)
 }
 
 func validVersion(value string) bool {

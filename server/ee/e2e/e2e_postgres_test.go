@@ -272,7 +272,7 @@ func e2eEdgeConfig(t *testing.T, cfg *config.Config, acme string) {
 	cfg.Secrets.EdgeControlCredential = credential
 	cfg.Certificates = config.Certificates{Enabled: true, DirectoryURL: acme, Issuer: "pebble", Challenge: config.CertificateChallengeHTTP01,
 		AccountKeyReference: "e2e-account", MasterKeyReference: "e2e-master", DistributionCredentialReference: "e2e-distribution",
-		OwnerID: "e2e", CAAResolver: os.Getenv("PAPERBOAT_E2E_CAA_RESOLVER")}
+		OwnerID: "e2e", ChallengeZone: "challenge.example.test", CAAResolver: os.Getenv("PAPERBOAT_E2E_CAA_RESOLVER")}
 	for reference, value := range map[string]string{
 		"e2e-account":      string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: accountDER})),
 		"e2e-master":       credential + "-master", // the same on every start: it seals the stored certificate keys

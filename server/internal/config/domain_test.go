@@ -157,3 +157,19 @@ func TestSSHEndingsAreOrderedAndChecked(t *testing.T) {
 		}
 	}
 }
+
+// Both addresses stand in the install lines people paste into a shell.
+func TestAnAddressThatIsNotSafeInAnInstallLineIsRefused(t *testing.T) {
+	for _, bad := range []string{"https://a.example.com;id", "https://a$(id).example.com", "https://a.example.com\u2019"} {
+		cfg := Default()
+		cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = bad, bad
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "http.public_base_url") || !strings.Contains(err.Error(), "release_base_url") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	cfg := Default()
+	cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = "https://[2001:db8::1]:8443", "https://get.example.com:8443"
+	if err := cfg.Validate(); err != nil && (strings.Contains(err.Error(), "public_base_url") || strings.Contains(err.Error(), "release_base_url")) {
+		t.Error(err)
+	}
+}

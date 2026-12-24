@@ -498,6 +498,15 @@ func (r *Registry) revoke(ctx context.Context, binding Binding, expectedFingerpr
 	if ok && expectedFingerprint != nil && *expectedFingerprint != [sha256.Size]byte{} && e.fingerprint != *expectedFingerprint {
 		return fmt.Errorf("%w: certificate fingerprint does not match distribution", ErrGenerationConflict)
 	}
+	// An entry read back from disk has the binding of an earlier process: the server names the one that runs now.
+	for key, old := range r.entries {
+		held := old.binding
+		held.EdgeProcessEpoch, held.AssignmentGeneration = binding.EdgeProcessEpoch, binding.AssignmentGeneration
+		if !old.restored || key == bindingKey(binding) || held != binding {
+			continue
+		}
+		job = r.revokeEntryLocked(key, old, now, job)
+	}
 	if ok {
 		job = r.revokeEntryLocked(bindingKey(binding), e, now, job)
 	}
