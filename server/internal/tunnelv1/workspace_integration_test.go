@@ -433,7 +433,7 @@ func TestAMachineRenewsATeamsTunnelWithoutItsMakersSSOOnPostgres(t *testing.T) {
 	if err := renew(); err != nil {
 		t.Errorf("renewal after the sign-in ran out: %v", err)
 	}
-	if _, err := store.StopTunnelLeaseV1(selected, tunnelstore.StopTunnelLeaseV1Input{ManagementAccountID: member, OperationID: "stop-" + id, AuditEventID: "stop-audit-" + id, AccountID: member, ActorID: member, ActorType: "user", TunnelID: id, OwnerMachineID: host, OwnerSessionID: lease.Lease.OwnerSessionID, ExpectedGeneration: lease.Lease.Generation, RequestHash: hash[:], IdempotencyKey: "stop-" + id, CorrelationID: id, RequestID: id, Now: now}); !errors.Is(err, tunnelstore.ErrNotFound) {
+	if _, err := store.StopTunnelLeaseV1(selected, tunnelstore.StopTunnelLeaseV1Input{ManagementAccountID: member, OperationID: "stop-" + id, AuditEventID: "stop-audit-" + id, AccountID: member, ActorID: member, ActorType: "user", TunnelID: id, OwnerMachineID: host, OwnerSessionID: lease.Lease.OwnerSessionID, ExpectedGeneration: lease.Lease.Generation, RequestHash: hash[:], IdempotencyKey: "stop-" + id, CorrelationID: id, RequestID: id, Now: now}); !errors.Is(err, workspace.ErrSSORequired) {
 		t.Errorf("a person's stop without the sign-in: %v", err)
 	}
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, member)
