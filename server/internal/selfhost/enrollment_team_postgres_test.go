@@ -279,6 +279,7 @@ func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, ow
 	ssoTeam := "placement-sso-" + strings.ReplaceAll(suffix, "_", "-")
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, ssoTeam, outsider)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, ssoTeam, owner)
+	exec(`ALTER TABLE paperboat.tunnels DISABLE TRIGGER tunnel_workspace_immutable`) // the fixture's tunnel was made in Personal
 	exec(`UPDATE paperboat.tunnels SET owner_team_id=$2 WHERE id=$1`, leased, ssoTeam)
 	if _, err := service.SetPlacement(ctx, owner, leased, &installation.InstallationID); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("placement of a team's tunnel without the sign-in: %v", err)
@@ -287,6 +288,7 @@ func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, ow
 		t.Fatalf("reading the placement of a team's tunnel without the sign-in: %v", err)
 	}
 	exec(`UPDATE paperboat.tunnels SET owner_team_id=NULL WHERE id=$1`, leased)
+	exec(`ALTER TABLE paperboat.tunnels ENABLE TRIGGER tunnel_workspace_immutable`)
 	exec(`DELETE FROM paperboat.teams WHERE team_id=$1`, ssoTeam)
 	placement, err := service.SetPlacement(ctx, owner, leased, &installation.InstallationID)
 	if err != nil || placement.NodeID == nil || *placement.NodeID != installation.NodeID {
