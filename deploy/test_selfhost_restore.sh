@@ -5,7 +5,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d) id=pb-restore-$$
-cleanup() { docker rm -f "$id-old" "$id-new" "$id-sftp" >/dev/null 2>&1; docker network rm "$id" >/dev/null 2>&1
+cleanup() { docker rm -fv "$id-old" "$id-new" "$id-sftp" >/dev/null 2>&1; docker network rm "$id" >/dev/null 2>&1
   docker run --rm -v "$work:/work" debian:13 find /work -mindepth 1 -delete; rmdir "$work"; } # root's files
 trap cleanup EXIT
 if [ -n "${BIN:-}" ]; then cp "$BIN/machine.test" "$BIN/paperboat-server" "$work/"; else

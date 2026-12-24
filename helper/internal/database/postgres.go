@@ -406,40 +406,77 @@ func logsIn(ctx context.Context, port int, password string) bool {
 	return err == nil
 }
 
-// existingEnv turns a connection string into psql's environment and passfile line, so that no part of it is on a command
-// line. Only what a connection needs is accepted.
-func existingEnv(connection string) (env []string, pass string, err error) {
+// existingDatabase is a connection string the owner gave, checked: connection for the server, and the same as psql's environment and
+// passfile line, so that no part of it is on a command line.
+type existingDatabase struct {
+	connection string
+	env        []string
+	pass       string
+}
+
+// parseExisting accepts only what a connection needs, each setting once: psql and the server's driver could disagree about which of two
+// they use. A database on another machine must prove who it is (sslmode=verify-full), or anyone on the way could answer in its place and
+// get the password and all data.
+func parseExisting(connection string) (existingDatabase, error) {
 	const form = "give the database as postgres://user:password@host:port/database"
 	u, parseErr := url.Parse(connection)
 	if parseErr != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.User == nil || u.Opaque != "" {
 		// The parse error would repeat the string, password and all.
-		return nil, "", errors.New(form)
+		return existingDatabase{}, errors.New(form)
 	}
 	password, _ := u.User.Password()
 	values := map[string]string{"PGHOST": u.Hostname(), "PGPORT": u.Port(), "PGUSER": u.User.Username(), "PGDATABASE": strings.TrimPrefix(u.Path, "/")}
 	params := map[string]string{"host": "PGHOST", "port": "PGPORT", "user": "PGUSER", "dbname": "PGDATABASE", "sslmode": "PGSSLMODE",
 		"sslrootcert": "PGSSLROOTCERT", "sslcert": "PGSSLCERT", "sslkey": "PGSSLKEY", "channel_binding": "PGCHANNELBINDING",
 		"connect_timeout": "PGCONNECT_TIMEOUT", "target_session_attrs": "PGTARGETSESSIONATTRS", "application_name": "PGAPPNAME"}
-	for name, all := range u.Query() {
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return existingDatabase{}, errors.New(form)
+	}
+	for name, all := range query {
+		if name != "password" && params[name] == "" {
+			return existingDatabase{}, fmt.Errorf("the connection string has a setting that is not supported: %s", name)
+		}
+		if len(all) != 1 || name == "password" && password != "" || values[params[name]] != "" {
+			return existingDatabase{}, fmt.Errorf("the connection string gives %s twice", name)
+		}
 		if name == "password" {
 			password = all[0]
-		} else if params[name] != "" {
-			values[params[name]] = all[0]
 		} else {
-			return nil, "", fmt.Errorf("the connection string has a setting that is not supported: %s", name)
+			values[params[name]] = all[0]
 		}
 	}
 	for _, v := range append([]string{password}, mapValues(values)...) {
 		if strings.ContainsAny(v, "\r\n\x00") {
-			return nil, "", errors.New("the connection string has a line break in it")
+			return existingDatabase{}, errors.New("the connection string has a line break in it")
 		}
 	}
 	if values["PGHOST"] == "" || values["PGUSER"] == "" || values["PGDATABASE"] == "" {
-		return nil, "", errors.New(form)
+		return existingDatabase{}, errors.New(form)
+	}
+	address, ipErr := netip.ParseAddr(values["PGHOST"])
+	if ipErr != nil && !hostName.MatchString(values["PGHOST"]) || address.Zone() != "" {
+		return existingDatabase{}, errors.New("the database's host must be one name or address")
+	}
+	if !address.IsLoopback() && values["PGHOST"] != "localhost" {
+		switch values["PGSSLMODE"] {
+		case "":
+			values["PGSSLMODE"] = "verify-full"
+			query.Set("sslmode", "verify-full")
+			u.RawQuery = query.Encode()
+		case "verify-full":
+		default:
+			return existingDatabase{}, fmt.Errorf("the database is on another machine, so sslmode must be verify-full, not %s: it encrypts, and checks that it is really that database. "+
+				"With a certificate of your own, name its authority with sslrootcert=/path", values["PGSSLMODE"])
+		}
+		if values["PGSSLROOTCERT"] == "" {
+			values["PGSSLROOTCERT"] = "system" // what the server's driver does; psql would look for a file in root's home
+		}
 	}
 	if values["PGCONNECT_TIMEOUT"] == "" {
 		values["PGCONNECT_TIMEOUT"] = "15"
 	}
+	var env []string
 	for name, v := range values {
 		if v != "" {
 			env = append(env, name+"="+v)
@@ -447,7 +484,7 @@ func existingEnv(connection string) (env []string, pass string, err error) {
 	}
 	slices.Sort(env)
 	escape := strings.NewReplacer(`\`, `\\`, `:`, `\:`)
-	return env, "*:*:*:*:" + escape.Replace(password) + "\n", nil
+	return existingDatabase{connection: u.String(), env: env, pass: "*:*:*:*:" + escape.Replace(password) + "\n"}, nil
 }
 
 func mapValues(m map[string]string) []string {
@@ -469,31 +506,32 @@ const existingQuery = `select current_setting('server_version_num')::int,
 
 // CheckExisting checks a database the owner brings: reachable, PostgreSQL 17 or newer, tables may be made in it, and it
 // is empty or already a Paperboat.
-func CheckExisting(ctx context.Context, connection string) error {
-	env, pass, err := existingEnv(connection)
+// The result is the connection string to use: the given one, with sslmode=verify-full when it said nothing about a remote database.
+func CheckExisting(ctx context.Context, connection string) (string, error) {
+	given, err := parseExisting(connection)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := ensurePackages(ctx, nil, "postgresql-client-"+pgVersion); err != nil {
-		return err
+		return "", err
 	}
 	dir, err := os.MkdirTemp("", "paperboat-psql-")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(dir)
 	passfile := filepath.Join(dir, "pass")
-	if err := os.WriteFile(passfile, []byte(pass), 0o600); err != nil {
-		return err
+	if err := os.WriteFile(passfile, []byte(given.pass), 0o600); err != nil {
+		return "", err
 	}
 	bounded, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	out, err := run(bounded, command{stdin: existingQuery, env: append(env, "PGPASSFILE="+passfile)},
+	out, err := run(bounded, command{stdin: existingQuery, env: append(given.env, "PGPASSFILE="+passfile)},
 		pgBin+"/psql", "-X", "-Atq", "-w", "-v", "ON_ERROR_STOP=1", "-F", " ")
 	if err != nil {
-		return fmt.Errorf("connect to the database: %w", err)
+		return "", fmt.Errorf("connect to the database: %w", err)
 	}
-	return judgeExisting(out)
+	return given.connection, judgeExisting(out)
 }
 
 func judgeExisting(out string) error {
