@@ -13,16 +13,16 @@ import (
 // session. The machine they enrolled for the team and everybody else keep theirs, and the removal gets through while the
 // person's machines refresh their configuration and their access sessions end.
 func TestPostgresLeavingATeamFencesTheRelayGrants(t *testing.T) {
-	for way, leave := range map[string]func(*policyFixture) error{
-		"remove": func(f *policyFixture) error {
-			_, err := f.service.Mutate(f.ctx, f.owner, f.team, MutationRequest{OperationID: "remove", ExpectedGeneration: 1, Action: "remove", AccountID: f.admin})
+	for way, leave := range map[string]func(*policyFixture, uint64) error{
+		"remove": func(f *policyFixture, generation uint64) error {
+			_, err := f.service.Mutate(f.ctx, f.owner, f.team, MutationRequest{OperationID: "remove", ExpectedGeneration: generation, Action: "remove", AccountID: f.admin})
 			return err
 		},
-		"leave": func(f *policyFixture) error {
-			_, err := f.service.Mutate(f.ctx, f.admin, f.team, MutationRequest{OperationID: "leave", ExpectedGeneration: 1, Action: "leave"})
+		"leave": func(f *policyFixture, generation uint64) error {
+			_, err := f.service.Mutate(f.ctx, f.admin, f.team, MutationRequest{OperationID: "leave", ExpectedGeneration: generation, Action: "leave"})
 			return err
 		},
-		"directory": func(f *policyFixture) error {
+		"directory": func(f *policyFixture, _ uint64) error {
 			return f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
 				if err := LockFor(ctx, tx, f.team); err != nil {
 					return err
@@ -54,6 +54,10 @@ VALUES($1,$2,$3,CASE WHEN $3='machine' THEN $2 END,1,CASE WHEN $3='machine' THEN
 			f.exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,state,helper_terminal_session_id,capabilities,operation_id)
 SELECT 'control_plane_signed','ras_'||g||$2,$1,$2,$1,'cli_'||$2,'',now()+interval '1 hour','active','h_'||g||$2,ARRAY['exec'],'op'||g FROM generate_series(1,200) g`, own, f.admin)
 
+			var generation uint64
+			if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, f.team).Scan(&generation); err != nil {
+				t.Fatal(err)
+			}
 			ctx, stop := context.WithCancel(f.ctx)
 			var load sync.WaitGroup
 			for _, q := range []string{
@@ -67,7 +71,7 @@ SELECT 'control_plane_signed','ras_'||g||$2,$1,$2,$1,'cli_'||$2,'',now()+interva
 					}
 				})
 			}
-			err := leave(f)
+			err := leave(f, generation)
 			stop()
 			load.Wait()
 			if err != nil {
