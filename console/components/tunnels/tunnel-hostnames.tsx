@@ -95,15 +95,19 @@ function addressRows(routes: TunnelRoute[], domains: TunnelDomain[] = []) {
     .filter((route) => !isPortRoute(route))
     .sort((a, b) => a.priority - b.priority)
     .flatMap((route): AddressRow[] => {
-      const bound = domains.filter((domain) => domain.route_id === route.id)
-      const own = bound.find((domain) => domain.hostname === route.host_match.hostname)
-      // Hostnames bound to this route besides its own match (pb tunnel create --domain adds them to the default route).
-      return [
-        { route, domain: own },
-        ...bound.filter((domain) => domain !== own).map((domain) => ({ route, domain, alias: true })),
-      ]
+      // The tunnel binds a hostname once, whichever of its paths got the binding.
+      const own = domains.find((domain) => domain.hostname === route.host_match.hostname)
+      // Hostnames bound to this route that no path answers by name (pb tunnel create --domain adds them to the default route).
+      const aliases = domains.filter(
+        (domain) => domain.route_id === route.id && !routes.some((r) => r.host_match.hostname === domain.hostname),
+      )
+      return [{ route, domain: own }, ...aliases.map((domain) => ({ route, domain, alias: true }))]
     })
 }
+
+/** Whether another route answers at the hostname: it lives on the same domain binding, which then has to stay. */
+const sharedName = (routes: TunnelRoute[] | undefined, route: TunnelRoute, hostname: string | undefined) =>
+  Boolean(hostname && routes?.some((other) => other.id !== route.id && other.host_match.hostname === hostname))
 
 /** How many header, path and redirect rules the route carries. */
 function ruleCount(route: TunnelRoute) {
@@ -172,6 +176,8 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
 }
 
 function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { tunnel: Tunnel; managed: string }) {
+  // Another path at the same name keeps the binding.
+  const shared = sharedName(useApiQuery(routesQuery(tunnel.id)).data, route, domain?.hostname)
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [ruling, setRuling] = useState(false)
@@ -254,7 +260,7 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
             onOpenChange={setDeleting}
             title={`Remove ${host}${route.path_prefix ?? ""}?`}
             description={
-              domain
+              domain && !shared
                 ? "This hostname stops reaching the tunnel. The name stays free to use again under its domain."
                 : `This route stops sending traffic to ${originLabel(route.origin)}.`
             }
@@ -262,7 +268,7 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
             pending="Removing…"
             mutation={{
               mutationFn: async () => {
-                if (domain) await removeDomain(domain)
+                if (domain && !shared) await removeDomain(domain)
                 if (!alias) await deleteRoute(route)
               },
               onSettled: refresh,
@@ -402,10 +408,14 @@ export function RouteDialog({
       : (protocol ?? likelyProtocol(Number(service.trim().split(":").pop())))
   const own = web && Boolean(address.domain || !managed)
   // Both routes of a tunnel's ports enter in one region: only the first ones choose it.
-  const hasPorts = useApiQuery(routesQuery(tunnel.id)).data?.some(publicPort)
+  const routes = useApiQuery(routesQuery(tunnel.id)).data
+  const hasPorts = routes?.some(publicPort)
+  const domains = useApiQuery(domainsQuery(tunnel.id)).data
   const region = useRegion("route", !web && !route && !hasPorts)
   const origin = parseService(service, kind)
   const domain = own ? hostnameOf(address) : ""
+  // A second path of a name the tunnel already holds is served by the binding it has: another one is a conflict.
+  const held = Boolean(domains?.some((other) => other.hostname === domain))
   const pathValue = web && path.trim() ? (path.trim().startsWith("/") ? path.trim() : `/${path.trim()}`) : null
   const hostMatch: RouteInput["host_match"] = unreachable
     ? { type: "catch_all" }
@@ -455,8 +465,8 @@ export function RouteDialog({
         // A port's hostname, protocol and number stay as they are.
         await patchRoute(route, web ? { name, host_match, path_prefix, origin } : { origin })
         if (!web || (own && binding?.hostname === domain)) return
-        if (binding) await removeDomain(binding)
-        if (own) await addDomain(tunnel.id, domain, route.id)
+        if (binding && !sharedName(routes, route, binding.hostname)) await removeDomain(binding)
+        if (own && !held) await addDomain(tunnel.id, domain, route.id)
         return
       }
       const made: string[] = []
@@ -467,7 +477,7 @@ export function RouteDialog({
             ? (["tcp", "udp"] as const)
             : [kind as "tcp" | "udp"]) {
           made.push(await createRoute(tunnel.id, input(protocol)))
-          if (own) await addDomain(tunnel.id, domain, made.at(-1)!)
+          if (own && !held) await addDomain(tunnel.id, domain, made.at(-1)!)
         }
       } catch (error) {
         // Not half of it: neither a route without its hostname, nor one of the two protocols.
