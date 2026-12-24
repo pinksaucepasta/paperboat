@@ -566,7 +566,7 @@ function MemberRow({
         open={confirm === "transfer"}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={`Make ${who} the owner?`}
-        description={`${who} becomes owner with billing and delete rights. You become a member; only ${who} can give ownership back.`}
+        description={`${who} becomes owner with ${sells ? "billing and delete" : "delete"} rights. You become a member; only ${who} can give ownership back.`}
         action="Transfer ownership"
         pending="Transferring…"
         mutation={{
