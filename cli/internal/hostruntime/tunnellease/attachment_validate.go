@@ -43,15 +43,6 @@ func validMachineIdentityPublicKey(value string) bool {
 	return err == nil && len(decoded) == ed25519.PublicKeySize && base64.RawURLEncoding.EncodeToString(decoded) == value
 }
 
-func validMachineIdentityThumbprint(value string) bool {
-	const prefix = "sha256:"
-	if !strings.HasPrefix(value, prefix) || len(value) != len(prefix)+sha256.Size*4/3+1 {
-		return false
-	}
-	decoded, err := base64url.Decode(strings.TrimPrefix(value, prefix))
-	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == strings.TrimPrefix(value, prefix)
-}
-
 func machineIdentityThumbprint(publicKey string) string {
 	decoded, err := base64.RawURLEncoding.DecodeString(publicKey)
 	if err != nil || len(decoded) != ed25519.PublicKeySize {
@@ -59,18 +50,6 @@ func machineIdentityThumbprint(publicKey string) string {
 	}
 	digest := sha256.Sum256(decoded)
 	return "sha256:" + base64.RawURLEncoding.EncodeToString(digest[:])
-}
-
-func validAttachmentID(value string) bool {
-	if len(value) < 3 || len(value) > 256 {
-		return false
-	}
-	for _, char := range value {
-		if char < 0x21 || char > 0x7e || strings.ContainsRune("/?#\\", char) {
-			return false
-		}
-	}
-	return true
 }
 
 func rejectAttachmentDuplicateFields(data []byte) error {
