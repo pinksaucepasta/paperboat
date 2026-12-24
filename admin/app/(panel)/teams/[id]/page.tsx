@@ -35,7 +35,7 @@ export default function TeamPage() {
   const sells = useFeature("billing")
   const team = useApiQuery<Team>(["team", id], `/v1/admin/teams/${encodeURIComponent(id)}`)
   const t = team.data
-  const entitlements = useApiQuery<Data<"/v1/admin/billing/workspaces/{workspace_id}/entitlements">>(["entitlements", id], admin && t && !t.deleted_at ? `/v1/admin/billing/workspaces/${encodeURIComponent(`team:${id}`)}/entitlements` : null)
+  const entitlements = useApiQuery<Data<"/v1/admin/billing/workspaces/{workspace_id}/entitlements">>(["entitlements", id], sells && admin && t && !t.deleted_at ? `/v1/admin/billing/workspaces/${encodeURIComponent(`team:${id}`)}/entitlements` : null)
   const shown = tabs.filter((tab) => admin || !adminTabs.includes(tab))
   const [tab, setTab] = useTab(shown)
   const [dialog, setDialog] = useState<"ban" | "unban" | "give">()
@@ -49,7 +49,7 @@ export default function TeamPage() {
       ) : (
         <>
           <RecordHeader title={title} facts={t ? [<>Owned by <Owner key="o" person={t.owner} /></>, sells && planName(t.plan), <>Created <Time key="c" iso={t.created_at} relative /></>, t.deleted_at && "Deleted"] : []}>
-            {admin && billing && t && !t.suspended && !t.deleted_at && (
+            {sells && admin && billing && t && !t.suspended && !t.deleted_at && (
               <Button size="lg" onClick={() => setDialog("give")}>
                 Give plan or allowance
               </Button>
@@ -60,9 +60,13 @@ export default function TeamPage() {
           <Tabbed label="Team" value={tab} onChange={setTab} tabs={shown.map((name) => ({ id: name, title: titles[name], ...((name === "members" || name === "machines") && { count: t?.[name] }) }))}>
             {tab === "overview" && (
               <>
-                {admin && !t?.deleted_at && <Usage query={entitlements} />}
-                <Plan record={t} team />
-                <Allowances entitlements={entitlements.data} plan={t?.billing && { billing: t.billing, name: teamName(t) }} />
+                {sells && (
+                  <>
+                    {admin && !t?.deleted_at && <Usage query={entitlements} />}
+                    <Plan record={t} team />
+                    <Allowances entitlements={entitlements.data} plan={t?.billing && { billing: t.billing, name: teamName(t) }} />
+                  </>
+                )}
                 {admin && t && !t.deleted_at && !t.banned_at && (
                   <DangerZone>
                     <DangerRow title="Ban" description="Its members lose access and its tunnels stop. Its data is kept." action="Ban" onAction={() => setDialog("ban")} />

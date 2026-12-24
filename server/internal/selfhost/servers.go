@@ -163,7 +163,7 @@ func validServerLabels(id, name string) error {
 		return invalidRegion("The ID takes lowercase letters, digits and dashes, at most %d. It starts with a letter and does not end with a dash.", regionSlugMax)
 	}
 	if !validLabel(name, serverNameMax) {
-		return invalidRegion("Name the server with 1 to %d characters.", serverNameMax)
+		return invalidRegion("Name the node with 1 to %d characters.", serverNameMax)
 	}
 	return nil
 }

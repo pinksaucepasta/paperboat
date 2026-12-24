@@ -1,8 +1,9 @@
 "use client"
 
 import Link from "next/link"
-import { billingQuery, fairUse, formatSpeed } from "@/lib/billing"
-import { useApiQuery, useWorkspace } from "@/lib/api"
+import { useFeature } from "@/lib/features"
+import { useBilling, fairUse, formatSpeed } from "@/lib/billing"
+import { useWorkspace } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { loadState } from "@/lib/load-state"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
@@ -30,10 +31,11 @@ function explanation(fair: Fair) {
  */
 export function FairUse() {
   const workspace = useWorkspace()
-  const billing = useApiQuery(billingQuery(workspace))
+  const billing = useBilling(workspace)
+  const sells = useFeature("billing")
   const time = useTimeFormat()
   const split = useHostedSplit(billing.data, workspace?.id ?? "")
-  if (loadState(billing) === "failed") return null
+  if (!sells || loadState(billing) === "failed") return null
   const data = billing.data
   if (!workspace || !data) return <FairUseSkeleton />
   const fair = fairUse(data)

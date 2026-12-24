@@ -100,6 +100,64 @@ void main() {
     expect(find.textContaining('end-to-end encrypted'), findsNothing);
   });
 
+  testWidgets('the tab is called by what the terminal shows, at one width', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    expect(tester.getSize(find.text('shell 1')).width, 140);
+    void shows(String title) => core.emit(
+      TerminalDetailsEvent(
+        'h1',
+        TerminalDetails(title: title, folder: '/home/a/api', running: 'vim'),
+      ),
+    );
+    for (final (title, label) in [
+      ('A long title that a program chose to set', null),
+      ('', 'vim · api'),
+    ]) {
+      shows(title);
+      await settle(tester);
+      final text = find.text(label ?? title);
+      expect(tester.getSize(text).width, 140);
+    }
+  });
+
+  test('a name a person chose wins over what the terminal shows', () {
+    const shows = TerminalDetails(
+      title: 'Claude Code',
+      folder: 'C:\\work\\api\\',
+      running: 'claude',
+    );
+    expect(terminalLabel('deploy', named: true, shows: shows), 'deploy');
+    expect(terminalLabel('calm', named: false, shows: shows), 'Claude Code');
+    expect(
+      terminalLabel(
+        'calm',
+        named: false,
+        shows: TerminalDetails(folder: shows.folder, running: 'pwsh'),
+      ),
+      'pwsh · api',
+    );
+    expect(terminalLabel('calm', named: false), 'calm');
+  });
+
+  test('a row says what is running once', () {
+    TerminalRow row({required bool named, String? title}) => TerminalRow(
+      id: 't',
+      name: 'deploy',
+      machineId: 'm1',
+      state: 'running',
+      named: named,
+      title: title,
+      folder: '/srv/api',
+      running: 'vim',
+    );
+    expect(row(named: true).activity, 'vim');
+    expect(row(named: false).activity, null); // vim · api
+    expect(row(named: false, title: 'main.go').activity, 'vim');
+    expect(row(named: true, title: 'main.go').activity, 'main.go');
+  });
+
   test('a path the app does not know is not shown', () {
     final event = CoreEvent.parse({
       'type': 'terminal',
@@ -275,9 +333,9 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('Detach leaves the shell running and says so', (tester) async {
+  testWidgets('Close tab leaves the shell running and says so', (tester) async {
     final core = coreOf(await openTerminal(tester));
-    await more(tester, 'Detach');
+    await more(tester, 'Close tab');
     expect(core.calls, contains('terminal.close h1'));
     expect(find.text('shell 1 keeps running on nas'), findsOneWidget);
   });

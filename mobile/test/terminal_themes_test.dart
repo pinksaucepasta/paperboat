@@ -36,20 +36,24 @@ void main() {
     expect(resolveTerminalTheme('gone', dark: true).id, 'paperboat-dark');
   });
 
-  test(
-    'the theme choice is saved and read back; an unknown saved id is Automatic',
-    () async {
-      final store = MemorySettingsStore();
-      final prefs = await TerminalPrefs.load(store);
-      expect(prefs.themeId, isNull);
-      prefs.setTheme('dracula');
+  test('this phone\'s theme, else the account default, else Automatic; both are kept', () async {
+    final store = MemorySettingsStore();
+    final prefs = await TerminalPrefs.load(store);
+    Future<TerminalPrefs> reload() async {
       await Future<void>.delayed(Duration.zero);
-      expect((await TerminalPrefs.load(store)).themeId, 'dracula');
-      prefs.setTheme(null);
-      await Future<void>.delayed(Duration.zero);
-      expect((await TerminalPrefs.load(store)).themeId, isNull);
-      await store.write('terminal.theme', 'removed-theme');
-      expect((await TerminalPrefs.load(store)).themeId, isNull);
-    },
-  );
+      return TerminalPrefs.load(store);
+    }
+
+    expect(prefs.themeId, automaticTheme);
+    prefs.setAccountTheme('nord');
+    expect((await reload()).themeId, 'nord');
+    prefs.setOwnTheme('dracula');
+    expect((await reload()).themeId, 'dracula');
+    prefs.setOwnTheme(automaticTheme);
+    expect((await reload()).themeId, automaticTheme);
+    prefs.setOwnTheme(null);
+    expect((await reload()).themeId, 'nord');
+    await store.write('terminal.theme', 'removed-theme');
+    expect((await reload()).themeId, 'nord');
+  });
 }

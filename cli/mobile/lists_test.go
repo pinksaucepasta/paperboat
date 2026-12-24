@@ -120,13 +120,18 @@ func TestTunnelRows(t *testing.T) {
 	}{
 		"web":       {web, map[string]any{"name": "web", "url": "https://web.example.test", "target": "127.0.0.1:3000", "status": "ready", "machineId": "mch_1", "access": "people", "endsAt": "2026-12-20T10:00:00Z"}},
 		"udp":       {game, map[string]any{"url": "game.example.test:24567", "state": "paused", "access": "anyoneAddress"}},
-		"temporary": {lease, map[string]any{"id": "tun_2", "name": "", "state": "active", "status": "origin_unreachable", "machineId": "mch_2", "access": "me"}},
+		"temporary": {lease, map[string]any{"id": "tun_2", "name": "", "state": "active", "status": "origin_unavailable", "machineId": "mch_2", "access": "me"}},
 	} {
 		got := tunnelRow(tc.row, false)
 		for key, want := range tc.want {
 			if got[key] != want {
 				t.Errorf("%s: %s = %v, want %v", name, key, got[key], want)
 			}
+		}
+	}
+	for state, want := range map[string]string{"ready": "ready", "connecting": "starting"} {
+		if got := leaseStatus(state); got != want {
+			t.Errorf("leaseStatus(%s) = %s, want %s", state, got, want)
 		}
 	}
 	if row := tunnelRow(lease, true); row["state"] != "ended" || row["url"] != "" {

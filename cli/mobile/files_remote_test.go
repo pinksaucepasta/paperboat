@@ -736,6 +736,24 @@ func TestTransferModeReadsAndChanges(t *testing.T) {
 	}
 }
 
+func TestTerminalThemeReadsAndChangesTheAccountDefault(t *testing.T) {
+	var patched atomic.Value
+	patched.Store("")
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			body, _ := io.ReadAll(r.Body)
+			patched.Store(string(body))
+		}
+		_, _ = io.WriteString(w, `{"data":{"file_transfer_mode":"automatic","env_names_listable":true,"terminal_theme":"nord"}}`)
+	})
+	if out := call(t, c, "terminal.theme", `{}`); out["id"] != "nord" {
+		t.Fatalf("terminal.theme = %v", out)
+	}
+	if out := call(t, c, "terminal.setTheme", `{"id":"dracula"}`); out["id"] != "dracula" || patched.Load() != `{"terminal_theme":"dracula"}` {
+		t.Fatalf("terminal.setTheme = %v, sent %s", out, patched.Load())
+	}
+}
+
 func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	deadline := now.Add(8 * time.Hour)

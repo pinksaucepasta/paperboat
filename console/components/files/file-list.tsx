@@ -400,6 +400,7 @@ function Requests({ scope }: { scope?: string | null }) {
 
 function RequestRow({ request }: { request: InboxRequest }) {
   const destination = useMachine(request.destination_machine_id).data?.alias ?? "your machine"
+  const source = useMachine(request.source_machine_id).data?.alias ?? request.source_machine_name ?? "a teammate"
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const decide = useMutation({
@@ -415,7 +416,7 @@ function RequestRow({ request }: { request: InboxRequest }) {
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <RequestFileName request={request} />
         <span className="text-xs text-muted-foreground">
-          A teammate wants to send {formatBytes(request.total_bytes)} to {destination} · expires{" "}
+          From {source} to {destination} · {formatBytes(request.total_bytes)} · expires{" "}
           <Time iso={request.expires_at} relative />
         </span>
       </div>

@@ -66,6 +66,7 @@ func (f *fakePlatform) SecretDelete(string) error        { return nil }
 func (f *fakePlatform) Event(line string)                { f.events = append(f.events, line) }
 func (f *fakePlatform) TerminalOutput(string, []byte)    {}
 func (f *fakePlatform) TerminalReset(string)             {}
+func (f *fakePlatform) TerminalHistory(string, []byte)   {}
 func (f *fakePlatform) Interfaces() (string, error) {
 	if f.interfaces != "" {
 		return f.interfaces, nil

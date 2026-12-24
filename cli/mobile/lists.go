@@ -94,7 +94,7 @@ func (c *Core) terminalsList(a arguments) (any, error) {
 func terminalRows(sessions []api.SharedTerminalSession) []map[string]any {
 	rows := make([]map[string]any, 0, len(sessions))
 	for _, s := range sessions {
-		row := map[string]any{"id": s.ID, "name": s.Name, "machineId": s.Target.MachineID, "machine": s.Machine, "state": s.State,
+		row := map[string]any{"id": s.ID, "name": s.Name, "named": s.Named, "machineId": s.Target.MachineID, "machine": s.Machine, "state": s.State,
 			"createdAt": s.CreatedAt.UTC().Format(time.RFC3339), "shared": !s.CanManage}
 		if s.LastActiveAt != nil {
 			row["lastActiveAt"] = s.LastActiveAt.UTC().Format(time.RFC3339)
@@ -210,15 +210,13 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	return row
 }
 
-// leaseStatus is a temporary tunnel's state in the summary codes tunnels have.
+// leaseStatus is a temporary tunnel's state as the console tells them apart (tunnel-status.tsx, tunnelState).
 func leaseStatus(state string) string {
 	switch state {
-	case "allocating", "connecting":
-		return "connecting"
-	case "origin_unavailable":
-		return "origin_unreachable"
+	case "ready", "owner_disconnected", "origin_unavailable", "expired":
+		return state
 	}
-	return state
+	return "starting"
 }
 
 // whoOpens is who can open it, as the console tells them apart (console free-browser-gate.tsx, linkAudience).

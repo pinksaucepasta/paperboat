@@ -13,7 +13,7 @@ function steps(options: { receipt?: string; items?: InboxFile[]; uploadFails?: s
     calls.upload.push([machine.id, workspace, ...files.map((entry) => entry.name)])
     onProgress({ transferredBytes: 50, totalBytes: 100 })
     return {
-      done: options.uploadFails ? Promise.reject(new Error(options.uploadFails)) : Promise.resolve([options.receipt ?? "/home/u/Paperboat/Inbox/report.html"]),
+      done: options.uploadFails ? Promise.reject(new Error(options.uploadFails)) : Promise.resolve([options.receipt ?? "/home/u/Downloads/Paperboat/report.html"]),
       cancel: () => void calls.canceled++,
     }
   }
@@ -38,7 +38,7 @@ test("a new file goes into the machine's Inbox, then that Inbox file is shared w
 
 test("the Inbox file is found under the name the machine gave it, not the uploaded one", async () => {
   const { calls, steps: fake } = steps({
-    receipt: "C:\\Users\\u\\Paperboat Inbox\\report (2).html",
+    receipt: "C:\\Users\\u\\Downloads\\Paperboat\\report (2).html",
     items: [item("file_old", "report.html"), item("file_new", "report (2).html")],
   })
   await shareNewFile(input, () => undefined, fake).done
@@ -49,7 +49,7 @@ test("a file missing from the Inbox or a failed upload is a sentence, and nothin
   const missing = steps({ items: [item("other", "other.txt")] })
   await expect(shareNewFile(input, () => undefined, missing.steps).done).rejects.toThrow(/isn't in its Inbox yet/)
   expect(missing.calls.shared).toEqual([])
-  const failed = steps({ uploadFails: "Your plan's browser terminal limit is reached." })
+  const failed = steps({ uploadFails: "The browser terminal limit is reached." })
   await expect(shareNewFile(input, () => undefined, failed.steps).done).rejects.toThrow(/browser terminal limit/)
   expect(failed.calls.shared).toEqual([])
 })
@@ -149,8 +149,8 @@ test("a refusal or a failure never changes the way of a send", async () => {
 })
 
 test("Inbox paths of either kind give the file name", () => {
-  expect(inboxBasename("/home/u/Paperboat/Inbox/a b (2).txt")).toBe("a b (2).txt")
-  expect(inboxBasename("C:\\Users\\u\\Paperboat Inbox\\a.txt")).toBe("a.txt")
+  expect(inboxBasename("/home/u/Downloads/Paperboat/a b (2).txt")).toBe("a b (2).txt")
+  expect(inboxBasename("C:\\Users\\u\\Downloads\\Paperboat\\a.txt")).toBe("a.txt")
   expect(inboxBasename("plain.txt")).toBe("plain.txt")
 })
 

@@ -20,7 +20,7 @@ const what: Record<string, string> = {
   "tunnel,domain": "Tunnels and domains",
   "plan,allowance,bandwidth,payment,plan_settings": "Plans and payments",
   "hostname,ip,abuse_report": "Abuse",
-  "region,node,server": "Regions and servers",
+  "region,node,server": "Regions and nodes",
   "release,oldest_version": "Releases",
   "announcement,notice,mail": "Announcements",
   "operator,emergency,signing_key": "Operators and emergency",

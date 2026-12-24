@@ -483,8 +483,6 @@ func (s *terminalOutputStream) Next(ctx context.Context) (protocol.BinaryFrame, 
 	}
 	if s.keyUpdates != nil {
 		for {
-			// Only browser terminals (this key-update stream) get participant events: released CLI
-			// terminals end the connection on an event they do not know.
 			if err := s.participantsEvent(); err != nil {
 				return protocol.BinaryFrame{}, err
 			}
@@ -542,9 +540,9 @@ func (s *terminalOutputStream) Next(ctx context.Context) (protocol.BinaryFrame, 
 	if !s.liveChecked(time.Now()) {
 		return protocol.BinaryFrame{}, ErrStreamClosed
 	}
-	if s.pendingRecording != nil {
-		event := s.pendingRecording
-		s.pendingRecording = nil
+	if s.pendingEvent != nil {
+		event := s.pendingEvent
+		s.pendingEvent = nil
 		return protocol.BinaryFrame{}, event
 	}
 	for {
@@ -571,7 +569,7 @@ func (s *terminalOutputStream) Next(ctx context.Context) (protocol.BinaryFrame, 
 				return protocol.BinaryFrame{}, ErrStreamClosed
 			}
 			if snapshot.State != session.Exited && snapshot.State != session.Closed {
-				if err := s.recordingEvent(snapshot); err != nil {
+				if err := s.changeEvent(snapshot); err != nil {
 					return protocol.BinaryFrame{}, err
 				}
 				s.idleWait = min(2*s.idleWait, terminalIdleObservationMaximum)
@@ -642,8 +640,8 @@ func (s *terminalOutputStream) liveChecked(now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	if event := s.recordingEvent(snapshot); event != nil {
-		s.pendingRecording = event // sent before the next output
+	if event := s.changeEvent(snapshot); event != nil {
+		s.pendingEvent = event // sent before the next output
 	}
 	s.liveCheckedAt = now
 	return true
@@ -791,6 +789,8 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 			diagnosticlog.TryInfo("browser screen request joined a pending one")
 		}
 		return result(struct{}{})
+	case "history":
+		return d.terminalHistory(authorization, request)
 	case "resize":
 		if authorization.BrowserTerminal && !browserAttachmentMatches(authorization, request.AttachmentID) {
 			return failure("not_found_or_forbidden")
@@ -845,6 +845,33 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 	}
 }
 
+// terminalHistory answers with older output. Who may ask is decided by the role checks above and again by the
+// session, against the attachment itself.
+func (d *Dispatcher) terminalHistory(authorization Authorization, request terminalRequest) operation.Outcome {
+	if authorization.BrowserTerminal {
+		if request.AttachmentID != "" && request.AttachmentID != authorization.BrowserAttachmentID {
+			return failure("not_found_or_forbidden")
+		}
+		request.AttachmentID = authorization.BrowserAttachmentID
+	}
+	limit := session.HistoryPageBytes
+	if !authorization.BrowserTerminal {
+		limit = session.HistoryStructuredPageBytes
+	}
+	if request.AttachmentID == "" || request.MaxBytes < 0 || request.MaxBytes > session.HistoryPageBytes {
+		return failure("invalid_terminal_payload")
+	}
+	if request.MaxBytes != 0 {
+		limit = min(limit, max(request.MaxBytes, session.HistoryStructuredPageBytes))
+	}
+	generation := request.Generation
+	if isGenerationBoundTerminal(authorization) {
+		generation = authorization.TerminalGeneration
+	}
+	value, err := d.config.Sessions.History(request.SessionID, session.HistoryRequest{AttachmentID: request.AttachmentID, AccountID: authorization.AccountID, ClientID: authorization.ClientID, Generation: generation, Before: request.BeforeSequence, MaxBytes: limit})
+	return domainResult(value, err)
+}
+
 func isSharedTerminal(authorization Authorization) bool {
 	return !authorization.BrowserTerminal && (authorization.TerminalRole == TerminalRoleViewer || authorization.TerminalRole == TerminalRoleInteractive)
 }
@@ -863,6 +890,8 @@ func browserTerminalActionAllowed(role TerminalRole, request terminalRequest) bo
 		return role == TerminalRoleOwner || role == TerminalRoleViewer || role == TerminalRoleInteractive
 	case "resize", "signal":
 		return role == TerminalRoleOwner || role == TerminalRoleInteractive
+	case "history": // what was on the terminal long before is not shared with it
+		return role == TerminalRoleOwner
 	default:
 		return false
 	}

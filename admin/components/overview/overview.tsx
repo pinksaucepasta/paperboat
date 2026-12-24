@@ -7,18 +7,19 @@ import { Panel } from "@/components/page"
 import { LevelDot } from "@/components/problems/open-problems"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
+import { ApiError, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
-import { useProblems } from "@/lib/problems"
+import { fullestDisk } from "@/lib/main-servers"
+import { useOpenProblems } from "@/lib/problems"
+import { cn } from "@/lib/utils"
 
 /** The first page: whether the service works now, and how many there are of everything. Each line opens its page. */
 export function Overview() {
   const operate = useCan("operate")
-  const watched = useFeature("status_page")
   return (
     <>
-      {operate && watched && <NewestProblems />}
+      {operate && <NewestProblems />}
       {operate && <Service />}
       <Numbers />
     </>
@@ -32,16 +33,16 @@ const whole = "min-w-0 rounded-sm font-medium wrap-anywhere outline-none after:a
 const shownProblems = 3
 
 function NewestProblems() {
-  const query = useProblems()
+  const { open, query } = useOpenProblems()
+  // A server that does not look at its own installation has no list to show.
+  if (query.error instanceof ApiError && query.error.code === "not_on_this_server") return null
   if (query.isError && !query.data) return <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
-  if (query.data && !query.data.configured) return <p className="text-sm text-muted-foreground">This panel is not connected to the status service yet.</p>
-  const open = query.data?.open.toSorted((a, b) => b.since - a.since)
   return (
     <Panel title={open?.length ? count(open.length, "open problem", "open problems") : "Problems"}>
       <ul className="border-t border-divider" data-open-problems={open?.length}>
         {!open && <li className={row}><Skeleton className="h-4 w-72 max-w-full" /></li>}
         {open?.slice(0, shownProblems).map((p) => (
-          <li key={p.seq} className={row}>
+          <li key={p.key} className={row}>
             <LevelDot tone={p.level} />
             <span className="flex min-w-0 flex-1 flex-col">
               <Link href="/overview?tab=problems" className={whole}>{p.title}</Link>
@@ -76,33 +77,54 @@ const regionPart = (r: Schemas["OperatorRegion"]): Part => ({
   ...(!r.enabled
     ? { state: "Off", tone: "later" }
     : r.servers === 0
-      ? { state: "No servers", tone: "today" }
+      ? { state: "No nodes", tone: "today" }
       : r.down > 0
         ? { state: `${r.down} of ${r.servers} not answering`, tone: r.down === r.servers ? "now" : "today" }
-        : { state: count(r.servers, "server running", "servers running"), tone: "ok" }),
+        : { state: count(r.servers, "node running", "nodes running"), tone: "ok" }),
 })
+
+type MainServers = Data<"/v1/admin/main-servers">
+
+/** "Processor 9%, memory 55%, disk 41%", as far as the machine reports them. */
+const load = (m: MainServers["machines"][number]) =>
+  [
+    m.cpu_percent !== undefined && `Processor ${Math.round(m.cpu_percent)}%`,
+    m.memory_bytes && m.memory_used_bytes !== undefined && `memory ${Math.round((m.memory_used_bytes / m.memory_bytes) * 100)}%`,
+    m.disks.length > 0 && `disk ${fullestDisk(m.disks)}`,
+  ]
+    .filter(Boolean)
+    .join(", ")
+
+/** The server's own parts, each with the load of the machine it runs on. */
+function serviceParts(own: MainServers, server: Part, mail: Part): Part[] {
+  const on = (part: "server" | "database" | "console" | "storage", name: string): Part | undefined => {
+    const m = own.machines.find((machine) => machine.parts.includes(part))
+    if (!m) return undefined
+    const [state, tone] = m.silent ? (["Not answering", "now"] as const) : m.problems ? (["Has a problem", "today"] as const) : (["Running", "ok"] as const)
+    return { key: part, name, href: "/servers", note: load(m), state, tone }
+  }
+  const away = own.elsewhere.find((e) => e.kind === "storage")
+  const storage: Part | undefined = away
+    ? { key: "storage", name: "File storage", href: "/servers", note: away.address, state: away.reachable ? "Running" : "Not answering", tone: away.reachable ? "ok" : "now" }
+    : on("storage", "File storage")
+  // A server that answers shows its machine's load; one that does not says so.
+  const running = on("server", "Server")
+  const first = running && server.tone === "ok" ? running : { ...server, note: running?.note ?? server.note }
+  return [first, on("database", "Database"), on("console", "Console"), storage, mail].filter((part) => part !== undefined)
+}
 
 /** The parts of the service, each with its state. */
 function Service() {
   const status = useApiQuery<Data<"/v1/admin/status">>(["server-status"], "/v1/admin/status", 60_000)
   const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", "items", 60_000)
-  const mains = useApiQuery<Data<"/v1/admin/main-servers">>(["main-servers"], "/v1/admin/main-servers", 60_000)
+  const mains = useApiQuery<MainServers>(["main-servers"], "/v1/admin/main-servers", 60_000)
   const failed = [status, regions, mains].find((q) => q.isError && !q.data)
   if (failed) return <ErrorBlock what="the service" error={failed.error!} retry={() => failed.refetch()} />
   const ready = status.data?.readiness === "ready"
-  const mainPart = (kind: "database" | "console", name: string): Part[] =>
-    (mains.data?.machines ?? []).filter((m) => m.parts.includes(kind)).map((m) => {
-      const bad = m.silent || m.problems > 0
-      return { key: `${kind}:${m.machine_id}`, name, note: m.name, href: "/regions", state: bad ? "Has a problem" : "Running", tone: bad ? "now" : "ok" }
-    })
-  const parts: Part[] | undefined = status.data &&
-    regions.data && [
-      { key: "server", name: "Server", note: status.data.build.version, href: "/regions", state: ready ? "Running" : "Not ready", tone: ready ? "ok" : "now" },
-      ...mainPart("database", "Database"),
-      ...mainPart("console", "Console"),
-      ...(status.data.configuration?.mail_mode === "off" ? [{ key: "mail", name: "Mail", note: "No mail server is set", href: "/announcements", state: "Off", tone: "later" as const }] : []),
-      ...regions.data.map(regionPart),
-    ]
+  const mailOff = status.data?.configuration?.mail_mode === "off"
+  const mail: Part = { key: "mail", name: "Mail", note: mailOff ? "No mail server is set" : undefined, href: "/settings", state: mailOff ? "Off" : "Running", tone: mailOff ? "later" : "ok" }
+  const server: Part = { key: "server", name: "Server", note: status.data?.build.version, href: "/servers", state: ready ? "Running" : "Not ready", tone: ready ? "ok" : "now" }
+  const parts: Part[] | undefined = status.data && regions.data && mains.data ? [...serviceParts(mains.data, server, mail), ...regions.data.map(regionPart)] : undefined
   return (
     <Panel title="Service">
       <ul className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-service={parts?.length}>
@@ -175,7 +197,8 @@ function Numbers() {
   ]
   return (
     <Panel title="Numbers">
-      <ul className="grid grid-cols-2 gap-x-10 border-t border-divider sm:grid-cols-3" data-figures={figures?.length}>
+      {/* Four fit one row (two by two on a phone); more wrap in threes. Never one alone. */}
+      <ul className={cn("grid grid-cols-2 gap-x-10 border-t border-divider", figures?.length === 4 ? "sm:grid-cols-4" : "sm:grid-cols-3")} data-figures={figures?.length}>
         {!figures && [0, 1, 2].map((n) => <li key={n} className="border-b border-divider py-3"><Skeleton className="h-14 w-24" /></li>)}
         {figures?.map((f) => (
           <li key={f.title} className="relative flex min-w-0 flex-col gap-1 border-b border-divider py-3">

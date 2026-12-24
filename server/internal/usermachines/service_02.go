@@ -595,6 +595,7 @@ func (s *Service) Overview(ctx context.Context, userID string) (Overview, error)
 type TerminalSession struct {
 	ID           string     `json:"id"`
 	Name         string     `json:"name"`
+	Named        bool       `json:"named"` // a person chose Name
 	Machine      string     `json:"machine"`
 	IsDefault    bool       `json:"is_default"`
 	State        string     `json:"state"`

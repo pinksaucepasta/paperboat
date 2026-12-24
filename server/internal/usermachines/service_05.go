@@ -898,7 +898,7 @@ func minInt(left, right int) int {
 }
 
 func mapTerminalSession(row dbsqlc.UserMachineTerminalSession) TerminalSession {
-	session := TerminalSession{ID: row.ID, Name: row.Name, IsDefault: row.IsDefault, State: terminalDisplayState(row.DesiredState, row.RuntimeState, false), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	session := TerminalSession{ID: row.ID, Name: row.Name, Named: !naming.Automatic(row.Name), IsDefault: row.IsDefault, State: terminalDisplayState(row.DesiredState, row.RuntimeState, false), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 	if !row.IsDefault {
 		session.ExpiresAt = terminalSessionExpiresAt(row.RuntimeState, row.ClosedAt)
 	}

@@ -201,7 +201,7 @@ const sentences: Record<string, string> = {
   addon_unavailable: "This add-on is not available for sale yet.",
   refund_policy_required: "Accept the Refund Policy to add or change an add-on.",
   team_suspended:
-    "This team is suspended, so changes are paused. Ask the team owner to restore billing or resume the team.",
+    "This team is suspended, so changes are paused. Ask the team owner or your admin to resume it.",
 }
 
 /** For actions the server answers without a body (200/202/204), such as closing a terminal. */
@@ -560,6 +560,15 @@ export function machineOwner(machine: Machine, me: Me | undefined): "you" | "tea
   if (machine.owner_team_id) return "team"
   if (!me || !machine.owner_account) return
   return machine.owner_account === me.id ? "you" : "shared"
+}
+
+/** Who the machine belongs to, in words: "You", the team's name or "Shared with you"; nothing until that is known. */
+export function useOwnerName(machine: Machine): string | undefined {
+  const { data: me } = useApiQuery(meQuery)
+  const teams = useApiQuery(workspacesQuery)
+  const owner = machineOwner(machine, me)
+  if (owner === "team") return teams.data?.find((team) => team.id === machine.owner_team_id)?.name ?? "Your team"
+  return owner === "you" ? "You" : owner === "shared" ? "Shared with you" : undefined
 }
 
 /**

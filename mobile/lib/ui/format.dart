@@ -9,14 +9,30 @@ String shownOf(int shown, int total, String noun) => shown == total
     ? countOf(total, noun)
     : 'Showing $shown of ${countOf(total, noun)}';
 
-/// "just now", "5 min ago", "3 h ago", "2 d ago".
+/// "just now", "5 minutes ago", "yesterday", "last month": the console's words (packages/ui/lib/format.ts).
 String relativeTime(DateTime when, DateTime now) {
   final d = now.difference(when);
-  if (d.inMinutes < 1) return 'just now';
-  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
-  if (d.inHours < 24) return '${d.inHours} h ago';
-  if (d.inDays < 30) return '${d.inDays} d ago';
-  return '${d.inDays ~/ 30} mo ago';
+  return d.inMinutes < 1 ? 'just now' : _relative(-d.inSeconds);
+}
+
+const _steps = [
+  ('year', 31536000),
+  ('month', 2592000),
+  ('week', 604800),
+  ('day', 86400),
+  ('hour', 3600),
+  ('minute', 60),
+];
+
+/// [seconds] from now, at least a minute either way; negative is past.
+String _relative(int seconds) {
+  final (unit, size) = _steps.firstWhere((s) => seconds.abs() >= s.$2);
+  final n = (seconds.abs() / size).round();
+  final past = seconds < 0;
+  if (n == 1 && unit == 'day') return past ? 'yesterday' : 'tomorrow';
+  if (n == 1 && size > 86400) return '${past ? 'last' : 'next'} $unit';
+  final count = '$n $unit${n == 1 ? '' : 's'}';
+  return past ? '$count ago' : 'in $count';
 }
 
 /// "We expect to be back around 14:30." in the phone's zone, with the date when it is another day; null without an end
@@ -36,16 +52,13 @@ String? expectedBack(DateTime? end, DateTime now) {
   return 'We expect to be back around ${two(at.hour)}:${two(at.minute)}$date.';
 }
 
-/// "in 5 min", "in 3 h", "in 2 d"; "now" once [when] has passed.
+/// "in 5 minutes", "in 3 hours", "tomorrow"; "now" once [when] has passed.
 String untilText(DateTime when, DateTime now) {
   final d = when.difference(now);
-  if (d.inMinutes < 1) return 'now';
-  if (d.inMinutes < 60) return 'in ${d.inMinutes} min';
-  if (d.inHours < 24) return 'in ${d.inHours} h';
-  return 'in ${d.inDays} d';
+  return d.inMinutes < 1 ? 'now' : _relative(d.inSeconds);
 }
 
-/// "expires in 3 h" and "expires in 2 days" soon; "expires 21 Dec 2026" from 30 days on, where a day count is unreadable.
+/// "expires in 3 hours" and "expires in 2 days" soon; "expires 21 Dec 2026" from 30 days on, where a day count is unreadable.
 String expiryText(DateTime when, DateTime now) {
   final days = when.difference(now).inDays;
   if (days < 1) return 'expires ${untilText(when, now)}';
@@ -59,12 +72,12 @@ String expiryText(DateTime when, DateTime now) {
 }
 
 /// The console's status words (components/machine-status.tsx).
-String machineStatus(Machine m, DateTime now) {
+String machineStatus(Machine m, DateTime now, {bool seen = true}) {
   if (m.state == 'revoked') return 'Revoked';
   if (m.state == 'pending') return 'Pending approval';
   if (m.online) return 'Connected';
-  final seen = m.lastSeenAt;
-  return seen == null ? 'Offline' : 'Last seen ${relativeTime(seen, now)}';
+  final at = m.lastSeenAt;
+  return at == null || !seen ? 'Offline' : 'Last seen ${relativeTime(at, now)}';
 }
 
 /// What a person can do about a [Blocked] reason, in console words. [what] is "terminal" or "files". [workspace] is the

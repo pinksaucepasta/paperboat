@@ -57,8 +57,11 @@ class ExtraKeys extends StatelessWidget {
     required this.onKey,
     required this.onText,
     required this.onModifiers,
+    this.leading,
   });
 
+  /// A fixed control before the keys.
+  final Widget? leading;
   final List<ExtraKeyDef> keys;
   final bool ctrl;
   final bool alt;
@@ -109,23 +112,30 @@ class ExtraKeys extends StatelessWidget {
         border: Border(top: BorderSide(color: cs.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
         children: [
-          for (final row in rows)
-            SizedBox(
-              height: height,
-              child: _KeyRow(
-                keys: row,
-                ctrl: ctrl,
-                alt: alt,
-                ctrlLocked: ctrlLocked,
-                altLocked: altLocked,
-                onPress: (k) => _press(context, k),
-                onModifier: (m, {required lock}) =>
-                    _modifier(context, m, lock: lock),
-              ),
+          ?leading,
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final row in rows)
+                  SizedBox(
+                    height: height,
+                    child: _KeyRow(
+                      keys: row,
+                      ctrl: ctrl,
+                      alt: alt,
+                      ctrlLocked: ctrlLocked,
+                      altLocked: altLocked,
+                      onPress: (k) => _press(context, k),
+                      onModifier: (m, {required lock}) =>
+                          _modifier(context, m, lock: lock),
+                    ),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     );

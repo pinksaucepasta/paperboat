@@ -13,7 +13,7 @@ import {
   terminalPageSize,
   terminalsPageQuery,
 } from "@/lib/terminal/queries"
-import { useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
+import { terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
 import { usePageParam } from "@/lib/use-page-param"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
@@ -443,8 +443,9 @@ function Row({
   const away = open && session.state === "unavailable"
   const offline = session.target.status === "offline"
   const asking = open && !away && details === undefined
-  // What's running: the app's own window title, or the foreground program.
-  const activity = details?.title || details?.foreground_process
+  const name = terminalLabel(session, details)
+  // What's running, when the name does not say it already: the program's own window title, or the program.
+  const activity = [details?.title, details?.foreground_process].find((said) => said && !name.startsWith(said))
   const href = `/terminals/${encodeURIComponent(session.id)}`
   const time = useTimeFormat()
   const lastUsedLabel =
@@ -496,11 +497,11 @@ function Row({
               rel="noopener"
               className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
             >
-              {session.name}
+              {name}
             </a>
           ) : (
             // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-            <span className="truncate-x min-w-0 font-medium text-muted-foreground trim-cap">{session.name}</span>
+            <span className="truncate-x min-w-0 font-medium text-muted-foreground trim-cap">{name}</span>
           )}
           {/* Someone else's terminal; your own need no label. */}
           {session.role !== "owner" && (
@@ -554,14 +555,14 @@ function Row({
   if (!entries.length) return row(null)
   return (
     <RowMenus
-      label={`Actions for ${session.name}`}
+      label={`Actions for ${name}`}
       entries={entries}
       row={row}
       dialogs={
         <ConfirmAction
           open={closing}
           onOpenChange={setClosing}
-          title={`Close ${session.name}?`}
+          title={`Close ${name}?`}
           description={
             away && offline
               ? `${session.target.name} is offline. This terminal moves to Closed now; its shell ends when ${session.target.name} reconnects.`
@@ -573,7 +574,7 @@ function Row({
             mutationFn: () => closeTerminal(session.target.machine_id, session.id),
             onSuccess: async () => {
               await queryClient.invalidateQueries({ queryKey: terminalKeys.list })
-              toast.success(`${session.name} closed`, {
+              toast.success(`${name} closed`, {
                 description: away && offline ? `Its shell ends when ${session.target.name} reconnects.` : undefined,
               })
             },

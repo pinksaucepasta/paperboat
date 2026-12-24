@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 type ReconnectFunc func(context.Context) (Conn, error)
@@ -97,6 +98,7 @@ type reconnectingOptions struct {
 	outputQueueChunks int
 	outputBatchWindow time.Duration
 	observer          func(ReconnectEvent)
+	described         func(terminaldetails.Session)
 	probeWait         func() // tests: runs before supervise waits for a running probe
 }
 
@@ -126,6 +128,11 @@ func reconnectReason(err error, requested bool) string {
 
 func WithReconnectObserver(observer func(ReconnectEvent)) ReconnectingOption {
 	return func(options *reconnectingOptions) { options.observer = observer }
+}
+
+// WithDescription is told what the session shows, on every link.
+func WithDescription(described func(terminaldetails.Session)) ReconnectingOption {
+	return func(options *reconnectingOptions) { options.described = described }
 }
 
 func WithReconnectingOutput(queueChunks int, batchWindow time.Duration) ReconnectingOption {
@@ -188,6 +195,7 @@ type ReconnectingConn struct {
 	maxEchoLatencyMS  atomic.Int64
 	outputBatchWindow time.Duration
 	observer          func(ReconnectEvent)
+	described         func(terminaldetails.Session)
 	probeWait         func()
 	recordingID       atomic.Pointer[string] // the session's latest recording; kept once it stopped
 	reason            atomic.Value           // string: why the current or last reconnect happened
@@ -228,7 +236,7 @@ func NewObservedReconnectingConn(ctx context.Context, initial Conn, maxRetries i
 		option(&options)
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	c := &ReconnectingConn{ctx: runCtx, cancel: cancel, current: initial, available: available, reconnect: reconnect, maxRetries: maxRetries, delay: min(delay, time.Second), out: make(chan []byte, options.outputQueueChunks), done: make(chan reconnectResult, 1), closed: make(chan struct{}), telemetry: sink, now: now, started: now(), correlation: correlation, outputBatchWindow: options.outputBatchWindow, observer: options.observer, passive: options.passive, probeWait: options.probeWait}
+	c := &ReconnectingConn{ctx: runCtx, cancel: cancel, current: initial, available: available, reconnect: reconnect, maxRetries: maxRetries, delay: min(delay, time.Second), out: make(chan []byte, options.outputQueueChunks), done: make(chan reconnectResult, 1), closed: make(chan struct{}), telemetry: sink, now: now, started: now(), correlation: correlation, outputBatchWindow: options.outputBatchWindow, observer: options.observer, described: options.described, passive: options.passive, probeWait: options.probeWait}
 	go c.supervise(initial)
 	return c
 }
@@ -257,6 +265,9 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 					c.notify(ReconnectNotRecording)
 				}
 			})
+		}
+		if observed, ok := conn.(*helperTerminalConn); ok && c.described != nil {
+			observed.ObserveDescription(c.described)
 		}
 		if observed, ok := conn.(LinkStateObserver); ok {
 			stalledConn := conn

@@ -39,8 +39,8 @@ export function useOutage(server: Server, servers: Server[], workspace: Workspac
       return undefined
     const backup = regions.find((region) => region.id !== server.region && region.status !== "unavailable")
     return backup
-      ? `No other server in this region serves tunnels. ${backup.name} serves them alone.`
-      : "No other server serves your tunnels. They go offline."
+      ? `No other node in this region serves tunnels. ${backup.name} serves them alone.`
+      : "No other node serves your tunnels. They go offline."
   }
 }
 
@@ -58,12 +58,12 @@ export function ServerRuns({
   const outage = useOutage(server, servers, workspace)
   const [asking, setAsking] = useState<Role>()
   const change = useMutation({
-    mutationFn: ({ role, on }: { role: Role; on: boolean }) => changeServer(server, { [role]: on }),
+    mutationFn: ({ role, on }: { role: Role; on: boolean }) => changeServer(scopeOf(workspace), server, { [role]: on }),
     onSuccess: () => refreshNetwork(queryClient),
   })
   const line = (role: Role, what: string) => {
     const { on, ready, until } = server[role]
-    if (!on) return until ? "Moving its work to other servers, then it stops." : `${what} Off on this server.`
+    if (!on) return until ? "Moving its work to other nodes, then it stops." : `${what} Off on this node.`
     return ready ? what : `${what} Not ready yet.`
   }
   const label = roles.find(({ role }) => role === asking)?.label.toLowerCase()
@@ -94,7 +94,7 @@ export function ServerRuns({
         action="Turn off"
         pending="Turning off…"
         mutation={{
-          mutationFn: () => changeServer(server, { [asking!]: false }),
+          mutationFn: () => changeServer(scopeOf(workspace), server, { [asking!]: false }),
           onSuccess: () => refreshNetwork(queryClient),
         }}
       />

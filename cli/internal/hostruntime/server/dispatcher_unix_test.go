@@ -589,7 +589,7 @@ func TestTerminalStreamEndFollowsOutputWithExactExit(t *testing.T) {
 			if err != nil || string(output.Data) != "final-output" {
 				t.Fatalf("output=%q err=%v", output.Data, err)
 			}
-			end, err := protocol.ReadFrame(client)
+			end, err := testReadFrame(client)
 			if err != nil || end.Type != "event" || end.Capability != "terminal.v1" {
 				t.Fatalf("end=%#v err=%v", end, err)
 			}

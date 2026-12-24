@@ -8,7 +8,7 @@ import { TableRowsSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 
 const updateSteps: Record<string, string> = {
-  requested: "waiting for the server to check in",
+  requested: "waiting for the node to check in",
   downloading: "downloading",
   verifying: "verifying the signed release",
   swapping: "keeping the current version",
@@ -78,7 +78,7 @@ export function ServerTable({
         <col className="hidden w-[16%] lg:table-column" />
       </colgroup>
       <ListHead>
-        <th>Server</th>
+        <th>Node</th>
         <th className="hidden sm:table-cell">Runs</th>
         <th>Status</th>
         <th className="hidden lg:table-cell">Last seen</th>

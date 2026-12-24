@@ -119,7 +119,7 @@ func apiResize(_ js.Value, args []js.Value) any {
 	return nil
 }
 
-// apiActivity tells the machine this window is now the one in use (it gained focus): the PTY size follows the
+// apiActivity tells the machine this window is now the one in use (it was clicked): the PTY size follows the
 // window that was last active (F3-17). Typing counts too; this covers focusing without typing.
 func apiActivity(_ js.Value, args []js.Value) any {
 	if len(args) != 1 {

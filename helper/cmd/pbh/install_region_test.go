@@ -46,7 +46,7 @@ func TestInstallRegionPrompt(t *testing.T) {
 			if (err != nil) != c.fails || got != c.want {
 				t.Fatalf("region %q, err %v; want %q, fails %v", got, err, c.want, c.fails)
 			}
-			if n := strings.Count(out.String(), "Region name for this server"); n != c.prompts {
+			if n := strings.Count(out.String(), "Region name for this node"); n != c.prompts {
 				t.Fatalf("prompted %d times, want %d: %q", n, c.prompts, out.String())
 			}
 		})

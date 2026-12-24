@@ -151,7 +151,7 @@ func installRegion(fs *flag.FlagSet, in io.Reader, out io.Writer, terminal bool)
 	}
 	r := bufio.NewReader(in)
 	for range regionPromptTry {
-		fmt.Fprintf(out, "Region name for this server (servers with the same region back each other up) [%s]: ", defaultRegion)
+		fmt.Fprintf(out, "Region name for this node (nodes with the same region back each other up) [%s]: ", defaultRegion)
 		answer, err := r.ReadString('\n')
 		if answer = strings.TrimSpace(answer); answer == "" && err == nil {
 			return defaultRegion, nil

@@ -42,6 +42,7 @@ var topicKinds = map[string][]string{
 	"tunnel_routes":    {"tunnels"},
 	"tunnels":          {"tunnels"},
 	"team_inbox":       {"files"},
+	"preferences":      {"preferences"},
 }
 
 // errInterrupted ends the wait in flight because the loop must look again (backgrounded, or another workspace).

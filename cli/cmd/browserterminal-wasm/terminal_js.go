@@ -716,7 +716,7 @@ func (connection *browserTerminal) sendResize(columns, rows uint16) error {
 	return nil
 }
 
-// sendActivity sends the focus frame: a viewer never controls, so it sends nothing.
+// sendActivity sends the in-use frame: a viewer never controls, so it sends nothing.
 func (connection *browserTerminal) sendActivity() error {
 	connection.mu.Lock()
 	defer connection.mu.Unlock()

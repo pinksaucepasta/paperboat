@@ -107,7 +107,7 @@ export function MachineMenuContent({
           // A list this short needs no on-screen keyboard over it.
           inputMode={searchable ? undefined : "none"}
         />
-        <CommandList aria-label="Open a terminal on">
+        <CommandList aria-label="New terminal on">
           <CommandEmpty>
             {machines.isPending ? "Loading machines…" : list.length ? "No machines found" : "No machines yet"}
           </CommandEmpty>

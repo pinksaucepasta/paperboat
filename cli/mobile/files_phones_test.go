@@ -78,12 +78,12 @@ func sendToPhone(t *testing.T, server *phoneServer) (p *eventPlatform, delivery,
 		*dialed = info.MachineID
 		return silentLease{}, nil
 	})
-	override(t, &sendBatch, func(_ context.Context, native *filetransfer.NativeClient, _, sessionID string, _ []filetransfer.Source) error {
+	override(t, &sendBatch, func(_ context.Context, native *filetransfer.NativeClient, _, sessionID string, _ []filetransfer.Source) ([]string, error) {
 		*delivery = sessionID
 		if !native.Held {
 			t.Error("the send would wait for a receipt the phone cannot give while it is closed")
 		}
-		return nil
+		return nil, nil
 	})
 	fd := detachedFD(t, "photo.jpg", "hello")
 	transferID(t)(c.SendFilesToPhone("machine_2", fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, fd)))

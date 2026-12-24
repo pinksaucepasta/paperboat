@@ -7,7 +7,7 @@
  */
 :root {
   --font-sans: var(--font-geist-latin), "Geist Other", "Geist Fallback";
-  --font-jetbrains-mono: var(--font-mono-latin), "JetBrains Mono Other", "JetBrains Mono Fallback";
+  --font-jetbrains-mono: var(--font-mono-latin), "JetBrains Mono Other", "JetBrains Mono Symbols", "JetBrains Mono Fallback";
 }
 
 @font-face {
@@ -116,6 +116,30 @@
   descent-override: 25.5%;
   line-gap-override: 0%;
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Arrows, the prompt sign and the like, which the package above leaves out: cut from the full font the app ships, with
+   pyftsubset mobile/android/app/src/main/assets/fonts/JetBrainsMono-<weight>.ttf --unicodes=<the range below> --layout-features=''. */
+@font-face {
+  font-family: "JetBrains Mono Symbols";
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/jetbrains-mono-symbols-Regular.woff2") format("woff2");
+  ascent-override: 96.5%;
+  descent-override: 25.5%;
+  line-gap-override: 0%;
+  unicode-range: U+2190-22FF, U+2300-23F3, U+23FB-24FF, U+25A0-25E1, U+25E6-27FF, U+2900-2BFF, U+E0A0-E0A3;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Symbols";
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("./fonts/jetbrains-mono-symbols-Bold.woff2") format("woff2");
+  ascent-override: 96.5%;
+  descent-override: 25.5%;
+  line-gap-override: 0%;
+  unicode-range: U+2190-22FF, U+2300-23F3, U+23FB-24FF, U+25A0-25E1, U+25E6-27FF, U+2900-2BFF, U+E0A0-E0A3;
 }
 
 @font-face {

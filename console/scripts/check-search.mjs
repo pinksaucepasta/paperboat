@@ -109,7 +109,7 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   await openSearch(page)
   await page.keyboard.type("open a term")
   await page.keyboard.press("Enter")
-  pass("Open a terminal asks for the machine", (await input(page).getAttribute("placeholder")) === "Open a terminal on…" && (await shows(option(page, /^flow-beta/))))
+  pass("Open a terminal asks for the machine", (await input(page).getAttribute("placeholder")) === "New terminal on…" && (await shows(option(page, /^flow-beta/))))
   await page.keyboard.press("Backspace")
   pass("Backspace goes back to everything", (await input(page).getAttribute("placeholder")) === "Search or run a command")
   await page.keyboard.type("copy")

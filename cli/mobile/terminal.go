@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
@@ -61,6 +62,7 @@ type terminal struct {
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 	// closedBy is why the core closed this attachment (a workspace switch), shown on its final "closed" state.
 	closedBy  atomic.Pointer[string]
+	history   outputHistory
 	shown     string // the state the app was last given, and its path when attached (refreshPath)
 	shownPath string
 }
@@ -101,7 +103,7 @@ func (c *Core) terminalSessions(a arguments) (any, error) {
 		if session.State == "ended" || session.State == "closed" {
 			continue
 		}
-		out = append(out, map[string]any{"id": session.ID, "name": session.Name, "createdAt": session.CreatedAt.UTC().Format(time.RFC3339)})
+		out = append(out, map[string]any{"id": session.ID, "name": session.Name, "named": session.Named, "createdAt": session.CreatedAt.UTC().Format(time.RFC3339)})
 	}
 	return map[string]any{"sessions": out}, nil
 }
@@ -128,6 +130,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	if machine.PolicyOff("terminal") {
 		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner.", nil)
 	}
+	named := false
 	if sessionID == "" {
 		// A device is not a machine, so the create-and-connect shortcut (which names the source machine) does not
 		// apply; create the session, then ask for its descriptor (resolver.connect with a session id).
@@ -135,7 +138,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		if err != nil {
 			return nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not start a terminal on "+machine.Alias, err))
 		}
-		sessionID, name = created.ID, created.Name
+		sessionID, name, named = created.ID, created.Name, created.Named
 	}
 	t := &terminal{core: c, handle: "t_" + uuid.NewString(), machineID: machine.ID, machineName: machine.Alias, sessionID: sessionID, sessionName: name, generation: uint64(max(machine.InstallationGeneration, 0)), kick: make(chan struct{}, 1), wrote: make(chan struct{}, 1), cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
 	t.ctx, t.cancel = context.WithCancel(c.lifetime)
@@ -155,7 +158,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	c.terminals[t.handle] = t
 	c.mu.Unlock()
 	go t.run(s)
-	return map[string]any{"handle": t.handle, "sessionId": sessionID, "sessionName": name, "platform": machine.Platform}, nil
+	return map[string]any{"handle": t.handle, "sessionId": sessionID, "sessionName": name, "named": named, "platform": machine.Platform}, nil
 }
 
 func (c *Core) withTerminal(handle string, do func(*terminal) error) error {
@@ -416,6 +419,11 @@ func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingC
 	})
 }
 
+// described passes on what the session shows, live: its tab is named after it.
+func (t *terminal) described(d terminaldetails.Session) {
+	t.core.emit("terminal.details", map[string]any{"handle": t.handle, "title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess})
+}
+
 // supervisedBy is supervised with its reattach given: the next link, whether the same attachment resumed, or why not.
 func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) (tunnel.Conn, bool, error)) *tunnel.ReconnectingConn {
 	var supervisor atomic.Pointer[tunnel.ReconnectingConn]
@@ -470,7 +478,7 @@ func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) 
 		}
 	}
 	conn := tunnel.NewObservedReconnectingConn(t.ctx, raw, tunnel.ReattachAttempts(1), time.Second, reconnect, nil, nil,
-		tunnel.TelemetryContext{MachineID: t.machineID}, tunnel.WithReconnectObserver(observe))
+		tunnel.TelemetryContext{MachineID: t.machineID}, tunnel.WithReconnectObserver(observe), tunnel.WithDescription(t.described))
 	supervisor.Store(conn)
 	return conn
 }
@@ -521,7 +529,7 @@ func (t *terminal) pump(conn *tunnel.ReconnectingConn) (ended bool, code int) {
 	for {
 		n, err := conn.Read(buf)
 		if n > 0 {
-			t.core.platform.TerminalOutput(t.handle, append([]byte(nil), buf[:n]...))
+			t.history.deliver(append([]byte(nil), buf[:n]...), t.show, t.replace)
 		}
 		if err != nil {
 			break
@@ -582,7 +590,7 @@ func (t *terminal) attach(ctx context.Context, s *session, first bool) (conn tun
 	}
 	t.prepare(info.Terminal, first)
 	if first {
-		t.core.platform.TerminalReset(t.handle)
+		t.reset()
 	}
 	conn, err = s.tunnel.Dial(ctx, info)
 	if err != nil {
@@ -619,6 +627,18 @@ func (t *terminal) link(conn tunnel.Conn, resumed bool, epoch uint64) {
 	t.mu.Unlock()
 	t.wake()
 	t.state("attached", "")
+	if pager, ok := conn.(historyPager); ok {
+		go t.history.load(t.ctx, pager, t.replace)
+	}
+}
+
+func (t *terminal) show(data []byte)    { t.core.platform.TerminalOutput(t.handle, data) }
+func (t *terminal) replace(data []byte) { t.core.platform.TerminalHistory(t.handle, data) }
+
+// reset starts the app's terminal over; its history is loaded again.
+func (t *terminal) reset() {
+	t.history.reset()
+	t.core.platform.TerminalReset(t.handle)
 }
 
 // dropped marks the link lost: input waits for the next one, and a link made before now is not linked any more.
@@ -715,8 +735,9 @@ func (t *terminal) prepare(target *resolver.TerminalTarget, first bool) {
 	target.SequenceSink = func(sequence int) { t.lastSeq.Store(int64(sequence)) }
 	target.ReplayGapSink = func(requested, earliest, latest uint64) {
 		// Output the device never saw is gone from the host's history: start the screen over from what remains.
-		t.core.platform.TerminalReset(t.handle)
+		t.reset()
 	}
+	target.OutputSink = t.history.mark
 	target.Env = map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"}
 	target.Cols, target.Rows = t.cols, t.rows
 	target.InputQueue = t.queue
@@ -736,4 +757,32 @@ func reconnectError(err error) error {
 		return err
 	}
 	return apiFailure("Paperboat could not reach the terminal", err)
+}
+
+// terminalTheme and terminalSetTheme read and change the account's default terminal theme (console Account page). A
+// phone's own choice stays in the app.
+func (c *Core) terminalTheme(arguments) (any, error) {
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	id, err := client.TerminalTheme(ctx)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not read your terminal theme", err)
+	}
+	return map[string]any{"id": id}, nil
+}
+
+func (c *Core) terminalSetTheme(a arguments) (any, error) {
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	id := a.str("id")
+	if err := client.SetTerminalTheme(ctx, id); err != nil {
+		return nil, remoteFailure("Paperboat could not save your terminal theme", err)
+	}
+	return map[string]any{"id": id}, nil
 }

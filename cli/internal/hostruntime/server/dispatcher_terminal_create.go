@@ -132,6 +132,10 @@ type terminalRequest struct {
 	Record bool `json:"record,omitempty"`
 	// ResumeSecret proves a resume attach; see TerminalResume.
 	ResumeSecret []byte `json:"resume_secret,omitempty"`
+	// BeforeSequence and MaxBytes ask for a page of older output ("history", owner only): 0 is the newest page,
+	// and the answer is a protocol.TerminalHistoryPage of at most MaxBytes compressed.
+	BeforeSequence uint64 `json:"before_sequence,omitempty"`
+	MaxBytes       int    `json:"max_bytes,omitempty"`
 }
 
 type TerminalJoin struct {

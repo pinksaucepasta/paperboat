@@ -229,7 +229,7 @@ function Connecting({
         <p role="status" className="text-sm text-muted-foreground">
           {service === "web"
             ? (note ?? "It gets its address once you add a domain on its page.")
-            : "Checking the server’s address. The tunnel’s address appears here and on its page."}
+            : "Checking the node’s address. The tunnel’s address appears here and on its page."}
         </p>
         <Button variant="secondary" size="lg" className="mt-1" onClick={onDone}>
           Done

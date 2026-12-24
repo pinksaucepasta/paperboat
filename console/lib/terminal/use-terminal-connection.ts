@@ -2,11 +2,13 @@
 
 import "@wterm/dom/css"
 
-import { WTerm } from "@wterm/dom"
+import { WTerm, type SearchState } from "@wterm/dom"
 import type { GhosttyCore } from "@wterm/ghostty"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
+import { historyCoreOptions } from "@/lib/terminal/history"
+import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
 import { guestApi } from "@/lib/terminal/queries"
 import { identityMatchesPin, type RootPin } from "@/lib/terminal/browser-root-key"
 import type { components } from "@/lib/api-schema"
@@ -36,8 +38,9 @@ import {
   type MobileModifiers,
 } from "@/lib/terminal/mobile-keys"
 import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
-import { applyAttachedScreen, attachOutcome, terminalText } from "@/lib/terminal/reattach"
+import { applyAttachedScreen, attachOutcome, drawsOwnSize, sameSize, sizedElsewhere, terminalText, type TerminalSize } from "@/lib/terminal/reattach"
 import { detailsOf, type TerminalDetails } from "@/lib/terminal/details"
+import { useTerminalHistory } from "@/lib/terminal/use-terminal-history"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
 import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
 import { terminalThemeColors, type TerminalTheme } from "@/lib/terminal/themes"
@@ -188,10 +191,10 @@ export function useTerminalConnection({
   const attachedConnectionRef = useRef("")
   // The last typed close ("<code> <close number> <transport cause>"), for checks and bug reports.
   const [lastClose, setLastClose] = useState("")
-  const [connectedEdge, setConnectedEdge] = useState("")
   // The window title the shell sets (OSC 0/2), seen as it happens.
   const [title, setTitle] = useState("")
   const [limit, setLimit] = useState<ApiError | null>(null)
+  const [searchState, setSearchState] = useState<SearchState | null>(null)
   // Who is attached and what the terminal shows, pushed by its machine; null until the first such event.
   const [details, setDetails] = useState<TerminalDetails | null>(null)
   // The session's live recording (shared/recording State): from the attach, then every "recording" event.
@@ -207,11 +210,11 @@ export function useTerminalConnection({
   const terminalRef = useRef<WTerm | null>(null)
   const coreRef = useRef<GhosttyCore | null>(null)
   const newCoreRef = useRef<(() => GhosttyCore) | null>(null)
-  const fitRef = useRef<(() => void) | null>(null)
-  const fittingRef = useRef(false)
+  // How many cells fit in this window (its own size, whatever the host's is), and the size last offered to the host.
+  const ownSizeRef = useRef<(() => TerminalSize | null) | null>(null)
+  const offeredSizeRef = useRef<TerminalSize | null>(null)
   const apiRef = useRef<BrowserTerminalAPI | null>(null)
   const connectionIDRef = useRef("")
-  const ticketEdgeRef = useRef("")
   const sessionRef = useRef(session)
   const themeRef = useRef(theme)
   const roleRef = useRef<TerminalRole>(session.role)
@@ -227,7 +230,9 @@ export function useTerminalConnection({
   const displaySequenceRef = useRef<string | null>(null)
   // The host's size as of displaySequenceRef (attach screens and size changes in the output), and the end of a
   // resumed reattach's replay still to come (the page's own fit and size offers wait for it).
-  const hostSizeRef = useRef<{ columns: number; rows: number } | null>(null)
+  const hostSizeRef = useRef<TerminalSize | null>(null)
+  const ownerTimerRef = useRef<number | undefined>(undefined)
+  const [otherWindowSize, setOtherWindowSize] = useState(false)
   const replayEndRef = useRef<string | null>(null)
   const reconnectTimerRef = useRef<number | undefined>(undefined)
   const resizeTimerRef = useRef<number | undefined>(undefined)
@@ -259,21 +264,32 @@ export function useTerminalConnection({
     terminalRef.current?.setThemeColors(terminalThemeColors(theme))
   }, [theme])
 
-  // The machine sizes the shell to the typing window that was last active; focusing counts, typing
-  // does on its own. Viewers have no say.
+  // The machine sizes the shell to the typing window that was last used: a click counts, typing does on its own, showing
+  // or focusing the window does not (a phone may be in use on the same terminal). Viewers have no say.
   // The machine only knows a window's size once it has been told, and a window it knows nothing about
-  // can never become the one the size follows: offer ours after every attach and before focus.
-  const offerSize = useCallback(() => {
-    const browser = apiRef.current
-    const terminal = terminalRef.current
-    if (!browser || !terminal || !connectionIDRef.current || phaseRef.current !== "attached" || roleRef.current === "viewer" || replayEndRef.current !== null) return
-    void browser.resize(connectionIDRef.current, terminal.cols, terminal.rows).catch(() => undefined)
+  // can never become the one the size follows: offer ours after every attach and before a click.
+  // The hint waits: right after this window changed size, the machine still has the old one.
+  const checkOwner = useCallback(() => {
+    window.clearTimeout(ownerTimerRef.current)
+    const elsewhere = () => sizedElsewhere(hostSizeRef.current, offeredSizeRef.current)
+    if (!elsewhere()) return setOtherWindowSize(false)
+    ownerTimerRef.current = window.setTimeout(() => setOtherWindowSize(elsewhere()), 500)
   }, [])
+  useEffect(() => () => window.clearTimeout(ownerTimerRef.current), [])
+
+  const offerSize = useCallback(async () => {
+    const browser = apiRef.current
+    const own = ownSizeRef.current?.()
+    if (!browser || !own || !connectionIDRef.current || phaseRef.current !== "attached" || roleRef.current === "viewer" || replayEndRef.current !== null) return
+    offeredSizeRef.current = own
+    checkOwner()
+    checkResult(await browser.resize(connectionIDRef.current, own.columns, own.rows))
+  }, [checkOwner])
 
   const markActive = useCallback(() => {
     const browser = apiRef.current
     if (!browser || !connectionIDRef.current || phaseRef.current !== "attached" || roleRef.current === "viewer") return
-    offerSize()
+    void offerSize().catch(() => undefined)
     void browser.activity(connectionIDRef.current).catch(() => undefined)
   }, [offerSize])
 
@@ -316,7 +332,6 @@ export function useTerminalConnection({
       phaseRef.current = next
       // During an outage every attempt starts as "connecting": the words stay "reconnecting" until one attaches.
       setPhase(next === "connecting" && outageStartRef.current ? "reconnecting" : next)
-      if (next !== "attached") setConnectedEdge("")
       // This connection will not attach: held keys must not reach a later one, and the user is told.
       if (next !== "attached" && !holdsInput(next) && heldInput.take())
         setNotice("The keys typed while the terminal was connecting were not sent.")
@@ -459,6 +474,7 @@ export function useTerminalConnection({
   )
 
   const probeRef = useRef<ReturnType<typeof createLivenessProbe> | null>(null)
+  const history = useTerminalHistory({ hostRef, terminalRef, coreRef, newCoreRef, apiRef, connectionIDRef, themeRef })
 
   // Renderer: one Ghostty core and wterm per session.
   useEffect(() => {
@@ -502,21 +518,27 @@ export function useTerminalConnection({
         })
       if (receiptInsertion) receiptInsertion.sends.push(sent)
     }
-    const fit = () => {
-      if (!terminal || !host.isConnected || replayEndRef.current !== null) return
+    const ownSize = () => {
+      if (!host.isConnected || !host.clientWidth) return null
       const style = getComputedStyle(host)
       const cellWidth = Number.parseFloat(style.getPropertyValue("--term-cell-width"))
       const rowHeight = Number.parseFloat(style.getPropertyValue("--term-row-height"))
-      if (!(cellWidth > 0) || !(rowHeight > 0)) return
+      if (!(cellWidth > 0) || !(rowHeight > 0)) return null
       const columns = Math.min(500, Math.max(1, Math.floor(host.clientWidth / cellWidth)))
       const rows = Math.min(200, Math.max(1, Math.floor(host.clientHeight / rowHeight)))
-      if (columns === terminal.cols && rows === terminal.rows) return
-      fittingRef.current = true
-      try {
-        terminal.resize(columns, rows)
-      } finally {
-        fittingRef.current = false
-      }
+      return { columns, rows }
+    }
+    const fit = () => {
+      const own = ownSize()
+      if (!terminal || !own || replayEndRef.current !== null) return
+      if (drawsOwnSize(hostSizeRef.current, offeredSizeRef.current) && !sameSize(own, { columns: terminal.cols, rows: terminal.rows }))
+        terminal.resize(own.columns, own.rows)
+      if (sameSize(own, offeredSizeRef.current)) return
+      window.clearTimeout(resizeTimerRef.current)
+      resizeTimerRef.current = window.setTimeout(
+        () => void offerSize().catch(() => setNotice("The terminal size could not be changed.")),
+        120,
+      )
     }
     const onOffline = () => {
       if (phaseRef.current !== "attached") return
@@ -553,9 +575,7 @@ export function useTerminalConnection({
     )
     probeRef.current = probe
     const onActive = () => {
-      if (document.visibilityState !== "visible") return
-      markActive()
-      void probe.start()
+      if (document.visibilityState === "visible") void probe.start()
     }
     const onPasteCapture = (event: ClipboardEvent) => {
       const selection = classifyFilePaste(event.clipboardData)
@@ -618,11 +638,11 @@ export function useTerminalConnection({
 
     void (async () => {
       try {
-        const cores = await loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm")
+        const [cores, styleCell] = await Promise.all([loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm"), loadTerminalGlyphs(host)])
         const newCore = () =>
           resizeAsConpty(
             cores({
-              scrollbackLimit: 65536,
+              ...historyCoreOptions,
               foregroundColor: themeRef.current.foreground,
               backgroundColor: themeRef.current.background,
             }),
@@ -638,6 +658,7 @@ export function useTerminalConnection({
           core,
           autoResize: false,
           cursorBlink: true,
+          styleCell,
           onData: (value) => {
             if (filePasteBusyRef.current && !insertingReceiptRef.current) {
               setNotice("Terminal input is paused while files upload.")
@@ -654,23 +675,7 @@ export function useTerminalConnection({
           },
           onBinary: sendInput,
           onTitle: (next) => setTitle(next.slice(0, 256)),
-          onResize: (columns, rows) => {
-            if (
-              !fittingRef.current ||
-              roleRef.current === "viewer" ||
-              phaseRef.current !== "attached" ||
-              !connectionIDRef.current ||
-              !apiRef.current
-            )
-              return
-            window.clearTimeout(resizeTimerRef.current)
-            resizeTimerRef.current = window.setTimeout(() => {
-              void apiRef.current
-                ?.resize(connectionIDRef.current, columns, rows)
-                .then(checkResult)
-                .catch(() => setNotice("The terminal size could not be changed."))
-            }, 120)
-          },
+          onSearchChange: setSearchState,
         })
         await terminal.init()
         terminal.setThemeColors(terminalThemeColors(themeRef.current))
@@ -689,7 +694,7 @@ export function useTerminalConnection({
         }
         terminalRef.current = terminal
         coreRef.current = core
-        fitRef.current = fit
+        ownSizeRef.current = ownSize
         observer = new ResizeObserver(() => {
           // The machine decides whose size wins (the window last active); every typing window offers its own.
           if (roleRef.current !== "viewer" && phaseRef.current === "attached") fit()
@@ -701,6 +706,7 @@ export function useTerminalConnection({
         window.addEventListener("offline", onOffline)
         window.addEventListener("online", onOnline)
         document.addEventListener("visibilitychange", onActive)
+        host.addEventListener("click", markActive)
         host.addEventListener("paste", onPasteCapture, true)
         host.addEventListener("keydown", onOptionArrowCapture, true)
         host.addEventListener("dragenter", onDragEnter, true)
@@ -733,6 +739,7 @@ export function useTerminalConnection({
       window.removeEventListener("offline", onOffline)
       window.removeEventListener("online", onOnline)
       document.removeEventListener("visibilitychange", onActive)
+      host.removeEventListener("click", markActive)
       host.removeEventListener("paste", onPasteCapture, true)
       host.removeEventListener("keydown", onOptionArrowCapture, true)
       host.removeEventListener("dragenter", onDragEnter, true)
@@ -740,14 +747,15 @@ export function useTerminalConnection({
       host.removeEventListener("dragleave", onDragLeave, true)
       host.removeEventListener("drop", onDrop, true)
       window.clearTimeout(resizeTimerRef.current)
+      history.stop()
       terminal?.destroy()
       coreRef.current?.dispose()
       terminalRef.current = null
       coreRef.current = null
       newCoreRef.current = null
-      fitRef.current = null
+      ownSizeRef.current = null
     }
-  }, [hostRef, uploadFiles, scheduleReconnect, setPhaseValue, showFilePasteNotice, markActive, heldInput, holdInput])
+  }, [hostRef, uploadFiles, scheduleReconnect, setPhaseValue, showFilePasteNotice, markActive, offerSize, heldInput, holdInput, history])
 
   const acknowledge = useCallback((connectionID: string, next: string) => {
     if (
@@ -858,7 +866,6 @@ export function useTerminalConnection({
         if (outcome.gap) setGaps((count) => count + 1)
         attachedConnectionRef.current = connectionID
         setPhaseValue("attached")
-        setConnectedEdge(ticketEdgeRef.current)
         retryDelayRef.current = 1000
         outageStartRef.current = 0
         immediateSpentRef.current = false
@@ -900,6 +907,8 @@ export function useTerminalConnection({
           apiRef.current?.leave(connectionID)
           return
         }
+        // Older output is the owner's: it loads by itself once the screen shows. A screen painted anew lost it.
+        if (nextRole === "owner") history.attached(!outcome.keepScreen)
         // Keys typed while the terminal was connecting go out once, in order, now that it is attached.
         const cut = heldInput.cut
         const keys = heldInput.take()
@@ -915,8 +924,7 @@ export function useTerminalConnection({
         }
         requestAnimationFrame(() => {
           if (connectionIDRef.current !== connectionID || roleRef.current === "viewer") return
-          fitRef.current?.()
-          offerSize()
+          void offerSize().catch(() => undefined)
         })
         return
       }
@@ -944,17 +952,16 @@ export function useTerminalConnection({
             if (!geometry || Number(geometry[1]) > 200 || Number(geometry[2]) > 500) throw new Error("invalid geometry")
             hostSizeRef.current = { columns: Number(geometry[2]), rows: Number(geometry[1]) }
             terminal?.resize(hostSizeRef.current.columns, hostSizeRef.current.rows)
+            checkOwner()
           } else if (data.byteLength) {
             writeTerminal(data)
           }
+          history.output({ channel: event.channel ?? 1, start: current !== null && compareSequence(start, current) < 0 ? current : start, data })
           displaySequenceRef.current = next
           acknowledge(connectionID, next)
           if (replayEndRef.current !== null && compareSequence(next, replayEndRef.current) >= 0) {
             replayEndRef.current = null // the replay is drawn at the host's size; now the page fits and offers its own
-            if (roleRef.current !== "viewer") {
-              fitRef.current?.()
-              offerSize()
-            }
+            void offerSize().catch(() => undefined)
           }
         } catch {
           setError("The output could not be displayed. Restoring the current screen.")
@@ -970,9 +977,11 @@ export function useTerminalConnection({
       heldInput,
       scheduleReconnect,
       offerSize,
+      checkOwner,
       setPhaseValue,
       syncInputLock,
       writeTerminal,
+      history,
     ],
   )
 
@@ -1007,7 +1016,6 @@ export function useTerminalConnection({
           onTicket: (ticket) => {
             setRole(ticket.role)
             roleRef.current = ticket.role
-            ticketEdgeRef.current = ticket.edge_node_id
             if (startedOnceRef.current) setReconnects((count) => count + 1)
             startedOnceRef.current = true
           },
@@ -1084,10 +1092,7 @@ export function useTerminalConnection({
   }, [startConnection])
 
   /** Size the remote terminal to this window: using the window makes it the one the size follows. */
-  const fitToWindow = useCallback(() => {
-    markActive()
-    fitRef.current?.()
-  }, [markActive])
+  const fitToWindow = markActive
 
   const toggleMobileModifier = useCallback((modifier: "ctrl" | "alt") => {
     if (inputLocked()) return
@@ -1118,6 +1123,15 @@ export function useTerminalConnection({
   }, [holdInput])
 
   const focus = useCallback(() => terminalRef.current?.element.querySelector("textarea")?.focus(), [])
+  const find = useCallback(
+    (query: string, caseSensitive: boolean) => terminalRef.current?.search(query, { caseSensitive }),
+    [],
+  )
+  const clearSearch = useCallback(() => terminalRef.current?.clearSearch(), [])
+  const stepSearch = useCallback(
+    (direction: 1 | -1) => void (direction > 0 ? terminalRef.current?.findNext() : terminalRef.current?.findPrevious()),
+    [],
+  )
   const answerPendingPaste = useCallback(
     (choice: "lines" | "one-line" | "cancel") => {
       const text = pendingPaste
@@ -1152,7 +1166,6 @@ export function useTerminalConnection({
     lastClose,
     error,
     notice,
-    connectedEdge,
     title,
     limit,
     details,
@@ -1160,7 +1173,10 @@ export function useTerminalConnection({
     controlRecording,
     reconnect,
     fitToWindow,
+    /** Another window (a phone) has the size: this one is drawn at that size until it is used or fitted. */
+    sizedElsewhere: otherWindowSize && phase === "attached" && role !== "viewer",
     focus,
+    search: { state: searchState, find, step: stepSearch, clear: clearSearch },
     paste: { lines: pendingPaste === null ? 0 : pasteLineCount(pendingPaste), answer: answerPendingPaste },
     upload: {
       progress: filePasteProgress,

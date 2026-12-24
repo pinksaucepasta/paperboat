@@ -6,6 +6,7 @@ import type { PublicationFilters } from "@/lib/tunnels"
  */
 export const queryKeys = {
   me: ["me"],
+  preferences: ["me", "preferences"],
   clientConfig: ["client-configuration"],
   announcements: ["announcements"],
   workspaces: ["workspaces"],

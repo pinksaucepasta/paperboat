@@ -173,7 +173,7 @@ try {
         const phonePage = page.getByRole("heading", { name: "Pixel 6a" }).locator("xpath=ancestor::div[contains(@class,'max-w-6xl')]")
         await phonePage.waitFor()
         const phoneText = (await phonePage.innerText()).replace(/\s+/g, " ")
-        check(`${tag}: the phone page has its Details and Remove machine, and nothing a phone does not have`, /Model Google Pixel 6a/.test(phoneText) && /OS Android 16/.test(phoneText) && /App version 1\.4\.0/.test(phoneText) && /Files waiting 2 files \(3\.\d MB\) on apple/.test(phoneText) && /Machine ID mach_9/.test(phoneText) && /Remove machine/.test(phoneText) && !/Network|Terminals|Tunnels|Edge/.test(phoneText), phoneText)
+        check(`${tag}: the phone page has its Details and Remove machine, and nothing a phone does not have`, /Model Google Pixel 6a/.test(phoneText) && /OS Android 16/.test(phoneText) && /Version 1\.4\.0/.test(phoneText) && /Files waiting 2 files \(3\.\d MB\) on apple/.test(phoneText) && /Machine ID mach_9/.test(phoneText) && /Remove machine/.test(phoneText) && !/Network|Terminals|Tunnels|Edge/.test(phoneText), phoneText)
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png` })
         await page.getByRole("button", { name: "Rename" }).click()
         await page.getByLabel("Name").fill("  Kitchen phone ")

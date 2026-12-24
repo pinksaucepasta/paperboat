@@ -48,6 +48,8 @@ type Platform interface {
 	Event(json string)
 	TerminalOutput(handle string, data []byte)
 	TerminalReset(handle string)
+	// TerminalHistory replaces the terminal with one made from data, which holds older output too (terminal_history.go).
+	TerminalHistory(handle string, data []byte)
 	// Interfaces lists the network interfaces as JSON (interfaces.go): Android denies Go's own listing to apps.
 	Interfaces() (string, error)
 }
@@ -243,6 +245,8 @@ func (c *Core) methods() map[string]handler {
 		},
 		"terminal.close":         c.terminalClose,
 		"terminal.end":           c.terminalEnd,
+		"terminal.theme":         c.terminalTheme,
+		"terminal.setTheme":      c.terminalSetTheme,
 		"phones.list":            c.phonesList, // files_phones.go
 		"files.cancel":           c.transferCancel,
 		"files.retry":            c.transferRetry,

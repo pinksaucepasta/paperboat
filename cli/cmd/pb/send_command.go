@@ -47,7 +47,7 @@ func sendCommand() *cobra.Command {
 	command.Flags().String("session", "", "terminal session ID for destination context")
 	command.Flags().Bool("json", false, "print a JSON result to stdout and progress events to stderr")
 	command.Flags().Bool("no-wait", false, "when the recipient approves sends by hand, ask and exit instead of waiting (nothing is sent; the request stays in their list)")
-	command.Flags().Bool("unlimited", false, "send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode)")
+	command.Flags().Bool("unlimited", false, "send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode; a self-hosted server has no size limit)")
 	command.Flags().String("as-account", "", "send only when signed in as this account (the console's sends)")
 	_ = command.Flags().MarkHidden("as-account")
 	addSendManagementCommands(command)
