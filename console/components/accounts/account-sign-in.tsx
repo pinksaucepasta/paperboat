@@ -84,7 +84,15 @@ export function SignInMethodsSection() {
             </SettingRow>
           )}
           {[...providers].map(([id, name]) => (
-            <SettingRow key={id} label={name} description={connected.has(id) ? (connected.get(id)!.email ?? "Connected") : "Not connected"}>
+            <SettingRow
+              key={id}
+              label={name}
+              description={
+                <span className="block truncate" title={connected.get(id)?.email}>
+                  {connected.has(id) ? (connected.get(id)!.email ?? "Connected") : "Not connected"}
+                </span>
+              }
+            >
               {connected.has(id) ? (
                 <Button variant="outline" onClick={() => setOpen({ disconnect: { id, name } })}>
                   Disconnect
@@ -267,7 +275,7 @@ export function SignInSessionsSection() {
       action={
         rows && rows.length > 1 ? (
           <Button variant="outline" size="lg" onClick={() => setEnding("others")}>
-            Sign out everywhere else
+            Sign out others
           </Button>
         ) : undefined
       }

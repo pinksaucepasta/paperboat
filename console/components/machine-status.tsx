@@ -1,6 +1,6 @@
 "use client"
 
-import { DotTip } from "@/components/dot-tip"
+import { HoverTip } from "@/components/hover-tip"
 import { StatusDot, type Letters } from "@/components/status-dot"
 import type { Machine } from "@/lib/api"
 import { useTimeFormat } from "@/lib/use-time-format"
@@ -53,9 +53,9 @@ export function MachineDot({
   const label = useMachineStatusLabel(machine)
   const time = useTimeFormat()
   return (
-    <DotTip label={label} trigger={<span />} className={className} dot={<StatusDot online={machine.online} letters={letters} />}>
+    <HoverTip label={label} trigger={<span />} className={className} content={<StatusDot online={machine.online} letters={letters} />}>
       <span>{label}</span>
       {!machine.online && machine.last_seen_at && <span className="opacity-70">{time.dateTime(machine.last_seen_at)}</span>}
-    </DotTip>
+    </HoverTip>
   )
 }

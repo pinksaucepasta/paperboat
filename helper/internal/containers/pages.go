@@ -1,0 +1,166 @@
+package containers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/installation"
+)
+
+// The console or the admin panel on a machine without the server: its container and Caddy, nothing else. They run as beside the
+// server (web.go), with a configuration of their own and the certificate the server makes for the machine (proxycert).
+
+const pagesFile = "pages.json"
+
+// IsPage reports whether part is one of the pages, which can move between machines.
+func IsPage(part installation.Part) bool {
+	return part == installation.Console || part == installation.Admin
+}
+
+// PagesInstalled reports whether dir runs pages without the server.
+func PagesInstalled(dir string) bool { return fileExists(filepath.Join(dir, pagesFile)) }
+
+// PagesConfig is the configuration of a machine that serves pages of the installation at server, https://api.<domain>.
+func PagesConfig(server string, images ServerImages, internalCA, behindEdge bool) (ServerConfig, error) {
+	domain, ok := strings.CutPrefix(server, "https://api.")
+	c := ServerConfig{PagesOnly: true, Domain: domain, TLS: TLSACME, Images: images, BehindEdge: behindEdge}
+	if internalCA {
+		c.TLS = TLSInternal
+	}
+	if !ok {
+		return c, fmt.Errorf("the server's address %s is not https://api. and a domain, so the pages have no name", server)
+	}
+	return c, c.Validate()
+}
+
+// SavePages stores c. controlCA, the server's own CA when it has one, is copied to where the page's user can read it.
+func SavePages(dir string, c ServerConfig, controlCA string) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if key, err := ConsoleKey(dir, false); err != nil || key == "" {
+		return errors.New("this machine has no key for its visitors' addresses: run pbh apply on the server's machine, then remove this one in the admin panel and add it again")
+	}
+	if controlCA != "" {
+		ca, err := os.ReadFile(controlCA)
+		if err == nil {
+			err = writePublicFile(pageCAFile(dir), ca)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WritePrivateFile(filepath.Join(dir, pagesFile), data)
+}
+
+// LoadProxyConfig is what the HTTPS proxy of this machine serves: beside the server, or pages alone. os.ErrNotExist without either.
+func LoadProxyConfig(dir string) (ServerConfig, error) {
+	c, err := LoadServerConfig(dir)
+	if !errors.Is(err, os.ErrNotExist) {
+		return c, err
+	}
+	data, err := readPrivateFile(filepath.Join(dir, pagesFile), maxServerConfigBytes)
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(data, &c); err != nil || !c.PagesOnly {
+		return c, errors.New("the configuration of the pages is damaged; run pbh apply")
+	}
+	return c, c.Validate()
+}
+
+// RemovePages takes the pages off this machine; restart has the service run what is left.
+func RemovePages(ctx context.Context, dir string, restart func(context.Context, string) error) error {
+	if err := os.Remove(filepath.Join(dir, pagesFile)); err != nil {
+		return err
+	}
+	if err := restart(ctx, dir); err != nil {
+		return err
+	}
+	return TeardownServer(ctx, dir, true)
+}
+
+func pageCAFile(dir string) string { return filepath.Join(dir, "server", "page-ca.crt") }
+
+const pageCAInContainer = "/etc/paperboat-ca.crt"
+
+// pageServerArgs is how a page reaches the server, on this machine or wherever its name points to, and the server's own CA if it has one.
+func (c ServerConfig) pageServerArgs(dir string) []string {
+	var args []string
+	ca := pageCAFile(dir)
+	if !c.PagesOnly {
+		args, ca = []string{"--add-host", c.APIHost() + ":127.0.0.1"}, ProxyCAFile(dir)
+	}
+	if !c.PagesOnly && c.TLS != TLSInternal || !fileExists(ca) {
+		return args
+	}
+	return append(args, "--mount", mountBind(ca, pageCAInContainer, true), "--env", "NODE_EXTRA_CA_CERTS="+pageCAInContainer)
+}
+
+// ServePages runs the pages of a machine without the server until ctx ends or the proxy stops. Like ServeServer it adopts what runs and
+// leaves it running for the next service.
+func ServePages(ctx context.Context, dir string, out io.Writer) (result error) {
+	unlock, err := lockOwner(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c, err := LoadProxyConfig(dir)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(ProxyCertificateDir(dir), 0o700); err != nil {
+		return err
+	}
+	s := &serverRuntime{dir: dir, c: c, owner: installationOwner(dir), journald: journaldAvailable(ctx), out: out}
+	s.status("starting", "", "")
+	defer func() {
+		if ctx.Err() != nil {
+			result = nil
+		} else if result != nil {
+			s.status("failed", "", result.Error())
+		}
+	}()
+	if err := s.serveWeb(ctx, serverRoute{}); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "HTTPS proxy serves "+strings.Join(c.Hosts(), " and "))
+	s.status("ready", "", "")
+	return s.supervise(ctx)
+}
+
+// ClaimPages tells the server that the pages this machine got with its last line answer here, so their names may point to it.
+func ClaimPages(ctx context.Context, dir string) error {
+	m, err := LoadMachine(dir)
+	if err != nil || len(m.Taking) == 0 {
+		return err
+	}
+	if err := m.post(ctx, dir, pagesPath, map[string][]installation.Part{"serve": m.Taking}, &struct{}{}); err != nil {
+		return err
+	}
+	m.Taking = nil
+	return m.save(dir)
+}
+
+// LeavePages tells the server that this machine no longer runs pages.
+func (m Machine) LeavePages(ctx context.Context, dir string, pages []installation.Part) (Machine, error) {
+	if err := m.post(ctx, dir, pagesPath, map[string][]installation.Part{"leave": pages}, &struct{}{}); err != nil {
+		return m, err
+	}
+	gone := func(part installation.Part) bool { return slices.Contains(pages, part) }
+	m.Parts, m.Taking = slices.DeleteFunc(m.Parts, gone), slices.DeleteFunc(m.Taking, gone)
+	return m, m.save(dir)
+}
+
+const pagesPath = "/v1/selfhost/installation/pages"

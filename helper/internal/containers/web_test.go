@@ -2,6 +2,7 @@ package containers
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -66,5 +67,54 @@ func TestBothPagesGetTheClientAddressKey(t *testing.T) {
 		if args := strings.Join(p.env, " "); !strings.Contains(args, "--env-file "+webEnvFile(dir)) {
 			t.Fatalf("%s runs without the key: %s", p.role, args)
 		}
+	}
+}
+
+// A page beside a server with a CA of its own trusts it, or nobody could sign in.
+func TestAPageTrustsTheServersOwnCA(t *testing.T) {
+	dir := t.TempDir()
+	c := ServerConfig{Domain: "boat.example.test", TLS: TLSInternal, Images: ServerImages{Console: "console:1"}}
+	args := func() string { return strings.Join(c.webParts(dir)[0].env, " ") }
+	if strings.Contains(args(), pageCAInContainer) {
+		t.Fatal("a CA that is not made yet is mounted")
+	}
+	if err := os.MkdirAll(filepath.Dir(ProxyCAFile(dir)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ProxyCAFile(dir), []byte("a certificate"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := args(); !strings.Contains(got, "--add-host api.boat.example.test:127.0.0.1") || !strings.Contains(got, ProxyCAFile(dir)) || !strings.Contains(got, "NODE_EXTRA_CA_CERTS="+pageCAInContainer) {
+		t.Errorf("internal: %s", got)
+	}
+	c.TLS = TLSACME
+	if strings.Contains(args(), pageCAInContainer) {
+		t.Error("a CA left from before is trusted with public certificates")
+	}
+}
+
+// The console may keep a name outside the domain, and a changed setting starts the page again.
+func TestThePagesFollowTheirSettings(t *testing.T) {
+	dir := t.TempDir()
+	c := testServerConfig()
+	c.Images.Console, c.Console = "console:1", "console.example.test"
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	spec := func() string { return argsSpec(webArgs(c, "o", false, c.webParts(dir)[0], 0)) }
+	before := spec()
+	if err := WritePrivateFile(PageSettingsFile(dir, "console"), []byte("PAPERBOAT_DOCS_URL=https://docs.example.test\n")); err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Join(c.webParts(dir)[0].env, " ")
+	if spec() == before || !strings.Contains(args, "--env-file "+PageSettingsFile(dir, "console")) || !strings.Contains(args, "WORKOS_REDIRECT_URI=https://console.example.test/auth/callback") {
+		t.Errorf("%s", args)
+	}
+	if !slices.Contains(c.Hosts(), "console.example.test") || slices.Contains(c.Hosts(), "app.pb.example.test") {
+		t.Errorf("hosts %v", c.Hosts())
+	}
+	c.Console = "http://console.example.test"
+	if c.Validate() == nil {
+		t.Error("an address without TLS was accepted")
 	}
 }

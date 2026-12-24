@@ -237,9 +237,11 @@ WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.h
 }
 
 // syncPartNames does the same for the installation's own parts: a name follows its part to another machine and the machine to
-// another address.
+// another address. A page that has just moved stays with the machine that had it until the new one serves it, and the server's machine
+// gets it back when the other one is gone and it still runs the page.
 func (n *NodeNames) syncPartNames(ctx context.Context) error {
-	rows, err := n.DB.Pool().Query(ctx, `SELECT p,m.address FROM paperboat.installation_machines m, unnest(m.parts) p WHERE m.address<>'' ORDER BY p,m.machine_id`)
+	rows, err := n.DB.Pool().Query(ctx, `SELECT DISTINCT ON (p) p,m.address FROM paperboat.installation_machines m, unnest(m.parts) p
+ WHERE m.address<>'' AND (p<>ALL(m.standby) OR 'server'=ANY(m.parts)) ORDER BY p,p=ANY(m.standby),m.machine_id`)
 	if err != nil {
 		return err
 	}

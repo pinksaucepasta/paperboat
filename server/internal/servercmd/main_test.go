@@ -2,6 +2,8 @@ package servercmd
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -78,11 +80,46 @@ func TestVersionNamesTheSourceCommit(t *testing.T) {
 	}
 }
 
-func TestAdminLinkIsOnlyForAServerWithItsOwnAccounts(t *testing.T) {
+func TestAdminLinkIsTheSetupTokenWithoutOwnAccountsOnPostgres(t *testing.T) {
+	store := testDatabase(t)
+	forget := func() {
+		if _, err := store.Pool().Exec(context.Background(), `DELETE FROM paperboat.operator_bootstrap`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	forget()
 	before := edition
 	t.Cleanup(func() { edition = before })
 	edition = app.Edition{Parts: func(app.Core) (app.Parts, error) { return app.Parts{}, nil }}
-	if err := runAdminLink(nil, &bytes.Buffer{}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "operator-setup-token") {
-		t.Fatalf("%v", err)
+	t.Setenv("PAPERBOAT_OPERATOR_EMAIL", "ops@example.test")
+	t.Setenv("PAPERBOAT_ENCRYPTION_KEY", strings.Repeat("ab", 32))
+	var link, token bytes.Buffer
+	if err := errors.Join(runAdminLink(nil, &link, &bytes.Buffer{}), runAdminOperatorSetupToken(nil, &token, &bytes.Buffer{})); err != nil {
+		t.Fatal(err)
+	}
+	if token.Len() == 0 || !strings.HasSuffix(link.String(), "setup token:\n"+token.String()) {
+		t.Errorf("%q", link.String())
+	}
+	if err := runAdminLink([]string{"-email", "a@example.test"}, &link, &link); err == nil {
+		t.Error("an option that does nothing here was accepted")
+	}
+
+	// The first admin's setup used the token up.
+	const admin = "operator_00000000-0000-4000-8000-0000000000aa"
+	t.Cleanup(func() {
+		forget()
+		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM paperboat.operator_accounts WHERE id=$1`, admin)
+	})
+	for _, query := range []string{
+		`INSERT INTO paperboat.operator_accounts(id,email,password_hash) VALUES($1,'admin-link@example.test','x')`,
+		`INSERT INTO paperboat.operator_bootstrap(consumed_at,operator_id) VALUES(now(),$1)`,
+	} {
+		if _, err := store.Pool().Exec(t.Context(), query, admin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link.Reset()
+	if err := runAdminLink(nil, &link, &bytes.Buffer{}); err != nil || strings.Contains(link.String(), strings.TrimSpace(token.String())) || !strings.Contains(link.String(), "There is an admin already") {
+		t.Errorf("with an admin: %q %v", link.String(), err)
 	}
 }

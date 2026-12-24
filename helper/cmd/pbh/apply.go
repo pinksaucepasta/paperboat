@@ -106,9 +106,6 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := runnable(here, true); err != nil {
-		return err
-	}
 	if err := releaseImages(map[string]*string{"relay": &node.Relay, "edge": &node.Edge}); err != nil {
 		return err
 	}
@@ -116,7 +113,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if containers.ServerInstalled(*dir) {
 			return commandError("the server runs on this machine and pbh cannot take a single part away: put it back into " + installation.PartsHere + ", or run pbh uninstall")
 		}
-		return applyOtherMachine(ctx, *dir, file, here, node, *check, *noService, *unattended, out)
+		return applyOtherMachine(ctx, *dir, file, here, node, images, *check, *noService, *unattended, out)
 	}
 	upgrade, err := upgradeFromFlags(fs, file.Get)
 	if err != nil {
@@ -153,7 +150,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	c.BehindEdge = slices.Contains(here, installation.Node)
 	c.Storage = slices.Contains(here, installation.Storage)
 	c.OverDNS = c.TLS == containers.TLSACME && file.Get(installation.DNSProvider) != ""
-	c.Domain, c.Email = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL")
+	c.Domain, c.Email, c.Console = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL"), consoleHost(file)
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
 	}
@@ -182,7 +179,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return withMessage("the server image does not say which settings it reads; nothing was changed", err)
 	}
-	extra, err := consoleKey(*dir, c, file, !*check)
+	extra, err := consoleKey(*dir, file, !*check)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
@@ -226,6 +223,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	maps.Copy(env.secrets, certificates)
+	if env.pages, err = pageSettings(file); err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
 	if *check {
 		return checkSettings(ctx, *dir, c, env, out)
 	}
@@ -265,6 +265,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 				return servedError{err}
 			}
 		}
+		if err := containers.ClaimPages(ctx, *dir); err != nil { // a page that came back from another machine
+			return servedError{joinError(err)}
+		}
 		if !existing && !*unattended { // the link is a key to the admin panel
 			firstScreen(ctx, *dir, c, databaseIn(file), out)
 		}
@@ -282,12 +285,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	})
 }
 
-// consoleKey is what the server gets for a console or admin panel on this machine: the key it trusts for the visitors' addresses, unless the
-// file names one, which the console then uses too. Only with write is anything stored.
-func consoleKey(dir string, c containers.ServerConfig, file *settings.File, write bool) (map[string]string, error) {
-	if c.Images.Console == "" && c.Images.Admin == "" {
-		return map[string]string{}, nil
-	}
+// consoleKey is what the server gets for the console and the admin panel, here or on another machine: the key it trusts for the visitors'
+// addresses, unless the file names one, which the pages then use too. Only with write is anything stored.
+func consoleKey(dir string, file *settings.File, write bool) (map[string]string, error) {
 	if key, err := file.Value(containers.ConsoleKeyName); err != nil || key != "" {
 		if err == nil && write {
 			err = containers.WriteConsoleKey(dir, key)
@@ -400,7 +400,7 @@ func shownSettings(file *settings.File, known containers.ServerSettingNames) []i
 	shown := []installation.ShownSetting{}
 	for _, s := range file.All() {
 		name, isFile := strings.CutSuffix(s.Name, "_FILE")
-		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken ||
+		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken || name == installation.StatusAdminToken ||
 			strings.HasSuffix(name, "_PROXY") && strings.Contains(s.Value, "@")
 		for _, prefix := range []string{installation.DNSPrefix, installation.BackupToPrefix, installation.BackupAlsoPrefix, installation.StorageToS3Prefix} {
 			hidden = hidden || strings.HasPrefix(name, prefix) && name != installation.DNSProvider

@@ -54,7 +54,7 @@ const commands: [string, string][] = [
 <Feature
   slug="self-hosting"
   title="Run your own Paperboat | Paperboat"
-  description="Run all of Paperboat on your own machine with one line: server, console, database, file storage, tunnels and relay."
+  description="Run all of Paperboat on your own machine with one command: server, console, database, file storage, tunnels and relay."
   headline="Run the whole of Paperboat yourself"
   faq={faq}
   related={["tunnels", "private-access", "teams"]}
@@ -62,7 +62,7 @@ const commands: [string, string][] = [
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">One line, a few questions, and your machine runs all of it. No plan limits.</p>
+  <p slot="lede">One command, a few questions, and your machine runs all of it. No plan limits.</p>
 
   <div slot="visual" class="stage">
     <div class="solo">
@@ -96,7 +96,7 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="run-title" title="Look after it" points={["Settings in one file", "One press updates every machine", "Database backups you can restore with the same line"]}>
+  <Row id="run-title" title="Look after it" points={["Settings in one file", "One press updates every machine", "Database backups you can restore with the same command"]}>
     <p>Settings live in <code>/etc/paperboat/paperboat.env</code>. Audit events are kept for a year and network logs for 90 days, and you can change both. The Android app can sign in to your server.</p>
     <Fragment slot="stage">
       <div class="solo">

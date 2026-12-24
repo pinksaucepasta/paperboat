@@ -194,7 +194,7 @@ func (e *e2eCore) claimEdge() error {
 	}
 	token := regexp.MustCompile(`PAPERBOAT_JOIN=(\S+)`).FindStringSubmatch(line.Data.Command)
 	if token == nil {
-		return errors.New("the install line carries no token")
+		return errors.New("the install command carries no token")
 	}
 	body, _ := json.Marshal(map[string]string{"token": token[1], "address": claim.Address, "code": claim.Code})
 	if _, err := e.operator(http.MethodPost, "/v1/selfhost/join", string(body), ""); err != nil {

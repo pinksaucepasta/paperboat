@@ -282,6 +282,9 @@ func (w *PlatformCertificateWorker) Reconcile(ctx context.Context, limit int) (i
 		}
 		result, ensureErr := w.coordinator.Ensure(ctx, domain)
 		if ensureErr != nil {
+			if attemptCutOff(ctx, ensureErr) {
+				return changed, ensureErr
+			}
 			operation := platformCertificateOperation(hadCurrent)
 			if !platformRetryable(ensureErr) {
 				w.emitTelemetry(ctx, target.ID, "", operation, "failed", time.Time{})

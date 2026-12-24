@@ -3346,11 +3346,11 @@
           "installer_server_url": {
             "type": "string",
             "format": "uri",
-            "description": "The address an install line gives the installer as PB_SERVER; absent on the server pb is built for."
+            "description": "The address an install command gives the installer as PB_SERVER; absent on the server pb is built for."
           },
           "installer_version": {
             "type": "string",
-            "description": "The release an install line gives the installer as PB_VERSION; absent when the installer takes the newest."
+            "description": "The release an install command gives the installer as PB_VERSION; absent when the installer takes the newest."
           }
         }
       },
@@ -5000,20 +5000,15 @@
             "additionalProperties": false,
             "required": [
               "live",
-              "paused",
-              "ended"
+              "paused"
             ],
-            "description": "How many rows each state has under the other filters (workspace, q, owner, machine_id). Only without lifetime.",
+            "description": "How many tunnels run and how many are paused, under the other filters (workspace, lifetime, q, machine_id). state=ended gives the ended ones, and their number as total.",
             "properties": {
               "live": {
                 "type": "integer",
                 "minimum": 0
               },
               "paused": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "ended": {
                 "type": "integer",
                 "minimum": 0
               }
@@ -24713,7 +24708,7 @@
           },
           "command": {
             "type": "string",
-            "description": "The install line. Only in the answer that creates it."
+            "description": "The install command. Only in the answer that creates it."
           },
           "ports": {
             "$ref": "#/components/schemas/SelfhostServerPorts"
@@ -53897,7 +53892,7 @@
     "/v1/admin/selfhost/joins": {
       "post": {
         "operationId": "post_v1_admin_selfhost_joins",
-        "summary": "Make the install line of a node for everyone",
+        "summary": "Make the install command of a node for everyone",
         "security": [
           {
             "operatorCookie": [],
@@ -53976,7 +53971,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "The line installs pbh and adds the machine as a node of the region, for everyone. It carries a token for one node that is good for one hour; only its hash is stored, so the line cannot be read again. Whoever made it must still be an active admin when it is used.",
+        "description": "The command installs pbh and adds the machine as a node of the region, for everyone. It carries a token for one node that is good for one hour; only its hash is stored, so the command cannot be read again. Whoever made it must still be an active admin when it is used.",
         "requestBody": {
           "required": true,
           "content": {
@@ -72879,7 +72874,7 @@
     "/v1/admin/main-servers/join-codes": {
       "post": {
         "operationId": "post_v1_admin_main_servers_join_codes",
-        "summary": "Make the line that adds a machine",
+        "summary": "Make the command that adds a machine",
         "description": "Error codes: part_runs_elsewhere.",
         "security": [
           {
@@ -72921,16 +72916,12 @@
                 "properties": {
                   "parts": {
                     "type": "array",
-                    "maxItems": 7,
+                    "maxItems": 3,
                     "items": {
                       "type": "string",
                       "enum": [
-                        "server",
                         "console",
                         "admin",
-                        "database",
-                        "storage",
-                        "node",
                         "watcher"
                       ]
                     }
@@ -75248,7 +75239,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Takes the server out of the workspace at once. It goes on for the others who have it. With nobody left it stops relay and tunnels and stays paired; an install line run on it adds it again."
+        "description": "Takes the server out of the workspace at once. It goes on for the others who have it. With nobody left it stops relay and tunnels and stays paired; an install command run on it adds it again."
       }
     },
     "/v1/selfhost/servers/{serverID}/update": {
@@ -75471,7 +75462,7 @@
     "/v1/selfhost/joins": {
       "post": {
         "operationId": "post_v1_selfhost_joins",
-        "summary": "Make the install line for a new server",
+        "summary": "Make the install command for a new server",
         "security": [
           {
             "cookieSession": [],
@@ -75542,7 +75533,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "The line installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the line cannot be read again.",
+        "description": "The command installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the command cannot be read again.",
         "requestBody": {
           "required": true,
           "content": {
@@ -75784,6 +75775,11 @@
                               "maxLength": 253
                             }
                           }
+                        },
+                        "client_address_key": {
+                          "type": "string",
+                          "maxLength": 512,
+                          "description": "Only for a machine that got a console or admin panel: the key it signs its visitors' addresses with."
                         }
                       }
                     }
@@ -75885,10 +75881,93 @@
         }
       }
     },
+    "/v1/selfhost/installation/pages": {
+      "post": {
+        "operationId": "selfhost_installation_pages",
+        "summary": "pbh: this machine serves the console or admin panel, or stopped running it",
+        "security": [],
+        "description": "serve: the pages answer here with their certificate, so their names may point to this machine. The server connects to port 443 of the machine first (join_unreachable). Until then the machine that had a page keeps its name. leave: pages this machine no longer runs. A page is taken only from the server's machine, or by it (part_runs_elsewhere). Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "serve": {
+                    "type": "array",
+                    "maxItems": 2,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "console",
+                        "admin"
+                      ]
+                    }
+                  },
+                  "leave": {
+                    "type": "array",
+                    "maxItems": 2,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "console",
+                        "admin"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/selfhost/join": {
       "post": {
         "operationId": "selfhost_join",
-        "summary": "pbh: add this server with its install line's token",
+        "summary": "pbh: add this server with its install command's token",
         "security": [],
         "responses": {
           "200": {

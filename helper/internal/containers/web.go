@@ -3,10 +3,14 @@ package containers
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -30,13 +34,13 @@ const ConsoleKeyName = "PAPERBOAT_CONSOLE_CLIENT_IP_KEY"
 func (c ServerConfig) webParts(dir string) []webPart {
 	api := "https://" + c.APIHost()
 	all := []webPart{
-		{"console", c.ConsoleHost(), c.Images.Console, [2]string{"3100", "3101"}, []string{"--env-file", webEnvFile(dir), "--env", "PAPERBOAT_SERVER_URL=" + api}},
+		{"console", c.ConsoleHost(), c.Images.Console, [2]string{"3100", "3101"}, []string{"--env-file", webEnvFile(dir), "--env", "PAPERBOAT_SERVER_URL=" + api, "--env", "WORKOS_REDIRECT_URI=https://" + c.ConsoleHost() + "/auth/callback"}},
 		{"admin", c.AdminHost(), c.Images.Admin, [2]string{"3200", "3201"}, []string{"--env-file", webEnvFile(dir), "--env", "ADMIN_PAPERBOAT_SERVER_URL=" + api, "--env", "ADMIN_ORIGIN=https://" + c.AdminHost()}},
 	}
 	here := all[:0]
 	for _, p := range all {
 		if p.image != "" {
-			p.env = append(p.env, proxyEnvironmentArgs(dir)...)
+			p.env = slices.Concat(p.env, c.pageServerArgs(dir), proxyEnvironmentArgs(dir), pageSettingsArgs(dir, p.role))
 			here = append(here, p)
 		}
 	}
@@ -44,8 +48,13 @@ func (c ServerConfig) webParts(dir string) []webPart {
 }
 
 // ConsoleHost and AdminHost are the names of the console and the admin panel (the server derives the console's too).
-func (c ServerConfig) ConsoleHost() string { return "app." + c.Domain }
-func (c ServerConfig) AdminHost() string   { return "admin." + c.Domain }
+func (c ServerConfig) ConsoleHost() string {
+	if c.Console != "" {
+		return c.Console
+	}
+	return "app." + c.Domain
+}
+func (c ServerConfig) AdminHost() string { return "admin." + c.Domain }
 
 // FilesHost is the name of the file storage pbh runs.
 func (c ServerConfig) FilesHost() string { return "files." + c.Domain }
@@ -58,7 +67,7 @@ func webContainer(owner, role string, slot int) string {
 // neither the server nor the other page may stop with it.
 func webArgs(c ServerConfig, owner string, journald bool, p webPart, slot int) []string {
 	args := []string{"run", "-d", "--name", webContainer(owner, p.role, slot), "--label", ownerLabel + "=" + owner, "--restart", "always",
-		"--network", "host", "--add-host", c.APIHost() + ":127.0.0.1", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--network", "host", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--memory", "1g", "--stop-timeout", "10"}
 	args = append(args, p.env...)
 	args = append(args, "--env", "HOSTNAME=127.0.0.1", "--env", "PORT="+p.ports[slot])
@@ -83,6 +92,65 @@ func ConsoleKey(dir string, create bool) (string, error) {
 // WriteConsoleKey keeps the key the settings file names.
 func WriteConsoleKey(dir, key string) error {
 	return WritePrivateFile(webEnvFile(dir), []byte(ConsoleKeyName+"="+key+"\n"))
+}
+
+// PageSettingsFile holds what the settings file says for one page, "console" or "admin", as NAME=value lines.
+func PageSettingsFile(dir, role string) string {
+	return filepath.Join(dir, "server", role+"-settings.env")
+}
+
+// pageSettingsArgs gives a page its settings; the label has it start again when they change.
+func pageSettingsArgs(dir, role string) []string {
+	data, err := readPrivateFile(PageSettingsFile(dir, role), maxServerConfigBytes)
+	if err != nil {
+		return nil
+	}
+	sum := sha256.Sum256(data)
+	return []string{"--env-file", PageSettingsFile(dir, role), "--label", "dev.paperboat.page-settings=" + hex.EncodeToString(sum[:8])}
+}
+
+// serveWeb has the pages run and the proxy send r and them their requests. The server's own CA is made by the proxy, so on the first
+// start the pages start once more, now trusting it.
+func (s *serverRuntime) serveWeb(ctx context.Context, r serverRoute) error {
+	s.startWeb(ctx)
+	if err := s.route(ctx, r, true); err != nil {
+		return err
+	}
+	if s.c.TLS == TLSInternal && !s.c.PagesOnly && len(s.web) > 0 && !fileExists(ProxyCAFile(s.dir)) {
+		if err := s.keepProxyCA(ctx); err != nil {
+			return err
+		}
+		s.startWeb(ctx)
+		if err := s.route(ctx, r, true); err != nil {
+			return err
+		}
+	}
+	return s.retireWeb(ctx)
+}
+
+// keepProxyCA waits for the proxy to make its CA and copies the certificate, which is public, to ProxyCAFile.
+func (s *serverRuntime) keepProxyCA(ctx context.Context) error {
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for {
+		ca, err := ProxyCA(wait, s.dir)
+		if err == nil {
+			return writePublicFile(ProxyCAFile(s.dir), ca)
+		}
+		select {
+		case <-wait.Done():
+			return err
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// writePublicFile writes a file the pages' own user can read, whatever the umask: the service's is 0077.
+func writePublicFile(path string, data []byte) error {
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o644)
 }
 
 // startWeb has every page of this machine run with its present settings, a changed one beside the one that serves, and sets where the

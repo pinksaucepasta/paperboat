@@ -1,5 +1,5 @@
 // Browser check of Network > Regions with your own servers: the empty state, a new region (name and ID), its empty page, Add node
-// (name, ID, ports, install line, the live wait, a refused line, what it runs, its ports), the server list, a server's panel
+// (name, ID, ports, install command, the live wait, a refused line, what it runs, its ports), the server list, a server's panel
 // (roles with the outage question, ports closed at the server or at the cloud provider, Check again, name and ID, Remove), Rename and
 // Remove region, and that Paperboat's own regions are never listed.
 // It runs the console from this checkout against a small stub control plane (no real server, nothing is sent or changed).
@@ -246,12 +246,12 @@ try {
   await dialog.getByLabel("Name").fill("Frankfurt")
   await screen("4-add-server")
   await dialog.getByLabel("ID", { exact: true }).fill("taken")
-  await dialog.getByRole("button", { name: "Get the install line" }).click()
+  await dialog.getByRole("button", { name: "Get install command" }).click()
   await dialog.getByText("“Old box” already has the ID taken.").waitFor(slow)
   check("add server: a taken ID is said in the dialog", true)
   await dialog.getByLabel("ID", { exact: true }).fill("fra-1")
-  await dialog.getByRole("button", { name: "Get the install line" }).click()
-  await dialog.getByRole("heading", { name: "Run this on Frankfurt" }).waitFor(slow)
+  await dialog.getByRole("button", { name: "Get install command" }).click()
+  await dialog.getByRole("heading", { name: "Run this command on Frankfurt" }).waitFor(slow)
   check("add server: region, ID and name are sent", JSON.stringify(state.posts.join.at(-1)) === JSON.stringify({ region: "home-lab", id: "fra-1", name: "Frankfurt" }), JSON.stringify(state.posts.join.at(-1)))
   const line = await text(dialog.locator("code").first())
   check("add server: exactly one line, which installs and adds it", (await dialog.locator("code").count()) === 1 && /curl .* PAPERBOAT_JOIN=pbj_/.test(line), line)
@@ -338,7 +338,7 @@ try {
   await removeButton.click()
   await alert.waitFor({ state: "detached", ...slow })
   const removed = page.getByRole("dialog", { name: "Frankfurt main removed" })
-  await removed.getByText("sudo pbh uninstall --remove-data", { exact: true }).waitFor(slow)
+  await removed.getByText("pbh uninstall --remove-data", { exact: true }).waitFor(slow)
   check("remove server: sent, and the uninstall command stays on screen", state.posts.remove.join() === "fra-main", state.posts.remove.join())
   await screen("13-removed")
   await removed.getByRole("button", { name: "Close" }).click()

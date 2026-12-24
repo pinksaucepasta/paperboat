@@ -73,7 +73,7 @@ export function CliSessions() {
       action={
         total > 0 && (
           <Button variant="outline" size="lg" onClick={() => setEnding("others")}>
-            Sign out everywhere else
+            Sign out others
           </Button>
         )
       }

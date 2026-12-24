@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -421,55 +420,56 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 // EntryRegions is the region of each tunnel with public TCP or UDP ports.
 //
 // Leases is the lease of each temporary tunnel.
-func (r *SQLRepository) ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error) {
+func (r *SQLRepository) ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error) {
 	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, Targets: map[string]RouteTarget{}, AllowedViewers: map[string]int{}, EntryRegions: map[string]EntryRegion{}, Leases: map[string]leaseFacts{}}
 	if len(tunnelIDs) == 0 {
 		return facts, nil
 	}
 	rows, err := r.db.Pool().Query(ctx, `SELECT h.tunnel_id,'moving',h.hostname,'',h.created_at,0
 FROM paperboat.tunnel_address_holds h JOIN paperboat.tunnels t ON t.id=h.tunnel_id
-WHERE t.account_id=$1 AND h.tunnel_id=ANY($2::text[]) AND h.kind='incoming'
+WHERE t.account_id=ANY($1::text[]) AND h.tunnel_id=ANY($2::text[]) AND h.kind='incoming'
 UNION ALL
 SELECT o.resource_id,'failed',coalesce(o.result_reference,''),o.error_code,o.completed_at,0
 FROM (SELECT DISTINCT ON (resource_id) resource_id,state,error_code,result_reference,completed_at FROM paperboat.operations
- WHERE account_id=$1 AND resource_kind='tunnel' AND resource_id=ANY($2::text[]) AND operation_type='tunnel.patch'
+ WHERE account_id=ANY($1::text[]) AND resource_kind='tunnel' AND resource_id=ANY($2::text[]) AND operation_type='tunnel.patch'
  ORDER BY resource_id,created_at DESC,id DESC) o
 WHERE o.state='failed' AND o.error_code IN ('tunnel_address_not_ready','subdomain_taken','address_blocked','tunnel_paused','tunnel_deleted')
 UNION ALL
 SELECT t.id,'gated','','',NULL::timestamptz,0 FROM paperboat.tunnels t
-WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND t.access_mode='public'
+WHERE t.account_id=ANY($1::text[]) AND t.id=ANY($2::text[]) AND t.access_mode='public'
  AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http')
  AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)
 UNION ALL
 SELECT b.resource_id,'attached',b.team_id,'',NULL::timestamptz,0 FROM paperboat.team_resource_bindings b
 JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
-WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_account=$1 AND b.active
+WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_account=ANY($1::text[]) AND b.active
 UNION ALL
 SELECT t.id,'region',e.host,to_jsonb(e)::text,NULL::timestamptz,0 FROM paperboat.tunnels t CROSS JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e
-WHERE t.account_id=$1 AND t.id=ANY($2::text[])
+WHERE t.account_id=ANY($1::text[]) AND t.id=ANY($2::text[])
 UNION ALL
 SELECT * FROM (SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,'target',r.origin_address,r.origin_scheme,NULL::timestamptz,
   (count(*) OVER (PARTITION BY r.tunnel_id))::int
  FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
- WHERE t.account_id=$1 AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
+ WHERE t.account_id=ANY($1::text[]) AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
  ORDER BY r.tunnel_id,r.created_at,r.id) routes
 UNION ALL
 SELECT DISTINCT r.tunnel_id,'protocol',CASE r.protocol WHEN 'private_tcp' THEN 'tcp' ELSE r.protocol END,'',NULL::timestamptz,0
 FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
-WHERE t.account_id=$1 AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
+WHERE t.account_id=ANY($1::text[]) AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
 UNION ALL
 SELECT p.resource_id,'viewers','','',NULL::timestamptz,sum(CASE p.audience WHEN 'owner' THEN 0 WHEN 'specific_emails' THEN cardinality(p.allowed_emails) ELSE 1 END)::int
-FROM paperboat.browser_viewer_policies p JOIN paperboat.tunnels t ON t.id=p.resource_id AND t.account_id=$1
+FROM paperboat.browser_viewer_policies p JOIN paperboat.tunnels t ON t.id=p.resource_id AND t.account_id=ANY($1::text[])
 JOIN paperboat.tunnel_routes r ON r.id=p.route_id AND r.deleted_at IS NULL
 WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<>'public' GROUP BY p.resource_id
 UNION ALL
 SELECT l.tunnel_id,'lease','',jsonb_build_object('owner_session_id',l.owner_session_id,'owner_session_kind',l.owner_session_kind,'deadline',l.lease_deadline,
   'last_renewed_at',l.last_renewed_at,'end_reason',l.end_reason,'host_header',r.host_override,
+  'domains',EXISTS(SELECT 1 FROM paperboat.tunnel_domains d WHERE d.tunnel_id=t.id),
   -- A managed name resolves to every live managed edge and edges do not forward, so each must serve the route first. A
   -- customer's own edges are reached by their own domain.
   'served',paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)<>'managed-only' OR paperboat.endpoint_route_ready(r.id,now(),true))::text,NULL::timestamptz,0
 FROM paperboat.tunnel_leases l JOIN paperboat.tunnels t ON t.id=l.tunnel_id JOIN paperboat.tunnel_routes r ON r.id='rte_'||t.id||'_default'
-WHERE t.account_id=$1 AND t.id=ANY($2::text[])`, accountID, tunnelIDs)
+WHERE t.account_id=ANY($1::text[]) AND t.id=ANY($2::text[])`, accountIDs, tunnelIDs)
 	if err != nil {
 		return ViewFacts{}, translate(err)
 	}
@@ -528,9 +528,18 @@ WHERE t.account_id=$1 AND t.id=ANY($2::text[])`, accountID, tunnelIDs)
 		}
 		facts.AddressChanges[id] = change
 	}
-	if err := rows.Err(); err != nil || len(facts.Leases) == 0 {
+	if err := rows.Err(); err != nil {
 		return facts, translate(err)
 	}
-	facts.LeaseDomains, err = r.leaseDomains(ctx, slices.Collect(maps.Keys(facts.Leases)))
+	var named []string
+	for id, lease := range facts.Leases {
+		if lease.Domains {
+			named = append(named, id)
+		}
+	}
+	if len(named) == 0 {
+		return facts, nil
+	}
+	facts.LeaseDomains, err = r.leaseDomains(ctx, named)
 	return facts, err
 }

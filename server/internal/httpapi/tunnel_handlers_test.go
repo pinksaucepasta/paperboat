@@ -55,6 +55,10 @@ func (s *tunnelAPIStub) ListTunnels(ctx context.Context, _ tunnelapi.RequestCont
 	return tunnelv1.TunnelPage{}, nil
 }
 
+func (s *tunnelAPIStub) CountRunningTunnels(context.Context, tunnelapi.RequestContext) (*tunnelv1.TunnelCounts, error) {
+	return &tunnelv1.TunnelCounts{Live: 1, Paused: 1}, nil
+}
+
 func (s *tunnelAPIStub) CursorAfter(context.Context, tunnelapi.RequestContext, time.Time, string) (string, error) {
 	return "", nil
 }

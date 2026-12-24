@@ -209,7 +209,7 @@ export const tailscale: Product = {
   },
   switching: [
     {
-      text: "Install Paperboat on each machine with the one-line installer and sign in. Tailscale can stay where it is.",
+      text: "Install Paperboat on each machine with the one-command installer and sign in. Tailscale can stay where it is.",
     },
     {
       text: "Open a Paperboat terminal for work that must outlast the connection, and use pb ssh or the generated SSH host names where you used tailnet addresses.",

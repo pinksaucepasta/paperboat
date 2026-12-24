@@ -34,7 +34,7 @@ export function AddMainServerDialog(control: DialogControl) {
       </div>
       <TextField label="Its name in the DNS" value={host} onChange={(v) => setHost(v.trim())} placeholder="server-3.example.com" />
       <div className="flex flex-col gap-2 text-sm">
-        <span className="text-xs font-medium">Run this on the new server</span>
+        <span className="text-xs font-medium">Run this command on the new server</span>
         {ready ? <CommandBlock command={mainCommand(region, number, host)} /> : <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the fields above first.</p>}
       </div>
       <TextField label="The code it printed" value={secret} onChange={setSecret} hint="The code works once, for 15 minutes." {...code} />

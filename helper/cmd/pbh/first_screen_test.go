@@ -27,7 +27,7 @@ func TestTheFirstInstallEndsWithTheWayIn(t *testing.T) {
 	}
 	docker(`case "$*" in *"paperboat-server admin link"*) echo https://admin.pb.example.test/link#token=one;; esac`)
 	got := screen()
-	for _, want := range []string{"ops@example.test", "/link#token=one", "sudo pbh admin link", "https://admin.pb.example.test\n", "https://app.pb.example.test", "Add a machine"} {
+	for _, want := range []string{"ops@example.test", "/link#token=one", "pbh admin link", "https://admin.pb.example.test\n", "https://app.pb.example.test", "Add a machine"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, got)
 		}
@@ -35,7 +35,7 @@ func TestTheFirstInstallEndsWithTheWayIn(t *testing.T) {
 	docker("echo the server is busy >&2; exit 1")
 	c.Images.Console = ""
 	got = screen()
-	for _, want := range []string{"the server is busy", "Run: sudo pbh admin link", "pb login --server https://api.pb.example.test"} {
+	for _, want := range []string{"the server is busy", "Run: pbh admin link", "pb login --server https://api.pb.example.test"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("without a link or a console the screen lacks %q:\n%s", want, got)
 		}

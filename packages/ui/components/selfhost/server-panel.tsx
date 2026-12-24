@@ -10,7 +10,7 @@ import { PanelSection } from "@/components/panel-section"
 import { ServerPortsSection } from "@/components/selfhost/server-ports"
 import { ServerRuns } from "@/components/selfhost/server-runs"
 import { StatusDot } from "@/components/status-dot"
-import { DotTip } from "@/components/dot-tip"
+import { HoverTip } from "@/components/hover-tip"
 import { Button } from "@/components/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
@@ -48,7 +48,7 @@ export function ServerPanel({
         {/* The margin keeps a long name out from under the buttons. */}
         <div className={`flex min-w-0 items-center gap-2 text-base ${actions ? "mr-18" : "mr-8"}`}>
           <SheetTitle className="truncate text-base">{server.name}</SheetTitle>
-          <DotTip label={status.label} dot={<StatusDot online={status.ok} warn={status.warn} bad={status.bad} letters="mixed" />} />
+          <HoverTip label={status.label} content={<StatusDot online={status.ok} warn={status.warn} bad={status.bad} letters="mixed" />} />
         </div>
         {!status.ok && <p className="text-sm text-muted-foreground">{status.detail ?? status.label}</p>}
       </SheetHeader>

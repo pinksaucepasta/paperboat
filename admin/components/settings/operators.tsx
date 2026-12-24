@@ -126,12 +126,12 @@ export function Operators() {
             cell: (o) => (
               <Name
                 title={operatorName(o)}
-                mark={o.email === me?.email && <span className="trim-cap text-xs text-muted-foreground">You</span>}
+                mark={<span className="trim-cap shrink-0 text-xs text-muted-foreground">{o.email === me?.email ? "You" : o.status === "disabled" ? "Shut out" : o.invited ? "Invited" : !o.mfa_enrolled ? "No authenticator" : ""}</span>}
                 wrong={o.status === "disabled" ? "off" : undefined}
-                below={[o.name && o.email, o.status === "disabled" ? "Shut out" : o.invited ? "Invited, has not signed in yet" : !o.mfa_enrolled && "No authenticator yet"].filter(Boolean).join(", ") || undefined}
               />
             ),
           },
+          { header: "Email", className: "hidden w-64 lg:table-cell", cell: (o) => o.email },
           { header: "Role", className: "w-32", cell: (o) => roles[o.role].label },
           { header: "Signed in", className: "hidden w-32 md:table-cell", cell: (o) => (o.live_sessions === 0 ? "Nowhere" : o.live_sessions === 1 ? "In 1 place" : `In ${o.live_sessions} places`) },
           { header: "Last seen", className: "hidden w-36 sm:table-cell", cell: (o) => (o.last_sign_in_at ? <Time iso={o.last_sign_in_at} relative /> : "Never") },

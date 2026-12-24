@@ -1,10 +1,10 @@
 # Install a self-hosted node
 
 Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64/arm64, systemd and public inbound connectivity are required. There
-is one way to add a node: the install line.
+is one way to add a node: the install command.
 
 ```sh
-# A node: copy this line, with its token, from the console (Network, your region, Add node) or, for everyone on a Paperboat,
+# A node: copy this command, with its token, from the console (Network, your region, Add node) or, for everyone on a Paperboat,
 # from its admin panel (Regions, the region, Add node):
 curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>
 # A Paperboat of your own: asks what to set up. On a machine that has a node it upgrades the node:
@@ -26,14 +26,14 @@ required to install or claim. Public browser and runtime routes require customer
 domain configuration in the dashboard before publication; do not use a Paperboat-managed
 domain for a self-hosted route.
 
-The install line carries `--api` and a join token (in the environment, so no other user of the server can read it): the token is for one server
+The install command carries `--api` and a join token (in the environment, so no other user of the server can read it): the token is for one server
 and one hour, only its hash is kept on the server, the installer hands it to pbh in an owner-only file, and pbh neither
 stores nor prints it. pbh asks where the server goes before it installs anything, and once its claim listener runs it
 sends its address and claim code; the control plane then claims it there. It keeps trying for ten minutes while TCP 7277 is closed.
 Both roles are installed. Which of them runs is chosen in the console or the admin panel; pbh reads it at its check-in every minute and
 starts or stops the containers.
 
-A node for everyone also gets its DNS name and the domains it serves with the line, and it is added only once every port it needs
+A node for everyone also gets its DNS name and the domains it serves with the command, and it is added only once every port it needs
 answers from outside: the admin panel shows which one is closed. The bootstrap TLS key is pinned by the claim code, which pbh
 sends with its address and never prints; ownership is assigned only by the authenticated control-plane claim.
 
@@ -173,7 +173,7 @@ Shutdown drains and removes only containers labelled for that installation and
 keeps its protected state. A foreign container with a colliding name is refused.
 No Docker daemon network configuration is changed when Docker is already present.
 
-The install line sets the region. Users see the region, not the server: servers enrolled with the same region
+The install command sets the region. Users see the region, not the server: servers enrolled with the same region
 back each other up, spread load, and let a machine be replaced without downtime.
 Re-run the installer to upgrade images. Existing roles, ports, domains,
 region, name, TLS paths, claim and private identity are read from the protected

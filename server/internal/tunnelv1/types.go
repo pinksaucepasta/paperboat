@@ -78,6 +78,8 @@ type MutationResult struct {
 
 type TunnelPage = tunnelv1.TunnelPage
 
+type TunnelCounts = tunnelv1.TunnelCounts
+
 type HealthDimension = tunnelv1.HealthDimension
 
 type HealthDimensions = tunnelv1.HealthDimensions

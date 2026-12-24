@@ -89,7 +89,7 @@ func lineProxy(fs *flag.FlagSet) (string, error) {
 	}
 	data, err := settings.ReadBounded(path)
 	if err != nil {
-		return "", withMessage("read the proxy failed; run the install line again", err)
+		return "", withMessage("read the proxy failed; run the install command again", err)
 	}
 	proxy := strings.TrimSpace(string(data))
 	if !containers.ValidProxy(proxy) {
@@ -121,7 +121,7 @@ func keepProxy(proxy string, out io.Writer) error {
 	}
 	file, err := settings.Load(settingsPath)
 	if errors.Is(err, os.ErrNotExist) {
-		file, err = settings.Parse("# This machine's part of Paperboat. After a change run: sudo pbh apply\n")
+		file, err = settings.Parse("# This machine's part of Paperboat. After a change run: pbh apply\n")
 	}
 	if err != nil {
 		return commandError(err.Error())

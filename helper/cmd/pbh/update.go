@@ -220,25 +220,38 @@ func defaultFeed() (releaseFeed, error) {
 // wantedVersion is the version `pbh update` goes to when none is named: the newest signed one on a server's own machine, and
 // the version its server runs on a node.
 func wantedVersion(ctx context.Context, feed releaseFeed, dir string) (string, error) {
-	if containers.ServerInstalled(dir) {
+	_, joined := containers.LoadMachine(dir)
+	if containers.ServerInstalled(dir) || errors.Is(joined, os.ErrNotExist) && pbhSetting(installation.PartsHere) != "" { // or a database alone, which has no server to ask
 		latest, err := selfupdate.Latest(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(dir, "update", "tuf"), runtime.GOARCH, feed.channel, feed.client)
 		if err != nil {
 			return "", withMessage("could not find the latest signed release; check this host's network and retry", err)
 		}
 		return latest, nil
 	}
+	var wanted string
+	if m, err := containers.LoadMachine(dir); err == nil {
+		wanted, err = m.ServerVersion(ctx, dir)
+		if err != nil {
+			return "", withMessage("could not ask "+m.ServerURL+" for its version; check the network, or name one with --to", err)
+		}
+		return releaseWanted(wanted)
+	}
 	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
 		return "", withMessage("this node is not claimed yet: add it in the console first (Network, your region, Add node), then run pbh update again", err)
 	}
-	wanted, err := node.ServerVersion(ctx)
+	wanted, err = node.ServerVersion(ctx)
 	if err != nil {
 		return "", withMessage("could not ask this node's server for its version; check the network, or name one with --to", err)
 	}
-	if !releaseindex.IsVersion(wanted) {
+	return releaseWanted(wanted)
+}
+
+func releaseWanted(version string) (string, error) {
+	if !releaseindex.IsVersion(version) {
 		return "", commandError("this node's server names no release version; name one with --to")
 	}
-	return wanted, nil
+	return version, nil
 }
 
 // updateStepsFor is the one update path: update-apply (the console's Update button), update-task and `pbh update` run it. report
@@ -429,7 +442,7 @@ func stageFiles(files []stagedFile) (swap func() error, err error) {
 
 // installArgs is the command by which a new pbh takes an existing installation over.
 func installArgs(dir string) []string {
-	if containers.ServerInstalled(dir) {
+	if _, err := containers.LoadMachine(dir); err == nil || containers.ServerInstalled(dir) || pbhSetting(installation.PartsHere) != "" { // it runs from the settings file
 		return []string{"apply", "--unattended"}
 	}
 	return []string{"install"}

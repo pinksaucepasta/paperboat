@@ -54,8 +54,9 @@ func TestTheServiceAsksForTheProxysCertificate(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir()) // no docker: the containers do not start, which this does not wait for
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	go func() { _ = serve(ctx, dir, io.Discard, nil) }()
+	served := make(chan struct{})
+	go func() { _ = serve(ctx, dir, io.Discard, nil); close(served) }()
+	defer func() { cancel(); <-served }() // it reads what the next test changes
 	select {
 	case names := <-asked:
 		if !slices.Equal(names, []string{"api.pb.example.test"}) {

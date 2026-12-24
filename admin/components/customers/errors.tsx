@@ -16,7 +16,8 @@ export const errorWords = (code: string) => {
 
 /** The columns of a list of errors; `owned` leaves out who was shown them, on their own page. */
 export const errorColumns = (owned?: boolean): Column<Shown>[] => [
-  { header: "Error", cell: (r) => <Name href={errorHref(r.support_reference)} title={errorWords(r.code)} below={`${errorWords(r.operation)}, in ${r.component}`} /> },
+  { header: "Error", cell: (r) => <Name href={errorHref(r.support_reference)} title={errorWords(r.code)} /> },
+  { header: "While", className: "hidden w-64 lg:table-cell", cell: (r) => `${errorWords(r.operation)}, in ${r.component}` },
   ...(owned ? [] : [{ header: "User", className: "hidden w-52 sm:table-cell", cell: (r: Shown) => (r.owner.id ? <Owner person={r.owner} /> : "Nobody signed in") }]),
   { header: "Version", className: "hidden w-40 md:table-cell", cell: (r) => r.release },
   { header: "Times", className: "hidden w-20 sm:table-cell", cell: (r) => r.reports },

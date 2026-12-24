@@ -4,18 +4,19 @@ import { cn } from "cn"
 import { useState } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
-/** A status dot that says its word on hover, focus and, as a tooltip alone does not, on a tap. */
-export function DotTip({
+/** A tooltip over a dot or a cut text that also opens on focus and, as a tooltip alone does not, on a tap. */
+export function HoverTip({
   label,
   trigger = <button type="button" />,
   className,
-  dot,
+  content,
   children = label,
 }: {
   label: string
   trigger?: React.ReactElement
   className?: string
-  dot: React.ReactNode
+  /** What is hovered. */
+  content: React.ReactNode
   /** The tooltip, when it says more than the word. */
   children?: React.ReactNode
 }) {
@@ -29,7 +30,7 @@ export function DotTip({
         aria-label={label}
         className={cn("relative z-10 -m-1.5 inline-flex rounded-sm p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/30", className)}
       >
-        {dot}
+        {content}
       </TooltipTrigger>
       <TooltipContent side="top" className="flex-col items-start gap-0.5">
         {children}

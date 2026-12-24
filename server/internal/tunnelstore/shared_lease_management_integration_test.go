@@ -87,9 +87,9 @@ func TestExistingSharedLeaseManagementOnPostgres(t *testing.T) {
 		t.Fatalf("unpaid team retained tunnel management: %v", err)
 	}
 	exec(`UPDATE paperboat.billing_workspaces SET state='active' WHERE team_id=$1`, team)
-	rows, err := database.Queries().ListTunnelsV1(ctx, dbsqlc.ListTunnelsV1Params{AccountID: member, Lifetime: "temporary", RowLimit: 10})
-	if err != nil || len(rows) != 1 || rows[0].ID != created.Lease.ID {
-		t.Fatalf("shared tunnel list count=%d err=%v", len(rows), err)
+	page, err := database.Queries().ListTunnelPageV1(ctx, dbsqlc.ListTunnelPageV1Params{AccountID: member, Lifetime: "temporary", RowLimit: 10})
+	if err != nil || len(page.Ids) != 1 || page.Ids[0] != created.Lease.ID {
+		t.Fatalf("shared tunnel list count=%d err=%v", len(page.Ids), err)
 	}
 	stop := StopTunnelLeaseV1Input{ManagementAccountID: member, OperationID: "op_stop_pm_" + suffix, AuditEventID: "aud_stop_pm_" + suffix, AccountID: owner, ActorID: member, ActorType: "user", TunnelID: created.Lease.ID, OwnerMachineID: machine, OwnerSessionID: created.Lease.OwnerSessionID, ExpectedGeneration: 1, RequestHash: sha256Bytes("stop" + suffix), IdempotencyKey: "stop_" + suffix, CorrelationID: "cor_" + suffix, RequestID: "req_" + suffix, SourceMachineID: "client_" + suffix, Now: now.Add(time.Second)}
 	teamstest.SetMachineAccess(t, database, team, machine, member)
