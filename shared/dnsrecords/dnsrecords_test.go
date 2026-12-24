@@ -25,6 +25,7 @@ type fakeZone struct {
 	fail                 error
 	failDelete, failAdd  error // after the deletion was done; before an addition
 	panics               bool
+	deletions            int
 }
 
 func (f *fakeZone) GetRecords(_ context.Context, zone string) ([]libdns.Record, error) {
@@ -53,6 +54,7 @@ func (f *fakeZone) AppendRecords(_ context.Context, zone string, add []libdns.Re
 }
 
 func (f *fakeZone) DeleteRecords(_ context.Context, zone string, gone []libdns.Record) ([]libdns.Record, error) {
+	f.deletions++
 	for _, r := range gone {
 		record := fromLibdns(r.RR(), zone)
 		f.records = slices.DeleteFunc(f.records, func(o Record) bool {
@@ -127,6 +129,10 @@ func TestDeletingKeepsTheOtherRecordsOfTheName(t *testing.T) {
 			t.Errorf("%s: %v, left %v", name, err, test.zone.records)
 		}
 	}
+	unlisted := &fakeZone{deletesSet: true, records: []Record{needed}}
+	if err := account(t, unlisted).Delete(t.Context(), "example.test", mine, []Record{needed}); err != nil || unlisted.deletions != 0 {
+		t.Errorf("a record that is not listed: %v, %d deletions", err, unlisted.deletions)
+	}
 	a := account(t, &fakeZone{})
 	for _, outside := range []Record{{"example.com", "A", "198.51.100.1"}, {"badexample.test", "A", "198.51.100.1"}, {"x.example.test", "A", "::1"}, {"x.example.test", "NS", "a.test"}, {"x.example.test", "TXT", "a\"b"}} {
 		if a.Add(t.Context(), "example.test", outside) == nil {
@@ -135,6 +141,11 @@ func TestDeletingKeepsTheOtherRecordsOfTheName(t *testing.T) {
 	}
 }
 
+type refusal struct{ text string }
+
+func (r *refusal) Error() string     { return r.text }
+func (*refusal) HTTPStatusCode() int { return http.StatusForbidden }
+
 // A module's own text never leaves the package: it may hold the key in any spelling.
 func TestFailuresAreInOurOwnWords(t *testing.T) {
 	key := base64.StdEncoding.EncodeToString([]byte("user:s3cret"))
@@ -142,7 +153,8 @@ func TestFailuresAreInOurOwnWords(t *testing.T) {
 		zone fakeZone
 		lost bool
 	}{
-		"refused":    {zone: fakeZone{fail: errors.New("403 for " + key)}},
+		"refused":    {zone: fakeZone{fail: &refusal{key}}},
+		"unknown":    {zone: fakeZone{fail: errors.New("403 for " + key)}, lost: true},
 		"no answer":  {zone: fakeZone{fail: fmt.Errorf("send: %w", &url.Error{Op: "Get", URL: "https://api.example.test/?key=" + key, Err: io.EOF})}, lost: true},
 		"timeout":    {zone: fakeZone{fail: fmt.Errorf("%s: %w", key, context.DeadlineExceeded)}, lost: true},
 		"unreadable": {zone: fakeZone{panics: true}, lost: true},

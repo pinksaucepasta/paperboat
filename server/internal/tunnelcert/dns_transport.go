@@ -96,6 +96,9 @@ func (s *callStatus) sentAgain() bool {
 }
 
 func (s *callStatus) cause() error {
+	if s == nil {
+		return nil // the lock was not taken, so nothing was sent
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.err

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -757,5 +758,83 @@ func TestADeletionThatStopsHalfwayIsFinishedLaterOnPostgres(t *testing.T) {
 	}
 	if _, err := p.Present(ctx, challenge(host, "needed")); err != nil || !slices.Equal(company.values(), []string{"needed"}) {
 		t.Fatalf("%v, left %v", err, company.values())
+	}
+}
+
+// fakeNamecheap is a company that knows only the whole zone.
+type fakeNamecheap struct {
+	mu    sync.Mutex
+	hosts [][3]string // name, type, address
+}
+
+func (f *fakeNamecheap) RoundTrip(r *http.Request) (*http.Response, error) {
+	if err := r.ParseForm(); err != nil {
+		return nil, err
+	}
+	time.Sleep(5 * time.Millisecond) // lets two servers overlap
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	answer := ""
+	switch r.PostForm.Get("Command") {
+	case "namecheap.domains.getTldList":
+		answer = `<Tlds><Tld Name="test"/></Tlds>`
+	case "namecheap.domains.dns.getHosts":
+		for _, h := range f.hosts {
+			answer += fmt.Sprintf(`<host Name="%s" Type="%s" Address="%s" TTL="60"/>`, h[0], h[1], h[2])
+		}
+		answer = `<DomainDNSGetHostsResult Domain="example.test" IsUsingOurDNS="true">` + answer + `</DomainDNSGetHostsResult>`
+	case "namecheap.domains.dns.setHosts":
+		f.hosts = nil
+		for i := 1; r.PostForm.Has(fmt.Sprintf("HostName%d", i)); i++ {
+			f.hosts = append(f.hosts, [3]string{r.PostForm.Get(fmt.Sprintf("HostName%d", i)), r.PostForm.Get(fmt.Sprintf("RecordType%d", i)), r.PostForm.Get(fmt.Sprintf("Address%d", i))})
+		}
+		answer = `<DomainDNSSetHostsResult Domain="example.test" IsSuccess="true"/>`
+	}
+	return fakeAnswer(http.StatusOK, `<ApiResponse Status="OK"><Errors/><CommandResponse>`+answer+`</CommandResponse></ApiResponse>`), nil
+}
+
+func TestWholeZoneCompaniesLoseNoChangeOnPostgres(t *testing.T) {
+	database := recordsDatabase(t)
+	host, ctx := testHost(t, database), t.Context()
+	company := &fakeNamecheap{hosts: [][3]string{{"www", "A", "198.51.100.7"}}}
+	usual := http.DefaultTransport
+	http.DefaultTransport = company
+	t.Cleanup(func() { http.DefaultTransport = usual })
+	var servers sync.WaitGroup
+	for server := range 3 {
+		p := newTestDNSRecords(t, database, nil, func(c *DNSRecordsConfig) {
+			c.Company, c.Settings = "namecheap", map[string]string{"api_key": "test-key", "user": "test", "client_ip": "198.51.100.1"}
+		})
+		servers.Go(func() {
+			name := fmt.Sprintf("s%d.%s", server, host)
+			if server == 0 {
+				if _, err := p.CreateAddressRecord(ctx, AddressRecord{Hostname: name, Address: "8.8.8.8", Owner: "route_1", Generation: 1}, false); err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			gone, err := p.Present(ctx, challenge(name, "gone"))
+			if err == nil {
+				_, err = p.Present(ctx, challenge(name, "stays"))
+			}
+			if err == nil {
+				err = p.Cleanup(ctx, gone)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	servers.Wait()
+	if len(company.hosts) != 4 || company.hosts[0] != [3]string{"www", "A", "198.51.100.7"} {
+		t.Fatalf("left %v", company.hosts)
+	}
+}
+
+func TestOnlyPublicAddressesArePublished(t *testing.T) {
+	for address, public := range map[string]bool{"8.8.8.8": true, "2606:4700:4700::1111": true, "10.0.0.1": false, "64:ff9b::a00:1": false, "2002:a00:1::1": false, "fec0::1": false, "2001:db8::1": false} {
+		if publicAddress(netip.MustParseAddr(address)) != public {
+			t.Errorf("%s: public is not %v", address, public)
+		}
 	}
 }

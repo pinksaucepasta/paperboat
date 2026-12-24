@@ -265,7 +265,7 @@ func (p *DNSRecords) Create(ctx context.Context, owner string, record dnsrecords
 		return "", dnsFailure(ErrDNSChallengeUnavailable, "the record's zone was not found", 0, err)
 	}
 	id := ""
-	err = p.database.UnderSessionLock(ctx, record.Name, nameLock, func(ctx context.Context) error {
+	err = p.database.UnderSessionLock(ctx, p.lockKey(zone, record.Name), nameLock, func(ctx context.Context) error {
 		id, err = p.create(ctx, zone, owner, record)
 		return err
 	})
@@ -390,6 +390,14 @@ func (p *DNSRecords) Cleanup(ctx context.Context, record DNS01Record) error {
 	return nil
 }
 
+// lockKey is what a change of a name locks: the whole zone at a company that writes whole zones.
+func (p *DNSRecords) lockKey(zone, name string) string {
+	if p.account.WritesWholeZone() {
+		return "zone:" + zone // never the lock of the zone's own name, which AddressReconciler may hold
+	}
+	return name
+}
+
 // Made returns a record of owner by its id.
 func (p *DNSRecords) Made(ctx context.Context, owner, id string) (record dnsrecords.Record, found bool, err error) {
 	noted, err := p.notes(ctx, `id=$1 AND owner_id=$2`, id, owner)
@@ -401,12 +409,13 @@ func (p *DNSRecords) Made(ctx context.Context, owner, id string) (record dnsreco
 
 // Delete deletes a record of owner. One that is not noted is gone.
 func (p *DNSRecords) Delete(ctx context.Context, owner, id string) error {
-	record, found, err := p.Made(ctx, owner, id)
-	if err == nil && found {
-		if err = p.writeAllowed(record); err != nil {
+	noted, err := p.notes(ctx, `id=$1 AND owner_id=$2`, id, owner)
+	if err == nil && len(noted) != 0 {
+		n := noted[0]
+		if err = p.writeAllowed(n.record); err != nil {
 			return err
 		}
-		err = p.database.UnderSessionLock(ctx, record.Name, nameLock, func(ctx context.Context) error { return p.delete(ctx, owner, id) })
+		err = p.database.UnderSessionLock(ctx, p.lockKey(n.zone, n.record.Name), nameLock, func(ctx context.Context) error { return p.delete(ctx, owner, id) })
 	}
 	var failure *dnsRequestFailure
 	if err != nil && !errors.As(err, &failure) {
@@ -510,10 +519,19 @@ func (p *DNSRecords) addressCall(parent context.Context, hostname string, call f
 		}
 		defer release()
 	}
-	ctx, cancel := context.WithTimeout(parent, addressCallTimeout)
-	defer cancel()
-	ctx, status := withCallStatus(ctx, admission)
-	if err = call(ctx, zone); err != nil {
+	var status *callStatus
+	limited := func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, addressCallTimeout)
+		defer cancel()
+		ctx, status = withCallStatus(ctx, admission)
+		return call(ctx, zone)
+	}
+	if p.account.WritesWholeZone() {
+		err = p.database.UnderSessionLock(parent, p.lockKey(zone, hostname), nameLock, limited)
+	} else {
+		err = limited(parent) // AddressReconciler holds the lock of the name
+	}
+	if err != nil {
 		var known *AddressPublicationError
 		if errors.As(err, &known) {
 			return err

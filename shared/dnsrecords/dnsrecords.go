@@ -5,11 +5,8 @@ package dnsrecords
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -17,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/libdns/cloudflare"
 	"github.com/libdns/libdns"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -36,6 +34,7 @@ type Company struct {
 	nameServers []string // the domains of its name servers; one with a leading dot is any part of the name
 	minTTL      int      // seconds
 	exactDelete bool     // its module deletes only the record it is given, read in its code
+	wholeZone   bool     // every change writes the whole zone back
 	open        func(map[string]string) provider
 }
 
@@ -106,6 +105,11 @@ func Open(company string, settings map[string]string, client *http.Client) (*Acc
 			return nil, fmt.Errorf("%w: %s has no setting %s", ErrSettings, c.Label, name)
 		}
 	}
+	if c.Name == "route53" { // its module ends the whole program when this fails
+		if _, err := config.LoadDefaultConfig(context.Background()); err != nil {
+			return nil, fmt.Errorf("%w: the AWS settings of this machine cannot be read", ErrSettings)
+		}
+	}
 	a.provider = c.open(values)
 	if p, ok := a.provider.(*cloudflare.Provider); ok {
 		if client == nil {
@@ -124,6 +128,9 @@ func (a *Account) LimitsRequests() bool {
 	_, ok := a.provider.(*cloudflare.Provider)
 	return ok
 }
+
+// WritesWholeZone reports whether two changes of one zone at the same time lose one of them.
+func (a *Account) WritesWholeZone() bool { return a.company.wholeZone }
 
 type listedName struct{}
 
@@ -208,7 +215,7 @@ func (a *Account) Delete(ctx context.Context, zone string, record Record, others
 	}
 	record = normal(record)
 	before, err := a.List(ctx, zone, record.Name)
-	if err != nil {
+	if err != nil || !slices.Contains(before, record) {
 		return err
 	}
 	before = slices.DeleteFunc(before, func(r Record) bool { return r.Type != record.Type })
@@ -222,7 +229,7 @@ func (a *Account) Delete(ctx context.Context, zone string, record Record, others
 			return fmt.Errorf("%w: %s %s", ErrOthersRecords, record.Type, record.Name)
 		}
 	}
-	err = remove() // also when it is not listed: some companies list a new record late
+	err = remove()
 	if err == nil && len(needed) == 0 {
 		return nil
 	}
@@ -233,7 +240,7 @@ func (a *Account) Delete(ctx context.Context, zone string, record Record, others
 	if listErr != nil {
 		return errors.Join(err, listErr)
 	}
-	if err != nil && !slices.Contains(now, record) && (slices.Contains(before, record) || !lost(err)) {
+	if !slices.Contains(now, record) {
 		err = nil // it is gone all the same
 	}
 	failed := []error{err}
@@ -306,7 +313,7 @@ func clean(name string) string {
 type Error struct {
 	Company, Step string
 	Status        int  // the HTTP status that refused it; 0 is not known
-	Lost          bool // no usable answer came: the step may have been done all the same
+	Lost          bool // the step may have been done all the same: no usable answer came, or the module does not say what came
 	reason        string
 	cause         error
 }
@@ -315,11 +322,6 @@ func (e *Error) Error() string { return e.Company + " could not " + e.Step + ": 
 
 // Unwrap is only a timeout or a cancellation.
 func (e *Error) Unwrap() error { return e.cause }
-
-func lost(err error) bool {
-	var failure *Error
-	return errors.As(err, &failure) && failure.Lost
-}
 
 var errUnreadable = errors.New("unreadable answer")
 
@@ -334,20 +336,18 @@ func (a *Account) failure(step string, status int, err error) *Error {
 	if errors.As(err, &answer) {
 		status = answer.HTTPStatusCode()
 	}
-	var network net.Error
-	var syntax *json.SyntaxError
+	failure.Lost = status < 400 || status >= 500 || status == http.StatusRequestTimeout
 	switch {
 	case status >= 400:
-		failure.Status, failure.Lost = status, status >= 500 || status == http.StatusRequestTimeout
-		failure.reason = fmt.Sprintf("it answered with HTTP status %d", status)
+		failure.Status, failure.reason = status, fmt.Sprintf("it answered with HTTP status %d", status)
 	case failure.cause == context.Canceled:
-		failure.Lost, failure.reason = true, "it was stopped"
+		failure.reason = "it was stopped"
 	case failure.cause != nil:
-		failure.Lost, failure.reason = true, "it did not answer in time"
-	case errors.Is(err, errUnreadable) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &network) || errors.As(err, &syntax):
-		failure.Lost, failure.reason = true, "no usable answer came"
+		failure.reason = "it did not answer in time"
+	case errors.Is(err, errUnreadable):
+		failure.reason = "no usable answer came"
 	default:
-		failure.reason = "it refused; check the key and what it may do"
+		failure.reason = "it refused, or no usable answer came; check the key and what it may do"
 	}
 	return failure
 }
@@ -357,6 +357,7 @@ type answerStatus struct{}
 // call runs one request of a module. Some ignore the context or panic on an unexpected answer, so it runs beside the caller and
 // may end after it.
 func (a *Account) call(ctx context.Context, step string, request func(context.Context) ([]libdns.Record, error)) ([]libdns.Record, error) {
+	quietModules()
 	var status atomic.Int32
 	ctx, cancel := context.WithTimeout(context.WithValue(ctx, answerStatus{}, &status), callTimeout)
 	defer cancel()

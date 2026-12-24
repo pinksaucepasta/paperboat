@@ -72,7 +72,7 @@ func PrivateAddress(ip netip.Addr) bool {
 var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
 
 func publicAddress(ip netip.Addr) bool {
-	if !ip.IsValid() || !ip.IsGlobalUnicast() {
+	if _, refused := lanaddr.PublicOnly(ip); refused || !ip.IsGlobalUnicast() {
 		return false
 	}
 	ip = ip.Unmap()
