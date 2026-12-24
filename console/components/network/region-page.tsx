@@ -114,7 +114,7 @@ export function RegionPage({ id }: { id?: string }) {
                   <EmptyTitle>No nodes yet</EmptyTitle>
                   <EmptyDescription>
                     {manage
-                      ? "Add a Linux machine with a public IP address as a node. You run one line on it and choose here what it does: serve your tunnels, relay your connections, or both."
+                      ? "Add a Linux machine with a public IP address as a node. You run one command on it and choose here what it does: serve your tunnels, relay your connections, or both."
                       : "An owner or admin of the team can add one."}
                   </EmptyDescription>
                 </EmptyHeader>
