@@ -131,7 +131,8 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
       <EmptyContent>{newButton}</EmptyContent>
     </Empty>
   )
-  if (!filtered && (everything === undefined ? (query.isPending || undecided) && lastEmpty === 1 : everything === 0)) return empty
+  if (!filtered && (everything === undefined ? (query.isPending || undecided) && lastEmpty === 1 : everything === 0))
+    return empty
 
   const list = (
     <section className="flex flex-col gap-3">
@@ -153,7 +154,10 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
         ]}
       >
         {query.data && (
-          <span data-tunnel-counts className="min-w-52 text-xs whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden">
+          <span
+            data-tunnel-counts
+            className="min-w-52 text-xs whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden"
+          >
             {formatCount(query.data.counts.live)} live
             {query.data.counts.paused > 0 && ` · ${formatCount(query.data.counts.paused)} paused`}
             {ended !== undefined && ` · ${formatCount(ended)} ended`}
@@ -173,14 +177,14 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
             <col className="w-14" />
           </colgroup>
           <ListHead>
-              <th>Tunnel</th>
-              <th className="hidden lg:table-cell">Address</th>
-              <th className="hidden xl:table-cell">Type</th>
-              <th className="hidden xl:table-cell">{scope ? "Forwards to" : "Machine"}</th>
-              <th className="hidden min-[1400px]:table-cell">Who can open it</th>
-              <th className="hidden sm:table-cell">Status</th>
-              <th aria-label="Actions" />
-            </ListHead>
+            <th>Tunnel</th>
+            <th className="hidden lg:table-cell">Address</th>
+            <th className="hidden xl:table-cell">Type</th>
+            <th className="hidden xl:table-cell">{scope ? "Forwards to" : "Machine"}</th>
+            <th className="hidden min-[1400px]:table-cell">Who can open it</th>
+            <th className="hidden sm:table-cell">Status</th>
+            <th aria-label="Actions" />
+          </ListHead>
           <tbody className="divide-y divide-divider border-b border-divider">
             {query.isPending || undecided ? (
               <TableRowsSkeleton
@@ -248,7 +252,16 @@ function NoRows({
   )
 }
 
-const typeNames: Record<string, string> = { http: "Web", https: "Web", h2c: "Web", unix: "Web", tls: "TLS", tcp: "TCP", udp: "UDP", file: "File" }
+const typeNames: Record<string, string> = {
+  http: "Web",
+  https: "Web",
+  h2c: "Web",
+  unix: "Web",
+  tls: "TLS",
+  tcp: "TCP",
+  udp: "UDP",
+  file: "File",
+}
 
 /** What it serves: "Web", "TCP", or "TCP + UDP" for one that does both. */
 const typeOf = (tunnel: Tunnel) =>
@@ -288,7 +301,9 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
         >
           <td>
             {/* The long answer goes on a line of its own, whole. */}
-            <span className={cn("flex min-w-0 items-center gap-2", link.open_to_access_rules && "max-[1399px]:flex-wrap")}>
+            <span
+              className={cn("flex min-w-0 items-center gap-2", link.open_to_access_rules && "max-[1399px]:flex-wrap")}
+            >
               <Link
                 href={`/tunnels/${encodeURIComponent(link.id)}`}
                 className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
@@ -307,7 +322,9 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
                   variant="outline"
                   className={cn(
                     "font-normal text-muted-foreground min-[1400px]:hidden",
-                    link.open_to_access_rules ? "h-auto max-w-full justify-start text-left whitespace-normal" : "trim-cap",
+                    link.open_to_access_rules
+                      ? "h-auto max-w-full justify-start text-left whitespace-normal"
+                      : "trim-cap",
                   )}
                 >
                   {who}
@@ -317,7 +334,11 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
           </td>
           <td className="hidden lg:table-cell">
             {address && (
-              <CopyText value={hostOf(address)} title={hostOf(address)} className="font-mono text-xs text-muted-foreground" />
+              <CopyText
+                value={hostOf(address)}
+                title={hostOf(address)}
+                className="font-mono text-xs text-muted-foreground"
+              />
             )}
           </td>
           <td className="hidden whitespace-nowrap xl:table-cell">{type}</td>
@@ -331,7 +352,13 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
             )}
           </td>
           {/* Nobody can open what has ended. */}
-          <td className={cn("hidden text-muted-foreground min-[1400px]:table-cell", !link.open_to_access_rules && "truncate")} title={who}>
+          <td
+            className={cn(
+              "hidden text-muted-foreground min-[1400px]:table-cell",
+              !link.open_to_access_rules && "truncate",
+            )}
+            title={who}
+          >
             {(open || address) && who}
           </td>
           <td className="hidden text-muted-foreground sm:table-cell">

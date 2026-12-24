@@ -22,7 +22,10 @@ test("TCP and UDP of one service at one port are one row", () => {
 
 test("they stay two rows where the service, the port or the state differs", () => {
   const two = (over: object) => portRows([route("t", "tcp"), route("u", "udp", over)])
-  expect(two({ origin: { scheme: "udp", address: "localhost:19132" } }).map(portService)).toEqual(["TCP localhost:25565", "UDP localhost:19132"])
+  expect(two({ origin: { scheme: "udp", address: "localhost:19132" } }).map(portService)).toEqual([
+    "TCP localhost:25565",
+    "UDP localhost:19132",
+  ])
   expect(two({ public_udp_port: 24568 })).toHaveLength(2)
   expect(two({ desired_state: "disabled" })).toHaveLength(2)
 })

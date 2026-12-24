@@ -2,7 +2,16 @@
 
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
-import { ApiError, checked, confirmSession, currentPage, idempotencyKey, send, type Data, type Schemas } from "@/lib/api"
+import {
+  ApiError,
+  checked,
+  confirmSession,
+  currentPage,
+  idempotencyKey,
+  send,
+  type Data,
+  type Schemas,
+} from "@/lib/api"
 import { keepWithinWorkspace, queryKeys } from "@/lib/query-keys"
 
 // Workspace policy and API tokens: types from the OpenAPI document; contract: shared/policy/README.md "HTTP API".
@@ -144,11 +153,9 @@ export const policyVersionsQuery = (workspace: string) =>
     queryKey: ["policy", workspace, "versions"],
     queryFn: async ({ pageParam, signal }) => {
       const query = new URLSearchParams({ limit: "50", ...(pageParam && { cursor: pageParam }) })
-      return call<Schemas["PolicyVersionsPage"]>(
-        "Loading the history",
-        `${ws(workspace)}/policy/versions?${query}`,
-        { signal },
-      )
+      return call<Schemas["PolicyVersionsPage"]>("Loading the history", `${ws(workspace)}/policy/versions?${query}`, {
+        signal,
+      })
     },
     initialPageParam: "",
     getNextPageParam: (page) => page.next_cursor || undefined,
@@ -179,7 +186,15 @@ export function restorePolicy(
 
 export function explainPolicy(
   workspace: string,
-  fields: { policy?: string; src?: string; dst?: string; action?: string; port?: number; api_token?: string; recipe?: string },
+  fields: {
+    policy?: string
+    src?: string
+    dst?: string
+    action?: string
+    port?: number
+    api_token?: string
+    recipe?: string
+  },
 ) {
   return call<Explanation>("Testing access", `${ws(workspace)}/policy/explain`, { method: "POST", json: fields })
 }
@@ -204,7 +219,12 @@ export const reachableMachines = (access: Schemas["PolicyAccess"][]) => [
 export function reachableTargets(access: Schemas["PolicyAccess"][]) {
   const rows = new Map<string, { action: string; ports?: string }[]>()
   for (const { target, action, ports } of access) {
-    const name = target === "env:team" ? "Team ENV" : target.replace(/^machine:/, "").replace(/^(service|tunnel):/, (_, kind) => (kind === "service" ? "service " : "tunnel "))
+    const name =
+      target === "env:team"
+        ? "Team ENV"
+        : target
+            .replace(/^machine:/, "")
+            .replace(/^(service|tunnel):/, (_, kind) => (kind === "service" ? "service " : "tunnel "))
     const actions = rows.get(name) ?? []
     if (!actions.some((entry) => entry.action === action)) actions.push({ action, ports })
     rows.set(name, actions)
@@ -220,7 +240,12 @@ export const apiTokensQuery = (workspace: string, state: "active" | "ended", q =
   infiniteQueryOptions({
     queryKey: queryKeys.apiTokens(workspace, state, q),
     queryFn: async ({ pageParam, signal }) => {
-      const query = new URLSearchParams({ limit: "50", state, ...(q && { q }), ...(pageParam && { cursor: pageParam }) })
+      const query = new URLSearchParams({
+        limit: "50",
+        state,
+        ...(q && { q }),
+        ...(pageParam && { cursor: pageParam }),
+      })
       return call<Data<"/v1/workspaces/{ws}/api-tokens">>(
         "Loading API tokens",
         `${ws(workspace)}/api-tokens?${query}`,
@@ -245,9 +270,13 @@ export function createApiToken(
 }
 
 export function revokeApiToken(workspace: string, id: string) {
-  return call<Data<"/v1/workspaces/{ws}/api-tokens/{id}", "delete">>("Revoking the token", `${ws(workspace)}/api-tokens/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-  })
+  return call<Data<"/v1/workspaces/{ws}/api-tokens/{id}", "delete">>(
+    "Revoking the token",
+    `${ws(workspace)}/api-tokens/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+    },
+  )
 }
 
 /** Machine actions in the order the console lists them; `*` is all of them. */

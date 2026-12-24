@@ -48,6 +48,4 @@ export function savedViewers(policy: ViewerPolicyView): string[] {
 
 /** The policy that saves this list: an empty one leaves only the owner. Nothing here makes a resource public. */
 export const viewerMutation = (list: string[]) =>
-  list.length
-    ? { audience: "specific_emails" as const, allowed_emails: list }
-    : { audience: "owner" as const }
+  list.length ? { audience: "specific_emails" as const, allowed_emails: list } : { audience: "owner" as const }

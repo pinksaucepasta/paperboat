@@ -25,10 +25,7 @@ export function WorkspaceSwitcher() {
   }
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={setOpen}
-    >
+    <Popover open={open} onOpenChange={setOpen}>
       <CrumbPickerTrigger>
         <WorkspaceAvatar name={current.name} />
         <span className="hidden max-w-40 truncate-x trim-cap sm:inline">{current.name}</span>

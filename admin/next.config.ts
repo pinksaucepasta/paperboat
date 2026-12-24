@@ -11,7 +11,9 @@ const release =
   process.env.SENTRY_RELEASE ||
   (() => {
     try {
-      return execSync("git rev-parse HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim()
+      return execSync("git rev-parse HEAD", { stdio: ["ignore", "pipe", "ignore"] })
+        .toString()
+        .trim()
     } catch {
       return undefined
     }

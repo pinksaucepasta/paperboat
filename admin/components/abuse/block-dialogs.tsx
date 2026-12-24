@@ -13,10 +13,17 @@ export const isIP = (text: string) => /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f
 export const isAddress = (text: string) => /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(text)
 
 /** Take a tunnel's address off the internet; `report` closes the abuse report it answers. */
-export function BlockAddressDialog({ address, report, ...control }: { address: string; report?: string } & DialogControl) {
+export function BlockAddressDialog({
+  address,
+  report,
+  ...control
+}: { address: string; report?: string } & DialogControl) {
   const [legal, setLegal] = useState(false)
   // An address blocked before keeps its row: the block continues from there.
-  const before = useApiQuery<Data<"/v1/admin/blocks">>(["blocks-of", address], `/v1/admin/blocks?state=ended&q=${encodeURIComponent(address)}`)
+  const before = useApiQuery<Data<"/v1/admin/blocks">>(
+    ["blocks-of", address],
+    `/v1/admin/blocks?state=ended&q=${encodeURIComponent(address)}`,
+  )
   const revision = before.data?.blocks.find((b) => b.kind === "address" && b.value === address)?.revision ?? 1
   return (
     <ActionDialog
@@ -31,7 +38,13 @@ export function BlockAddressDialog({ address, report, ...control }: { address: s
       confirmName={address}
       submitLabel="Block"
       valid={!before.isPending}
-      run={(h) => operatorAction("POST", `/v1/admin/publications/${encodeURIComponent(address)}/block`, h, { revision, legal, ...(report && { report_id: report }) })}
+      run={(h) =>
+        operatorAction("POST", `/v1/admin/publications/${encodeURIComponent(address)}/block`, h, {
+          revision,
+          legal,
+          ...(report && { report_id: report }),
+        })
+      }
     >
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={legal} onCheckedChange={(v) => setLegal(v === true)} />A court or authority asked for it
@@ -66,12 +79,29 @@ export function BlockIPDialog({ address, ...control }: { address: string } & Dia
 export function BlockDialog({ admin, ...control }: { /** Only admins block IPs. */ admin: boolean } & DialogControl) {
   const [typed, setTyped] = useState("")
   const [chosen, setChosen] = useState("")
-  if (chosen) return isIP(chosen) ? <BlockIPDialog {...control} address={chosen} /> : <BlockAddressDialog {...control} address={chosen} />
-  const value = typed.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^([^/]*[a-z][^/]*)\/.*$/, "$1")
+  if (chosen)
+    return isIP(chosen) ? (
+      <BlockIPDialog {...control} address={chosen} />
+    ) : (
+      <BlockAddressDialog {...control} address={chosen} />
+    )
+  const value = typed
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^([^/]*[a-z][^/]*)\/.*$/, "$1")
   const ip = isIP(value)
   const ok = isAddress(value) || (ip && admin)
   return (
-    <ActionDialog {...control} title="Block an address or IP" target="block" submitLabel="Continue" valid={ok} keepOpen run={async () => setChosen(value)}>
+    <ActionDialog
+      {...control}
+      title="Block an address or IP"
+      target="block"
+      submitLabel="Continue"
+      valid={ok}
+      keepOpen
+      run={async () => setChosen(value)}
+    >
       <TextField
         label={admin ? "Address or IP" : "Address"}
         value={typed}
@@ -80,7 +110,11 @@ export function BlockDialog({ admin, ...control }: { /** Only admins block IPs. 
         spellCheck={false}
         placeholder={admin ? "shop.example.com or 203.0.113.0/24" : "shop.example.com"}
         wrong={ip && !admin}
-        hint={ip && !admin ? "Only an admin can block an IP." : "The address of a tunnel blocks that tunnel; an IP or range blocks sign-ins from it."}
+        hint={
+          ip && !admin
+            ? "Only an admin can block an IP."
+            : "The address of a tunnel blocks that tunnel; an IP or range blocks sign-ins from it."
+        }
       />
     </ActionDialog>
   )

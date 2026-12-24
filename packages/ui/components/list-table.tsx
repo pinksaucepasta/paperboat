@@ -18,7 +18,10 @@ export function ListHead({ children }: { children: React.ReactNode }) {
 export function ListRow({ className, ...props }: React.ComponentProps<"tr">) {
   return (
     <tr
-      className={cn("group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3", className)}
+      className={cn(
+        "group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3",
+        className,
+      )}
       {...props}
     />
   )

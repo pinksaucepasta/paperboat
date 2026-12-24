@@ -45,7 +45,12 @@ test("every event carries the app, the session and the client class, never a que
   await settled()
   const [view, event] = sent.map((s) => s.body.properties as Record<string, string>)
   expect(sent[0].body.event).toBe("$pageview")
-  expect(view).toMatchObject({ app: "console", $pathname: "/machines/[machineId]", $current_url: "https://console.example.test/machines/[machineId]", $referring_domain: "www.example.test" })
+  expect(view).toMatchObject({
+    app: "console",
+    $pathname: "/machines/[machineId]",
+    $current_url: "https://console.example.test/machines/[machineId]",
+    $referring_domain: "www.example.test",
+  })
   expect(view.$session_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   expect(event.$session_id).toBe(view.$session_id)
   expect(event.$pathname).toBe("/machines/[machineId]")
@@ -56,17 +61,27 @@ test("every event carries the app, the session and the client class, never a que
 })
 
 test("route templates hide ids and names but keep the tab", () => {
-  expect(routePath("/machines/m_123/terminals", { machineId: "m_123", tab: "terminals" })).toBe("/machines/[machineId]/terminals")
+  expect(routePath("/machines/m_123/terminals", { machineId: "m_123", tab: "terminals" })).toBe(
+    "/machines/[machineId]/terminals",
+  )
   expect(routePath("/recipes/my-recipe/edit", { name: "my-recipe" })).toBe("/recipes/[name]/edit")
   // A name that is a prefix of a static segment, or has characters the URL encodes, still never leaks.
   expect(routePath("/recipes/recipe/edit", { name: "recipe" })).not.toContain("recipe/edit")
   expect(routePath("/recipes/my%20recipe/edit", { name: "my recipe" })).toBe("/recipes/[name]/edit")
-  expect(routePath("/machines/m1/terminals", { machineId: "m1", tab: "terminals" })).toBe("/machines/[machineId]/terminals")
+  expect(routePath("/machines/m1/terminals", { machineId: "m1", tab: "terminals" })).toBe(
+    "/machines/[machineId]/terminals",
+  )
 })
 
 test("browser, OS and device class come from the user agent", () => {
-  expect(client("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36")).toEqual({ $browser: "Chrome", $os: "Linux", $device_type: "Desktop" })
-  expect(client("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit Version/17 Mobile Safari/604")).toEqual({ $browser: "Safari", $os: "iOS", $device_type: "Mobile" })
+  expect(client("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36")).toEqual({
+    $browser: "Chrome",
+    $os: "Linux",
+    $device_type: "Desktop",
+  })
+  expect(
+    client("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit Version/17 Mobile Safari/604"),
+  ).toEqual({ $browser: "Safari", $os: "iOS", $device_type: "Mobile" })
   expect(client("Mozilla/5.0 (Windows NT 10.0) Chrome/130 Safari/537 Edg/130").$browser).toBe("Microsoft Edge")
 })
 

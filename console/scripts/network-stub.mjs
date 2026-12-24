@@ -95,8 +95,19 @@ const managed = [
 ]
 const role = { on: true, ready: true }
 const server = (id, name, address, over = {}) => ({
-  server_id: `srv_${id}`, id, name, region: "home-lab", address, created_at: iso(86_400_000), last_seen_at: iso(20_000), paired: true,
-  version: "1.4.2", tunnels: role, relay: role, ports: { rules: [], checked_at: iso(60_000), checking: false }, ...over,
+  server_id: `srv_${id}`,
+  id,
+  name,
+  region: "home-lab",
+  address,
+  created_at: iso(86_400_000),
+  last_seen_at: iso(20_000),
+  paired: true,
+  version: "1.4.2",
+  tunnels: role,
+  relay: role,
+  ports: { rules: [], checked_at: iso(60_000), checking: false },
+  ...over,
 })
 
 export async function startNetworkStub() {
@@ -107,11 +118,29 @@ export async function startNetworkStub() {
     ],
     services: [
       service("svc1", "jellyfin", "port", { port: 8096 }),
-      service("svc2", "nas", "host", { target: "192.168.1.20", ports: "22,80,445,5432", address: "127.100.128.7", mac: "00:11:22:33:44:20" }),
+      service("svc2", "nas", "host", {
+        target: "192.168.1.20",
+        ports: "22,80,445,5432",
+        address: "127.100.128.7",
+        mac: "00:11:22:33:44:20",
+      }),
       service("svc3", "office", "subnet", { target: "192.168.1.0/24", ports: "" }),
-      service("svc4", "grafana", "port", { port: 3000, scope: "all_machines", machine_id: undefined, machine_alias: undefined, reachable_by_you: false }),
+      service("svc4", "grafana", "port", {
+        port: 3000,
+        scope: "all_machines",
+        machine_id: undefined,
+        machine_alias: undefined,
+        reachable_by_you: false,
+      }),
       service("svc5", "notes", "port", { port: 8080, scope: "top_level" }),
-      service("svc6", "db", "host", { workspace: "acme", target: "10.0.0.5", ports: "5432", address: "127.100.129.2", created_by: { id: "usr_2", display_name: "Bo" }, reachable_by_you: false }),
+      service("svc6", "db", "host", {
+        workspace: "acme",
+        target: "10.0.0.5",
+        ports: "5432",
+        address: "127.100.129.2",
+        created_by: { id: "usr_2", display_name: "Bo" },
+        reachable_by_you: false,
+      }),
     ],
     hosts: [
       subnetHost(20, "nas", "22,80,445"),
@@ -120,7 +149,10 @@ export async function startNetworkStub() {
       subnetHost(64, "raspberrypi", "22,8123"),
     ],
     neighbors: [
-      neighbor(20, ["nas.local"], "Synology", [["_ssh._tcp", 22], ["_smb._tcp", 445]]),
+      neighbor(20, ["nas.local"], "Synology", [
+        ["_ssh._tcp", 22],
+        ["_smb._tcp", 445],
+      ]),
       neighbor(31, ["Office Printer.local"], "Brother", [["_ipp._tcp", 631]]),
       neighbor(50, [], "Raspberry Pi"),
       neighbor(77, []),
@@ -130,7 +162,8 @@ export async function startNetworkStub() {
     listening: [3000, 5432, 8080, 8096, 11434],
     online: true,
     exit: false,
-    policy: '{\n  // Who can use what.\n  "allow_private_access": true,\n  "rules": [\n    {"src": ["role:member"], "dst": ["machine:*"], "allow": ["terminal"]},\n  ],\n}\n',
+    policy:
+      '{\n  // Who can use what.\n  "allow_private_access": true,\n  "rules": [\n    {"src": ["role:member"], "dst": ["machine:*"], "allow": ["terminal"]},\n  ],\n}\n',
     // What the browser asked for, to count requests per screen.
     requests: [],
     alias: "homelab",
@@ -177,7 +210,13 @@ export async function startNetworkStub() {
   }
   const ownDomain = () => {
     const record = (name, type, value, purpose, ready) => ({
-      name, type, value, purpose, required: true, observed_values: ready ? [value] : [], record_status: ready ? "verified" : "missing",
+      name,
+      type,
+      value,
+      purpose,
+      required: true,
+      observed_values: ready ? [value] : [],
+      record_status: ready ? "verified" : "missing",
     })
     const { hostname, ready } = state.own
     return filled("domains/x", {
@@ -198,7 +237,8 @@ export async function startNetworkStub() {
   }
   const refuse = (response, status, code, message) => json(response, status, { error: { code, message } })
   const discovery = () => {
-    if (state.scan.state === "pending" && Date.now() > state.scan.until) state.scan = { state: "done", finished_at: iso() }
+    if (state.scan.state === "pending" && Date.now() > state.scan.until)
+      state.scan = { state: "done", finished_at: iso() }
     const found = state.scan.finished_at ? state.neighbors : []
     return {
       state: state.scan.state,
@@ -210,7 +250,11 @@ export async function startNetworkStub() {
       }),
     }
   }
-  const others = () => [["m2", "victus", true], ["m3", "old-laptop", false]].map(([id, alias, online]) => ({ ...machine(), id, alias, name: alias, online, exit_node_offered: false }))
+  const others = () =>
+    [
+      ["m2", "victus", true],
+      ["m3", "old-laptop", false],
+    ].map(([id, alias, online]) => ({ ...machine(), id, alias, name: alias, online, exit_node_offered: false }))
   const regions = () =>
     state.noRegions
       ? []
@@ -256,7 +300,11 @@ export async function startNetworkStub() {
         return ok(response, {
           items: [
             {
-              id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" },
+              id: "personal",
+              name: "Personal",
+              kind: "personal",
+              role: "owner",
+              default_access: { tunnels: "public" },
               ...(state.own && { private_domain: state.own.hostname, private_domain_ready: state.own.ready }),
             },
             { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { tunnels: "public" } },
@@ -289,11 +337,19 @@ export async function startNetworkStub() {
         return ok(response, { mode: path.endsWith("tunnel") ? "managed-only" : "mixed", installation_ids: [] })
       if (path === "selfhost/regions") return ok(response, regions())
       if (path === "selfhost/servers") return ok(response, state.noRegions ? [] : state.servers)
-      if (path === "selfhost/installations") return ok(response, { installations: [], pagination: page(), counts: { ready: 0, enrolled: 0, pending: 0 } }) // no pool of your own
+      if (path === "selfhost/installations")
+        return ok(response, { installations: [], pagination: page(), counts: { ready: 0, enrolled: 0, pending: 0 } }) // no pool of your own
       if (path === "domains")
         return ok(response, {
           items: [
-            filled("domains/x", { id: "d1", hostname: "dev.example.test", purpose: "tunnels", state: "verified", used_by: [], used_by_others: 0 }),
+            filled("domains/x", {
+              id: "d1",
+              hostname: "dev.example.test",
+              purpose: "tunnels",
+              state: "verified",
+              used_by: [],
+              used_by_others: 0,
+            }),
             ...(state.own ? [ownDomain()] : []),
           ],
           pagination: page(1),
@@ -315,7 +371,9 @@ export async function startNetworkStub() {
         return ok(response, { items, total: items.length, pagination: page(items.length) })
       }
       if (path === "machine-services") {
-        const own = state.services.filter((s) => s.workspace === "personal" && s.kind === "port" && s.machine_id === "m1")
+        const own = state.services.filter(
+          (s) => s.workspace === "personal" && s.kind === "port" && s.machine_id === "m1",
+        )
         const names = (scope) => own.filter((s) => s.scope === scope).map(({ name, port }) => ({ name, port }))
         const item = {
           machine_id: "m1",
@@ -325,7 +383,9 @@ export async function startNetworkStub() {
           policy_generation: 1,
           announcement_generation: 1,
           expires_at: iso(-60_000),
-          services: state.listening.flatMap((port) => ["ipv4", "ipv6"].map((address_family) => ({ port, address_family }))),
+          services: state.listening.flatMap((port) =>
+            ["ipv4", "ipv6"].map((address_family) => ({ port, address_family })),
+          ),
           udp_services: [],
           port_names: names("machine"),
           top_level_names: names("top_level"),
@@ -337,16 +397,29 @@ export async function startNetworkStub() {
       }
       if (path === "machines/m1/discovered") return ok(response, discovery())
       if (/^workspaces\/[^/]+\/policy$/.test(path))
-        return ok(response, { ...answerFor(path), policy: state.policy, version: 3, can_edit: "all", updated_at: iso(60_000) })
+        return ok(response, {
+          ...answerFor(path),
+          policy: state.policy,
+          version: 3,
+          can_edit: "all",
+          updated_at: iso(60_000),
+        })
       if (path === "machines") {
         // No recipe machines, so that tab is not there.
         const items = url.searchParams.get("source") === "recipe" ? [] : [machine(), ...others()]
         return ok(response, { items, pagination: page(items.length), total: items.length, next_cursor: "" })
       }
       if (path === "machines/summary")
-        return ok(response, { total: 3, by_state: { online: 2, offline: 1, pending: 0 }, by_platform: { linux: 3, macos: 0, windows: 0, android: 0 } })
+        return ok(response, {
+          total: 3,
+          by_state: { online: 2, offline: 1, pending: 0 },
+          by_platform: { linux: 3, macos: 0, windows: 0, android: 0 },
+        })
       if (path === "usage") {
-        const by_path = [{ mode: "relay", hosting: "managed", upload_bytes: 40e6, download_bytes: 60e6 }, { mode: "direct", hosting: "peer", upload_bytes: 5e6, download_bytes: 9e6 }]
+        const by_path = [
+          { mode: "relay", hosting: "managed", upload_bytes: 40e6, download_bytes: 60e6 },
+          { mode: "direct", hosting: "peer", upload_bytes: 5e6, download_bytes: 9e6 },
+        ]
         return ok(response, { ...answerFor(path), totals: { upload_bytes: 45e6, download_bytes: 69e6, by_path } })
       }
       if (path === "machines/m1") return ok(response, machine())
@@ -375,14 +448,32 @@ export async function startNetworkStub() {
     if (method === "POST" && path === "services") {
       const body = await read(request)
       const same = (n) =>
-        n.workspace === workspace && n.scope === (body.scope ?? "machine") && n.name === body.name && n.machine_id === body.machine_id
+        n.workspace === workspace &&
+        n.scope === (body.scope ?? "machine") &&
+        n.name === body.name &&
+        n.machine_id === body.machine_id
       const found = state.services.find(same)
       if (found && (found.kind !== body.kind || found.target !== body.target))
-        return refuse(response, 409, "name_taken", `The name ${body.name} is already used by the ${found.kind} ${found.target ?? found.port} service. Choose another name, or unpublish that service first.`)
-      const made = found ?? service(`new${++state.counter}`, body.name, body.kind, { workspace, scope: body.scope ?? "machine", created_at: iso() })
+        return refuse(
+          response,
+          409,
+          "name_taken",
+          `The name ${body.name} is already used by the ${found.kind} ${found.target ?? found.port} service. Choose another name, or unpublish that service first.`,
+        )
+      const made =
+        found ??
+        service(`new${++state.counter}`, body.name, body.kind, {
+          workspace,
+          scope: body.scope ?? "machine",
+          created_at: iso(),
+        })
       Object.assign(made, { machine_id: body.machine_id, port: body.port, target: body.target })
       if (body.kind === "host")
-        Object.assign(made, { ports: body.ports ?? "", address: `127.100.128.${200 + state.counter}`, checking: Date.now() + 3_000 })
+        Object.assign(made, {
+          ports: body.ports ?? "",
+          address: `127.100.128.${200 + state.counter}`,
+          checking: Date.now() + 3_000,
+        })
       if (!found) state.services.push(made)
       return ok(response, listed(made))
     }
@@ -390,7 +481,12 @@ export async function startNetworkStub() {
     if (method === "POST" && hosts) {
       const { ip } = await read(request)
       if (!ip.startsWith("192.168.1."))
-        return refuse(response, 422, "not_in_subnet", "That address is not in this published subnet. Use an address inside its range, or publish the host as its own service.")
+        return refuse(
+          response,
+          422,
+          "not_in_subnet",
+          "That address is not in this published subnet. Use an address inside its range, or publish the host as its own service.",
+        )
       const made = subnetHost(Number(ip.split(".")[3]), "", "")
       state.hosts.push(made)
       return ok(response, made)
@@ -410,7 +506,8 @@ export async function startNetworkStub() {
       const { name, add_ports = [], remove_ports = [] } = await read(request)
       if (name) one.name = name
       const kept = (one.ports ?? "").split(",").filter((port) => port && !remove_ports.includes(port))
-      if (one.kind !== "port") one.ports = [...new Set([...kept, ...add_ports])].sort((a, b) => parseInt(a) - parseInt(b)).join(",")
+      if (one.kind !== "port")
+        one.ports = [...new Set([...kept, ...add_ports])].sort((a, b) => parseInt(a) - parseInt(b)).join(",")
       return ok(response, listed(one))
     }
     if (method === "DELETE" && one) {

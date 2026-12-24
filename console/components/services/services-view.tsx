@@ -90,7 +90,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
       : []
   const count = items && items.length + shownExits.length
   const lastRows = useLastCount(`services:${ws}:${machine?.id ?? ""}`, q || type ? undefined : count)
-  const selected = list.data?.items.find((service) => service.id === openId) ?? (fresh?.id === openId ? fresh : undefined)
+  const selected =
+    list.data?.items.find((service) => service.id === openId) ?? (fresh?.id === openId ? fresh : undefined)
   const selectedExit = offered.find((each) => exitId(each.id) === openId)
   const team = workspace?.kind === "team"
   const none = paged.isSuccess && !paged.isPlaceholderData ? paged.data.total === 0 && !offered.length : undefined
@@ -134,29 +135,29 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         <col className="w-12" />
       </colgroup>
       <ListHead>
-          <th>
-            <span className="inline-flex items-center gap-1">
-              <span className="trim-cap">Service</span>
-              <InfoTip label="About services">
-                Something you open by name: an app on a machine, a device or a whole network near it. An exit node is a
-                machine you browse the internet through.
-              </InfoTip>
-            </span>
-          </th>
-          <th className="hidden lg:table-cell">Type</th>
-          <th>
-            <span className="inline-flex items-center gap-1">
-              <span className="trim-cap">Address</span>
-              <InfoTip label="About addresses">
-                The name works everywhere, the IP on computers running pb. The IP for a phone is in the service’s details.
-              </InfoTip>
-            </span>
-          </th>
-          <th className="hidden md:table-cell">Ports</th>
-          {!machine && <th className="hidden xl:table-cell">Machine</th>}
-          {team && <th className="hidden xl:table-cell">Published by</th>}
-          <th aria-label="Actions" />
-        </ListHead>
+        <th>
+          <span className="inline-flex items-center gap-1">
+            <span className="trim-cap">Service</span>
+            <InfoTip label="About services">
+              Something you open by name: an app on a machine, a device or a whole network near it. An exit node is a
+              machine you browse the internet through.
+            </InfoTip>
+          </span>
+        </th>
+        <th className="hidden lg:table-cell">Type</th>
+        <th>
+          <span className="inline-flex items-center gap-1">
+            <span className="trim-cap">Address</span>
+            <InfoTip label="About addresses">
+              The name works everywhere, the IP on computers running pb. The IP for a phone is in the service’s details.
+            </InfoTip>
+          </span>
+        </th>
+        <th className="hidden md:table-cell">Ports</th>
+        {!machine && <th className="hidden xl:table-cell">Machine</th>}
+        {team && <th className="hidden xl:table-cell">Published by</th>}
+        <th aria-label="Actions" />
+      </ListHead>
       <tbody className="divide-y divide-divider border-b border-divider">
         {!items && (
           <TableRowsSkeleton
@@ -175,13 +176,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           />
         )}
         {items?.map((service) => (
-          <Row
-            key={service.id}
-            service={service}
-            machine={machine}
-            team={team}
-            onOpen={() => setOpen(service.id)}
-          />
+          <Row key={service.id} service={service} machine={machine} team={team} onOpen={() => setOpen(service.id)} />
         ))}
         {shownExits.map((each) => (
           <ExitRow
@@ -225,13 +220,11 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               table
             )}
             {list.isError && items && <LoadError what="services" error={list.error} retry={() => list.refetch()} />}
-            {exits.error && !machine && <LoadError what="exit nodes" error={exits.error} retry={() => exits.refetch()} />}
-            {count === 0 && (
-              <p className="py-12 text-center text-sm text-muted-foreground">No services match</p>
+            {exits.error && !machine && (
+              <LoadError what="exit nodes" error={exits.error} retry={() => exits.refetch()} />
             )}
-            {list.data && (
-              <ListPager page={page} size={cursorPageSize} total={total} go={pages.go} />
-            )}
+            {count === 0 && <p className="py-12 text-center text-sm text-muted-foreground">No services match</p>}
+            {list.data && <ListPager page={page} size={cursorPageSize} total={total} go={pages.go} />}
           </div>
         </>
       )}
@@ -283,7 +276,7 @@ function TypeCell({ type }: { type: ServiceType }) {
     <td className="hidden lg:table-cell">
       <span className="flex items-center gap-2 text-muted-foreground">
         <TypeIcon className="size-4 shrink-0" />
-        <span className="trim-cap whitespace-nowrap">{label}</span>
+        <span className="whitespace-nowrap trim-cap">{label}</span>
       </span>
     </td>
   )
@@ -320,23 +313,19 @@ function Row({
   // The workspace's list has no machine for its rows; a device that can be woken asks for its sharing machine.
   const sharing = useMachine(service.mac ? service.machine_id : null).data
   const url = browserUrl(service)
-  const ssh =
-    service.address && connectLines(service.address, service.ports).find((line) => line.port === 22)?.text
+  const ssh = service.address && connectLines(service.address, service.ports).find((line) => line.port === 22)?.text
   // A machine's own port is reached at the machine's address, which only the machine's page has.
-  const address = service.address ?? (machine?.assigned_ip && service.port ? `${machine.assigned_ip}:${service.port}` : undefined)
+  const address =
+    service.address ?? (machine?.assigned_ip && service.port ? `${machine.assigned_ip}:${service.port}` : undefined)
   const denied = service.scope !== "all_machines" && !service.reachable_by_you
   const entries: Entry[] = [
-    ...(ssh
-      ? [entry("Copy ssh command", TerminalWindowIcon, () => void copyWithToast(ssh, "Command"))]
-      : []),
-    ...(service.kind === "subnet" ? [] : [entry("Copy name", CopyIcon, () => void copyWithToast(service.fqdn, "Name"))]),
+    ...(ssh ? [entry("Copy ssh command", TerminalWindowIcon, () => void copyWithToast(ssh, "Command"))] : []),
+    ...(service.kind === "subnet"
+      ? []
+      : [entry("Copy name", CopyIcon, () => void copyWithToast(service.fqdn, "Name"))]),
     ...(url ? [entry("Open in browser", ArrowSquareOutIcon, () => window.open(url, "_blank", "noopener"))] : []),
-    ...(service.kind === "host"
-      ? [entry("Open on port…", ArrowSquareOutIcon, () => setDialog("open-port"))]
-      : []),
-    ...(service.mac
-      ? [{ ...entry("Wake", PowerIcon, () => wake.mutate()), disabled: sharing?.online === false }]
-      : []),
+    ...(service.kind === "host" ? [entry("Open on port…", ArrowSquareOutIcon, () => setDialog("open-port"))] : []),
+    ...(service.mac ? [{ ...entry("Wake", PowerIcon, () => wake.mutate()), disabled: sharing?.online === false }] : []),
     ...(service.can_manage
       ? ([
           ...(service.kind === "subnet" ? [] : [{ kind: "separator" as const }]),
@@ -402,7 +391,11 @@ function Row({
           )}
         </td>
       )}
-      {team && <td className="hidden truncate text-muted-foreground xl:table-cell">{service.created_by.id === me?.id ? "You" : service.created_by.display_name}</td>}
+      {team && (
+        <td className="hidden truncate text-muted-foreground xl:table-cell">
+          {service.created_by.id === me?.id ? "You" : service.created_by.display_name}
+        </td>
+      )}
       <td className="text-right">{actions}</td>
     </ListRow>
   )
@@ -503,7 +496,10 @@ function ExitRow({
           <td className="hidden md:table-cell" />
           {link && (
             <td className="hidden truncate text-muted-foreground xl:table-cell">
-              <Link href={`/machines/${machine.id}/services`} className="relative z-10 hover:text-foreground hover:underline">
+              <Link
+                href={`/machines/${machine.id}/services`}
+                className="relative z-10 hover:text-foreground hover:underline"
+              >
                 {machine.alias}
               </Link>
             </td>

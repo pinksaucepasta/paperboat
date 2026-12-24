@@ -163,7 +163,9 @@ export function TerminalPage({
 export function Frame({ children }: { children: React.ReactNode }) {
   // Under the terminal tabs the page is its pane; alone it is the whole window.
   const tab = useContext(TabHeader)
-  return <div className={cn("flex min-h-0 flex-col bg-background", tab ? "h-full overflow-auto" : "h-svh")}>{children}</div>
+  return (
+    <div className={cn("flex min-h-0 flex-col bg-background", tab ? "h-full overflow-auto" : "h-svh")}>{children}</div>
+  )
 }
 
 /** What a pane under the terminal tabs can do; `zoom` and `close` only when its tab has several. */
@@ -188,12 +190,34 @@ function PaneActions() {
     <div className="flex items-center gap-1">
       {pane.split && (
         <>
-          <Action tool={{ label: "Split right", hint: names.row, icon: <SquareSplitHorizontalIcon />, onClick: () => pane.split!("row") }} />
-          <Action tool={{ label: "Split down", hint: names.column, icon: <SquareSplitVerticalIcon />, onClick: () => pane.split!("column") }} />
+          <Action
+            tool={{
+              label: "Split right",
+              hint: names.row,
+              icon: <SquareSplitHorizontalIcon />,
+              onClick: () => pane.split!("row"),
+            }}
+          />
+          <Action
+            tool={{
+              label: "Split down",
+              hint: names.column,
+              icon: <SquareSplitVerticalIcon />,
+              onClick: () => pane.split!("column"),
+            }}
+          />
         </>
       )}
       {pane.zoom && (
-        <Action tool={{ label: "Zoom pane", hint: names.zoom, pressed: !!pane.zoomed, icon: <SquareIcon />, onClick: pane.zoom }} />
+        <Action
+          tool={{
+            label: "Zoom pane",
+            hint: names.zoom,
+            pressed: !!pane.zoomed,
+            icon: <SquareIcon />,
+            onClick: pane.zoom,
+          }}
+        />
       )}
     </div>
   )
@@ -401,7 +425,13 @@ export function TerminalRoom({
         : connection.recording
           ? "Stop recording"
           : "Start recording",
-      icon: record.isPending ? <CircleNotchIcon className="animate-spin" /> : connection.recording ? <StopIcon /> : <RecordIcon />,
+      icon: record.isPending ? (
+        <CircleNotchIcon className="animate-spin" />
+      ) : connection.recording ? (
+        <StopIcon />
+      ) : (
+        <RecordIcon />
+      ),
       disabled: !attachedNow || record.isPending,
       onClick: () => {
         // Focus stays on this button after a click, so the next Space or Enter typed into the shell would toggle recording.
@@ -548,7 +578,9 @@ export function TerminalRoom({
             <PaneTitle name={name} watching={connection.role === "viewer"} theme={theme} onClose={pane.close} />
           )}
           <div className="relative flex min-h-0 flex-1 flex-col">
-            {searching > 0 && !over && <TerminalSearch search={connection.search} asked={searching} onClose={closeSearch} />}
+            {searching > 0 && !over && (
+              <TerminalSearch search={connection.search} asked={searching} onClose={closeSearch} />
+            )}
             {connection.sizedElsewhere && (
               <Button
                 variant="outline"
@@ -595,7 +627,17 @@ export function TerminalRoom({
 }
 
 /** In a split tab: which terminal this pane is, in its colours, and closing it. */
-function PaneTitle({ name, watching, theme, onClose }: { name: string; watching: boolean; theme: TerminalTheme; onClose: () => void }) {
+function PaneTitle({
+  name,
+  watching,
+  theme,
+  onClose,
+}: {
+  name: string
+  watching: boolean
+  theme: TerminalTheme
+  onClose: () => void
+}) {
   return (
     <div
       className="flex h-6 shrink-0 items-center gap-3 border-b pr-1 pl-3 text-xs"
@@ -643,7 +685,9 @@ function MoreMenu({ tools, people, close }: { tools: (Tool | false)[]; people: T
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button size="icon-lg" variant="ghost" aria-label="More" className="-mr-2 text-muted-foreground sm:hidden" />}
+        render={
+          <Button size="icon-lg" variant="ghost" aria-label="More" className="-mr-2 text-muted-foreground sm:hidden" />
+        }
       >
         <DotsThreeVerticalIcon />
       </DropdownMenuTrigger>

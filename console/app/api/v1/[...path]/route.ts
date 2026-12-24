@@ -24,12 +24,14 @@ const segment = /^[A-Za-z0-9_.:@~-]{1,256}$/
  * control plane authenticates these writes by the console origin and the terminal's own guest cookie or
  * the share, not a session or CSRF token. Only these exact routes skip the session-backed CSRF step.
  */
-const guestWrites = /^(terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)|recording-shares\/[A-Za-z0-9_-]{1,64}\/open)$/
+const guestWrites =
+  /^(terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)|recording-shares\/[A-Za-z0-9_-]{1,64}\/open)$/
 /**
  * Signing in to a server with its own accounts: these writes may come before there is a session, so they pass without a
  * CSRF token when there is none. The control plane checks the console origin, and counts tries per visitor address.
  */
-const signInWrites = /^auth\/(password\/(sign-in|sign-up|forgot)|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
+const signInWrites =
+  /^auth\/(password\/(sign-in|sign-up|forgot)|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
 const forwardedRequestHeaders = ["accept", "content-type", "idempotency-key", "if-match", "last-event-id"]
 const forwardedResponseHeaders = [
   "support-reference",
@@ -88,7 +90,8 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
   let issued: Response | undefined
   const signingIn = unsafe && signInWrites.test(path.join("/"))
   // The server limits sign-in tries and applies its address rules by the visitor's address, not the console's.
-  if (unsafe) for (const [name, value] of Object.entries(consoleClientIpHeaders(request.headers))) headers.set(name, value)
+  if (unsafe)
+    for (const [name, value] of Object.entries(consoleClientIpHeaders(request.headers))) headers.set(name, value)
   if (unsafe && guestWrites.test(path.join("/"))) {
     headers.set("origin", consoleOrigin())
   } else if (unsafe) {
@@ -151,7 +154,8 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
   }
   outageOver("relay-upstream")
   // Maintenance is switched on by us, not a failure.
-  if (!(await maintenanceFrom(upstream))) logFailure(reference, upstream.status, request.method, path, upstream.headers.get("request-id"))
+  if (!(await maintenanceFrom(upstream)))
+    logFailure(reference, upstream.status, request.method, path, upstream.headers.get("request-id"))
 
   const response = answer(upstream, reference)
   if (issued) relayCookies(issued, response)

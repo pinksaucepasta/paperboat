@@ -95,7 +95,10 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     refetchInterval: 60_000, // machines that don't sync change only when someone sets them up
     enabled: Boolean(workspace) && !scope,
   })
-  const conflicts = useApiQuery({ ...configStatusQuery({ workspace: ws, state: "conflict" }), enabled: Boolean(workspace) && !scope })
+  const conflicts = useApiQuery({
+    ...configStatusQuery({ workspace: ws, state: "conflict" }),
+    enabled: Boolean(workspace) && !scope,
+  })
   const environments = status.data?.items ?? []
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
@@ -267,14 +270,14 @@ function MachineTable(props: {
           <col className="hidden w-36 sm:table-column" />
         </colgroup>
         <ListHead>
-            <th>Machine</th>
-            <th className="hidden md:table-cell">Repository</th>
-            <th className="hidden xl:table-cell">Direction</th>
-            <th className="hidden xl:table-cell">Chosen by</th>
-            <th className="hidden text-right sm:table-cell">Files</th>
-            <th>Status</th>
-            <th className="hidden sm:table-cell">Last synced</th>
-          </ListHead>
+          <th>Machine</th>
+          <th className="hidden md:table-cell">Repository</th>
+          <th className="hidden xl:table-cell">Direction</th>
+          <th className="hidden xl:table-cell">Chosen by</th>
+          <th className="hidden text-right sm:table-cell">Files</th>
+          <th>Status</th>
+          <th className="hidden sm:table-cell">Last synced</th>
+        </ListHead>
         <tbody className="divide-y divide-divider border-b border-divider">
           {loading && (
             <TableRowsSkeleton
@@ -299,15 +302,17 @@ function MachineTable(props: {
               >
                 <td>
                   <span className="flex min-w-0 items-center gap-2">
-                  <Link
-                    href={`/machines/${encodeURIComponent(environment.machine_id)}/config`}
-                    className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
-                  >
-                    {environment.alias}
-                  </Link>
+                    <Link
+                      href={`/machines/${encodeURIComponent(environment.machine_id)}/config`}
+                      className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
+                    >
+                      {environment.alias}
+                    </Link>
                     <HoverTip
                       label={state.label}
-                      content={<StatusDot online={state.ok} warn={state.attention} bad={state.danger} letters="small" />}
+                      content={
+                        <StatusDot online={state.ok} warn={state.attention} bad={state.danger} letters="small" />
+                      }
                     />
                   </span>
                 </td>
@@ -369,8 +374,7 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   // Keeping one side of a conflict is explained once, above the conflicts.
   const actions = actionLabels(
     (environment.recovery_actions ?? []).filter(
-      (action) =>
-        !(locked && action === "choose_repository") && !(conflicts.length && action.startsWith("keep_")),
+      (action) => !(locked && action === "choose_repository") && !(conflicts.length && action.startsWith("keep_")),
     ),
   )
   const detail = errorDetail(environment)

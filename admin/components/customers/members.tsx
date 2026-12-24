@@ -9,7 +9,9 @@ import { useCursorList } from "@/lib/paging"
 
 /** The people in a team. */
 export function MembersList({ team }: { team: string }) {
-  const list = useCursorList<Data<"/v1/admin/teams/{team_id}/members">>(`/v1/admin/teams/${encodeURIComponent(team)}/members`)
+  const list = useCursorList<Data<"/v1/admin/teams/{team_id}/members">>(
+    `/v1/admin/teams/${encodeURIComponent(team)}/members`,
+  )
   return (
     <DataTable
       what="the members"
@@ -21,7 +23,11 @@ export function MembersList({ team }: { team: string }) {
       columns={[
         { header: "Member", cell: (m) => <Name href={userHref(m.id)} title={m.name || m.email} /> },
         { header: "Email", className: "hidden w-72 md:table-cell", cell: (m) => m.email },
-        { header: "Role", className: "w-32", cell: (m) => <span className="inline-block first-letter:uppercase">{m.role.replaceAll("_", " ")}</span> },
+        {
+          header: "Role",
+          className: "w-32",
+          cell: (m) => <span className="inline-block first-letter:uppercase">{m.role.replaceAll("_", " ")}</span>,
+        },
         { header: "Joined", className: "hidden w-36 sm:table-cell", cell: (m) => <Time iso={m.joined_at} relative /> },
       ]}
     />

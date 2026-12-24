@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { loadGhosttyCores } from "./ghostty-core"
-import { historyCoreOptions, loadHistory, paintScreen, replayChunks, type HistoryChunk, type HistoryPage } from "./history"
+import {
+  historyCoreOptions,
+  loadHistory,
+  paintScreen,
+  replayChunks,
+  type HistoryChunk,
+  type HistoryPage,
+} from "./history"
 import { terminalText } from "./reattach"
 
 const cores = await loadGhosttyCores(new URL("../../public/terminal/ghostty-vt-0.6.1.wasm", import.meta.url).href)
@@ -20,7 +27,8 @@ const before =
 const after =
   "wide 漢字 text that wraps over the thirty columns of this window\r\n\x1b[32mgreen\x1b[0m\r\n\x1b[?1049h\x1b[2J\x1b[H\x1b[7meditor\x1b[0m\r\n~\r\n~ last prompt"
 // What the machine's screen serializes to there, without scrollback (printed by that Go test).
-const goldenScreen = "\x1b[8;8;30tline 28\r\nline 29\r\nline 30\r\nwide 漢字 text that wraps over the thirty columns of this window\r\n\x1b[32mgreen\x1b[1B\x1b[5D\x1b[0m\x1b[?1049h\x1b[H\x1b[7meditor\r\n\x1b[0m~\r\n~ last prompt"
+const goldenScreen =
+  "\x1b[8;8;30tline 28\r\nline 29\r\nline 30\r\nwide 漢字 text that wraps over the thirty columns of this window\r\n\x1b[32mgreen\x1b[1B\x1b[5D\x1b[0m\x1b[?1049h\x1b[H\x1b[7meditor\r\n\x1b[0m~\r\n~ last prompt"
 
 const chunk = (start: number, text: string, columns: number, rows: number): HistoryChunk => ({
   start: String(start),
@@ -110,7 +118,9 @@ describe("loading", () => {
       fetch: async (from) => {
         asked.push(from)
         await new Promise((resolve) => setTimeout(resolve, 5))
-        return from === "0" ? page([chunk(5, "two\r\n", 40, 6)], "5", "10", "one\r\ntwo\r\n") : page([chunk(0, "one\r\n", 40, 6)], "0")
+        return from === "0"
+          ? page([chunk(5, "two\r\n", 40, 6)], "5", "10", "one\r\ntwo\r\n")
+          : page([chunk(0, "one\r\n", 40, 6)], "0")
       },
       core: () => cores(historyCoreOptions),
       swap: (made) => (allowed ? ((swapped = made), true) : false),

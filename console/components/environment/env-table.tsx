@@ -1,6 +1,13 @@
 "use client"
 
-import { ArrowsLeftRightIcon, DesktopIcon, InfoIcon, PencilSimpleIcon, TerminalIcon, TrashIcon } from "@phosphor-icons/react"
+import {
+  ArrowsLeftRightIcon,
+  DesktopIcon,
+  InfoIcon,
+  PencilSimpleIcon,
+  TerminalIcon,
+  TrashIcon,
+} from "@phosphor-icons/react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { copyText } from "@/lib/clipboard"
@@ -12,7 +19,6 @@ import { RowMenus, type Entry } from "@/components/row-menus"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ListHead, ListTable } from "@/components/list-table"
-
 
 export type Row = Item & {
   /** On one machine: the places whose value this one replaces there. */
@@ -56,25 +62,25 @@ export function EnvTable({
         <col className="w-12" />
       </colgroup>
       <ListHead>
-          <th>Name</th>
-          <th>Value</th>
-          {places && (
-            <th className="hidden sm:table-cell">
-              <span className="inline-flex h-[1lh] items-center gap-1.5">
-                <span className="trim-cap">Set for</span>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={<span className="inline-flex hover:text-foreground" aria-label="Which value wins" />}
-                  >
-                    <InfoIcon className="size-3.5" />
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-72 py-2">{precedence}</TooltipContent>
-                </Tooltip>
-              </span>
-            </th>
-          )}
-          <th aria-label="Actions" />
-        </ListHead>
+        <th>Name</th>
+        <th>Value</th>
+        {places && (
+          <th className="hidden sm:table-cell">
+            <span className="inline-flex h-[1lh] items-center gap-1.5">
+              <span className="trim-cap">Set for</span>
+              <Tooltip>
+                <TooltipTrigger
+                  render={<span className="inline-flex hover:text-foreground" aria-label="Which value wins" />}
+                >
+                  <InfoIcon className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent className="max-w-72 py-2">{precedence}</TooltipContent>
+              </Tooltip>
+            </span>
+          </th>
+        )}
+        <th aria-label="Actions" />
+      </ListHead>
       <tbody className="divide-y divide-divider border-b border-divider">
         {!rows ? (
           <TableRowsSkeleton
@@ -157,7 +163,9 @@ function VariableRow({
       icon: TerminalIcon,
       onSelect: () =>
         void copyText(command).then((done) =>
-          done ? toast.success("Command copied", { description: "Run it on a machine that has the variable." }) : toast.error("Couldn’t copy"),
+          done
+            ? toast.success("Command copied", { description: "Run it on a machine that has the variable." })
+            : toast.error("Couldn’t copy"),
         ),
     },
     !readOnly && { kind: "separator" as const },

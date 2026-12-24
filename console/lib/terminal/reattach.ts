@@ -30,12 +30,14 @@ export function applyAttachedScreen(
 
 export type TerminalSize = { columns: number; rows: number }
 
-export const sameSize = (a: TerminalSize | null, b: TerminalSize | null) => a?.columns === b?.columns && a?.rows === b?.rows
+export const sameSize = (a: TerminalSize | null, b: TerminalSize | null) =>
+  a?.columns === b?.columns && a?.rows === b?.rows
 
 /** Whether a change of this window's size is drawn at once: only while the host has the size this window offered last.
  *  Otherwise another window holds the size, and the page stays at the host's until the host says it changed: rows drawn
  *  at any other size land in the wrong place. */
-export const drawsOwnSize = (host: TerminalSize | null, offered: TerminalSize | null) => host !== null && sameSize(host, offered)
+export const drawsOwnSize = (host: TerminalSize | null, offered: TerminalSize | null) =>
+  host !== null && sameSize(host, offered)
 
 /** Whether another window has the size, so this one is drawn at a size that is not its own. */
 export const sizedElsewhere = (host: TerminalSize | null, offered: TerminalSize | null) =>

@@ -30,7 +30,11 @@ import {
 import { useShellState } from "@/lib/use-shell-state"
 
 /** What changing to it would do, where that deserves a yes: letting more in, or dropping the people listed. */
-function warning(to: Audience, link: Tunnel, theirs?: boolean): { title: string; text: string; action: string } | undefined {
+function warning(
+  to: Audience,
+  link: Tunnel,
+  theirs?: boolean,
+): { title: string; text: string; action: string } | undefined {
   const { name } = link
   const host = hostOf(link.stable_endpoint)
   if (to === "anyone")
@@ -85,7 +89,11 @@ export function AccessValue({ link }: { link: Tunnel }) {
   // The edge cannot ask who connects to a TCP or UDP port; an on-demand tunnel takes its access from its policy.
   const scheme = link.target?.scheme
   // Without choices the server takes no change from this reader.
-  const fixed = scheme === "tcp" || scheme === "udp" || link.lease?.owner_session_kind === "lazy_runtime" || !link.access_choices?.length
+  const fixed =
+    scheme === "tcp" ||
+    scheme === "udp" ||
+    link.lease?.owner_session_kind === "lazy_runtime" ||
+    !link.access_choices?.length
   const ask = asked && warning(asked, link, theirs)
   return (
     <>

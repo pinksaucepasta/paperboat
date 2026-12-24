@@ -27,7 +27,8 @@ export const endedAt = (tunnel: TemporaryTunnel) => tunnel.lease.last_renewed_at
  */
 export function endsLabel(tunnel: Tunnel, now: number): string | undefined {
   if (isTemporary(tunnel) && ended(tunnel, now)) return `ended ${formatRelative(endedAt(tunnel), now)}`
-  if (tunnel.expires_at) return `${Date.parse(tunnel.expires_at) < now ? "ended" : "ends"} ${formatRelative(tunnel.expires_at, now)}`
+  if (tunnel.expires_at)
+    return `${Date.parse(tunnel.expires_at) < now ? "ended" : "ends"} ${formatRelative(tunnel.expires_at, now)}`
   return tunnel.lease && "until stopped"
 }
 
@@ -75,12 +76,19 @@ const stateOf = (tunnel: Tunnel, over: boolean) => (over ? { healthy: false, lab
 /** The dot behind a tunnel's name. */
 export function TunnelDot({ tunnel, over }: { tunnel: Tunnel; over: boolean }) {
   const { healthy, label } = stateOf(tunnel, over)
-  return <HoverTip label={label} content={<StatusDot online={healthy} warn={label !== "Paused" && label !== "Ended"} letters="small" />} />
+  return (
+    <HoverTip
+      label={label}
+      content={<StatusDot online={healthy} warn={label !== "Paused" && label !== "Ended"} letters="small" />}
+    />
+  )
 }
 
 /** The words the dot can't say, or none. `named` where there is room for which region is down. */
 export function tunnelWords(tunnel: Tunnel, over: boolean, named?: boolean) {
   const { label } = stateOf(tunnel, over)
   if (quiet.has(label)) return undefined
-  return named && tunnel.summary_code === "region_down" && tunnel.region?.name ? `The region ${tunnel.region.name} is down` : label
+  return named && tunnel.summary_code === "region_down" && tunnel.region?.name
+    ? `The region ${tunnel.region.name} is down`
+    : label
 }

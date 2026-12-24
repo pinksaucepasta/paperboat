@@ -1,7 +1,16 @@
 "use client"
 
 import { QueryObserver, useQueryClient, type QueryClient } from "@tanstack/react-query"
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type SetStateAction,
+} from "react"
 
 /*
  * On a client navigation Next shows the page's static shell (WithSession's Suspense fallback) while
@@ -72,7 +81,10 @@ function restoreCaret() {
 /** What the shell is still reading goes on for the page that replaces it, instead of being given up and asked again. */
 function keepReads(client: QueryClient) {
   for (const { options, queryKey } of client.getQueryCache().findAll({ type: "active", fetchStatus: "fetching" }))
-    setTimeout(new QueryObserver(client, { ...options, queryKey, enabled: false }).subscribe(() => {}), 1_000)
+    setTimeout(
+      new QueryObserver(client, { ...options, queryKey, enabled: false }).subscribe(() => {}),
+      1_000,
+    )
 }
 
 /** Wraps the static shell: once the server page has replaced it, what it held is dropped. */
@@ -105,7 +117,11 @@ const never = () => () => {}
  * it to what only the browser knows (the URL, a remembered row count) before it is painted.
  */
 export function useShellHtml(): boolean {
-  const html = useSyncExternalStore(never, () => false, () => true)
+  const html = useSyncExternalStore(
+    never,
+    () => false,
+    () => true,
+  )
   return useContext(InShell) !== null && html
 }
 

@@ -109,7 +109,10 @@ function MachineInbox({ machineId }: { machineId: string }) {
     (machine && !machine.online) || (inbox.error instanceof ApiError && inbox.error.code === "machine_offline")
   const loading = !machine || (machine.online && inbox.isPending && !offline)
   const owner = { id: machineId, alias: machine?.alias ?? "" }
-  const lastRows = useLastCount(`files:${machineId}`, inbox.data ? Math.min(inbox.data.items?.length ?? 0, cursorPageSize) : undefined)
+  const lastRows = useLastCount(
+    `files:${machineId}`,
+    inbox.data ? Math.min(inbox.data.items?.length ?? 0, cursorPageSize) : undefined,
+  )
   const rows: Row[] = (inbox.data?.items ?? [])
     .filter((file) => !q || file.name.toLowerCase().includes(q))
     .map((file) => ({ file, machine: owner }))
@@ -164,7 +167,9 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <FolderIcon />
           </EmptyMedia>
           <EmptyTitle>{machine?.alias ?? "This machine"} is offline</EmptyTitle>
-          <EmptyDescription>Its files are kept on the machine, so they show again when it’s back online.</EmptyDescription>
+          <EmptyDescription>
+            Its files are kept on the machine, so they show again when it’s back online.
+          </EmptyDescription>
         </EmptyHeader>
       </Empty>
     )
@@ -214,19 +219,19 @@ function MachineInbox({ machineId }: { machineId: string }) {
                 <col className="w-12" />
               </colgroup>
               <ListHead>
-                  <th>
-                    <Checkbox
-                      aria-label="Select all"
-                      checked={allSelected}
-                      disabled={!rows.length}
-                      onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
-                    />
-                  </th>
-                  <th>Name</th>
-                  <th className="hidden text-right sm:table-cell">Size</th>
-                  <th className="hidden sm:table-cell">Received</th>
-                  <th className="w-12" aria-label="Actions" />
-                </ListHead>
+                <th>
+                  <Checkbox
+                    aria-label="Select all"
+                    checked={allSelected}
+                    disabled={!rows.length}
+                    onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
+                  />
+                </th>
+                <th>Name</th>
+                <th className="hidden text-right sm:table-cell">Size</th>
+                <th className="hidden sm:table-cell">Received</th>
+                <th className="w-12" aria-label="Actions" />
+              </ListHead>
               <tbody className="divide-y divide-divider border-b border-divider">
                 {loading && !rows.length ? (
                   <TableRowsSkeleton
@@ -274,7 +279,9 @@ function MachineInbox({ machineId }: { machineId: string }) {
         pending="Deleting…"
         mutation={{
           mutationFn: async () => {
-            await Promise.all(selectedRows.map((row) => deleteInboxFile(row.machine.id, workspace?.id ?? "personal", row.file.id)))
+            await Promise.all(
+              selectedRows.map((row) => deleteInboxFile(row.machine.id, workspace?.id ?? "personal", row.file.id)),
+            )
           },
           onSuccess: async () => {
             setSelected(new Set())

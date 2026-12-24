@@ -68,8 +68,11 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
             </EmptyMedia>
             <EmptyTitle>Run your own nodes in a region you name</EmptyTitle>
             <EmptyDescription>
-              {noNode && "Until a node is added, tunnels and terminals in the browser do not work and some computers cannot connect. "}
-              {manage ? "Add a node: a new machine, or the code of one that exists." : "An owner or admin of the team can add one."}
+              {noNode &&
+                "Until a node is added, tunnels and terminals in the browser do not work and some computers cannot connect. "}
+              {manage
+                ? "Add a node: a new machine, or the code of one that exists."
+                : "An owner or admin of the team can add one."}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{create}</EmptyContent>
@@ -113,11 +116,21 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
                         {region.name}
                       </Link>
                       <span data-region-status={regionStateLabel[regionState(region)]}>
-                        <HoverTip label={regionStateLabel[regionState(region)]} content={<StatusDot online={regionState(region) === "ready"} warn={regionState(region) === "degraded"} />} />
+                        <HoverTip
+                          label={regionStateLabel[regionState(region)]}
+                          content={
+                            <StatusDot
+                              online={regionState(region) === "ready"}
+                              warn={regionState(region) === "degraded"}
+                            />
+                          }
+                        />
                       </span>
                     </span>
                   </td>
-                  <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">{region.id}</td>
+                  <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
+                    {region.id}
+                  </td>
                   <td className="hidden text-muted-foreground sm:table-cell">{count(region.machines)}</td>
                   <td className="text-right text-muted-foreground">
                     <CaretRightIcon className="ml-auto size-4" />
@@ -144,7 +157,14 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
           close={() => setAdding(false)}
         />
       )}
-      {machine && servers.data && <AddServerDialog source={source} region={machine} servers={servers.data} onClose={() => setMachine(undefined)} />}
+      {machine && servers.data && (
+        <AddServerDialog
+          source={source}
+          region={machine}
+          servers={servers.data}
+          onClose={() => setMachine(undefined)}
+        />
+      )}
     </section>
   )
 }

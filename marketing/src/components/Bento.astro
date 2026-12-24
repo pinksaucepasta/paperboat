@@ -2,7 +2,12 @@
 import Icon from "./Icon.astro"
 /** Product moments on a three-column grid: terminals, private access, tunnels, recipes, and a full-width strip comparing it to Tailscale and NetBird. */
 import { installerBase, localDomain, tunnelDomain } from "../site"
-const addresses = [`3000.studio.${localDomain}`, `grafana.homelab.${localDomain}`, `jellyfin.${localDomain}`, `studio.${localDomain}`]
+const addresses = [
+  `3000.studio.${localDomain}`,
+  `grafana.homelab.${localDomain}`,
+  `jellyfin.${localDomain}`,
+  `studio.${localDomain}`,
+]
 const requests = [
   ["GET", "/", "200"],
   ["GET", "/api/session", "200"],
@@ -35,14 +40,24 @@ const checks = [
     <div class="head">
       <div>
         <h3>Close the laptop. Keep the shell.</h3>
-        <p>Terminals run on the machine, not on your laptop. Come back hours later, from any computer, and pick up where you left off.</p>
+        <p>
+          Terminals run on the machine, not on your laptop. Come back hours later, from any computer, and pick up where
+          you left off.
+        </p>
       </div>
-      <a class="d-link" href="/features/terminal/">Terminals <Icon name="arrow-right" class="link-arrow" /></a>
+      <a class="d-link" href="/features/terminal/">
+        Terminals <Icon name="arrow-right" class="link-arrow" />
+      </a>
     </div>
     <div class="art g-harbor term-art">
       <div class="term">
-        <div class="d-dots"><i></i><i></i><i></i><span class="d-mono">studio · default · 3h 12m</span></div>
-<pre><span class="dim">you@macbook ~</span> pb connect studio
+        <div class="d-dots">
+          <i></i>
+          <i></i>
+          <i></i>
+          <span class="d-mono">studio · default · 3h 12m</span>
+        </div>
+        <pre><span class="dim">you@macbook ~</span> pb connect studio
 <span class="dim">reattached · python train.py · ~/train</span>
 epoch 31/40  <span class="ok">━━━━━━━━━━━━━━━━━━━━━━</span><span class="off">━━━━━━</span>  loss 0.0412
 epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━━━━━━━━</span><span class="off">━━━━━</span>  loss 0.0398</pre>
@@ -55,11 +70,18 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       <div>
         <h3>Every port gets its own address.</h3>
         <p>Real HTTPS, by name. Only you can reach it.</p>
-        <a class="d-link" href="/features/private-access/">Private access <Icon name="arrow-right" class="link-arrow" /></a>
+        <a class="d-link" href="/features/private-access/">
+          Private access <Icon name="arrow-right" class="link-arrow" />
+        </a>
       </div>
     </div>
     <div class="art g-fuji addr-art">
-      {addresses.map((host, i) => <div class:list={["glass", "d-mono", { shift: i % 2 === 1 }]}><span>https://</span>{host}</div>)}
+      {addresses.map((host, i) => (
+        <div class:list={["glass", "d-mono", { shift: i % 2 === 1 }]}>
+          <span>https://</span>
+          {host}
+        </div>
+      ))}
     </div>
   </article>
 
@@ -67,16 +89,33 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
     <div class="head">
       <div>
         <h3>Share what you're building.</h3>
-        <p>Localhost on a public link in one command. Turn on capture and every request is kept, so you can replay it.</p>
-        <a class="d-link" href="/features/tunnels/">Tunnels <Icon name="arrow-right" class="link-arrow" /></a>
+        <p>
+          Localhost on a public link in one command. Turn on capture and every request is kept, so you can replay it.
+        </p>
+        <a class="d-link" href="/features/tunnels/">
+          Tunnels <Icon name="arrow-right" class="link-arrow" />
+        </a>
       </div>
     </div>
     <div class="art g-tide prev-art">
       <div class="browser">
-        <div class="url"><i></i><code>quiet-river-4821.{tunnelDomain}</code></div>
+        <div class="url">
+          <i></i>
+          <code>quiet-river-4821.{tunnelDomain}</code>
+        </div>
         <ul class="d-mono">
-          {requests.map(([method, path, status]) => <li><span class="get">{method}</span><span class="path">{path}</span><span class="status">{status}</span></li>)}
-          <li class="replay"><span class="post">POST</span><span class="path">/api/signup</span><span class="re">Replay</span></li>
+          {requests.map(([method, path, status]) => (
+            <li>
+              <span class="get">{method}</span>
+              <span class="path">{path}</span>
+              <span class="status">{status}</span>
+            </li>
+          ))}
+          <li class="replay">
+            <span class="post">POST</span>
+            <span class="path">/api/signup</span>
+            <span class="re">Replay</span>
+          </li>
         </ul>
       </div>
     </div>
@@ -86,16 +125,29 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
     <div class="head">
       <div>
         <h3>Every new machine, ready from the start.</h3>
-        <p>Spin up one sandbox or a hundred, for development, agents, pull request reviews or tests. Each joins set up your way.</p>
+        <p>
+          Spin up one sandbox or a hundred, for development, agents, pull request reviews or tests. Each joins set up
+          your way.
+        </p>
       </div>
-      <a class="d-link" href="/features/recipes/">Recipes <Icon name="arrow-right" class="link-arrow" /></a>
+      <a class="d-link" href="/features/recipes/">
+        Recipes <Icon name="arrow-right" class="link-arrow" />
+      </a>
     </div>
     <div class="art g-ridge recipe-art">
-<pre class="recipe-term"><span class="dim"># in your sandbox template</span>
+      <pre class="recipe-term"><span class="dim"># in your sandbox template</span>
 <span class="prompt">$</span> curl -fsSL {installerBase} \
     | PB_RECIPE=$TOKEN sh</pre>
       <ul class="checks">
-        {checks.map(([text, strong]) => <li class="glass"><span class="tick">✓</span><span>{text}<b>{strong}</b></span></li>)}
+        {checks.map(([text, strong]) => (
+          <li class="glass">
+            <span class="tick">✓</span>
+            <span>
+              {text}
+              <b>{strong}</b>
+            </span>
+          </li>
+        ))}
       </ul>
     </div>
   </article>
@@ -104,15 +156,35 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
     <div class="head">
       <div>
         <h3>No network adapter. Your network stays as it is.</h3>
-        <p>Tailscale and NetBird add a network adapter to your computer. Paperboat's networking runs inside the <code>pb</code> app instead (userspace networking), so nothing in your operating system changes. Each machine gets a local address like 127.100.1.7, and your apps connect to that.</p>
+        <p>
+          Tailscale and NetBird add a network adapter to your computer. Paperboat's networking runs inside the{" "}
+          <code>pb</code> app instead (userspace networking), so nothing in your operating system changes. Each machine
+          gets a local address like 127.100.1.7, and your apps connect to that.
+        </p>
       </div>
-      <a class="d-link" href="/features/private-access/">Private access <Icon name="arrow-right" class="link-arrow" /></a>
+      <a class="d-link" href="/features/private-access/">
+        Private access <Icon name="arrow-right" class="link-arrow" />
+      </a>
     </div>
     <div class="fit">
       <table class="fit-table">
-        <thead><tr><th scope="col"><span class="visually-hidden">What changes</span></th><th scope="col">Tailscale, NetBird</th><th scope="col">Paperboat</th></tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">
+              <span class="visually-hidden">What changes</span>
+            </th>
+            <th scope="col">Tailscale, NetBird</th>
+            <th scope="col">Paperboat</th>
+          </tr>
+        </thead>
         <tbody>
-          {fits.map(([title, vpn, pb]) => <tr><th scope="row">{title}</th><td>{vpn}</td><td class="pb">{pb}</td></tr>)}
+          {fits.map(([title, vpn, pb]) => (
+            <tr>
+              <th scope="row">{title}</th>
+              <td>{vpn}</td>
+              <td class="pb">{pb}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
       <div class="art g-sage fit-art">
@@ -120,11 +192,16 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
           <p class="net-title">Your laptop</p>
           <ul>
             {networks.map(([name, device, state]) => (
-              <li><i class:list={["dot", { pb: name === "Paperboat" }]}></i><b>{name}</b><code>{device}</code><span>{state}</span></li>
+              <li>
+                <i class:list={["dot", { pb: name === "Paperboat" }]}></i>
+                <b>{name}</b>
+                <code>{device}</code>
+                <span>{state}</span>
+              </li>
             ))}
           </ul>
         </div>
-<pre class="recipe-term fit-term"><span class="dim"># the company VPN stays on</span>
+        <pre class="recipe-term fit-term"><span class="dim"># the company VPN stays on</span>
 <span class="prompt">$</span> curl http://staging.{localDomain}:8080/health
 ok</pre>
       </div>
@@ -192,7 +269,6 @@ ok</pre>
     position: relative;
     overflow: hidden;
   }
-
 
   .term-art {
     display: flex;

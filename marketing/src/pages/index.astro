@@ -17,7 +17,9 @@ import { products } from "../compare-data"
 const description =
   "Persistent terminals, keyless SSH, public tunnels and encrypted secrets for all your machines. Free for personal use."
 
-const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"].map((slug) => products.find((product) => product.slug === slug)!)
+const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"].map((slug) =>
+  products.find((product) => product.slug === slug)!,
+)
 ---
 
 <Page
@@ -29,10 +31,18 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
   <div class="home">
     <section class="hero">
       <div class="hero-inner">
-        <a class="announce" href="/blog/recipes/"><span class="announce-tag">New</span><span>Recipes: set up <span class="announce-long">a hundred </span>machines<span class="announce-tail"> in one command</span></span><Icon name="arrow-right" class="link-arrow" /></a>
+        <a class="announce" href="/blog/recipes/">
+          <span class="announce-tag">New</span>
+          <span>
+            Recipes: set up <span class="announce-long">a hundred </span>machines
+            <span class="announce-tail"> in one command</span>
+          </span>
+          <Icon name="arrow-right" class="link-arrow" />
+        </a>
         <h1 class="hero-title">Use every machine like it's right in front of you</h1>
         <p class="hero-lede">
-          Paperboat connects your computers so you can run terminals, share files, create tunnels, and sync secrets and config across them.
+          Paperboat connects your computers so you can run terminals, share files, create tunnels, and sync secrets and
+          config across them.
         </p>
         <div id="install" class="glass">
           <Install tone="light" />
@@ -58,7 +68,9 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
 
     <section class="wrap block" aria-labelledby="all-title">
       <div class="d-head">
-        <h2 class="d-title" id="all-title">Everything in one install</h2>
+        <h2 class="d-title" id="all-title">
+          Everything in one install
+        </h2>
         <p>{features.length} features on Linux, macOS and Windows.</p>
       </div>
       <FeatureCells />
@@ -67,8 +79,12 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
     <section id="pricing" class="wrap block" aria-labelledby="price-title">
       <div class="d-head price-head">
         <div>
-          <h2 class="d-title price-title" id="price-title">Free for personal use</h2>
-          <p class="price-lede">Nothing is ever cut off. Pay for more bandwidth, public links open to everyone, or a team.</p>
+          <h2 class="d-title price-title" id="price-title">
+            Free for personal use
+          </h2>
+          <p class="price-lede">
+            Nothing is ever cut off. Pay for more bandwidth, public links open to everyone, or a team.
+          </p>
         </div>
       </div>
       <Plans />
@@ -76,8 +92,12 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
 
     <section id="compare" class="wrap block versus-block" aria-labelledby="versus-title">
       <div class="versus-head">
-        <h2 class="d-title price-title" id="versus-title">Coming from another tool?</h2>
-        <a class="d-link" href="/compare/">All comparisons <Icon name="arrow-right" class="link-arrow" /></a>
+        <h2 class="d-title price-title" id="versus-title">
+          Coming from another tool?
+        </h2>
+        <a class="d-link" href="/compare/">
+          All comparisons <Icon name="arrow-right" class="link-arrow" />
+        </a>
       </div>
       <Versus products={versus} />
     </section>

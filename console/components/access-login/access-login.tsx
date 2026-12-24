@@ -31,7 +31,11 @@ export function AccessLogin() {
   if (params.get("switch") === "1") {
     const rest = new URLSearchParams(params)
     rest.delete("switch")
-    return <BrandScreen><SwitchAccount returnTo={`/.paperboat/access/login?${rest}`} /></BrandScreen>
+    return (
+      <BrandScreen>
+        <SwitchAccount returnTo={`/.paperboat/access/login?${rest}`} />
+      </BrandScreen>
+    )
   }
   return <BrandScreen>{transaction ? <Handoff transaction={transaction} /> : <Expired />}</BrandScreen>
 }
@@ -58,14 +62,18 @@ export const handoffRetryDelaysMs = [500, 1_500, 4_000]
 /** No answer, a reset proxy connection (502, 15 Dec), or a busy or restarting server: worth another try. */
 const transient = (error: unknown): error is ApiError =>
   error instanceof ApiError &&
-  (error.code === "network" || ([429, 502, 503, 504].includes(error.status) && error.code !== "invalid_response" && error.code !== "maintenance"))
+  (error.code === "network" ||
+    ([429, 502, 503, 504].includes(error.status) && error.code !== "invalid_response" && error.code !== "maintenance"))
 
 /** A sign-in that ended on the error page after its retries: always reported (sentry-report.ts drops a bare 502 as an outage). */
 export class HandoffFailed extends Error {
   readonly code = "handoff_failed"
   readonly reference?: string
   readonly requestId?: string
-  constructor(readonly last: ApiError, attempts: number) {
+  constructor(
+    readonly last: ApiError,
+    attempts: number,
+  ) {
     super(`Sign-in handoff failed after ${attempts} attempts: ${last.status} ${last.code}`, { cause: last })
     this.reference = last.reference
     this.requestId = last.requestId

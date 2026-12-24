@@ -36,7 +36,10 @@ const faq = [
 ]
 
 const uses = [
-  { title: "Your data stays home", text: "Accounts, logs and settings live on your machine, and so do the recordings you keep there." },
+  {
+    title: "Your data stays home",
+    text: "Accounts, logs and settings live on your machine, and so do the recordings you keep there.",
+  },
   { title: "A closed company network", text: "Run it on a private address, reachable from inside only." },
   { title: "A homelab", text: "One machine runs everything, and you can add more machines later." },
   { title: "Sign in your way", text: "A password and a second factor, or any OpenID Connect provider." },
@@ -66,38 +69,102 @@ const commands: [string, string][] = [
 
   <div slot="visual" class="stage">
     <div class="solo">
-      <Term title="your server" lines={["$ curl -fsSL \\", `    ${selfhostInstallUrl} | sh`, "What do you want to do?", "> New installation", "  Restore from a backup"]} />
+      <Term
+        title="your server"
+        lines={[
+          "$ curl -fsSL \\",
+          `    ${selfhostInstallUrl} | sh`,
+          "What do you want to do?",
+          "> New installation",
+          "  Restore from a backup",
+        ]}
+      />
     </div>
   </div>
 
-  <Row id="get-title" title="What you get" points={["Server, web console and admin panel", "Database and file storage", "Tunnels and relay", "A watcher that checks the rest"]}>
-    <p>Everything runs on one machine. Say no to a part and give the address of one you already have, or put it on another machine.</p>
+  <Row
+    id="get-title"
+    title="What you get"
+    points={[
+      "Server, web console and admin panel",
+      "Database and file storage",
+      "Tunnels and relay",
+      "A watcher that checks the rest",
+    ]}
+  >
+    <p>
+      Everything runs on one machine. Say no to a part and give the address of one you already have, or put it on
+      another machine.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
-          <div class="fhead"><b>your server</b><span>one machine</span></div>
+          <div class="fhead">
+            <b>your server</b>
+            <span>one machine</span>
+          </div>
           <ul class="kv small">
-            <li><span>Server and console</span><code class="zero">on</code></li>
-            <li><span>Database</span><code>PostgreSQL</code></li>
-            <li><span>File storage</span><code>S3</code></li>
-            <li><span>Tunnels and relay</span><code class="zero">on</code></li>
+            <li>
+              <span>Server and console</span>
+              <code class="zero">on</code>
+            </li>
+            <li>
+              <span>Database</span>
+              <code>PostgreSQL</code>
+            </li>
+            <li>
+              <span>File storage</span>
+              <code>S3</code>
+            </li>
+            <li>
+              <span>Tunnels and relay</span>
+              <code class="zero">on</code>
+            </li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="need-title" title="What you need" flip points={["A Linux machine", "A domain, and its DNS account", "An e-mail address for the first admin"]}>
-    <p>Setup makes the DNS records and certificates itself. At the end it prints a one-time link to create the first admin, and a recovery key for your backups.</p>
+  <Row
+    id="need-title"
+    title="What you need"
+    flip
+    points={["A Linux machine", "A domain, and its DNS account", "An e-mail address for the first admin"]}
+  >
+    <p>
+      Setup makes the DNS records and certificates itself. At the end it prints a one-time link to create the first
+      admin, and a recovery key for your backups.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
-        <Term title="your server" lines={["Ready to install", "> Install now", "  Save and finish later", "  Domain        boat.example.com", "  Email         you@example.com"]} />
+        <Term
+          title="your server"
+          lines={[
+            "Ready to install",
+            "> Install now",
+            "  Save and finish later",
+            "  Domain        boat.example.com",
+            "  Email         you@example.com",
+          ]}
+        />
       </div>
     </Fragment>
   </Row>
 
-  <Row id="run-title" title="Look after it" points={["Settings in one file", "One press updates every machine", "Database backups you can restore with the same command"]}>
-    <p>Settings live in <code>/etc/paperboat/paperboat.env</code>. Audit events are kept for a year and network logs for 90 days, and you can change both. The Android app can sign in to your server.</p>
+  <Row
+    id="run-title"
+    title="Look after it"
+    points={[
+      "Settings in one file",
+      "One press updates every machine",
+      "Database backups you can restore with the same command",
+    ]}
+  >
+    <p>
+      Settings live in <code>/etc/paperboat/paperboat.env</code>. Audit events are kept for a year and network logs for
+      90 days, and you can change both. The Android app can sign in to your server.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <Term title="your server" lines={["$ pbh apply", "$ pbh update"]} />

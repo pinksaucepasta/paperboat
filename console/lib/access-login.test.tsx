@@ -50,7 +50,9 @@ function serve(...statuses: number[]) {
 test("an unanswered handoff request fails as a timeout instead of leaving the spinner up for good", async () => {
   // A server that never answers: the request ends only when its signal aborts.
   globalThis.fetch = ((_input: unknown, init?: RequestInit) =>
-    new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)))) as typeof fetch
+    new Promise((_, reject) =>
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+    )) as typeof fetch
   const started = Date.now()
   const error = await issueHandoff("t", 30).catch((e: unknown) => e)
   expect(error).toBeInstanceOf(HandoffFailed)
@@ -85,7 +87,8 @@ test("a network error and a 503 are retried; a 4xx answer and an unreadable answ
 
 test("retry waits never outlast the 30 s budget: a long Retry-After, or an answer read after the budget ran out", async () => {
   let started = Date.now()
-  globalThis.fetch = (async () => new Response("", { status: 429, headers: { "retry-after": "600" } })) as unknown as typeof fetch
+  globalThis.fetch = (async () =>
+    new Response("", { status: 429, headers: { "retry-after": "600" } })) as unknown as typeof fetch
   expect(await issueHandoff("t", 50, [0, 0, 0]).catch((e: unknown) => e)).toBeInstanceOf(HandoffFailed)
   expect(Date.now() - started).toBeLessThan(1000)
 

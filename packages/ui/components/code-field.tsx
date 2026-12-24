@@ -52,7 +52,15 @@ export function CodeField({
   if (chosen === "recovery")
     return (
       <div className="flex flex-col gap-1.5">
-        <TextField label="Recovery code" autoComplete="off" spellCheck={false} required autoFocus value={value} onChange={onChange} />
+        <TextField
+          label="Recovery code"
+          autoComplete="off"
+          spellCheck={false}
+          required
+          autoFocus
+          value={value}
+          onChange={onChange}
+        />
         {other("app", "Use the code from your app")}
       </div>
     )
@@ -76,7 +84,11 @@ export function CodeField({
       >
         <InputOTPGroup className="w-full">
           {Array.from({ length: digits }, (_, index) => (
-            <InputOTPSlot key={index} index={index} className="aspect-square size-auto w-1/6 font-mono text-2xl leading-none font-semibold [&_.animate-caret-blink]:h-6" />
+            <InputOTPSlot
+              key={index}
+              index={index}
+              className="aspect-square size-auto w-1/6 font-mono text-2xl leading-none font-semibold [&_.animate-caret-blink]:h-6"
+            />
           ))}
         </InputOTPGroup>
       </InputOTP>

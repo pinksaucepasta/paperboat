@@ -2,7 +2,8 @@ import type { Product } from "../compare-data"
 import { cells } from "./shared"
 
 const sources = {
-  dockerUpdate: "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/update-cloudflared/",
+  dockerUpdate:
+    "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/update-cloudflared/",
   tunnel: "https://developers.cloudflare.com/tunnel/",
   start: "https://developers.cloudflare.com/tunnel/get-started/",
   quick: "https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/",
@@ -11,9 +12,11 @@ const sources = {
   downloads: "https://developers.cloudflare.com/tunnel/downloads/",
   sshInfra:
     "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/ssh/ssh-infrastructure-access/",
-  sshBrowser: "https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/browser-rendering/",
+  sshBrowser:
+    "https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/browser-rendering/",
   sshLogs: "https://developers.cloudflare.com/cloudflare-one/insights/logs/dashboard-logs/ssh-command-logs/",
-  infraApps: "https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/infrastructure-apps/",
+  infraApps:
+    "https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/infrastructure-apps/",
   policies: "https://developers.cloudflare.com/cloudflare-one/access-controls/policies/",
   scim: "https://developers.cloudflare.com/cloudflare-one/team-and-resources/users/scim/",
   seats: "https://developers.cloudflare.com/cloudflare-one/team-and-resources/users/seat-management/",

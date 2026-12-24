@@ -224,9 +224,7 @@ test("vaults are listed and deleted by name in the workspace", async () => {
   const listed = { vaults: [{ name: "a", key_epoch: 1, revision: 2, wraps: [], recipes: ["ci"] }] }
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     fetched.push({ url: new URL(String(input), "http://console.example.test").pathname, method: init?.method ?? "GET" })
-    return init?.method === "DELETE"
-      ? new Response(null, { status: 204 })
-      : Response.json({ data: listed })
+    return init?.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({ data: listed })
   }) as typeof fetch
   expect(await listNamedVaults("acme")).toEqual(listed.vaults)
   await deleteNamedVault("acme", "a b")

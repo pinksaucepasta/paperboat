@@ -10,13 +10,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { NativeSelect } from "@/components/native-select"
 import type { Replay } from "@/components/tunnels/inspector-detail"
 import { Button } from "@/components/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { Textarea } from "@/components/ui/textarea"

@@ -67,7 +67,10 @@ export function ServerTable({
                       {server.name}
                     </button>
                     <span data-server-status={state.label}>
-                      <HoverTip label={state.label} content={<StatusDot online={state.ok} warn={state.warn} bad={state.bad} letters="mixed" />} />
+                      <HoverTip
+                        label={state.label}
+                        content={<StatusDot online={state.ok} warn={state.warn} bad={state.bad} letters="mixed" />}
+                      />
                     </span>
                   </span>
                 </td>

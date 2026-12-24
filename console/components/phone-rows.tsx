@@ -78,10 +78,14 @@ export function PhoneRow({ phone, showRecipe }: { phone: PhoneMachine; showRecip
           </td>
           <td className={cn("hidden whitespace-nowrap", showRecipe ? "xl:table-cell" : "lg:table-cell")}>
             {phone.phone.app_version && (
-              <span className="block truncate font-mono text-code text-muted-foreground">{phone.phone.app_version}</span>
+              <span className="block truncate font-mono text-code text-muted-foreground">
+                {phone.phone.app_version}
+              </span>
             )}
           </td>
-          {!showRecipe && <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell">{phoneSystem(phone)}</td>}
+          {!showRecipe && (
+            <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell">{phoneSystem(phone)}</td>
+          )}
           <td className="text-right">{actions}</td>
         </ListRow>
       )}
@@ -90,11 +94,28 @@ export function PhoneRow({ phone, showRecipe }: { phone: PhoneMachine; showRecip
 }
 
 /** The dot beside a phone's name; hovering it says whether Paperboat is open on it. */
-export function PhoneDot({ phone, letters, className }: { phone: PhoneMachine; letters?: Letters; className?: string }) {
+export function PhoneDot({
+  phone,
+  letters,
+  className,
+}: {
+  phone: PhoneMachine
+  letters?: Letters
+  className?: string
+}) {
   const time = useTimeFormat()
-  const label = phone.online ? "Connected" : phone.last_seen_at && time.now ? `Last seen ${time.relative(phone.last_seen_at)}` : "Offline"
+  const label = phone.online
+    ? "Connected"
+    : phone.last_seen_at && time.now
+      ? `Last seen ${time.relative(phone.last_seen_at)}`
+      : "Offline"
   return (
-    <HoverTip label={label} trigger={<span />} className={className} content={<StatusDot online={phone.online} letters={letters} />} />
+    <HoverTip
+      label={label}
+      trigger={<span />}
+      className={className}
+      content={<StatusDot online={phone.online} letters={letters} />}
+    />
   )
 }
 
@@ -164,7 +185,15 @@ function RenamePhoneDialog({ phone, onClose }: { phone: PhoneMachine; onClose: (
 }
 
 /** Removes the phone from the account, after a confirmation: that signs it out. */
-export function RemovePhone({ phone, onClose, onDone }: { phone: PhoneMachine; onClose: () => void; onDone?: () => void }) {
+export function RemovePhone({
+  phone,
+  onClose,
+  onDone,
+}: {
+  phone: PhoneMachine
+  onClose: () => void
+  onDone?: () => void
+}) {
   const queryClient = useQueryClient()
   return (
     <ConfirmAction

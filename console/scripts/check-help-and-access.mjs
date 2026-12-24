@@ -14,7 +14,11 @@ async function run(name, options, workspace = "personal") {
   const context = await browser.newContext(options)
   context.setDefaultTimeout(8000)
   await context.addCookies(
-    Object.entries({ "pb-dev-session": "rows", "pb-workspace": workspace }).map(([key, value]) => ({ name: key, value, url: origin })),
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": workspace }).map(([key, value]) => ({
+      name: key,
+      value,
+      url: origin,
+    })),
   )
   const page = await context.newPage()
   const shot = (what) => out && page.screenshot({ path: `${out}/${name}-${what}.png` })
@@ -39,7 +43,11 @@ async function run(name, options, workspace = "personal") {
   await page.getByText("homelab").filter({ visible: true }).first().waitFor()
   await shot("home")
   const openHelp = async () => {
-    if (phone) await page.getByRole("button", { name: /sidebar/i }).first().click()
+    if (phone)
+      await page
+        .getByRole("button", { name: /sidebar/i })
+        .first()
+        .click()
     await page.locator('[data-slot="sidebar-footer"] button').filter({ visible: true }).click()
     await page.getByRole("menuitem").first().waitFor()
   }
@@ -47,7 +55,9 @@ async function run(name, options, workspace = "personal") {
     await openHelp()
     await page.waitForTimeout(300)
     await shot("help")
-    const links = await page.getByRole("menuitem").evaluateAll((list) => list.map((item) => `${item.textContent.trim()} ${item.href}`))
+    const links = await page
+      .getByRole("menuitem")
+      .evaluateAll((list) => list.map((item) => `${item.textContent.trim()} ${item.href}`))
     const at = links.findIndex((link) => link.startsWith("Docs http"))
     return (at > 0 && links[at + 1].startsWith("Support mailto:")) || JSON.stringify(links)
   })
@@ -58,16 +68,26 @@ async function run(name, options, workspace = "personal") {
   }
   // The header hydrates after the sidebar, and ⌘K does nothing until it has: the key's name (Ctrl K) is rendered only then.
   const searchReady = () =>
-    page.waitForFunction(() => /Mac|iPhone|iPad/.test(navigator.platform) || [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"))
+    page.waitForFunction(
+      () =>
+        /Mac|iPhone|iPad/.test(navigator.platform) ||
+        [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"),
+    )
   for (const word of ["docs", "support", "api tokens"])
     await step(`⌘K finds "${word}"`, async () => {
       await searchReady()
       await page.keyboard.press("Control+k")
       await page.getByPlaceholder("Search or run a command").fill(word)
-      await page.getByRole("option", { name: new RegExp(word, "i") }).first().waitFor()
+      await page
+        .getByRole("option", { name: new RegExp(word, "i") })
+        .first()
+        .waitFor()
       if (word === "docs") await shot("palette")
     })
-  await step("the sidebar has no entry of its own for API tokens", async () => (await page.locator('[data-slot="sidebar"] a', { hasText: "API tokens" }).count()) === 0)
+  await step(
+    "the sidebar has no entry of its own for API tokens",
+    async () => (await page.locator('[data-slot="sidebar"] a', { hasText: "API tokens" }).count()) === 0,
+  )
   await step("API tokens is a tab of Access with its own address", async () => {
     await page.goto(`${origin}/access`)
     await page.getByRole("tab", { name: "API tokens" }).click()
@@ -86,7 +106,19 @@ async function run(name, options, workspace = "personal") {
   await step("someone who may not see the policy has what they can reach and the API tokens", async () => {
     await context.addCookies([{ name: "pb-dev-session", value: "member", url: origin }])
     await page.route(/\/api\/v1\/workspaces\/[^/]+\/policy\/explain$/, (route) =>
-      route.fulfill({ json: { data: { what_can: ["terminal", "managed_ssh"].map((action) => ({ subject: "user:ana@example.test", target: "machine:homelab", action, reason: "rule" })) } } }))
+      route.fulfill({
+        json: {
+          data: {
+            what_can: ["terminal", "managed_ssh"].map((action) => ({
+              subject: "user:ana@example.test",
+              target: "machine:homelab",
+              action,
+              reason: "rule",
+            })),
+          },
+        },
+      }),
+    )
     await page.goto(`${origin}/access`)
     await page.locator("[data-my-access]").getByText("homelab").waitFor()
     await shot("member")

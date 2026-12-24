@@ -50,25 +50,25 @@ export function WorkspaceList({
               // A sentence goes under the name, so it doesn't squeeze it away; a role stays at the end.
               const long = (said?.length ?? 0) > 16
               return (
-              <CommandItem
-                key={workspace.id}
-                value={workspace.id}
-                disabled={disabled?.(workspace)}
-                className={cn(pickerOption, workspace.id === value && "font-semibold")}
-                onSelect={() => {
-                  setSearch("")
-                  onSelect(workspace.id)
-                }}
-              >
-                <WorkspaceAvatar name={workspace.name} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate" title={workspace.name}>
-                    {workspace.name}
+                <CommandItem
+                  key={workspace.id}
+                  value={workspace.id}
+                  disabled={disabled?.(workspace)}
+                  className={cn(pickerOption, workspace.id === value && "font-semibold")}
+                  onSelect={() => {
+                    setSearch("")
+                    onSelect(workspace.id)
+                  }}
+                >
+                  <WorkspaceAvatar name={workspace.name} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate" title={workspace.name}>
+                      {workspace.name}
+                    </span>
+                    {long && <span className="text-xs font-normal text-muted-foreground">{said}</span>}
                   </span>
-                  {long && <span className="text-xs font-normal text-muted-foreground">{said}</span>}
-                </span>
-                {!long && <span className="shrink-0 text-xs font-normal text-muted-foreground">{said}</span>}
-              </CommandItem>
+                  {!long && <span className="shrink-0 text-xs font-normal text-muted-foreground">{said}</span>}
+                </CommandItem>
               )
             })}
           </CommandGroup>

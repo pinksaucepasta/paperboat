@@ -13,8 +13,10 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "none"
+    "not_found_handling": "none",
   },
   "triggers": { "crons": ["* * * * *"] },
-  "d1_databases": [{ "binding": "DB", "database_name": "paperboat-status", "database_id": "954e58a7-a08b-4160-a234-ac0c317e6297" }]
+  "d1_databases": [
+    { "binding": "DB", "database_name": "paperboat-status", "database_id": "954e58a7-a08b-4160-a234-ac0c317e6297" },
+  ],
 }

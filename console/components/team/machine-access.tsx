@@ -11,13 +11,7 @@ import { RowMenus } from "@/components/row-menus"
 import { Section } from "@/components/section"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { ErrorMessage } from "@/components/error-reference"
 
@@ -88,7 +82,9 @@ export function MachineAccess({
             const people = (team.machine_grants ?? []).filter(
               (g) => g.machine_id === m.machine_id && g.audience === "selected_member" && g.active,
             ).length
-            const who = [whole && "Team", people > 0 && `${people} ${people === 1 ? "person" : "people"}`].filter(Boolean).join(", ")
+            const who = [whole && "Team", people > 0 && `${people} ${people === 1 ? "person" : "people"}`]
+              .filter(Boolean)
+              .join(", ")
             const row = (actions: React.ReactNode) => (
               <ListRow key={m.machine_id}>
                 <td>
@@ -110,7 +106,9 @@ export function MachineAccess({
               <RowMenus
                 key={m.machine_id}
                 label={`Actions for ${m.alias}`}
-                entries={[{ kind: "item", label: "Move to Personal", icon: UserIcon, onSelect: () => setMoving(m.machine_id) }]}
+                entries={[
+                  { kind: "item", label: "Move to Personal", icon: UserIcon, onSelect: () => setMoving(m.machine_id) },
+                ]}
                 row={row}
               />
             )
@@ -202,11 +200,7 @@ export function AccessForm({
       </DialogHeader>
       <Field className="gap-1.5">
         <FieldLabel htmlFor="machine-access-audience">Who</FieldLabel>
-        <NativeSelect
-          id="machine-access-audience"
-          value={account}
-          onChange={(event) => setAccount(event.target.value)}
-        >
+        <NativeSelect id="machine-access-audience" value={account} onChange={(event) => setAccount(event.target.value)}>
           <option value="">Everyone in the team</option>
           {people.map((member) => (
             <option key={member.account_id} value={member.account_id}>

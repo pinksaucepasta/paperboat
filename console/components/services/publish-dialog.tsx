@@ -78,7 +78,10 @@ export function PublishDialog({
   const [domain] = useMachineDomains()
   const [kind, setKind] = useShellState<ServiceType>("services/publish-dialog.tsx:kind", draft?.kind ?? "port")
   const [scope, setScope] = useShellState<ServiceScope>("services/publish-dialog.tsx:scope", "machine")
-  const [picked, setPicked] = useShellState<string | null>("services/publish-dialog.tsx:machineId", draft?.machineId ?? null)
+  const [picked, setPicked] = useShellState<string | null>(
+    "services/publish-dialog.tsx:machineId",
+    draft?.machineId ?? null,
+  )
   // Null until it is typed: the name follows what is chosen.
   const [nameText, setNameText] = useShellState<string | null>("services/publish-dialog.tsx:name", null)
   const [portText, setPortText] = useShellState("services/publish-dialog.tsx:port", "")
@@ -115,7 +118,10 @@ export function PublishDialog({
     !denied &&
     (kind === "exit"
       ? machine && !offered
-      : name && !nameIssue && (app ? portText && !portIssue : target && !targetIssue) && (kind !== "host" || !portsIssue))
+      : name &&
+        !nameIssue &&
+        (app ? portText && !portIssue : target && !targetIssue) &&
+        (kind !== "host" || !portsIssue))
 
   const publish = useMutation({
     mutationFn: async () => {
@@ -286,7 +292,11 @@ export function PublishDialog({
                     aria-invalid={Boolean(portsIssue)}
                     {...mono}
                   />
-                  {portsIssue ? <FieldError>{portsIssue}</FieldError> : <span className="text-xs text-muted-foreground">Common ones are found.</span>}
+                  {portsIssue ? (
+                    <FieldError>{portsIssue}</FieldError>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">Common ones are found.</span>
+                  )}
                 </Field>
               )}
               {domain && (

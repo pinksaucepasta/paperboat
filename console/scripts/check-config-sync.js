@@ -82,7 +82,10 @@
   for (const repository of repositories) {
     const count = repository.machine_count ?? 0
     const used = count === 0 ? "Not used" : `Used by ${count} ${count === 1 ? "machine" : "machines"}`
-    pass(`repository ${repository.display_name} says "${used}"`, Boolean(await until(() => (main()?.innerText ?? "").includes(used))))
+    pass(
+      `repository ${repository.display_name} says "${used}"`,
+      Boolean(await until(() => (main()?.innerText ?? "").includes(used))),
+    )
   }
 
   // The table lists the machines that sync; the ones that don't are folded under "Not syncing".
@@ -119,14 +122,22 @@
       (environment.last_successful_sync_at
         ? cells[6].length > 0 && cells[6] !== "Never"
         : cells[6] === (environment.repository_name ? "Never" : ""))
-    pass(`row for ${environment.alias} matches the server`, ok, ok ? `${cells[3]} · ${cells[5]}` : JSON.stringify(cells))
+    pass(
+      `row for ${environment.alias} matches the server`,
+      ok,
+      ok ? `${cells[3]} · ${cells[5]}` : JSON.stringify(cells),
+    )
   }
 
   const conflicted = environments.find((e) => e.conflicts?.length)
   if (conflicted) {
     const row = rows.find((r) => r.querySelector("td a")?.textContent.trim() === conflicted.alias)
     const dot = row?.querySelector("td span[aria-hidden].rounded-full")
-    pass("a conflict's dot has the warning colour", Boolean(dot?.classList.contains("bg-warning")), dot?.className ?? "no dot")
+    pass(
+      "a conflict's dot has the warning colour",
+      Boolean(dot?.classList.contains("bg-warning")),
+      dot?.className ?? "no dot",
+    )
   }
 
   // Refresh re-reads the server without changing anything.

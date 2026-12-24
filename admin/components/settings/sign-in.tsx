@@ -39,10 +39,12 @@ export function SignIn() {
   const settings = useApiQuery<Settings>(["sign-in-rules"], "/v1/admin/settings/sign-in")
   const teams = useApiQuery<Data<"/v1/admin/teams">>(["teams", "for-sign-in"], "/v1/admin/teams?state=active")
   const [editing, setEditing] = useState<Edit>()
-  if (settings.isError && !settings.data) return <ErrorBlock what="the sign-in rules" error={settings.error} retry={() => settings.refetch()} />
+  if (settings.isError && !settings.data)
+    return <ErrorBlock what="the sign-in rules" error={settings.error} retry={() => settings.refetch()} />
   const data = settings.data
   const rules = data?.rules
-  const value = (of: (rules: Rules) => React.ReactNode) => (rules ? of(rules) : <Skeleton className="my-0.5 h-4 w-32" />)
+  const value = (of: (rules: Rules) => React.ReactNode) =>
+    rules ? of(rules) : <Skeleton className="my-0.5 h-4 w-32" />
   const ranges = (list: string[]) => (list.length > 0 ? list.join(", ") : "Everywhere")
   const change = (what: Edit) => (
     <Button size="lg" variant="outline" disabled={!data} onClick={() => setEditing(what)}>
@@ -56,7 +58,10 @@ export function SignIn() {
         <Facts
           rows={[
             ["Allow registrations", value((r) => registrations[r.registrations])],
-            rules?.registrations === "list" && ["The list", <OneLine key="list">{rules.registration_list.join(", ")}</OneLine>],
+            rules?.registrations === "list" && [
+              "The list",
+              <OneLine key="list">{rules.registration_list.join(", ")}</OneLine>,
+            ],
             ["New people join", value((r) => (r.join_team_id ? joined(teams.data?.teams, r.join_team_id) : "No team"))],
             ["Create teams", value((r) => creators[r.team_creation])],
           ]}
@@ -88,9 +93,16 @@ export function SignIn() {
 }
 
 const save = (rules: Rules, h: Parameters<typeof operatorAction>[2], confirmed?: boolean) =>
-  operatorAction("PUT", "/v1/admin/settings/sign-in", h, { rules, ...(confirmed && { everyone_joins_confirmed: true }) })
+  operatorAction("PUT", "/v1/admin/settings/sign-in", h, {
+    rules,
+    ...(confirmed && { everyone_joins_confirmed: true }),
+  })
 
-function JoinDialog({ settings, teams, ...control }: { settings: Settings; teams: Schemas["OperatorTeam"][] } & DialogControl) {
+function JoinDialog({
+  settings,
+  teams,
+  ...control
+}: { settings: Settings; teams: Schemas["OperatorTeam"][] } & DialogControl) {
   const { rules, mail } = settings
   const [who, setWho] = useState<string>(rules.registrations)
   const [list, setList] = useState(rules.registration_list.join("\n"))
@@ -109,7 +121,13 @@ function JoinDialog({ settings, teams, ...control }: { settings: Settings; teams
       run={async (h) => {
         try {
           await save(
-            { ...rules, registrations: who as Rules["registrations"], registration_list: entries(list), join_team_id: team === none ? undefined : team, team_creation: creation as Rules["team_creation"] },
+            {
+              ...rules,
+              registrations: who as Rules["registrations"],
+              registration_list: entries(list),
+              join_team_id: team === none ? undefined : team,
+              team_creation: creation as Rules["team_creation"],
+            },
             h,
             confirmed,
           )
@@ -119,7 +137,13 @@ function JoinDialog({ settings, teams, ...control }: { settings: Settings; teams
         }
       }}
     >
-      <ChoiceField label="Allow registrations" value={who} onChange={setWho} options={optionsOf(registrations)} hint={who === "off" ? "An invitation always works." : undefined} />
+      <ChoiceField
+        label="Allow registrations"
+        value={who}
+        onChange={setWho}
+        options={optionsOf(registrations)}
+        hint={who === "off" ? "An invitation always works." : undefined}
+      />
       {who === "list" && (
         <LongField
           label="The list"
@@ -127,7 +151,11 @@ function JoinDialog({ settings, teams, ...control }: { settings: Settings; teams
           onChange={setList}
           rows={4}
           spellCheck={false}
-          hint={mail ? "One per line: lisa@example.com, *@company.com or 203.0.113.0/24." : "Without mail, addresses and domains work only through a sign-in provider."}
+          hint={
+            mail
+              ? "One per line: lisa@example.com, *@company.com or 203.0.113.0/24."
+              : "Without mail, addresses and domains work only through a sign-in provider."
+          }
         />
       )}
       <ChoiceField
@@ -135,7 +163,10 @@ function JoinDialog({ settings, teams, ...control }: { settings: Settings; teams
         value={team}
         onChange={setTeam}
         // shortcut: the first page of teams only; search them here when a server has more than one page.
-        options={[{ value: none, label: "No team" }, ...teams.map((each) => ({ value: each.id, label: teamName(each) }))]}
+        options={[
+          { value: none, label: "No team" },
+          ...teams.map((each) => ({ value: each.id, label: teamName(each) })),
+        ]}
         hint={team === none ? undefined : "As a member, once their address is confirmed."}
       />
       <ChoiceField label="Who can create teams" value={creation} onChange={setCreation} options={optionsOf(creators)} />
@@ -160,19 +191,43 @@ function WaysDialog({ settings, ...control }: { settings: Settings } & DialogCon
       title="Signing in"
       target="sign-in"
       submitLabel="Save"
-      run={(h) => save({ ...rules, password: password === "on", second_factor_required: second === "required", session_days: Number(days) as Rules["session_days"] }, h)}
+      run={(h) =>
+        save(
+          {
+            ...rules,
+            password: password === "on",
+            second_factor_required: second === "required",
+            session_days: Number(days) as Rules["session_days"],
+          },
+          h,
+        )
+      }
     >
       <ChoiceField label="Password" value={password} onChange={setPassword} options={optionsOf(onOff)} />
       {rules.password && password === "off" && settings.password_only > 0 && (
         <p className="text-sm">
-          {settings.password_only === 1 ? "1 person has no sign-in provider connected and could not sign in any more." : `${settings.password_only} people have no sign-in provider connected and could not sign in any more.`}{" "}
+          {settings.password_only === 1
+            ? "1 person has no sign-in provider connected and could not sign in any more."
+            : `${settings.password_only} people have no sign-in provider connected and could not sign in any more.`}{" "}
           <Link className="underline underline-offset-4" href="/users?state=password_only">
             Show them
           </Link>
         </p>
       )}
-      <ChoiceField label="Second factor" value={second} onChange={setSecond} options={optionsOf(factor)} hint="Admins always need one." />
-      <ChoiceField label="Session length" value={days} onChange={setDays} options={optionsOf(sessions)} hint="Counts from the sign-in. The admin panel always asks again after 8 hours." />
+      <ChoiceField
+        label="Second factor"
+        value={second}
+        onChange={setSecond}
+        options={optionsOf(factor)}
+        hint="Admins always need one."
+      />
+      <ChoiceField
+        label="Session length"
+        value={days}
+        onChange={setDays}
+        options={optionsOf(sessions)}
+        hint="Counts from the sign-in. The admin panel always asks again after 8 hours."
+      />
     </ActionDialog>
   )
 }
@@ -182,12 +237,32 @@ function AddressDialog({ settings, ...control }: { settings: Settings } & Dialog
   const [people, setPeople] = useState(rules.sign_in_ranges.join("\n"))
   const [admins, setAdmins] = useState(rules.admin_ranges.join("\n"))
   return (
-    <ActionDialog {...control} title="Allowed addresses" target="sign-in" submitLabel="Save" run={(h) => save({ ...rules, sign_in_ranges: entries(people), admin_ranges: entries(admins) }, h)}>
+    <ActionDialog
+      {...control}
+      title="Allowed addresses"
+      target="sign-in"
+      submitLabel="Save"
+      run={(h) => save({ ...rules, sign_in_ranges: entries(people), admin_ranges: entries(admins) }, h)}
+    >
       <p className="text-sm text-muted-foreground">
         You are at <span className="font-mono">{your_address}</span>.
       </p>
-      <LongField label="People may sign in from" value={people} onChange={setPeople} rows={3} spellCheck={false} hint="One range per line, like 203.0.113.0/24. Empty means everywhere." />
-      <LongField label="Admins may come from" value={admins} onChange={setAdmins} rows={3} spellCheck={false} hint="Checked on every request to this panel. Empty means everywhere." />
+      <LongField
+        label="People may sign in from"
+        value={people}
+        onChange={setPeople}
+        rows={3}
+        spellCheck={false}
+        hint="One range per line, like 203.0.113.0/24. Empty means everywhere."
+      />
+      <LongField
+        label="Admins may come from"
+        value={admins}
+        onChange={setAdmins}
+        rows={3}
+        spellCheck={false}
+        hint="Checked on every request to this panel. Empty means everywhere."
+      />
     </ActionDialog>
   )
 }
@@ -218,19 +293,37 @@ function Providers() {
           rowKey={(p) => p.provider_id}
           empty="No sign-in provider."
           columns={[
-            { header: "Provider", className: "w-40", cell: (p) => <Name title={p.name} state={{ label: p.on ? "On" : "Off", ok: p.on }} /> },
+            {
+              header: "Provider",
+              className: "w-40",
+              cell: (p) => <Name title={p.name} state={{ label: p.on ? "On" : "Off", ok: p.on }} />,
+            },
             { header: "Issuer", className: "hidden truncate md:table-cell", cell: (p) => p.issuer },
-            { header: "New accounts", className: "hidden w-32 sm:table-cell", cell: (p) => (p.registrations ? "Allowed" : "No") },
+            {
+              header: "New accounts",
+              className: "hidden w-32 sm:table-cell",
+              cell: (p) => (p.registrations ? "Allowed" : "No"),
+            },
           ]}
           actions={(p): RowAction[] => [
             { key: "change", label: "Change", dialog: (c) => <ProviderDialog {...c} provider={p} /> },
-            ...callbacks(p).map((url, index) => copyAction(index === 0 ? "callback address" : "admin callback address", url)),
+            ...callbacks(p).map((url, index) =>
+              copyAction(index === 0 ? "callback address" : "admin callback address", url),
+            ),
             {
               key: "remove",
               label: "Remove",
               destructive: true,
               dialog: (c) => (
-                <ActionDialog {...c} title={`Remove ${p.name}?`} description="Nobody can sign in with it any more." target={p.provider_id} destructive submitLabel="Remove" run={(h) => operatorAction("DELETE", providerPath(p.provider_id), h)} />
+                <ActionDialog
+                  {...c}
+                  title={`Remove ${p.name}?`}
+                  description="Nobody can sign in with it any more."
+                  target={p.provider_id}
+                  destructive
+                  submitLabel="Remove"
+                  run={(h) => operatorAction("DELETE", providerPath(p.provider_id), h)}
+                />
               ),
             },
           ]}
@@ -257,28 +350,61 @@ function ProviderDialog({ provider, ...control }: { provider?: Provider } & Dial
       title={provider ? `Change ${provider.name}` : "Add a sign-in provider"}
       target={provider?.provider_id ?? "sign-in-providers"}
       submitLabel={provider ? "Save" : "Add"}
-      valid={name.trim() !== "" && issuer.trim() !== "" && clientId.trim() !== "" && (Boolean(provider) || secret !== "")}
+      valid={
+        name.trim() !== "" && issuer.trim() !== "" && clientId.trim() !== "" && (Boolean(provider) || secret !== "")
+      }
       run={(h) =>
-        operatorAction<Provider>(provider ? "PUT" : "POST", provider ? providerPath(provider.provider_id) : "/v1/admin/settings/sign-in/providers", h, {
-          name: name.trim(),
-          issuer: issuer.trim(),
-          client_id: clientId.trim(),
-          on: on === "on",
-          registrations: newAccounts === "yes",
-          trusts_email: trusted === "yes",
-          ...(secret && { client_secret: secret }),
-        })
+        operatorAction<Provider>(
+          provider ? "PUT" : "POST",
+          provider ? providerPath(provider.provider_id) : "/v1/admin/settings/sign-in/providers",
+          h,
+          {
+            name: name.trim(),
+            issuer: issuer.trim(),
+            client_id: clientId.trim(),
+            on: on === "on",
+            registrations: newAccounts === "yes",
+            trusts_email: trusted === "yes",
+            ...(secret && { client_secret: secret }),
+          },
+        )
       }
       // A new one shows the addresses to enter at the provider.
-      secrets={provider ? undefined : (made) => callbacks(made).map((url, index) => ({ label: index === 0 ? "Callback address" : "Admin callback address", value: url }))}
+      secrets={
+        provider
+          ? undefined
+          : (made) =>
+              callbacks(made).map((url, index) => ({
+                label: index === 0 ? "Callback address" : "Admin callback address",
+                value: url,
+              }))
+      }
     >
       <TextField label="Name" value={name} onChange={setName} maxLength={60} autoComplete="off" />
       <TextField label="Issuer address" type="url" value={issuer} onChange={setIssuer} autoComplete="off" />
       <TextField label="Client ID" value={clientId} onChange={setClientId} autoComplete="off" />
-      <TextField label="Client secret" type="password" value={secret} onChange={setSecret} autoComplete="new-password" hint={provider ? "Empty keeps the saved one." : undefined} />
+      <TextField
+        label="Client secret"
+        type="password"
+        value={secret}
+        onChange={setSecret}
+        autoComplete="new-password"
+        hint={provider ? "Empty keeps the saved one." : undefined}
+      />
       <ChoiceField label="State" value={on} onChange={setOn} options={optionsOf(onOff)} />
-      <ChoiceField label="May make new accounts" value={newAccounts} onChange={setNewAccounts} options={optionsOf(yesNo)} />
-      <ChoiceField label="Trust its email addresses" value={trusted} onChange={setTrusted} options={optionsOf(yesNo)} hint="Yes joins it to an account with the same email at once." />
+      <ChoiceField
+        label="May make new accounts"
+        value={newAccounts}
+        onChange={setNewAccounts}
+        options={optionsOf(yesNo)}
+      />
+      <ChoiceField
+        label="Trust its email addresses"
+        value={trusted}
+        onChange={setTrusted}
+        options={optionsOf(yesNo)}
+        hint="Yes joins it to an account with the same email at once."
+      />
     </ActionDialog>
   )
 }

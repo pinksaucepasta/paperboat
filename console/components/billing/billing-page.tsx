@@ -56,10 +56,15 @@ export function BillingPage() {
     `billing-paid:${useWorkspaceId()}:`,
     billing.data && time.now ? Number(subscribed && !billing.data.granted) : undefined,
   )
-  const offered = Boolean(billing.data) && (!subscribed || Boolean(billing.data?.granted)) && !checkout.confirming && !checkout.late
+  const offered =
+    Boolean(billing.data) && (!subscribed || Boolean(billing.data?.granted)) && !checkout.confirming && !checkout.late
   const products = useApiQuery({ ...billingProductsQuery(workspace), enabled: Boolean(workspace) && offered })
   // The Free card shows what Free has and what is used of it, so the Plan section leaves those rows to it.
-  const compared = offered && !subscribed && !products.isError && (!products.data || products.data.some((product) => product.price_verified))
+  const compared =
+    offered &&
+    !subscribed &&
+    !products.isError &&
+    (!products.data || products.data.some((product) => product.price_verified))
 
   // The clock is 0 until the page has hydrated. Whether a plan has ended depends on it (an ended grant), and so does the return
   // from Checkout, so until then the page shows no plan at all rather than one it may have to take back.
@@ -217,11 +222,7 @@ function Plan({
       {resets && resets !== billing.period_end && billing.product_code && (
         <Row label="Bandwidth resets">{time.date(resets, "date")}</Row>
       )}
-      {!compared && (
-        <Row label="Traffic included">
-          {formatAllowance(billing)}
-        </Row>
-      )}
+      {!compared && <Row label="Traffic included">{formatAllowance(billing)}</Row>}
       {!compared && billing.limits && (
         <>
           <Row label="Machines">{formatLimit(billing.limits.machines)}</Row>
@@ -255,7 +256,13 @@ function Plans({
 }: {
   workspace: Workspace
   billing: BillingWorkspace
-  products: { data?: BillingProduct[]; isPending: boolean; isError: boolean; error: Error | null; refetch: () => unknown }
+  products: {
+    data?: BillingProduct[]
+    isPending: boolean
+    isError: boolean
+    error: Error | null
+    refetch: () => unknown
+  }
 }) {
   const time = useTimeFormat()
   const subscribe = billing.granted
@@ -289,14 +296,25 @@ function Plans({
             product && (
               <PlanCard key={product.code} {...productCard(product)}>
                 {billing.can_manage && (
-                  <Buy workspace={workspace} product={product} terms={terms} verb={subscribe ? "Subscribe" : "Upgrade"} />
+                  <Buy
+                    workspace={workspace}
+                    product={product}
+                    terms={terms}
+                    verb={subscribe ? "Subscribe" : "Upgrade"}
+                  />
                 )}
               </PlanCard>
             ),
         )}
         {workspace.kind === "personal" && team && (
           <PlanCard {...productCard(team)}>
-            <Button size="lg" variant="outline" className="w-full" nativeButton={false} render={<Link href="/team?create=1" />}>
+            <Button
+              size="lg"
+              variant="outline"
+              className="w-full"
+              nativeButton={false}
+              render={<Link href="/team?create=1" />}
+            >
               Create team
             </Button>
           </PlanCard>

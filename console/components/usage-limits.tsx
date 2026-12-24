@@ -11,7 +11,14 @@ import {
 } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useFeatures } from "@/lib/features"
-import { useApiQuery, machineSummaryQuery, trafficBreakdown, useWorkspace, type MachineSummary, type Usage } from "@/lib/api"
+import {
+  useApiQuery,
+  machineSummaryQuery,
+  trafficBreakdown,
+  useWorkspace,
+  type MachineSummary,
+  type Usage,
+} from "@/lib/api"
 import { useBilling, fairUse, formatSpeed, type BillingWorkspace } from "@/lib/billing"
 import { formatBytes, formatCount } from "@/lib/format"
 import { filterKeys, parseQuery, withFilter, type FilterKey } from "@/lib/machine-filter"
@@ -51,13 +58,7 @@ export function UsageLimits() {
 
   return (
     <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Card
-        label="Machines"
-        what="machines"
-        query={summary}
-        ready={Boolean(workspace)}
-        skeleton={<Machines />}
-      >
+      <Card label="Machines" what="machines" query={summary} ready={Boolean(workspace)} skeleton={<Machines />}>
         {summary.data && <Machines summary={summary.data} />}
       </Card>
       {sells ? (
@@ -73,9 +74,11 @@ export function UsageLimits() {
         >
           {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
         </Card>
+      ) : // A server without billing has no included traffic. Until its list is read, the card is only its place.
+      features ? (
+        <PaperboatCard />
       ) : (
-        // A server without billing has no included traffic. Until its list is read, the card is only its place.
-        features ? <PaperboatCard /> : <StripedPanel className="min-h-37.5" />
+        <StripedPanel className="min-h-37.5" />
       )}
       <Card
         label="Bandwidth"
@@ -137,7 +140,12 @@ function Machines({ summary }: { summary?: MachineSummary }) {
         {/* A whole height, so the dot and the word round to the same pixel. */}
         <span className="flex h-2.5 items-center gap-1.5 text-sm">
           <span className={cn("size-2 shrink-0 rounded-full", dot)} />
-          <span className={cn("trim-cap underline-offset-4 group-enabled/count:group-hover/count:underline", filters.status === value && "underline")}>
+          <span
+            className={cn(
+              "underline-offset-4 trim-cap group-enabled/count:group-hover/count:underline",
+              filters.status === value && "underline",
+            )}
+          >
             {filterKeys.status.options[value]}
           </span>
         </span>
@@ -152,24 +160,24 @@ function Machines({ summary }: { summary?: MachineSummary }) {
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:gap-x-4" data-machine-platforms>
         {systems.map(({ key, name, icon: SystemIcon }) => (
-            <button key={key} aria-label={`${name}: ${counts[key] ?? 0}`} {...filter("os", key, counts[key] ?? 0, name)}>
-              <span className="flex items-center gap-1">
-                <SystemIcon weight="fill" className="size-4" />
-                {summary ? (
-                  <span
-                    className={cn(
-                      "underline-offset-4 group-enabled/count:text-foreground group-enabled/count:group-hover/count:underline",
-                      filters.os === key && "underline",
-                    )}
-                  >
-                    {formatCount(counts[key] ?? 0)}
-                  </span>
-                ) : (
-                  <Placeholder className="h-2.5 w-2" />
-                )}
-              </span>
-            </button>
-          ))}
+          <button key={key} aria-label={`${name}: ${counts[key] ?? 0}`} {...filter("os", key, counts[key] ?? 0, name)}>
+            <span className="flex items-center gap-1">
+              <SystemIcon weight="fill" className="size-4" />
+              {summary ? (
+                <span
+                  className={cn(
+                    "underline-offset-4 group-enabled/count:text-foreground group-enabled/count:group-hover/count:underline",
+                    filters.os === key && "underline",
+                  )}
+                >
+                  {formatCount(counts[key] ?? 0)}
+                </span>
+              ) : (
+                <Placeholder className="h-2.5 w-2" />
+              )}
+            </span>
+          </button>
+        ))}
       </div>
     </div>
   )
@@ -186,7 +194,17 @@ function usedOf(used: number, amount: number) {
 }
 
 /** A figure, then what stands on the card's floor. */
-function Traffic({ figure, note, data, children }: { figure: React.ReactNode; note?: React.ReactNode; data?: object; children: React.ReactNode }) {
+function Traffic({
+  figure,
+  note,
+  data,
+  children,
+}: {
+  figure: React.ReactNode
+  note?: React.ReactNode
+  data?: object
+  children: React.ReactNode
+}) {
   return (
     <div className="flex flex-1 flex-col justify-between gap-2" {...data}>
       <span className="flex h-8 items-center gap-1.5 sm:gap-2">
@@ -210,7 +228,10 @@ function Included({ billing, workspace }: { billing: BillingWorkspace; workspace
   const split = useHostedSplit(billing, workspace)
   if (!fair || fair.ownEdges)
     return (
-      <Traffic figure={<Figure>{fair ? "Unlimited" : formatBytes(billing.usage_bytes)}</Figure>} note={fair ? undefined : "used"}>
+      <Traffic
+        figure={<Figure>{fair ? "Unlimited" : formatBytes(billing.usage_bytes)}</Figure>}
+        note={fair ? undefined : "used"}
+      >
         {fair && <span>On your own edges</span>}
         <span>{fair ? "Never counted" : "No limit"}</span>
       </Traffic>
@@ -260,7 +281,11 @@ function IncludedSkeleton() {
 }
 
 const amount = (bytes: number | undefined) =>
-  bytes === undefined ? <Placeholder className="h-2.5 w-11" /> : <span className="text-foreground">{formatBytes(bytes)}</span>
+  bytes === undefined ? (
+    <Placeholder className="h-2.5 w-11" />
+  ) : (
+    <span className="text-foreground">{formatBytes(bytes)}</span>
+  )
 
 /** What the machines sent and received, beside the period: download is what others get from them, so it is what they sent. */
 function Ways({ usage }: { usage?: Usage }) {
@@ -280,7 +305,11 @@ function Bandwidth({ usage, stale }: { usage?: Usage; stale?: boolean }) {
     <div className={cn("flex flex-1 gap-5 transition-opacity sm:gap-8", stale && "opacity-60")}>
       <div className="flex w-36 shrink-0 flex-col justify-between gap-1.5">
         <span className="flex h-8 items-center">
-          {traffic ? <Figure>{formatBytes(traffic.upload + traffic.download)}</Figure> : <Placeholder className="h-6 w-24" />}
+          {traffic ? (
+            <Figure>{formatBytes(traffic.upload + traffic.download)}</Figure>
+          ) : (
+            <Placeholder className="h-6 w-24" />
+          )}
         </span>
         <div className="flex flex-col gap-1 text-xs whitespace-nowrap">
           {namedPaths(traffic?.byPath).map((path) => (
@@ -302,7 +331,11 @@ function Bandwidth({ usage, stale }: { usage?: Usage; stale?: boolean }) {
 }
 
 function Figure({ children }: { children: React.ReactNode }) {
-  return <span className="shrink-0 font-heading text-2xl font-semibold tracking-tight whitespace-nowrap text-foreground sm:text-3xl">{children}</span>
+  return (
+    <span className="shrink-0 font-heading text-2xl font-semibold tracking-tight whitespace-nowrap text-foreground sm:text-3xl">
+      {children}
+    </span>
+  )
 }
 
 /** The period, as a quiet "value ⌄" menu. */

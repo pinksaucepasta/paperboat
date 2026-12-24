@@ -91,7 +91,9 @@
       // rest of the page. Read the header once it shows what the server says, not when "Danger zone" appears.
       const count = `${active.length} ${active.length === 1 ? "member" : "members"}`
       const seatCount = (n) => n.toLocaleString("en-US")
-      const seatLine = billing?.seats_bought ? `${seatCount(billing.seats_used)} of ${seatCount(billing.seats_bought)} seats used` : null
+      const seatLine = billing?.seats_bought
+        ? `${seatCount(billing.seats_used)} of ${seatCount(billing.seats_bought)} seats used`
+        : null
       const header =
         (await until(() => {
           const text = main().innerText
@@ -112,7 +114,8 @@
       if (billing && seats) {
         pass(
           "seats match billing",
-          Number(seats[1].replaceAll(",", "")) === billing.seats_used && Number(seats[2].replaceAll(",", "")) === billing.seats_bought,
+          Number(seats[1].replaceAll(",", "")) === billing.seats_used &&
+            Number(seats[2].replaceAll(",", "")) === billing.seats_bought,
         )
       }
 

@@ -39,7 +39,10 @@ const faq = [
 ]
 
 const uses = [
-  { title: "Your dev server, elsewhere", text: "The app running on your desktop, opened from the laptop on the sofa, with real HTTPS." },
+  {
+    title: "Your dev server, elsewhere",
+    text: "The app running on your desktop, opened from the laptop on the sofa, with real HTTPS.",
+  },
   { title: "Home lab apps", text: "Grafana and Jellyfin by name, from anywhere, without opening your router." },
   { title: "The office network", text: "The NAS and the printer page at work, through one machine that stays there." },
   { title: "Databases", text: "psql, redis-cli or a GUI client against a server somewhere else, as if it ran here." },
@@ -67,70 +70,158 @@ const commands: [string, string][] = [
   commands={commands}
 >
   <p slot="lede">
-    The dev server on your desktop, Grafana on the box at home, the admin page on staging. Open any of them by name, with real HTTPS, from any of
-    your machines. A device that can't run Paperboat works too, through one that can.
+    The dev server on your desktop, Grafana on the box at home, the admin page on staging. Open any of them by name,
+    with real HTTPS, from any of your machines. A device that can't run Paperboat works too, through one that can.
   </p>
 
   <div slot="visual" class="stage hv">
     <div class="d-float win">
       <div class="browser">
-        <i></i><i></i><i></i>
+        <i></i>
+        <i></i>
+        <i></i>
         <span class="url">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+          <svg
+            width="11"
+            height="11"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            aria-hidden="true"
+          >
+            <rect x="5" y="11" width="14" height="10" rx="2" />
+            <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+          </svg>
           grafana.homelab.{localDomain}
         </span>
       </div>
       <div class="chart">
         <p>homelab · CPU, last 6 hours</p>
         <div class="bars" aria-hidden="true">
-          <span style="height:34%"></span><span style="height:42%"></span><span style="height:38%"></span><span style="height:55%"></span><span style="height:48%"></span><span style="height:61%"></span><span style="height:44%"></span><span style="height:70%"></span><span class="hot" style="height:86%"></span><span style="height:58%"></span><span style="height:46%"></span><span style="height:40%"></span>
+          <span style="height:34%"></span>
+          <span style="height:42%"></span>
+          <span style="height:38%"></span>
+          <span style="height:55%"></span>
+          <span style="height:48%"></span>
+          <span style="height:61%"></span>
+          <span style="height:44%"></span>
+          <span style="height:70%"></span>
+          <span class="hot" style="height:86%"></span>
+          <span style="height:58%"></span>
+          <span style="height:46%"></span>
+          <span style="height:40%"></span>
         </div>
       </div>
     </div>
     <ul class="d-float addrs">
-      <li><code class="d-mono">3000.studio.{localDomain}</code><span>Port 3000 on studio</span></li>
-      <li class="sel"><code class="d-mono">grafana.homelab.{localDomain}</code><span>A port you named</span></li>
-      <li><code class="d-mono">jellyfin.{localDomain}</code><span>A short name of its own</span></li>
-      <li><code class="d-mono">studio.{localDomain}</code><span>Everything studio serves</span></li>
+      <li>
+        <code class="d-mono">3000.studio.{localDomain}</code>
+        <span>Port 3000 on studio</span>
+      </li>
+      <li class="sel">
+        <code class="d-mono">grafana.homelab.{localDomain}</code>
+        <span>A port you named</span>
+      </li>
+      <li>
+        <code class="d-mono">jellyfin.{localDomain}</code>
+        <span>A short name of its own</span>
+      </li>
+      <li>
+        <code class="d-mono">studio.{localDomain}</code>
+        <span>Everything studio serves</span>
+      </li>
     </ul>
   </div>
 
-  <Row id="names-title" title="Give a port a name" points={["The name works on every computer you and your team use", "Real HTTPS your browser trusts", "Cookies, logins and service workers behave"]}>
+  <Row
+    id="names-title"
+    title="Give a port a name"
+    points={[
+      "The name works on every computer you and your team use",
+      "Real HTTPS your browser trusts",
+      "Cookies, logins and service workers behave",
+    ]}
+  >
     <p>Port 8096 on homelab is hard to remember. Jellyfin isn't. Want it shorter still? Give it a name of its own.</p>
     <Fragment slot="stage">
       <div class="solo">
         <ol class="ladder">
-          <li class="d-float"><span class="d-mono tag">port</span><code class="d-mono">homelab : 8096</code></li>
-          <li class="d-float"><span class="d-mono tag">named</span><code class="d-mono">jellyfin.homelab.{localDomain}</code></li>
-          <li class="d-float on"><span class="d-mono tag">short</span><code class="d-mono">jellyfin.{localDomain}</code></li>
+          <li class="d-float">
+            <span class="d-mono tag">port</span>
+            <code class="d-mono">homelab : 8096</code>
+          </li>
+          <li class="d-float">
+            <span class="d-mono tag">named</span>
+            <code class="d-mono">jellyfin.homelab.{localDomain}</code>
+          </li>
+          <li class="d-float on">
+            <span class="d-mono tag">short</span>
+            <code class="d-mono">jellyfin.{localDomain}</code>
+          </li>
         </ol>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="lan-title" title="A whole network through one machine" flip points={["One machine on the network runs Paperboat, the rest need nothing", "Each device gets its own address and name", "Two networks with the same addresses never mix"]}>
-    <p>Publish the network at home or in the office, and use its NAS, printer and router page from anywhere. Or publish just one device.</p>
+  <Row
+    id="lan-title"
+    title="A whole network through one machine"
+    flip
+    points={[
+      "One machine on the network runs Paperboat, the rest need nothing",
+      "Each device gets its own address and name",
+      "Two networks with the same addresses never mix",
+    ]}
+  >
+    <p>
+      Publish the network at home or in the office, and use its NAS, printer and router page from anywhere. Or publish
+      just one device.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float reach">
-          <div class="fhead"><b>192.168.1.0/24</b><span>through homelab</span></div>
+          <div class="fhead">
+            <b>192.168.1.0/24</b>
+            <span>through homelab</span>
+          </div>
           <ul class="kv">
-            <li><span>nas</span><code>nas.homelab.{localDomain}</code></li>
-            <li><span>printer</span><code>127.100.128.7</code></li>
-            <li><span>router</span><code>127.100.128.1</code></li>
+            <li>
+              <span>nas</span>
+              <code>nas.homelab.{localDomain}</code>
+            </li>
+            <li>
+              <span>printer</span>
+              <code>127.100.128.7</code>
+            </li>
+            <li>
+              <span>router</span>
+              <code>127.100.128.1</code>
+            </li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="tcp-title" title="Databases as if they were local" points={["Anything that speaks TCP or UDP: Postgres, SSH, DNS, game servers", "Every machine has its own 127.100.x.y address", "Your client never knows the server is elsewhere"]}>
-    <p>Each of your machines gets its own address on your laptop. Postgres on staging is 127.100.1.7, port 5432. Use the client you already have.</p>
+  <Row
+    id="tcp-title"
+    title="Databases as if they were local"
+    points={[
+      "Anything that speaks TCP or UDP: Postgres, SSH, DNS, game servers",
+      "Every machine has its own 127.100.x.y address",
+      "Your client never knows the server is elsewhere",
+    ]}
+  >
+    <p>
+      Each of your machines gets its own address on your laptop. Postgres on staging is 127.100.1.7, port 5432. Use the
+      client you already have.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="dark">
           <div class="bar d-mono">laptop</div>
-<pre class="d-mono">$ psql -h 127.100.1.7 app
+          <pre class="d-mono">$ psql -h 127.100.1.7 app
 app=&gt; select count(*) from users;
  count
 -------
@@ -142,13 +233,25 @@ app=&gt;</pre>
     </Fragment>
   </Row>
 
-  <Row id="exit-title" title="Browse from home" flip points={["Browsers, and apps that use the system proxy", "Every app on Android", "If the exit node is offline, browsing stops instead of going direct"]}>
-    <p>Make a machine an exit node and your browser goes online from there. Handy on hotel Wi-Fi, or for a site that only knows your office address.</p>
+  <Row
+    id="exit-title"
+    title="Browse from home"
+    flip
+    points={[
+      "Browsers, and apps that use the system proxy",
+      "Every app on Android",
+      "If the exit node is offline, browsing stops instead of going direct",
+    ]}
+  >
+    <p>
+      Make a machine an exit node and your browser goes online from there. Handy on hotel Wi-Fi, or for a site that only
+      knows your office address.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="dark">
           <div class="bar d-mono">laptop</div>
-<pre class="d-mono"><span class="dim"># once, for the machine at home</span>
+          <pre class="d-mono"><span class="dim"># once, for the machine at home</span>
 $ pb exit offer homelab
 <span class="dim"># on the road</span>
 $ pb exit use homelab
@@ -159,48 +262,111 @@ $ pb exit off</pre>
     </Fragment>
   </Row>
 
-  <Row id="own-title" title="Private names on your own domain" points={["Two DNS records, added once", "HTTPS your browser trusts, with nothing to approve", "Nothing to set up on each computer"]}>
-    <p>Rather have your machines under a name you own? Use your domain for them. The names are yours, and still only your computers and phone can open them.</p>
+  <Row
+    id="own-title"
+    title="Private names on your own domain"
+    points={[
+      "Two DNS records, added once",
+      "HTTPS your browser trusts, with nothing to approve",
+      "Nothing to set up on each computer",
+    ]}
+  >
+    <p>
+      Rather have your machines under a name you own? Use your domain for them. The names are yours, and still only your
+      computers and phone can open them.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float reach">
-          <div class="fhead"><b>home.example.com</b><span>private</span></div>
+          <div class="fhead">
+            <b>home.example.com</b>
+            <span>private</span>
+          </div>
           <ul class="kv">
-            <li><span>homelab</span><code>homelab.home.example.com</code></li>
-            <li><span>Port 3000 on studio</span><code>3000.studio.home.example.com</code></li>
+            <li>
+              <span>homelab</span>
+              <code>homelab.home.example.com</code>
+            </li>
+            <li>
+              <span>Port 3000 on studio</span>
+              <code>3000.studio.home.example.com</code>
+            </li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="who-title" title="Nothing published" flip points={["No port opens on the internet", "Encrypted between your two machines", "Only the people and ports a rule allows"]}>
-    <p>Only you can open these addresses, from your own machines. A teammate can too if a rule gives them that machine and those ports.</p>
+  <Row
+    id="who-title"
+    title="Nothing published"
+    flip
+    points={[
+      "No port opens on the internet",
+      "Encrypted between your two machines",
+      "Only the people and ports a rule allows",
+    ]}
+  >
+    <p>
+      Only you can open these addresses, from your own machines. A teammate can too if a rule gives them that machine
+      and those ports.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float reach">
-          <div class="fhead"><b>grafana.homelab.{localDomain}</b><span>who can open it</span></div>
+          <div class="fhead">
+            <b>grafana.homelab.{localDomain}</b>
+            <span>who can open it</span>
+          </div>
           <ul>
-            <li><i class="good">✓</i>You, on your machines</li>
-            <li><i class="good">✓</i>raj, by a rule for homelab</li>
-            <li class="no"><i>✕</i>Anyone else on the internet</li>
+            <li>
+              <i class="good">✓</i>You, on your machines
+            </li>
+            <li>
+              <i class="good">✓</i>raj, by a rule for homelab
+            </li>
+            <li class="no">
+              <i>✕</i>Anyone else on the internet
+            </li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="vpn-title" title="Runs next to your VPN" points={["No network adapter, no routes, no DNS settings changed", `Names under ${localDomain} point at your own computer`, "Works inside containers and sandboxes too"]}>
-    <p>Paperboat's network runs inside <code>pb</code>, not in your operating system. Your company VPN, Tailscale or WireGuard stay as they are, because there is nothing to clash with.</p>
+  <Row
+    id="vpn-title"
+    title="Runs next to your VPN"
+    points={[
+      "No network adapter, no routes, no DNS settings changed",
+      `Names under ${localDomain} point at your own computer`,
+      "Works inside containers and sandboxes too",
+    ]}
+  >
+    <p>
+      Paperboat's network runs inside <code>pb</code>, not in your operating system. Your company VPN, Tailscale or
+      WireGuard stay as they are, because there is nothing to clash with.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float reach">
-          <div class="fhead"><b>Your laptop</b><span>with Paperboat running</span></div>
+          <div class="fhead">
+            <b>Your laptop</b>
+            <span>with Paperboat running</span>
+          </div>
           <ul>
-            <li><i class="good">✓</i>Your VPN keeps working</li>
-            <li><i class="good">✓</i>No new network adapter</li>
-            <li><i class="good">✓</i>Routes and DNS settings unchanged</li>
-            <li><i class="good">✓</i>staging answers on 127.100.1.7</li>
+            <li>
+              <i class="good">✓</i>Your VPN keeps working
+            </li>
+            <li>
+              <i class="good">✓</i>No new network adapter
+            </li>
+            <li>
+              <i class="good">✓</i>Routes and DNS settings unchanged
+            </li>
+            <li>
+              <i class="good">✓</i>staging answers on 127.100.1.7
+            </li>
           </ul>
         </div>
       </div>
@@ -282,7 +448,9 @@ $ pb exit off</pre>
 
   .ladder .on {
     border-color: var(--cobalt);
-    box-shadow: 0 0 0 0.5px var(--cobalt), 0 12px 32px rgb(0 0 0 / 0.07);
+    box-shadow:
+      0 0 0 0.5px var(--cobalt),
+      0 12px 32px rgb(0 0 0 / 0.07);
   }
 
   .ladder .on code {

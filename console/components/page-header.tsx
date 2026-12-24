@@ -6,13 +6,7 @@ import { RequestsMenu } from "@/components/requests-menu"
 export { Crumb, CrumbLink } from "@/components/header-bar"
 
 /** The bar at the top of every page: where you are, and which machine you are looking at. */
-export function PageHeader({
-  children,
-  actions,
-}: {
-  children: React.ReactNode
-  actions?: React.ReactNode
-}) {
+export function PageHeader({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <HeaderBar
       actions={

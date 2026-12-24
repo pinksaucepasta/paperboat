@@ -186,5 +186,14 @@ export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: ()
     </>
   )
 
-  return { entries, dialogs, toggle, makePermanent, keeping: keep.isPending, paused, over, openDelete: () => setDeleting(true) }
+  return {
+    entries,
+    dialogs,
+    toggle,
+    makePermanent,
+    keeping: keep.isPending,
+    paused,
+    over,
+    openDelete: () => setDeleting(true),
+  }
 }

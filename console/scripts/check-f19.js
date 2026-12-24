@@ -95,7 +95,9 @@
       // shell first): the filter must live through that swap. Export (owner only) shows once the workspace role is known.
       await open(
         "/logs",
-        () => [...main().querySelectorAll("button")].some((b) => b.textContent.trim() === "Filter") && [...main().querySelectorAll("button")].some((b) => b.textContent.trim() === "Export"),
+        () =>
+          [...main().querySelectorAll("button")].some((b) => b.textContent.trim() === "Filter") &&
+          [...main().querySelectorAll("button")].some((b) => b.textContent.trim() === "Export"),
       )
       const chip = (key, wanted) => document.querySelector(`main [data-filter="${key}"]`)?.textContent.includes(wanted)
       // Filter → the property → its value; the choice shows as a chip under the toolbar.
@@ -104,9 +106,15 @@
         if (!trigger) return false
         trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))
         click(trigger)
-        for (const [role, name] of [["menuitem", property], ["menuitemradio", wanted]]) {
+        for (const [role, name] of [
+          ["menuitem", property],
+          ["menuitemradio", wanted],
+        ]) {
           const find = () => [...document.querySelectorAll(`[role=${role}]`)].find((i) => i.textContent.trim() === name)
-          const item = await until(() => find() ?? (!trigger.isConnected && !document.querySelector("[role=menu]") && "replaced"), 5000)
+          const item = await until(
+            () => find() ?? (!trigger.isConnected && !document.querySelector("[role=menu]") && "replaced"),
+            5000,
+          )
           if (item === "replaced") {
             if (remade) return false
             // The server page replaced the shell under an open menu and the menu went with it: its own failed step, then the
@@ -123,7 +131,10 @@
       }
       pass("Last 7 days can be chosen", await choose("range", "Time", "Last 7 days"))
       // The server page has replaced the shell once nothing is hidden behind the shell delay and no skeleton is left.
-      await until(() => !document.querySelector(".shell-delay") && !main().querySelector('[data-slot="skeleton"]'), 30000)
+      await until(
+        () => !document.querySelector(".shell-delay") && !main().querySelector('[data-slot="skeleton"]'),
+        30000,
+      )
       // Not testable when the choice had to be made again on the settled page (that run already has its failed step).
       if (!remade)
         pass(
@@ -131,15 +142,25 @@
           chip("range", "Last 7 days") && /[?&]range=week/.test(location.search),
           location.search,
         )
-      pass("the list asks the server for the period", seen.some((url) => /[?&]since=/.test(url)), seen.at(-1) ?? "")
+      pass(
+        "the list asks the server for the period",
+        seen.some((url) => /[?&]since=/.test(url)),
+        seen.at(-1) ?? "",
+      )
       pass("Only denied can be chosen", await choose("result", "Result", "Denied"))
-      pass("the list asks for denied events only", seen.some((url) => /result=denied/.test(url)), seen.at(-1) ?? "")
+      pass(
+        "the list asks for denied events only",
+        seen.some((url) => /result=denied/.test(url)),
+        seen.at(-1) ?? "",
+      )
       const exportButton = [...main().querySelectorAll("button")].find((b) => b.textContent.trim() === "Export")
       pass("Export is offered to the team owner", Boolean(exportButton))
       if (exportButton) {
         // Ids, not a count: the list is capped at one page, so a count stops growing on a busy team.
         const exported = async () =>
-          (await get(`activity?workspace=${teamId}&action=audit_log.exported&limit=200`)).data?.items?.map((e) => e.id) ?? []
+          (await get(`activity?workspace=${teamId}&action=audit_log.exported&limit=200`)).data?.items?.map(
+            (e) => e.id,
+          ) ?? []
         const exportedBefore = await exported()
         // The menu opens on a click; open it again if it did not (a click that lands while the page re-renders is lost).
         let csv = null
@@ -148,16 +169,30 @@
             exportButton.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))
             click(exportButton)
           }
-          csv = await until(() => [...document.querySelectorAll("a[download]")].find((a) => /format=csv/.test(a.href)), 4000)
+          csv = await until(
+            () => [...document.querySelectorAll("a[download]")].find((a) => /format=csv/.test(a.href)),
+            4000,
+          )
         }
-        pass("Export offers CSV with the same filters", Boolean(csv) && /result=denied/.test(csv?.href ?? "") && /since=/.test(csv?.href ?? ""))
+        pass(
+          "Export offers CSV with the same filters",
+          Boolean(csv) && /result=denied/.test(csv?.href ?? "") && /since=/.test(csv?.href ?? ""),
+        )
         if (csv) {
           const response = await realFetch(csv.href)
           const head = (await response.text()).split("\n")[0]
-          pass("the CSV downloads with the documented columns", response.ok && head.startsWith("id,occurred_at,workspace,action,result"), `${response.status} ${head.slice(0, 60)}`)
+          pass(
+            "the CSV downloads with the documented columns",
+            response.ok && head.startsWith("id,occurred_at,workspace,action,result"),
+            `${response.status} ${head.slice(0, 60)}`,
+          )
           const added = async () => (await exported()).filter((id) => !exportedBefore.includes(id))
           const recorded = await until(async () => (await added()).length >= 1, 8000)
-          pass("the export is recorded once as audit_log.exported", Boolean(recorded) && (await added()).length === 1, `${(await added()).length} new`)
+          pass(
+            "the export is recorded once as audit_log.exported",
+            Boolean(recorded) && (await added()).length === 1,
+            `${(await added()).length} new`,
+          )
         }
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
       }
@@ -167,7 +202,11 @@
 
     // Personal workspaces have no export (the server refuses it).
     const personal = await realFetchless(`/api/v1/activity/export?workspace=personal&format=jsonl`)
-    pass("personal export is refused with activity_export_team_only", personal === "activity_export_team_only", personal)
+    pass(
+      "personal export is refused with activity_export_team_only",
+      personal === "activity_export_team_only",
+      personal,
+    )
   } finally {
     await useWorkspace(before)
   }

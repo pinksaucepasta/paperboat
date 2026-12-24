@@ -8,19 +8,43 @@ const short = (v: unknown, max: number): v is string => typeof v === "string" &&
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/ // a DNS name or an IPv4 address: never a URL, a path or credentials
 
 /** A unit id for one role of one node as one vantage judges it: the Worker's TCP check is `relay:<id>`, the probe device's full check `<vantage>:relay:<id>` (tools/probe/status_report.py node_checks builds the same id). */
-export const nodeUnitId = (n: Pick<StatusNode, "role" | "id">, vantage = WORKER) => `${vantage === WORKER ? "" : `${vantage}:`}${n.role}:${n.id}`
+export const nodeUnitId = (n: Pick<StatusNode, "role" | "id">, vantage = WORKER) =>
+  `${vantage === WORKER ? "" : `${vantage}:`}${n.role}:${n.id}`
 
 /** The server's answer, kept only when every node in it is well formed: a half-valid list must not drop components from the page. */
 export function parseNodes(body: unknown): StatusNode[] | null {
   const list = (body as { data?: { nodes?: unknown } } | null)?.data?.nodes
   if (!Array.isArray(list) || list.length > MAX_NODES) return null
-  const out: StatusNode[] = [], seen = new Set<string>()
+  const out: StatusNode[] = [],
+    seen = new Set<string>()
   for (const n of list as Record<string, unknown>[]) {
-    if (!n || !short(n.id, 128) || !ROLES.includes(n.role as string) || !short(n.region, 63) || !short(n.region_name, 128) || typeof n.site !== "string" || n.site.length > 128 ||
-        !short(n.host, 253) || !HOST.test(n.host) || typeof n.tcp_port !== "number" || !Number.isInteger(n.tcp_port) || n.tcp_port < 1 || n.tcp_port > 65535) return null
+    if (
+      !n ||
+      !short(n.id, 128) ||
+      !ROLES.includes(n.role as string) ||
+      !short(n.region, 63) ||
+      !short(n.region_name, 128) ||
+      typeof n.site !== "string" ||
+      n.site.length > 128 ||
+      !short(n.host, 253) ||
+      !HOST.test(n.host) ||
+      typeof n.tcp_port !== "number" ||
+      !Number.isInteger(n.tcp_port) ||
+      n.tcp_port < 1 ||
+      n.tcp_port > 65535
+    )
+      return null
     if (seen.has(`${n.role}:${n.id}`)) continue
     seen.add(`${n.role}:${n.id}`)
-    out.push({ id: n.id, role: n.role as StatusNode["role"], region: n.region, region_name: n.region_name, site: n.site, host: n.host, tcp_port: n.tcp_port })
+    out.push({
+      id: n.id,
+      role: n.role as StatusNode["role"],
+      region: n.region,
+      region_name: n.region_name,
+      site: n.site,
+      host: n.host,
+      tcp_port: n.tcp_port,
+    })
   }
   return out
 }
@@ -32,16 +56,30 @@ export function parseQuiet(body: unknown): Set<string> {
 }
 
 /** Fetch the managed node inventory once a minute; a failed fetch keeps the last list (the probes and the page go on with it). `stored`: the list as the database has it, so an unchanged one is not written again. `quiet`: the nodes the server has not heard from. */
-export async function refreshNodes(env: Env, now = Date.now(), stored?: string): Promise<{ nodes: StatusNode[]; quiet: Set<string> } | null> {
+export async function refreshNodes(
+  env: Env,
+  now = Date.now(),
+  stored?: string,
+): Promise<{ nodes: StatusNode[]; quiet: Set<string> } | null> {
   if (!env.STATUS_NODES_URL || !env.STATUS_NODES_TOKEN) return null // staging and the demo have no server
   try {
-    const res = await fetch(env.STATUS_NODES_URL, { headers: { authorization: `Bearer ${env.STATUS_NODES_TOKEN}` }, signal: AbortSignal.timeout(8000) })
-    const body = res.ok ? await res.json().catch(() => null) : null, nodes = parseNodes(body)
+    const res = await fetch(env.STATUS_NODES_URL, {
+      headers: { authorization: `Bearer ${env.STATUS_NODES_TOKEN}` },
+      signal: AbortSignal.timeout(8000),
+    })
+    const body = res.ok ? await res.json().catch(() => null) : null,
+      nodes = parseNodes(body)
     if (!nodes) throw new Error(res.ok ? "malformed inventory" : `status ${res.status}`)
     const list = JSON.stringify(nodes)
     await env.DB.batch([
       putSource(env.DB, "nodes", now, {}),
-      ...(list === stored ? [] : [env.DB.prepare("INSERT INTO kv (k, v) VALUES ('nodes', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(list)]),
+      ...(list === stored
+        ? []
+        : [
+            env.DB.prepare(
+              "INSERT INTO kv (k, v) VALUES ('nodes', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+            ).bind(list),
+          ]),
     ])
     await failureOver("status-node-inventory")
     await failureOver("status-node-row") // the stored row was just rewritten
@@ -67,8 +105,18 @@ async function readNodes(stored: string | undefined): Promise<StatusNode[]> {
 }
 
 /** The nodes and devices the catalog is built from, in one read, with the node row as stored and the failures the reporter still has open (lib/report.ts). */
-export async function loadInventory(db: D1Database): Promise<{ nodes: StatusNode[]; devices: string[]; stored: Map<string, string> }> {
-  const stored = new Map((await db.prepare("SELECT k, v FROM kv WHERE k IN ('nodes', 'devices') UNION ALL SELECT k, v FROM kv WHERE k >= 'failing:' AND k < 'failing;'").all<{ k: string; v: string }>()).results.map((r) => [r.k, r.v]))
+export async function loadInventory(
+  db: D1Database,
+): Promise<{ nodes: StatusNode[]; devices: string[]; stored: Map<string, string> }> {
+  const stored = new Map(
+    (
+      await db
+        .prepare(
+          "SELECT k, v FROM kv WHERE k IN ('nodes', 'devices') UNION ALL SELECT k, v FROM kv WHERE k >= 'failing:' AND k < 'failing;'",
+        )
+        .all<{ k: string; v: string }>()
+    ).results.map((r) => [r.k, r.v]),
+  )
   return { nodes: await readNodes(stored.get("nodes")), devices: readDevices(stored.get("devices")), stored }
 }
 export const loadNodes = async (db: D1Database) => (await loadInventory(db)).nodes
@@ -79,18 +127,32 @@ export const DEVICE = "@device"
  * The reserved words are namespaces already: unit id prefixes (relay, edge, comp), the Worker's own alert log (status), a machine name (pair). install.sh and deploy.sh enforce the same rule. */
 export const DEVICE_NAME = /^[a-z][a-z0-9]{0,23}$/
 export const RESERVED_DEVICES = ["relay", "edge", "comp", "status", "pair", "cloudflare"]
-export const validDevice = (n: unknown): n is string => typeof n === "string" && DEVICE_NAME.test(n) && !RESERVED_DEVICES.includes(n)
+export const validDevice = (n: unknown): n is string =>
+  typeof n === "string" && DEVICE_NAME.test(n) && !RESERVED_DEVICES.includes(n)
 
 /** The probe devices: every name in the PROBE_KEYS secret except the Worker's own vantage. Adding or removing a device is adding or removing its key. */
 export function parseDevices(keys: string | undefined): string[] | null {
-  try { return Object.keys(JSON.parse(keys ?? "{}") as object).filter(validDevice).sort() } catch { return null } // null: unreadable, the last list stays
+  try {
+    return Object.keys(JSON.parse(keys ?? "{}") as object)
+      .filter(validDevice)
+      .sort()
+  } catch {
+    return null
+  } // null: unreadable, the last list stays
 }
 
 /** Keep the device list in D1, like the node inventory: the catalog is read from the database everywhere. */
 export async function refreshDevices(env: Env, stored?: string): Promise<string[] | null> {
   const devices = parseDevices(env.PROBE_KEYS)
   if (!env.PROBE_KEYS || !devices || JSON.stringify(devices) === stored) return devices
-  try { await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('devices', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(devices)).run() } catch (e) { console.error("status device list", e instanceof Error ? e.message : e); await reportFailure("status-device-list", e) }
+  try {
+    await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('devices', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+      .bind(JSON.stringify(devices))
+      .run()
+  } catch (e) {
+    console.error("status device list", e instanceof Error ? e.message : e)
+    await reportFailure("status-device-list", e)
+  }
   return devices
 }
 
@@ -98,7 +160,9 @@ function readDevices(stored: string | undefined): string[] {
   try {
     const names = JSON.parse(stored ?? "[]") as unknown
     return Array.isArray(names) ? names.filter(validDevice) : []
-  } catch { return [] }
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -111,17 +175,25 @@ export function withNodes(base: Catalog, nodes: StatusNode[], devices: string[] 
     ...base,
     vantages: [...base.vantages, ...devices.filter((d) => !base.vantages.includes(d))],
     components: base.components.map((c): ComponentSpec => {
-      const fixed = c.units.flatMap((u): UnitSpec[] => u.vantage === DEVICE ? devices.map((d) => ({ ...u, id: `${d}:${u.id}`, feed: u.id, vantage: d, device: d })) : [u])
+      const fixed = c.units.flatMap((u): UnitSpec[] =>
+        u.vantage === DEVICE
+          ? devices.map((d) => ({ ...u, id: `${d}:${u.id}`, feed: u.id, vantage: d, device: d }))
+          : [u],
+      )
       const spec = c.nodes
       if (!spec) return { ...c, units: fixed }
-      const mine = each(spec.vantage).flatMap((v) => nodes.filter((n) => n.role === spec.role).map((n): UnitSpec => ({
-        id: nodeUnitId(n, v),
-        name: `${n.region_name} · ${n.site || n.id}`,
-        vantage: v,
-        slowMs: spec.slowMs,
-        host: { region: n.region, region_name: n.region_name },
-        ...(spec.vantage === DEVICE ? { device: v } : {}),
-      })))
+      const mine = each(spec.vantage).flatMap((v) =>
+        nodes
+          .filter((n) => n.role === spec.role)
+          .map((n): UnitSpec => ({
+            id: nodeUnitId(n, v),
+            name: `${n.region_name} · ${n.site || n.id}`,
+            vantage: v,
+            slowMs: spec.slowMs,
+            host: { region: n.region, region_name: n.region_name },
+            ...(spec.vantage === DEVICE ? { device: v } : {}),
+          })),
+      )
       return { ...c, units: [...fixed, ...mine] }
     }),
   }

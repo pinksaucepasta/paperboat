@@ -48,7 +48,11 @@ function fly(layer: HTMLDivElement) {
       const x = right ? -30 + (width + 60) * p : width + 30 - (width + 60) * p
       // Seen only past the words.
       const past = clamp((x - wordsEnd) / 24)
-      return { transform: `translate3d(${x + dx}px,${from + dy + climb * p + between(-3, 3)}px,0)`, opacity: 0.85 * past, easing: "linear" }
+      return {
+        transform: `translate3d(${x + dx}px,${from + dy + climb * p + between(-3, 3)}px,0)`,
+        opacity: 0.85 * past,
+        easing: "linear",
+      }
     })
     bird.animate(path, { duration: duration * between(0.97, 1.05), fill: "both" }).finished.then(
       () => bird.remove(),
@@ -137,7 +141,12 @@ function Moon({ phase }: { phase: number }) {
           <circle cx="12.3" cy="16.8" r=".8" />
           <circle cx="20.5" cy="20" r=".6" />
         </g>
-        <path d="M16.8 25.2L13 20M16.8 25.2L21 21.5M16.8 25.2L16 29.5" stroke="#fffdf2" strokeWidth=".35" opacity=".5" />
+        <path
+          d="M16.8 25.2L13 20M16.8 25.2L21 21.5M16.8 25.2L16 29.5"
+          stroke="#fffdf2"
+          strokeWidth=".35"
+          opacity=".5"
+        />
       </g>
     </>
   )
@@ -149,9 +158,14 @@ function Sea({ at, version }: { at: Date; version: string | undefined }) {
   const sky = skyAt(hourOf(at))
   const colours = { "--t": sky.top, "--b": sky.bottom, "--d": sky.front, "--wa": sky.back } as React.CSSProperties
   // Across the part right of the words; a narrower card draws neither sun nor moon.
-  const place = (body: { t: number; y: number }) => `translate3d(calc(${wordsEnd + 18}px + (100cqw - ${wordsEnd + 38}px) * ${body.t}),${body.y}px,0)`
+  const place = (body: { t: number; y: number }) =>
+    `translate3d(calc(${wordsEnd + 18}px + (100cqw - ${wordsEnd + 38}px) * ${body.t}),${body.y}px,0)`
   return (
-    <div className="sky relative min-h-37.5 min-w-0 overflow-hidden rounded-xl text-white" style={colours} data-paperboat-card>
+    <div
+      className="sky relative min-h-37.5 min-w-0 overflow-hidden rounded-xl text-white"
+      style={colours}
+      data-paperboat-card
+    >
       <div aria-hidden>
         <div className="absolute inset-0" style={{ opacity: sky.stars }}>
           {stars.map((star, i) => (
@@ -161,9 +175,21 @@ function Sea({ at, version }: { at: Date; version: string | undefined }) {
         <div
           className="sky-body sky-sun @max-[260px]:hidden"
           data-sky-sun
-          style={{ transform: place(sky.sun), visibility: sky.sun.up ? "visible" : "hidden", "--s1": sky.sun.core, "--s2": sky.sun.rim } as React.CSSProperties}
+          style={
+            {
+              transform: place(sky.sun),
+              visibility: sky.sun.up ? "visible" : "hidden",
+              "--s1": sky.sun.core,
+              "--s2": sky.sun.rim,
+            } as React.CSSProperties
+          }
         />
-        <svg className="sky-body sky-moon @max-[260px]:hidden" viewBox="0 0 32 32" style={{ transform: place(sky.moon), opacity: sky.moon.opacity }} data-sky-moon>
+        <svg
+          className="sky-body sky-moon @max-[260px]:hidden"
+          viewBox="0 0 32 32"
+          style={{ transform: place(sky.moon), opacity: sky.moon.opacity }}
+          data-sky-moon
+        >
           <Moon phase={moonPhase(at)} />
         </svg>
         <div ref={birds} className="pointer-events-none absolute inset-0" />

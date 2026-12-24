@@ -35,7 +35,8 @@ const forGood = [{ key: "Cache-Control", value: "public, max-age=31536000, immut
 const csp = [
   "default-src 'self'",
   // Next injects inline bootstrap scripts and styles; the terminal and the ENV vault run WebAssembly.
-  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'" + (process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"),
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'" +
+    (process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"),
   "style-src 'self' 'unsafe-inline'",
   // Pictures from other hosts (a GitHub avatar); like Tailscale's console. connect-src reaches any https host already.
   "img-src 'self' data: blob: https:",

@@ -43,14 +43,26 @@ const readers = [
     "The two machines. The encrypted parts wait in your team's storage bucket. Our server sees the exact total size and file count of a stored transfer and whether it was delivered, never file names or per-file data.",
   ],
   ["Private access to ports", "Yes", "The two machines, including the trusted HTTPS names."],
-  ["Terminals in the web console", "Yes", "Your browser and the machine. The encryption runs in the browser. Our edge carries opaque records."],
+  [
+    "Terminals in the web console",
+    "Yes",
+    "Your browser and the machine. The encryption runs in the browser. Our edge carries opaque records.",
+  ],
   [
     "Recordings (terminals and exec)",
     "Yes",
     "The machine that recorded, and the browser of a viewer allowed to play them. The ciphertext stays on the machine, and for a team also in its own S3-compatible bucket. Our server never reads it. The key of a recording you share is in the link itself, so whoever may open the link can read that recording.",
   ],
-  ["Request inspector captures in the console", "Yes", "Your machine, and your browser while you look. Captures stay on the machine."],
-  ["ENV values", "Yes", "The machine you set them on and the machines you send them to. Our servers store ciphertext only."],
+  [
+    "Request inspector captures in the console",
+    "Yes",
+    "Your machine, and your browser while you look. Captures stay on the machine.",
+  ],
+  [
+    "ENV values",
+    "Yes",
+    "The machine you set them on and the machines you send them to. Our servers store ciphertext only.",
+  ],
   [
     "Public tunnels and custom domains",
     "No",
@@ -160,14 +172,18 @@ const threats = [
   {
     who: "A relay operator (us, or you if you self-host)",
     can: "See which machine keys talk, when, byte and packet counts, and source IP addresses.",
-    cannot: "Read content. The relay forwards WireGuard ciphertext and never decrypts it. It cannot stand in the middle of an app stream.",
-    reduce: "Run your own region and turn on Use only my relays. Then Paperboat's relays are not in your traffic or metadata path.",
+    cannot:
+      "Read content. The relay forwards WireGuard ciphertext and never decrypts it. It cannot stand in the middle of an app stream.",
+    reduce:
+      "Run your own region and turn on Use only my relays. Then Paperboat's relays are not in your traffic or metadata path.",
   },
   {
     who: "An edge operator (us, or you if you self-host)",
     can: "Read every request and response of public tunnels and custom domains served through the edge, except tunnels in TLS-passthrough mode. Read an Inbox file while the web console downloads it, and the details of a terminal list.",
-    cannot: "Read terminals, files sent between machines, ENV values or private-access traffic. For the web console terminal it forwards opaque records and cannot read them or forge a machine signature.",
-    reduce: "Use private access for anything sensitive. Use a TLS-passthrough tunnel when the edge should not read it. Run your own region.",
+    cannot:
+      "Read terminals, files sent between machines, ENV values or private-access traffic. For the web console terminal it forwards opaque records and cannot read them or forge a machine signature.",
+    reduce:
+      "Use private access for anything sensitive. Use a TLS-passthrough tunnel when the edge should not read it. Run your own region.",
   },
   {
     who: "A network attacker (café Wi-Fi, your ISP)",
@@ -240,43 +256,61 @@ const faq = [
 >
   <Head title="Your work stays yours" eyebrow="Security">
     <p>
-      Terminals between your machines, the terminal in the web console, ENV values and files sent between machines are end-to-end encrypted.
-      Paperboat's servers pass on or store only the encrypted form.
+      Terminals between your machines, the terminal in the web console, ENV values and files sent between machines are
+      end-to-end encrypted. Paperboat's servers pass on or store only the encrypted form.
     </p>
     <p>
-      Public tunnels are not. Their HTTPS ends at our edge, which reads each request. You can run the edge yourself. Neither is an
-      Inbox file you download in the web console. Below is what our servers can see.
+      Public tunnels are not. Their HTTPS ends at our edge, which reads each request. You can run the edge yourself.
+      Neither is an Inbox file you download in the web console. Below is what our servers can see.
     </p>
   </Head>
 
   <div class="wrap layout">
     <nav class="toc" aria-label="On this page">
       <ol>
-        {sections.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
+        {sections.map(([id, label]) => (
+          <li>
+            <a href={`#${id}`}>{label}</a>
+          </li>
+        ))}
       </ol>
     </nav>
 
     <div class="body">
       <section id="summary" aria-labelledby="summary-title">
-        <h2 class="h2" id="summary-title">Who can read what</h2>
+        <h2 class="h2" id="summary-title">
+          Who can read what
+        </h2>
         <div class="scroll">
           <table class="facts readers">
             <thead>
-              <tr><th scope="col">What</th><th scope="col">End to end encrypted?</th><th scope="col">Who can read it</th></tr>
+              <tr>
+                <th scope="col">What</th>
+                <th scope="col">End to end encrypted?</th>
+                <th scope="col">Who can read it</th>
+              </tr>
             </thead>
             <tbody>
-              {readers.map(([what, e2e, who]) => <tr><th scope="row">{what}</th><td class="e2e">{e2e}</td><td>{who}</td></tr>)}
+              {readers.map(([what, e2e, who]) => (
+                <tr>
+                  <th scope="row">{what}</th>
+                  <td class="e2e">{e2e}</td>
+                  <td>{who}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       </section>
 
       <section id="paths" aria-labelledby="paths-title">
-        <h2 class="h2" id="paths-title">How traffic travels</h2>
+        <h2 class="h2" id="paths-title">
+          How traffic travels
+        </h2>
         <div class="prose">
           <p>
-            Our control plane introduces two machines and checks that the connection is allowed. The traffic itself goes directly between
-            them when their networks permit, and through a relay when they do not.
+            Our control plane introduces two machines and checks that the connection is allowed. The traffic itself goes
+            directly between them when their networks permit, and through a relay when they do not.
           </p>
         </div>
         <Lanes
@@ -285,290 +319,395 @@ const faq = [
         />
         <div class="prose">
           <p>
-            A connection never falls back to something weaker. If the preferred path is unavailable, pb may choose another path with the same
-            encryption. If authentication, a certificate or an access check fails, the connection ends. It does not try a different route.
+            A connection never falls back to something weaker. If the preferred path is unavailable, pb may choose
+            another path with the same encryption. If authentication, a certificate or an access check fails, the
+            connection ends. It does not try a different route.
           </p>
           <p>
-            You can run a region of your own. Your tunnels then never touch our edge, and with Use only my relays turned on, your machines never
-            use our relays. Browser terminals still pass our edge, encrypted. See <a href="/features/self-hosting/">self-hosting</a>.
+            You can run a region of your own. Your tunnels then never touch our edge, and with Use only my relays turned
+            on, your machines never use our relays. Browser terminals still pass our edge, encrypted. See{" "}
+            <a href="/features/self-hosting/">self-hosting</a>.
           </p>
         </div>
       </section>
 
       <section id="crypto" aria-labelledby="crypto-title">
-        <h2 class="h2" id="crypto-title">Encryption at a glance</h2>
+        <h2 class="h2" id="crypto-title">
+          Encryption at a glance
+        </h2>
         <div class="scroll">
           <table class="facts readers">
             <thead>
-              <tr><th scope="col">Path</th><th scope="col">Protocol and primitives</th><th scope="col">Where the keys live</th></tr>
+              <tr>
+                <th scope="col">Path</th>
+                <th scope="col">Protocol and primitives</th>
+                <th scope="col">Where the keys live</th>
+              </tr>
             </thead>
             <tbody>
-              {crypto.map(([path, how, keys]) => <tr><th scope="row">{path}</th><td>{how}</td><td>{keys}</td></tr>)}
+              {crypto.map(([path, how, keys]) => (
+                <tr>
+                  <th scope="row">{path}</th>
+                  <td>{how}</td>
+                  <td>{keys}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       </section>
 
       <section id="servers" aria-labelledby="servers-title">
-        <h2 class="h2" id="servers-title">What our servers see</h2>
+        <h2 class="h2" id="servers-title">
+          What our servers see
+        </h2>
         <div class="prose">
           <p>
-            To authorize, route, bill and show your machines in the console, our servers handle information about your work. Some of it says a
-            lot, such as the folder a terminal is in. The one kind of file content that reaches them is an Inbox file you download in the console.
+            To authorize, route, bill and show your machines in the console, our servers handle information about your
+            work. Some of it says a lot, such as the folder a terminal is in. The one kind of file content that reaches
+            them is an Inbox file you download in the console.
           </p>
         </div>
         <div class="two">
           <div>
             <h3 class="h3">They receive</h3>
-            <ul class="list">{seen.map((item) => <li>{item}</li>)}</ul>
+            <ul class="list">
+              {seen.map((item) => (
+                <li>{item}</li>
+              ))}
+            </ul>
           </div>
           <div>
             <h3 class="h3">They never receive</h3>
-            <ul class="list list-no">{unseen.map((item) => <li>{item}</li>)}</ul>
+            <ul class="list list-no">
+              {unseen.map((item) => (
+                <li>{item}</li>
+              ))}
+            </ul>
           </div>
         </div>
         <div class="prose">
           <p>
-            A relay or an observer on the network can still see that two addresses are talking, when, and roughly how much. A relay sees
-            which machine keys talk, byte and packet counts, and source IP addresses. Encryption does not hide that.
+            A relay or an observer on the network can still see that two addresses are talking, when, and roughly how
+            much. A relay sees which machine keys talk, byte and packet counts, and source IP addresses. Encryption does
+            not hide that.
           </p>
         </div>
       </section>
 
       <section id="keys" aria-labelledby="keys-title">
-        <h2 class="h2" id="keys-title">Keys and identity</h2>
+        <h2 class="h2" id="keys-title">
+          Keys and identity
+        </h2>
         <div class="prose">
           <p>
-            Each machine, and each computer you sign in on, makes its own WireGuard, signing and QUIC keys. The private halves are never sent
-            to our server.
+            Each machine, and each computer you sign in on, makes its own WireGuard, signing and QUIC keys. The private
+            halves are never sent to our server.
           </p>
           <p>
-            A machine's keys sit in owner-only files in Paperboat's state directory. The keys of your sign-in are kept in the OS credential
-            store: Secret Service (D-Bus) on Linux when it is available, DPAPI-protected files on Windows, and owner-only files on macOS. Key files on disk are owner-only: mode 0600 with a single hard link on Unix, a protected DACL on Windows. Keys
-            never appear in logs or diagnostic bundles.
+            A machine's keys sit in owner-only files in Paperboat's state directory. The keys of your sign-in are kept
+            in the OS credential store: Secret Service (D-Bus) on Linux when it is available, DPAPI-protected files on
+            Windows, and owner-only files on macOS. Key files on disk are owner-only: mode 0600 with a single hard link
+            on Unix, a protected DACL on Windows. Keys never appear in logs or diagnostic bundles.
           </p>
           <p>
-            Machines check each other's keys over TLS 1.3 before any app traffic flows, so a relay cannot stand in the middle of a
-            terminal, exec, SSH or file stream. Which public key belongs to which machine comes from a network configuration our server
-            signs, so you trust our server for that list. Each side signs its own certificate, and a leaf lasts about 24 hours.
+            Machines check each other's keys over TLS 1.3 before any app traffic flows, so a relay cannot stand in the
+            middle of a terminal, exec, SSH or file stream. Which public key belongs to which machine comes from a
+            network configuration our server signs, so you trust our server for that list. Each side signs its own
+            certificate, and a leaf lasts about 24 hours.
           </p>
         </div>
       </section>
 
       <section id="env" aria-labelledby="env-title">
-        <h2 class="h2" id="env-title">ENV values</h2>
+        <h2 class="h2" id="env-title">
+          ENV values
+        </h2>
         <div class="prose">
           <p>
-            <a href="/features/env/">ENV</a> values are encrypted on your machine with AES-256-GCM before they are uploaded. Vault keys are
-            wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id with t=3, 64 MiB and p=4.
+            <a href="/features/env/">ENV</a> values are encrypted on your machine with AES-256-GCM before they are
+            uploaded. Vault keys are wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses
+            argon2id with t=3, 64 MiB and p=4.
           </p>
           <p>
-            Our server stores ciphertext and has no decrypt API. Neither your vault password nor your recovery code is sent to us, so we
-            hold no key to your values and cannot reset your password. When you give a person or a machine access, your device seals the key
-            to the public key our server lists for them.
+            Our server stores ciphertext and has no decrypt API. Neither your vault password nor your recovery code is
+            sent to us, so we hold no key to your values and cannot reset your password. When you give a person or a
+            machine access, your device seals the key to the public key our server lists for them.
           </p>
           <p>
-            A machine gets only the selected values, encrypted to its own X25519 key. It never receives your personal or team keys. Unlocked
-            keys are kept in the OS credential store. On a headless Linux server they stay in memory for 15 minutes and are never written to
-            disk.
+            A machine gets only the selected values, encrypted to its own X25519 key. It never receives your personal or
+            team keys. Unlocked keys are kept in the OS credential store. On a headless Linux server they stay in memory
+            for 15 minutes and are never written to disk.
           </p>
           <p>
-            Rotating keys after you remove a machine stops it from reading anything new. It cannot make that machine forget values it already
-            had, so change those secrets at their source too.
+            Rotating keys after you remove a machine stops it from reading anything new. It cannot make that machine
+            forget values it already had, so change those secrets at their source too.
           </p>
         </div>
       </section>
 
       <section id="signin" aria-labelledby="signin-title">
-        <h2 class="h2" id="signin-title">Sign-in, sessions and tokens</h2>
+        <h2 class="h2" id="signin-title">
+          Sign-in, sessions and tokens
+        </h2>
         <div class="prose">
           <p>
-            Sign-in goes through WorkOS AuthKit, which supports passkeys and identity providers. Teams can require SSO, and directory sync
-            (SCIM) is available. Paperboat does not enforce multi-factor authentication itself. Turn it on at your identity provider.
+            Sign-in goes through WorkOS AuthKit, which supports passkeys and identity providers. Teams can require SSO,
+            and directory sync (SCIM) is available. Paperboat does not enforce multi-factor authentication itself. Turn
+            it on at your identity provider.
           </p>
           <p>
-            <code>pb login</code> shows a short code in your browser and asks you to approve that computer. That sign-in never puts a token in a URL.
+            <code>pb login</code> shows a short code in your browser and asks you to approve that computer. That sign-in
+            never puts a token in a URL.
           </p>
           <ul>
             <li>
-              <strong>Browser sessions.</strong> Cookies are <code>__Host-</code> prefixed, HttpOnly, Secure and SameSite=Lax, with a CSRF
-              double-submit token. Sign-in lasts up to 30 days and is rotated every 7 days. Opening a resource needs a session fresher than 12
-              hours, and that access ends after 30 minutes idle.
+              <strong>Browser sessions.</strong> Cookies are <code>__Host-</code> prefixed, HttpOnly, Secure and
+              SameSite=Lax, with a CSRF double-submit token. Sign-in lasts up to 30 days and is rotated every 7 days.
+              Opening a resource needs a session fresher than 12 hours, and that access ends after 30 minutes idle.
             </li>
             <li>
               <strong>Stored tokens.</strong> Tokens are stored only as SHA-256 hashes.
             </li>
             <li>
-              <strong>API tokens</strong> (<code>pbat_</code>) expire after 90 days by default, 365 at most. They can be narrowed to single
-              actions and machines, and they lose access when their creator does.
+              <strong>API tokens</strong> (<code>pbat_</code>) expire after 90 days by default, 365 at most. They can be
+              narrowed to single actions and machines, and they lose access when their creator does.
             </li>
             <li>
-              <strong>Access keys</strong> let a script or webhook through one tunnel. A key is shown once, stored as a hash and refused
-              within 10 seconds of being deleted. A sender that can't set a header may carry it in the link; such a key never opens a page.
+              <strong>Access keys</strong> let a script or webhook through one tunnel. A key is shown once, stored as a
+              hash and refused within 10 seconds of being deleted. A sender that can't set a header may carry it in the
+              link; such a key never opens a page.
             </li>
             <li>
               <strong>Recipe tokens</strong> (<code>pbr_</code>) expire after 90 days by default and can be capped with
               <code>max_machines</code>.
             </li>
             <li>
-              <strong>Managed SSH</strong> uses user certificates that last 12 hours. The principal is bound to the machine, and a
-              certificate is revocable by key id (KRL).
+              <strong>Managed SSH</strong> uses user certificates that last 12 hours. The principal is bound to the
+              machine, and a certificate is revocable by key id (KRL).
             </li>
             <li>
-              <strong>Terminal share codes</strong> have 12 characters (about 60 bits), expire after 1, 8 or 24 hours, are limited to 120
-              attempts a minute and are stored hashed.
+              <strong>Terminal share codes</strong> have 12 characters (about 60 bits), expire after 1, 8 or 24 hours,
+              are limited to 120 attempts a minute and are stored hashed.
             </li>
           </ul>
         </div>
       </section>
 
       <section id="access" aria-labelledby="access-title">
-        <h2 class="h2" id="access-title">Access and revocation</h2>
+        <h2 class="h2" id="access-title">
+          Access and revocation
+        </h2>
         <div class="prose">
           <p>
-            Every action is checked against the workspace's <a href="/features/teams/">policy</a> by the server, and again by the machine
-            that is being reached. Joining a team grants nothing by itself.
+            Every action is checked against the workspace's <a href="/features/teams/">policy</a> by the server, and
+            again by the machine that is being reached. Joining a team grants nothing by itself.
           </p>
           <p>
-            Revocation is pushed. Machines refresh urgently on a revoke event, typically within about 3 seconds. A machine that misses the
-            push refreshes within 20 minutes. Every relay grant and network configuration expires after at most 12 hours. Open SSH sessions
-            are ended by the host's revocation check.
+            Revocation is pushed. Machines refresh urgently on a revoke event, typically within about 3 seconds. A
+            machine that misses the push refreshes within 20 minutes. Every relay grant and network configuration
+            expires after at most 12 hours. Open SSH sessions are ended by the host's revocation check.
           </p>
           <p>
-            If our servers are unreachable, machines that already trust each other keep working with the access they last verified. A
-            revocation that was delivered before the outage stays in force. This is a deliberate trade: an outage on our side should not lock
-            you out of your own machines.
+            If our servers are unreachable, machines that already trust each other keep working with the access they
+            last verified. A revocation that was delivered before the outage stays in force. This is a deliberate trade:
+            an outage on our side should not lock you out of your own machines.
           </p>
           <p>
-            The audit log records who did what, when, from which IP, and with what result. It never contains terminal or file contents.
-            Client IP and user agent are length-bounded.
+            The audit log records who did what, when, from which IP, and with what result. It never contains terminal or
+            file contents. Client IP and user agent are length-bounded.
           </p>
           <p>
-            On the machine, Paperboat runs as one background service as root or SYSTEM, like Tailscale and NetBird. Terminals, commands, SSH,
-            file transfers and config writes run as the user who installed <code>pb</code>, so nothing reachable from the network runs as
-            root. Its local API has two sockets. The work socket sits in a directory only that user can open, and the service checks the
-            caller's kernel credentials. The admin socket checks the role of every request: admin actions need root, or SYSTEM or an
-            Administrator on Windows, and anyone else is refused. Windows pipes refuse a second server instance, and clients verify the
-            server's owner.
+            On the machine, Paperboat runs as one background service as root or SYSTEM, like Tailscale and NetBird.
+            Terminals, commands, SSH, file transfers and config writes run as the user who installed <code>pb</code>, so
+            nothing reachable from the network runs as root. Its local API has two sockets. The work socket sits in a
+            directory only that user can open, and the service checks the caller's kernel credentials. The admin socket
+            checks the role of every request: admin actions need root, or SYSTEM or an Administrator on Windows, and
+            anyone else is refused. Windows pipes refuse a second server instance, and clients verify the server's
+            owner.
           </p>
           <p>
-            Relays bound everything: per-connection and per-account bandwidth caps, per-IP connection limits before authentication, a 5
-            second handshake deadline, and size limits on every message.
+            Relays bound everything: per-connection and per-account bandwidth caps, per-IP connection limits before
+            authentication, a 5 second handshake deadline, and size limits on every message.
           </p>
         </div>
       </section>
 
       <section id="threats" aria-labelledby="threats-title">
-        <h2 class="h2" id="threats-title">Threat model</h2>
+        <h2 class="h2" id="threats-title">
+          Threat model
+        </h2>
         <div class="prose">
           <p>
-            One entry per attacker: what they can do, what they cannot, and how you reduce the risk. The detailed version is
-            <a href={`${sourceUrl}/blob/main/cli/docs/threat-model.md`} target="_blank" rel="noopener">cli/docs/threat-model.md</a> in the repository.
+            One entry per attacker: what they can do, what they cannot, and how you reduce the risk. The detailed
+            version is
+            <a href={`${sourceUrl}/blob/main/cli/docs/threat-model.md`} target="_blank" rel="noopener">
+              cli/docs/threat-model.md
+            </a>{" "}
+            in the repository.
           </p>
         </div>
         <div class="threats">
-          {
-            threats.map((t) => (
-              <article class="threat">
-                <h3 class="h3">{t.who}</h3>
-                <dl>
-                  <div><dt>Can</dt><dd>{t.can}</dd></div>
-                  <div><dt>Cannot</dt><dd>{t.cannot}</dd></div>
-                  <div><dt>You reduce it by</dt><dd>{t.reduce}</dd></div>
-                </dl>
-              </article>
-            ))
-          }
+          {threats.map((t) => (
+            <article class="threat">
+              <h3 class="h3">{t.who}</h3>
+              <dl>
+                <div>
+                  <dt>Can</dt>
+                  <dd>{t.can}</dd>
+                </div>
+                <div>
+                  <dt>Cannot</dt>
+                  <dd>{t.cannot}</dd>
+                </div>
+                <div>
+                  <dt>You reduce it by</dt>
+                  <dd>{t.reduce}</dd>
+                </div>
+              </dl>
+            </article>
+          ))}
         </div>
       </section>
 
       <section id="updates" aria-labelledby="updates-title">
-        <h2 class="h2" id="updates-title">Updates and supply chain</h2>
+        <h2 class="h2" id="updates-title">
+          Updates and supply chain
+        </h2>
         <div class="prose">
           <p>
-            <code>pb</code> updates itself from signed TUF metadata (go-tuf). The root of trust is embedded in <code>pb</code>, and the root
-            key is kept offline. Targets, snapshot and timestamp are signed by a release key held only by the release job, never by our
-            servers. A compromised control plane cannot push an update.
+            <code>pb</code> updates itself from signed TUF metadata (go-tuf). The root of trust is embedded in{" "}
+            <code>pb</code>, and the root key is kept offline. Targets, snapshot and timestamp are signed by a release
+            key held only by the release job, never by our servers. A compromised control plane cannot push an update.
           </p>
           <p>
-            Each update checks the signature, the SHA-256 of the binary, and that it is not older than the installed one. That is rollback
-            and freeze protection. The service replaces itself: terminals, SSH sessions and commands into the machine keep running, private access through it stops until the new service is up, and connections opened from it are interrupted. If the new service does not start, the update rolls back automatically.
+            Each update checks the signature, the SHA-256 of the binary, and that it is not older than the installed
+            one. That is rollback and freeze protection. The service replaces itself: terminals, SSH sessions and
+            commands into the machine keep running, private access through it stops until the new service is up, and
+            connections opened from it are interrupted. If the new service does not start, the update rolls back
+            automatically.
           </p>
           <p>
-            The first install through <code>install.sh</code> verifies an SSH signature (<code>ssh-keygen -Y verify</code> against an
-            embedded allowed signers key) and the SHA-256 of the download.
+            The first install through <code>install.sh</code> verifies an SSH signature (
+            <code>ssh-keygen -Y verify</code> against an embedded allowed signers key) and the SHA-256 of the download.
           </p>
           <p>
-            Updates install at 04:00 local time by default. <code>pb update settings</code> changes the time or turns automatic updates off.
-            With them off, <code>pb update check</code> shows a new release, and <code>pb update bundle</code> saves it with its signed proof before you
-            install it.
+            Updates install at 04:00 local time by default. <code>pb update settings</code> changes the time or turns
+            automatic updates off. With them off, <code>pb update check</code> shows a new release, and{" "}
+            <code>pb update bundle</code> saves it with its signed proof before you install it.
           </p>
         </div>
       </section>
 
       <section id="limits" aria-labelledby="limits-title">
-        <h2 class="h2" id="limits-title">What stays in your hands</h2>
+        <h2 class="h2" id="limits-title">
+          What stays in your hands
+        </h2>
         <div class="prose">
           <ul>
             <li>
-              <strong>Your machines.</strong> Traffic is decrypted on your machines, so keep them patched and their OS credential store
-              protected. If one is lost, remove it and rotate what it knew.
+              <strong>Your machines.</strong> Traffic is decrypted on your machines, so keep them patched and their OS
+              credential store protected. If one is lost, remove it and rotate what it knew.
             </li>
             <li>
-              <strong>Who has access.</strong> Review your team's members, machines and audit events. Someone you let type in a shared terminal
-              types with your shell's permissions, and sees its recent output.
+              <strong>Who has access.</strong> Review your team's members, machines and audit events. Someone you let
+              type in a shared terminal types with your shell's permissions, and sees its recent output.
             </li>
             <li>
               <strong>Public links.</strong> A tunnel is on the internet unless you make it <code>--private</code> or
-              <code>--team</code>, and even those are read at the edge. A list of people limits a link to you and
-              them, and an access key lets a script in. Use private access for what must stay end to end.
+              <code>--team</code>, and even those are read at the edge. A list of people limits a link to you and them,
+              and an access key lets a script in. Use private access for what must stay end to end.
             </li>
             <li>
               <strong>Metadata.</strong> To keep your tunnels and relayed traffic off our servers, run
               <a href="/features/self-hosting/">your own region</a>.
             </li>
             <li>
-              <strong>Your S3 bucket.</strong> Recordings and stored file parts live in your team's bucket. Keep it private.
+              <strong>Your S3 bucket.</strong> Recordings and stored file parts live in your team's bucket. Keep it
+              private.
             </li>
           </ul>
         </div>
       </section>
 
       <section id="status" aria-labelledby="status-title">
-        <h2 class="h2" id="status-title">Open source</h2>
+        <h2 class="h2" id="status-title">
+          Open source
+        </h2>
         <div class="prose">
           <p>
-            The source is public at <a href={sourceUrl} target="_blank" rel="noopener">{sourceUrl.replace("https://", "")}</a>. You can check the claims on
-            this page against it.
+            The source is public at{" "}
+            <a href={sourceUrl} target="_blank" rel="noopener">
+              {sourceUrl.replace("https://", "")}
+            </a>
+            . You can check the claims on this page against it.
           </p>
           <ul>
             <li>
-              MIT: <a href={`${sourceUrl}/tree/main/cli`} target="_blank" rel="noopener">cli</a>, <a href={`${sourceUrl}/tree/main/relay`} target="_blank" rel="noopener">relay</a>,
-              <a href={`${sourceUrl}/tree/main/edge`} target="_blank" rel="noopener">edge</a>, <a href={`${sourceUrl}/tree/main/shared`} target="_blank" rel="noopener">shared</a>
-              and <a href={`${sourceUrl}/tree/main/helper`} target="_blank" rel="noopener">helper</a>.
+              MIT:{" "}
+              <a href={`${sourceUrl}/tree/main/cli`} target="_blank" rel="noopener">
+                cli
+              </a>
+              ,{" "}
+              <a href={`${sourceUrl}/tree/main/relay`} target="_blank" rel="noopener">
+                relay
+              </a>
+              ,
+              <a href={`${sourceUrl}/tree/main/edge`} target="_blank" rel="noopener">
+                edge
+              </a>
+              ,{" "}
+              <a href={`${sourceUrl}/tree/main/shared`} target="_blank" rel="noopener">
+                shared
+              </a>
+              and{" "}
+              <a href={`${sourceUrl}/tree/main/helper`} target="_blank" rel="noopener">
+                helper
+              </a>
+              .
             </li>
             <li>
-              AGPL-3.0: <a href={`${sourceUrl}/tree/main/server`} target="_blank" rel="noopener">server</a> and
-              <a href={`${sourceUrl}/tree/main/console`} target="_blank" rel="noopener">console</a>.
+              AGPL-3.0:{" "}
+              <a href={`${sourceUrl}/tree/main/server`} target="_blank" rel="noopener">
+                server
+              </a>{" "}
+              and
+              <a href={`${sourceUrl}/tree/main/console`} target="_blank" rel="noopener">
+                console
+              </a>
+              .
             </li>
             <li>
-              Commercial licence: <a href={`${sourceUrl}/tree/main/server/ee`} target="_blank" rel="noopener">server/ee</a>, the folder with single
-              sign-on, directory sync, our billing, audit log sending and running several server machines. Its code is public to read.
+              Commercial licence:{" "}
+              <a href={`${sourceUrl}/tree/main/server/ee`} target="_blank" rel="noopener">
+                server/ee
+              </a>
+              , the folder with single sign-on, directory sync, our billing, audit log sending and running several
+              server machines. Its code is public to read.
             </li>
           </ul>
           <p>
-            Short version for users: <a href={`${sourceUrl}/blob/main/cli/docs/security.md`} target="_blank" rel="noopener">cli/docs/security.md</a>.
+            Short version for users:{" "}
+            <a href={`${sourceUrl}/blob/main/cli/docs/security.md`} target="_blank" rel="noopener">
+              cli/docs/security.md
+            </a>
+            .
           </p>
         </div>
       </section>
 
       <section id="report" aria-labelledby="report-title">
-        <h2 class="h2" id="report-title">Reporting a vulnerability</h2>
+        <h2 class="h2" id="report-title">
+          Reporting a vulnerability
+        </h2>
         <div class="prose">
           <p>
-            Please report privately, not in a public issue. Until a dedicated security address is published on this page, use the contact
-            in the repository's <a href={`${sourceUrl}/blob/main/SECURITY.md`} target="_blank" rel="noopener">SECURITY.md</a>. Include what you
-            found and how to reproduce it; a person reads every report.
+            Please report privately, not in a public issue. Until a dedicated security address is published on this
+            page, use the contact in the repository's{" "}
+            <a href={`${sourceUrl}/blob/main/SECURITY.md`} target="_blank" rel="noopener">
+              SECURITY.md
+            </a>
+            . Include what you found and how to reproduce it; a person reads every report.
           </p>
         </div>
       </section>

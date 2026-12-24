@@ -113,7 +113,9 @@ export async function finishConnect(code: string, state: string): Promise<GitHub
     if (!code || !(error instanceof ApiError) || refusedAccount.has(error.code)) throw error
     const started = startedConnect()
     const status = started ? await api<GitHubStatus>("github/status").catch(() => null) : null
-    const account = status?.accounts.find((each) => !each.reconnect_required && each.last_validated_at !== started?.validated[each.id])
+    const account = status?.accounts.find(
+      (each) => !each.reconnect_required && each.last_validated_at !== started?.validated[each.id],
+    )
     if (status && account) return { ...status, connected_account_id: account.id }
     throw error
   }

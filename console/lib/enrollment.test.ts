@@ -9,17 +9,29 @@ test("the install address comes from the server's bootstrap command", () => {
 })
 
 test("an own server's address and version go with every install line", () => {
-  const own = installerFrom("curl -fsSL https://get.example.test | PB_SERVER='https://api.boat.example' PB_VERSION='2026.12.24.1' sh")!
-  expect(installCommand(own, "posix", "TOKEN")).toBe("curl -fsSL https://get.example.test | PB_SERVER='https://api.boat.example' PB_VERSION='2026.12.24.1' PB_TOKEN='TOKEN' sh")
-  expect(installCommand(own, "powershell")).toBe("$env:PB_SERVER='https://api.boat.example'; $env:PB_VERSION='2026.12.24.1'; irm https://get.example.test | iex")
-  const config = { installer_base_url: "https://get.example.test/", installer_server_url: "https://api.boat.example", installer_version: "2026.12.24.1" }
+  const own = installerFrom(
+    "curl -fsSL https://get.example.test | PB_SERVER='https://api.boat.example' PB_VERSION='2026.12.24.1' sh",
+  )!
+  expect(installCommand(own, "posix", "TOKEN")).toBe(
+    "curl -fsSL https://get.example.test | PB_SERVER='https://api.boat.example' PB_VERSION='2026.12.24.1' PB_TOKEN='TOKEN' sh",
+  )
+  expect(installCommand(own, "powershell")).toBe(
+    "$env:PB_SERVER='https://api.boat.example'; $env:PB_VERSION='2026.12.24.1'; irm https://get.example.test | iex",
+  )
+  const config = {
+    installer_base_url: "https://get.example.test/",
+    installer_server_url: "https://api.boat.example",
+    installer_version: "2026.12.24.1",
+  }
   expect(installerOf(config as Parameters<typeof installerOf>[0])).toEqual(own)
 })
 
 test("one address for both shells, with the token in the installer's environment", () => {
   expect(installCommand(url, "posix")).toBe("curl -fsSL https://get.example.test | sh")
   expect(installCommand(url, "powershell")).toBe("irm https://get.example.test | iex")
-  expect(installCommand(url, "posix", "TOKEN", "studio")).toBe("curl -fsSL https://get.example.test | PB_TOKEN='TOKEN' PB_NAME='studio' sh")
+  expect(installCommand(url, "posix", "TOKEN", "studio")).toBe(
+    "curl -fsSL https://get.example.test | PB_TOKEN='TOKEN' PB_NAME='studio' sh",
+  )
   expect(installCommand(url, "powershell", "TOKEN")).toBe("$env:PB_TOKEN='TOKEN'; irm https://get.example.test | iex")
   // A name without a token has nothing to attach to, and the token never goes in the address.
   expect(installCommand(url, "posix", undefined, "studio")).toBe("curl -fsSL https://get.example.test | sh")

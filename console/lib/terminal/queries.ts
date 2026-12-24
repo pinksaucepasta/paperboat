@@ -37,7 +37,13 @@ function terminalsPath(params: Record<string, string>) {
  * One page from the server, which searches (`q`), splits open from closed and counts (`total`).
  * `machine` narrows it to one machine's terminals.
  */
-export const terminalsPageQuery = (options: { workspace: string; closed: boolean; q: string; page: number; machine?: string }) =>
+export const terminalsPageQuery = (options: {
+  workspace: string
+  closed: boolean
+  q: string
+  page: number
+  machine?: string
+}) =>
   queryOptions({
     queryKey: queryKeys.terminalPage(options),
     queryFn: async ({ signal }) => {
@@ -161,11 +167,14 @@ export type StartedShell = Data<"/v1/machines/{machine_id}/terminal-sessions", "
 
 /** Starts a shell on a machine in a workspace and returns its id. A repeated `key` is the same shell. */
 export const startShell = (machineId: string, workspace: string, key = idempotencyKey()) =>
-  api<StartedShell>(`machines/${encodeURIComponent(machineId)}/terminal-sessions?workspace=${encodeURIComponent(workspace)}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "idempotency-key": key },
-    body: JSON.stringify({}),
-  })
+  api<StartedShell>(
+    `machines/${encodeURIComponent(machineId)}/terminal-sessions?workspace=${encodeURIComponent(workspace)}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": key },
+      body: JSON.stringify({}),
+    },
+  )
 
 /**
  * A shell of your own as the terminal page needs it before the server has described it: `shell` is missing while it is
@@ -183,7 +192,15 @@ export const startingSession = (machine: { id: string; name: string }, shell?: S
   can_manage: true,
   role: "owner",
   browser_only: false,
-  target: { kind: "machine", id: machine.id, name: machine.name, machine_id: machine.id, machine_generation: 1, status: "ready", reason: "" },
+  target: {
+    kind: "machine",
+    id: machine.id,
+    name: machine.name,
+    machine_id: machine.id,
+    machine_generation: 1,
+    status: "ready",
+    reason: "",
+  },
   sharing: { generation: 0, team_id: "", audience: "none", grants: [], recent_output_warning: "" },
 })
 

@@ -8,7 +8,11 @@ test("every page refuses framing and runs, loads and posts only what the console
   expect(header("X-Content-Type-Options")).toBe("nosniff")
   // no-referrer would send "Origin: null" with the sign-out and tunnel sign-in forms, which both check it.
   expect(header("Referrer-Policy")).toBe("strict-origin")
-  const policy = Object.fromEntries(header("Content-Security-Policy")!.split("; ").map((d) => [d.split(" ")[0], d.split(" ").slice(1)]))
+  const policy = Object.fromEntries(
+    header("Content-Security-Policy")!
+      .split("; ")
+      .map((d) => [d.split(" ")[0], d.split(" ").slice(1)]),
+  )
   expect(policy["default-src"]).toEqual(["'self'"])
   expect(policy["frame-ancestors"]).toEqual(["'none'"])
   expect(policy["base-uri"]).toEqual(["'none'"])

@@ -20,12 +20,23 @@ export const limitNames: Record<string, string> = {
   seats: "Seats",
 }
 
-const allowances: Record<string, string> = { ...limitNames, bandwidth: "Extra traffic", throttle_lift: "Full speed", sso: "SSO", scim: "SCIM" }
+const allowances: Record<string, string> = {
+  ...limitNames,
+  bandwidth: "Extra traffic",
+  throttle_lift: "Full speed",
+  sso: "SSO",
+  scim: "SCIM",
+}
 export const allowanceName = (kind: string) => allowances[kind] ?? kind.replaceAll("_", " ")
 
 export const paymentFailed = (state: string) => state === "past_due" || state === "unpaid"
 
-const operations: Record<string, string> = { checkout: "A checkout", seats: "A change of seats", portal: "A billing page", customer: "A new Stripe customer" }
+const operations: Record<string, string> = {
+  checkout: "A checkout",
+  seats: "A change of seats",
+  portal: "A billing page",
+  customer: "A new Stripe customer",
+}
 export const paymentName = (o: Schemas["OperatorBillingOperation"]) => operations[o.kind] ?? "A payment"
 
 /** "https://…/customers/<id>" in the Stripe dashboard this deployment uses; nothing when it is not set. */

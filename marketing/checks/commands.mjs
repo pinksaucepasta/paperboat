@@ -17,7 +17,10 @@ import { join } from "node:path"
  */
 const enforcedInCode = {
   // cli/cmd/pb/terminal_sharing_command.go: "share requires --team, exactly one of --all or --member"
-  "pb session share": (flags) => (flags.has("team") && flags.has("all") !== flags.has("member") ? "" : "needs --team and exactly one of --all or --member"),
+  "pb session share": (flags) =>
+    flags.has("team") && flags.has("all") !== flags.has("member")
+      ? ""
+      : "needs --team and exactly one of --all or --member",
   // cli/cmd/pb/main.go transferClientForCommand: "--on is required"
   "pb send list": (flags) => (flags.has("on") ? "" : "needs --on <machine>"),
   "pb send status": (flags) => (flags.has("on") ? "" : "needs --on <machine>"),
@@ -25,10 +28,19 @@ const enforcedInCode = {
 }
 
 const unescape = (html) =>
-  html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&")
+  html
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
 
 /** Shell-like words: quotes group, nothing is expanded. */
-const words = (line) => [...line.matchAll(/'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'"]+(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'"]+)*/g)].map((match) => match[0])
+const words = (line) =>
+  [...line.matchAll(/'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'"]+(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'"]+)*/g)].map(
+    (match) => match[0],
+  )
 
 /** The pb and pbh invocations in one shell line: `a | pb x && pbh y` gives two. */
 const invocations = (line) => {
@@ -52,16 +64,19 @@ function commandsOn(html) {
     for (const raw of block.split("\n")) {
       const prompt = raw.match(/<span class="p">([^<]*)<\/span> <span class="r">([\s\S]*?)<\/span>$/)
       const text = prompt ? (prompt[1] === "$" ? unescape(prompt[2]) : "") : unescape(raw).trim()
-      if (lines.length && lines.at(-1).endsWith("\\")) lines[lines.length - 1] = lines.at(-1).slice(0, -1).trimEnd() + " " + text
+      if (lines.length && lines.at(-1).endsWith("\\"))
+        lines[lines.length - 1] = lines.at(-1).slice(0, -1).trimEnd() + " " + text
       else lines.push(text)
     }
-    for (const text of lines) for (const argv of invocations(text.replace(/^\$ /, ""))) found.push({ argv, whole: true, text })
+    for (const text of lines)
+      for (const argv of invocations(text.replace(/^\$ /, ""))) found.push({ argv, whole: true, text })
   }
   const prose = html.replace(/<pre[^>]*>[\s\S]*?<\/pre>/g, "")
   for (const [, inner] of prose.matchAll(/<code[^>]*>([^<]*)<\/code>/g)) {
     const text = unescape(inner).trim()
     // "pb help, pb <command> --help" names two commands; "pb completion bash|zsh|fish" names one.
-    for (const part of text.split(/,\s+(?=pbh? )/)) for (const argv of invocations(part)) found.push({ argv, whole: false, text })
+    for (const part of text.split(/,\s+(?=pbh? )/))
+      for (const argv of invocations(part)) found.push({ argv, whole: false, text })
   }
   return found
 }
@@ -78,15 +93,22 @@ export function checkCommands(pages, fail, { pb, repo }) {
   const catalog = new Set(ask(["--json"]).commands.map((entry) => entry.command))
   const hasChildren = (path) => [...catalog].some((command) => command.startsWith(path + " "))
   const helps = new Map()
-  const help = (path) => helps.get(path) ?? helps.set(path, ask([...path.split(" ").slice(1), "--help", "--json"])).get(path)
+  const help = (path) =>
+    helps.get(path) ?? helps.set(path, ask([...path.split(" ").slice(1), "--help", "--json"])).get(path)
 
   // pbh: `case "install":` names a subcommand, fs.String("name", …) a flag.
   const helper = readdirSync(join(repo, "helper/cmd/pbh"))
     .filter((name) => name.endsWith(".go") && !name.endsWith("_test.go"))
     .map((name) => readFileSync(join(repo, "helper/cmd/pbh", name), "utf8"))
     .join("\n")
-  const helperCommands = new Set([...helper.matchAll(/\bcase ((?:"[a-z-]+",? ?)+):/g)].flatMap((match) => [...match[1].matchAll(/"([a-z-]+)"/g)].map((name) => name[1])))
-  const helperFlags = new Set([...helper.matchAll(/\bfs\.(?:String|Bool|Int|Duration)\("([a-z-]+)"/g)].map((match) => match[1]))
+  const helperCommands = new Set(
+    [...helper.matchAll(/\bcase ((?:"[a-z-]+",? ?)+):/g)].flatMap((match) =>
+      [...match[1].matchAll(/"([a-z-]+)"/g)].map((name) => name[1]),
+    ),
+  )
+  const helperFlags = new Set(
+    [...helper.matchAll(/\bfs\.(?:String|Bool|Int|Duration)\("([a-z-]+)"/g)].map((match) => match[1]),
+  )
 
   let count = 0
   for (const [page, html] of pages)
@@ -101,14 +123,20 @@ export function checkCommands(pages, fail, { pb, repo }) {
 
       if (argv[0] === "pbh") {
         if (!helperCommands.has(own[0])) wrong(`pbh has no "${own[0]}" command`)
-        for (const word of own.filter((item) => item.startsWith("--"))) if (!helperFlags.has(word.slice(2).split("=")[0])) wrong(`pbh has no flag ${word}`)
+        for (const word of own.filter((item) => item.startsWith("--")))
+          if (!helperFlags.has(word.slice(2).split("=")[0])) wrong(`pbh has no flag ${word}`)
         continue
       }
 
       // The command is the longest run of leading words that names one; the rest are arguments.
       let path = "pb"
       let at = 0
-      while (at < own.length && !own[at].startsWith("-") && (catalog.has(`${path} ${own[at]}`) || hasChildren(`${path} ${own[at]}`))) path += ` ${own[at++]}`
+      while (
+        at < own.length &&
+        !own[at].startsWith("-") &&
+        (catalog.has(`${path} ${own[at]}`) || hasChildren(`${path} ${own[at]}`))
+      )
+        path += ` ${own[at++]}`
       const info = help(path)
       const passthrough = info.usage.includes("<standard") // scp, sftp, rsync take the tool's own flags
       const flags = new Map(info.flags.map((flag) => [flag.name, flag]))
@@ -133,12 +161,16 @@ export function checkCommands(pages, fail, { pb, repo }) {
       }
 
       // A word after a command group that takes no arguments is a subcommand that does not exist.
-      if (path !== "pb" && positional.length && hasChildren(path) && info.usage === `${path} [flags]`) wrong(`${path} has no "${positional[0]}" command`)
+      if (path !== "pb" && positional.length && hasChildren(path) && info.usage === `${path} [flags]`)
+        wrong(`${path} has no "${positional[0]}" command`)
       if (!whole) continue
-      for (const flag of info.flags) if (flag.required && !given.has(flag.name)) wrong(`${path} requires --${flag.name}`)
+      for (const flag of info.flags)
+        if (flag.required && !given.has(flag.name)) wrong(`${path} requires --${flag.name}`)
       // "<path>... --to <machine>": a placeholder right after a flag is that flag's value, not an argument.
       const usage = info.usage.slice(path.length).split(/\s+/)
-      const needed = usage.filter((part, index) => part.includes("<") && !part.startsWith("[") && !/^-{1,2}\w/.test(usage[index - 1] ?? "")).length
+      const needed = usage.filter(
+        (part, index) => part.includes("<") && !part.startsWith("[") && !/^-{1,2}\w/.test(usage[index - 1] ?? ""),
+      ).length
       if (positional.length < needed) wrong(`${path} needs ${needed} argument(s): ${info.usage}`)
       const missing = enforcedInCode[path]?.(given)
       if (missing) wrong(`${path} ${missing}`)

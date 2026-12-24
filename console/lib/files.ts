@@ -39,7 +39,8 @@ export type NamedFile = { basename: string; size: number; sha256: string }
 export function displayRequestFiles(request: InboxRequest, opened?: NamedFile[]): RequestFiles {
   const count = request.file_count
   const counted = `${count} ${count === 1 ? "file" : "files"}`
-  if (opened && !matches(request, opened)) return { title: `${counted} declared, but the file list differs`, more: 0, encrypted: false }
+  if (opened && !matches(request, opened))
+    return { title: `${counted} declared, but the file list differs`, more: 0, encrypted: false }
   if (opened?.[0]) return { title: opened[0].basename, more: opened.length - 1, encrypted: false }
   const title = request.stored ? (count > 1 ? `${count} encrypted files` : "Encrypted file") : counted
   return { title, more: 0, encrypted: request.stored }
@@ -80,13 +81,16 @@ export async function liveNames(
           grant: grant.credential,
         })
         // A machine names only the sends it was asked about.
-        .then((answer) => answer.lists?.filter((one) => grant.lists?.some((list) => list.request_id === one.request_id)))
+        .then((answer) =>
+          answer.lists?.filter((one) => grant.lists?.some((list) => list.request_id === one.request_id)),
+        )
         .catch(() => undefined),
     ),
   )
   const named: Record<string, NamedFile[]> = {}
   for (const { request_id, files } of answers.flatMap((lists) => lists ?? [])) {
-    if (requests.some((one) => one.request_id === request_id)) named[request_id] = files.map((file) => ({ ...file, basename: clean(file.basename, 255) }))
+    if (requests.some((one) => one.request_id === request_id))
+      named[request_id] = files.map((file) => ({ ...file, basename: clean(file.basename, 255) }))
   }
   return named
 }
@@ -109,13 +113,24 @@ export function liveNamesOf(request: InboxRequest, workspace: string): Promise<N
 /** `GET /v1/team-inbox/manifest-grants`: this account's grant per stored request (Km sealed to its ENV vault), with the
  * source machine identity key it is signed with. Byte fields are standard base64, as the Go worker reads them. */
 type ManifestGrant = { request_id: string; sealed: string; writer_public: string }
-type StoredManifest = { request_id: string; manifest_digest: string; sealed_manifest: string; grant: string; writer_public: string }
+type StoredManifest = {
+  request_id: string
+  manifest_digest: string
+  sealed_manifest: string
+  grant: string
+  writer_public: string
+}
 
 const storedNameSteps = {
   grants: async (ids: string[]) =>
-    (await api<{ grants: ManifestGrant[] }>(`team-inbox/manifest-grants?${ids.map((id) => `request_id=${encodeURIComponent(id)}`).join("&")}`)).grants,
+    (
+      await api<{ grants: ManifestGrant[] }>(
+        `team-inbox/manifest-grants?${ids.map((id) => `request_id=${encodeURIComponent(id)}`).join("&")}`,
+      )
+    ).grants,
   open: async (manifests: StoredManifest[]) =>
-    (await vaultCrypto<{ names: Record<string, NamedFile[]> }>({ action: "stored-names", stored_manifests: manifests })).names,
+    (await vaultCrypto<{ names: Record<string, NamedFile[]> }>({ action: "stored-names", stored_manifests: manifests }))
+      .names,
 }
 
 /**
@@ -123,13 +138,24 @@ const storedNameSteps = {
  * manifest key, never the content key), checks the source machine's signature and the digest, and decrypts the list.
  * A request without a grant is left out and stays encrypted.
  */
-export async function storedNames(requests: InboxRequest[], steps = storedNameSteps): Promise<Record<string, NamedFile[]>> {
+export async function storedNames(
+  requests: InboxRequest[],
+  steps = storedNameSteps,
+): Promise<Record<string, NamedFile[]>> {
   const sealed = new Map(requests.filter((r) => r.stored && r.sealed_manifest).map((r) => [r.request_id, r]))
   if (sealed.size === 0) return {}
   const manifests = (await steps.grants([...sealed.keys()])).flatMap((grant) => {
     const request = sealed.get(grant.request_id)
     return request?.sealed_manifest
-      ? [{ request_id: request.request_id, manifest_digest: request.manifest_digest, sealed_manifest: request.sealed_manifest, grant: grant.sealed, writer_public: grant.writer_public }]
+      ? [
+          {
+            request_id: request.request_id,
+            manifest_digest: request.manifest_digest,
+            sealed_manifest: request.sealed_manifest,
+            grant: grant.sealed,
+            writer_public: grant.writer_public,
+          },
+        ]
       : []
   })
   if (manifests.length === 0) return {}
@@ -137,7 +163,8 @@ export async function storedNames(requests: InboxRequest[], steps = storedNameSt
   return Object.fromEntries(Object.entries(names).filter(([id]) => sealed.has(id)))
 }
 
-const filePath = (machineId: string, fileId: string) => `machines/${encodeURIComponent(machineId)}/inbox/${encodeURIComponent(fileId)}`
+const filePath = (machineId: string, fileId: string) =>
+  `machines/${encodeURIComponent(machineId)}/inbox/${encodeURIComponent(fileId)}`
 
 export const fileKeys = {
   /** Every machine's Inbox listing; refreshed after a send or delete. */
@@ -169,7 +196,9 @@ export const requestsQuery = (workspace: string) =>
       ).requests,
     // Often only while something moves; the bell looks for new ones once a minute too.
     refetchInterval: ({ state }) =>
-      state.data?.some((one) => one.status === "approved" && !["done", "failed"].includes(one.transfer_state ?? "")) ? 30_000 : 60_000,
+      state.data?.some((one) => one.status === "approved" && !["done", "failed"].includes(one.transfer_state ?? ""))
+        ? 30_000
+        : 60_000,
   })
 
 const post = <T>(path: string, body?: unknown) =>
@@ -234,7 +263,7 @@ export function sendInboxFile(
   const run = async () => {
     const ask = { action: "inbox-send" as const, send_id: crypto.randomUUID(), file_id: file.id, machine_id: to.id }
     let answer = await steps.request<InboxSend>(from.id, workspace, ask)
-    for (let lost = 0; answer.state === "starting" || answer.state === "sending"; ) {
+    for (let lost = 0; answer.state === "starting" || answer.state === "sending";) {
       if (canceled) return
       const { state, sent, size } = answer
       onUpdate({ by: state === "sending" ? "machine" : undefined, fraction: size ? sent / size : 0 })
@@ -243,7 +272,10 @@ export function sendInboxFile(
         answer = await steps.request<InboxSend>(from.id, workspace, { ...ask, poll: true })
         lost = 0
       } catch {
-        if (++lost > 10) throw new Error(`The connection to ${from.alias} was lost. It may still be sending; look in ${to.label}’s Inbox.`)
+        if (++lost > 10)
+          throw new Error(
+            `The connection to ${from.alias} was lost. It may still be sending; look in ${to.label}’s Inbox.`,
+          )
       }
     }
     if (canceled) return
@@ -260,7 +292,8 @@ export function sendInboxFile(
     try {
       await upload.done
     } catch (error) {
-      if (source.failure()) throw new Error(`${file.name} couldn’t be read from ${from.alias}. Check that it is online, then try again.`)
+      if (source.failure())
+        throw new Error(`${file.name} couldn’t be read from ${from.alias}. Check that it is online, then try again.`)
       throw error
     } finally {
       source.cancel()
@@ -282,10 +315,13 @@ export const shareInboxFile = async (
   input: { access: Tunnel["access_mode"]; hours: number; workspace: string },
 ) =>
   resourceId(
-    await post<OperationOrResource>(`${filePath(machineId, fileId)}/share?${new URLSearchParams({ workspace: input.workspace })}`, {
-      access_mode: input.access,
-      expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString(),
-    }),
+    await post<OperationOrResource>(
+      `${filePath(machineId, fileId)}/share?${new URLSearchParams({ workspace: input.workspace })}`,
+      {
+        access_mode: input.access,
+        expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString(),
+      },
+    ),
   )
 
 export const decideRequest = (request: InboxRequest, decision: "approve" | "decline") =>
@@ -310,8 +346,15 @@ export function shareNewFile(
     // The machine may have renamed it ("name (2).html") when the Inbox already held that name.
     const name = receipt ? inboxBasename(receipt) : input.file.name
     const item = (await steps.list(input.machine.id, input.workspace)).items.find((entry) => entry.name === name)
-    if (!item) throw new Error(`${input.file.name} reached the machine but isn't in its Inbox yet. Share it from its row in a moment.`)
-    return steps.share(input.machine.id, item.id, { access: input.access, hours: input.hours, workspace: input.workspace })
+    if (!item)
+      throw new Error(
+        `${input.file.name} reached the machine but isn't in its Inbox yet. Share it from its row in a moment.`,
+      )
+    return steps.share(input.machine.id, item.id, {
+      access: input.access,
+      hours: input.hours,
+      workspace: input.workspace,
+    })
   })
   return { done, cancel: upload.cancel }
 }

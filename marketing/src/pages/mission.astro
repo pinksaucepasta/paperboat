@@ -37,15 +37,70 @@ const costs = [
 // `us` is what Paperboat does today, or its plan.
 type Status = "yes" | "planned" | "no"
 const rows: { what: string; tun: string; space: string; us: string; status: Status; source?: string }[] = [
-  { what: "Reach a TCP port on another machine", tun: "Yes", space: "Yes", us: "An HTTPS name per port, and a 127.100.x.y address for raw TCP", status: "yes" },
-  { what: "Open a web app by name", tun: "Yes, with the VPN's DNS", space: "Yes", us: "https://5432.laptop… or a name you choose", status: "yes" },
-  { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "With managed certificates", status: "yes" },
-  { what: "Run inside an agent sandbox, container or CI job", tun: "Only with NET_ADMIN and /dev/net/tun", space: "Yes, often with a proxy for each program", us: "Yes, with the same local addresses as anywhere else", status: "yes", source: sources.docker },
-  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes, including firewalls that inspect TLS", status: "yes" },
-  { what: "Reach other hosts on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Publish a host or a whole subnet; pb isn't needed on them", status: "yes" },
-  { what: "Send internet traffic out through a machine", tun: "Yes, from every app", space: "Yes, from apps that use a proxy", us: "Browsers, and apps that use the system proxy or SOCKS5; every app on Android", status: "yes" },
-  { what: "UDP", tun: "Yes", space: "Yes, through a proxy or a mapping", us: "A 127.100.x.y address per machine and published host", status: "yes" },
-  { what: "Every app, with no setup at all", tun: "Yes", space: "No, each app has to use a proxy or a mapped address", us: "More apps with no setup", status: "planned" },
+  {
+    what: "Reach a TCP port on another machine",
+    tun: "Yes",
+    space: "Yes",
+    us: "An HTTPS name per port, and a 127.100.x.y address for raw TCP",
+    status: "yes",
+  },
+  {
+    what: "Open a web app by name",
+    tun: "Yes, with the VPN's DNS",
+    space: "Yes",
+    us: "https://5432.laptop… or a name you choose",
+    status: "yes",
+  },
+  {
+    what: "SSH, scp, rsync and VS Code Remote-SSH",
+    tun: "Yes",
+    space: "Yes",
+    us: "With managed certificates",
+    status: "yes",
+  },
+  {
+    what: "Run inside an agent sandbox, container or CI job",
+    tun: "Only with NET_ADMIN and /dev/net/tun",
+    space: "Yes, often with a proxy for each program",
+    us: "Yes, with the same local addresses as anywhere else",
+    status: "yes",
+    source: sources.docker,
+  },
+  {
+    what: "Run next to a company VPN",
+    tun: "Often conflicts",
+    space: "Yes",
+    us: "Yes, including firewalls that inspect TLS",
+    status: "yes",
+  },
+  {
+    what: "Reach other hosts on a machine's LAN",
+    tun: "Yes, through a subnet router",
+    space: "Yes, through a mapping or a proxy",
+    us: "Publish a host or a whole subnet; pb isn't needed on them",
+    status: "yes",
+  },
+  {
+    what: "Send internet traffic out through a machine",
+    tun: "Yes, from every app",
+    space: "Yes, from apps that use a proxy",
+    us: "Browsers, and apps that use the system proxy or SOCKS5; every app on Android",
+    status: "yes",
+  },
+  {
+    what: "UDP",
+    tun: "Yes",
+    space: "Yes, through a proxy or a mapping",
+    us: "A 127.100.x.y address per machine and published host",
+    status: "yes",
+  },
+  {
+    what: "Every app, with no setup at all",
+    tun: "Yes",
+    space: "No, each app has to use a proxy or a mapped address",
+    us: "More apps with no setup",
+    status: "planned",
+  },
   { what: "ping and other ICMP", tun: "Yes", space: "No, only the client's own ping", us: "No", status: "no" },
   { what: "Other IP protocols (SCTP, GRE)", tun: "Yes", space: "No, only TCP and UDP", us: "No", status: "no" },
   { what: "Inbound on your own address", tun: "Yes", space: "No", us: "Tunnels instead", status: "no" },
@@ -54,8 +109,14 @@ const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "N
 
 // What is being built next. Each says what it does for the user, not how.
 const next = [
-  { title: "More apps with no setup", body: "More of your apps reach your machines without changing a setting in each one." },
-  { title: "Self-host everything", body: "Run the whole service on your own servers. Today you can run your own region for tunnels and relay." },
+  {
+    title: "More apps with no setup",
+    body: "More of your apps reach your machines without changing a setting in each one.",
+  },
+  {
+    title: "Self-host everything",
+    body: "Run the whole service on your own servers. Today you can run your own region for tunnels and relay.",
+  },
 ]
 ---
 
@@ -68,117 +129,134 @@ const next = [
     <section class="wrap m-head">
       <h1 class="m-title">Every machine as simple as the one in front of you</h1>
       <p class="m-lede">
-        Paperboat gives you the terminals, ports, files and secrets of your remote machines from anywhere. It works without a network
-        adapter, and we're taking it as close to what one can do as userspace networking allows.
+        Paperboat gives you the terminals, ports, files and secrets of your remote machines from anywhere. It works
+        without a network adapter, and we're taking it as close to what one can do as userspace networking allows.
       </p>
     </section>
 
     <section class="wrap block" aria-labelledby="why-title">
-      <h2 class="d-title s-title" id="why-title">Use it instead of a VPN, or next to one</h2>
+      <h2 class="d-title s-title" id="why-title">
+        Use it instead of a VPN, or next to one
+      </h2>
       <div class="prose-block">
         <p>
-          For reaching your own machines, Paperboat can take the place of a VPN. It also does work a VPN was never meant to do. Terminals keep
-          running when your connection drops, SSH works without copying keys, every port gets a private HTTPS address, and a recipe sets up
-          each new machine the same way as the last. If you'd rather keep your VPN for now, Paperboat runs next to it with nothing to change.
+          For reaching your own machines, Paperboat can take the place of a VPN. It also does work a VPN was never meant
+          to do. Terminals keep running when your connection drops, SSH works without copying keys, every port gets a
+          private HTTPS address, and a recipe sets up each new machine the same way as the last. If you'd rather keep
+          your VPN for now, Paperboat runs next to it with nothing to change.
         </p>
         <p>
-          That is why Paperboat has no network adapter of its own. A VPN client gives each device a virtual network card, called a TUN device,
-          and sends packets through it. It's the most complete way to connect machines, but the adapter has real costs.
+          That is why Paperboat has no network adapter of its own. A VPN client gives each device a virtual network
+          card, called a TUN device, and sends packets through it. It's the most complete way to connect machines, but
+          the adapter has real costs.
         </p>
       </div>
       <ul class="cells">
-        {
-          costs.map((item) => (
-            <li class="cell">
-              <b>{item.title}</b>
-              <p>
-                {item.body}
-                {item.source && <a class="src" href={item.source} target="_blank" rel="noopener" aria-label="Source"><Icon name="arrow-up-right" class="link-arrow" /></a>}
-              </p>
-            </li>
-          ))
-        }
+        {costs.map((item) => (
+          <li class="cell">
+            <b>{item.title}</b>
+            <p>
+              {item.body}
+              {item.source && (
+                <a class="src" href={item.source} target="_blank" rel="noopener" aria-label="Source">
+                  <Icon name="arrow-up-right" class="link-arrow" />
+                </a>
+              )}
+            </p>
+          </li>
+        ))}
       </ul>
       <div class="prose-block">
         <p>
-          Paperboat is an ordinary program instead. It installs next to your VPN and leaves your routes alone. It also runs inside agent
-          sandboxes, containers and CI jobs. Behind a company proxy, it uses the system's proxy settings, PAC files
-          included.
+          Paperboat is an ordinary program instead. It installs next to your VPN and leaves your routes alone. It also
+          runs inside agent sandboxes, containers and CI jobs. Behind a company proxy, it uses the system's proxy
+          settings, PAC files included.
         </p>
       </div>
     </section>
 
     <section class="wrap block" aria-labelledby="limits-title">
-      <h2 class="d-title s-title" id="limits-title">How close userspace gets</h2>
+      <h2 class="d-title s-title" id="limits-title">
+        How close userspace gets
+      </h2>
       <div class="prose-block">
         <p>
-          Without a network adapter, a program can still carry TCP and UDP, resolve names, and reach a whole LAN through a proxy or a mapped
-          address. It can't see raw packets, so ping, other IP protocols and inbound connections to your own address still need a TUN device.
-          The table shows each capability and where Paperboat stands today.
+          Without a network adapter, a program can still carry TCP and UDP, resolve names, and reach a whole LAN through
+          a proxy or a mapped address. It can't see raw packets, so ping, other IP protocols and inbound connections to
+          your own address still need a TUN device. The table shows each capability and where Paperboat stands today.
         </p>
         <p>
-          <code>pb discover</code> lists the hosts a machine sees on its LAN, over IPv4 only. <code>pb wake</code> sends Wake-on-LAN to a
-          published host from the machine that published it. Published hosts are reached over TCP and UDP.
+          <code>pb discover</code> lists the hosts a machine sees on its LAN, over IPv4 only. <code>pb wake</code> sends
+          Wake-on-LAN to a published host from the machine that published it. Published hosts are reached over TCP and
+          UDP.
         </p>
       </div>
       <div class="frame scroll">
         <table class="map">
           <thead>
             <tr>
-              <th scope="col"><span class="visually-hidden">Capability</span></th>
+              <th scope="col">
+                <span class="visually-hidden">Capability</span>
+              </th>
               <th scope="col">With a TUN device</th>
               <th scope="col">In userspace</th>
               <th scope="col">Paperboat</th>
             </tr>
           </thead>
           <tbody>
-            {
-              rows.map((row) => (
-                <tr>
-                  <th scope="row">{row.what}</th>
-                  <td>{row.tun}</td>
-                  <td>
-                    {row.space}
-                    {row.source && (
-                      <a class="src" href={row.source} target="_blank" rel="noopener" aria-label="Source"><Icon name="arrow-up-right" class="link-arrow" /></a>
-                    )}
-                  </td>
-                  <td class="us">
-                    <div class="us-row">
-                      <span class={`status ${row.status}`}>{label[row.status]}</span>
-                      <span class="us-text">{row.us}</span>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            }
+            {rows.map((row) => (
+              <tr>
+                <th scope="row">{row.what}</th>
+                <td>{row.tun}</td>
+                <td>
+                  {row.space}
+                  {row.source && (
+                    <a class="src" href={row.source} target="_blank" rel="noopener" aria-label="Source">
+                      <Icon name="arrow-up-right" class="link-arrow" />
+                    </a>
+                  )}
+                </td>
+                <td class="us">
+                  <div class="us-row">
+                    <span class={`status ${row.status}`}>{label[row.status]}</span>
+                    <span class="us-text">{row.us}</span>
+                  </div>
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
     </section>
 
     <section class="wrap block" aria-labelledby="next-title">
-      <h2 class="d-title s-title" id="next-title">What we're building next</h2>
+      <h2 class="d-title s-title" id="next-title">
+        What we're building next
+      </h2>
       <ul class="cells two">
-        {
-          next.map((item) => (
-            <li class="cell">
-              <b>{item.title}</b>
-              <p>{item.body}</p>
-            </li>
-          ))
-        }
+        {next.map((item) => (
+          <li class="cell">
+            <b>{item.title}</b>
+            <p>{item.body}</p>
+          </li>
+        ))}
       </ul>
     </section>
 
     <section class="wrap block last" aria-labelledby="line-title">
-      <h2 class="d-title s-title" id="line-title">What we won't do</h2>
+      <h2 class="d-title s-title" id="line-title">
+        What we won't do
+      </h2>
       <div class="prose-block">
         <p>
-          We won't add a network adapter to close the last gaps. If you need ping between machines, protocols other than TCP and UDP, or every
-          app routed with no setup, use a VPN client. Paperboat works fine next to it.
+          We won't add a network adapter to close the last gaps. If you need ping between machines, protocols other than
+          TCP and UDP, or every app routed with no setup, use a VPN client. Paperboat works fine next to it.
         </p>
-        <p class="more"><a href="/about/">About Paperboat <Icon name="arrow-right" class="link-arrow" /></a></p>
+        <p class="more">
+          <a href="/about/">
+            About Paperboat <Icon name="arrow-right" class="link-arrow" />
+          </a>
+        </p>
       </div>
     </section>
 
@@ -294,7 +372,6 @@ const next = [
     color: var(--fog);
     text-wrap: pretty;
   }
-
 
   .src {
     margin-left: 4px;

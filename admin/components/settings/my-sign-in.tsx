@@ -11,12 +11,22 @@ import { SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
 import { post, useOperator } from "@/lib/api"
 
-const codesOf = (result: { recovery_codes: string[] }) => [{ label: "Recovery codes", value: result.recovery_codes.join("\n"), file: "paperboat-admin-recovery-codes.txt" }]
+const codesOf = (result: { recovery_codes: string[] }) => [
+  { label: "Recovery codes", value: result.recovery_codes.join("\n"), file: "paperboat-admin-recovery-codes.txt" },
+]
 
 function NameDialog({ present, ...control }: { present: string } & DialogControl) {
   const [name, setName] = useState(present)
   return (
-    <ActionDialog {...control} title="Change your name" description="Your colleagues see it." target="me" submitLabel="Change name" valid={name.trim() !== "" && name.trim() !== present} run={() => post("/v1/operator/name", { name })}>
+    <ActionDialog
+      {...control}
+      title="Change your name"
+      description="Your colleagues see it."
+      target="me"
+      submitLabel="Change name"
+      valid={name.trim() !== "" && name.trim() !== present}
+      run={() => post("/v1/operator/name", { name })}
+    >
       <TextField label="Name" autoComplete="name" value={name} onChange={setName} maxLength={80} />
     </ActionDialog>
   )
@@ -38,8 +48,21 @@ function PasswordDialog(control: DialogControl) {
     >
       {(error) => (
         <>
-          <TextField label="Present password" type="password" autoComplete="current-password" value={present} onChange={setPresent} />
-          <TextField label="New password" type="password" autoComplete="new-password" value={next} onChange={setNext} hint="12 or more characters." />
+          <TextField
+            label="Present password"
+            type="password"
+            autoComplete="current-password"
+            value={present}
+            onChange={setPresent}
+          />
+          <TextField
+            label="New password"
+            type="password"
+            autoComplete="new-password"
+            value={next}
+            onChange={setNext}
+            hint="12 or more characters."
+          />
           <CodeField value={code} onChange={setCode} error={error} />
         </>
       )}
@@ -50,7 +73,16 @@ function PasswordDialog(control: DialogControl) {
 function CodesDialog(control: DialogControl) {
   const [code, setCode] = useState("")
   return (
-    <ActionDialog<{ recovery_codes: string[] }> {...control} title="Make new recovery codes" description="Your present codes stop working." target="me" submitLabel="Make new codes" valid={isCode(code)} run={() => post("/v1/operator/mfa/recovery-codes", { code })} secrets={codesOf}>
+    <ActionDialog<{ recovery_codes: string[] }>
+      {...control}
+      title="Make new recovery codes"
+      description="Your present codes stop working."
+      target="me"
+      submitLabel="Make new codes"
+      valid={isCode(code)}
+      run={() => post("/v1/operator/mfa/recovery-codes", { code })}
+      secrets={codesOf}
+    >
       {(error) => <CodeField autoFocus value={code} onChange={setCode} error={error} />}
     </ActionDialog>
   )
@@ -76,7 +108,9 @@ function AuthenticatorDialog(control: DialogControl) {
           setCode("")
         }}
       >
-        {(error) => <CodeField label="6-digit code of the present one" autoFocus value={code} onChange={setCode} error={error} />}
+        {(error) => (
+          <CodeField label="6-digit code of the present one" autoFocus value={code} onChange={setCode} error={error} />
+        )}
       </ActionDialog>
     )
   return (
@@ -116,7 +150,12 @@ export function MySignIn() {
             Change
           </Button>
         </SettingRow>
-        <SettingRow label="Email" description={me && <span className="block truncate" title={me.email}>{`${me.email}, ${roles[me.role]}`}</span>}>
+        <SettingRow
+          label="Email"
+          description={
+            me && <span className="block truncate" title={me.email}>{`${me.email}, ${roles[me.role]}`}</span>
+          }
+        >
           {null}
         </SettingRow>
         <SettingRow label="Password" description="12 or more characters.">

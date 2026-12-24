@@ -3,7 +3,15 @@
 import Link from "next/link"
 import { useState } from "react"
 import { meQuery, useApiQuery, type Data } from "@/lib/api"
-import { actorName, changeLines, detailLines, eventPhrase, reasonText, targetHref, type ActivityEvent } from "@/lib/logs"
+import {
+  actorName,
+  changeLines,
+  detailLines,
+  eventPhrase,
+  reasonText,
+  targetHref,
+  type ActivityEvent,
+} from "@/lib/logs"
 import { activityAreas } from "@/lib/logs-params"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useCopy, CopyIcons } from "@/components/copy-button"
@@ -35,7 +43,11 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
   // With one person only what acted for them is said: "API token", "Recipe", "Paperboat".
   const actor = (event: ActivityEvent) => {
     const name = actorName(event, me?.id, place.memberNames)
-    return !place.personal ? name : name === "You" ? undefined : ({ "You (API token)": "API token", "You (recipe)": "Recipe" }[name] ?? name)
+    return !place.personal
+      ? name
+      : name === "You"
+        ? undefined
+        : ({ "You (API token)": "API token", "You (recipe)": "Recipe" }[name] ?? name)
   }
   return (
     <>
@@ -172,7 +184,13 @@ function EventDrawer({
               event.target.name
             )),
         ],
-        ["Also about", event.targets?.map((target) => target.name).filter(Boolean).join(", ")],
+        [
+          "Also about",
+          event.targets
+            ?.map((target) => target.name)
+            .filter(Boolean)
+            .join(", "),
+        ],
         ["Machine", event.machine?.name],
         ["IP address", event.ip],
         ["User agent", event.user_agent],

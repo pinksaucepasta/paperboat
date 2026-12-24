@@ -433,7 +433,8 @@ export class FilePasteUploader {
               prepared.file,
             )
             if (error) throw new FilePasteError(error, connection.connectionID)
-            if (!result || result.offset < offset || result.offset > prepared.file.size) throw new FilePasteError("invalid_response")
+            if (!result || result.offset < offset || result.offset > prepared.file.size)
+              throw new FilePasteError("invalid_response")
             done = result.done
             offset = result.offset
             report()
@@ -441,7 +442,11 @@ export class FilePasteUploader {
             const code = errorCode(reason)
             if (!isTransient(code) && !isResumable(code)) throw reason
             // What was sent but not stored is sent again; only what the machine keeps counts as progress.
-            const recovered = await this.getTransfer(operation, transferID, isTransient(code) ? connection?.connectionID : undefined)
+            const recovered = await this.getTransfer(
+              operation,
+              transferID,
+              isTransient(code) ? connection?.connectionID : undefined,
+            )
             this.assertWritable(recovered)
             if (recovered.committed_offset > stored) retries = 0
             else if (++retries > FILE_TRANSFER_MAX_RETRIES) throw new FilePasteError("connection_closed")
@@ -472,7 +477,8 @@ export class FilePasteUploader {
         const transferID = prepared.transferID!
         const completed = await this.complete(operation, transferID)
         const transfer = manifest(record(completed)?.transfer)
-        if (transfer.transfer_id !== transferID || !isSettled(operation, transfer)) throw new FilePasteError("invalid_response")
+        if (transfer.transfer_id !== transferID || !isSettled(operation, transfer))
+          throw new FilePasteError("invalid_response")
         if (transfer.receipt_path) paths.push(transfer.receipt_path)
       }
       checkAborted(operation)
@@ -570,8 +576,7 @@ export class FilePasteUploader {
         const response = await connection.api.fileRequest(connection.connectionID, payload)
         if (response.error) {
           if (!isTransient(response.error)) throw new FilePasteError(response.error)
-          if (attempt >= FILE_TRANSFER_MAX_RETRIES)
-            throw new FilePasteError(response.error, connection.connectionID)
+          if (attempt >= FILE_TRANSFER_MAX_RETRIES) throw new FilePasteError(response.error, connection.connectionID)
           previous = connection.connectionID
           this.armReconnect(operation, cleanup)
           continue
@@ -666,6 +671,7 @@ export function validateBatch(files: { size: number }[], policy: FilePastePolicy
     if (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > policy.automatic_max_batch_bytes)
       throw new FilePasteError("invalid_size")
     total += file.size
-    if (!Number.isSafeInteger(total) || total > policy.automatic_max_batch_bytes) throw new FilePasteError("batch_limit")
+    if (!Number.isSafeInteger(total) || total > policy.automatic_max_batch_bytes)
+      throw new FilePasteError("batch_limit")
   }
 }

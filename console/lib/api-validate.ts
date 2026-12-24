@@ -33,10 +33,12 @@ export function problem(schema: Schema, value: unknown, at = "data"): string | u
     if (found) return found
   }
   const choices = schema.oneOf ?? schema.anyOf
-  if (choices && !choices.some((choice) => !problem(choice, value, at))) return `${at} matches none of the shapes Paperboat documents`
+  if (choices && !choices.some((choice) => !problem(choice, value, at)))
+    return `${at} matches none of the shapes Paperboat documents`
 
   const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type]
-  if (types.length && !types.some((type) => matches(type, value))) return `${at} should be ${types.join(" or ")}, got ${kind(value)}`
+  if (types.length && !types.some((type) => matches(type, value)))
+    return `${at} should be ${types.join(" or ")}, got ${kind(value)}`
 
   if (Array.isArray(value) && schema.items) {
     for (let i = 0; i < value.length; i++) {
@@ -44,7 +46,10 @@ export function problem(schema: Schema, value: unknown, at = "data"): string | u
       if (found) return found
     }
   }
-  if (kind(value) === "object" && (schema.properties || schema.required || typeof schema.additionalProperties === "object")) {
+  if (
+    kind(value) === "object" &&
+    (schema.properties || schema.required || typeof schema.additionalProperties === "object")
+  ) {
     const object = value as Record<string, unknown>
     for (const name of schema.required ?? []) if (object[name] === undefined) return `${at}.${name} is missing`
     for (const [name, child] of Object.entries(object)) {

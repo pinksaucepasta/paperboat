@@ -25,37 +25,33 @@ const legend: Record<Wire, string> = {
 
 <figure class="lanes">
   <div class="test-list">
-    {
-      lanes.map((lane) => (
-        <div class="lane">
-          <div class="lane-text">
-            <p class="lane-name">{lane.name}</p>
-            <p class="lane-line">{lane.text}</p>
-          </div>
-          <div class="lane-draw" aria-hidden="true">
-            {lane.nodes.map((node, index) => (
-              <>
-                <span class:list={["node", `node-${node.kind ?? "yours"}`]}>{node.label}</span>
-                {index < lane.wires.length && <span class:list={["wire", `wire-${lane.wires[index]}`]} />}
-              </>
-            ))}
-          </div>
+    {lanes.map((lane) => (
+      <div class="lane">
+        <div class="lane-text">
+          <p class="lane-name">{lane.name}</p>
+          <p class="lane-line">{lane.text}</p>
         </div>
-      ))
-    }
+        <div class="lane-draw" aria-hidden="true">
+          {lane.nodes.map((node, index) => (
+            <>
+              <span class:list={["node", `node-${node.kind ?? "yours"}`]}>{node.label}</span>
+              {index < lane.wires.length && <span class:list={["wire", `wire-${lane.wires[index]}`]} />}
+            </>
+          ))}
+        </div>
+      </div>
+    ))}
   </div>
   <figcaption>
     <ul class="legend">
-      {
-        (["e2e", "tls", "none"] as Wire[])
-          .filter((wire) => used.has(wire))
-          .map((wire) => (
-            <li>
-              <span class:list={["wire", "wire-key", `wire-${wire}`]} aria-hidden="true" />
-              {legend[wire]}
-            </li>
-          ))
-      }
+      {(["e2e", "tls", "none"] as Wire[])
+        .filter((wire) => used.has(wire))
+        .map((wire) => (
+          <li>
+            <span class:list={["wire", "wire-key", `wire-${wire}`]} aria-hidden="true" />
+            {legend[wire]}
+          </li>
+        ))}
     </ul>
     <p class="visually-hidden">{caption}</p>
   </figcaption>

@@ -51,8 +51,19 @@ const vaultKeys = (id: string, state: ShareState) => ({
 export const shareLink = (share: string, secret: string) => `${window.location.origin}/r/${share}#${secret}`
 
 /** Makes the link in the vault worker, then stores what the server keeps of it. The answer carries the secret only here. */
-export async function createShare(id: string, state: ShareState, audience: Audience, emails: string[], seconds: number) {
-  const { secret, ...sealed } = await recordingVault<{ secret: string; secret_sealed: string; key_sealed: string; name_sealed?: string }>({
+export async function createShare(
+  id: string,
+  state: ShareState,
+  audience: Audience,
+  emails: string[],
+  seconds: number,
+) {
+  const { secret, ...sealed } = await recordingVault<{
+    secret: string
+    secret_sealed: string
+    key_sealed: string
+    name_sealed?: string
+  }>({
     action: "recording-share-create",
     ...vaultKeys(id, state),
     key_sealed: state.key_sealed,
@@ -61,7 +72,12 @@ export async function createShare(id: string, state: ShareState, audience: Audie
   })
   const share = await api<RecordingShare>(
     path(id),
-    write("POST", { audience, ...(audience === "specific_emails" && { allowed_emails: emails }), ttl_seconds: seconds, ...sealed }),
+    write("POST", {
+      audience,
+      ...(audience === "specific_emails" && { allowed_emails: emails }),
+      ttl_seconds: seconds,
+      ...sealed,
+    }),
   )
   return { share, secret }
 }
@@ -76,7 +92,8 @@ export async function openShareLink(id: string, state: ShareState, share: Record
   return shareLink(share.id, secret)
 }
 
-export const updateShare = (id: string, change: Schemas["RecordingShareUpdate"]) => api<RecordingShare>(path(id), write("PATCH", change))
+export const updateShare = (id: string, change: Schemas["RecordingShareUpdate"]) =>
+  api<RecordingShare>(path(id), write("PATCH", change))
 
 export const stopShare = (id: string) => api<{ stopped: boolean }>(path(id), write("DELETE"))
 
@@ -116,7 +133,11 @@ async function openShare(share: string, how: Schemas["RecordingShareOpen"]): Pro
 }
 
 /** Replays a shared recording with its link's secret; `onOpened` gets what the page shows of it as soon as it is known. */
-export const sharedReplay = (share: string, secret: string, onOpened: (about: SharedAbout) => void): ReplaySource<SharedRecording> => ({
+export const sharedReplay = (
+  share: string,
+  secret: string,
+  onOpened: (about: SharedAbout) => void,
+): ReplaySource<SharedRecording> => ({
   request: (how) => openShare(share, how),
   open: async (answer) => {
     const { handle, name } = await recordingVault<{ handle: string; name: string }>({

@@ -42,7 +42,11 @@ export function MachineUsage() {
 /** Whose relays and edges carried the traffic. Direct traffic uses none, so it counts only for "all". */
 const sources: Record<TrafficSource, string> = { all: "Combined", managed: "Managed", self_hosted: "Self-hosted" }
 /** The same on a server without billing, where "managed" is the server's own nodes. */
-const ownServerSources: Record<TrafficSource, string> = { all: "All nodes", managed: "Global nodes", self_hosted: "Own nodes" }
+const ownServerSources: Record<TrafficSource, string> = {
+  all: "All nodes",
+  managed: "Global nodes",
+  self_hosted: "Own nodes",
+}
 
 const kindLabels: Record<string, string> = {
   machine: "Machine",
@@ -85,11 +89,27 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
         <SectionHeading title="Traffic" />
         <div className="flex flex-wrap gap-2">
           <FilterChip
-            filter={{ key: "period", label: "Period", quiet: true, value: period, options: periods, onChange: (next) => setPeriod(next!), required: true }}
+            filter={{
+              key: "period",
+              label: "Period",
+              quiet: true,
+              value: period,
+              options: periods,
+              onChange: (next) => setPeriod(next!),
+              required: true,
+            }}
           />
           {choice && (
             <FilterChip
-              filter={{ key: "hosting", label: "Relays and edges", quiet: true, value: source, options: sells ? sources : ownServerSources, onChange: (next) => setSource(next!), required: true }}
+              filter={{
+                key: "hosting",
+                label: "Relays and edges",
+                quiet: true,
+                value: source,
+                options: sells ? sources : ownServerSources,
+                onChange: (next) => setSource(next!),
+                required: true,
+              }}
             />
           )}
         </div>
@@ -263,12 +283,12 @@ function UsageTable({ perMachine, children }: { perMachine: boolean; children: R
         <col className="w-24" />
       </colgroup>
       <ListHead>
-          <th>{perMachine ? "Machine" : "Resource"}</th>
-          <th className="hidden lg:table-cell">Path</th>
-          <th className="hidden text-right sm:table-cell">Up</th>
-          <th className="hidden text-right sm:table-cell">Down</th>
-          <th className="text-right">Total</th>
-        </ListHead>
+        <th>{perMachine ? "Machine" : "Resource"}</th>
+        <th className="hidden lg:table-cell">Path</th>
+        <th className="hidden text-right sm:table-cell">Up</th>
+        <th className="hidden text-right sm:table-cell">Down</th>
+        <th className="text-right">Total</th>
+      </ListHead>
       <tbody className="divide-y divide-divider border-b border-divider">{children}</tbody>
     </ListTable>
   )

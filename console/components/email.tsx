@@ -29,7 +29,10 @@ export function Email({
   const blurred = <span className="font-mono text-[0.9em] blur-[3px] group-hover/email:blur-[2px]">{standIn}</span>
   // Cut without an ellipsis, which would stand sharp beside the blur. tailwind-merge drops a `truncate` given by the
   // caller when `text-clip` follows it, so its other two parts are named.
-  if (!revealable) return <span className={cn("select-none", className, "overflow-hidden text-clip whitespace-nowrap")}>{blurred}</span>
+  if (!revealable)
+    return (
+      <span className={cn("select-none", className, "overflow-hidden text-clip whitespace-nowrap")}>{blurred}</span>
+    )
   return (
     <button
       type="button"

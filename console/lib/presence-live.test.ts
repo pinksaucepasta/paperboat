@@ -11,7 +11,10 @@ let visible = "visible"
 const page = new EventTarget() as Document
 Object.defineProperties(page, { visibilityState: { get: () => visible }, readyState: { value: "complete" } })
 const real = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch }
-Object.assign(globalThis, { window: Object.assign(new EventTarget(), { location: { pathname: "/", search: "" } }), document: page })
+Object.assign(globalThis, {
+  window: Object.assign(new EventTarget(), { location: { pathname: "/", search: "" } }),
+  document: page,
+})
 afterAll(() => void Object.assign(globalThis, real))
 const random = Math.random
 
@@ -58,7 +61,10 @@ beforeEach(() => {
     return Response.json({ data: { generation: String(generation) } })
   }) as unknown as typeof fetch
   const client = new QueryClient()
-  client.setQueryData(machineQuery("m1").queryKey, sampleFor("GET /v1/machines/{machine_id}", { id: "m1", online: true }) as never)
+  client.setQueryData(
+    machineQuery("m1").queryKey,
+    sampleFor("GET /v1/machines/{machine_id}", { id: "m1", online: true }) as never,
+  )
   cleanups = [
     watchPresence(client),
     followPresence(client),
@@ -116,7 +122,10 @@ test("a page that shows a preference and no machine follows it too, and a guest'
   for (const end of cleanups.reverse()) end()
   const page = (queryFn: () => Promise<unknown>) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    cleanups = [followPresence(client), new QueryObserver(client, { queryKey: queryKeys.preferences, queryFn }).subscribe(() => {})]
+    cleanups = [
+      followPresence(client),
+      new QueryObserver(client, { queryKey: queryKeys.preferences, queryFn }).subscribe(() => {}),
+    ]
   }
   let themes = 0
   page(async () => ++themes)

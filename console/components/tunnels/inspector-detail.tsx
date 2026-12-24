@@ -356,11 +356,7 @@ export function CaptureDetail({
                 <ArrowClockwiseIcon />
                 {replaying ? "Replaying…" : "Replay"}
               </Button>
-              <Button
-                variant="outline"
-                disabled={Boolean(record.replay_ineligible)}
-                onClick={() => setEditing(true)}
-              >
+              <Button variant="outline" disabled={Boolean(record.replay_ineligible)} onClick={() => setEditing(true)}>
                 <PencilSimpleIcon />
                 Edit and replay
               </Button>

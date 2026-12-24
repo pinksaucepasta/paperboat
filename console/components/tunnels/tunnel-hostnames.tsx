@@ -98,7 +98,10 @@ function addressRows(routes: TunnelRoute[], domains: TunnelDomain[] = []) {
       const bound = domains.filter((domain) => domain.route_id === route.id)
       const own = bound.find((domain) => domain.hostname === route.host_match.hostname)
       // Hostnames bound to this route besides its own match (pb tunnel create --domain adds them to the default route).
-      return [{ route, domain: own }, ...bound.filter((domain) => domain !== own).map((domain) => ({ route, domain, alias: true }))]
+      return [
+        { route, domain: own },
+        ...bound.filter((domain) => domain !== own).map((domain) => ({ route, domain, alias: true })),
+      ]
     })
 }
 
@@ -237,7 +240,13 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
       dialogs={
         <>
           {editing && (
-            <RouteDialog tunnel={tunnel} managed={managed} route={route} domain={domain} onClose={() => setEditing(false)} />
+            <RouteDialog
+              tunnel={tunnel}
+              managed={managed}
+              route={route}
+              domain={domain}
+              onClose={() => setEditing(false)}
+            />
           )}
           {ruling && <RouteRulesDialog tunnel={tunnel} route={route} onClose={() => setRuling(false)} />}
           <ConfirmAction
@@ -290,7 +299,9 @@ export function RouteLine({
     <div className="border-b border-divider py-2 text-sm data-popup-open:bg-surface">
       <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-          <span className={cn("min-w-0 font-mono text-code trim-cap wrap-anywhere", off && "text-muted-foreground")}>{address}</span>
+          <span className={cn("min-w-0 font-mono text-code wrap-anywhere trim-cap", off && "text-muted-foreground")}>
+            {address}
+          </span>
           {phoneBadge && (
             <Badge variant="outline" className={cn(muted, "sm:hidden")}>
               {phoneBadge}
@@ -304,7 +315,9 @@ export function RouteLine({
           )}
         </span>
         <ArrowRightIcon aria-hidden className="hidden size-3.5 justify-self-center text-muted-foreground sm:block" />
-        <span className="hidden truncate-x min-w-0 font-mono text-code text-muted-foreground trim-cap sm:block">{service}</span>
+        <span className="hidden truncate-x min-w-0 font-mono text-code text-muted-foreground trim-cap sm:block">
+          {service}
+        </span>
         {/* On a phone what is wrong goes below the address, which needs the width. */}
         <span className="contents sm:flex sm:items-center sm:justify-end sm:gap-3">
           <span className="flex items-center gap-3 empty:hidden max-sm:order-last max-sm:col-span-2">{children}</span>
@@ -419,7 +432,11 @@ export function RouteDialog({
   const save = useMutation({
     mutationFn: async (sent: { service: string; acknowledge: boolean }) => {
       const input = (protocol: RouteInput["protocol"]): RouteInput => ({
-        name: route?.name ?? (web ? routeName(own ? domain : null, pathValue) : `${protocol === "udp" ? "udp" : "tcp"}-${origin!.address.split(":").pop()}`),
+        name:
+          route?.name ??
+          (web
+            ? routeName(own ? domain : null, pathValue)
+            : `${protocol === "udp" ? "udp" : "tcp"}-${origin!.address.split(":").pop()}`),
         protocol,
         host_match: hostMatch,
         path_prefix: pathValue,
@@ -444,7 +461,11 @@ export function RouteDialog({
       }
       const made: string[] = []
       try {
-        for (const protocol of web ? (["http"] as const) : kind === "both" ? (["tcp", "udp"] as const) : [kind as "tcp" | "udp"]) {
+        for (const protocol of web
+          ? (["http"] as const)
+          : kind === "both"
+            ? (["tcp", "udp"] as const)
+            : [kind as "tcp" | "udp"]) {
           made.push(await createRoute(tunnel.id, input(protocol)))
           if (own) await addDomain(tunnel.id, domain, made.at(-1)!)
         }
@@ -480,11 +501,7 @@ export function RouteDialog({
           }}
         >
           {!route && ports && (
-            <ServiceChoice
-              value={kind}
-              onChange={setWeb}
-              port={Number(origin?.address.split(":").pop())}
-            />
+            <ServiceChoice value={kind} onChange={setWeb} port={Number(origin?.address.split(":").pop())} />
           )}
           {web && (
             <Field className="min-w-0 gap-1.5" data-invalid={Boolean(address.name && problems.domain)}>
@@ -503,14 +520,17 @@ export function RouteDialog({
                 id="hostname-address-note"
                 className={cn("text-xs text-muted-foreground", address.name && problems.domain && "text-destructive")}
               >
-                {(address.name && problems.domain) || (own ? "* is every name, @ the domain itself." : "The tunnel’s own address.")}
+                {(address.name && problems.domain) ||
+                  (own ? "* is every name, @ the domain itself." : "The tunnel’s own address.")}
               </p>
             </Field>
           )}
           <RegionChoice region={region} />
           {web && (
             <Field className="gap-1.5">
-              <FieldName htmlFor="hostname-path" optional>Path</FieldName>
+              <FieldName htmlFor="hostname-path" optional>
+                Path
+              </FieldName>
               <Input
                 id="hostname-path"
                 placeholder="/api"
@@ -523,25 +543,25 @@ export function RouteDialog({
             </Field>
           )}
           <div className={cn("grid gap-3", !web && !route && "grid-cols-[minmax(0,1fr)_5rem]")}>
-          <Field data-invalid={Boolean(problems.service)} className="gap-1.5">
-            <FieldLabel htmlFor="hostname-service">Service</FieldLabel>
-            <Input
-              id="hostname-service"
-              autoFocus={!own}
-              placeholder={`localhost:${examplePorts[kind]}`}
-              value={service}
-              onChange={(event) => setService(event.target.value)}
-              aria-invalid={Boolean(problems.service)}
-              className="font-mono"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            {problems.service ? (
-              <FieldError>{problems.service}</FieldError>
-            ) : (
-              <p className="text-xs text-muted-foreground">On the tunnel’s machine. A port works too.</p>
-            )}
-          </Field>
+            <Field data-invalid={Boolean(problems.service)} className="gap-1.5">
+              <FieldLabel htmlFor="hostname-service">Service</FieldLabel>
+              <Input
+                id="hostname-service"
+                autoFocus={!own}
+                placeholder={`localhost:${examplePorts[kind]}`}
+                value={service}
+                onChange={(event) => setService(event.target.value)}
+                aria-invalid={Boolean(problems.service)}
+                className="font-mono"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              {problems.service ? (
+                <FieldError>{problems.service}</FieldError>
+              ) : (
+                <p className="text-xs text-muted-foreground">On the tunnel’s machine. A port works too.</p>
+              )}
+            </Field>
             {!web && !route && <ProtocolChoice value={kind} onChange={setProtocol} />}
           </div>
           {save.isError &&
@@ -561,7 +581,15 @@ export function RouteDialog({
                   Cancel
                 </Button>
                 <Button type="submit" size="lg" disabled={!ready || save.isPending}>
-                  {save.isPending ? "Saving…" : confirming ? "Share anyway" : route ? "Save" : web ? "Add hostname" : "Add port"}
+                  {save.isPending
+                    ? "Saving…"
+                    : confirming
+                      ? "Share anyway"
+                      : route
+                        ? "Save"
+                        : web
+                          ? "Add hostname"
+                          : "Add port"}
                 </Button>
               </>
             )}

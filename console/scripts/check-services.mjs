@@ -15,7 +15,11 @@ const log = (ok, step, detail = "") => {
 }
 const browser = await chromium.launch({ executablePath: CHROME })
 const open = async (viewport) => {
-  const context = await browser.newContext({ storageState: STATE, viewport, permissions: ["clipboard-read", "clipboard-write"] })
+  const context = await browser.newContext({
+    storageState: STATE,
+    viewport,
+    permissions: ["clipboard-read", "clipboard-write"],
+  })
   const page = await context.newPage()
   page.setDefaultTimeout(15000)
   return page
@@ -23,9 +27,24 @@ const open = async (viewport) => {
 const page = await open({ width: 1440, height: 900 })
 const reads = []
 page.on("request", (r) => r.url().includes("/api/v1/") && reads.push(`${r.method()} ${r.url().split("/api/v1/")[1]}`))
-const seen = (locator) => locator.first().waitFor().then(() => true, () => false)
-const gone = (locator) => locator.first().waitFor({ state: "detached" }).then(() => true, () => false)
-const row = (name) => page.locator("section#services tbody tr", { has: page.getByRole("button", { name, exact: true }) })
+const seen = (locator) =>
+  locator
+    .first()
+    .waitFor()
+    .then(
+      () => true,
+      () => false,
+    )
+const gone = (locator) =>
+  locator
+    .first()
+    .waitFor({ state: "detached" })
+    .then(
+      () => true,
+      () => false,
+    )
+const row = (name) =>
+  page.locator("section#services tbody tr", { has: page.getByRole("button", { name, exact: true }) })
 const panel = page.locator("[data-slot=sheet-content]")
 const dialog = page.locator("[data-slot=dialog-content]")
 const button = (scope, name) => scope.getByRole("button", { name, exact: true })
@@ -46,27 +65,41 @@ try {
   log(await seen(row("nas")), "the Services tab opens from its address")
   log(!reads.some((r) => /^GET services/.test(r)), "the first page of services comes with the HTML", reads.join(", "))
   const nas = await row("nas").innerText()
-  log(nas.indexOf("nas.homelab.boats.example.test") >= 0 && nas.indexOf("nas.homelab.boats.example.test") < nas.indexOf("127.100.128.7"), "the name is shown before the 127.100 address", nas)
+  log(
+    nas.indexOf("nas.homelab.boats.example.test") >= 0 &&
+      nas.indexOf("nas.homelab.boats.example.test") < nas.indexOf("127.100.128.7"),
+    "the name is shown before the 127.100 address",
+    nas,
+  )
   await button(row("nas"), "Copy 127.100.128.7").click()
   log((await clipboard()) === "127.100.128.7", "a click copies the address")
   await button(row("nas"), "Copy nas.homelab.boats.example.test").focus()
   await page.keyboard.press("Enter")
   log((await clipboard()) === "nas.homelab.boats.example.test", "Enter copies the name")
-  log((await page.getByRole("button", { name: /^Copy 192\.168\./ }).count()) === 0, "a LAN address is never offered to copy")
+  log(
+    (await page.getByRole("button", { name: /^Copy 192\.168\./ }).count()) === 0,
+    "a LAN address is never offered to copy",
+  )
 
   // A host's panel, opened from the keyboard.
   await button(row("nas"), "nas").focus()
   await page.keyboard.press("Enter")
   log(await seen(button(panel, "Copy ssh user@127.100.128.7")), "the host's panel has the ssh command")
   log(await seen(button(panel, "Copy psql -h 127.100.128.7 -U postgres")), "and psql, for its port 5432")
-  log((await panel.getByRole("button", { name: "Open http://127.100.128.7:80" }).count()) === 1, "a web port opens in the browser")
+  log(
+    (await panel.getByRole("button", { name: "Open http://127.100.128.7:80" }).count()) === 1,
+    "a web port opens in the browser",
+  )
   await panel.getByLabel("Ports to add").fill("8000-8100")
   await button(panel, "Add port").click()
   log(await seen(button(panel, "Remove port 8000-8100")), "a port range is added")
   await button(panel, "Remove port 8000-8100").click()
   log(await gone(button(panel, "Remove port 8000-8100")), "and removed")
   await button(panel, "Wake").click()
-  log((await seen(panel.getByText("Checking for nas…"))) && (await seen(panel.getByText("nas is on."))), "Wake asks the machine, and the panel says the device came on")
+  log(
+    (await seen(panel.getByText("Checking for nas…"))) && (await seen(panel.getByText("nas is on."))),
+    "Wake asks the machine, and the panel says the device came on",
+  )
   await closePanel()
 
   // New service asks for the machine first, then offers what listens there; the address follows every change.
@@ -79,14 +112,25 @@ try {
   log((await dialog.getByLabel("Port", { exact: true }).count()) === 0, "nothing is asked before the machine")
   await chooseMachine("homelab")
   const running = dialog.getByRole("group", { name: "Running on homelab" })
-  log((await seen(running.getByRole("button", { name: /postgres/ }))) && (await running.getByRole("button").count()) === 3, "what listens is offered, once each, without what is published")
+  log(
+    (await seen(running.getByRole("button", { name: /postgres/ }))) &&
+      (await running.getByRole("button").count()) === 3,
+    "what listens is offered, once each, without what is published",
+  )
   await running.getByRole("button", { name: /postgres/ }).click()
-  log((await dialog.getByLabel("Port", { exact: true }).inputValue()) === "5432" && (await dialog.getByLabel("Name").inputValue()) === "postgres", "a click fills in the port and the name")
+  log(
+    (await dialog.getByLabel("Port", { exact: true }).inputValue()) === "5432" &&
+      (await dialog.getByLabel("Name").inputValue()) === "postgres",
+    "a click fills in the port and the name",
+  )
   log(await seen(shows("postgres.homelab.boats.example.test")), "and shows the address it will have")
   await dialog.getByLabel("Port", { exact: true }).fill("8124")
   await dialog.getByLabel("Name").fill("app")
   await shows("app.homelab.boats.example.test").click()
-  log(await seen(page.getByRole("menuitemradio", { name: /^app\.boats\.example\.test/ })), "the other addresses are written out")
+  log(
+    await seen(page.getByRole("menuitemradio", { name: /^app\.boats\.example\.test/ })),
+    "the other addresses are written out",
+  )
   await page.getByRole("menuitemradio", { name: /every machine/ }).click()
   log(await seen(shows("app.<any machine>.boats.example.test")), "and the one chosen is shown")
   await button(dialog, "Publish").click()
@@ -108,12 +152,22 @@ try {
   await button(page, "New service").click()
   await chooseMachine("homelab")
   await button(dialog, "Exit node").click()
-  log((await dialog.getByRole("switch").count()) === 0 && (await button(dialog, "Cancel").isVisible()), "an exit node has Cancel and one button, no switch")
+  log(
+    (await dialog.getByRole("switch").count()) === 0 && (await button(dialog, "Cancel").isVisible()),
+    "an exit node has Cancel and one button, no switch",
+  )
   await button(dialog, "Offer as exit node").click()
-  log((await seen(panel.getByText("pb exit use homelab"))) && (await seen(panel.getByText("pb exit off"))), "it opens with how to use it")
+  log(
+    (await seen(panel.getByText("pb exit use homelab"))) && (await seen(panel.getByText("pb exit off"))),
+    "it opens with how to use it",
+  )
   await button(panel, "Phone").click()
   const steps = (await panel.locator("dd").first().textContent()).replace(/\s+/g, " ")
-  log(steps === "Paperboat app, then VPN on, then Exit node, then homelab", "on a phone too, in words a screen reader says", steps)
+  log(
+    steps === "Paperboat app, then VPN on, then Exit node, then homelab",
+    "on a phone too, in words a screen reader says",
+    steps,
+  )
   log(!/[←-↓▸›]/.test(await panel.innerText()), "with icons between the steps, never text arrows")
   await closePanel()
   log(await seen(row("homelab").getByText("Exit node", { exact: true }).last()), "it is a row of the one table")
@@ -152,7 +206,8 @@ try {
   log(await seen(dialog.getByRole("button", { name: "Copy 127.100.128.7" })), "one that is published shows its address")
   await dialog.getByRole("button", { name: /^Office Printer/ }).click()
   log(
-    (await dialog.getByLabel("IP or DNS name").inputValue()) === "192.168.1.31" && (await dialog.getByLabel("Name", { exact: true }).inputValue()) === "office-printer",
+    (await dialog.getByLabel("IP or DNS name").inputValue()) === "192.168.1.31" &&
+      (await dialog.getByLabel("Name", { exact: true }).inputValue()) === "office-printer",
     "a click fills in its address and name",
   )
   await button(dialog, "Network").click()
@@ -173,7 +228,11 @@ try {
   await page.waitForTimeout(1000)
   reads.length = 0
   await page.waitForTimeout(7000)
-  log(!reads.some((r) => /services|discovered|listening/.test(r)), "an idle tab does not ask for services", reads.join(", "))
+  log(
+    !reads.some((r) => /services|discovered|listening/.test(r)),
+    "an idle tab does not ask for services",
+    reads.join(", "),
+  )
 
   // A scan that finds nobody says what to do.
   await page.route("**/machines/m1/discovered", (route) =>
@@ -193,10 +252,19 @@ try {
     await page.getByRole("option", { name: option }).first().click()
     log(await check(), step)
   }
-  const onServices = async () => (await page.waitForURL(/\/\?tab=services$/).then(() => true, () => false)) && seen(row("nas"))
+  const onServices = async () =>
+    (await page.waitForURL(/\/\?tab=services$/).then(
+      () => true,
+      () => false,
+    )) && seen(row("nas"))
   await land("port names", /^Services/, onServices, "searching port names opens Services")
   await land("subnet", /^Services/, onServices, "searching subnet opens Services")
-  await land("publish", /^New service/, () => seen(dialog.getByText("New service")), "searching publish opens the dialog")
+  await land(
+    "publish",
+    /^New service/,
+    () => seen(dialog.getByText("New service")),
+    "searching publish opens the dialog",
+  )
   await page.keyboard.press("Escape")
   await gone(dialog)
   for (const words of ["LAN", "wake"]) {
@@ -216,7 +284,10 @@ try {
   // Front desk on the machine page.
   await goto("/machines/m1")
   const desk = page.getByLabel("Front desk port")
-  const heights = () => page.locator("main dl > div").evaluateAll((rows) => [...new Set(rows.map((row) => row.getBoundingClientRect().height))].join())
+  const heights = () =>
+    page
+      .locator("main dl > div")
+      .evaluateAll((rows) => [...new Set(rows.map((row) => row.getBoundingClientRect().height))].join())
   await page.getByText("http on 8080").waitFor()
   const rest = await heights()
   log(!rest.includes(","), "every Details row has the same height", rest)
@@ -225,7 +296,10 @@ try {
   await desk.fill("8443")
   await desk.press("Escape")
   log(await seen(page.getByText("http on 8080")), "Escape cancels")
-  log(await button(page, "Edit front desk").evaluate((el) => el === document.activeElement), "focus returns to the pencil")
+  log(
+    await button(page, "Edit front desk").evaluate((el) => el === document.activeElement),
+    "focus returns to the pencil",
+  )
   await page.keyboard.press("Enter")
   await desk.fill("70000")
   log((await desk.inputValue()) === "8080", "only a port can be typed")
@@ -234,17 +308,29 @@ try {
   await desk.fill("8443")
   await desk.press("Enter")
   log(await seen(page.getByText("Front desk set to http on 8443")), "the front desk is saved")
-  log((await seen(page.getByText("http on 8443", { exact: true }))) && (await heights()) === rest, "the saved value shows in the same row")
+  log(
+    (await seen(page.getByText("http on 8443", { exact: true }))) && (await heights()) === rest,
+    "the saved value shows in the same row",
+  )
 
   // A team: someone else's service you may not reach, and the way to the rule.
   const { hostname } = new URL(origin)
   await page.context().addCookies([{ name: "pb-workspace", value: "acme", domain: hostname, path: "/" }])
   await goto("/?tab=services")
-  log((await seen(row("db").getByText("No access"))) && (await row("nas").count()) === 0, "a team sees its own services, and which it can't reach")
+  log(
+    (await seen(row("db").getByText("No access"))) && (await row("nas").count()) === 0,
+    "a team sees its own services, and which it can't reach",
+  )
   await button(row("db"), "db").click()
   await button(panel, "Allow access").click()
   await page.waitForURL(/\/access\?allow=/)
-  log(await page.getByRole("textbox", { name: "Policy file" }).inputValue().then((text) => text.includes('"dst": ["service:homelab/db"]')), "Allow access opens the policy with its rule written")
+  log(
+    await page
+      .getByRole("textbox", { name: "Policy file" })
+      .inputValue()
+      .then((text) => text.includes('"dst": ["service:homelab/db"]')),
+    "Allow access opens the policy with its rule written",
+  )
   log(await button(page, "Review changes").isEnabled(), "unsaved until it is reviewed")
 
   // A phone: nothing is wider than the screen.
@@ -257,10 +343,19 @@ try {
   // Machines, From recipes and Services in one row; below, the search on its own line as on every list with a filter, then
   // Filter and the tab's action in one line.
   await phone.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
-  const bar = await phone.getByRole("tablist").evaluate((el) => ({ hidden: el.scrollWidth - el.clientWidth, tabs: el.children.length }))
+  const bar = await phone
+    .getByRole("tablist")
+    .evaluate((el) => ({ hidden: el.scrollWidth - el.clientWidth, tabs: el.children.length }))
   log(bar.hidden <= 0, "the tabs fit a phone", JSON.stringify(bar))
-  const [filter, action] = await Promise.all([button(phone, "Filter").boundingBox(), button(phone, "New service").boundingBox()])
-  log(Math.abs(filter.y + filter.height / 2 - action.y - action.height / 2) < 4, "Filter and New service share a line on a phone", JSON.stringify({ filter, action }))
+  const [filter, action] = await Promise.all([
+    button(phone, "Filter").boundingBox(),
+    button(phone, "New service").boundingBox(),
+  ])
+  log(
+    Math.abs(filter.y + filter.height / 2 - action.y - action.height / 2) < 4,
+    "Filter and New service share a line on a phone",
+    JSON.stringify({ filter, action }),
+  )
 } catch (error) {
   log(false, "the check ran to its end", String(error).slice(0, 600))
 } finally {

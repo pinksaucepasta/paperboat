@@ -17,10 +17,15 @@ execFileSync("bun", ["build", "scripts/terminal-glyphs-page.ts", "--outdir", sit
 })
 copyFileSync(join(root, "public/terminal/ghostty-vt-0.6.1.wasm"), join(site, "ghostty.wasm"))
 copyFileSync(
-  join(root, "../packages/ui/node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2"),
+  join(
+    root,
+    "../packages/ui/node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
+  ),
   join(site, "latin.woff2"),
 )
-const rules = readFileSync(join(root, "../packages/ui/styles/globals.css"), "utf8").match(/^\.terminal-host\.wterm \{\n[^]*?^\}/m)[0]
+const rules = readFileSync(join(root, "../packages/ui/styles/globals.css"), "utf8").match(
+  /^\.terminal-host\.wterm \{\n[^]*?^\}/m,
+)[0]
 writeFileSync(
   join(site, "index.html"),
   `<!doctype html><link rel=stylesheet href=/terminal-glyphs-page.css><style>

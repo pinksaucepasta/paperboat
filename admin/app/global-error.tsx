@@ -10,7 +10,15 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
   useEffect(() => reportShownError(error), [error])
   return (
     <html lang="en">
-      <body style={{ fontFamily: "system-ui, sans-serif", display: "grid", placeItems: "center", minHeight: "100vh", margin: 0 }}>
+      <body
+        style={{
+          fontFamily: "system-ui, sans-serif",
+          display: "grid",
+          placeItems: "center",
+          minHeight: "100vh",
+          margin: 0,
+        }}
+      >
         <div style={{ textAlign: "center", maxWidth: 420, padding: 16 }}>
           <h1 style={{ fontSize: 18, fontWeight: 500 }}>Something went wrong</h1>
           <button onClick={() => window.location.reload()} style={{ padding: "6px 14px", marginBottom: 12 }}>

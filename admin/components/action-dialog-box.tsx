@@ -11,13 +11,26 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { ApiError, useApiQuery, type Data } from "@/lib/api"
 
 /** What ActionDialog opens, loaded with the first opening. */
-export function ActionDialogBox<R>({ open, onOpenChange: setOpen, wide, ...props }: Omit<ActionDialogProps<R>, "trigger" | "open" | "onOpenChange"> & { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function ActionDialogBox<R>({
+  open,
+  onOpenChange: setOpen,
+  wide,
+  ...props
+}: Omit<ActionDialogProps<R>, "trigger" | "open" | "onOpenChange"> & {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const [busy, setBusy] = useState(false)
   // Something shown once is up: only its Done closes.
   const [held, setHeld] = useState(false)
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && !held && setOpen(next)}>
-      <DialogContent className={wide ? "max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg" : "max-h-[90svh] gap-4 overflow-y-auto sm:max-w-md"} showCloseButton={!busy && !held}>
+      <DialogContent
+        className={
+          wide ? "max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg" : "max-h-[90svh] gap-4 overflow-y-auto sm:max-w-md"
+        }
+        showCloseButton={!busy && !held}
+      >
         {/* Mounted only while open, so each opening starts empty. */}
         {open && (
           <Body
@@ -36,7 +49,12 @@ export function ActionDialogBox<R>({ open, onOpenChange: setOpen, wide, ...props
   )
 }
 
-type BodyProps<R> = Omit<ActionDialogProps<R>, "trigger" | "open" | "onOpenChange" | "wide"> & { busy: boolean; setBusy: (busy: boolean) => void; hold: () => void; close: () => void }
+type BodyProps<R> = Omit<ActionDialogProps<R>, "trigger" | "open" | "onOpenChange" | "wide"> & {
+  busy: boolean
+  setBusy: (busy: boolean) => void
+  hold: () => void
+  close: () => void
+}
 
 function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
   const client = useQueryClient()
@@ -47,8 +65,14 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
   const [error, setError] = useState<Error>()
   const [once, setOnce] = useState<{ result: R; secrets: Secret[] }>()
   const why = reason.trim()
-  const mailOff = useApiQuery<Data<"/v1/admin/status">>(["server-status"], props.mail ? "/v1/admin/status" : null).data?.configuration?.mail_mode === "off"
-  const ready = (!props.reason || why !== "") && (!props.confirmName || typed.trim() === props.confirmName) && props.valid !== false && !busy
+  const mailOff =
+    useApiQuery<Data<"/v1/admin/status">>(["server-status"], props.mail ? "/v1/admin/status" : null).data?.configuration
+      ?.mail_mode === "off"
+  const ready =
+    (!props.reason || why !== "") &&
+    (!props.confirmName || typed.trim() === props.confirmName) &&
+    props.valid !== false &&
+    !busy
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -106,8 +130,25 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
         {/* What the action does: the one sentence a confirm carries. */}
         {props.description && <p className="text-sm text-muted-foreground">{props.description}</p>}
         {typeof props.children === "function" ? props.children(error) : props.children}
-        {props.reason && <TextField label={props.reason === "sent" ? (mailOff ? "Reason (shown to them)" : "Reason (sent to them)") : "Reason"} value={reason} onChange={setReason} maxLength={500} hint={props.reason === "sent" ? undefined : "Kept in the audit log."} />}
-        {props.reason === "sent" && <TextField label="Internal note" optional value={note} onChange={setNote} maxLength={500} hint="Only operators see it, in the audit log." />}
+        {props.reason && (
+          <TextField
+            label={props.reason === "sent" ? (mailOff ? "Reason (shown to them)" : "Reason (sent to them)") : "Reason"}
+            value={reason}
+            onChange={setReason}
+            maxLength={500}
+            hint={props.reason === "sent" ? undefined : "Kept in the audit log."}
+          />
+        )}
+        {props.reason === "sent" && (
+          <TextField
+            label="Internal note"
+            optional
+            value={note}
+            onChange={setNote}
+            maxLength={500}
+            hint="Only operators see it, in the audit log."
+          />
+        )}
         {mail && mailOff && <p className="text-sm">This server sends no mail, so tell them yourself.</p>}
         {mail && !mailOff && (
           <div className="flex flex-col gap-2 rounded-lg bg-surface p-3 text-xs" data-mail-preview>
@@ -135,7 +176,11 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
         {error && (
           <div role="alert" className="flex flex-col gap-1 text-sm text-destructive" data-action-error>
             <ErrorMessage error={error} />
-            {error instanceof ApiError && error.status === 409 && <span className="text-xs text-muted-foreground">Reload the page and look at the current state first.</span>}
+            {error instanceof ApiError && error.status === 409 && (
+              <span className="text-xs text-muted-foreground">
+                Reload the page and look at the current state first.
+              </span>
+            )}
           </div>
         )}
         <DialogFooter>

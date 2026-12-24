@@ -1,6 +1,12 @@
 "use client"
 
-import { CaretDownIcon, PlusIcon, SquareSplitHorizontalIcon, SquareSplitVerticalIcon, XIcon } from "@phosphor-icons/react"
+import {
+  CaretDownIcon,
+  PlusIcon,
+  SquareSplitHorizontalIcon,
+  SquareSplitVerticalIcon,
+  XIcon,
+} from "@phosphor-icons/react"
 import { useRef, useState } from "react"
 import type { Machine } from "@/lib/api"
 import { terminalLabel, useShown } from "@/lib/terminal/details"
@@ -77,7 +83,7 @@ export function TabChip({
       <ContextMenuTrigger
         role="presentation"
         className={cn(
-          "flex h-7 w-44 shrink-0 items-center sm:w-56 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground",
+          "flex h-7 w-44 shrink-0 items-center rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground sm:w-56",
           selected && "bg-accent text-foreground",
         )}
         // The middle button closes a tab, as in a browser.
@@ -101,7 +107,9 @@ export function TabChip({
           className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
         >
           <span className="truncate">{name}</span>
-          {showMachine && machine && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{machine.name}</span>}
+          {showMachine && machine && (
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{machine.name}</span>
+          )}
         </button>
         {closable && (
           <button

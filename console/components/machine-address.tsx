@@ -8,7 +8,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** An address in full, however long the machine's name. */
-const Whole = ({ children }: { children: string }) => <span className="block min-w-0 whitespace-normal wrap-anywhere">{children}</span>
+const Whole = ({ children }: { children: string }) => (
+  <span className="block min-w-0 wrap-anywhere whitespace-normal">{children}</span>
+)
 
 /** Every name a machine has, each copied by clicking its row. */
 function AddressList({ hostnames }: { hostnames: string[] }) {

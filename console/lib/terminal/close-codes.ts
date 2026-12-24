@@ -24,7 +24,12 @@ export type CloseCode =
   | "stalled"
   | "protocol"
 
-export type CloseOutcome = { phase: TerminalPhase | "reconnect"; message: string; silent?: boolean; immediate?: boolean }
+export type CloseOutcome = {
+  phase: TerminalPhase | "reconnect"
+  message: string
+  silent?: boolean
+  immediate?: boolean
+}
 
 export const terminalCloseCodes: Readonly<Record<CloseCode, CloseOutcome>> = {
   no_access: { phase: "denied", message: "You do not have access to this terminal. Ask its owner." },

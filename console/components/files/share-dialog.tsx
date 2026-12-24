@@ -351,8 +351,7 @@ function UploadBody({
             title="Machine"
             min={1}
             label={
-              destination?.label ??
-              (machines.isPending ? "Loading…" : (source.machine?.alias ?? "No machine online"))
+              destination?.label ?? (machines.isPending ? "Loading…" : (source.machine?.alias ?? "No machine online"))
             }
             value={destination ? destinationValue(destination) : ""}
             options={destinations.map((entry) => ({ value: destinationValue(entry), label: entry.label }))}

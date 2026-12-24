@@ -13,7 +13,14 @@ export const historyRawBytes = 32 << 20
 export const historyLines = 50_000
 export const historyCoreOptions = { scrollbackLimit: 64 << 20, scrollbackLines: historyLines }
 
-export type HistoryChunk = { start: string; end: string; columns: number; rows: number; modes: string; data: Uint8Array }
+export type HistoryChunk = {
+  start: string
+  end: string
+  columns: number
+  rows: number
+  modes: string
+  data: Uint8Array
+}
 /** Chunks are oldest first. The first page also has the boundary and the visible screen there. */
 export type HistoryPage = { boundary: string; screen: Uint8Array; chunks: HistoryChunk[]; next_before: string }
 /** Live output as the machine sends it: channel 2 is a size change. */
@@ -106,7 +113,8 @@ async function collect(fetch: (before: string) => Promise<HistoryPage | null>, s
   let next = first.next_before
   let bytes = 0
   let lines = 0
-  const count = (page: HistoryChunk[]) => page.forEach((chunk) => ((bytes += chunk.data.length), (lines += lineCount(chunk.data))))
+  const count = (page: HistoryChunk[]) =>
+    page.forEach((chunk) => ((bytes += chunk.data.length), (lines += lineCount(chunk.data))))
   count(first.chunks)
   while (next !== "0" && bytes < historyRawBytes && lines < historyLines) {
     const page = await fetch(next)
@@ -166,7 +174,8 @@ export function loadHistory(steps: {
     // Output may still be on its way from before the boundary: the pages have it already.
     const past = ({ channel, start, data }: HistoryOutput) => {
       const skip = boundary - BigInt(start)
-      if (skip < BigInt(data.length)) applyOutput(core!, { channel, data: skip > 0 ? data.subarray(Number(skip)) : data })
+      if (skip < BigInt(data.length))
+        applyOutput(core!, { channel, data: skip > 0 ? data.subarray(Number(skip)) : data })
     }
     for (let index = 0; index < held.length && !stopped; index++) {
       past(held[index])

@@ -249,7 +249,9 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
         </div>
       </form>
       {/* Outside the form: the card is a form of its own, and a nested one would submit this one (password in the URL). */}
-      {locked && <EnvUnlock title="This recipe reads vaults. Unlock your variables to give it their keys, then save again." />}
+      {locked && (
+        <EnvUnlock title="This recipe reads vaults. Unlock your variables to give it their keys, then save again." />
+      )}
     </div>
   )
 }

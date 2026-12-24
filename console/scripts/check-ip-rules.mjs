@@ -23,33 +23,60 @@ const api = async (path, init) => {
   return { status: res.status(), data: (await res.json().catch(() => null))?.data }
 }
 const chips = (name) =>
-  page.locator(`#ip-rules-${name}`).locator("xpath=..").locator("[data-slot=badge]").allInnerTexts().then((all) => all.map((t) => t.trim()))
+  page
+    .locator(`#ip-rules-${name}`)
+    .locator("xpath=..")
+    .locator("[data-slot=badge]")
+    .allInnerTexts()
+    .then((all) => all.map((t) => t.trim()))
 const add = async (name, value) => {
   await page.locator(`#ip-rules-${name}`).fill(value)
   await page.locator(`#ip-rules-${name}`).press("Enter")
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 // The IP rules section's own Save: the viewer-access panel has a Save too, so the button is found inside its section by heading.
-const ipRules = () => page.locator("section").filter({ has: page.getByRole("heading", { name: "IP rules", exact: true }) })
+const ipRules = () =>
+  page.locator("section").filter({ has: page.getByRole("heading", { name: "IP rules", exact: true }) })
 const ipRulesSave = () => ipRules().getByRole("button", { name: "Save", exact: true })
 // The section is one line until Edit opens its two lists.
 const openRules = async () => {
   const edit = ipRules().getByRole("button", { name: "Edit", exact: true })
-  if (await edit.waitFor({ timeout: 30000 }).then(() => true, () => false)) await edit.click()
+  if (
+    await edit.waitFor({ timeout: 30000 }).then(
+      () => true,
+      () => false,
+    )
+  )
+    await edit.click()
 }
 
 async function rules(kind, id) {
   const base = `tunnels/${encodeURIComponent(id)}/ip-rules`
   const original = (await api(base)).data
   await openRules()
-  const shown = await page.locator("#ip-rules-allow").waitFor({ timeout: 30000 }).then(() => true, () => false)
+  const shown = await page
+    .locator("#ip-rules-allow")
+    .waitFor({ timeout: 30000 })
+    .then(
+      () => true,
+      () => false,
+    )
   log(shown, `${kind}: IP rules section shows Allow and Deny`)
   if (!shown) return
-  log(same(await chips("allow"), original.allow) && same(await chips("deny"), original.deny), `${kind}: chips match the server`)
+  log(
+    same(await chips("allow"), original.allow) && same(await chips("deny"), original.deny),
+    `${kind}: chips match the server`,
+  )
 
   await add("deny", "not-an-address")
   await ipRulesSave().click()
-  const error = await page.getByText(/not-an-address.*not an IP address/).waitFor({ timeout: 15000 }).then(() => true, () => false)
+  const error = await page
+    .getByText(/not-an-address.*not an IP address/)
+    .waitFor({ timeout: 15000 })
+    .then(
+      () => true,
+      () => false,
+    )
   log(error, `${kind}: invalid entry is refused naming it`)
   log(same((await api(base)).data, original), `${kind}: the refused save changed nothing`)
 
@@ -57,17 +84,30 @@ async function rules(kind, id) {
   await add("allow", "203.0.113.0/24")
   await add("deny", "198.51.100.7")
   await ipRulesSave().click()
-  await page.getByText("IP rules saved").waitFor({ timeout: 15000 }).catch(() => {})
+  await page
+    .getByText("IP rules saved")
+    .waitFor({ timeout: 15000 })
+    .catch(() => {})
   const stored = (await api(base)).data
-  log(stored.allow.includes("203.0.113.0/24") && stored.deny.includes("198.51.100.7/32"), `${kind}: both lists saved in one request`)
+  log(
+    stored.allow.includes("203.0.113.0/24") && stored.deny.includes("198.51.100.7/32"),
+    `${kind}: both lists saved in one request`,
+  )
 
   await page.reload({ waitUntil: "networkidle" })
   log(/203\.0\.113\.0\/24/.test(await ipRules().innerText()), `${kind}: the closed section names the saved rules`)
   await openRules()
   await page.locator("#ip-rules-allow").waitFor({ timeout: 30000 })
-  log((await chips("allow")).includes("203.0.113.0/24") && (await chips("deny")).includes("198.51.100.7/32"), `${kind}: reload shows the saved chips`)
+  log(
+    (await chips("allow")).includes("203.0.113.0/24") && (await chips("deny")).includes("198.51.100.7/32"),
+    `${kind}: reload shows the saved chips`,
+  )
 
-  const restored = await api(base, { method: "PUT", headers: { "content-type": "application/json", origin }, data: original })
+  const restored = await api(base, {
+    method: "PUT",
+    headers: { "content-type": "application/json", origin },
+    data: original,
+  })
   log(restored.status === 200 && same((await api(base)).data, original), `${kind}: original rules restored`)
 }
 
@@ -79,7 +119,10 @@ try {
   const notice = page.locator("[data-flood-protection]")
   if (flood) {
     const text = await notice.innerText().catch(() => "")
-    log(text.includes(String(flood.refused)) && text.includes(flood.summary) && /refused since/.test(text), "tunnel: flood notice shows count, since and summary")
+    log(
+      text.includes(String(flood.refused)) && text.includes(flood.summary) && /refused since/.test(text),
+      "tunnel: flood notice shows count, since and summary",
+    )
   } else log((await notice.count()) === 0, "tunnel: no flood notice without refusals")
   await rules("tunnel", tunnel)
 
@@ -93,8 +136,17 @@ try {
     await route.fulfill({ response: real, json: body })
   })
   await page.goto(`${origin}/tunnels/${encodeURIComponent(tunnel)}`, { waitUntil: "networkidle", timeout: 120000 })
-  const injected = await page.locator("[data-flood-protection]").waitFor({ timeout: 30000 }).then(() => page.locator("[data-flood-protection]").innerText(), () => "")
-  log(injected.includes("1234 requests refused since") && injected.includes(summary), "tunnel: flood notice shows count, since and summary (injected status)")
+  const injected = await page
+    .locator("[data-flood-protection]")
+    .waitFor({ timeout: 30000 })
+    .then(
+      () => page.locator("[data-flood-protection]").innerText(),
+      () => "",
+    )
+  log(
+    injected.includes("1234 requests refused since") && injected.includes(summary),
+    "tunnel: flood notice shows count, since and summary (injected status)",
+  )
   await page.unroute(`**/api/v1/tunnels/${encodeURIComponent(tunnel)}/status`)
 
   if (temporary) {

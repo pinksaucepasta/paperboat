@@ -21,7 +21,8 @@ export const bucketQuery = (team?: string) =>
       try {
         return await api<TeamBucket>(path(team), { signal })
       } catch (error) {
-        if (error instanceof ApiError && (error.code === "bucket_not_configured" || error.code === "no_bucket")) return null
+        if (error instanceof ApiError && (error.code === "bucket_not_configured" || error.code === "no_bucket"))
+          return null
         throw error
       }
     },

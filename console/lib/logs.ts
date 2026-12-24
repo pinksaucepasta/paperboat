@@ -162,7 +162,10 @@ function settingValue(value: unknown) {
 export const changeLines = (event: ActivityEvent) =>
   (event.changes ?? []).map((change): [string, string] => {
     const field = change.field.replaceAll("_", " ")
-    return [field.charAt(0).toUpperCase() + field.slice(1), `${settingValue(change.before)} to ${settingValue(change.after)}`]
+    return [
+      field.charAt(0).toUpperCase() + field.slice(1),
+      `${settingValue(change.before)} to ${settingValue(change.after)}`,
+    ]
   })
 
 /** The event's own words, starting with a capital. */

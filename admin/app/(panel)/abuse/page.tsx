@@ -8,7 +8,11 @@ import { useTab } from "@/lib/url-state"
 
 export default function AbusePage() {
   const [tab, setTab] = useTab(["reports", "blocked"])
-  const open = useApiQuery<Data<"/v1/admin/abuse-reports">>(["open-reports"], "/v1/admin/abuse-reports?status=open&limit=1", 60_000)
+  const open = useApiQuery<Data<"/v1/admin/abuse-reports">>(
+    ["open-reports"],
+    "/v1/admin/abuse-reports?status=open&limit=1",
+    60_000,
+  )
   return (
     <Page title="Abuse">
       <Tabbed

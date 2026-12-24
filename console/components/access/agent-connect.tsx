@@ -36,7 +36,7 @@ export function ConnectTiles({ onChoose }: { onChoose: (id: string) => void }) {
             type="button"
             onClick={() => onChoose(setup.id)}
             data-connect={setup.id}
-            className="surface min-h-9 w-full rounded-lg px-3 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="min-h-9 w-full surface rounded-lg px-3 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {setup.title}
           </button>
@@ -58,13 +58,11 @@ export function ConnectAgent({ initial, onClose }: { initial?: string; onClose: 
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{setup ? `Connect ${setup.id === "other" ? "another agent" : setup.title}` : "Connect an agent"}</DialogTitle>
+          <DialogTitle>
+            {setup ? `Connect ${setup.id === "other" ? "another agent" : setup.title}` : "Connect an agent"}
+          </DialogTitle>
         </DialogHeader>
-        {setup ? (
-          <Steps setup={setup} onBack={() => setId(undefined)} />
-        ) : (
-          <ConnectTiles onChoose={setId} />
-        )}
+        {setup ? <Steps setup={setup} onBack={() => setId(undefined)} /> : <ConnectTiles onChoose={setId} />}
       </DialogContent>
     </Dialog>
   )
@@ -84,7 +82,12 @@ function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
         </div>
       )}
       {setup.local && <span className="font-medium">Without pb</span>}
-      <ol className={cn("flex flex-col gap-3", setup.steps.length > 1 && "list-decimal pl-5 marker:text-muted-foreground")}>
+      <ol
+        className={cn(
+          "flex flex-col gap-3",
+          setup.steps.length > 1 && "list-decimal pl-5 marker:text-muted-foreground",
+        )}
+      >
         {setup.steps.map((step) => (
           <li key={step.text} className={cn(setup.steps.length > 1 && "pl-1")}>
             <div className="flex min-w-0 flex-col gap-2">
@@ -100,7 +103,12 @@ function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
           <ArrowLeftIcon data-icon="inline-start" />
           All agents
         </Button>
-        <a className="text-muted-foreground underline underline-offset-4 hover:text-foreground" href={setup.docs} target="_blank" rel="noreferrer">
+        <a
+          className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+          href={setup.docs}
+          target="_blank"
+          rel="noreferrer"
+        >
           Docs
         </a>
       </div>

@@ -70,7 +70,10 @@ export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStop
       <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
         <SheetTitle className="flex min-w-0 items-center gap-2 text-base">
           <span className="truncate">{machine.alias}</span>
-          <HoverTip label={machine.online ? "Online" : "Offline"} content={<StatusDot online={machine.online} letters="small" />} />
+          <HoverTip
+            label={machine.online ? "Online" : "Offline"}
+            content={<StatusDot online={machine.online} letters="small" />}
+          />
         </SheetTitle>
         <p className="text-sm text-muted-foreground">Exit node</p>
       </SheetHeader>

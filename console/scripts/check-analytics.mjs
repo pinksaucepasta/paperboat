@@ -14,7 +14,13 @@ import { join } from "node:path"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const { STATE, CHROME, CONSOLE_ORIGIN: origin, POSTHOG_HOST: host, PAIR_CMD: pairCmd } = process.env
-for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin, POSTHOG_HOST: host, PAIR_CMD: pairCmd }))
+for (const [name, value] of Object.entries({
+  STATE,
+  CHROME,
+  CONSOLE_ORIGIN: origin,
+  POSTHOG_HOST: host,
+  PAIR_CMD: pairCmd,
+}))
   if (!value) throw new Error(`${name} is not set; see the header of check-analytics.mjs`)
 
 let failed = 0
@@ -36,7 +42,10 @@ const sink = createServer((request, response) => {
       const file = join(dir, "token")
       writeFileSync(file, token, { mode: 0o600 })
       chmodSync(file, 0o600)
-      const child = spawn("bash", ["-c", pairCmd], { env: { ...process.env, TOKEN_FILE: file }, stdio: ["ignore", "ignore", "inherit"] })
+      const child = spawn("bash", ["-c", pairCmd], {
+        env: { ...process.env, TOKEN_FILE: file },
+        stdio: ["ignore", "ignore", "inherit"],
+      })
       child.on("close", () => rmSync(file, { force: true }))
     } catch (error) {
       console.log(`FAIL  could not hand the pairing token to PAIR_CMD (${error.message})`)
@@ -52,7 +61,13 @@ const events = []
 page.on("response", async (response) => {
   if (!response.url().startsWith(new URL("/i/v0/e/", host).href)) return
   const sent = JSON.parse(response.request().postData() ?? "{}")
-  events.push({ event: sent.event, status: response.status(), properties: Object.keys(sent.properties ?? {}).sort().join(",") })
+  events.push({
+    event: sent.event,
+    status: response.status(),
+    properties: Object.keys(sent.properties ?? {})
+      .sort()
+      .join(","),
+  })
 })
 
 const run = async (path, script, globals) => {
@@ -71,13 +86,23 @@ await run("/tunnels", "check-new-tunnel.js", { __machine: "console6-ph", __port:
 await page.waitForTimeout(2000)
 for (const name of ["add_machine_started", "machine_paired", "tunnel_created"]) {
   const seen = events.filter((e) => e.event === name)
-  log(seen.length >= 1 && seen.every((e) => e.status === 200), `PostHog accepted ${name}`, seen.map((e) => `HTTP ${e.status}, properties ${e.properties}`).join("; "))
+  log(
+    seen.length >= 1 && seen.every((e) => e.status === 200),
+    `PostHog accepted ${name}`,
+    seen.map((e) => `HTTP ${e.status}, properties ${e.properties}`).join("; "),
+  )
 }
 
 // Cleanup: revoke the machine this run paired, by its exact id.
 if (machineId) {
   const status = await page.evaluate(
-    async (id) => (await fetch(`/api/v1/machines/${id}`, { method: "DELETE", headers: { "idempotency-key": crypto.randomUUID().replaceAll("-", "") } })).status,
+    async (id) =>
+      (
+        await fetch(`/api/v1/machines/${id}`, {
+          method: "DELETE",
+          headers: { "idempotency-key": crypto.randomUUID().replaceAll("-", "") },
+        })
+      ).status,
     machineId,
   )
   log(status >= 200 && status < 300, "the machine this run paired is revoked", `HTTP ${status}`)

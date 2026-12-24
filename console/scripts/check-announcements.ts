@@ -34,21 +34,49 @@ const view = () => ({
 })
 
 const answers: Record<string, () => unknown> = {
-  "/v1/me": () => sampleFor("GET /v1/me", { id: "usr_check", email: "person@example.test", display_name: "Person", created_at: ago(60 * 24 * 30) }),
-  "/v1/workspaces": () => ({ items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] }),
+  "/v1/me": () =>
+    sampleFor("GET /v1/me", {
+      id: "usr_check",
+      email: "person@example.test",
+      display_name: "Person",
+      created_at: ago(60 * 24 * 30),
+    }),
+  "/v1/workspaces": () => ({
+    items: [
+      { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
+    ],
+  }),
   "/v1/billing/workspaces/personal": () =>
-    sampleFor("GET /v1/billing/workspaces/personal", { state: "free", allowance_bytes: null, usage_bytes: 0, allowance_period_start: ago(60 * 24 * 3), allowance_period_end: new Date(Date.now() + 27 * 864e5).toISOString(), topups: [], limits: {}, can_manage: true, granted: false }),
+    sampleFor("GET /v1/billing/workspaces/personal", {
+      state: "free",
+      allowance_bytes: null,
+      usage_bytes: 0,
+      allowance_period_start: ago(60 * 24 * 3),
+      allowance_period_end: new Date(Date.now() + 27 * 864e5).toISOString(),
+      topups: [],
+      limits: {},
+      can_manage: true,
+      granted: false,
+    }),
   "/v1/billing/workspaces/personal/products": () => ({ items: [] }),
   "/v1/client-configuration": () => ({
-    version: "1", cli_verification_url: "https://example.test/cli", machines_url: "https://example.test/machines", support_email: "contact@example.test", issuer: "https://example.test",
-    installer_base_url: "https://example.test", console_url: ORIGIN, local_access_base_domain: "local.example.test",
-    tunnel_base_domain: "tunnel.example.test", runtime_base_domain: "runtime.example.test",
+    version: "1",
+    cli_verification_url: "https://example.test/cli",
+    machines_url: "https://example.test/machines",
+    support_email: "contact@example.test",
+    issuer: "https://example.test",
+    installer_base_url: "https://example.test",
+    console_url: ORIGIN,
+    local_access_base_domain: "local.example.test",
+    tunnel_base_domain: "tunnel.example.test",
+    runtime_base_domain: "runtime.example.test",
   }),
   "/v1/auth/csrf": () => ({ csrf_token: "csrf-check" }),
   "/v1/announcements": view,
   "/v1/team-invitations": () => ({ items: [], pagination: { limit: 1, offset: 0, total: 0, next_offset: null } }),
   "/v1/team-inbox/requests": () => ({ requests: [], pagination: { limit: 1, offset: 0, total: 0, next_offset: null } }),
-  "/v1/machines": () => sampleFor("GET /v1/machines", { items: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } }),
+  "/v1/machines": () =>
+    sampleFor("GET /v1/machines", { items: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } }),
 }
 
 const fixture = Bun.serve({
@@ -56,7 +84,8 @@ const fixture = Bun.serve({
   hostname: "127.0.0.1",
   async fetch(request) {
     const url = new URL(request.url)
-    const send = (status: number, body?: unknown) => (body === undefined ? new Response(null, { status }) : Response.json(body, { status }))
+    const send = (status: number, body?: unknown) =>
+      body === undefined ? new Response(null, { status }) : Response.json(body, { status })
     if (request.method === "POST" && url.pathname === "/v1/announcements/read") {
       const { ids } = (await request.json()) as { ids: string[] }
       for (const id of ids) if (state.notices.some((n) => n.id === id)) state.read.add(id)
@@ -65,7 +94,8 @@ const fixture = Bun.serve({
     }
     const dismiss = /^\/v1\/announcements\/([^/]+)\/dismiss$/.exec(url.pathname)
     if (request.method === "POST" && dismiss) {
-      if (state.banner?.id !== dismiss[1] || !state.banner.dismissible) return send(404, { error: { code: "not_found", message: "That banner is gone or cannot be dismissed." } })
+      if (state.banner?.id !== dismiss[1] || !state.banner.dismissible)
+        return send(404, { error: { code: "not_found", message: "That banner is gone or cannot be dismissed." } })
       state.dismissed.add(dismiss[1])
       state.dismissCalls.push(dismiss[1])
       return send(204)
@@ -77,7 +107,12 @@ const fixture = Bun.serve({
 })
 
 const app = spawn("bunx", ["next", "start", "-p", String(APP), "-H", "127.0.0.1"], {
-  env: { ...process.env, NEXT_DIST_DIR: process.env.NEXT_DIST_DIR ?? ".next-check", PAPERBOAT_SERVER_URL: `http://127.0.0.1:${FIXTURE}`, WORKOS_REDIRECT_URI: `${ORIGIN}/auth/callback` },
+  env: {
+    ...process.env,
+    NEXT_DIST_DIR: process.env.NEXT_DIST_DIR ?? ".next-check",
+    PAPERBOAT_SERVER_URL: `http://127.0.0.1:${FIXTURE}`,
+    WORKOS_REDIRECT_URI: `${ORIGIN}/auth/callback`,
+  },
   stdio: process.env.DEBUG ? "inherit" : "ignore",
 })
 for (let i = 0; ; i++) {
@@ -109,19 +144,37 @@ async function open(viewport: { width: number; height: number }, scheme: "light"
   const page = await context.newPage()
   if (process.env.DEBUG) {
     page.on("pageerror", (e: Error) => console.log("pageerror", e.message.slice(0, 300)))
-    page.on("console", (m: { type(): string; text(): string }) => m.type() === "error" && console.log("console.error", m.text().slice(0, 300)))
+    page.on(
+      "console",
+      (m: { type(): string; text(): string }) =>
+        m.type() === "error" && console.log("console.error", m.text().slice(0, 300)),
+    )
   }
   await page.goto(ORIGIN, { waitUntil: "networkidle" })
-  if (process.env.DEBUG) console.log(page.url(), (await page.locator("body").innerText()).slice(0, 300).replace(/\n/g, " | "))
+  if (process.env.DEBUG)
+    console.log(page.url(), (await page.locator("body").innerText()).slice(0, 300).replace(/\n/g, " | "))
   return { context, page }
 }
 // playwright-core is not a dependency of the console (the check loads it from PW_MODULE), so its types are not available.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const banner = (page: any) => page.locator("[data-announcement-banner]")
 
-state.banner = { id: "ann_beta", title: "Paperboat is in beta.", body: "Things move quickly; tell us what breaks.", link_url: "https://example.test/changelog", severity: "info", dismissible: true }
+state.banner = {
+  id: "ann_beta",
+  title: "Paperboat is in beta.",
+  body: "Things move quickly; tell us what breaks.",
+  link_url: "https://example.test/changelog",
+  severity: "info",
+  dismissible: true,
+}
 state.notices = [
-  { id: "ann_n1", title: "Relays in Singapore", body: "Machines in Asia now connect through the new relay.", link_url: "/billing", sent_at: ago(20) },
+  {
+    id: "ann_n1",
+    title: "Relays in Singapore",
+    body: "Machines in Asia now connect through the new relay.",
+    link_url: "/billing",
+    sent_at: ago(20),
+  },
   { id: "ann_n2", title: "Scheduled maintenance", body: "", sent_at: ago(60 * 30) },
 ]
 
@@ -130,9 +183,15 @@ await step("the banner shows its text, severity and an external link that opens 
   const b = banner(page)
   await b.waitFor({ timeout: 20000 })
   expect((await b.getAttribute("role")) === "status", "info is a status region")
-  expect((await b.innerText()).includes("Paperboat is in beta.") && (await b.innerText()).includes("tell us what breaks"), "text missing")
+  expect(
+    (await b.innerText()).includes("Paperboat is in beta.") && (await b.innerText()).includes("tell us what breaks"),
+    "text missing",
+  )
   const link = b.getByRole("link", { name: "Learn more" })
-  expect((await link.getAttribute("target")) === "_blank" && (await link.getAttribute("rel"))?.includes("noopener"), "external link is not new-tab/noopener")
+  expect(
+    (await link.getAttribute("target")) === "_blank" && (await link.getAttribute("rel"))?.includes("noopener"),
+    "external link is not new-tab/noopener",
+  )
   await page.screenshot({ path: `${shots}/banner-info-desktop-light.png` })
   await context.close()
 })
@@ -171,42 +230,63 @@ await step("a banner that cannot be dismissed has no dismiss button", async () =
   await context.close()
 })
 
-await step("dismissing hides the banner at once and the server remembers it across a reload and a new browser", async () => {
-  state.banner = { id: "ann_beta2", title: "New: tunnels are faster.", body: "", link_url: "/billing", severity: "info", dismissible: true }
-  const { context, page } = await open({ width: 1440, height: 900 })
-  await banner(page).waitFor({ timeout: 20000 })
-  await page.getByRole("button", { name: "Dismiss announcement" }).click()
-  await page.waitForFunction(() => !document.querySelector("[data-announcement-banner]"))
-  expect(state.dismissCalls.at(-1) === "ann_beta2", `dismiss call ${state.dismissCalls}`)
-  await page.reload({ waitUntil: "networkidle" })
-  expect((await banner(page).count()) === 0, "back after a reload")
-  await context.close()
-  const fresh = await open({ width: 1440, height: 900 })
-  expect((await banner(fresh.page).count()) === 0, "back in a new browser")
-  await fresh.context.close()
-})
+await step(
+  "dismissing hides the banner at once and the server remembers it across a reload and a new browser",
+  async () => {
+    state.banner = {
+      id: "ann_beta2",
+      title: "New: tunnels are faster.",
+      body: "",
+      link_url: "/billing",
+      severity: "info",
+      dismissible: true,
+    }
+    const { context, page } = await open({ width: 1440, height: 900 })
+    await banner(page).waitFor({ timeout: 20000 })
+    await page.getByRole("button", { name: "Dismiss announcement" }).click()
+    await page.waitForFunction(() => !document.querySelector("[data-announcement-banner]"))
+    expect(state.dismissCalls.at(-1) === "ann_beta2", `dismiss call ${state.dismissCalls}`)
+    await page.reload({ waitUntil: "networkidle" })
+    expect((await banner(page).count()) === 0, "back after a reload")
+    await context.close()
+    const fresh = await open({ width: 1440, height: 900 })
+    expect((await banner(fresh.page).count()) === 0, "back in a new browser")
+    await fresh.context.close()
+  },
+)
 
-await step("the bell counts unread notices, lists them with their links, and Mark all as read clears the count for good", async () => {
-  const { context, page } = await open({ width: 1440, height: 900 })
-  const bell = page.getByRole("button", { name: /^Requests, 2 waiting$/ })
-  await bell.waitFor({ timeout: 20000 }).catch(async (e: Error) => {
-    const seen = await page.evaluate(() => fetch("/api/v1/announcements").then((r) => r.text()))
-    throw new Error(`bell: ${await page.getByRole("button", { name: /^Requests/ }).first().getAttribute("aria-label")} ${seen.slice(0, 200)} ${e.message.split("\n")[0]}`)
-  })
-  await bell.click()
-  const pop = page.locator("[data-slot=popover-content]")
-  await pop.getByText("Relays in Singapore").waitFor()
-  expect((await pop.locator("[data-notice-read=false]").count()) === 2, "two unread notices")
-  expect((await pop.getByRole("link", { name: "Learn more" }).getAttribute("href")) === "/billing", "a console link stays a console link")
-  await page.screenshot({ path: `${shots}/bell-unread-desktop-light.png` })
-  await pop.getByRole("button", { name: "Mark all as read" }).click()
-  await page.getByRole("button", { name: /^Requests$/ }).waitFor()
-  expect((await pop.locator("[data-notice-read=true]").count()) === 2, "both read")
-  await page.screenshot({ path: `${shots}/bell-read-desktop-light.png` })
-  await page.reload({ waitUntil: "networkidle" })
-  expect((await page.getByRole("button", { name: /^Requests$/ }).count()) === 1, "unread came back after a reload")
-  await context.close()
-})
+await step(
+  "the bell counts unread notices, lists them with their links, and Mark all as read clears the count for good",
+  async () => {
+    const { context, page } = await open({ width: 1440, height: 900 })
+    const bell = page.getByRole("button", { name: /^Requests, 2 waiting$/ })
+    await bell.waitFor({ timeout: 20000 }).catch(async (e: Error) => {
+      const seen = await page.evaluate(() => fetch("/api/v1/announcements").then((r) => r.text()))
+      throw new Error(
+        `bell: ${await page
+          .getByRole("button", { name: /^Requests/ })
+          .first()
+          .getAttribute("aria-label")} ${seen.slice(0, 200)} ${e.message.split("\n")[0]}`,
+      )
+    })
+    await bell.click()
+    const pop = page.locator("[data-slot=popover-content]")
+    await pop.getByText("Relays in Singapore").waitFor()
+    expect((await pop.locator("[data-notice-read=false]").count()) === 2, "two unread notices")
+    expect(
+      (await pop.getByRole("link", { name: "Learn more" }).getAttribute("href")) === "/billing",
+      "a console link stays a console link",
+    )
+    await page.screenshot({ path: `${shots}/bell-unread-desktop-light.png` })
+    await pop.getByRole("button", { name: "Mark all as read" }).click()
+    await page.getByRole("button", { name: /^Requests$/ }).waitFor()
+    expect((await pop.locator("[data-notice-read=true]").count()) === 2, "both read")
+    await page.screenshot({ path: `${shots}/bell-read-desktop-light.png` })
+    await page.reload({ waitUntil: "networkidle" })
+    expect((await page.getByRole("button", { name: /^Requests$/ }).count()) === 1, "unread came back after a reload")
+    await context.close()
+  },
+)
 
 await step("one notice is marked read from its own button, and on a phone the bell fits the screen", async () => {
   state.read.clear()

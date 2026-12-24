@@ -2,7 +2,13 @@ import Link from "next/link"
 import { Logo } from "@/components/logo"
 
 /** Full-screen brand page (CLI approval, sign-in failed): the brand-bar gradient, logo top left. */
-export function BrandScreen({ home = true, children }: { /** False: the logo is no link, for a screen over a page that must stay. */ home?: boolean; children: React.ReactNode }) {
+export function BrandScreen({
+  home = true,
+  children,
+}: {
+  /** False: the logo is no link, for a screen over a page that must stay. */ home?: boolean
+  children: React.ReactNode
+}) {
   const lockup = (
     <>
       <Logo className="h-[18px]" />
@@ -49,7 +55,15 @@ export function Heading({ title, text }: { title: string; text: React.ReactNode 
 }
 
 /** A finished request: an icon, what happened and what to do next. */
-export function Outcome({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
+export function Outcome({
+  icon,
+  title,
+  children,
+}: {
+  icon: React.ReactNode
+  title: string
+  children: React.ReactNode
+}) {
   return (
     <div className="flex w-full flex-col items-center gap-3 text-center">
       {icon}

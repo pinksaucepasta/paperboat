@@ -13,7 +13,9 @@ import { count } from "@/lib/format"
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
 
 /** The part of the server's status this page needs: the signed release files, which machines refuse once they expire. */
-type Status = { dimensions: { release_metadata?: { status: "healthy" | "degraded" | "failed"; code: string; since?: string } } }
+type Status = {
+  dimensions: { release_metadata?: { status: "healthy" | "degraded" | "failed"; code: string; since?: string } }
+}
 
 /** What renews the files that expire (release_metadata_expiring_<role>_<role>, server/internal/releases/expiry.go). */
 function renewal(code: string): string {
@@ -26,13 +28,27 @@ function renewal(code: string): string {
 export function StuckWork({ empty }: { empty?: string }) {
   const operate = useCan("operate")
   const billing = useCan("billing")
-  const mails = useApiQuery<Data<"/v1/admin/transactional-mails">>(["failed-mails"], operate ? "/v1/admin/transactional-mails?limit=20" : null, 60_000).data
-  const jobs = useApiQuery<Data<"/v1/admin/control-operations">>(["stuck-jobs"], operate ? "/v1/admin/control-operations?state=dead_letter&limit=20" : null, 60_000).data
-  const payments = useApiQuery<Data<"/v1/admin/billing/workspace-operations">>(["stuck-payments"], billing ? "/v1/admin/billing/workspace-operations?state=uncertain&limit=20" : null, 60_000).data
-  const files = useApiQuery<Status>(["server-status"], operate ? "/v1/admin/status" : null, 60_000).data?.dimensions.release_metadata
+  const mails = useApiQuery<Data<"/v1/admin/transactional-mails">>(
+    ["failed-mails"],
+    operate ? "/v1/admin/transactional-mails?limit=20" : null,
+    60_000,
+  ).data
+  const jobs = useApiQuery<Data<"/v1/admin/control-operations">>(
+    ["stuck-jobs"],
+    operate ? "/v1/admin/control-operations?state=dead_letter&limit=20" : null,
+    60_000,
+  ).data
+  const payments = useApiQuery<Data<"/v1/admin/billing/workspace-operations">>(
+    ["stuck-payments"],
+    billing ? "/v1/admin/billing/workspace-operations?state=uncertain&limit=20" : null,
+    60_000,
+  ).data
+  const files = useApiQuery<Status>(["server-status"], operate ? "/v1/admin/status" : null, 60_000).data?.dimensions
+    .release_metadata
   const expiring = files && files.status !== "healthy" ? files : undefined
   const total = (mails?.total ?? 0) + (jobs?.total ?? 0) + (payments?.total ?? 0)
-  if (total === 0 && !expiring) return mails && jobs && empty ? <p className="py-12 text-center text-sm text-muted-foreground">{empty}</p> : null
+  if (total === 0 && !expiring)
+    return mails && jobs && empty ? <p className="py-12 text-center text-sm text-muted-foreground">{empty}</p> : null
   const shown = (mails?.mails.length ?? 0) + (jobs?.operations.length ?? 0) + (payments?.operations.length ?? 0)
   return (
     <Panel title="Waiting for you">
@@ -44,7 +60,8 @@ export function StuckWork({ empty }: { empty?: string }) {
               tried={
                 expiring.since ? (
                   <>
-                    The release files’ signatures {expiring.status === "failed" ? "ran out" : "run out"} <Time iso={expiring.since} relative />. {renewal(expiring.code)}
+                    The release files’ signatures {expiring.status === "failed" ? "ran out" : "run out"}{" "}
+                    <Time iso={expiring.since} relative />. {renewal(expiring.code)}
                   </>
                 ) : (
                   "The release files’ signatures can’t be read. Publish a release to make them again."
@@ -96,7 +113,19 @@ function Text({ title, tried }: { title: string; tried: React.ReactNode }) {
   )
 }
 
-function Retry({ id, path, title, attempts, at }: { id: string; path: string; title: string; attempts: number; at: string }) {
+function Retry({
+  id,
+  path,
+  title,
+  attempts,
+  at,
+}: {
+  id: string
+  path: string
+  title: string
+  attempts: number
+  at: string
+}) {
   const client = useQueryClient()
   const retry = useMutation({
     mutationFn: () => operatorAction("POST", path, { target: id, key: crypto.randomUUID() }),

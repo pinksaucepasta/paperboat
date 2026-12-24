@@ -53,9 +53,7 @@ export function ResourceAccess({ id, team }: { id: string; team: string }) {
           Give access
         </Button>
       </div>
-      {adding && (
-        <GiveAccess id={id} team={data} names={names} onClose={() => setAdding(false)} onDone={refresh} />
-      )}
+      {adding && <GiveAccess id={id} team={data} names={names} onClose={() => setAdding(false)} onDone={refresh} />}
       {revoking && (
         <ConfirmAction
           open
@@ -94,7 +92,8 @@ function GiveAccess({
   const [chosen, setChosen] = useState<string[]>([grantPermissions.tunnel[0].id])
   const save = useMutation({
     mutationFn: async () => {
-      for (const permission of chosen) await setResourceGrant(team, { account, kind: "tunnel", resource: id, permission }, true)
+      for (const permission of chosen)
+        await setResourceGrant(team, { account, kind: "tunnel", resource: id, permission }, true)
     },
     onSuccess: () => {
       onDone()

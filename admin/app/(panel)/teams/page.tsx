@@ -24,7 +24,15 @@ const banAction = (t: Team): RowAction[] => {
   if (t.deleted_at) return []
   return t.banned_at
     ? [{ key: "unban", label: "Lift ban", dialog: (c) => <UnbanDialog {...c} customer={customer} /> }]
-    : [{ key: "ban", label: "Ban", icon: ProhibitIcon, destructive: true, dialog: (c) => <BanDialog {...c} customer={customer} /> }]
+    : [
+        {
+          key: "ban",
+          label: "Ban",
+          icon: ProhibitIcon,
+          destructive: true,
+          dialog: (c) => <BanDialog {...c} customer={customer} />,
+        },
+      ]
 }
 
 export default function TeamsPage() {
@@ -40,7 +48,20 @@ export default function TeamsPage() {
       <div className="flex flex-col gap-3">
         <ListToolbar
           search={{ value: typed, onChange: setQ, placeholder: "Search by team or owner" }}
-          filters={[{ key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { active: "Active", ...(sells && { unpaid: "Payment failed" }), banned: "Banned", deleted: "Deleted" } }]}
+          filters={[
+            {
+              key: "state",
+              label: "State",
+              value: state || undefined,
+              onChange: (v) => setState(v ?? ""),
+              options: {
+                active: "Active",
+                ...(sells && { unpaid: "Payment failed" }),
+                banned: "Banned",
+                deleted: "Deleted",
+              },
+            },
+          ]}
           summary={list.data && `${formatCount(list.data.total)}${list.data.total_capped ? "+" : ""} teams`}
         >
           {own && admin && (
@@ -67,11 +88,32 @@ export default function TeamsPage() {
                 />
               ),
             },
-            { header: "Owner", className: "hidden w-56 md:table-cell", cell: (t) => (t.name ? personName(t.owner) : t.owner.email) },
-            ...(sells ? [{ header: "Plan", className: "hidden w-36 sm:table-cell", cell: (t: Team) => (paymentFailed(t.billing_state) ? <span className="text-destructive">Payment failed</span> : planName(t.plan)) }] : []),
+            {
+              header: "Owner",
+              className: "hidden w-56 md:table-cell",
+              cell: (t) => (t.name ? personName(t.owner) : t.owner.email),
+            },
+            ...(sells
+              ? [
+                  {
+                    header: "Plan",
+                    className: "hidden w-36 sm:table-cell",
+                    cell: (t: Team) =>
+                      paymentFailed(t.billing_state) ? (
+                        <span className="text-destructive">Payment failed</span>
+                      ) : (
+                        planName(t.plan)
+                      ),
+                  },
+                ]
+              : []),
             { header: "Members", className: "w-28", cell: (t) => t.members },
             { header: "Machines", className: "hidden w-28 md:table-cell", cell: (t) => t.machines },
-            { header: "Created", className: "hidden w-36 lg:table-cell", cell: (t) => <Time iso={t.created_at} relative /> },
+            {
+              header: "Created",
+              className: "hidden w-36 lg:table-cell",
+              cell: (t) => <Time iso={t.created_at} relative />,
+            },
           ]}
           actions={(t) => [copyAction("team ID", t.id), ...(admin ? banAction(t) : [])]}
         />

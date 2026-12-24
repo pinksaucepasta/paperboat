@@ -14,16 +14,35 @@ type Installation = Schemas["SelfhostInstallation"]
 /** The servers a customer runs themselves for their own regions. A server that does both jobs is one row. */
 export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
   const admin = useCan("admin")
-  const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/servers">>(`/v1/admin/${scope === "team" ? "teams" : "accounts"}/${encodeURIComponent(id)}/servers`, { sort: "newest" }, { cursor: "cursor" })
+  const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/servers">>(
+    `/v1/admin/${scope === "team" ? "teams" : "accounts"}/${encodeURIComponent(id)}/servers`,
+    { sort: "newest" },
+    { cursor: "cursor" },
+  )
   return (
     <DataTable
       what="their nodes"
       list={list}
-      rows={(d) => [...Map.groupBy(d.installations, (i) => i.endpoint_host || i.installation_id).values()].map(([first]) => first)}
+      rows={(d) =>
+        [...Map.groupBy(d.installations, (i) => i.endpoint_host || i.installation_id).values()].map(([first]) => first)
+      }
       rowKey={(i) => i.installation_id}
       empty="They run no nodes of their own."
       columns={[
-        { header: "Node", cell: (i) => <Name title={i.name || i.endpoint_host} state={stateOf(i)} mark={(i.enrollment_state === "pending" || i.draining) && <span className="trim-cap shrink-0 text-xs text-muted-foreground">{stateOf(i).label}</span>} /> },
+        {
+          header: "Node",
+          cell: (i) => (
+            <Name
+              title={i.name || i.endpoint_host}
+              state={stateOf(i)}
+              mark={
+                (i.enrollment_state === "pending" || i.draining) && (
+                  <span className="shrink-0 text-xs text-muted-foreground trim-cap">{stateOf(i).label}</span>
+                )
+              }
+            />
+          ),
+        },
         { header: "Address", className: "hidden w-64 lg:table-cell", cell: (i) => i.endpoint_host },
         { header: "Region", className: "hidden w-40 md:table-cell", cell: (i) => i.region },
         {
@@ -32,11 +51,19 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
           cell: (i) => (
             <>
               <span className="tabular-nums">{i.version || "Unknown"}</span>
-              {(i.update_required || i.update_available) && <span className="ml-2 text-xs text-destructive">{i.update_required ? "Must update" : `${i.update_available} is out`}</span>}
+              {(i.update_required || i.update_available) && (
+                <span className="ml-2 text-xs text-destructive">
+                  {i.update_required ? "Must update" : `${i.update_available} is out`}
+                </span>
+              )}
             </>
           ),
         },
-        { header: "Last seen", className: "w-36", cell: (i) => (i.ready ? "Now" : i.last_heartbeat_at ? <Time iso={i.last_heartbeat_at} relative /> : "Never") },
+        {
+          header: "Last seen",
+          className: "w-36",
+          cell: (i) => (i.ready ? "Now" : i.last_heartbeat_at ? <Time iso={i.last_heartbeat_at} relative /> : "Never"),
+        },
       ]}
       actions={(i) => [
         copyAction("node ID", i.installation_id),

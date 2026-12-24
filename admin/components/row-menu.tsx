@@ -45,7 +45,11 @@ export function useRowActions(actions: RowAction[]): { entries: Entry[]; dialogs
   return {
     entries: [...plain, ...(plain.length > 0 && risky.length > 0 ? [{ kind: "separator" } as const] : []), ...risky],
     // Only the open confirmation is mounted, so each opening starts from current data (DESIGN.md: Dialogs).
-    dialogs: open?.dialog && <Fragment key={open.key}>{open.dialog({ open: true, onOpenChange: (next) => !next && setShown(undefined) })}</Fragment>,
+    dialogs: open?.dialog && (
+      <Fragment key={open.key}>
+        {open.dialog({ open: true, onOpenChange: (next) => !next && setShown(undefined) })}
+      </Fragment>
+    ),
   }
 }
 

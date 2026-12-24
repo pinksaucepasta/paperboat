@@ -65,7 +65,13 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
       ),
     onSuccess: async (_, on) => {
       await refreshNetwork(queryClient)
-      toast.success(on ? "Relayed traffic uses only your relays" : ownServer ? "Relayed traffic can use global nodes" : "Relayed traffic can use Paperboat’s relays")
+      toast.success(
+        on
+          ? "Relayed traffic uses only your relays"
+          : ownServer
+            ? "Relayed traffic can use global nodes"
+            : "Relayed traffic can use Paperboat’s relays",
+      )
     },
     onError: (error) => errorToast("Couldn’t change relays", error),
   })
@@ -88,7 +94,11 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
               <Skeleton className="my-0.5 h-4 w-40" />
             ) : (
               <>
-                {own ? `Served from ${names.join(" and ")}` : ownServer ? "Served from global nodes" : "Served from Paperboat"}
+                {own
+                  ? `Served from ${names.join(" and ")}`
+                  : ownServer
+                    ? "Served from global nodes"
+                    : "Served from Paperboat"}
                 {down && (
                   <p role="status" className="mt-1 text-foreground" data-outage>
                     {down}
@@ -108,7 +118,9 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
           <SettingRow
             label="Use only my relays"
             htmlFor="own-relays"
-            description={ownServer ? "Relayed traffic never uses global nodes." : "Relayed traffic never uses Paperboat’s relays."}
+            description={
+              ownServer ? "Relayed traffic never uses global nodes." : "Relayed traffic never uses Paperboat’s relays."
+            }
           >
             <Switch
               id="own-relays"

@@ -16,12 +16,19 @@ export const Failed = ({ error }: { error: Error | null }) =>
 
 /** "Continue with …" under the sign-in form, for each provider an admin connected. A server without any shows nothing. */
 export function ProviderButtons() {
-  const options = useQuery({ queryKey: ["sign-in-options"], queryFn: () => api<Data<"/v1/auth/options">>("/v1/auth/options"), retry: false })
+  const options = useQuery({
+    queryKey: ["sign-in-options"],
+    queryFn: () => api<Data<"/v1/auth/options">>("/v1/auth/options"),
+    retry: false,
+  })
   const start = useMutation({
     mutationFn: async (id: string) => {
-      const { url } = await post<{ url: string }>(`/v1/auth/providers/${encodeURIComponent(id)}/start`, { purpose: "admin_panel" })
+      const { url } = await post<{ url: string }>(`/v1/auth/providers/${encodeURIComponent(id)}/start`, {
+        purpose: "admin_panel",
+      })
       const target = new URL(url)
-      if (target.protocol !== "https:" && target.protocol !== "http:") throw new Error("The provider's address is not a web address.")
+      if (target.protocol !== "https:" && target.protocol !== "http:")
+        throw new Error("The provider's address is not a web address.")
       window.location.assign(target.toString())
     },
   })
@@ -29,7 +36,14 @@ export function ProviderButtons() {
   return (
     <div className="flex flex-col gap-2 border-t border-divider pt-4">
       {options.data.providers.map((provider) => (
-        <Button key={provider.provider_id} type="button" variant="outline" size="lg" disabled={start.isPending} onClick={() => start.mutate(provider.provider_id)}>
+        <Button
+          key={provider.provider_id}
+          type="button"
+          variant="outline"
+          size="lg"
+          disabled={start.isPending}
+          onClick={() => start.mutate(provider.provider_id)}
+        >
           Continue with {provider.name}
         </Button>
       ))}

@@ -39,8 +39,7 @@ export function TerminalJoin({ id, withCode }: { id: string; withCode: boolean }
   })
   const [askCode, setAskCode] = useState(withCode)
 
-  if (access.data?.access_method === "code")
-    return <TerminalRoom session={access.data.session} guest />
+  if (access.data?.access_method === "code") return <TerminalRoom session={access.data.session} guest />
   if (access.isPending || account || me.isPending) {
     return (
       <Frame>

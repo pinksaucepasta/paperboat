@@ -69,7 +69,8 @@ async function sweep(folder: FileSystemDirectoryHandle) {
 }
 
 /** Private file storage is missing in some private windows and older browsers; a Blob works everywhere. */
-const openSink = (size: number): Promise<Sink> => (size < storeFrom ? Promise.resolve(blobSink()) : fileSink().catch(blobSink))
+const openSink = (size: number): Promise<Sink> =>
+  size < storeFrom ? Promise.resolve(blobSink()) : fileSink().catch(blobSink)
 
 export type InboxDownload = {
   /** Reads what is still missing. After a failure it may be called again and continues. */
@@ -83,9 +84,19 @@ const canceled = () => new DOMException("Canceled.", "AbortError")
 
 export function inboxDownload(
   /** `from` and `etag`: only the rest of that content, from there. */
-  source: { machineId: string; workspace: string; file: Pick<InboxFile, "id" | "name" | "size">; from?: number; etag?: string },
+  source: {
+    machineId: string
+    workspace: string
+    file: Pick<InboxFile, "id" | "name" | "size">
+    from?: number
+    etag?: string
+  },
   onProgress: (receivedBytes: number, totalBytes: number) => void,
-  steps: { read: MachineChannels["read"]; sink: (size: number) => Promise<Sink>; wait: (ms: number) => Promise<unknown> } = {
+  steps: {
+    read: MachineChannels["read"]
+    sink: (size: number) => Promise<Sink>
+    wait: (ms: number) => Promise<unknown>
+  } = {
     read: machines.read,
     sink: openSink,
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -101,7 +112,12 @@ export function inboxDownload(
 
   const read = async (offset: number) => {
     const [asked, before] = [performance.now(), written]
-    const answer = await steps.read(source.machineId, source.workspace, { file_id: source.file.id, offset, length: rangeBytes, etag })
+    const answer = await steps.read(source.machineId, source.workspace, {
+      file_id: source.file.id,
+      offset,
+      length: rangeBytes,
+      etag,
+    })
     inFlight = rangesInFlight(offset + answer.data.byteLength - before, performance.now() - asked)
     return answer
   }
@@ -143,7 +159,7 @@ export function inboxDownload(
   return {
     async run() {
       if (stopped) throw canceled()
-      for (let idle = 0; ; ) {
+      for (let idle = 0; ;) {
         const before = written
         try {
           sink ??= await steps.sink(size)
@@ -176,9 +192,18 @@ export function inboxDownload(
  * page holds only the ranges in flight. The machine named its content (`etag`, `sha256`), which the receiver checks.
  */
 export function pipedInboxFile(
-  source: { machineId: string; workspace: string; file: Pick<InboxFile, "id" | "name" | "size">; etag: string; sha256: string },
+  source: {
+    machineId: string
+    workspace: string
+    file: Pick<InboxFile, "id" | "name" | "size">
+    etag: string
+    sha256: string
+  },
   steps?: { read: MachineChannels["read"]; wait: (ms: number) => Promise<unknown> },
-): PipedFile & { /** Why the machine's side ended, if it did. */ failure: () => Error | undefined; cancel: () => void } {
+): PipedFile & {
+  /** Why the machine's side ended, if it did. */ failure: () => Error | undefined
+  cancel: () => void
+} {
   let download: InboxDownload | undefined
   let next = -1
   let failure: Error | undefined

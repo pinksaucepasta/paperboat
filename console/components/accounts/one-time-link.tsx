@@ -12,13 +12,18 @@ let linkToken: string | undefined
 
 /** The token after the link's #, which browsers send to no server; kept for this visit, past its removal from the address. */
 function readToken(): string {
-  if (window.location.hash.startsWith("#token=")) linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? ""
+  if (window.location.hash.startsWith("#token="))
+    linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? ""
   return linkToken ?? ""
 }
 
 /** It is a secret, so it leaves the address bar and the history at once. */
 function useLinkToken(): string | undefined {
-  const token = useSyncExternalStore(() => () => {}, readToken, () => undefined)
+  const token = useSyncExternalStore(
+    () => () => {},
+    readToken,
+    () => undefined,
+  )
   useEffect(() => {
     if (window.location.hash.startsWith("#token=")) window.history.replaceState(null, "", window.location.pathname)
   }, [token])
@@ -60,7 +65,11 @@ export function OneTimeLink() {
   if (token === "" || link.isError)
     return (
       <AccountCard title="This link does not work">
-        {link.error ? <Failed error={link.error} /> : <p className="text-sm text-muted-foreground">Open it again from where you got it.</p>}
+        {link.error ? (
+          <Failed error={link.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">Open it again from where you got it.</p>
+        )}
         <Button size="lg" variant="outline" onClick={() => window.location.assign("/login")}>
           Go to sign-in
         </Button>
@@ -85,7 +94,17 @@ export function OneTimeLink() {
         }}
       >
         {email && <p className="truncate text-sm text-muted-foreground">{email}</p>}
-        {needs_name && <TextInput label="Name" autoComplete="name" required maxLength={64} autoFocus value={name} onChange={setName} />}
+        {needs_name && (
+          <TextInput
+            label="Name"
+            autoComplete="name"
+            required
+            maxLength={64}
+            autoFocus
+            value={name}
+            onChange={setName}
+          />
+        )}
         {needs_password && <NewPassword value={password} onChange={setPassword} />}
         <Failed error={use.error} />
         <Button type="submit" size="lg" disabled={use.isPending}>

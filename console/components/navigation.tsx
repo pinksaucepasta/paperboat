@@ -15,9 +15,11 @@ export function Navigation({ pathname }: { pathname: string | null }) {
     (href === "/"
       ? pathname === "/" || pathname.startsWith("/machines/")
       : // A recording is in Terminals.
-        pathname.startsWith(href) ||
-        (href === "/terminals" && pathname.startsWith("/recordings/")))
+        pathname.startsWith(href) || (href === "/terminals" && pathname.startsWith("/recordings/")))
   const features = useFeatures()
-  const groups = navigationGroups.map((group) => ({ ...group, items: group.items.filter((item) => served(item, features)) }))
+  const groups = navigationGroups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => served(item, features)),
+  }))
   return <NavigationGroups groups={groups} isActive={isActive} />
 }

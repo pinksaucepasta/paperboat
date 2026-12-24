@@ -52,19 +52,33 @@ beforeEach(() => {
       generation: 1,
       key_epoch: 0,
       members: [
-        { account_id: account, membership_generation: 1, role: "owner", active: true, grant_epoch: 0, env_permission: "write" },
+        {
+          account_id: account,
+          membership_generation: 1,
+          role: "owner",
+          active: true,
+          grant_epoch: 0,
+          env_permission: "write",
+        },
       ],
       entitled: true,
       record_sequence: 0,
     }
     // The real server answers 404 for a team's vault until it is created: the engine's state then comes from the team API.
-    if (url.pathname === "/api/v1/environment/teams/acme" && method === "GET") return teamVaultCreated ? ok(team) : new Response(null, { status: 404 })
-    if (url.pathname === "/api/v1/teams/acme") return ok(sampleFor("GET /v1/teams/{team_id}", { team_id: "acme", owner_account: account, generation: 1 }))
+    if (url.pathname === "/api/v1/environment/teams/acme" && method === "GET")
+      return teamVaultCreated ? ok(team) : new Response(null, { status: 404 })
+    if (url.pathname === "/api/v1/teams/acme")
+      return ok(sampleFor("GET /v1/teams/{team_id}", { team_id: "acme", owner_account: account, generation: 1 }))
     if (url.pathname === "/api/v1/teams/acme/members") {
       const page = sampleFor("GET /v1/teams/{team_id}/members") as { items: object[] }
-      return ok({ ...page, total: 1, items: [{ ...page.items[0], account_id: account, membership_generation: 1, role: "owner", active: true }] })
+      return ok({
+        ...page,
+        total: 1,
+        items: [{ ...page.items[0], account_id: account, membership_generation: 1, role: "owner", active: true }],
+      })
     }
-    if (failRotate && method === "POST" && url.pathname.endsWith("/rotate-personal")) return new Response(null, { status: 400 })
+    if (failRotate && method === "POST" && url.pathname.endsWith("/rotate-personal"))
+      return new Response(null, { status: 400 })
     if (method === "POST" && /\/(reset|rotate-personal|teams)$/.test(url.pathname)) {
       keep(body.vault_envelope ?? body.envelope)
       teamVaultCreated ||= url.pathname.endsWith("/teams")

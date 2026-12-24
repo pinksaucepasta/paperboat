@@ -3,7 +3,15 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { meQuery, useApiQuery } from "@/lib/api"
-import { madeBy, personName, policyVersionQuery, policyVersionsQuery, restorePolicy, type Policy, type PolicyVersion } from "@/lib/policy"
+import {
+  madeBy,
+  personName,
+  policyVersionQuery,
+  policyVersionsQuery,
+  restorePolicy,
+  type Policy,
+  type PolicyVersion,
+} from "@/lib/policy"
 import { ChangesDialog } from "@/components/access/changes-dialog"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"

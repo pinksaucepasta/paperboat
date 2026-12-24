@@ -61,8 +61,19 @@ export function Player({ cast }: { cast: Cast }) {
       const { size, output, next } = screenAt(cast, target)
       termRef.current?.destroy()
       host.replaceChildren()
-      const core = coresRef.current({ scrollbackLimit: 10000, foregroundColor: theme.foreground, backgroundColor: theme.background })
-      const term = new WTerm(host, { core, autoResize: false, cols: size.columns, rows: size.rows, cursorBlink: false, styleCell })
+      const core = coresRef.current({
+        scrollbackLimit: 10000,
+        foregroundColor: theme.foreground,
+        backgroundColor: theme.background,
+      })
+      const term = new WTerm(host, {
+        core,
+        autoResize: false,
+        cols: size.columns,
+        rows: size.rows,
+        cursorBlink: false,
+        styleCell,
+      })
       await term.init()
       if (build !== buildRef.current) return term.destroy()
       term.setThemeColors(terminalThemeColors(theme))
@@ -96,7 +107,11 @@ export function Player({ cast }: { cast: Cast }) {
       clockRef.current = Math.min(cast.duration, clockRef.current + ((now - last) / 1000) * speed)
       last = now
       let output = ""
-      for (; nextRef.current < cast.events.length && cast.events[nextRef.current].time <= clockRef.current; nextRef.current++) {
+      for (
+        ;
+        nextRef.current < cast.events.length && cast.events[nextRef.current].time <= clockRef.current;
+        nextRef.current++
+      ) {
         const event = cast.events[nextRef.current]
         if (event.code === "o") output += event.data
         else if (event.code === "r") {
@@ -122,7 +137,10 @@ export function Player({ cast }: { cast: Cast }) {
   const played = cast.duration ? (time / cast.duration) * 100 : 0
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-recording-player>
-      <div className="@container min-h-[24rem] flex-1 overflow-auto rounded-lg px-3 pt-2 pb-1" style={{ background: theme.background }}>
+      <div
+        className="@container min-h-[24rem] flex-1 overflow-auto rounded-lg px-3 pt-2 pb-1"
+        style={{ background: theme.background }}
+      >
         {/* A recording wider than its place gets smaller type, down to what can still be read; then it scrolls. */}
         <div
           ref={hostRef}

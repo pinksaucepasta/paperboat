@@ -55,10 +55,12 @@ export function WorkspacePicker({
           }
         >
           <FieldValue>
-            <span className={cn("truncate", !selected && "text-muted-foreground")}>{selected?.name ?? placeholder}</span>
+            <span className={cn("truncate", !selected && "text-muted-foreground")}>
+              {selected?.name ?? placeholder}
+            </span>
           </FieldValue>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-(--anchor-width) min-w-64 max-w-(--available-width) gap-0 p-0">
+        <PopoverContent align="start" className="w-(--anchor-width) max-w-(--available-width) min-w-64 gap-0 p-0">
           <WorkspaceList
             name={id ?? "workspace"}
             workspaces={workspaces}

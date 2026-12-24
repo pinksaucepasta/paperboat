@@ -75,14 +75,17 @@
     "New tunnel asks for a machine, a port, who can open it and an address",
     Boolean(
       create?.querySelector("#tunnel-address") &&
-        create.querySelector("#tunnel-port") &&
-        /Machine/.test(create.innerText) &&
-        create.querySelector('[aria-label^="Who can open it"]'),
+      create.querySelector("#tunnel-port") &&
+      /Machine/.test(create.innerText) &&
+      create.querySelector('[aria-label^="Who can open it"]'),
     ),
     create?.innerText.replace(/\s+/g, " ").slice(0, 120) ?? "",
   )
   submit?.click()
-  pass("Create tunnel without a port says what is missing", Boolean(await until(() => /Enter a port/.test(dialog()?.innerText ?? ""))))
+  pass(
+    "Create tunnel without a port says what is missing",
+    Boolean(await until(() => /Enter a port/.test(dialog()?.innerText ?? ""))),
+  )
   await closeDialog()
   pass("nothing was created", (await tunnels()).length === known.length)
 
@@ -141,7 +144,10 @@
     resumed = Boolean(await until(async () => (await get(base)).desired_state === "active", 6000))
   }
   pass("resumed on the server", resumed)
-  pass("live again after resume", Boolean(await until(() => document.querySelector('[aria-label="Live"]') !== null, 120000)))
+  pass(
+    "live again after resume",
+    Boolean(await until(() => document.querySelector('[aria-label="Live"]') !== null, 120000)),
+  )
 
   // Public hostname route with a path.
   const routesBefore = (await get(`${base}/routes`)).items.length

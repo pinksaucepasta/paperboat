@@ -28,7 +28,9 @@ export async function GET(request: Request): Promise<Response> {
     }
     const clientId = process.env.WORKOS_CLIENT_ID
     if (!clientId) return failed()
-    const stateResponse = await controlPlaneFetch("/v1/auth/workos/state", { headers: consoleClientIpHeaders(request.headers) })
+    const stateResponse = await controlPlaneFetch("/v1/auth/workos/state", {
+      headers: consoleClientIpHeaders(request.headers),
+    })
     if (await maintenanceFrom(stateResponse)) return maintenancePage(returnTo)
     const body = stateResponse.ok ? ((await stateResponse.json()) as { data?: { state?: string } }) : undefined
     const state = body?.data?.state
@@ -48,7 +50,11 @@ export async function GET(request: Request): Promise<Response> {
     const response = new Response(null, { status: 302, headers: { location: authorize.toString() } })
     relayCookies(stateResponse, response)
     // No return_to keeps a pb-return set by sign-out (account switch); the callback clears it after use.
-    if (returnTo) response.headers.append("set-cookie", `pb-return=${encodeURIComponent(returnTo)}; ${cookieAttributes("/auth", 600)}`)
+    if (returnTo)
+      response.headers.append(
+        "set-cookie",
+        `pb-return=${encodeURIComponent(returnTo)}; ${cookieAttributes("/auth", 600)}`,
+      )
     response.headers.set("cache-control", "no-store")
     return response
   } catch (error) {
@@ -86,7 +92,10 @@ function ownSignIn(request: Request, returnTo: string | undefined): Response {
   const back = returnTo ?? returnPathOfCookie(stored)
   if (back) url.searchParams.set("return_to", back)
   if (new URL(request.url).searchParams.get("reauth") === "1") url.searchParams.set("reauth", "1")
-  const response = new Response(null, { status: 302, headers: { location: url.toString(), "cache-control": "no-store" } })
+  const response = new Response(null, {
+    status: 302,
+    headers: { location: url.toString(), "cache-control": "no-store" },
+  })
   if (stored) response.headers.append("set-cookie", `pb-return=; ${cookieAttributes("/auth", 0)}`)
   return response
 }

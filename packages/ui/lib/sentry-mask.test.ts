@@ -93,7 +93,9 @@ test("another error sends its type and stack but not its text, which can quote i
   )
   expect(blob).toContain("SyntaxError")
   expect(leaked(blob)).toEqual([])
-  expect(blob).toMatch(/"support_reference":"support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"/)
+  expect(blob).toMatch(
+    /"support_reference":"support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"/,
+  )
 })
 
 test("a render error sends Next's digest as its own tag, and the shown reference as support_reference", async () => {
@@ -159,7 +161,9 @@ test("a control-plane outage event keeps its site tag, errno name and fixed sent
 })
 
 test("a Node system error keeps its type but not its text, which names hosts and addresses", async () => {
-  const error = Object.assign(new Error("connect ECONNREFUSED 10.0.0.7:8080 for db.internal.example.test"), { code: "ECONNREFUSED" })
+  const error = Object.assign(new Error("connect ECONNREFUSED 10.0.0.7:8080 for db.internal.example.test"), {
+    code: "ECONNREFUSED",
+  })
   const blob = await capture(error)
   expect(blob).not.toContain("10.0.0.7")
   expect(blob).not.toContain("db.internal")
@@ -168,9 +172,20 @@ test("a Node system error keeps its type but not its text, which names hosts and
 test("a transaction keeps its route pattern, ids and timings and nothing of the URLs, queries or span data", async () => {
   sent.length = 0
   Sentry.startSpan(
-    { name: "GET /machines/[id]?code=JOINCODE9X", op: "http.server", attributes: { "sentry.source": "route", "http.url": secrets.url, token: secrets.token } },
+    {
+      name: "GET /machines/[id]?code=JOINCODE9X",
+      op: "http.server",
+      attributes: { "sentry.source": "route", "http.url": secrets.url, token: secrets.token },
+    },
     () => {
-      Sentry.startSpan({ name: `fetch ${secrets.url}`, op: "http.client", attributes: { "http.url": secrets.url, email: secrets.email } }, () => {})
+      Sentry.startSpan(
+        {
+          name: `fetch ${secrets.url}`,
+          op: "http.client",
+          attributes: { "http.url": secrets.url, email: secrets.email },
+        },
+        () => {},
+      )
     },
   )
   await Sentry.flush(2000)

@@ -30,7 +30,9 @@
 
     document.cookie = `pb-workspace=${teamId}; Path=/`
     window.next.router.push("/logs")
-    const toggle = await until(() => [...main().querySelectorAll("button,[role=radio]")].find((b) => b.textContent.trim() === "Streaming"))
+    const toggle = await until(() =>
+      [...main().querySelectorAll("button,[role=radio]")].find((b) => b.textContent.trim() === "Streaming"),
+    )
     pass("Activity offers Events | Streaming to the team owner", Boolean(toggle))
     if (!toggle) return steps
     toggle.click()
@@ -42,7 +44,9 @@
       ["s3", "S3-compatible storage"],
     ]) {
       const stream = streams.find((s) => s.kind === kind)
-      const section = [...main().querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent.trim().startsWith(title))
+      const section = [...main().querySelectorAll("section")].find((s) =>
+        s.querySelector("h2")?.textContent.trim().startsWith(title),
+      )
       const sectionText = section?.innerText.replace(/\s+/g, " ") ?? ""
       pass(
         `${title}: the state matches the server`,
@@ -61,7 +65,13 @@
         `${title}: the dialog asks for the destination`,
         kind === "https"
           ? fields.includes("stream-url") && fields.includes("stream-header_name")
-          : ["stream-endpoint", "stream-region", "stream-bucket", "stream-access_key_id", "stream-secret_access_key"].every((f) => fields.includes(f)),
+          : [
+              "stream-endpoint",
+              "stream-region",
+              "stream-bucket",
+              "stream-access_key_id",
+              "stream-secret_access_key",
+            ].every((f) => fields.includes(f)),
         fields.join(","),
       )
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))

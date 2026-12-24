@@ -59,19 +59,19 @@ export function LogTable<Page>({
     <div className="flex flex-col">
       <ListTable>
         <ListHead>
-            {shown.map((column) => (
-              <th key={column.title} className={column.className}>
-                {column.info ? (
-                  <span className="inline-flex items-center gap-1">
-                    <span className="trim-cap">{column.title}</span>
-                    {column.info}
-                  </span>
-                ) : (
-                  column.title
-                )}
-              </th>
-            ))}
-          </ListHead>
+          {shown.map((column) => (
+            <th key={column.title} className={column.className}>
+              {column.info ? (
+                <span className="inline-flex items-center gap-1">
+                  <span className="trim-cap">{column.title}</span>
+                  {column.info}
+                </span>
+              ) : (
+                column.title
+              )}
+            </th>
+          ))}
+        </ListHead>
         {query.isPending ? (
           <tbody>
             <TableRowsSkeleton

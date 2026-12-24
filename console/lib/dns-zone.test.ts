@@ -19,10 +19,12 @@ test("a record's name is relative to the zone it goes in", () => {
 })
 
 test("the zone is the nearest name with an SOA record, and unknown when DNS does not answer", async () => {
-  const soa = (zones: string[], failing = "") => async (name: string) => {
-    if (name === failing) throw Object.assign(new Error(), { code: "ETIMEOUT" })
-    if (!zones.includes(name)) throw Object.assign(new Error(), { code: "ENODATA" })
-  }
+  const soa =
+    (zones: string[], failing = "") =>
+    async (name: string) => {
+      if (name === failing) throw Object.assign(new Error(), { code: "ETIMEOUT" })
+      if (!zones.includes(name)) throw Object.assign(new Error(), { code: "ENODATA" })
+    }
   expect(await findZone("home.example.test", soa(["example.test"]))).toBe("example.test")
   expect(await findZone("home.example.test", soa(["home.example.test", "example.test"]))).toBe("home.example.test")
   expect(await findZone("home.example.test", soa(["example.test"], "home.example.test"))).toBeUndefined()

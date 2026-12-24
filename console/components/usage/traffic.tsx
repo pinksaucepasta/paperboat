@@ -72,7 +72,9 @@ export function useTraffic(workspace: Workspace | undefined, wanted: string, mac
     placeholderData: (previous, query) =>
       query &&
       (query.queryKey as readonly string[]).includes(id) &&
-      (machine ? (query.queryKey as readonly string[]).includes(machine) : (query.queryKey[0] as string) !== "usage-machine")
+      (machine
+        ? (query.queryKey as readonly string[]).includes(machine)
+        : (query.queryKey[0] as string) !== "usage-machine")
         ? previous
         : undefined,
   } as ReturnType<typeof usageSinceQuery>)

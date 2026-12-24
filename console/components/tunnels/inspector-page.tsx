@@ -136,15 +136,7 @@ function TunnelInspector({ id }: { id: string }) {
   )
 }
 
-function State({
-  title,
-  detail,
-  children,
-}: {
-  title: string
-  detail: React.ReactNode
-  children?: React.ReactNode
-}) {
+function State({ title, detail, children }: { title: string; detail: React.ReactNode; children?: React.ReactNode }) {
   return (
     <Empty className="py-16" data-inspector-state={title}>
       <EmptyHeader>
@@ -218,12 +210,7 @@ function Inspector({
     (feed.records.length === 0 || ["denied", "update", "gone"].includes(channel.phase))
   ) {
     const [title, detail] = phases[channel.phase]
-    return (
-      <State
-        title={title}
-        detail={channel.phase === "denied" && channel.message ? channel.message : detail}
-      />
-    )
+    return <State title={title} detail={channel.phase === "denied" && channel.message ? channel.message : detail} />
   }
 
   const matches = captureMatcher(text)
@@ -338,11 +325,7 @@ function Inspector({
               : "Ask the tunnel’s owner to turn on capture."
           }
         >
-          {channel.canReplay && (
-            <Button onClick={() => void policy(true, true)}>
-              Turn on capture
-            </Button>
-          )}
+          {channel.canReplay && <Button onClick={() => void policy(true, true)}>Turn on capture</Button>}
         </State>
       ) : feed.records.length === 0 && feed.open.length === 0 ? (
         <p className="py-16 text-center text-sm text-muted-foreground" data-inspector-state="No requests yet">

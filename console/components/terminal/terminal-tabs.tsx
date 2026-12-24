@@ -14,7 +14,14 @@ import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { PaneArea } from "@/components/terminal/pane-layout"
 import { layoutKey, type Pane, type Tab, type Target } from "@/components/terminal/pane-state"
 import { NewTab, TabChip } from "@/components/terminal/tab-strip"
-import { ClosePane, Frame, TabHeader, TerminalPage, TopBar, type PaneControls } from "@/components/terminal/terminal-page"
+import {
+  ClosePane,
+  Frame,
+  TabHeader,
+  TerminalPage,
+  TopBar,
+  type PaneControls,
+} from "@/components/terminal/terminal-page"
 import { chipId, panelId, useTerminals } from "@/components/terminal/use-terminals"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -22,7 +29,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 /** Height of the tab strip. */
 const stripHeight = "2.25rem"
 
-type Props = { id?: string; /** Opens with a new terminal on this machine. */ start?: { machine: string; workspace: string } }
+type Props = {
+  id?: string
+  /** Opens with a new terminal on this machine. */ start?: { machine: string; workspace: string }
+}
 
 /**
  * Terminals as tabs on one page, like the Paperboat app's: the bar of the pane with the keyboard, a strip of the open
@@ -70,7 +80,11 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
       {/* The shown terminal's bar comes here (see TopBar). */}
       <div ref={setHeader} className="h-(--header-height) shrink-0" />
       <div className="flex shrink-0 items-center gap-1 border-b border-divider px-2" style={{ height: stripHeight }}>
-        <div role="tablist" aria-label="Terminals" className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto">
+        <div
+          role="tablist"
+          aria-label="Terminals"
+          className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto"
+        >
           {chips.map(({ tab, pane, machine, name, named }, index) => (
             <TabChip
               key={tab.key}
@@ -85,7 +99,11 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
               onCloseOthers={() => terminals.closeWhere(tabs.filter((one) => one !== tab).map((one) => one.key))}
               onNew={machine && (() => terminals.add(machine, info.get(tab.pane)!.pane.workspace))}
               splits={!narrow}
-              onSplit={machine && !(tab === current && blocked) ? (direction) => terminals.split(tab.key, direction) : undefined}
+              onSplit={
+                machine && !(tab === current && blocked)
+                  ? (direction) => terminals.split(tab.key, direction)
+                  : undefined
+              }
               onNextPane={paneIds(tab.tree).length > 1 ? () => terminals.nextPane(tab.key) : undefined}
               onStep={(to) => {
                 const next = to === "first" ? 0 : to === "last" ? -1 : (index + to) % tabs.length
@@ -97,7 +115,9 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
         <NewTab
           here={target}
           blocked={blocked}
-          onNew={(machine) => terminals.add(machine, machine.id === here?.id ? terminals.shown?.pane.workspace : undefined)}
+          onNew={(machine) =>
+            terminals.add(machine, machine.id === here?.id ? terminals.shown?.pane.workspace : undefined)
+          }
         />
       </div>
       <div className="relative min-h-0 flex-1">

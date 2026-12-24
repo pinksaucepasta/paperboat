@@ -24,7 +24,8 @@ export const teleport: Product = {
   slug: "teleport",
   label: "Teleport",
   tagline: "SSH without keys and recorded sessions, with no cluster to run.",
-  description: "Paperboat vs Teleport: terminals, files and tunnels with no cluster to run. Teleport covers compliance at scale.",
+  description:
+    "Paperboat vs Teleport: terminals, files and tunnels with no cluster to run. Teleport covers compliance at scale.",
   verdict:
     "Teleport is an access platform for servers, Kubernetes, databases, desktops and apps, built for security teams and audits, while Paperboat is for the machines you work on: terminals that keep running, files, secrets and tunnels, with nothing to host. They cover different ground, so you can run both.",
   pickThem: [
@@ -56,7 +57,10 @@ export const teleport: Product = {
     },
     {
       label: "SSH",
-      them: { text: "Short-lived certificates; tsh ssh, tsh scp and OpenSSH with tsh config", source: sources.tshGuide },
+      them: {
+        text: "Short-lived certificates; tsh ssh, tsh scp and OpenSSH with tsh config",
+        source: sources.tshGuide,
+      },
       us: "Keys and host trust handled; pb ssh, scp, sftp, rsync and plain ssh",
     },
     {
@@ -196,7 +200,9 @@ export const teleport: Product = {
     source: sources.pricing,
   },
   switching: [
-    { text: "Install Paperboat on each machine with the one-command installer and sign in. Teleport can keep running while you move machines over." },
+    {
+      text: "Install Paperboat on each machine with the one-command installer and sign in. Teleport can keep running while you move machines over.",
+    },
     { text: "Use pb ssh or the generated SSH host names where you used tsh ssh.", code: "pb ssh studio" },
     { text: "Start long-running work in a Paperboat terminal, and turn on recording for the terminals you want kept." },
     { text: "Keep Teleport for Kubernetes, databases and desktops, or for anything your auditors require it for." },

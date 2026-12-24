@@ -51,7 +51,10 @@ function useImpact(ask: (confirm: string) => Promise<unknown>, key: unknown[]) {
 export function RevokeRecipe({ workspace, recipe, onClose, onDone }: Props & { onDone: () => void }) {
   const queryClient = useQueryClient()
   const [typed, setTyped] = useState("")
-  const impact = useImpact((confirm) => revokeRecipe(workspace, recipe.name, confirm), ["recipe-revoke", workspace, recipe.id])
+  const impact = useImpact(
+    (confirm) => revokeRecipe(workspace, recipe.name, confirm),
+    ["recipe-revoke", workspace, recipe.id],
+  )
   const code = impact.data?.confirm
   const revoke = useMutation({
     mutationFn: () => revokeRecipe(workspace, recipe.name, code ?? ""),
@@ -88,7 +91,12 @@ export function RevokeRecipe({ workspace, recipe, onClose, onDone }: Props & { o
             <FieldLabel htmlFor="revoke-code">
               Type <span className="font-mono">{code}</span> to confirm
             </FieldLabel>
-            <Input id="revoke-code" value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value.trim())} />
+            <Input
+              id="revoke-code"
+              value={typed}
+              autoComplete="off"
+              onChange={(event) => setTyped(event.target.value.trim())}
+            />
           </Field>
         )}
         {error && (
@@ -126,7 +134,9 @@ export function RotateRecipe({ workspace, recipe, onClose }: Props) {
       <Dialog open onOpenChange={(open) => !open && onClose()}>
         <DialogContent className="gap-4 sm:max-w-lg">
           <DialogTitle>Rotate {recipe.name}</DialogTitle>
-          <EnvUnlock title={`${recipe.name} reads ${count(vaults.length, "vault", "vaults")}. Unlock your variables to give the new token their keys.`} />
+          <EnvUnlock
+            title={`${recipe.name} reads ${count(vaults.length, "vault", "vaults")}. Unlock your variables to give the new token their keys.`}
+          />
         </DialogContent>
       </Dialog>
     )
@@ -196,7 +206,12 @@ function RotateHere({ workspace, recipe, onClose }: Props) {
             <FieldLabel htmlFor="rotate-code">
               Type <span className="font-mono">{code}</span> to confirm
             </FieldLabel>
-            <Input id="rotate-code" value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value.trim())} />
+            <Input
+              id="rotate-code"
+              value={typed}
+              autoComplete="off"
+              onChange={(event) => setTyped(event.target.value.trim())}
+            />
           </Field>
         )}
         {error && (

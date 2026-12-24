@@ -54,9 +54,13 @@ export function Agents() {
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
-        <SectionHeading title="Connected agents" action={!clients.isError && list.length > 0 ? connectButton : undefined} />
+        <SectionHeading
+          title="Connected agents"
+          action={!clients.isError && list.length > 0 ? connectButton : undefined}
+        />
         <p className="text-sm text-muted-foreground">
-          Agents you connect can read your account. They can change something, or read your activity, only where you allow it.
+          Agents you connect can read your account. They can change something, or read your activity, only where you
+          allow it.
         </p>
         {clients.isError ? (
           <LoadError what="your agents" error={clients.error} retry={() => clients.refetch()} />
@@ -208,7 +212,10 @@ function Permissions({ client, onClose }: { client: McpClient; onClose: () => vo
               ))}
             </fieldset>
             <div className="flex flex-col gap-2 border-t border-divider pt-4 text-sm text-muted-foreground">
-              <p>Reading your machines, tunnels and teams needs no permission here. Commands, terminals, files and ENV values are never available to a hosted agent.</p>
+              <p>
+                Reading your machines, tunnels and teams needs no permission here. Commands, terminals, files and ENV
+                values are never available to a hosted agent.
+              </p>
               <CopyText value={client.client_id} className="font-mono text-code" />
             </div>
             {error}

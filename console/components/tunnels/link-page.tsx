@@ -71,7 +71,13 @@ export function LinkAddress({ href, className }: { href: string; className?: str
 }
 
 /** Copy link, then Open: what most visits are for. */
-export function LinkActions({ href, command }: { href: string; /** It is a pb command, not an address. */ command?: boolean }) {
+export function LinkActions({
+  href,
+  command,
+}: {
+  href: string
+  /** It is a pb command, not an address. */ command?: boolean
+}) {
   const { copied, copy } = useCopy(href)
   return (
     <>

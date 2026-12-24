@@ -129,7 +129,10 @@ function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
           )}
         </span>
       </SettingRow>
-      <SettingRow label="Encryption key" description="Encrypts your variables again with a new key. Your password stays.">
+      <SettingRow
+        label="Encryption key"
+        description="Encrypts your variables again with a new key. Your password stays."
+      >
         <Button variant="outline" onClick={() => onChange("key")}>
           Replace…
         </Button>

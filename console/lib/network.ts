@@ -115,24 +115,30 @@ const write = <T>(path: string, method: string, body?: unknown) =>
   })
 
 /** Makes the install line for a new server. It is shown once: the server keeps only a hash of its token. */
-export const createJoin = (scope: ReturnType<typeof scopeOf>, server: { region: string; node_id: string; name: string }) =>
-  write<Join>(`selfhost/joins?${scopeQuery(scope)}`, "POST", server)
+export const createJoin = (
+  scope: ReturnType<typeof scopeOf>,
+  server: { region: string; node_id: string; name: string },
+) => write<Join>(`selfhost/joins?${scopeQuery(scope)}`, "POST", server)
 
 type Scope = ReturnType<typeof scopeOf>
 /** One node as the workspace `scope` has it: without the scope the server takes the signed-in person's own. */
-const serverPath = (id: string, action: string, scope: Scope) => `selfhost/servers/${encodeURIComponent(id)}${action}?${scopeQuery(scope)}`
+const serverPath = (id: string, action: string, scope: Scope) =>
+  `selfhost/servers/${encodeURIComponent(id)}${action}?${scopeQuery(scope)}`
 
 /** Renames a server or changes what it runs. A role that is turned off first moves its work to your other servers. */
 export const changeServer = (scope: Scope, server: { server_id: string }, change: Schemas["SelfhostServerChange"]) =>
   write<Server>(serverPath(server.server_id, "", scope), "PATCH", change)
 
-export const removeServer = (scope: Scope, server: { server_id: string }) => write(serverPath(server.server_id, "", scope), "DELETE")
+export const removeServer = (scope: Scope, server: { server_id: string }) =>
+  write(serverPath(server.server_id, "", scope), "DELETE")
 
 /** Asks the server to update to the newest release at its next check-in (within a minute). */
-export const updateServer = (scope: Scope, server: { server_id: string }) => write<Server>(serverPath(server.server_id, "/update", scope), "POST", {})
+export const updateServer = (scope: Scope, server: { server_id: string }) =>
+  write<Server>(serverPath(server.server_id, "/update", scope), "POST", {})
 
 /** Looks at the server's ports from outside; the server does its part within about a minute. */
-export const checkPorts = (scope: Scope, server: { server_id: string }) => write<Server>(serverPath(server.server_id, "/port-check", scope), "POST", {})
+export const checkPorts = (scope: Scope, server: { server_id: string }) =>
+  write<Server>(serverPath(server.server_id, "/port-check", scope), "POST", {})
 
 /** Creates a region; its ID never changes (409 `region_exists`: the ID is taken, or the name, which it then names). */
 export const createRegion = (scope: ReturnType<typeof scopeOf>, name: string, id: string) =>
@@ -219,7 +225,11 @@ export const saveEdgePair = (workspace: string, choice: PairChoice) =>
   })
 
 /** A tunnel still running on the current edges: what blocks a switch (409 tunnels_running). */
-export type LiveItem = { id: string; name: string; /** It ends when it is stopped; the others are paused. */ temporary?: boolean }
+export type LiveItem = {
+  id: string
+  name: string
+  /** It ends when it is stopped; the others are paused. */ temporary?: boolean
+}
 
 /** What the server refused a switch for, from its 409 `tunnels_running` error; undefined for any other error. */
 export function liveOf(error: unknown): { count: number; items: LiveItem[] } | undefined {

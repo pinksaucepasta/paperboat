@@ -50,7 +50,12 @@ export function skyAt(hour: number) {
     bottom: mix(a[2], b[2], f),
     front: mix(a[3], b[3], f),
     back: a[4] + (b[4] - a[4]) * f,
-    sun: { ...sun, up: hour > 5.2 && hour < 18.8, core: mix("#ffd9a0", "#fffbe6", high), rim: mix("#ff9a5c", "#ffe07a", high) },
+    sun: {
+      ...sun,
+      up: hour > 5.2 && hour < 18.8,
+      core: mix("#ffd9a0", "#fffbe6", high),
+      rim: mix("#ff9a5c", "#ffe07a", high),
+    },
     moon: { ...arc(hour, 18.2, 11.6), opacity: clamp(hour > 12 ? (hour - 18.3) / 1.2 : 6 - hour) },
     stars: clamp(hour > 12 ? (hour - 18.6) / 1.8 : (5.8 - hour) / 1.3),
   }

@@ -50,13 +50,7 @@ export function NewTerminalButton({ machine, variant }: { machine?: Machine; var
   )
 }
 
-function MachinePickerButton({
-  onChoose,
-  variant,
-}: {
-  onChoose: (machine: Machine) => void
-  variant?: "secondary"
-}) {
+function MachinePickerButton({ onChoose, variant }: { onChoose: (machine: Machine) => void; variant?: "secondary" }) {
   const [open, setOpen] = useShellState("terminal/new-terminal.tsx:open", false)
   return (
     <Popover open={open} onOpenChange={setOpen}>

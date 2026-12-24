@@ -50,7 +50,13 @@ export type MachineRequest = {
   machine_id?: string
   poll?: boolean
   session_ids?: string[]
-  lists?: { request_id: string; manifest_digest: string; sealed_manifest: string; sealed_key: string; writer_public: string }[]
+  lists?: {
+    request_id: string
+    manifest_digest: string
+    sealed_manifest: string
+    sealed_key: string
+    writer_public: string
+  }[]
   /** The server's signature that this account may ask about `session_ids` (POST terminal-sessions/details) or `lists` (team-inbox/files). */
   grant?: string
 }
@@ -64,7 +70,12 @@ export type InboxSend = { size: number; sent: number } & (
 export type InboxRange = { name: string; size: number; etag: string; offset: number; length: number }
 
 /** A file another machine holds, read as it is sent: each read continues the last one, or starts over at its offset. */
-export type PipedFile = { name: string; size: number; sha256: string; read(from: number): Promise<Uint8Array<ArrayBuffer>> }
+export type PipedFile = {
+  name: string
+  size: number
+  sha256: string
+  read(from: number): Promise<Uint8Array<ArrayBuffer>>
+}
 export type UploadSource = File | PipedFile
 
 export type BrowserTerminalAPI = {
@@ -112,7 +123,11 @@ export type BrowserTerminalAPI = {
   recordingRead(
     id: string,
     recordingID: string,
-  ): Promise<{ result?: { recording_id: string; segments: number; bytes: number; final: boolean }; error?: string; message?: string }>
+  ): Promise<{
+    result?: { recording_id: string; segments: number; bytes: number; final: boolean }
+    error?: string
+    message?: string
+  }>
   /** Machine channels only (`mode: "machine"`): one request to the machine itself (shared/machinechannel). */
   /** A page of the output before `before` ("0": the newest, with the screen), for the terminal's owner. */
   history(id: string, before: string): Promise<{ result?: HistoryPage; error?: string; message?: string }>
@@ -152,7 +167,8 @@ export class WorkerStopped extends Error {
 }
 
 /** Which of the ways the worker stopped, so a report names it (the message is the same for all). */
-export type WorkerStopTrigger = "worker-error" | "message-error" | "fatal" | "call-timeout" | "post-failed" | "callback-error"
+export type WorkerStopTrigger =
+  "worker-error" | "message-error" | "fatal" | "call-timeout" | "post-failed" | "callback-error"
 
 // When the page last woke from a freeze (Page Lifecycle `resume`).
 let resumedAt = 0
@@ -188,7 +204,13 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     type: "module",
     name: "paperboat-terminal",
   })
-  type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: number; bytes: number; method: string }
+  type Pending = {
+    resolve: (value: unknown) => void
+    reject: (error: Error) => void
+    timer: number
+    bytes: number
+    method: string
+  }
   const pending = new Map<number, Pending>()
   const callbacks = new Map<number, (event: BrowserTerminalEvent) => void>()
   const connections = new Map<string, number>()
@@ -349,7 +371,8 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
         return Promise.resolve({ error: "file_limit", message: "The file request exceeds the upload limit." })
       return call("fileRequest", [id, request], bytes)
     },
-    uploadFile: (id, upload, file) => call("uploadFile", [id, upload, file instanceof Blob ? file : new PortFile(file)]),
+    uploadFile: (id, upload, file) =>
+      call("uploadFile", [id, upload, file instanceof Blob ? file : new PortFile(file)]),
     inspectorRequest: (id, payload) => {
       const bytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength
       if (bytes > 48 << 10)

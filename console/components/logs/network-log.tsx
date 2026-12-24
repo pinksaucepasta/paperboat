@@ -26,12 +26,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
   const flows = query.data?.pages.flatMap((page) => page.flows) ?? []
   const dropped = query.data?.pages[0]?.dropped ?? 0
   const { filters, showMachine } = place
-  const filtered = Boolean(
-    filters.member ||
-    filters.protocol !== "all" ||
-    filters.denied ||
-    filters.range !== "all",
-  )
+  const filtered = Boolean(filters.member || filters.protocol !== "all" || filters.denied || filters.range !== "all")
   const info = (
     <LogsInfo days={query.data?.pages[0]?.retention_days} live="Connections appear within about 5 minutes." />
   )

@@ -18,7 +18,10 @@ export function workspaceHref(id: string): string {
 /** A link inside a list's row or a line of facts; it stays above the row's own link. */
 export function RecordLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link href={href} className="relative z-10 rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/30">
+    <Link
+      href={href}
+      className="relative z-10 rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+    >
       {children}
     </Link>
   )
@@ -40,4 +43,5 @@ export function Owner({ person, team }: { person: Person; team?: { id?: string; 
 }
 
 /** A team without a name of its own is known by its owner. */
-export const teamName = (team: Pick<Schemas["OperatorTeam"], "name" | "owner">) => team.name || `Team of ${personName(team.owner)}`
+export const teamName = (team: Pick<Schemas["OperatorTeam"], "name" | "owner">) =>
+  team.name || `Team of ${personName(team.owner)}`

@@ -38,11 +38,26 @@ import {
   type MobileModifiers,
 } from "@/lib/terminal/mobile-keys"
 import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
-import { applyAttachedScreen, attachOutcome, drawsOwnSize, sameSize, sizedElsewhere, terminalText, type TerminalSize } from "@/lib/terminal/reattach"
+import {
+  applyAttachedScreen,
+  attachOutcome,
+  drawsOwnSize,
+  sameSize,
+  sizedElsewhere,
+  terminalText,
+  type TerminalSize,
+} from "@/lib/terminal/reattach"
 import { detailsOf, type TerminalDetails } from "@/lib/terminal/details"
 import { useTerminalHistory } from "@/lib/terminal/use-terminal-history"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
-import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
+import {
+  endedMessage,
+  nextReconnectDelay,
+  reconnectWait,
+  terminalCloseCodes,
+  ticketCloseCode,
+  workerCloseCode,
+} from "@/lib/terminal/close-codes"
 import { terminalThemeColors, type TerminalTheme } from "@/lib/terminal/themes"
 
 /**
@@ -72,7 +87,8 @@ export type TerminalPhase =
 
 const offlineMessage = "You are offline. Reconnecting when the network is back."
 /** Why a reconnect is happening: while offline, that is the reason. */
-const reconnectReason = (message: string) => (typeof navigator !== "undefined" && !navigator.onLine ? offlineMessage : message)
+const reconnectReason = (message: string) =>
+  typeof navigator !== "undefined" && !navigator.onLine ? offlineMessage : message
 
 /** Accepted close requests cannot be reopened before the runtime confirms them. */
 export function terminalCanAttach(session: Pick<TerminalSession, "state" | "desired_state">): boolean {
@@ -130,7 +146,9 @@ type RecordingState = components["schemas"]["RecordingState"]
 /** A recording state the machine sent, or null when absent or malformed. */
 function validRecording(value: unknown): RecordingState | null {
   const state = value as RecordingState | null | undefined
-  return state && typeof state.id === "string" && state.id.startsWith("rec_") && typeof state.started_at === "string" ? state : null
+  return state && typeof state.id === "string" && state.id.startsWith("rec_") && typeof state.started_at === "string"
+    ? state
+    : null
 }
 
 function checkResult(value: void | { error: string; message: string }): void {
@@ -280,7 +298,15 @@ export function useTerminalConnection({
   const offerSize = useCallback(async () => {
     const browser = apiRef.current
     const own = ownSizeRef.current?.()
-    if (!browser || !own || !connectionIDRef.current || phaseRef.current !== "attached" || roleRef.current === "viewer" || replayEndRef.current !== null) return
+    if (
+      !browser ||
+      !own ||
+      !connectionIDRef.current ||
+      phaseRef.current !== "attached" ||
+      roleRef.current === "viewer" ||
+      replayEndRef.current !== null
+    )
+      return
     offeredSizeRef.current = own
     checkOwner()
     checkResult(await browser.resize(connectionIDRef.current, own.columns, own.rows))
@@ -311,13 +337,7 @@ export function useTerminalConnection({
     filePasteUploaderRef.current ??= new FilePasteUploader(() => {
       const browser = apiRef.current
       const connectionID = connectionIDRef.current
-      if (
-        !browser ||
-        !connectionID ||
-        roleRef.current !== "owner" ||
-        phaseRef.current !== "attached"
-      )
-        return null
+      if (!browser || !connectionID || roleRef.current !== "owner" || phaseRef.current !== "attached") return null
       return { api: browser, connectionID }
     }, setFilePasteProgress)
     return filePasteUploaderRef.current
@@ -531,7 +551,10 @@ export function useTerminalConnection({
     const fit = () => {
       const own = ownSize()
       if (!terminal || !own || replayEndRef.current !== null) return
-      if (drawsOwnSize(hostSizeRef.current, offeredSizeRef.current) && !sameSize(own, { columns: terminal.cols, rows: terminal.rows }))
+      if (
+        drawsOwnSize(hostSizeRef.current, offeredSizeRef.current) &&
+        !sameSize(own, { columns: terminal.cols, rows: terminal.rows })
+      )
         terminal.resize(own.columns, own.rows)
       if (sameSize(own, offeredSizeRef.current)) return
       window.clearTimeout(resizeTimerRef.current)
@@ -638,7 +661,10 @@ export function useTerminalConnection({
 
     void (async () => {
       try {
-        const [cores, styleCell] = await Promise.all([loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm"), loadTerminalGlyphs(host)])
+        const [cores, styleCell] = await Promise.all([
+          loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm"),
+          loadTerminalGlyphs(host),
+        ])
         const newCore = () =>
           resizeAsConpty(
             cores({
@@ -755,7 +781,18 @@ export function useTerminalConnection({
       newCoreRef.current = null
       ownSizeRef.current = null
     }
-  }, [hostRef, uploadFiles, scheduleReconnect, setPhaseValue, showFilePasteNotice, markActive, offerSize, heldInput, holdInput, history])
+  }, [
+    hostRef,
+    uploadFiles,
+    scheduleReconnect,
+    setPhaseValue,
+    showFilePasteNotice,
+    markActive,
+    offerSize,
+    heldInput,
+    holdInput,
+    history,
+  ])
 
   const acknowledge = useCallback((connectionID: string, next: string) => {
     if (
@@ -802,7 +839,11 @@ export function useTerminalConnection({
       const terminal = terminalRef.current
       if (event.type === "event" && event.capability === "terminal.v1") {
         const payload = event.payload as { event?: string; session_id?: string; participants?: unknown }
-        if (payload?.event === "participants" && payload.session_id === sessionRef.current.id && Array.isArray(payload.participants))
+        if (
+          payload?.event === "participants" &&
+          payload.session_id === sessionRef.current.id &&
+          Array.isArray(payload.participants)
+        )
           setDetails(detailsOf(payload))
         if (payload?.event === "recording" && payload.session_id === sessionRef.current.id)
           setRecording(validRecording((payload as { recording?: unknown }).recording))
@@ -882,25 +923,31 @@ export function useTerminalConnection({
         const { columns, rows } = event
         try {
           // A resumed reattach keeps the screen: the output it missed follows as output events from its sequence.
-          replayEndRef.current = applyAttachedScreen(event, hostSizeRef.current ?? { columns, rows }, displaySequenceRef.current, terminal, (screen, sequence) => {
-            const screenSequence = normalizeSequence(sequence)
-            // The host's screen is authoritative on every attach: it replaces the whole terminal, so partial
-            // escape sequences, scrollback and the cells of the old screen cannot leak across attachments.
-            const fresh = newCoreRef.current?.()
-            if (!fresh) throw new Error("terminal renderer is not ready")
-            fresh.init(columns, rows)
-            terminal.bridge = fresh
-            core.dispose()
-            coreRef.current = fresh
-            // The renderer still holds the rows it drew for the old screen and reuses them by position: a resize
-            // makes it rebuild every row (the terminal is empty here).
-            terminal.resize(columns, rows)
-            hostSizeRef.current = { columns, rows }
-            terminal.setThemeColors(terminalThemeColors(themeRef.current))
-            writeTerminal(screen)
-            displaySequenceRef.current = screenSequence
-            ackSequenceRef.current = screenSequence
-          })
+          replayEndRef.current = applyAttachedScreen(
+            event,
+            hostSizeRef.current ?? { columns, rows },
+            displaySequenceRef.current,
+            terminal,
+            (screen, sequence) => {
+              const screenSequence = normalizeSequence(sequence)
+              // The host's screen is authoritative on every attach: it replaces the whole terminal, so partial
+              // escape sequences, scrollback and the cells of the old screen cannot leak across attachments.
+              const fresh = newCoreRef.current?.()
+              if (!fresh) throw new Error("terminal renderer is not ready")
+              fresh.init(columns, rows)
+              terminal.bridge = fresh
+              core.dispose()
+              coreRef.current = fresh
+              // The renderer still holds the rows it drew for the old screen and reuses them by position: a resize
+              // makes it rebuild every row (the terminal is empty here).
+              terminal.resize(columns, rows)
+              hostSizeRef.current = { columns, rows }
+              terminal.setThemeColors(terminalThemeColors(themeRef.current))
+              writeTerminal(screen)
+              displaySequenceRef.current = screenSequence
+              ackSequenceRef.current = screenSequence
+            },
+          )
         } catch {
           setPhaseValue("transport-error")
           setError("The terminal screen could not be restored. Reconnect and try again.")
@@ -916,7 +963,11 @@ export function useTerminalConnection({
           setNotice("The keys typed while the terminal was connecting were not sent: you can only watch it.")
         } else if (keys) {
           // The warning stays up when only the first part goes out: the line on the prompt is incomplete.
-          setNotice(cut ? "Too much was typed while connecting; only the first part was sent. Check it before pressing Enter." : "")
+          setNotice(
+            cut
+              ? "Too much was typed while connecting; only the first part was sent. Check it before pressing Enter."
+              : "",
+          )
           void apiRef.current
             ?.sendInput(connectionID, keys)
             .then(checkResult)
@@ -956,7 +1007,11 @@ export function useTerminalConnection({
           } else if (data.byteLength) {
             writeTerminal(data)
           }
-          history.output({ channel: event.channel ?? 1, start: current !== null && compareSequence(start, current) < 0 ? current : start, data })
+          history.output({
+            channel: event.channel ?? 1,
+            start: current !== null && compareSequence(start, current) < 0 ? current : start,
+            data,
+          })
           displaySequenceRef.current = next
           acknowledge(connectionID, next)
           if (replayEndRef.current !== null && compareSequence(next, replayEndRef.current) >= 0) {
@@ -1101,26 +1156,29 @@ export function useTerminalConnection({
     setMobileModifiers(next)
   }, [])
 
-  const sendMobileKey = useCallback((key: MobileKey) => {
-    if (!terminalRef.current || inputLocked()) return
-    const modifiers = mobileModifiersRef.current
-    mobileModifiersRef.current = noMobileModifiers
-    setMobileModifiers(noMobileModifiers)
-    const sequence = mobileKeySequence(key, coreRef.current?.cursorKeysApp() ?? false, modifiers)
-    if (holdsInput(phaseRef.current)) {
-      holdInput(new TextEncoder().encode(sequence))
-      return
-    }
-    const browser = apiRef.current
-    if (!browser || !connectionIDRef.current) {
-      setNotice("Input could not be sent. Reconnecting will not close the remote process.")
-      return
-    }
-    void browser
-      .sendInput(connectionIDRef.current, new TextEncoder().encode(sequence))
-      .then(checkResult)
-      .catch(() => setNotice("Input could not be sent. Reconnecting will not close the remote process."))
-  }, [holdInput])
+  const sendMobileKey = useCallback(
+    (key: MobileKey) => {
+      if (!terminalRef.current || inputLocked()) return
+      const modifiers = mobileModifiersRef.current
+      mobileModifiersRef.current = noMobileModifiers
+      setMobileModifiers(noMobileModifiers)
+      const sequence = mobileKeySequence(key, coreRef.current?.cursorKeysApp() ?? false, modifiers)
+      if (holdsInput(phaseRef.current)) {
+        holdInput(new TextEncoder().encode(sequence))
+        return
+      }
+      const browser = apiRef.current
+      if (!browser || !connectionIDRef.current) {
+        setNotice("Input could not be sent. Reconnecting will not close the remote process.")
+        return
+      }
+      void browser
+        .sendInput(connectionIDRef.current, new TextEncoder().encode(sequence))
+        .then(checkResult)
+        .catch(() => setNotice("Input could not be sent. Reconnecting will not close the remote process."))
+    },
+    [holdInput],
+  )
 
   const focus = useCallback(() => terminalRef.current?.element.querySelector("textarea")?.focus(), [])
   const find = useCallback(
@@ -1149,7 +1207,9 @@ export function useTerminalConnection({
   const controlRecording = useCallback(async (action: "record-start" | "record-stop"): Promise<string | undefined> => {
     const browser = apiRef.current
     if (!browser || !connectionIDRef.current) return "connection_closed"
-    const reply = await browser.recordingControl(connectionIDRef.current, action).catch(() => ({ error: "connection_closed", result: undefined }))
+    const reply = await browser
+      .recordingControl(connectionIDRef.current, action)
+      .catch(() => ({ error: "connection_closed", result: undefined }))
     if (reply.error) return reply.error
     // The "recording" event follows for every attached client; start answers the state at once.
     if (action === "record-start") setRecording(validRecording((reply.result as { recording?: unknown })?.recording))

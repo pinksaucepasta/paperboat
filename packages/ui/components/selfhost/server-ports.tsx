@@ -113,9 +113,7 @@ export function ClosedPorts({ ports }: { ports: ServerPorts }) {
       </p>
       {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "pbh install"} />}
       {closedPorts(rules).length === 0 && (
-        <p className="text-muted-foreground">
-          Optional: the node works without {them}.
-        </p>
+        <p className="text-muted-foreground">Optional: the node works without {them}.</p>
       )}
     </div>
   )
@@ -141,7 +139,12 @@ export function ServerPortsSection({ source, server }: { source: Selfhost; serve
             "Not checked yet"
           )}
         </p>
-        <Button variant="secondary" size="lg" disabled={check.isPending || !source.manage} onClick={() => check.mutate()}>
+        <Button
+          variant="secondary"
+          size="lg"
+          disabled={check.isPending || !source.manage}
+          onClick={() => check.mutate()}
+        >
           Check again
         </Button>
       </div>

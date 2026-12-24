@@ -27,7 +27,11 @@ export function TerminalThemeSection() {
           ) : (
             <>
               This browser uses {nameOf(choice)}.{" "}
-              <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => choose(null)}>
+              <button
+                type="button"
+                className="underline underline-offset-2 hover:text-foreground"
+                onClick={() => choose(null)}
+              >
                 Use account default
               </button>
             </>
@@ -36,7 +40,14 @@ export function TerminalThemeSection() {
       >
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button id="terminal-theme" variant="outline" disabled={!signedIn || save.isPending} className="w-full justify-start gap-2.5 sm:w-48" />}
+            render={
+              <Button
+                id="terminal-theme"
+                variant="outline"
+                disabled={!signedIn || save.isPending}
+                className="w-full justify-start gap-2.5 sm:w-48"
+              />
+            }
           >
             <TerminalThemeSwatch theme={resolveTerminalTheme(current, appearance)} />
             {nameOf(current)}

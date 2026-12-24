@@ -13,28 +13,26 @@ const versus = compares.filter((item) => compare.includes(item.slug))
 
 <section class="section section-rule" aria-labelledby="related-title">
   <div class="wrap cols">
-    <h2 class="h2" id="related-title">Related</h2>
+    <h2 class="h2" id="related-title">
+      Related
+    </h2>
     <ul class="related">
-      {
-        items.map((item) => (
-          <li>
-            <a href={`/features/${item.slug}/`}>
-              <span class="name">{item.name}</span>
-              <span class="line">{item.line}</span>
-            </a>
-          </li>
-        ))
-      }
-      {
-        versus.map((item) => (
-          <li>
-            <a href={`/compare/${item.slug}/`}>
-              <span class="name">Paperboat vs {item.label}</span>
-              <span class="line">{item.tagline}</span>
-            </a>
-          </li>
-        ))
-      }
+      {items.map((item) => (
+        <li>
+          <a href={`/features/${item.slug}/`}>
+            <span class="name">{item.name}</span>
+            <span class="line">{item.line}</span>
+          </a>
+        </li>
+      ))}
+      {versus.map((item) => (
+        <li>
+          <a href={`/compare/${item.slug}/`}>
+            <span class="name">Paperboat vs {item.label}</span>
+            <span class="line">{item.tagline}</span>
+          </a>
+        </li>
+      ))}
     </ul>
   </div>
 </section>

@@ -9,7 +9,13 @@ const icons: Record<string, React.ReactNode> = {
 }
 
 /** A banner as the console draws it (console/components/announcement-banner.tsx). */
-export function BannerPreview({ title, body, link, severity, dismissible }: Shown & { severity: string; dismissible: boolean }) {
+export function BannerPreview({
+  title,
+  body,
+  link,
+  severity,
+  dismissible,
+}: Shown & { severity: string; dismissible: boolean }) {
   return (
     <div className="flex items-start gap-3 rounded-lg bg-surface px-4 py-2.5 text-sm" data-preview="banner">
       <span className="flex h-[1lh] items-center">{icons[severity]}</span>
@@ -18,7 +24,9 @@ export function BannerPreview({ title, body, link, severity, dismissible }: Show
         {body && <span className="text-muted-foreground"> {body}</span>}
         {link && <span className="ml-3 font-medium whitespace-nowrap underline underline-offset-4">Learn more</span>}
       </p>
-      {dismissible && <XIcon aria-label="Users can close it" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+      {dismissible && (
+        <XIcon aria-label="Users can close it" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      )}
     </div>
   )
 }

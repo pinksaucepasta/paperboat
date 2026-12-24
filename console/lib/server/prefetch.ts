@@ -115,7 +115,11 @@ export async function prefetchMaintenance(): Promise<Maintenance | undefined> {
   return (await request()).state.maintenance
 }
 
-function seed(queryClient: QueryClient, workspace: string, { me, workspaces, billing, clientConfig, announcements }: Session) {
+function seed(
+  queryClient: QueryClient,
+  workspace: string,
+  { me, workspaces, billing, clientConfig, announcements }: Session,
+) {
   if (me) queryClient.setQueryData(queryKeys.me, me)
   if (clientConfig) queryClient.setQueryData(queryKeys.clientConfig, clientConfig)
   if (announcements) queryClient.setQueryData(queryKeys.announcements, announcements)
@@ -142,7 +146,10 @@ export type PageRead = {
 export type PageReads = (workspace: string, search: URLSearchParams) => PageRead[]
 
 /** One machine, as machineQuery keeps it. */
-export const readMachine = (id: string): PageRead => ({ key: queryKeys.machine(id), path: `machines/${encodeURIComponent(id)}` })
+export const readMachine = (id: string): PageRead => ({
+  key: queryKeys.machine(id),
+  path: `machines/${encodeURIComponent(id)}`,
+})
 
 /** Where the wait for changes starts (lib/presence-live.ts), read with a page that shows which machines are online. */
 export const readGeneration: PageRead = { key: queryKeys.presence, path: "machines/events", field: "generation" }

@@ -64,7 +64,14 @@ function useMachineMenu(machine: Machine) {
       ? [{ kind: "item" as const, label: "Copy address", icon: CopyIcon, onSelect: copy(hostname, "Address") }]
       : []),
     ...(machine.assigned_ip
-      ? [{ kind: "item" as const, label: "Copy computer IP", icon: CopyIcon, onSelect: copy(machine.assigned_ip, "Computer IP") }]
+      ? [
+          {
+            kind: "item" as const,
+            label: "Copy computer IP",
+            icon: CopyIcon,
+            onSelect: copy(machine.assigned_ip, "Computer IP"),
+          },
+        ]
       : []),
     ...(phone
       ? [{ kind: "item" as const, label: "Copy phone IP", icon: CopyIcon, onSelect: copy(phone, "Phone IP") }]
@@ -129,12 +136,5 @@ export function MachineRowMenus({
   row: (actions: React.ReactNode) => React.ReactElement
 }) {
   const { entries, dialogs } = useMachineMenu(machine)
-  return (
-    <RowMenus
-      label={`Actions for ${machine.alias}`}
-      entries={entries}
-      dialogs={dialogs}
-      row={row}
-    />
-  )
+  return <RowMenus label={`Actions for ${machine.alias}`} entries={entries} dialogs={dialogs} row={row} />
 }

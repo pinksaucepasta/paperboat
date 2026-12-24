@@ -7,7 +7,12 @@ import { cn } from "@/lib/utils"
 export function OneLine({ children, className }: { children: React.ReactNode; className?: string }) {
   const [open, setOpen] = useState(false)
   return (
-    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("block max-w-full min-w-0 text-left", open ? "wrap-anywhere" : "truncate", className)}>
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={() => setOpen(!open)}
+      className={cn("block max-w-full min-w-0 text-left", open ? "wrap-anywhere" : "truncate", className)}
+    >
       {children}
     </button>
   )

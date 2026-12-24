@@ -9,11 +9,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={`h-full antialiased ${fontClasses}`}
-    >
+    <html lang="en" suppressHydrationWarning className={`h-full antialiased ${fontClasses}`}>
       {/* The installation's public settings, before the app's own scripts read them. */}
       <head>
         {/* eslint-disable-next-line @next/next/no-sync-scripts -- it must run before the app does */}

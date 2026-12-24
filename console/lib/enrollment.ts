@@ -25,7 +25,8 @@ export type EnrollmentState =
 /** `failure_code`: why pairing was refused, for failed_retryable (e.g. machine_limit_reached). */
 export type Enrollment = Omit<Schemas["MachineEnrollment"], "state"> & { state: EnrollmentState }
 
-type EnrollmentStart = Enrollment & Pick<Schemas["MachineEnrollmentStart"], "bootstrap_token" | "bootstrap_command" | "server_url">
+type EnrollmentStart = Enrollment &
+  Pick<Schemas["MachineEnrollmentStart"], "bootstrap_token" | "bootstrap_command" | "server_url">
 
 /** States after which the enrollment will not progress on its own. */
 export const finishedStates = new Set<EnrollmentState>([
@@ -45,7 +46,17 @@ const reservedNames = new Set(
   ),
 )
 
-const transliterations: Record<string, string> = { ß: "ss", æ: "ae", œ: "oe", ø: "o", ł: "l", đ: "d", ð: "d", þ: "th", ı: "i" }
+const transliterations: Record<string, string> = {
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+  ø: "o",
+  ł: "l",
+  đ: "d",
+  ð: "d",
+  þ: "th",
+  ı: "i",
+}
 
 /** Sanitizes like the server (shared/machinename.Sanitize): lowercase, accents dropped, apostrophes
  * dropped, other runs of characters become one dash ("Zoë's Mac" → "zoes-mac"). */
@@ -85,20 +96,33 @@ export type Installer = { url: string; variables: string[][] }
 /** The same from the client configuration. */
 export const installerOf = (config: Schemas["ClientConfiguration"]): Installer => ({
   url: config.installer_base_url.replace(/\/+$/, ""),
-  variables: [["PB_SERVER", config.installer_server_url], ["PB_VERSION", config.installer_version]].filter((v): v is string[] => Boolean(v[1])),
+  variables: [
+    ["PB_SERVER", config.installer_server_url],
+    ["PB_VERSION", config.installer_version],
+  ].filter((v): v is string[] => Boolean(v[1])),
 })
 
 /** The server publishes `curl -fsSL <installer> | [PB_SERVER='…' PB_VERSION='…'] sh`: its parts, for either shell. */
 export function installerFrom(bootstrapCommand: string | undefined): Installer | undefined {
   const url = bootstrapCommand?.match(/https:\/\/[^\s'"|]+/)?.[0]
-  return url ? { url, variables: Array.from(bootstrapCommand!.matchAll(/(PB_[A-Z]+)='([^']*)'/g), ([, key, value]) => [key, value]) } : undefined
+  return url
+    ? {
+        url,
+        variables: Array.from(bootstrapCommand!.matchAll(/(PB_[A-Z]+)='([^']*)'/g), ([, key, value]) => [key, value]),
+      }
+    : undefined
 }
 
 /**
  * One address for both shells (it serves install.sh to curl and install.ps1 to PowerShell). The same token goes to
  * either one in the installer's environment, never in a URL: `PB_TOKEN` and, for a chosen name, `PB_NAME`.
  */
-export function installCommand({ url, variables: server }: Installer, shell: Shell, token?: string, name?: string): string {
+export function installCommand(
+  { url, variables: server }: Installer,
+  shell: Shell,
+  token?: string,
+  name?: string,
+): string {
   const variables = [...server, ...(token ? [["PB_TOKEN", token], ...(name ? [["PB_NAME", name]] : [])] : [])]
   return shell === "posix"
     ? `curl -fsSL ${url} | ${variables.map(([key, value]) => `${key}='${value}' `).join("")}sh`

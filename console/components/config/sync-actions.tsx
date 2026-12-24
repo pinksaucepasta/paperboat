@@ -49,9 +49,7 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
           label="Syncing is waiting for you"
           description="Read what syncing keeps in the repository, then accept."
         >
-          <Button onClick={() => setDialog("terms")}>
-            Review and accept
-          </Button>
+          <Button onClick={() => setDialog("terms")}>Review and accept</Button>
         </SettingRow>
       )}
       {waiting && (

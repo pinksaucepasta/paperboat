@@ -106,7 +106,11 @@ const api = createServer((request, response) => {
       role: "user",
       workos_subject: "sub_1",
     },
-    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] },
+    workspaces: {
+      items: [
+        { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
+      ],
+    },
     "billing/workspaces/personal": billing(),
     usage: usage(),
     machines: { items: [], pagination: PAGE, total: 0, next_cursor: "" },
@@ -206,7 +210,11 @@ try {
           return { title: "", text: "", clipped: true }
         }
         // Settled: one card (the page swap holds copies for a moment) with its split loaded.
-        for (let i = 0; i < 80 && ((await liveCard.count()) !== 1 || (await liveCard.locator("[data-slot=skeleton]").count())); i++)
+        for (
+          let i = 0;
+          i < 80 && ((await liveCard.count()) !== 1 || (await liveCard.locator("[data-slot=skeleton]").count()));
+          i++
+        )
           await home.waitForTimeout(250)
         const out = await liveCard.evaluate((node) => {
           const card = node.parentElement

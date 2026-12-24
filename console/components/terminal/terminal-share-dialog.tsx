@@ -35,13 +35,7 @@ import {
   AlertDialogTitle,
 } from "@/components/alert-dialog"
 import { Button } from "@/components/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -415,7 +409,10 @@ function JoiningInfo({
             value={String(expiresIn)}
             label={hours > 0 ? (hours === 1 ? "About an hour" : `${hours} more hours`) : expiryLabels[expiresIn]}
             disabled={change.isPending}
-            options={([3600, 28800, 86400] as const).map((value) => ({ value: String(value), label: expiryLabels[value] }))}
+            options={([3600, 28800, 86400] as const).map((value) => ({
+              value: String(value),
+              label: expiryLabels[value],
+            }))}
             onChange={(value) => rotate({ expiresIn: Number(value) as Expiry })}
           />
         </Field>
@@ -443,13 +440,12 @@ function CopyField({ label, value }: { label: string; value: string }) {
 /** The dialog's one main action. With `access` anyone may join, so the invite carries the code; named people and teams sign in, so the link is all they need. */
 function InviteButton({ session, access, now }: { session: TerminalSession; access?: CodeAccess; now: number }) {
   const code = useKnownCode(session.id, access)
-  const { copied, copy } = useCopy(access ? inviteText(session, code, access.expires_at) : inviteText(session), "Invite copied")
+  const { copied, copy } = useCopy(
+    access ? inviteText(session, code, access.expires_at) : inviteText(session),
+    "Invite copied",
+  )
   return (
-    <Button
-      size="lg"
-      disabled={access && (!code || !codeIsLive(access, now))}
-      onClick={copy}
-    >
+    <Button size="lg" disabled={access && (!code || !codeIsLive(access, now))} onClick={copy}>
       {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
       Copy invite
     </Button>

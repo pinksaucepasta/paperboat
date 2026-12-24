@@ -45,7 +45,10 @@ export function Maintenance() {
           ]}
         />
       ) : (
-        <p className="max-w-prose text-sm text-muted-foreground">For emergencies. Nothing works for users until you switch it off, and everything says why. Direct connections between computers that are already open stay open.</p>
+        <p className="max-w-prose text-sm text-muted-foreground">
+          For emergencies. Nothing works for users until you switch it off, and everything says why. Direct connections
+          between computers that are already open stay open.
+        </p>
       )}
       {s.servers_on_by_file.length > 0 && (
         <p className="max-w-prose text-sm text-muted-foreground">
@@ -63,10 +66,23 @@ function localInput(iso: string | null | undefined, now: number): string {
   return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 }
 
-const put = (h: Parameters<typeof operatorAction>[2], body: Schemas["MaintenanceInput"]) => operatorAction("PUT", "/v1/admin/maintenance", h, body)
+const put = (h: Parameters<typeof operatorAction>[2], body: Schemas["MaintenanceInput"]) =>
+  operatorAction("PUT", "/v1/admin/maintenance", h, body)
 
 /** The text and the expected end, asked when it is switched on and when they are changed. */
-function NoticeDialog({ status, confirmName, trigger, ...dialog }: { status?: Status; confirmName?: string; title: string; description: string; submitLabel: string; trigger: (open: () => void) => React.ReactNode }) {
+function NoticeDialog({
+  status,
+  confirmName,
+  trigger,
+  ...dialog
+}: {
+  status?: Status
+  confirmName?: string
+  title: string
+  description: string
+  submitLabel: string
+  trigger: (open: () => void) => React.ReactNode
+}) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState("")
   const [end, setEnd] = useState("")
@@ -91,7 +107,15 @@ function NoticeDialog({ status, confirmName, trigger, ...dialog }: { status?: St
         run={(h) => put(h, { on: true, text: text.trim(), expected_end: expected || null })}
       >
         <TextField label="What people read" optional value={text} onChange={setText} maxLength={500} />
-        <TextField label="Expected back" optional type="datetime-local" value={end} onChange={setEnd} wrong={expected === undefined} hint={expected === undefined ? "Pick a time in the future." : "Only shown. It never ends by itself."} />
+        <TextField
+          label="Expected back"
+          optional
+          type="datetime-local"
+          value={end}
+          onChange={setEnd}
+          wrong={expected === undefined}
+          hint={expected === undefined ? "Pick a time in the future." : "Only shown. It never ends by itself."}
+        />
       </ActionDialog>
     </>
   )

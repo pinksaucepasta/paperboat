@@ -48,7 +48,8 @@ import { ErrorMessage } from "@/components/error-reference"
 export function TeamSecurity({ team, names }: { team: Team; names: Map<string, string> }) {
   const identity = useApiQuery(identityQuery(team.team_id))
   if (identity.isPending) return <SecuritySkeleton />
-  if (identity.isError) return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
+  if (identity.isError)
+    return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
   const data = identity.data
   const needs = (what: string, addon: string) => (
     <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
@@ -117,14 +118,24 @@ function State({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 }
 
 const ready = (state: string) => state === "active" || state === "verified" || state === "linked"
-const domainStates: Record<string, string> = { verified: "Verified", pending: "Waiting for DNS", failed: "Couldn’t be verified" }
+const domainStates: Record<string, string> = {
+  verified: "Verified",
+  pending: "Waiting for DNS",
+  failed: "Couldn’t be verified",
+}
 
 function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
   const domains = identity.sso.domains
   return (
     <Section
       title="Email domains"
-      action={identity.can_manage && <PortalButton team={team} intent="domain_verification">Verify a domain</PortalButton>}
+      action={
+        identity.can_manage && (
+          <PortalButton team={team} intent="domain_verification">
+            Verify a domain
+          </PortalButton>
+        )
+      }
     >
       <EmailDomainsAbout />
       {domains.length ? (
@@ -218,7 +229,13 @@ function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIde
   return (
     <Section
       title="Single sign-on"
-      action={identity.can_manage && <PortalButton team={team} intent="sso">{connected ? "Edit SSO" : "Set up SSO"}</PortalButton>}
+      action={
+        identity.can_manage && (
+          <PortalButton team={team} intent="sso">
+            {connected ? "Edit SSO" : "Set up SSO"}
+          </PortalButton>
+        )
+      }
     >
       <Row label="Identity provider">
         {sso.connections.length ? (
@@ -337,7 +354,8 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
         <div className="flex flex-1 basis-60 flex-col gap-0.5">
           <span>Exempt from SSO</span>
           <span className="text-xs text-muted-foreground">
-            Up to {identity.sso.exempt_max} members who can still sign in without SSO, for when the identity provider is down.
+            Up to {identity.sso.exempt_max} members who can still sign in without SSO, for when the identity provider is
+            down.
           </span>
         </div>
         {identity.can_manage && exempt.length < identity.sso.exempt_max && others.length > 0 && (
@@ -418,7 +436,9 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
             </span>
           </Row>
           <Row label="Last sync">{directory.synced_at ? time.dateTime(directory.synced_at) : "Not yet"}</Row>
-          {directory.error && <p className="border-b border-divider py-3 text-sm text-destructive">{directory.error}</p>}
+          {directory.error && (
+            <p className="border-b border-divider py-3 text-sm text-destructive">{directory.error}</p>
+          )}
           <Toggle
             label="Only people in mapped groups"
             description="Only members of a group below that gives a role join the team."
@@ -435,7 +455,10 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
                   value={group.role}
                   disabled={!identity.can_manage || change.isPending}
                   onChange={(event) =>
-                    change.mutate({ roles: { ...current, [group.id]: event.target.value }, mappedOnly: directory.mapped_only })
+                    change.mutate({
+                      roles: { ...current, [group.id]: event.target.value },
+                      mappedOnly: directory.mapped_only,
+                    })
                   }
                 >
                   <option value="">No role</option>

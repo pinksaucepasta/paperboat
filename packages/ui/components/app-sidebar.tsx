@@ -18,13 +18,7 @@ import {
 } from "@/components/ui/sidebar"
 
 /** `navigation` and `userMenu` are passed in so the server layout owns their Suspense boundaries. */
-export function AppSidebar({
-  navigation,
-  userMenu,
-}: {
-  navigation: React.ReactNode
-  userMenu: React.ReactNode
-}) {
+export function AppSidebar({ navigation, userMenu }: { navigation: React.ReactNode; userMenu: React.ReactNode }) {
   const { setOpenMobile } = useSidebar()
   return (
     <Sidebar>

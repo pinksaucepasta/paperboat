@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test"
-import { currentPlanRows, productRows, seatsUsedLabel, yearlySaving, type BillingProduct, type BillingWorkspace } from "@/lib/billing"
+import {
+  currentPlanRows,
+  productRows,
+  seatsUsedLabel,
+  yearlySaving,
+  type BillingProduct,
+  type BillingWorkspace,
+} from "@/lib/billing"
 
 // The team header showed "2 of 10 seats used (of 10,000 max)": the seat cap is not something a customer plans around.
 test("the seat line names seats used and bought, never the seat cap", () => {
@@ -34,7 +41,14 @@ const free = {
 const values = (rows: { label: string; value: string }[]) => rows.map(({ value }) => value)
 
 test("the current plan shows what is used of it", () => {
-  expect(values(currentPlanRows(free))).toEqual(["1.0 GB of 5.0 GB used", "10 Mbit/s", "2 of 100", "0 of 3", "0 of 4", "0 of 0"])
+  expect(values(currentPlanRows(free))).toEqual([
+    "1.0 GB of 5.0 GB used",
+    "10 Mbit/s",
+    "2 of 100",
+    "0 of 3",
+    "0 of 4",
+    "0 of 0",
+  ])
 })
 
 test("a plan card shows the server's limits in the same rows", () => {
@@ -62,6 +76,8 @@ test("the yearly saving comes from one plan's two verified prices", () => {
   expect(yearlySaving(undefined, "personal_subscription")).toBeUndefined()
   expect(yearlySaving([pro[0]], "personal_subscription")).toBeUndefined()
   expect(yearlySaving([pro[0], price("personal_subscription", "year", null)], "personal_subscription")).toBeUndefined()
-  expect(yearlySaving([pro[0], price("personal_subscription", "year", 8000, false)], "personal_subscription")).toBeUndefined()
+  expect(
+    yearlySaving([pro[0], price("personal_subscription", "year", 8000, false)], "personal_subscription"),
+  ).toBeUndefined()
   expect(yearlySaving([pro[0], price("personal_subscription", "year", 9600)], "personal_subscription")).toBeUndefined()
 })

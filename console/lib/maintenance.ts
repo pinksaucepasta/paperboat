@@ -9,7 +9,9 @@ export async function maintenanceFrom(response: Response): Promise<Maintenance |
   const body = (await response
     .clone()
     .json()
-    .catch(() => null)) as { error?: { code?: unknown; details?: { text?: unknown; expected_end?: unknown } | null } } | null
+    .catch(() => null)) as {
+    error?: { code?: unknown; details?: { text?: unknown; expected_end?: unknown } | null }
+  } | null
   if (body?.error?.code !== "maintenance") return
   const { text, expected_end: end } = body.error.details ?? {}
   const seconds = Number(response.headers.get("retry-after"))
@@ -69,7 +71,10 @@ export function askNow(): Promise<void> {
 async function ask() {
   clearTimeout(timer)
   // Any path would do; this one needs no account and is the same small answer for everybody.
-  const response = await fetch("/api/v1/client-configuration", { cache: "no-store", signal: AbortSignal.timeout(30_000) }).catch(() => undefined)
+  const response = await fetch("/api/v1/client-configuration", {
+    cache: "no-store",
+    signal: AbortSignal.timeout(30_000),
+  }).catch(() => undefined)
   const still = response && (await maintenanceFrom(response))
   // Only the server's own answer says that it is over: not silence, nor a refusal of something in between.
   if (response?.status === 200) return set(undefined)

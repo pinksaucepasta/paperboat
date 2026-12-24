@@ -47,7 +47,10 @@ export function UserMenu() {
         help.length > 0 && (
           <>
             {help.map(({ id, title, icon: Icon, href, page }) => (
-              <DropdownMenuItem key={id} render={<a href={href} {...(page && { target: "_blank", rel: "noopener noreferrer" })} />}>
+              <DropdownMenuItem
+                key={id}
+                render={<a href={href} {...(page && { target: "_blank", rel: "noopener noreferrer" })} />}
+              >
                 <Icon /> {title}
                 {page && <ArrowSquareOutIcon aria-hidden className="ml-auto text-muted-foreground" />}
               </DropdownMenuItem>

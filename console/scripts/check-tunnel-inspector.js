@@ -29,7 +29,10 @@
     [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === label)
   const rows = () => [...document.querySelectorAll("[data-capture-id]")]
   const ids = () => rows().map((row) => row.getAttribute("data-capture-id"))
-  const listed = () => rows().map((row) => row.innerText.replace(/\s+/g, " ").slice(0, 60)).join(" | ")
+  const listed = () =>
+    rows()
+      .map((row) => row.innerText.replace(/\s+/g, " ").slice(0, 60))
+      .join(" | ")
   const switchFor = (label) =>
     [...document.querySelectorAll("label")].find((l) => l.textContent.trim() === label)?.querySelector("[role=switch]")
   // Accept-Language is one of the few headers a no-cors fetch may set; it carries the tag so the
@@ -42,12 +45,15 @@
       unsent.push(`${path}: ${error.message}`)
     })
 
-  const ready = await until(() => section() || ["Not allowed", "Machine offline", "Machine needs an update", "Tunnel ended"].includes(state()), 30000)
+  const ready = await until(
+    () => section() || ["Not allowed", "Machine offline", "Machine needs an update", "Tunnel ended"].includes(state()),
+    30000,
+  )
   pass("page connects or shows a clear state", Boolean(ready), state() ?? section()?.dataset.inspectorPhase ?? "")
   if (!section()) {
     // The check is run on a live tunnel the account owns: a state instead of the list is a failure.
     pass("inspector reaches the live list", false, state() ?? "no state")
-    return console.table(steps), steps
+    return (console.table(steps), steps)
   }
   const capture = switchFor("Capture")
   const wasOn = capture?.getAttribute("aria-checked") === "true"
@@ -64,7 +70,7 @@
   }
   if (!host) {
     pass("window.__tunnelHost set (needed to send traffic)", false)
-    return console.table(steps), steps
+    return (console.table(steps), steps)
   }
   const tag = `pbcheck-${Date.now()}`
   await hit(`/${tag}/a`, { "Accept-Language": `${tag}-lang` })
@@ -73,14 +79,14 @@
   pass("requests reach the tunnel", unsent.length === 0, unsent.join("; "))
   pass("requests arrive live", Boolean(live), live ? "" : `listed: ${listed() || "nothing"}`)
   // The rest needs those rows; stop here and leave capture on so the machine's own list can be read.
-  if (!live) return console.table(steps), steps
+  if (!live) return (console.table(steps), steps)
   await sleep(3000)
   pass("no duplicate rows after several polls", new Set(ids()).size === ids().length, `${ids().length} rows`)
 
   const search = document.querySelector('input[placeholder="Search path, headers, body"]')
   if (!search) {
     pass("the page has the search field", false, "is this console older than the check?")
-    return console.table(steps), steps
+    return (console.table(steps), steps)
   }
   // The filter is a deferred value: it applies when React gets to it.
   type(search, `${tag}/b`)
@@ -89,12 +95,19 @@
   type(search, "")
   await until(() => rows().length >= 2, 5000)
   button("Filter")?.click()
-  const item = (role, name) => until(() => [...document.querySelectorAll(`[role=${role}]`)].find((el) => el.textContent.trim() === name), 5000)
+  const item = (role, name) =>
+    until(() => [...document.querySelectorAll(`[role=${role}]`)].find((el) => el.textContent.trim() === name), 5000)
   ;(await item("menuitem", "Status"))?.click()
   ;(await item("menuitemradio", "5xx"))?.click()
-  pass("the status filter shows as a chip", Boolean(await until(() => document.querySelector('[data-filter="status"][data-filter-value="5xx"]'), 5000)))
+  pass(
+    "the status filter shows as a chip",
+    Boolean(await until(() => document.querySelector('[data-filter="status"][data-filter-value="5xx"]'), 5000)),
+  )
   await sleep(300)
-  pass("status filter hides 2xx rows", rows().every((row) => /\b5\d\d\b/.test(row.innerText)))
+  pass(
+    "status filter hides 2xx rows",
+    rows().every((row) => /\b5\d\d\b/.test(row.innerText)),
+  )
   document.querySelector('button[aria-label="Remove Status filter"]')?.click()
   await until(() => rows().length >= 2, 5000)
 

@@ -3,7 +3,12 @@ import { ApiError } from "@/lib/api"
 import { Button } from "@/components/button"
 import { ErrorMessage } from "@/components/error-reference"
 
-const limitCodes = new Set(["machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached"])
+const limitCodes = new Set([
+  "machine_limit_reached",
+  "tunnel_limit_reached",
+  "browser_terminal_limit_reached",
+  "raw_tunnels_limit_reached",
+])
 
 export const isLimitReached = (error: unknown): error is ApiError =>
   error instanceof ApiError && limitCodes.has(error.code)

@@ -61,7 +61,8 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
 
 /** Whether this server's list has what an entry needs. */
 export const served = (entry: { title: string; feature?: string; without?: string }, features: string[] | undefined) =>
-  (!entry.feature || (features?.includes(entry.feature) ?? false)) && !(entry.without && features?.includes(entry.without))
+  (!entry.feature || (features?.includes(entry.feature) ?? false)) &&
+  !(entry.without && features?.includes(entry.without))
 
 /** API tokens are a tab of Access; ⌘K opens it by name like a page. */
 export const apiTokensPage = { href: "/access?tab=tokens", title: "API tokens", icon: LockKeyIcon } as const

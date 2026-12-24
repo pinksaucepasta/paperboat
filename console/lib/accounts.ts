@@ -30,8 +30,10 @@ const refusals: Record<string, string> = {
   wrong_code: "Wrong code.",
   sign_in_expired: "This sign-in took too long. Start again.",
   provider_refused: "The provider refused the sign-in.",
-  email_belongs_to_account: "This email has an account. Sign in with its password, then connect the provider under Account.",
-  provider_email_unconfirmed: "The provider has not confirmed your email address. Confirm it there and try again, or ask your admin to trust this provider's addresses.",
+  email_belongs_to_account:
+    "This email has an account. Sign in with its password, then connect the provider under Account.",
+  provider_email_unconfirmed:
+    "The provider has not confirmed your email address. Confirm it there and try again, or ask your admin to trust this provider's addresses.",
   provider_unreachable: "The sign-in provider did not answer. Try again, or tell your admin.",
   unauthenticated: "Your sign-in has ended. Sign in again.",
   csrf_failed: "This page is out of date. Reload it and try again.",
@@ -53,7 +55,10 @@ export async function accountCall<T>(method: "POST" | "PUT" | "DELETE", path: st
     body: body && JSON.stringify(body),
   })
   if (response.status === 204) return undefined as T
-  const parsed = (await response.json().catch(() => null)) as { data?: T; error?: { code?: string; message?: string; support_reference?: string } } | null
+  const parsed = (await response.json().catch(() => null)) as {
+    data?: T
+    error?: { code?: string; message?: string; support_reference?: string }
+  } | null
   if (!response.ok || !parsed) {
     const code = parsed?.error?.code ?? "unavailable"
     throw new ApiError(
@@ -90,7 +95,9 @@ const afterKey = "pb-after-sign-in"
  * can safely follow is taken.
  */
 export async function startProvider(providerId: string, purpose: "sign_in" | "connect", after: string) {
-  const { url } = await accountCall<{ url: string }>("POST", `providers/${encodeURIComponent(providerId)}/start`, { purpose })
+  const { url } = await accountCall<{ url: string }>("POST", `providers/${encodeURIComponent(providerId)}/start`, {
+    purpose,
+  })
   const target = new URL(url)
   if (target.protocol !== "https:" && target.protocol !== "http:")
     throw new ApiError(502, "invalid_response", "The provider's address is not a web address.")

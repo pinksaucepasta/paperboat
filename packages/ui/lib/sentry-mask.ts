@@ -58,7 +58,8 @@ const frames = (list: Frame): Frame =>
   }))
 
 /** Node system errors (ECONNREFUSED, ENOTFOUND) carry an upper-case `code` and a message with hosts and addresses: not authored. */
-const authored = (error: unknown) => /^[a-z][a-z0-9_]*$/.test(String((error as { code?: unknown } | undefined)?.code ?? ""))
+const authored = (error: unknown) =>
+  /^[a-z][a-z0-9_]*$/.test(String((error as { code?: unknown } | undefined)?.code ?? ""))
 
 /** The SDK's beforeSend: returns a fresh event holding only what is listed above, tagged with the error's reference. */
 export function maskEvent(event: ErrorEvent, hint?: EventHint): ErrorEvent {

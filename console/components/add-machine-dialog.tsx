@@ -77,7 +77,9 @@ export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpen
     <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(next) => !next && setSharing(false)}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="pr-8 wrap-anywhere">{team ? `Share a machine with ${team.name}` : "Add a machine"}</DialogTitle>
+          <DialogTitle className="pr-8 wrap-anywhere">
+            {team ? `Share a machine with ${team.name}` : "Add a machine"}
+          </DialogTitle>
         </DialogHeader>
         {team ? (
           <PickMachine team={team} onDone={() => onOpenChange(false)} />
@@ -144,11 +146,7 @@ function AddMachineChoices({
         </Link>
       )}
       {workspace.kind === "team" && (
-        <button
-          type="button"
-          onClick={onShare}
-          className={quietLink}
-        >
+        <button type="button" onClick={onShare} className={quietLink}>
           Share a machine you already have
         </button>
       )}
@@ -245,7 +243,12 @@ function AddMachine({
       <div className="flex flex-col items-center gap-3 py-6 text-center">
         <CheckCircleIcon weight="fill" className="size-10 text-success" />
         <p className="font-medium">Machine connected</p>
-        <Button size="lg" className="mt-1" nativeButton={false} render={<Link href={`/machines/${machineId}`} onClick={onDone} />}>
+        <Button
+          size="lg"
+          className="mt-1"
+          nativeButton={false}
+          render={<Link href={`/machines/${machineId}`} onClick={onDone} />}
+        >
           Open machine
         </Button>
       </div>
@@ -330,9 +333,14 @@ const machineLimit = new ApiError(
 )
 
 /** The same on a server without plans, where only its safety limit refuses. */
-const safetyLimit = new ApiError(409, "machine_limit_reached", "This server has no room for another machine. Remove machines you no longer use.", {
-  plan: "none",
-})
+const safetyLimit = new ApiError(
+  409,
+  "machine_limit_reached",
+  "This server has no room for another machine. Remove machines you no longer use.",
+  {
+    plan: "none",
+  },
+)
 
 function EnrollmentStatus({
   state,

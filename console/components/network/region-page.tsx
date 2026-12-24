@@ -70,7 +70,10 @@ export function RegionPage({ id }: { id?: string }) {
               <PageTitle>{region ? region.name : <Skeleton className="my-1 h-6 w-40" />}</PageTitle>
               {state && (
                 <span data-region-status={regionStateLabel[state]}>
-                  <HoverTip label={regionStateLabel[state]} content={<StatusDot online={state === "ready"} warn={state === "degraded"} />} />
+                  <HoverTip
+                    label={regionStateLabel[state]}
+                    content={<StatusDot online={state === "ready"} warn={state === "degraded"} />}
+                  />
                 </span>
               )}
               {region && manage && (
@@ -86,11 +89,7 @@ export function RegionPage({ id }: { id?: string }) {
               )}
             </div>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              {state ? (
-                <span className="font-mono text-xs">{id}</span>
-              ) : (
-                <Skeleton className="my-0.5 h-4 w-32" />
-              )}
+              {state ? <span className="font-mono text-xs">{id}</span> : <Skeleton className="my-0.5 h-4 w-32" />}
             </div>
           </div>
         )}
@@ -167,12 +166,7 @@ export function RegionPage({ id }: { id?: string }) {
         <RenameRegionDialog scope={scope} region={region} onClose={() => setDialog(undefined)} />
       )}
       {region && workspace && all.data && dialog === "add" && (
-        <AddServerDialog
-          source={source}
-          region={region}
-          servers={all.data}
-          onClose={() => setDialog(undefined)}
-        />
+        <AddServerDialog source={source} region={region} servers={all.data} onClose={() => setDialog(undefined)} />
       )}
       {region && dialog === "remove" && (
         <RemoveRegionAction

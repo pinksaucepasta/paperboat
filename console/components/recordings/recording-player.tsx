@@ -11,7 +11,12 @@ import { cn } from "@/lib/utils"
 import { EnvUnlock } from "@/components/environment/env-unlock"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { Player } from "@/components/recordings/player"
-import { RenameRecordingDialog, useRecordingNames, useRecordingTitle, useVaultUnlocked } from "@/components/recordings/recording-names"
+import {
+  RenameRecordingDialog,
+  useRecordingNames,
+  useRecordingTitle,
+  useVaultUnlocked,
+} from "@/components/recordings/recording-names"
 import { ShareRecordingDialog } from "@/components/recordings/share-recording"
 import { Button } from "@/components/button"
 import { ErrorMessage } from "@/components/error-reference"
@@ -33,7 +38,9 @@ export function RecordingPlayer({ id }: { id: string }) {
       ) : (
         load.phase === "loading" && (
           <p className="py-12 text-center text-sm text-muted-foreground" data-recording-loading>
-            {load.total ? `Loading the recording… ${formatBytes(load.received)} of ${formatBytes(load.total)}` : "Opening the recording…"}
+            {load.total
+              ? `Loading the recording… ${formatBytes(load.received)} of ${formatBytes(load.total)}`
+              : "Opening the recording…"}
           </p>
         )
       )}
@@ -48,7 +55,10 @@ function Page({ crumb, phase, children }: { crumb: string; phase: string; childr
         <CrumbLink href="/terminals?view=recordings">Recordings</CrumbLink>
         <Crumb>{crumb}</Crumb>
       </PageHeader>
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 md:px-8 md:py-8" data-recording-phase={phase}>
+      <main
+        className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 md:px-8 md:py-8"
+        data-recording-phase={phase}
+      >
         {children}
       </main>
     </>
@@ -72,7 +82,10 @@ function Replayed({ cast, answer }: Extract<ReplayLoad<OwnReplay>, { phase: "rea
     <Page crumb={title} phase="ready">
       <div className="flex flex-col gap-1" data-recording-exec={cast.exec ? "" : undefined}>
         <div className="group/title flex min-w-0 items-center gap-1">
-          <h1 className={cn("min-w-0 text-base font-medium wrap-anywhere", code && "font-mono text-sm")} data-recording-title="open">
+          <h1
+            className={cn("min-w-0 text-base font-medium wrap-anywhere", code && "font-mono text-sm")}
+            data-recording-title="open"
+          >
             {title}
           </h1>
           <Button
@@ -80,7 +93,7 @@ function Replayed({ cast, answer }: Extract<ReplayLoad<OwnReplay>, { phase: "rea
             size="icon-lg"
             aria-label="Rename"
             onClick={() => setRenaming(true)}
-            className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100"
+            className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
           >
             <PencilSimpleIcon className="size-4" />
           </Button>
@@ -92,7 +105,10 @@ function Replayed({ cast, answer }: Extract<ReplayLoad<OwnReplay>, { phase: "rea
         <p className="flex flex-wrap gap-x-1.5 text-sm text-muted-foreground">
           <span>
             {machine ? (
-              <Link href={`/machines/${encodeURIComponent(machineId)}`} className="hover:text-foreground hover:underline">
+              <Link
+                href={`/machines/${encodeURIComponent(machineId)}`}
+                className="hover:text-foreground hover:underline"
+              >
                 {machine.alias}
               </Link>
             ) : (
@@ -131,10 +147,25 @@ function Replayed({ cast, answer }: Extract<ReplayLoad<OwnReplay>, { phase: "rea
 function ReplayError({ error, retry }: { error: unknown; retry: () => void }) {
   const code = error instanceof ApiError ? error.code : ""
   // Waiting fixes these: the machine comes back, a link is re-issued, the connection is retried.
-  const retryable = ["machine_unavailable", "credential_expired", "connection_lost", "connection_failed", "recordings_unavailable", "too_many_pending", "network", "timeout"].includes(code) || !code
+  const retryable =
+    [
+      "machine_unavailable",
+      "credential_expired",
+      "connection_lost",
+      "connection_failed",
+      "recordings_unavailable",
+      "too_many_pending",
+      "network",
+      "timeout",
+    ].includes(code) || !code
   return (
-    <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground" data-recording-error={code || "failed"}>
-      <p><ErrorMessage error={error} message={recordingMessage(error)} /></p>
+    <div
+      className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground"
+      data-recording-error={code || "failed"}
+    >
+      <p>
+        <ErrorMessage error={error} message={recordingMessage(error)} />
+      </p>
       {retryable && (
         <Button variant="outline" onClick={retry}>
           Retry

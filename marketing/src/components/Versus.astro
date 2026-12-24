@@ -9,17 +9,15 @@ const { products } = Astro.props
 ---
 
 <ul class="versus">
-  {
-    products.map((product) => (
-      <li>
-        <a href={`/compare/${product.slug}/`}>
-          <b>{product.label}</b>
-          <span class="line">{product.tagline}</span>
-          <Icon name="arrow-right" class="link-arrow" />
-        </a>
-      </li>
-    ))
-  }
+  {products.map((product) => (
+    <li>
+      <a href={`/compare/${product.slug}/`}>
+        <b>{product.label}</b>
+        <span class="line">{product.tagline}</span>
+        <Icon name="arrow-right" class="link-arrow" />
+      </a>
+    </li>
+  ))}
 </ul>
 
 <style>

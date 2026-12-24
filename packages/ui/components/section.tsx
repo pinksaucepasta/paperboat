@@ -59,16 +59,31 @@ export function DangerZone({ children }: { children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-3" data-danger-zone>
       <SectionHeading title="Danger zone" className="text-destructive" />
-      <div className="flex flex-col divide-y divide-destructive/10 rounded-lg bg-destructive/5 dark:bg-destructive/10">{children}</div>
+      <div className="flex flex-col divide-y divide-destructive/10 rounded-lg bg-destructive/5 dark:bg-destructive/10">
+        {children}
+      </div>
     </section>
   )
 }
 
 /** A light chip with red text, on a faint red ground: what opens a confirmation. */
-export const dangerChip = "bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
+export const dangerChip =
+  "bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
 
 /** What goes, and a light chip with red text that opens the confirmation. */
-export function DangerRow({ title, description, action, disabled, onAction }: { title: string; description: React.ReactNode; action: string; disabled?: boolean; onAction: () => void }) {
+export function DangerRow({
+  title,
+  description,
+  action,
+  disabled,
+  onAction,
+}: {
+  title: string
+  description: React.ReactNode
+  action: string
+  disabled?: boolean
+  onAction: () => void
+}) {
   return (
     <div className="flex flex-wrap items-center gap-4 p-4">
       <div className="flex min-w-0 flex-1 basis-52 flex-col gap-0.5">
@@ -82,7 +97,15 @@ export function DangerRow({ title, description, action, disabled, onAction }: { 
   )
 }
 
-export function Row({ label, htmlFor, children }: { label: React.ReactNode; htmlFor?: string; children: React.ReactNode }) {
+export function Row({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: React.ReactNode
+  htmlFor?: string
+  children: React.ReactNode
+}) {
   return (
     <div className="flex min-h-11 items-center justify-between gap-6 border-b border-divider py-1 text-sm">
       <label htmlFor={htmlFor} className="text-muted-foreground">

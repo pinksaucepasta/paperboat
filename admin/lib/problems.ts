@@ -3,9 +3,26 @@
 import { useApiQuery, useCan, useFeature, type Data } from "@/lib/api"
 
 /** One thing wrong with Paperboat's own service as seen from outside, as the status Worker decides it (status/lib/problems.ts holds the rules). Times are epoch milliseconds. */
-export type Problem = { seq: number; title: string; detail: string; link: string; level: "now" | "today" | "later"; since: number; ended: number | null; muted: number }
-export type Watched = { id: string; title: string; note: string; open: number; rows: { name: string; seen: number | null; note: string; ok: boolean }[] }
-export type Problems = { configured: true; now: number; at: number; open: Problem[]; fixed: Problem[]; watched: Watched[] } | { configured: false }
+export type Problem = {
+  seq: number
+  title: string
+  detail: string
+  link: string
+  level: "now" | "today" | "later"
+  since: number
+  ended: number | null
+  muted: number
+}
+export type Watched = {
+  id: string
+  title: string
+  note: string
+  open: number
+  rows: { name: string; seen: number | null; note: string; ok: boolean }[]
+}
+export type Problems =
+  | { configured: true; now: number; at: number; open: Problem[]; fixed: Problem[]; watched: Watched[] }
+  | { configured: false }
 
 /** Asked once a minute, as often as the Worker decides; only by the roles that may see it, where a status service watches the server. */
 export function useProblems() {
@@ -22,12 +39,28 @@ export function useOpenProblems() {
   const status = useProblems()
   // A panel with no status service set up shows the server's own list.
   const external = watched && status.data?.configured !== false
-  const own = useApiQuery<Data<"/v1/admin/problems">>(["installation-problems"], operate && !external ? "/v1/admin/problems" : null, 30_000)
+  const own = useApiQuery<Data<"/v1/admin/problems">>(
+    ["installation-problems"],
+    operate && !external ? "/v1/admin/problems" : null,
+    30_000,
+  )
   const open: OpenProblem[] | undefined = external
     ? status.data?.configured
-      ? status.data.open.map((p) => ({ key: String(p.seq), title: p.title, detail: p.detail, level: p.level, since: p.since }))
+      ? status.data.open.map((p) => ({
+          key: String(p.seq),
+          title: p.title,
+          detail: p.detail,
+          level: p.level,
+          since: p.since,
+        }))
       : undefined
-    : own.data?.open.map((p) => ({ key: p.problem_id, title: p.title, detail: p.detail, level: p.level, since: Date.parse(p.since) }))
+    : own.data?.open.map((p) => ({
+        key: p.problem_id,
+        title: p.title,
+        detail: p.detail,
+        level: p.level,
+        since: Date.parse(p.since),
+      }))
   return { open: open?.toSorted((a, b) => b.since - a.since), query: external ? status : own }
 }
 

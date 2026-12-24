@@ -19,7 +19,9 @@ export function useSearchShortcut(active: boolean, open: () => void) {
     if (!active) return
     const onKey = (event: KeyboardEvent) => {
       const mac = /^Mac/i.test(navigator.platform)
-      const held = mac ? event.metaKey && !event.ctrlKey && !event.shiftKey : event.ctrlKey && event.shiftKey && !event.metaKey
+      const held = mac
+        ? event.metaKey && !event.ctrlKey && !event.shiftKey
+        : event.ctrlKey && event.shiftKey && !event.metaKey
       if (!held || event.altKey || (event.key.toLowerCase() !== "f" && event.code !== "KeyF")) return
       if ((event.target as Element).closest?.('[role="dialog"], [role="alertdialog"]')) return
       event.preventDefault()
@@ -87,7 +89,13 @@ export function TerminalSearch({
       <span className="min-w-16 shrink-0 px-1 text-center text-xs text-muted-foreground tabular-nums" role="status">
         {countLabel(search.state, query)}
       </span>
-      <Button size="icon-lg" variant="ghost" aria-label="Previous match" disabled={none} onClick={() => search.step(-1)}>
+      <Button
+        size="icon-lg"
+        variant="ghost"
+        aria-label="Previous match"
+        disabled={none}
+        onClick={() => search.step(-1)}
+      >
         <CaretUpIcon />
       </Button>
       <Button size="icon-lg" variant="ghost" aria-label="Next match" disabled={none} onClick={() => search.step(1)}>

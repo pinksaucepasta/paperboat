@@ -91,7 +91,8 @@ const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`
 /** Sent files and failures across the runs, in the status line's words. */
 function statusLine(runs: Run[], busy: boolean, from?: string) {
   if (busy && runs.some((run) => run.by === "page")) return `Keep this page open until it is done.${pace(runs)}`
-  if (busy && from && runs.some((run) => run.by === "machine")) return `${from} is sending it. You can close this.${pace(runs)}`
+  if (busy && from && runs.some((run) => run.by === "machine"))
+    return `${from} is sending it. You can close this.${pace(runs)}`
   if (runs.length > 1) {
     if (busy) return `Sending to ${runs.length} machines…${pace(runs)}`
     const failed = runs.filter((run) => run.uploads.some((entry) => entry.state === "failed")).length
@@ -100,7 +101,8 @@ function statusLine(runs: Run[], busy: boolean, from?: string) {
       : `Sent ${files(runs[0].uploads.length)} to ${runs.length} machines.`
   }
   const [{ destination, holder, uploads }] = runs
-  if (busy) return `Sending to ${destination.kind === "phone" && !destination.online ? holder : destination.label}…${pace(runs)}`
+  if (busy)
+    return `Sending to ${destination.kind === "phone" && !destination.online ? holder : destination.label}…${pace(runs)}`
   const sent = uploads.filter((entry) => entry.state === "sent").length
   if (!sent) return `Nothing was sent to ${destination.label}.`
   // A closed phone has nothing yet: the line says where the files are and what brings them over.
@@ -215,7 +217,8 @@ export function SendFilesDialog({
   const workspace = useWorkspace()
   const { all, holders, pending } = useDestinations()
   const [holderId, setHolderId] = useShellState("files/file-dialogs.tsx:holder", "")
-  const holder = [holderId, machine?.id].map((id) => holders.find((entry) => entry.id === id)).find(Boolean) ?? holders[0]
+  const holder =
+    [holderId, machine?.id].map((id) => holders.find((entry) => entry.id === id)).find(Boolean) ?? holders[0]
   const canHold = Boolean(inbox || holder)
   const options = all.filter((entry) => entry.id !== inbox?.machine.id)
   // A phone opened from its own row or page is a destination before the list of phones has loaded.
@@ -250,10 +253,18 @@ export function SendFilesDialog({
       if (inbox && target.kind === "phone") {
         await sendInboxFileToPhone(inbox.machine.id, inbox.file.id, target.id, workspace?.id ?? "personal")
       } else if (inbox) {
-        const send = sendInboxFile(inbox.machine, workspace?.id ?? "personal", inbox.file, target, ({ by, fraction }) => {
-          update(run, [{ progress: fraction }])
-          setRuns((current) => current.map((entry, at) => (at === run ? { ...entry, by, sent: fraction * inbox.file.size } : entry)))
-        })
+        const send = sendInboxFile(
+          inbox.machine,
+          workspace?.id ?? "personal",
+          inbox.file,
+          target,
+          ({ by, fraction }) => {
+            update(run, [{ progress: fraction }])
+            setRuns((current) =>
+              current.map((entry, at) => (at === run ? { ...entry, by, sent: fraction * inbox.file.size } : entry)),
+            )
+          },
+        )
         cancels.current.push(send.cancel)
         await send.done
       } else {
@@ -264,7 +275,9 @@ export function SendFilesDialog({
           chosen,
           ({ transferredBytes, filesDone }) => {
             update(run, fileStates(chosen, transferredBytes, filesDone))
-            setRuns((current) => current.map((entry, at) => (at === run ? { ...entry, sent: transferredBytes } : entry)))
+            setRuns((current) =>
+              current.map((entry, at) => (at === run ? { ...entry, sent: transferredBytes } : entry)),
+            )
           },
           target.kind === "phone" ? target : undefined,
         )
@@ -326,7 +339,9 @@ export function SendFilesDialog({
     <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className={cn(inbox && "truncate pr-8")}>{inbox ? `Send ${inbox.file.name}` : "Send files"}</DialogTitle>
+          <DialogTitle className={cn(inbox && "truncate pr-8")}>
+            {inbox ? `Send ${inbox.file.name}` : "Send files"}
+          </DialogTitle>
         </DialogHeader>
         {runs.length ? (
           <div className="flex min-w-0 flex-col gap-3">

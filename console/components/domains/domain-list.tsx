@@ -97,12 +97,12 @@ const columns = (
       <col className="w-12" />
     </colgroup>
     <ListHead>
-        <th>Domain</th>
-        <th className="hidden sm:table-cell">Access</th>
-        <th className="hidden md:table-cell">Used by</th>
-        <th>Status</th>
-        <th aria-label="Actions" />
-      </ListHead>
+      <th>Domain</th>
+      <th className="hidden sm:table-cell">Access</th>
+      <th className="hidden md:table-cell">Used by</th>
+      <th>Status</th>
+      <th aria-label="Actions" />
+    </ListHead>
   </>
 )
 
@@ -214,15 +214,19 @@ function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => 
             >
               {domain.hostname}
             </button>
-            {status.tone === "ok" && <HoverTip label={status.label} className="ml-2 align-middle" content={<StatusDot online letters="small" />} />}
+            {status.tone === "ok" && (
+              <HoverTip
+                label={status.label}
+                className="ml-2 align-middle"
+                content={<StatusDot online letters="small" />}
+              />
+            )}
           </td>
           <td className="hidden sm:table-cell">
             <Access kind={domain.purpose === "private" ? "Private" : "Public"} />
           </td>
           <td className="hidden truncate text-muted-foreground md:table-cell">{usedBy(domain)}</td>
-          <td>
-            {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
-          </td>
+          <td>{status.tone !== "ok" && <State tone={status.tone} label={status.label} />}</td>
           <td className="text-right">{actions}</td>
         </ListRow>
       )}
@@ -325,7 +329,9 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
           <DangerZone>
             <DangerRow
               title="Remove domain"
-              description={inUse(domain) ? "Remove the hostnames that use it first." : "Your DNS records stay at your provider."}
+              description={
+                inUse(domain) ? "Remove the hostnames that use it first." : "Your DNS records stay at your provider."
+              }
               action="Remove"
               disabled={inUse(domain)}
               onAction={() => setRemoving(true)}
@@ -366,9 +372,7 @@ function PublicNames({ domain }: { domain: WorkspaceDomain }) {
               Covers {domain.hostname} and every name under it until <Time iso={domain.certificate.expires_at} />.
             </>
           ) : domain.certificate.state === "failed" ? (
-            <span className="text-destructive">
-              {domain.certificate.failure?.message ?? "Couldn’t be issued yet."}
-            </span>
+            <span className="text-destructive">{domain.certificate.failure?.message ?? "Couldn’t be issued yet."}</span>
           ) : verified ? (
             "Being issued for the domain and every name under it."
           ) : (
@@ -438,7 +442,11 @@ function PanelSection({
 /** What a domain can be added for; it cannot be changed later. */
 const purposes = {
   tunnels: { text: "Public addresses for your tunnels, like", name: "app", example: "dev.example.com" },
-  private: { text: "Names only your own computers and phones open, like", name: "homelab", example: "home.example.com" },
+  private: {
+    text: "Names only your own computers and phones open, like",
+    name: "homelab",
+    example: "home.example.com",
+  },
 }
 
 function AddDomainDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (id: string) => void }) {

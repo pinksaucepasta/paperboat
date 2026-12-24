@@ -17,8 +17,7 @@ export type Team = TeamSummary & {
 }
 export type TeamInvitation = Schemas["TeamInvitationSummary"]
 export type MachineAdmission = Schemas["TeamMachineAdmission"]
-export type TeamAction =
-  "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "env_names"
+export type TeamAction = "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "env_names"
 export type TeamRole = "owner" | "admin" | "billing" | "auditor" | "member"
 
 /**
@@ -51,7 +50,9 @@ export const roleOrder: Record<string, number> = { owner: 0, admin: 1, billing: 
  */
 export function assignableRoles(actor: string, target: string, sells = true): string[] {
   // The billing role exists only where the server sells plans.
-  const all = !teamLive.businessRoles ? ["admin", "member"] : ["admin", ...(sells ? ["billing"] : []), "auditor", "member"]
+  const all = !teamLive.businessRoles
+    ? ["admin", "member"]
+    : ["admin", ...(sells ? ["billing"] : []), "auditor", "member"]
   if (target === "owner") return []
   if (actor === "owner") return all
   if (actor === "admin" && teamLive.businessRoles && target !== "admin") return all.filter((role) => role !== "admin")
@@ -73,7 +74,11 @@ export function memberNames(team: Team) {
   return new Map(
     team.members.map(({ account_id, display_name, email }) => [
       account_id,
-      display_name ? (email && shared(display_name) ? `${display_name} (${email})` : display_name) : (email ?? account_id),
+      display_name
+        ? email && shared(display_name)
+          ? `${display_name} (${email})`
+          : display_name
+        : (email ?? account_id),
     ]),
   )
 }
@@ -86,7 +91,8 @@ const teamPath = (team: string) => `teams/${encodeURIComponent(team)}`
  * Team changes are fenced by the team's generation. The page's copy can be a moment behind its own
  * previous change, so a change reads the generation just before it is sent.
  */
-const freshGeneration = async (team: Pick<TeamSummary, "team_id">) => (await api<TeamSummary>(teamPath(team.team_id))).generation
+const freshGeneration = async (team: Pick<TeamSummary, "team_id">) =>
+  (await api<TeamSummary>(teamPath(team.team_id))).generation
 
 /** Every row of a team list (`members`, `grants`, `machines`), 200 per page, bounded at 50 pages. */
 async function teamRows<T>(team: string, list: string, signal: AbortSignal): Promise<T[]> {
@@ -148,7 +154,13 @@ export function createTeam(teamId: string) {
  * Creating a team is paying first (NOTES.md "Teams"): the server returns Checkout for the seats,
  * and the team exists once payment succeeds. Used when `billingLive.paidTeamCreate` is on.
  */
-export async function createPaidTeam(teamId: string, seats: number, interval: "month" | "year", key: string, termsVersion: string) {
+export async function createPaidTeam(
+  teamId: string,
+  seats: number,
+  interval: "month" | "year",
+  key: string,
+  termsVersion: string,
+) {
   const back = `${window.location.origin}/team`
   // The server wants the operation ID and the Idempotency-Key to match; a retry of the same form
   // reuses them, so an unknown outcome cannot create two orders.
@@ -193,11 +205,14 @@ export async function cancelInvitation(team: TeamSummary, invitation: string) {
 
 /** Sends the email again, or makes a new link where mail is off, and gives the invitation a fresh 30 days; the server allows one mail a minute. */
 export function resendInvitation(team: TeamSummary, invitation: string) {
-  return api<Data<"/v1/teams/{team_id}/invitations/{invitation_id}/resend", "post">>(`${teamPath(team.team_id)}/invitations/${encodeURIComponent(invitation)}/resend`, {
-    method: "POST",
-    headers: json,
-    body: JSON.stringify({ operation_id: idempotencyKey() }),
-  })
+  return api<Data<"/v1/teams/{team_id}/invitations/{invitation_id}/resend", "post">>(
+    `${teamPath(team.team_id)}/invitations/${encodeURIComponent(invitation)}/resend`,
+    {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ operation_id: idempotencyKey() }),
+    },
+  )
 }
 
 export function answerInvitation(invitation: string, answer: "accept" | "decline") {
@@ -319,7 +334,11 @@ export const teamIdPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
  * Moves a machine between Personal and the team: `transfer_to_team` makes the team its owner (its
  * enroller), `transfer_to_personal` gives it back. The server wants the machine's ID as confirmation.
  */
-export async function moveMachine(team: Pick<TeamSummary, "team_id">, machineId: string, action: "transfer_to_team" | "transfer_to_personal") {
+export async function moveMachine(
+  team: Pick<TeamSummary, "team_id">,
+  machineId: string,
+  action: "transfer_to_team" | "transfer_to_personal",
+) {
   const expected_generation = await freshGeneration(team)
   return api<TeamSummary>(`${teamPath(team.team_id)}/machines`, {
     method: "POST",

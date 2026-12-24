@@ -8,7 +8,14 @@ const realFetch = globalThis.fetch
 const realWindow = (globalThis as { window?: unknown }).window
 const refusal = (retryAfter = "60") =>
   Response.json(
-    { error: { code: "maintenance", message: "x", request_id: "r", details: { text: "Moving the database.", expected_end: "2026-12-24T09:00:00Z" } } },
+    {
+      error: {
+        code: "maintenance",
+        message: "x",
+        request_id: "r",
+        details: { text: "Moving the database.", expected_end: "2026-12-24T09:00:00Z" },
+      },
+    },
     { status: 503, headers: { "retry-after": retryAfter } },
   )
 let answer: () => Response | Promise<Response>
@@ -18,7 +25,9 @@ let assigned: string[]
 beforeEach(() => {
   asked = []
   assigned = []
-  ;(globalThis as { window?: unknown }).window = { location: { pathname: "/", search: "", assign: (url: string) => assigned.push(url) } }
+  ;(globalThis as { window?: unknown }).window = {
+    location: { pathname: "/", search: "", assign: (url: string) => assigned.push(url) },
+  }
   answer = () => refusal()
   globalThis.fetch = (async (input: string) => {
     asked.push(String(input).replace("/api/v1/", ""))

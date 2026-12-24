@@ -88,7 +88,9 @@ export function TokenMachines({
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="truncate">{option.alias}</span>
                         {option.online !== undefined && <StatusDot online={option.online} letters="small" />}
-                        {option.owner && <span className="truncate text-xs text-muted-foreground">{ownerName(option.owner)}</span>}
+                        {option.owner && (
+                          <span className="truncate text-xs text-muted-foreground">{ownerName(option.owner)}</span>
+                        )}
                       </span>
                     </Option>
                   ))}

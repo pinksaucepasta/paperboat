@@ -33,7 +33,8 @@ const keys: Record<string, { title: string; step: React.ReactNode }> = {
     title: "Key that signs machine credentials",
     step: (
       <>
-        Add a new key to <code>PAPERBOAT_MINT_SIGNING_KEYS</code> beside the old one, name it in <code>PAPERBOAT_MINT_ACTIVE_KEY_ID</code>, deploy.
+        Add a new key to <code>PAPERBOAT_MINT_SIGNING_KEYS</code> beside the old one, name it in{" "}
+        <code>PAPERBOAT_MINT_ACTIVE_KEY_ID</code>, deploy.
       </>
     ),
   },
@@ -62,19 +63,25 @@ const steps: Record<StepName, { title: string; detail: string }> = {
   revoke: { title: "Sign everyone out", detail: "Browsers, pb, API tokens and other operators; you stay signed in." },
   reseal: { title: "Lock stored secrets with the new key", detail: "Nothing changes for users." },
   floor: { title: "Refuse old versions of pb", detail: "Only when you asked for it." },
-  retire: { title: "Throw the old keys away", detail: "The last one goes about an hour after the start, when every machine has renewed." },
+  retire: {
+    title: "Throw the old keys away",
+    detail: "The last one goes about an hour after the start, when every machine has renewed.",
+  },
 }
 
 const sum = (counts: Record<string, number>) => Object.values(counts).reduce((a, b) => a + b, 0)
 
 /** Replacing every key after a break-in. Only the part one is in is shown: before, start, running, after. */
 export function Emergency() {
-  const latest = useApiQuery<Run>(["emergency", "latest"], "/v1/admin/breakglass/runs/latest", (run) => (run?.state === "running" ? 2000 : 60_000))
+  const latest = useApiQuery<Run>(["emergency", "latest"], "/v1/admin/breakglass/runs/latest", (run) =>
+    run?.state === "running" ? 2000 : 60_000,
+  )
   const run = latest.data
   const [closed, setClosed] = useStored("emergency-closed")
   if (latest.isPending) return <Skeleton className="h-40 w-full" />
   // No run yet is a 404; anything else is a failure.
-  if (latest.error && !run && !(latest.error instanceof ApiError && latest.error.status === 404)) return <ErrorBlock what="the emergency run" error={latest.error} retry={() => latest.refetch()} />
+  if (latest.error && !run && !(latest.error instanceof ApiError && latest.error.status === 404))
+    return <ErrorBlock what="the emergency run" error={latest.error} retry={() => latest.refetch()} />
   if (run?.state === "running") return <Running run={run} />
   if (run?.state === "done" && closed !== run.id) return <After run={run} close={() => setClosed(run.id)} />
   return (
@@ -108,25 +115,45 @@ function useStored(key: string): [string, (value: string) => void] {
 function Before({ cancelled }: { cancelled?: Run }) {
   const preview = useApiQuery<Preview>(["emergency", "preview"], "/v1/admin/breakglass/preview", 30_000)
   const p = preview.data
-  if (preview.isError && !p) return <ErrorBlock what="the emergency check" error={preview.error} retry={() => preview.refetch()} />
+  if (preview.isError && !p)
+    return <ErrorBlock what="the emergency check" error={preview.error} retry={() => preview.refetch()} />
   const missing = p?.checks.filter((c) => !c.ok) ?? []
   return (
     <>
       <Panel title="After a break-in">
-        <p className="max-w-prose text-sm text-muted-foreground">Replaces every key we hold and signs everyone out. First the new keys must be on the server, beside the old ones.</p>
+        <p className="max-w-prose text-sm text-muted-foreground">
+          Replaces every key we hold and signs everyone out. First the new keys must be on the server, beside the old
+          ones.
+        </p>
         {cancelled && (
           <p className="text-sm text-muted-foreground">
             The last run was cancelled <Time iso={cancelled.updated_at} relative />. A new one finishes what it left.
           </p>
         )}
         <ul className="border-t border-divider text-sm" data-emergency-checks>
-          {!p && [0, 1, 2].map((n) => <li key={n} className="flex min-h-14 items-center border-b border-divider"><Skeleton className="h-4 w-64" /></li>)}
+          {!p &&
+            [0, 1, 2].map((n) => (
+              <li key={n} className="flex min-h-14 items-center border-b border-divider">
+                <Skeleton className="h-4 w-64" />
+              </li>
+            ))}
           {p?.checks.map((c) => (
-            <li key={c.name} className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5" data-check={c.name} data-ok={c.ok}>
-              {c.ok ? <CheckCircleIcon weight="fill" className="size-5 shrink-0 text-success" /> : <CircleIcon className="size-5 shrink-0 text-muted-foreground" />}
+            <li
+              key={c.name}
+              className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5"
+              data-check={c.name}
+              data-ok={c.ok}
+            >
+              {c.ok ? (
+                <CheckCircleIcon weight="fill" className="size-5 shrink-0 text-success" />
+              ) : (
+                <CircleIcon className="size-5 shrink-0 text-muted-foreground" />
+              )}
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="font-medium">{keys[c.name]?.title ?? c.name}</span>
-                <span className="text-muted-foreground wrap-anywhere">{c.ok ? "The new one is on the server." : (keys[c.name]?.step ?? c.detail)}</span>
+                <span className="wrap-anywhere text-muted-foreground">
+                  {c.ok ? "The new one is on the server." : (keys[c.name]?.step ?? c.detail)}
+                </span>
               </span>
             </li>
           ))}
@@ -160,14 +187,37 @@ function StartRow({ description }: { description: string }) {
       confirmName={phrase}
       submitLabel="Replace the keys"
       valid={reason.trim().length >= 8 && isCode(code) && (oldest === "" || isVersion(oldest))}
-      trigger={(open) => <DangerRow title="Replace the keys now" description={description} action="Replace the keys" onAction={open} />}
-      run={(h) => operatorAction("POST", "/v1/admin/breakglass/runs", { ...h, reason: reason.trim() }, { phrase, reason: reason.trim(), totp_code: code, ...(oldest && { floor_version: oldest }) })}
+      trigger={(open) => (
+        <DangerRow title="Replace the keys now" description={description} action="Replace the keys" onAction={open} />
+      )}
+      run={(h) =>
+        operatorAction(
+          "POST",
+          "/v1/admin/breakglass/runs",
+          { ...h, reason: reason.trim() },
+          { phrase, reason: reason.trim(), totp_code: code, ...(oldest && { floor_version: oldest }) },
+        )
+      }
     >
       {(error) => (
         <>
-          <LongField label="Reason" value={reason} onChange={setReason} maxLength={500} rows={2} hint="Kept in the audit log. At least 8 letters." />
+          <LongField
+            label="Reason"
+            value={reason}
+            onChange={setReason}
+            maxLength={500}
+            rows={2}
+            hint="Kept in the audit log. At least 8 letters."
+          />
           <CodeField value={code} onChange={setCode} error={error} />
-          <TextField label="Refuse versions of pb before" optional value={oldest} onChange={(v) => setOldest(v.trim())} placeholder="2026.12.23.1" hint="Only when an old version is part of the problem." />
+          <TextField
+            label="Refuse versions of pb before"
+            optional
+            value={oldest}
+            onChange={(v) => setOldest(v.trim())}
+            placeholder="2026.12.23.1"
+            hint="Only when an old version is part of the problem."
+          />
         </>
       )}
     </ActionDialog>
@@ -217,13 +267,22 @@ function Running({ run }: { run: Run }) {
         )}
       </Panel>
       {pickup && (
-        <Panel title={`${formatCount(pickup.picked_up)} of ${count(pickup.expected, "machine", "machines")} have the new keys`}>
+        <Panel
+          title={`${formatCount(pickup.picked_up)} of ${count(pickup.expected, "machine", "machines")} have the new keys`}
+        >
           <Table
             items={missing}
             rowKey={(m) => m.machine_id}
             empty="None is missing."
             columns={[
-              { header: "Still missing", cell: (m) => <Name title={<RecordLink href={machineHref(m.machine_id)}>{m.name || "Unnamed machine"}</RecordLink>} /> },
+              {
+                header: "Still missing",
+                cell: (m) => (
+                  <Name
+                    title={<RecordLink href={machineHref(m.machine_id)}>{m.name || "Unnamed machine"}</RecordLink>}
+                  />
+                ),
+              },
               { header: "System", className: "hidden w-40 sm:table-cell", cell: (m) => formatPlatform(m.platform) },
               { header: "Last asked", className: "w-40", cell: (m) => <Time iso={m.fetched_at} relative /> },
             ]}
@@ -240,7 +299,12 @@ function Steps({ run }: { run: Run }) {
       {run.stages
         .filter((s) => s.state !== "skipped")
         .map((s) => (
-          <li key={s.name} className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5" data-stage={s.name} data-stage-state={s.state}>
+          <li
+            key={s.name}
+            className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5"
+            data-stage={s.name}
+            data-stage-state={s.state}
+          >
             {s.state === "done" ? (
               <CheckCircleIcon weight="fill" className="size-5 shrink-0 text-success" />
             ) : s.state === "running" ? (
@@ -249,7 +313,9 @@ function Steps({ run }: { run: Run }) {
               <CircleIcon className="size-5 shrink-0 text-muted-foreground/50" />
             )}
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span className={s.state === "pending" ? "text-muted-foreground" : "font-medium"}>{steps[s.name].title}</span>
+              <span className={s.state === "pending" ? "text-muted-foreground" : "font-medium"}>
+                {steps[s.name].title}
+              </span>
               {s.state === "running" && <span className="text-muted-foreground">{steps[s.name].detail}</span>}
             </span>
           </li>
@@ -263,15 +329,32 @@ function After({ run, close }: { run: Run; close: () => void }) {
   const [stored, setStored] = useStored(`emergency-${run.id}`)
   const done = new Set(stored.split("|").filter(Boolean))
   const items: { id: string; title: string; detail: React.ReactNode; link?: string }[] = [
-    { id: "old-keys", title: "Take the old keys off the server", detail: "Leave only the new ones in its settings, then deploy." },
-    ...run.preview.third_party_checklist.map((p) => ({ id: p.name, title: `New password for ${p.name}`, detail: `${sentence(p.what)}. ${sentence(p.where)}.`, link: p.link })),
-    { id: "authority", title: "Tell the data protection authority", detail: "Within 72 hours of learning of it, when personal data was affected." },
+    {
+      id: "old-keys",
+      title: "Take the old keys off the server",
+      detail: "Leave only the new ones in its settings, then deploy.",
+    },
+    ...run.preview.third_party_checklist.map((p) => ({
+      id: p.name,
+      title: `New password for ${p.name}`,
+      detail: `${sentence(p.what)}. ${sentence(p.where)}.`,
+      link: p.link,
+    })),
+    {
+      id: "authority",
+      title: "Tell the data protection authority",
+      detail: "Within 72 hours of learning of it, when personal data was affected.",
+    },
     {
       id: "customers",
       title: "Tell customers",
       detail: (
         <>
-          Within 48 hours, by mail from <Link className="underline underline-offset-4" href="/announcements">Announcements</Link>.
+          Within 48 hours, by mail from{" "}
+          <Link className="underline underline-offset-4" href="/announcements">
+            Announcements
+          </Link>
+          .
         </>
       ),
     },
@@ -292,7 +375,8 @@ function After({ run, close }: { run: Run; close: () => void }) {
       }
     >
       <p className="text-sm text-muted-foreground">
-        Done <Time iso={run.finished_at ?? run.updated_at} relative />. {left > 0 ? `${count(left, "thing", "things")} left to do by hand.` : "Nothing left to do."}
+        Done <Time iso={run.finished_at ?? run.updated_at} relative />.{" "}
+        {left > 0 ? `${count(left, "thing", "things")} left to do by hand.` : "Nothing left to do."}
       </p>
       <ul className="border-t border-divider text-sm">
         {items.map((i) => (
@@ -304,7 +388,12 @@ function After({ run, close }: { run: Run; close: () => void }) {
                 <span className="text-muted-foreground">{i.detail}</span>
               </label>
               {i.link && (
-                <a className="shrink-0 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href={i.link} target="_blank" rel="noreferrer">
+                <a
+                  className="shrink-0 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  href={i.link}
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   Open
                 </a>
               )}
@@ -318,9 +407,15 @@ function After({ run, close }: { run: Run; close: () => void }) {
 
 /** One leaked key can be revoked alone; the one in use can't. */
 function SigningKeys() {
-  const signing = useApiQuery<{ items: Schemas["OperatorSigningKey"][] }>(["signing-keys"], "/v1/admin/mint/signing-keys")
+  const signing = useApiQuery<{ items: Schemas["OperatorSigningKey"][] }>(
+    ["signing-keys"],
+    "/v1/admin/mint/signing-keys",
+  )
   return (
-    <Panel title="Keys that sign machine credentials" info="When only an old one leaked, revoke it here instead of replacing everything.">
+    <Panel
+      title="Keys that sign machine credentials"
+      info="When only an old one leaked, revoke it here instead of replacing everything."
+    >
       {signing.isError && !signing.data ? (
         <ErrorBlock what="the keys" error={signing.error} retry={() => signing.refetch()} />
       ) : (
@@ -347,7 +442,14 @@ function SigningKeys() {
                         reason
                         confirmName={k.key_id}
                         submitLabel="Revoke"
-                        run={(h) => operatorAction("POST", `/v1/admin/mint/signing-keys/${encodeURIComponent(k.key_id)}/revoke`, h, {})}
+                        run={(h) =>
+                          operatorAction(
+                            "POST",
+                            `/v1/admin/mint/signing-keys/${encodeURIComponent(k.key_id)}/revoke`,
+                            h,
+                            {},
+                          )
+                        }
                       />
                     ),
                   },
@@ -356,8 +458,25 @@ function SigningKeys() {
           columns={[
             { header: "Key", cell: (k) => <Name title={k.key_id} /> },
             { header: "Reason", className: "hidden w-1/3 md:table-cell", cell: (k) => k.reason },
-            { header: "State", className: "w-40", cell: (k) => (k.revoked_at ? "Revoked" : k.active ? <span className="text-foreground">Signs now</span> : k.withdrawn ? "No longer trusted" : "Still trusted") },
-            { header: "Revoked", className: "hidden w-36 sm:table-cell", cell: (k) => (k.revoked_at ? <Time iso={k.revoked_at} relative /> : "") },
+            {
+              header: "State",
+              className: "w-40",
+              cell: (k) =>
+                k.revoked_at ? (
+                  "Revoked"
+                ) : k.active ? (
+                  <span className="text-foreground">Signs now</span>
+                ) : k.withdrawn ? (
+                  "No longer trusted"
+                ) : (
+                  "Still trusted"
+                ),
+            },
+            {
+              header: "Revoked",
+              className: "hidden w-36 sm:table-cell",
+              cell: (k) => (k.revoked_at ? <Time iso={k.revoked_at} relative /> : ""),
+            },
           ]}
         />
       )}

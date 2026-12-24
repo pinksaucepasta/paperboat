@@ -76,7 +76,10 @@ export async function GET(request: Request): Promise<Response> {
 
 /** What the server's failed answer says: the refusal code (a banned account, a blocked network) and its support reference. */
 async function refusalOf(callback: Response): Promise<{ code?: unknown; reference?: string }> {
-  const body = (await callback.clone().json().catch(() => null)) as { error?: { code?: unknown; support_reference?: unknown; request_id?: unknown } } | null
+  const body = (await callback
+    .clone()
+    .json()
+    .catch(() => null)) as { error?: { code?: unknown; support_reference?: unknown; request_id?: unknown } } | null
   return { code: body?.error?.code, reference: traceFrom(callback, body?.error).reference }
 }
 

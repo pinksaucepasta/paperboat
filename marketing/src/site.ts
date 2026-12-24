@@ -23,7 +23,10 @@ export const apiBaseUrl = apiUrl
 export const supportEmail = config.support_email
 export const consoleUrl = config.console_url
 /** The status page's address (PAPERBOAT_STATUS_URL, else status.<site domain> for an https site), when this deployment has one. */
-export const statusUrl: string | undefined = resolveStatusUrl(import.meta.env.PAPERBOAT_SITE_URL, import.meta.env.PAPERBOAT_STATUS_URL)
+export const statusUrl: string | undefined = resolveStatusUrl(
+  import.meta.env.PAPERBOAT_SITE_URL,
+  import.meta.env.PAPERBOAT_STATUS_URL,
+)
 /** Where the installers are served, e.g. https://get.example.test. */
 export const installerBase = config.installer_base_url
 /** The same address with /selfhost serves the installer of a Paperboat of your own. */
@@ -65,7 +68,11 @@ export const socials: { label: string; path: string; href?: string }[] = [
  * address serves that release's installer assets, so "View install script" shows the same file at that tag.
  * Rebuild the site after a release to move the links.
  */
-const latest = await fetch(`${sourceUrl}/releases/latest`, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
+const latest = await fetch(`${sourceUrl}/releases/latest`, {
+  method: "HEAD",
+  redirect: "manual",
+  signal: AbortSignal.timeout(10_000),
+})
 const releaseTag = latest.headers.get("location")?.match(/\/releases\/tag\/([^/?#]+)$/)?.[1]
 if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release (HTTP ${latest.status})`)
 
@@ -73,7 +80,8 @@ if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release 
 const apkUrl = `${sourceUrl}/releases/download/${releaseTag}/app-release.apk`
 const apk = await fetch(apkUrl, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
 if (apk.status !== 302 && apk.status !== 404) throw new Error(`${apkUrl} failed with HTTP ${apk.status}`)
-if (apk.status === 404) console.warn(`site: release ${releaseTag} has no app-release.apk; /apps/ shows no Android download`)
+if (apk.status === 404)
+  console.warn(`site: release ${releaseTag} has no app-release.apk; /apps/ shows no Android download`)
 export const androidUrl: string | undefined = apk.status === 302 ? apkUrl : undefined
 
 type InstallScript = "cli/tools/install.sh" | "cli/tools/install.ps1"
@@ -157,7 +165,6 @@ export const addonPrices = `SSO $${addons.sso}/mo, SCIM $${addons.scim}/mo, both
 
 /** Tunnels with public TCP or UDP per plan, one count for both (server config billing.limits.raw_tunnels). */
 export const rawTunnels = ["–", "10", "10 per seat"] as const
-
 
 /** The mark: a paper boat on a 10 × 6 cell grid, 60 units per cell (brand guidelines 02). */
 export const boatPath =

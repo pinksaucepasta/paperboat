@@ -21,15 +21,29 @@ async function run(name, options) {
   const context = await browser.newContext(options)
   context.setDefaultTimeout(8000)
   await context.addCookies(
-    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({ name: key, value, url: origin })),
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({
+      name: key,
+      value,
+      url: origin,
+    })),
   )
   const starts = []
   let refuse = false
   await context.route(/\/api\/v1\/machines\/[^/]+\/terminal-sessions/, async (route) => {
     if (route.request().method() !== "POST" || route.request().url().includes("/close")) return route.continue()
-    starts.push({ machine: route.request().url().match(/machines\/([^/]+)/)[1], key: route.request().headers()["idempotency-key"] })
+    starts.push({
+      machine: route
+        .request()
+        .url()
+        .match(/machines\/([^/]+)/)[1],
+      key: route.request().headers()["idempotency-key"],
+    })
     await new Promise((resolve) => setTimeout(resolve, startMs))
-    if (refuse) return route.fulfill({ status: 503, json: { error: { code: "machine_unavailable", message: "The machine did not answer." } } })
+    if (refuse)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "machine_unavailable", message: "The machine did not answer." } },
+      })
     return route.continue()
   })
   const page = await context.newPage()
@@ -57,7 +71,10 @@ async function run(name, options) {
   await page.getByRole("tab", { name: "api server" }).waitFor()
   await page.locator(".terminal-host textarea").first().waitFor({ state: "attached" })
   await step("the strip is under the breadcrumb", async () => {
-    const [bar, strip] = await Promise.all([page.locator("header").first().boundingBox(), page.getByRole("tablist").boundingBox()])
+    const [bar, strip] = await Promise.all([
+      page.locator("header").first().boundingBox(),
+      page.getByRole("tablist").boundingBox(),
+    ])
     return strip.y >= bar.y + bar.height || `strip at ${strip.y}, bar ends at ${bar.y + bar.height}`
   })
   await step("+ shows the new terminal at once, before the shell has started", async () => {
@@ -68,12 +85,15 @@ async function run(name, options) {
       for (;;) {
         const tab = [...document.querySelectorAll('[role="tab"]')]
         const panel = [...document.querySelectorAll('[role="tabpanel"]')].find((entry) => !entry.inert)
-        if (tab.length === 2 && tab[1].ariaSelected === "true" && panel.querySelector(".terminal-host textarea")) return performance.now() - began
+        if (tab.length === 2 && tab[1].ariaSelected === "true" && panel.querySelector(".terminal-host textarea"))
+          return performance.now() - began
         if (performance.now() - began > 10000) return Infinity
         await new Promise((resolve) => requestAnimationFrame(resolve))
       }
     })
-    console.log(`      ${name}: ${Math.round(waited)} ms from the click to a terminal that takes keys; the server took ${startMs} ms`)
+    console.log(
+      `      ${name}: ${Math.round(waited)} ms from the click to a terminal that takes keys; the server took ${startMs} ms`,
+    )
     return waited < startMs / 2 || `${Math.round(waited)} ms`
   })
   await shot("starting")
@@ -89,9 +109,14 @@ async function run(name, options) {
   await step("the arrow offers the machines, ready ones first, the offline one unavailable", async () => {
     await arrow.click()
     await machines.first().waitFor()
-    const rows = await machines.evaluateAll((list) => list.map((row) => [row.textContent.match(/^[a-z-]+/)[0], row.ariaDisabled === "true"]))
+    const rows = await machines.evaluateAll((list) =>
+      list.map((row) => [row.textContent.match(/^[a-z-]+/)[0], row.ariaDisabled === "true"]),
+    )
     await shot("machines")
-    return JSON.stringify(rows) === '[["homelab",false],["macbook",false],["build-runner",false],["old-thinkpad",true]]' || JSON.stringify(rows)
+    return (
+      JSON.stringify(rows) === '[["homelab",false],["macbook",false],["build-runner",false],["old-thinkpad",true]]' ||
+      JSON.stringify(rows)
+    )
   })
   await step("choosing a machine opens a terminal on it in a new tab", async () => {
     await machines.filter({ hasText: "build-runner" }).click()
@@ -99,11 +124,19 @@ async function run(name, options) {
     await page.locator("header").getByText("build-runner").first().waitFor({ state: "attached" })
     return (await tabs.count()) === 3 && starts.at(-1).machine === "m3"
   })
-  await step("tabs on several machines say which one", async () => (await selected.innerText()).includes("build-runner"))
+  await step("tabs on several machines say which one", async () =>
+    (await selected.innerText()).includes("build-runner"),
+  )
   await step("the shown tab is whole, with its close button", async () => {
     const strip = await page.getByRole("tablist").boundingBox()
-    const close = await page.getByRole("button", { name: /^Close .* tab$/ }).last().boundingBox()
-    return close.x + close.width <= strip.x + strip.width + 1 || `ends at ${close.x + close.width}, the strip at ${strip.x + strip.width}`
+    const close = await page
+      .getByRole("button", { name: /^Close .* tab$/ })
+      .last()
+      .boundingBox()
+    return (
+      close.x + close.width <= strip.x + strip.width + 1 ||
+      `ends at ${close.x + close.width}, the strip at ${strip.x + strip.width}`
+    )
   })
   await shot("tabs")
   if (options.hasTouch) {
@@ -111,7 +144,10 @@ async function run(name, options) {
       const before = starts.length
       const box = await plus.boundingBox()
       const touch = await context.newCDPSession(page)
-      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] })
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+      })
       await machines.first().waitFor()
       await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
       await page.waitForTimeout(400)
@@ -146,7 +182,12 @@ async function run(name, options) {
       return starts.at(-1).machine === "m2" || starts.at(-1).machine
     })
     await step("the keyboard is in the new terminal", () =>
-      page.waitForFunction(() => document.activeElement?.matches('[role="tabpanel"]:not([inert]) .terminal-host textarea')).then(() => true))
+      page
+        .waitForFunction(() =>
+          document.activeElement?.matches('[role="tabpanel"]:not([inert]) .terminal-host textarea'),
+        )
+        .then(() => true),
+    )
     await step("Delete closes the tab and stays in the strip", async () => {
       const before = await tabs.count()
       await selected.focus()

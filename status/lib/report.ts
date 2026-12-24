@@ -46,8 +46,19 @@ export function framesOf(stack: string | undefined): Frame[] {
   for (const line of (stack ?? "").split("\n")) {
     const m = /^\s*at (?:(.*?) \()?(.*?):(\d+):(\d+)\)?\s*$/.exec(line)
     if (!m) continue
-    const filename = m[2].replace(/[?#].*$/, "").split(/[/\\]/).pop() || "worker.js"
-    frames.push({ function: m[1]?.replace(/^async /, "") || undefined, filename, abs_path: `app:///${filename}`, lineno: Number(m[3]), colno: Number(m[4]), in_app: true })
+    const filename =
+      m[2]
+        .replace(/[?#].*$/, "")
+        .split(/[/\\]/)
+        .pop() || "worker.js"
+    frames.push({
+      function: m[1]?.replace(/^async /, "") || undefined,
+      filename,
+      abs_path: `app:///${filename}`,
+      lineno: Number(m[3]),
+      colno: Number(m[4]),
+      in_app: true,
+    })
   }
   return frames.reverse().slice(-50)
 }
@@ -55,7 +66,9 @@ export function framesOf(stack: string | undefined): Frame[] {
 /** True when this failure starts a streak: its row is new, or (with `rearmMs`) older than that. */
 async function startsStreak(db: D1Database, site: string, rearmMs: number | undefined, now: number): Promise<boolean> {
   const res = await db
-    .prepare("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE CAST(kv.v AS INTEGER) <= ?")
+    .prepare(
+      "INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE CAST(kv.v AS INTEGER) <= ?",
+    )
     .bind(`failing:${site}`, String(now), rearmMs === undefined ? -1 : now - rearmMs)
     .run()
   return res.meta.changes === 1
@@ -70,7 +83,11 @@ export async function reportFailure(site: string, error: unknown, opts: { rearmM
     const seen = memory.get(site)
     if (seen?.failing && now - seen.at < (opts.rearmMs ?? memoryTrustMs)) return
     let first = true
-    try { first = await startsStreak(t.db, site, opts.rearmMs, now) } catch { first = !seen?.failing } // D1 itself may be the outage: once per isolate then
+    try {
+      first = await startsStreak(t.db, site, opts.rearmMs, now)
+    } catch {
+      first = !seen?.failing
+    } // D1 itself may be the outage: once per isolate then
     memory.set(site, { failing: true, at: now })
     if (!first) return
     const type = error instanceof Error && /^[A-Za-z][A-Za-z0-9_]{0,60}$/.test(error.name) ? error.name : "Error"
@@ -81,11 +98,22 @@ export async function reportFailure(site: string, error: unknown, opts: { rearmM
       level: "error",
       release: t.release,
       tags: { site, component: "status" },
-      exception: { values: [{ type, value: `${site} failed`, stacktrace: { frames: framesOf(error instanceof Error ? error.stack : new Error().stack) } }] },
+      exception: {
+        values: [
+          {
+            type,
+            value: `${site} failed`,
+            stacktrace: { frames: framesOf(error instanceof Error ? error.stack : new Error().stack) },
+          },
+        ],
+      },
     }
     await fetch(dsn.url, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-sentry-auth": `Sentry sentry_version=7, sentry_client=paperboat-status/1, sentry_key=${dsn.key}` },
+      headers: {
+        "content-type": "application/json",
+        "x-sentry-auth": `Sentry sentry_version=7, sentry_client=paperboat-status/1, sentry_key=${dsn.key}`,
+      },
       body: JSON.stringify(event),
       signal: AbortSignal.timeout(sendTimeoutMs),
     })
@@ -98,6 +126,10 @@ export async function reportFailure(site: string, error: unknown, opts: { rearmM
 export async function failureOver(site: string): Promise<void> {
   const seen = memory.get(site)
   if (!target || (seen && !seen.failing && Date.now() - seen.at < memoryTrustMs)) return
-  try { await target.db.prepare("DELETE FROM kv WHERE k = ?").bind(`failing:${site}`).run() } catch { return }
+  try {
+    await target.db.prepare("DELETE FROM kv WHERE k = ?").bind(`failing:${site}`).run()
+  } catch {
+    return
+  }
   memory.set(site, { failing: false, at: Date.now() })
 }

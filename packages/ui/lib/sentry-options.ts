@@ -11,7 +11,8 @@ import { maskEvent, maskTransaction } from "@/lib/sentry-mask"
  * Without PAPERBOAT_SENTRY_DSN the SDK is off and reports nothing. The release is the build's commit (next.config.ts).
  */
 /** Integrations that collect request data, breadcrumbs, sessions, replay or feedback: never run here. */
-const dropped = /^(Breadcrumbs|HttpContext|BrowserSession|Console|Http|NodeFetch|Replay|ReplayCanvas|Feedback|GraphQLClient)$/
+const dropped =
+  /^(Breadcrumbs|HttpContext|BrowserSession|Console|Http|NodeFetch|Replay|ReplayCanvas|Feedback|GraphQLClient)$/
 
 /** The share of requests and page loads whose trace is sent, unless PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE says otherwise. */
 export const defaultTracesSampleRate = 0.01

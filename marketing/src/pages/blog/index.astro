@@ -17,19 +17,17 @@ const all = await posts()
   </Head>
   <div class="wrap list">
     <ol>
-      {
-        all.map((post) => (
-          <li>
-            <a href={`/blog/${post.id}/`}>
-              <time datetime={post.data.date.toISOString().slice(0, 10)}>{postDate(post.data.date)}</time>
-              <span class="text">
-                <span class="title">{post.data.title}</span>
-                <span class="description">{post.data.description}</span>
-              </span>
-            </a>
-          </li>
-        ))
-      }
+      {all.map((post) => (
+        <li>
+          <a href={`/blog/${post.id}/`}>
+            <time datetime={post.data.date.toISOString().slice(0, 10)}>{postDate(post.data.date)}</time>
+            <span class="text">
+              <span class="title">{post.data.title}</span>
+              <span class="description">{post.data.description}</span>
+            </span>
+          </a>
+        </li>
+      ))}
     </ol>
   </div>
   <NightEnd />

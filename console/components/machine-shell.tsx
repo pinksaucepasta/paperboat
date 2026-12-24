@@ -134,7 +134,13 @@ export function MachineShell({ machineId, children }: { machineId: string; child
           </div>
           <div className="flex gap-4">
             {personalOwner && (
-              <Button variant="outline" size="lg" onPointerEnter={readTeams} onFocus={readTeams} onClick={() => setSharing(true)}>
+              <Button
+                variant="outline"
+                size="lg"
+                onPointerEnter={readTeams}
+                onFocus={readTeams}
+                onClick={() => setSharing(true)}
+              >
                 <ShareNetworkIcon data-icon="inline-start" />
                 Share
               </Button>
@@ -220,11 +226,7 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">
         <div className="flex flex-wrap items-start gap-4">
           <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
-            {alias ? (
-              <PageTitle>{alias}</PageTitle>
-            ) : (
-              <Skeleton className="my-1 h-6 w-48" />
-            )}
+            {alias ? <PageTitle>{alias}</PageTitle> : <Skeleton className="my-1 h-6 w-48" />}
           </div>
           <div className="flex gap-4">
             {/* Share is there for your own machines in Personal, the usual case. */}

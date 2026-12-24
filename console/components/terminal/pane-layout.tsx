@@ -24,7 +24,12 @@ const subscribe = (onChange: () => void) => {
   return () => media.removeEventListener("change", onChange)
 }
 /** A phone's width: no panes there. A tab that has several shows the one in use; the others keep running. */
-export const useNarrow = () => useSyncExternalStore(subscribe, () => window.matchMedia(narrowQuery).matches, () => false)
+export const useNarrow = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(narrowQuery).matches,
+    () => false,
+  )
 
 export function PaneArea({
   tab,
@@ -46,7 +51,12 @@ export function PaneArea({
   // On a narrow screen every pane has the whole room, so none is told a size nobody sees it at.
   if (narrow)
     return paneIds(tab.tree).map((pane) => (
-      <Place key={pane} element={element(pane)} className={cn("absolute inset-0", pane !== tab.pane && "invisible")} inert={pane !== tab.pane} />
+      <Place
+        key={pane}
+        element={element(pane)}
+        className={cn("absolute inset-0", pane !== tab.pane && "invisible")}
+        inert={pane !== tab.pane}
+      />
     ))
   const zoomed = !!tab.zoomed
   return (
@@ -55,7 +65,9 @@ export function PaneArea({
       <div
         className={cn("absolute inset-0", zoomed && "invisible")}
         inert={zoomed}
-        onPointerUp={(event) => (event.target as Element).matches('[data-slot="resizable-handle"]') && onDividerReleased()}
+        onPointerUp={(event) =>
+          (event.target as Element).matches('[data-slot="resizable-handle"]') && onDividerReleased()
+        }
       >
         <Branch
           // A change of shape builds the splits anew from the tree's sizes.
@@ -72,7 +84,8 @@ export function PaneArea({
   )
 }
 
-const shape = (tree: Tree): string => ("pane" in tree ? tree.pane : `${tree.direction}(${tree.children.map(shape).join(" ")})`)
+const shape = (tree: Tree): string =>
+  "pane" in tree ? tree.pane : `${tree.direction}(${tree.children.map(shape).join(" ")})`
 
 function Branch({ node, path, ...places }: { node: Tree; path: number[] } & Places) {
   if ("pane" in node) return <Place element={places.element(node.pane)} className="relative size-full" />
@@ -95,13 +108,20 @@ function Splits({ node, path, ...places }: { node: Split; path: number[] } & Pla
       orientation={node.direction === "row" ? "horizontal" : "vertical"}
       defaultLayout={initial}
       disabled={places.disabled}
-      onLayoutChanged={(layout, { isUserInteraction }) => isUserInteraction && places.onSizes(path, Object.values(layout))}
+      onLayoutChanged={(layout, { isUserInteraction }) =>
+        isUserInteraction && places.onSizes(path, Object.values(layout))
+      }
     >
       {node.children.map((child, index) => (
         <Fragment key={index}>
           {/* Above the panes beside it, which would otherwise cover half of where it is pressed. */}
           {index > 0 && (
-            <ResizableHandle aria-label="Resize panes" className="z-10" disableDoubleClick onDoubleClick={() => even(index - 1)} />
+            <ResizableHandle
+              aria-label="Resize panes"
+              className="z-10"
+              disableDoubleClick
+              onDoubleClick={() => even(index - 1)}
+            />
           )}
           <ResizablePanel id={String(index)} minSize={48}>
             <Branch node={child} path={[...path, index]} {...places} />

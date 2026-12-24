@@ -15,7 +15,13 @@ import { cn } from "@/lib/utils"
 /** `className` goes on the header and every cell (hiding on phones, widths). */
 export type Column<R> = { header: string; cell: (row: R) => React.ReactNode; className?: string }
 
-type Page = { next_after?: string; next_cursor?: string; total?: number; total_capped?: boolean; pagination?: { total: number } }
+type Page = {
+  next_after?: string
+  next_cursor?: string
+  total?: number
+  total_capped?: boolean
+  pagination?: { total: number }
+}
 
 type TableProps<R> = {
   /** Undefined while loading. */
@@ -64,7 +70,12 @@ export function Name({
         ) : (
           <span className={name}>{title}</span>
         )}
-        {state && <HoverTip label={state.label} content={<StatusDot online={Boolean(state.ok)} warn={state.warn} bad={state.bad} letters="mixed" />} />}
+        {state && (
+          <HoverTip
+            label={state.label}
+            content={<StatusDot online={Boolean(state.ok)} warn={state.warn} bad={state.bad} letters="mixed" />}
+          />
+        )}
         {mark}
       </div>
     </div>
@@ -105,7 +116,12 @@ export function Table<R>({ items, columns, rowKey, actions, empty, placeholders 
           ) : (
             <TableRowsSkeleton
               rows={placeholders}
-              columns={[...columns.map((c, index) => (index ? { className: c.className, bar: "w-16" } : { className: c.className, bar: "w-36" })), actions && ({ empty: true } as const)].map((c) => c ?? false)}
+              columns={[
+                ...columns.map((c, index) =>
+                  index ? { className: c.className, bar: "w-16" } : { className: c.className, bar: "w-36" },
+                ),
+                actions && ({ empty: true } as const),
+              ].map((c) => c ?? false)}
             />
           )}
         </tbody>
@@ -116,14 +132,27 @@ export function Table<R>({ items, columns, rowKey, actions, empty, placeholders 
 }
 
 /** A server-paged list with every state: loading, an error with Retry, empty, and its pages. */
-export function DataTable<P extends Page, R>({ what, list, rows, ...table }: { what: string; list: CursorList<P>; rows: (data: P) => R[] } & Omit<TableProps<R>, "items">) {
+export function DataTable<P extends Page, R>({
+  what,
+  list,
+  rows,
+  ...table
+}: { what: string; list: CursorList<P>; rows: (data: P) => R[] } & Omit<TableProps<R>, "items">) {
   if (list.isError && !list.data) return <ErrorBlock what={what} error={list.error} retry={() => list.refetch()} />
   const items = list.data && rows(list.data)
   return (
     <div data-list={what}>
       <Table {...table} items={items} />
       {list.data && items && (
-        <ListPager page={list.page} size={pageSize} count={items.length} total={list.data.total ?? list.data.pagination?.total} capped={list.data.total_capped} more={list.hasNext} go={list.go} />
+        <ListPager
+          page={list.page}
+          size={pageSize}
+          count={items.length}
+          total={list.data.total ?? list.data.pagination?.total}
+          capped={list.data.total_capped}
+          more={list.hasNext}
+          go={list.go}
+        />
       )}
     </div>
   )

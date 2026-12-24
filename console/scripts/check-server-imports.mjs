@@ -25,8 +25,16 @@ const isFile = (path) => existsSync(path) && statSync(path).isFile()
 
 function resolveModule(from, spec) {
   // `@/` is this app, then the shared package, as in tsconfig.json.
-  const bases = spec.startsWith("@/") ? [root, shared].map((dir) => join(dir, spec.slice(2))) : spec.startsWith(".") ? [resolve(dirname(from), spec)] : []
-  const candidates = bases.flatMap((base) => [base, ...exts.map((ext) => base + ext), ...exts.map((ext) => join(base, "index" + ext))])
+  const bases = spec.startsWith("@/")
+    ? [root, shared].map((dir) => join(dir, spec.slice(2)))
+    : spec.startsWith(".")
+      ? [resolve(dirname(from), spec)]
+      : []
+  const candidates = bases.flatMap((base) => [
+    base,
+    ...exts.map((ext) => base + ext),
+    ...exts.map((ext) => join(base, "index" + ext)),
+  ])
   return candidates.find(isFile) ?? null
 }
 
@@ -58,7 +66,7 @@ for (const file of serverFiles) {
       const line = text.slice(0, match.index).split("\n").length
       violations.push(
         `${relative(root, file)}:${line}: imports ${name} from "use client" module ${relative(root, target)}; ` +
-          "move it to a module without \"use client\" that both sides import",
+          'move it to a module without "use client" that both sides import',
       )
     }
   }

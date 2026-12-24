@@ -35,7 +35,8 @@ export const netbird: Product = {
   slug: "netbird",
   label: "NetBird",
   tagline: "Files, encrypted secrets and terminals that survive a dropped connection.",
-  description: "Paperboat vs NetBird: a WireGuard network you can self-host, or the terminals, files and tunnels on top.",
+  description:
+    "Paperboat vs NetBird: a WireGuard network you can self-host, or the terminals, files and tunnels on top.",
   verdict:
     "NetBird is an open-source WireGuard network with built-in SSH, a browser client and a reverse proxy, and you can run all of it yourself; Paperboat adds terminals that keep running, files, secrets and tunnels on top of private access. The two run side by side on the same machines.",
   pickThem: [
@@ -50,7 +51,11 @@ export const netbird: Product = {
     "You want one command to bring a new machine in, set up and ready.",
   ],
   glance: [
-    { label: "Private network", them: { text: "Yes, a WireGuard mesh", source: sources.how }, us: "Yes, encrypted end to end" },
+    {
+      label: "Private network",
+      them: { text: "Yes, a WireGuard mesh", source: sources.how },
+      us: "Yes, encrypted end to end",
+    },
     {
       label: "SSH",
       them: { text: "Built-in server, OpenSSH clients only", source: sources.ssh },
@@ -71,7 +76,11 @@ export const netbird: Product = {
       them: { text: "Reverse proxy and netbird expose, in beta", source: sources.proxy },
       us: "pb 3000, public, just you, or your team",
     },
-    { label: "Send files", them: { text: "SFTP and SCP only", source: sources.ssh }, us: "pb send, resumes, an Inbox on each machine" },
+    {
+      label: "Send files",
+      them: { text: "SFTP and SCP only", source: sources.ssh },
+      us: "pb send, resumes, an Inbox on each machine",
+    },
     { label: "Encrypted env variables", them: { text: "No", source: sources.docs }, us: "Yes, end-to-end encrypted" },
     {
       label: "Run it yourself",
@@ -192,10 +201,17 @@ export const netbird: Product = {
     source: sources.pricing,
   },
   switching: [
-    { text: "Install Paperboat on one machine and sign in. NetBird keeps running, so nothing stops while you try it.", code: installCommand },
-    { text: "Pair the machines you reach over NetBird today. Use pb ssh or the generated SSH host names instead of NetBird addresses." },
+    {
+      text: "Install Paperboat on one machine and sign in. NetBird keeps running, so nothing stops while you try it.",
+      code: installCommand,
+    },
+    {
+      text: "Pair the machines you reach over NetBird today. Use pb ssh or the generated SSH host names instead of NetBird addresses.",
+    },
     { text: "Move shared secrets into ENV and keep your settings in a Git repository for config sync." },
-    { text: "Replace reverse proxy services and netbird expose with tunnels, and point your domain at them with two CNAMEs." },
+    {
+      text: "Replace reverse proxy services and netbird expose with tunnels, and point your domain at them with two CNAMEs.",
+    },
     { text: "Remove the NetBird client from machines that no longer need the network." },
   ],
   faq: [

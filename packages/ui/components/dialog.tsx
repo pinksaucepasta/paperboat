@@ -8,7 +8,11 @@ import { DialogClose, DialogContent as UiDialogContent } from "@/components/ui/d
 export * from "@/components/ui/dialog"
 
 /** shadcn's dialog with its close button at the controls' height. */
-export function DialogContent({ children, showCloseButton = true, ...props }: React.ComponentProps<typeof UiDialogContent>) {
+export function DialogContent({
+  children,
+  showCloseButton = true,
+  ...props
+}: React.ComponentProps<typeof UiDialogContent>) {
   return (
     <UiDialogContent showCloseButton={false} {...props}>
       {children}

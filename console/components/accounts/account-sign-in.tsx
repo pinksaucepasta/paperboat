@@ -42,7 +42,9 @@ export function SignInMethodsSection() {
   const data = methods.data
   const connected = new Map(data?.providers.map((each) => [each.provider_id, each]))
   // Also those an admin has since switched off, so that they can still be disconnected.
-  const providers = new Map([...(options.data?.providers ?? []), ...(data?.providers ?? [])].map((each) => [each.provider_id, each.name]))
+  const providers = new Map(
+    [...(options.data?.providers ?? []), ...(data?.providers ?? [])].map((each) => [each.provider_id, each.name]),
+  )
   return (
     <Section title="Sign-in">
       {!data && methods.isError ? (
@@ -119,7 +121,9 @@ export function SignInMethodsSection() {
           <Failed error={connect.error} />
         </>
       )}
-      {open === "password" && data && <PasswordDialog has={data.password} factor={data.second_factor.on} close={close} />}
+      {open === "password" && data && (
+        <PasswordDialog has={data.password} factor={data.second_factor.on} close={close} />
+      )}
       {(open === "off" || open === "codes") && <CodeDialog what={open} close={close} />}
       {open === "setup" && (
         <Dialog open onOpenChange={(next) => !next && close()}>
@@ -187,7 +191,12 @@ function FormDialog({
             <Button type="button" size="lg" variant="outline" disabled={submit.isPending} onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" size="lg" variant={destructive ? "destructive" : "default"} disabled={!valid || submit.isPending}>
+            <Button
+              type="submit"
+              size="lg"
+              variant={destructive ? "destructive" : "default"}
+              disabled={!valid || submit.isPending}
+            >
               {action}
             </Button>
           </DialogFooter>
@@ -210,11 +219,25 @@ function PasswordDialog({ has, factor, close }: { has: boolean; factor: boolean;
       action={title}
       close={close}
       valid={proven && next !== ""}
-      run={() => accountCall("PUT", "password", { password: next, ...(has ? { current_password: current } : factor && { code }) })}
+      run={() =>
+        accountCall("PUT", "password", {
+          password: next,
+          ...(has ? { current_password: current } : factor && { code }),
+        })
+      }
     >
       {(error) => (
         <>
-          {has && <TextInput label="Current password" type="password" autoComplete="current-password" required value={current} onChange={setCurrent} />}
+          {has && (
+            <TextInput
+              label="Current password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={current}
+              onChange={setCurrent}
+            />
+          )}
           <NewPassword label="New password" value={next} onChange={setNext} />
           {!has && factor && <CodeField value={code} onChange={setCode} error={error} />}
         </>
@@ -230,7 +253,14 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
   const field = (error: Error | null) => <CodeField recovery autoFocus value={code} onChange={setCode} error={error} />
   if (what === "off")
     return (
-      <FormDialog title="Turn off the second factor" action="Turn off" destructive close={close} valid={code !== ""} run={() => accountCall("POST", "second-factor/turn-off", { code })}>
+      <FormDialog
+        title="Turn off the second factor"
+        action="Turn off"
+        destructive
+        close={close}
+        valid={code !== ""}
+        run={() => accountCall("POST", "second-factor/turn-off", { code })}
+      >
         {field}
       </FormDialog>
     )
@@ -300,10 +330,17 @@ export function SignInSessionsSection() {
         </div>
       ) : (
         rows.map((session) => (
-          <div key={session.session_id} className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm">
+          <div
+            key={session.session_id}
+            className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm"
+          >
             <div className="flex min-w-0 flex-1 items-baseline gap-3">
-              <span className="truncate font-medium">{session.current ? `${session.client} (this one)` : session.client}</span>
-              {session.address && <span className="hidden truncate text-muted-foreground sm:inline">{session.address}</span>}
+              <span className="truncate font-medium">
+                {session.current ? `${session.client} (this one)` : session.client}
+              </span>
+              {session.address && (
+                <span className="hidden truncate text-muted-foreground sm:inline">{session.address}</span>
+              )}
               <span className="ml-auto shrink-0 text-muted-foreground">
                 {session.last_seen_at ? "used " : "since "}
                 <Time iso={session.last_seen_at ?? session.created_at} relative />
@@ -333,7 +370,9 @@ export function SignInSessionsSection() {
           pending="Signing out…"
           mutation={{
             mutationFn: () =>
-              ending === "others" ? accountCall("POST", "sessions/revoke-others") : accountCall("DELETE", `sessions/${encodeURIComponent(ending.session_id)}`),
+              ending === "others"
+                ? accountCall("POST", "sessions/revoke-others")
+                : accountCall("DELETE", `sessions/${encodeURIComponent(ending.session_id)}`),
             onSuccess: () => {
               setEnding(undefined)
               void queryClient.invalidateQueries({ queryKey: signInSessionsQuery.queryKey })

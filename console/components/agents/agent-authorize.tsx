@@ -17,7 +17,9 @@ const unsafeSchemes = ["javascript:", "data:", "vbscript:", "file:", "blob:"]
 /** `/agents/authorize?request=…`: an AI agent asks to use your account; you allow or deny it once. */
 export function AgentAuthorize() {
   const id = useSearchParams().get("request") ?? ""
-  return <BrandScreen>{id ? <Request path={`auth/agent-requests/${encodeURIComponent(id)}`} /> : <Closed />}</BrandScreen>
+  return (
+    <BrandScreen>{id ? <Request path={`auth/agent-requests/${encodeURIComponent(id)}`} /> : <Closed />}</BrandScreen>
+  )
 }
 
 function Request({ path }: { path: string }) {
@@ -31,7 +33,8 @@ function Request({ path }: { path: string }) {
   const answer = useMutation({
     mutationFn: async (decision: "approve" | "deny") => {
       const { url } = await api<Answer>(`${path}/${decision}`, { method: "POST" })
-      if (unsafeSchemes.includes(new URL(url).protocol)) throw new ApiError(502, "invalid_response", "The agent’s address cannot be opened.")
+      if (unsafeSchemes.includes(new URL(url).protocol))
+        throw new ApiError(502, "invalid_response", "The agent’s address cannot be opened.")
       window.location.assign(url)
       return decision
     },
@@ -62,8 +65,8 @@ function Request({ path }: { path: string }) {
         title="Connect this AI agent?"
         text={
           <>
-            <span className="font-medium break-words text-white">{request.data.client_name}</span> wants to use your Paperboat account.
-            The name is its own and is not checked.
+            <span className="font-medium break-words text-white">{request.data.client_name}</span> wants to use your
+            Paperboat account. The name is its own and is not checked.
           </>
         }
       />
@@ -77,10 +80,21 @@ function Request({ path }: { path: string }) {
         </p>
       )}
       <div className="flex gap-2">
-        <Button size="lg" className={`flex-1 ${brandPrimary}`} disabled={answer.isPending} onClick={() => answer.mutate("approve")}>
+        <Button
+          size="lg"
+          className={`flex-1 ${brandPrimary}`}
+          disabled={answer.isPending}
+          onClick={() => answer.mutate("approve")}
+        >
           Allow
         </Button>
-        <Button size="lg" variant="secondary" className={`flex-1 ${brandSecondary}`} disabled={answer.isPending} onClick={() => answer.mutate("deny")}>
+        <Button
+          size="lg"
+          variant="secondary"
+          className={`flex-1 ${brandSecondary}`}
+          disabled={answer.isPending}
+          onClick={() => answer.mutate("deny")}
+        >
           Deny
         </Button>
       </div>

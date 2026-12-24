@@ -25,9 +25,17 @@ export default function MachinePage() {
   const { id } = useParams<{ id: string }>()
   const admin = useCan("admin")
   const operate = useCan("operate")
-  const machine = useApiQuery<Schemas["OperatorMachineRecord"]>(["machine", id], `/v1/admin/machines/${encodeURIComponent(id)}`, 30_000)
+  const machine = useApiQuery<Schemas["OperatorMachineRecord"]>(
+    ["machine", id],
+    `/v1/admin/machines/${encodeURIComponent(id)}`,
+    30_000,
+  )
   const m = machine.data
-  const tabs = ["overview" as const, ...(operate ? (["tunnels"] as const) : []), ...(admin ? (["history"] as const) : [])]
+  const tabs = [
+    "overview" as const,
+    ...(operate ? (["tunnels"] as const) : []),
+    ...(admin ? (["history"] as const) : []),
+  ]
   const [tab, setTab] = useTab(tabs)
   return (
     <Page parent={{ href: "/machines", title: "Machines" }} title={m?.alias}>
@@ -35,15 +43,48 @@ export default function MachinePage() {
         <ErrorBlock what="this machine" error={machine.error} retry={() => machine.refetch()} />
       ) : (
         <>
-          <RecordHeader title={m && <span className="flex items-center gap-2">{m.alias}<HoverTip label={machineState(m).label} content={<StatusDot online={m.ready} letters="small" />} /></span>} facts={m ? [<Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} />, !m.ready && <>Last seen <LastSeen key="s" machine={m} /></>] : []}>
+          <RecordHeader
+            title={
+              m && (
+                <span className="flex items-center gap-2">
+                  {m.alias}
+                  <HoverTip label={machineState(m).label} content={<StatusDot online={m.ready} letters="small" />} />
+                </span>
+              )
+            }
+            facts={
+              m
+                ? [
+                    <Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} />,
+                    !m.ready && (
+                      <>
+                        Last seen <LastSeen key="s" machine={m} />
+                      </>
+                    ),
+                  ]
+                : []
+            }
+          >
             {m && <ActionMenu label="More" actions={[copyAction("machine ID", id)]} />}
           </RecordHeader>
           {m && (
             <NeedsAttention
               items={[
-                m.removed_at !== undefined && { key: "removed", title: "Removed", detail: <Time iso={m.removed_at} relative /> },
-                m.too_old && { key: "old", title: `Its version ${m.version} is too old`, detail: "pb asks its owner to update." },
-                updateProblem(m) !== "" && { key: "update", title: updateProblem(m), detail: words(m.update_error ?? "") },
+                m.removed_at !== undefined && {
+                  key: "removed",
+                  title: "Removed",
+                  detail: <Time iso={m.removed_at} relative />,
+                },
+                m.too_old && {
+                  key: "old",
+                  title: `Its version ${m.version} is too old`,
+                  detail: "pb asks its owner to update.",
+                },
+                updateProblem(m) !== "" && {
+                  key: "update",
+                  title: updateProblem(m),
+                  detail: words(m.update_error ?? ""),
+                },
               ]}
             />
           )}
@@ -65,7 +106,10 @@ export default function MachinePage() {
                       ["Service version", m.host_service_version],
                       ["Connection", words(m.connector_state)],
                       ["Update state", words(m.update_health)],
-                      ["Installed", `${m.installation_generation} ${m.installation_generation === 1 ? "time" : "times"}`],
+                      [
+                        "Installed",
+                        `${m.installation_generation} ${m.installation_generation === 1 ? "time" : "times"}`,
+                      ],
                       ["Can do", sentence(m.observed_capabilities.join(", ").replaceAll("_", " "))],
                     ]}
                   />

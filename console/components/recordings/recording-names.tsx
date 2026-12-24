@@ -31,7 +31,15 @@ export const useVaultUnlocked = () => useSyncExternalStore(subscribeVaultLock, v
 export function useRecordingNames(recording: SealedNames, keys?: RecordingKeys): RecordingNames | undefined {
   const unlocked = useVaultUnlocked()
   const names = useQuery({
-    queryKey: ["recording-names", recording.id, recording.key_generation, recording.name_sealed, recording.command_sealed, keys?.viewer_key, unlocked],
+    queryKey: [
+      "recording-names",
+      recording.id,
+      recording.key_generation,
+      recording.name_sealed,
+      recording.command_sealed,
+      keys?.viewer_key,
+      unlocked,
+    ],
     queryFn: () => openRecordingNames(recording, keys ?? {}),
     enabled: unlocked && Boolean((recording.name_sealed || recording.command_sealed) && keys?.viewer_key),
     staleTime: Infinity,
@@ -48,7 +56,11 @@ export function useRecordingNames(recording: SealedNames, keys?: RecordingKeys):
 export function useRecordingTitle(kind: SealedNames["kind"], startedAt: string, names?: RecordingNames) {
   const { date } = useTimeFormat()
   const { title, ran } = recordingTitle(names)
-  return { title: title ?? `${recordingKinds[kind]} ${date(startedAt, "moment")}`, ran, code: Boolean(title) && !names?.name && kind === "exec" }
+  return {
+    title: title ?? `${recordingKinds[kind]} ${date(startedAt, "moment")}`,
+    ran,
+    code: Boolean(title) && !names?.name && kind === "exec",
+  }
 }
 
 type Rename = {

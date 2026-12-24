@@ -73,8 +73,22 @@ export function MachineTable() {
   const pages = usePages(query, tab)
   // Every tab is listed with the same search and filters: the other tab's first page gives its count.
   const filters = Object.fromEntries(applied)
-  const direct = useMachineList(workspace?.id, parsed.text, filters, tab === "direct" ? pages.page : 1, "direct", tab === "direct")
-  const recipe = useMachineList(workspace?.id, parsed.text, filters, tab === "recipes" ? pages.page : 1, "recipe", tab === "recipes")
+  const direct = useMachineList(
+    workspace?.id,
+    parsed.text,
+    filters,
+    tab === "direct" ? pages.page : 1,
+    "direct",
+    tab === "direct",
+  )
+  const recipe = useMachineList(
+    workspace?.id,
+    parsed.text,
+    filters,
+    tab === "recipes" ? pages.page : 1,
+    "recipe",
+    tab === "recipes",
+  )
   const machines = tab === "recipes" ? recipe : direct
   const list = machines
   const recipeTab = tab === "recipes"
@@ -82,7 +96,11 @@ export function MachineTable() {
   const services = useApiQuery(servicesQuery(workspace?.id ?? "", undefined, "", 1))
   const exits = useExitNodes(tab === "services").items.length
   const titles = { direct: "Machines", recipes: "From recipes", services: "Services" }
-  const totals = { direct: direct.data?.total, recipes: recipe.data?.total, services: services.data && services.data.total + exits }
+  const totals = {
+    direct: direct.data?.total,
+    recipes: recipe.data?.total,
+    services: services.data && services.data.total + exits,
+  }
   const failed = { direct: direct.isError, recipes: recipe.isError, services: services.isError }
   // Until its list answers, or when it does not, the recipes tab is there if it was the last time: the tabs hold still.
   const lastRecipes = useLastCount(`machines-recipes:${workspace?.id ?? ""}`, filtered ? undefined : totals.recipes)
@@ -94,14 +112,15 @@ export function MachineTable() {
   }))
   const { isPending, isError, error, refetch } = list
   // The cards' count (already loaded with them, and refreshed by them) sizes the loading rows.
-  const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace), refetchInterval: false })
+  const summary = useApiQuery({
+    ...machineSummaryQuery(workspace?.id ?? ""),
+    enabled: Boolean(workspace),
+    refetchInterval: false,
+  })
   const shown = machines.data?.items
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
-  const lastRows = useLastCount(
-    `machines:${workspaceId}:${tab}:${query}:${pages.page}`,
-    shown?.length,
-  )
+  const lastRows = useLastCount(`machines:${workspaceId}:${tab}:${query}:${pages.page}`, shown?.length)
   const total = list.data?.total ?? 0
   const url = useMachineUrl()
 
@@ -153,22 +172,23 @@ export function MachineTable() {
             <col className="w-20" />
           </colgroup>
           <ListHead>
-              <th>Machine</th>
-              {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
-              <th className="hidden md:table-cell">
-                <span className="inline-flex items-center gap-1">
-                  <span className="trim-cap">Address</span>
-                  <InfoTip label="About addresses">
-                    The name works everywhere, the IP on computers running pb. The IP for a phone is in the machine’s details.
-                  </InfoTip>
-                </span>
-              </th>
-              {!recipeTab && <th className="hidden min-[1400px]:table-cell">IP</th>}
-              <th className="hidden xl:table-cell">Running</th>
-              <th className={cn("hidden", recipeTab ? "xl:table-cell" : "lg:table-cell")}>Version</th>
-              {!recipeTab && <th className="hidden min-[1400px]:table-cell">System</th>}
-              <th aria-label="Actions" />
-            </ListHead>
+            <th>Machine</th>
+            {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
+            <th className="hidden md:table-cell">
+              <span className="inline-flex items-center gap-1">
+                <span className="trim-cap">Address</span>
+                <InfoTip label="About addresses">
+                  The name works everywhere, the IP on computers running pb. The IP for a phone is in the machine’s
+                  details.
+                </InfoTip>
+              </span>
+            </th>
+            {!recipeTab && <th className="hidden min-[1400px]:table-cell">IP</th>}
+            <th className="hidden xl:table-cell">Running</th>
+            <th className={cn("hidden", recipeTab ? "xl:table-cell" : "lg:table-cell")}>Version</th>
+            {!recipeTab && <th className="hidden min-[1400px]:table-cell">System</th>}
+            <th aria-label="Actions" />
+          </ListHead>
           <tbody className="divide-y divide-divider">
             {isPending && (
               <TableRowsSkeleton
@@ -290,7 +310,10 @@ function MachineRow({
               <MachineDot machine={machine} letters={letters} />
               {subtitle && <span className="shrink-0 text-xs text-muted-foreground">{subtitle}</span>}
               {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
-              <TagChips tags={machine.tags} className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex" />
+              <TagChips
+                tags={machine.tags}
+                className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex"
+              />
             </div>
           </td>
           {showRecipe && (
@@ -431,7 +454,8 @@ function useTab(): [MachineTab, (tab: MachineTab) => void] {
     else address.searchParams.delete("tab")
     address.searchParams.delete("page")
     // A search or an open service belongs to its own kind of list: machines, or services.
-    if ((next === "services") !== (tab === "services")) ["q", "service", "type"].forEach((key) => address.searchParams.delete(key))
+    if ((next === "services") !== (tab === "services"))
+      ["q", "service", "type"].forEach((key) => address.searchParams.delete(key))
     window.history.replaceState(null, "", address)
     openedUrl(address.href)
   }

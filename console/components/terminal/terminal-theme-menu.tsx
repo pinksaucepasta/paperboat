@@ -34,11 +34,22 @@ export function TerminalThemeSwatch({ theme }: { theme: TerminalTheme }) {
 }
 
 /** Automatic, then the dark and the light themes, as the radio items of a theme menu. */
-export function TerminalThemeItems({ value, appearance, onChange }: { value: string; appearance: "dark" | "light"; onChange: (id: string) => void }) {
+export function TerminalThemeItems({
+  value,
+  appearance,
+  onChange,
+}: {
+  value: string
+  appearance: "dark" | "light"
+  onChange: (id: string) => void
+}) {
   const automatic = resolveTerminalTheme(null, appearance)
   return (
     // A theme this console does not have shows as Automatic, so Automatic is the one marked.
-    <DropdownMenuRadioGroup value={terminalThemes.some(({ id }) => id === value) ? value : automaticTheme} onValueChange={onChange}>
+    <DropdownMenuRadioGroup
+      value={terminalThemes.some(({ id }) => id === value) ? value : automaticTheme}
+      onValueChange={onChange}
+    >
       <DropdownMenuRadioItem value={automaticTheme} className="gap-2.5">
         <TerminalThemeSwatch theme={automatic} />
         Automatic

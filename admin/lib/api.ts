@@ -33,17 +33,26 @@ function traceOf(response: Response, error?: { support_reference?: string }): Se
 export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`/api${path}`, { signal: withDeadline(signal, readTimeoutMs), headers: { accept: "application/json" } })
+    response = await fetch(`/api${path}`, {
+      signal: withDeadline(signal, readTimeoutMs),
+      headers: { accept: "application/json" },
+    })
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error
     const timeout = error instanceof DOMException && error.name === "TimeoutError"
-    throw new ApiError(0, timeout ? "timeout" : "network", timeout ? "The server took too long to answer." : "Couldn’t reach the panel server.")
+    throw new ApiError(
+      0,
+      timeout ? "timeout" : "network",
+      timeout ? "The server took too long to answer." : "Couldn’t reach the panel server.",
+    )
   }
   if (!response.ok) {
     let code = "error"
     let message = `The server answered ${response.status}.`
     try {
-      const body = (await response.json()) as { error?: { code?: string; message?: string; support_reference?: string } }
+      const body = (await response.json()) as {
+        error?: { code?: string; message?: string; support_reference?: string }
+      }
       code = body.error?.code ?? code
       message = body.error?.message ?? message
       throw new ApiError(response.status, code, message, undefined, undefined, traceOf(response, body.error))
@@ -53,12 +62,24 @@ export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
     }
   }
   const body = (await response.json().catch(() => {
-    throw new ApiError(response.status, "invalid_response", "The server's answer couldn’t be read.", undefined, undefined, traceOf(response))
+    throw new ApiError(
+      response.status,
+      "invalid_response",
+      "The server's answer couldn’t be read.",
+      undefined,
+      undefined,
+      traceOf(response),
+    )
   })) as { data: T }
   return body.data
 }
 
-export function useApiQuery<T>(key: QueryKey, path: string | null, refetchMs?: number | ((data: T | undefined) => number), staleMs?: number): UseQueryResult<T, ApiError> {
+export function useApiQuery<T>(
+  key: QueryKey,
+  path: string | null,
+  refetchMs?: number | ((data: T | undefined) => number),
+  staleMs?: number,
+): UseQueryResult<T, ApiError> {
   return useQuery<T, ApiError>({
     ...(staleMs !== undefined && { staleTime: staleMs }),
     queryKey: key,
@@ -71,7 +92,12 @@ export function useApiQuery<T>(key: QueryKey, path: string | null, refetchMs?: n
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string; support_reference?: string } }
 
 /** Send JSON through the relay (sign-in, MFA, operator actions); failures are ApiErrors with a reference. */
-export async function send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+export async function send<T>(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<T> {
   let response: Response
   try {
     response = await fetch(`/api${path}`, {
@@ -80,7 +106,11 @@ export async function send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path:
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
-    throw new ApiError(0, "network", "Couldn’t reach the panel server. Check the target before retrying: the action may have been applied.")
+    throw new ApiError(
+      0,
+      "network",
+      "Couldn’t reach the panel server. Check the target before retrying: the action may have been applied.",
+    )
   }
   if (response.status === 204) return undefined as T
   const parsed = (await response.json().catch(() => ({}))) as Envelope<T>
@@ -103,7 +133,12 @@ export const post = <T>(path: string, body?: unknown) => send<T>("POST", path, b
 export type ActionHeaders = { target: string; reason?: string; note?: string; key: string }
 
 /** An operator write. The reason is percent-encoded, because a header holds only ASCII; the note travels in the body. */
-export const operatorAction = <T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, h: ActionHeaders, body?: object) =>
+export const operatorAction = <T>(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  h: ActionHeaders,
+  body?: object,
+) =>
   send<T>(method, path, h.note ? { ...body, note: h.note } : body, {
     "operator-target": h.target,
     "idempotency-key": h.key,
@@ -135,5 +170,9 @@ export function useFeature(name: Operator["features"][number]): boolean {
 /** Whether the signed-in operator's role may do it. Nobody can do billing on a server that sells nothing. */
 export function useCan(what: keyof typeof can): boolean {
   const operator = useOperator()
-  return operator !== undefined && (what !== "billing" || operator.features.includes("billing")) && (can[what] as Role[]).includes(operator.role)
+  return (
+    operator !== undefined &&
+    (what !== "billing" || operator.features.includes("billing")) &&
+    (can[what] as Role[]).includes(operator.role)
+  )
 }

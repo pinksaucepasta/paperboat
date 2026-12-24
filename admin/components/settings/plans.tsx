@@ -41,15 +41,21 @@ const Price = ({ text }: { text: string }) => (
 
 /** What the products that sell one extra cost. */
 function priceOf(products: Product[]): string {
-  const at = (interval: string, per: string) => products.filter((p) => p.interval === interval).map((p) => `${formatMoney(p.unit_amount, p.currency)}${per}`)
+  const at = (interval: string, per: string) =>
+    products.filter((p) => p.interval === interval).map((p) => `${formatMoney(p.unit_amount, p.currency)}${per}`)
   return [...at("month", " a month"), ...at("year", " a year"), ...at("one_time", "")].join(", ") || "No price yet"
 }
 
 /** What can be bought on top of a plan. */
 function extraRows(products: Product[]) {
   return [
-    ...Object.entries(addons).map(([addon, name]) => ({ name, price: priceOf(products.filter((p) => p.code === `addon-${addon}-${p.interval}`)) })),
-    ...products.filter((p) => p.catalog_type === "top_up").map((p) => ({ name: `${formatBytes(p.bytes_amount ?? 0)} more`, price: priceOf([p]) })),
+    ...Object.entries(addons).map(([addon, name]) => ({
+      name,
+      price: priceOf(products.filter((p) => p.code === `addon-${addon}-${p.interval}`)),
+    })),
+    ...products
+      .filter((p) => p.catalog_type === "top_up")
+      .map((p) => ({ name: `${formatBytes(p.bytes_amount ?? 0)} more`, price: priceOf([p]) })),
   ]
 }
 
@@ -63,7 +69,18 @@ function PlanFacts({ plan, open, onOpenChange }: { plan: Plan } & DialogControl)
         <DialogHeader>
           <DialogTitle>{names[plan.plan]}</DialogTitle>
         </DialogHeader>
-        <Facts single rows={[["Price", planPrice(plan)], ...planFields.filter((f) => !f.price).map((f): Fact => [f.label, `${formatCount(Number(typed[f.key]))}${f.unit ? ` ${f.unit}` : ""}${team && f.perSeat ? ", per seat" : ""}`])]} />
+        <Facts
+          single
+          rows={[
+            ["Price", planPrice(plan)],
+            ...planFields
+              .filter((f) => !f.price)
+              .map((f): Fact => [
+                f.label,
+                `${formatCount(Number(typed[f.key]))}${f.unit ? ` ${f.unit}` : ""}${team && f.perSeat ? ", per seat" : ""}`,
+              ]),
+          ]}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -76,8 +93,21 @@ function PlanDialog({ plan, ...control }: { plan: Plan } & DialogControl) {
   const next = changedPlan(plan, typed)
   const lower = next.ok && isLower(plan.limits, next.limits)
   const { traffic_bytes, machines, publications, browser_terminals, raw_tunnels } = next.limits
-  const counted = useDebounced(lower ? new URLSearchParams(Object.entries({ traffic_bytes, machines, publications, browser_terminals, raw_tunnels }).map(([k, v]) => [k, String(v)])).toString() : "", 400)
-  const above = useApiQuery<Data<"/v1/admin/plans/{plan}/above">>(["plan-above", plan.plan, counted], counted ? `/v1/admin/plans/${plan.plan}/above?${counted}` : null)
+  const counted = useDebounced(
+    lower
+      ? new URLSearchParams(
+          Object.entries({ traffic_bytes, machines, publications, browser_terminals, raw_tunnels }).map(([k, v]) => [
+            k,
+            String(v),
+          ]),
+        ).toString()
+      : "",
+    400,
+  )
+  const above = useApiQuery<Data<"/v1/admin/plans/{plan}/above">>(
+    ["plan-above", plan.plan, counted],
+    counted ? `/v1/admin/plans/${plan.plan}/above?${counted}` : null,
+  )
 
   function hint(f: PlanField): string | undefined {
     if (next.wrong[f.key]) return next.wrong[f.key]
@@ -106,16 +136,30 @@ function PlanDialog({ plan, ...control }: { plan: Plan } & DialogControl) {
       target={plan.plan}
       submitLabel="Save"
       valid={next.ok && next.changed}
-      run={(h) => operatorAction("PUT", `/v1/admin/plans/${plan.plan}`, h, { limits: next.limits, price_month: next.price_month, price_year: next.price_year, revision: plan.revision })}
+      run={(h) =>
+        operatorAction("PUT", `/v1/admin/plans/${plan.plan}`, h, {
+          limits: next.limits,
+          price_month: next.price_month,
+          price_year: next.price_year,
+          revision: plan.revision,
+        })
+      }
     >
       {plan.plan !== "free" && (
         <div className="flex flex-col gap-2">
           <div className="grid gap-4 sm:grid-cols-2">{planFields.filter((f) => f.price).map(field)}</div>
-          <p className="text-xs text-muted-foreground">New customers pay a new price. Anyone already paying keeps theirs.</p>
+          <p className="text-xs text-muted-foreground">
+            New customers pay a new price. Anyone already paying keeps theirs.
+          </p>
         </div>
       )}
       <div className="grid items-start gap-4 sm:grid-cols-2">{planFields.filter((f) => !f.price).map(field)}</div>
-      {lower && <p className="text-xs text-muted-foreground">Nothing stops: anyone with more keeps it and can’t add another. Less traffic counts from each customer’s next month.</p>}
+      {lower && (
+        <p className="text-xs text-muted-foreground">
+          Nothing stops: anyone with more keeps it and can’t add another. Less traffic counts from each customer’s next
+          month.
+        </p>
+      )}
     </ActionDialog>
   )
 }
@@ -150,12 +194,25 @@ export function Plans() {
           columns={[
             { header: "Plan", cell: (p) => <PlanName plan={p} /> },
             { header: "Price", cell: (p) => <Price text={planPrice(p)} /> },
-            { header: "Traffic included", className: "hidden w-44 sm:table-cell", cell: (p) => `${formatBytes(p.limits.traffic_bytes)}${p.plan === "team" ? " per seat" : ""}` },
+            {
+              header: "Traffic included",
+              className: "hidden w-44 sm:table-cell",
+              cell: (p) => `${formatBytes(p.limits.traffic_bytes)}${p.plan === "team" ? " per seat" : ""}`,
+            },
           ]}
         />
       </Panel>
       <Panel title="Extras">
-        <Table items={sold && extraRows(sold)} placeholders={4} rowKey={(r) => r.name} empty="No extras." columns={[{ header: "Extra", cell: (r) => <Name title={r.name} /> }, { header: "Price", cell: (r) => <Price text={r.price} /> }]} />
+        <Table
+          items={sold && extraRows(sold)}
+          placeholders={4}
+          rowKey={(r) => r.name}
+          empty="No extras."
+          columns={[
+            { header: "Extra", cell: (r) => <Name title={r.name} /> },
+            { header: "Price", cell: (r) => <Price text={r.price} /> },
+          ]}
+        />
       </Panel>
     </>
   )

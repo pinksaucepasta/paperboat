@@ -26,7 +26,11 @@ export function IpRules({ id }: { id: string }) {
   if (!query.data)
     return (
       <Section title="IP rules">
-        {query.isError ? <LoadError what="IP rules" error={query.error} retry={() => query.refetch()} instead={loading} /> : loading}
+        {query.isError ? (
+          <LoadError what="IP rules" error={query.error} retry={() => query.refetch()} instead={loading} />
+        ) : (
+          loading
+        )}
       </Section>
     )
   // A saved list remounts the form, so its draft starts from what the server holds.

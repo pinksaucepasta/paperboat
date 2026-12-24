@@ -53,7 +53,11 @@ export function useTerminals(
 
   // Only names and machines are read here; each terminal's page keeps its own session fresh.
   const sessions = useQueries({
-    queries: open.panes.map((pane) => ({ ...terminalQuery(pane.id), enabled: Boolean(pane.id), refetchInterval: false as const })),
+    queries: open.panes.map((pane) => ({
+      ...terminalQuery(pane.id),
+      enabled: Boolean(pane.id),
+      refetchInterval: false as const,
+    })),
   })
   const checked = dropEnded(open, sessions)
   if (checked !== open) {
@@ -64,7 +68,8 @@ export function useTerminals(
   const info = new Map(
     open.panes.map((pane, index) => {
       const session = sessions[index]?.data
-      const machine: Target | undefined = pane.machine ?? (session && { id: session.target.machine_id, name: session.target.name })
+      const machine: Target | undefined =
+        pane.machine ?? (session && { id: session.target.machine_id, name: session.target.name })
       const name = session?.name ?? pane.shell?.name ?? (pane.request ? "New terminal" : "Terminal")
       return [pane.key, { pane, machine, name, named: session?.named }]
     }),

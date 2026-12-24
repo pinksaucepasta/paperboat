@@ -37,7 +37,8 @@ export function DeleteAccount() {
   if (!accountDeletionLive)
     return <p className="text-sm text-muted-foreground">Deleting an account isn’t available yet.</p>
   if (preview.isPending) return <Skeleton className="h-48 w-full" />
-  if (preview.isError) return <LoadError what="what would be deleted" error={preview.error} retry={() => preview.refetch()} />
+  if (preview.isError)
+    return <LoadError what="what would be deleted" error={preview.error} retry={() => preview.refetch()} />
   const data = preview.data
   return (
     <>

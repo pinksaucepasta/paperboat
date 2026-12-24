@@ -14,12 +14,20 @@ import { ProviderButtons } from "@/components/provider-buttons"
 
 // The second factor's parts (code boxes, QR code, recovery codes) load when its step is reached, not with the page.
 const CodeField = dynamic(orReload(() => import("@/components/code-field").then((m) => m.CodeField)))
-const AuthenticatorCode = dynamic(orReload(() => import("@/components/authenticator-code").then((m) => m.AuthenticatorCode)))
+const AuthenticatorCode = dynamic(
+  orReload(() => import("@/components/authenticator-code").then((m) => m.AuthenticatorCode)),
+)
 const OneTimeSecret = dynamic(orReload(() => import("@/components/one-time-secret").then((m) => m.OneTimeSecret)))
 
 /** Only an in-panel absolute path may follow sign-in, never another origin. */
 function safeReturn(value: string | null): string {
-  return value && value.startsWith("/") && !value.startsWith("//") && !/[\\\s]/.test(value) && !value.startsWith("/login") ? value : "/"
+  return value &&
+    value.startsWith("/") &&
+    !value.startsWith("//") &&
+    !/[\\\s]/.test(value) &&
+    !value.startsWith("/login")
+    ? value
+    : "/"
 }
 
 type Step = "email" | "password" | "setup_password" | "invited" | "verify" | "enroll" | "codes"
@@ -120,27 +128,53 @@ export function LoginForm() {
           <Logo className="h-[18px]" />
           <span className="font-heading text-[18px] leading-none font-semibold tracking-[-0.025em]">paperboat</span>
         </div>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">{step === "invited" ? "Welcome" : "Admin sign-in"}</h1>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight">
+          {step === "invited" ? "Welcome" : "Admin sign-in"}
+        </h1>
       </div>
       {credentials && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="email">Email</Label>
-          <Input id="email" type="email" autoComplete="username" required value={email} disabled={step !== "email" || busy} onChange={(e) => setEmail(e.target.value)} />
+          <Input
+            id="email"
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            disabled={step !== "email" || busy}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </div>
       )}
       {step === "setup_password" && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="token">Setup token</Label>
-          <Input id="token" autoComplete="off" required autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
+          <Input
+            id="token"
+            autoComplete="off"
+            required
+            autoFocus
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+          />
           <span className="text-xs text-muted-foreground">
-            You are the first here. Run <code className="font-mono">paperboat-server admin operator-setup-token</code> on the server to see it.
+            You are the first here. Run <code className="font-mono">paperboat-server admin operator-setup-token</code>{" "}
+            on the server to see it.
           </span>
         </div>
       )}
       {choosing && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="name">Your name</Label>
-          <Input id="name" autoComplete="name" required maxLength={80} autoFocus={step === "invited"} value={name} onChange={(e) => setName(e.target.value)} />
+          <Input
+            id="name"
+            autoComplete="name"
+            required
+            maxLength={80}
+            autoFocus={step === "invited"}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
           <span className="text-xs text-muted-foreground">Your colleagues see it.</span>
         </div>
       )}
@@ -162,7 +196,9 @@ export function LoginForm() {
       )}
       {step === "enroll" && enrollment && (
         <div className="flex flex-col gap-3">
-          <p className="text-sm text-balance text-muted-foreground">Scan this with an authenticator app, or type the key.</p>
+          <p className="text-sm text-balance text-muted-foreground">
+            Scan this with an authenticator app, or type the key.
+          </p>
           <AuthenticatorCode secret={enrollment.secret} uri={enrollment.otpauth_uri} />
         </div>
       )}
@@ -171,9 +207,17 @@ export function LoginForm() {
       )}
       {step === "codes" && (
         <div className="flex flex-col gap-2" data-recovery-codes>
-          <p className="text-sm text-muted-foreground">Save these recovery codes. Each opens the panel once when your authenticator is lost.</p>
+          <p className="text-sm text-muted-foreground">
+            Save these recovery codes. Each opens the panel once when your authenticator is lost.
+          </p>
           <OneTimeSecret
-            secrets={[{ value: recovery.join("\n"), copyLabel: "Copy the recovery codes", file: "paperboat-admin-recovery-codes.txt" }]}
+            secrets={[
+              {
+                value: recovery.join("\n"),
+                copyLabel: "Copy the recovery codes",
+                file: "paperboat-admin-recovery-codes.txt",
+              },
+            ]}
             action="Open the panel"
             onDone={() => router.replace(returnTo)}
           />
@@ -193,7 +237,15 @@ export function LoginForm() {
       )}
       {step !== "codes" && (
         <Button type="submit" size="lg" disabled={busy}>
-          {step === "email" ? "Continue" : choosing ? "Set password and continue" : step === "password" ? "Continue" : step === "enroll" ? "Confirm and finish" : "Sign in"}
+          {step === "email"
+            ? "Continue"
+            : choosing
+              ? "Set password and continue"
+              : step === "password"
+                ? "Continue"
+                : step === "enroll"
+                  ? "Confirm and finish"
+                  : "Sign in"}
         </Button>
       )}
       {(step === "email" || step === "password") && <ProviderButtons />}

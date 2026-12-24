@@ -8,7 +8,15 @@ const MiB = 1 << 20
 
 /** A machine holding one file of `size` bytes whose byte i is i % 251, and the browser's store for it. */
 function fixture(size: number, fail: (offset: number) => Error | undefined | void = () => undefined) {
-  const state = { asks: [] as { offset: number; etag?: string }[], inFlight: 0, most: 0, waits: [] as number[], stored: [] as Uint8Array[], discarded: 0, etag: "v1" }
+  const state = {
+    asks: [] as { offset: number; etag?: string }[],
+    inFlight: 0,
+    most: 0,
+    waits: [] as number[],
+    stored: [] as Uint8Array[],
+    discarded: 0,
+    etag: "v1",
+  }
   const sink: Sink = {
     write: async (data) => void state.stored.push(data),
     finish: async () => new Blob(state.stored as Uint8Array<ArrayBuffer>[]),
@@ -30,7 +38,11 @@ function fixture(size: number, fail: (offset: number) => Error | undefined | voi
     wait: async (ms: number) => void state.waits.push(ms),
   }
   const progress: number[] = []
-  const download = inboxDownload({ machineId: "machine_1", workspace: "personal", file: { id: "0123456789abcdef", name: "report.pdf", size } }, (bytes) => progress.push(bytes), steps)
+  const download = inboxDownload(
+    { machineId: "machine_1", workspace: "personal", file: { id: "0123456789abcdef", name: "report.pdf", size } },
+    (bytes) => progress.push(bytes),
+    steps,
+  )
   return { state, progress, download, steps }
 }
 
@@ -61,14 +73,18 @@ test("about a second of the line is in flight, whatever its speed and length", (
 test("a piped file is read as it is sent on: in order, only a few ranges ahead, again from where the receiver stands", async () => {
   const size = 40 * MiB + 5
   const { state, steps } = fixture(size)
-  const file = pipedInboxFile({ machineId: "m", workspace: "personal", file: { id: "f", name: "report.pdf", size }, etag: "v1", sha256: "s" }, steps)
-  const check = (data: Uint8Array, from: number) => data[0] === from % 251 && data.at(-1) === (from + data.length - 1) % 251
+  const file = pipedInboxFile(
+    { machineId: "m", workspace: "personal", file: { id: "f", name: "report.pdf", size }, etag: "v1", sha256: "s" },
+    steps,
+  )
+  const check = (data: Uint8Array, from: number) =>
+    data[0] === from % 251 && data.at(-1) === (from + data.length - 1) % 251
   let at = 0
   for (; at < 3 * MiB; at += MiB) expect(check(await file.read(at), at)).toBe(true)
   await new Promise((resolve) => setTimeout(resolve, 20))
   expect(state.asks.length).toBeLessThanOrEqual(3 + 17) // the receiver stands still: 16 ranges and one handed over, not the file
   // The receiver kept less than it was given.
-  for (at = MiB + 100; at < size; ) {
+  for (at = MiB + 100; at < size;) {
     const data = await file.read(at)
     expect(data.length).toBe(Math.min(MiB, size - at))
     expect(check(data, at)).toBe(true)
@@ -85,9 +101,14 @@ test("a piped file is read as it is sent on: in order, only a few ranges ahead, 
 test("a piped file whose pieces are given away goes on at the right place after a lost connection", async () => {
   const size = 24 * MiB + 5
   const lost = new Set([20])
-  const { state, steps } = fixture(size, (offset) => (lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined))
-  const file = pipedInboxFile({ machineId: "m", workspace: "personal", file: { id: "f", name: "report.pdf", size }, etag: "v1", sha256: "s" }, steps)
-  for (let at = 0; at < size; ) {
+  const { state, steps } = fixture(size, (offset) =>
+    lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined,
+  )
+  const file = pipedInboxFile(
+    { machineId: "m", workspace: "personal", file: { id: "f", name: "report.pdf", size }, etag: "v1", sha256: "s" },
+    steps,
+  )
+  for (let at = 0; at < size;) {
     const data = await file.read(at).then((data) => structuredClone(data, { transfer: [data.buffer] }))
     expect([data[0], data.at(-1)]).toEqual([at % 251, (at + data.length - 1) % 251])
     at += data.length
@@ -106,7 +127,9 @@ test("an empty file is a file", async () => {
 
 test("a lost connection continues from what was stored, and progress starts the waits over", async () => {
   const lost = new Set([3, 25]) // further apart than what is in flight
-  const { state, download } = fixture(28 * MiB, (offset) => (lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined))
+  const { state, download } = fixture(28 * MiB, (offset) =>
+    lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined,
+  )
   expect(await intact((await download.run()).blob, 28 * MiB)).toBe(true)
   expect(state.waits).toEqual([1000, 1000])
   expect(state.asks.filter((ask) => ask.offset === 0)).toHaveLength(1)
@@ -115,7 +138,9 @@ test("a lost connection continues from what was stored, and progress starts the 
 
 test("a machine that stays away fails after bounded waits, and trying again continues", async () => {
   let away = true
-  const { state, download } = fixture(4 * MiB, (offset) => (away && offset >= 2 * MiB ? new ChannelClosed("The connection to the machine was lost.") : undefined))
+  const { state, download } = fixture(4 * MiB, (offset) =>
+    away && offset >= 2 * MiB ? new ChannelClosed("The connection to the machine was lost.") : undefined,
+  )
   await expect(download.run()).rejects.toThrow("The connection to the machine was lost.")
   expect(state.waits).toEqual([1000, 2000, 5000, 10_000, 15_000])
   away = false

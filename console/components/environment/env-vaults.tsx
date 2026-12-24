@@ -8,7 +8,13 @@ import { useState } from "react"
 import { useApiQuery, useWorkspace, type Workspace } from "@/lib/api"
 import { lockVault } from "@/lib/envvault/crypto"
 import type { VaultPlace } from "@/lib/envvault/places"
-import { createNamedVault, deleteNamedVault, listNamedVaults, namedVaultNames, namedVaultsKey } from "@/lib/recipe-vaults"
+import {
+  createNamedVault,
+  deleteNamedVault,
+  listNamedVaults,
+  namedVaultNames,
+  namedVaultsKey,
+} from "@/lib/recipe-vaults"
 import { nameHint, validName } from "@/lib/recipes"
 import { EnvDialogs, type EnvDialog } from "@/components/environment/env-dialogs"
 import { EnvGate } from "@/components/environment/env-gate"
@@ -73,14 +79,17 @@ export function VaultList() {
         <>
           <SectionHeading
             title="Vaults"
-            info={{ title: "Variables for recipes", body: "Only machines set up by a recipe that names the vault get them." }}
+            info={{
+              title: "Variables for recipes",
+              body: "Only machines set up by a recipe that names the vault get them.",
+            }}
             action={create}
           />
           <ListTable>
             <ListHead>
-                <th>Name</th>
-                <th>Read by</th>
-              </ListHead>
+              <th>Name</th>
+              <th>Read by</th>
+            </ListHead>
             <tbody className="divide-y divide-divider border-b border-divider">
               {!vaults.data ? (
                 <TableRowsSkeleton rows={lastRows ?? 3} columns={[{ bar: "w-32" }, { bar: "w-28" }]} />
@@ -206,9 +215,7 @@ export function VaultPage({ name }: { name?: string }) {
         ) : (
           <>
             <div className="flex min-w-0 flex-col gap-1">
-              <PageTitle>
-                {name ?? <Skeleton className="my-1 h-6 w-40" />}
-              </PageTitle>
+              <PageTitle>{name ?? <Skeleton className="my-1 h-6 w-40" />}</PageTitle>
               <div className="text-sm text-muted-foreground">
                 {!vault ? (
                   <Skeleton className="my-0.5 h-4 w-40" />
@@ -220,7 +227,9 @@ export function VaultPage({ name }: { name?: string }) {
               </div>
             </div>
             <EnvGate>
-              {workspace && name && <VaultVariables key={`${workspace.id} ${name}`} place={{ vault: name, workspace: workspace.id }} />}
+              {workspace && name && (
+                <VaultVariables key={`${workspace.id} ${name}`} place={{ vault: name, workspace: workspace.id }} />
+              )}
             </EnvGate>
             {vault && (
               <DangerZone>

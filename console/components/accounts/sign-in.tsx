@@ -29,7 +29,9 @@ export function SignIn() {
   return (
     <AccountCard title={title}>
       {connecting && view === "sign_in" && (
-        <p className="text-sm text-muted-foreground">This email has an account. Sign in with its password, then connect the provider under Account.</p>
+        <p className="text-sm text-muted-foreground">
+          This email has an account. Sign in with its password, then connect the provider under Account.
+        </p>
       )}
       {options.isError ? (
         <LoadError what="the sign-in page" error={options.error} retry={() => options.refetch()} />
@@ -40,7 +42,14 @@ export function SignIn() {
           <Skeleton className="h-8 w-full" />
         </div>
       ) : view === "sign_in" ? (
-        <SignInForm options={options.data} email={email} setEmail={setEmail} accept={accept} returnTo={returnTo} go={setView} />
+        <SignInForm
+          options={options.data}
+          email={email}
+          setEmail={setEmail}
+          accept={accept}
+          returnTo={returnTo}
+          go={setView}
+        />
       ) : view === "sign_up" ? (
         <SignUpForm email={email} setEmail={setEmail} accept={accept} go={setView} />
       ) : (
@@ -52,7 +61,14 @@ export function SignIn() {
 
 type FormProps = { email: string; setEmail: (email: string) => void; go: (view: View) => void }
 
-function SignInForm({ options, email, setEmail, accept, returnTo, go }: FormProps & { options: SignInOptions; accept: (result: SignInResult) => void; returnTo: string }) {
+function SignInForm({
+  options,
+  email,
+  setEmail,
+  accept,
+  returnTo,
+  go,
+}: FormProps & { options: SignInOptions; accept: (result: SignInResult) => void; returnTo: string }) {
   const [password, setPassword] = useState("")
   const signIn = useMutation({
     mutationFn: () => accountCall<SignInResult>("POST", "password/sign-in", { email, password }),
@@ -70,7 +86,14 @@ function SignInForm({ options, email, setEmail, accept, returnTo, go }: FormProp
           }}
         >
           <TextInput label="Email" type="email" autoComplete="username" required value={email} onChange={setEmail} />
-          <TextInput label="Password" type="password" autoComplete="current-password" required value={password} onChange={setPassword} />
+          <TextInput
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={setPassword}
+          />
           <Failed error={signIn.error} />
           <Button type="submit" size="lg" disabled={signIn.isPending}>
             Sign in
@@ -80,7 +103,13 @@ function SignInForm({ options, email, setEmail, accept, returnTo, go }: FormProp
       {options.providers.length > 0 && (
         <div className="flex flex-col gap-2 border-divider not-first:border-t not-first:pt-4">
           {options.providers.map((each) => (
-            <Button key={each.provider_id} variant="outline" size="lg" disabled={provider.isPending} onClick={() => provider.mutate(each.provider_id)}>
+            <Button
+              key={each.provider_id}
+              variant="outline"
+              size="lg"
+              disabled={provider.isPending}
+              onClick={() => provider.mutate(each.provider_id)}
+            >
               Continue with {each.name}
             </Button>
           ))}
@@ -90,7 +119,11 @@ function SignInForm({ options, email, setEmail, accept, returnTo, go }: FormProp
       {(options.password || options.registrations !== "off") && (
         <div className="flex flex-wrap justify-between gap-2 text-sm">
           {options.password && (
-            <button type="button" className="text-muted-foreground hover:text-foreground hover:underline" onClick={() => go("forgot")}>
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground hover:underline"
+              onClick={() => go("forgot")}
+            >
               Forgot password?
             </button>
           )}
@@ -144,7 +177,9 @@ function Forgot({ mail, email, setEmail, go }: FormProps & { mail: boolean }) {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
-          {mail ? "If that address has an account, a link is on its way. It works for 20 minutes." : "Ask your admin for a reset link."}
+          {mail
+            ? "If that address has an account, a link is on its way. It works for 20 minutes."
+            : "Ask your admin for a reset link."}
         </p>
         {back(go)}
       </div>
@@ -157,7 +192,15 @@ function Forgot({ mail, email, setEmail, go }: FormProps & { mail: boolean }) {
         send.mutate()
       }}
     >
-      <TextInput label="Email" type="email" autoComplete="username" required autoFocus value={email} onChange={setEmail} />
+      <TextInput
+        label="Email"
+        type="email"
+        autoComplete="username"
+        required
+        autoFocus
+        value={email}
+        onChange={setEmail}
+      />
       <Failed error={send.error} />
       <Button type="submit" size="lg" disabled={send.isPending}>
         Send link

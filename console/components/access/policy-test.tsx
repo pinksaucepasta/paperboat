@@ -125,7 +125,9 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
         </Field>
         {chosen === "private_access" && (
           <Field className="gap-1.5">
-            <FieldName htmlFor="test-port" optional>Port</FieldName>
+            <FieldName htmlFor="test-port" optional>
+              Port
+            </FieldName>
             <Input
               id="test-port"
               inputMode="numeric"
@@ -138,7 +140,9 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
         )}
         {tokens.isSuccess && (live.length > 0 || tokens.hasNextPage) && (
           <Field className="gap-1.5">
-            <FieldName htmlFor="test-token" optional>API token</FieldName>
+            <FieldName htmlFor="test-token" optional>
+              API token
+            </FieldName>
             <NativeSelect id="test-token" value={token} onChange={(event) => setToken(event.target.value)}>
               <option value="">None</option>
               {live.map((t) => (
@@ -162,7 +166,9 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
         )}
         {recipes.length > 0 && (
           <Field className="gap-1.5">
-            <FieldName htmlFor="test-recipe" optional>Recipe</FieldName>
+            <FieldName htmlFor="test-recipe" optional>
+              Recipe
+            </FieldName>
             <NativeSelect id="test-recipe" value={recipe} onChange={(event) => setRecipe(event.target.value)}>
               <option value="">None</option>
               {recipes.map((r) => (

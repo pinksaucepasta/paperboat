@@ -28,7 +28,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const me = useApiQuery<Operator>(operatorQuery.key, operatorQuery.path)
-  const ended = (me.error instanceof ApiError && me.error.status === 401) || (me.data !== undefined && me.data.mfa !== "verified")
+  const ended =
+    (me.error instanceof ApiError && me.error.status === 401) || (me.data !== undefined && me.data.mfa !== "verified")
   useEffect(() => {
     if (ended) router.replace(`/login?return_to=${encodeURIComponent(pathname)}`)
   }, [ended, router, pathname])

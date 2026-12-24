@@ -14,13 +14,7 @@ import { ShellScope } from "@/lib/use-shell-state"
  * params render on the server instead of only after hydration. The static shell shows `children`
  * meanwhile, hidden for its first 300 ms.
  */
-export function WithSession({
-  reads,
-  children,
-}: {
-  reads?: PageReads
-  children: React.ReactNode
-}) {
+export function WithSession({ reads, children }: { reads?: PageReads; children: React.ReactNode }) {
   return (
     // The shell waits a moment before showing (globals.css .shell-delay); a fast server render
     // replaces it unseen. The wrapper keeps the frame's flex column.

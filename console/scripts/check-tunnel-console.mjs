@@ -40,7 +40,10 @@ const run = async (path, globals, script) => {
   await page.waitForLoadState("networkidle").catch(() => {})
   await page.waitForTimeout(4000)
   await page.evaluate((g) => Object.assign(window, g), globals)
-  return { page, steps: await page.evaluate(script).catch((error) => [{ step: "check ran", ok: false, detail: String(error) }]) }
+  return {
+    page,
+    steps: await page.evaluate(script).catch((error) => [{ step: "check ran", ok: false, detail: String(error) }]),
+  }
 }
 
 for (const target of targets) {
@@ -61,7 +64,10 @@ for (const target of targets) {
       const read = await fetch(path, { headers: { accept: "application/json" } })
       const etag = read.headers.get("etag")
       if (!etag) return read.status === 404
-      const stop = await fetch(path, { method: "DELETE", headers: { "if-match": etag, "idempotency-key": crypto.randomUUID().replaceAll("-", "") } })
+      const stop = await fetch(path, {
+        method: "DELETE",
+        headers: { "if-match": etag, "idempotency-key": crypto.randomUUID().replaceAll("-", "") },
+      })
       return stop.ok
     }, id)
     print(machine, [{ step: "the check's tunnel is deleted", ok: stopped, detail: id }])

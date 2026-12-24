@@ -58,7 +58,11 @@ export function ProviderReturn() {
     )
   return (
     <Frame title="Sign-in failed">
-      {finish.error ? <Failed error={finish.error} /> : <p className="text-sm text-muted-foreground">The provider refused the sign-in.</p>}
+      {finish.error ? (
+        <Failed error={finish.error} />
+      ) : (
+        <p className="text-sm text-muted-foreground">The provider refused the sign-in.</p>
+      )}
       <Button size="lg" onClick={toSignIn}>
         Try again
       </Button>
@@ -70,13 +74,18 @@ let linkToken: string | undefined
 
 /** The token after the link's #, which browsers send to no server; kept for this visit, past its removal from the address. */
 function readToken(): string {
-  if (window.location.hash.startsWith("#token=")) linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? ""
+  if (window.location.hash.startsWith("#token="))
+    linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? ""
   return linkToken ?? ""
 }
 
 /** It is a secret, so it leaves the address bar and the history at once. */
 function useLinkToken(): string | undefined {
-  const token = useSyncExternalStore(() => () => {}, readToken, () => undefined)
+  const token = useSyncExternalStore(
+    () => () => {},
+    readToken,
+    () => undefined,
+  )
   useEffect(() => {
     if (window.location.hash.startsWith("#token=")) window.history.replaceState(null, "", window.location.pathname)
   }, [token])
@@ -86,18 +95,33 @@ function useLinkToken(): string | undefined {
 /** The link that makes the first admin, or signs an admin back in. Opening it only reads it; the button uses it. */
 export function OneTimeLink() {
   const token = useLinkToken()
-  const link = useQuery({ queryKey: ["one-time-link", token], queryFn: () => post<LinkInfo>("/v1/auth/links/inspect", { token }), enabled: Boolean(token), staleTime: Infinity, retry: false })
+  const link = useQuery({
+    queryKey: ["one-time-link", token],
+    queryFn: () => post<LinkInfo>("/v1/auth/links/inspect", { token }),
+    enabled: Boolean(token),
+    staleTime: Infinity,
+    retry: false,
+  })
   const [name, setName] = useState("")
   const [password, setPassword] = useState("")
   const info = link.data
   const use = useMutation({
-    mutationFn: () => post("/v1/auth/links/use", { token, ...(info?.needs_name && { name: name.trim() }), ...(info?.needs_password && { password }) }),
+    mutationFn: () =>
+      post("/v1/auth/links/use", {
+        token,
+        ...(info?.needs_name && { name: name.trim() }),
+        ...(info?.needs_password && { password }),
+      }),
     onSuccess: toSignIn,
   })
   if (token === "" || link.isError)
     return (
       <Frame title="This link does not work">
-        {link.error ? <Failed error={link.error} /> : <p className="text-sm text-muted-foreground">Open it again from where you got it.</p>}
+        {link.error ? (
+          <Failed error={link.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">Open it again from where you got it.</p>
+        )}
         <Button size="lg" variant="outline" onClick={toSignIn}>
           Go to sign-in
         </Button>
@@ -119,8 +143,21 @@ export function OneTimeLink() {
         }}
       >
         {info.email && <p className="truncate text-sm text-muted-foreground">{info.email}</p>}
-        {info.needs_name && <TextField label="Name" autoComplete="name" required maxLength={80} value={name} onChange={setName} />}
-        {info.needs_password && <TextField label="Password" type="password" autoComplete="new-password" required minLength={12} value={password} onChange={setPassword} hint="12 or more characters." />}
+        {info.needs_name && (
+          <TextField label="Name" autoComplete="name" required maxLength={80} value={name} onChange={setName} />
+        )}
+        {info.needs_password && (
+          <TextField
+            label="Password"
+            type="password"
+            autoComplete="new-password"
+            required
+            minLength={12}
+            value={password}
+            onChange={setPassword}
+            hint="12 or more characters."
+          />
+        )}
         <Failed error={use.error} />
         <Button type="submit" size="lg" disabled={use.isPending}>
           Continue

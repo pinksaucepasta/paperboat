@@ -9,7 +9,15 @@ import { loadAhead } from "@/lib/load-later"
 import { cn } from "@/lib/utils"
 
 /** A page: its crumbs and search, and the one content column. A record's page passes `parent`. */
-export function Page({ title, parent, children }: { title?: React.ReactNode; parent?: { href: string; title: string }; children: React.ReactNode }) {
+export function Page({
+  title,
+  parent,
+  children,
+}: {
+  title?: React.ReactNode
+  parent?: { href: string; title: string }
+  children: React.ReactNode
+}) {
   return (
     <>
       <HeaderBar actions={<CommandSearch />}>
@@ -22,7 +30,15 @@ export function Page({ title, parent, children }: { title?: React.ReactNode; par
 }
 
 /** The top of a record: its name, one line of facts, and what can be done with it. */
-export function RecordHeader({ title, facts, children }: { title?: React.ReactNode; facts: React.ReactNode[]; children?: React.ReactNode }) {
+export function RecordHeader({
+  title,
+  facts,
+  children,
+}: {
+  title?: React.ReactNode
+  facts: React.ReactNode[]
+  children?: React.ReactNode
+}) {
   const shown = facts.filter(Boolean)
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
@@ -36,7 +52,11 @@ export function RecordHeader({ title, facts, children }: { title?: React.ReactNo
               // The dot is part of the fact's text, so on a wrapped fact it follows the last word.
               <span key={index} className="min-w-0 wrap-anywhere">
                 {fact}
-                {index < shown.length - 1 && <span aria-hidden className="ml-2">·</span>}
+                {index < shown.length - 1 && (
+                  <span aria-hidden className="ml-2">
+                    ·
+                  </span>
+                )}
               </span>
             ))
           )}
@@ -54,7 +74,11 @@ export function NeedsAttention({ items }: { items: (Attention | false | undefine
   const shown = items.filter((item): item is Attention => Boolean(item))
   if (shown.length === 0) return null
   return (
-    <section className="flex flex-col divide-y divide-warning/15 rounded-lg bg-warning/10" aria-label="Needs attention" data-needs-attention>
+    <section
+      className="flex flex-col divide-y divide-warning/15 rounded-lg bg-warning/10"
+      aria-label="Needs attention"
+      data-needs-attention
+    >
       {shown.map((item) => (
         <div key={item.key} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">
           <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
@@ -69,7 +93,21 @@ export function NeedsAttention({ items }: { items: (Attention | false | undefine
 }
 
 /** A tab bar and what it switches. `ahead` loads a tab that comes after the page, once the pointer or focus reaches it. */
-export function Tabbed<Id extends string>({ label, tabs, value, onChange, ahead, children }: { label: string; tabs: readonly PageTab<Id>[]; value: Id; onChange: (id: Id) => void; ahead?: Partial<Record<Id, () => Promise<unknown>>>; children: React.ReactNode }) {
+export function Tabbed<Id extends string>({
+  label,
+  tabs,
+  value,
+  onChange,
+  ahead,
+  children,
+}: {
+  label: string
+  tabs: readonly PageTab<Id>[]
+  value: Id
+  onChange: (id: Id) => void
+  ahead?: Partial<Record<Id, () => Promise<unknown>>>
+  children: React.ReactNode
+}) {
   const reach = (event: React.SyntheticEvent) => {
     const load = ahead?.[(event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab as Id]
     if (load) loadAhead(load)
@@ -87,7 +125,17 @@ export function Tabbed<Id extends string>({ label, tabs, value, onChange, ahead,
 }
 
 /** A titled part of a page; `info` explains it, `action` sits at the right of the heading. */
-export function Panel({ title, info, children, action }: { title: string; info?: React.ReactNode; children: React.ReactNode; action?: React.ReactNode }) {
+export function Panel({
+  title,
+  info,
+  children,
+  action,
+}: {
+  title: string
+  info?: React.ReactNode
+  children: React.ReactNode
+  action?: React.ReactNode
+}) {
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <SectionHeading title={title} info={info ? { title, body: info } : undefined} action={action} />
@@ -101,7 +149,12 @@ export type Fact = [label: string, value: React.ReactNode] | false | undefined |
 /** Label and value rows of one record, two columns on a wide screen unless they stand in a dialog (`single`). */
 export function Facts({ rows, single }: { rows: Fact[]; single?: boolean }) {
   return (
-    <dl className={cn("grid border-t border-divider max-sm:[&_time]:whitespace-normal", !single && "sm:grid-cols-2 sm:gap-x-10")}>
+    <dl
+      className={cn(
+        "grid border-t border-divider max-sm:[&_time]:whitespace-normal",
+        !single && "sm:grid-cols-2 sm:gap-x-10",
+      )}
+    >
       {rows.map(
         (row) =>
           row && (

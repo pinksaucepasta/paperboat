@@ -25,7 +25,10 @@ export type CursorList<T> = UseQueryResult<T, ApiError> & { page: number; hasNex
 export function useCursorList<T extends Page>(
   path: string | null,
   filters: Record<string, string> = {},
-  { cursor = "after", refetchMs }: { cursor?: "after" | "cursor"; refetchMs?: number | ((data: T | undefined) => number) } = {},
+  {
+    cursor = "after",
+    refetchMs,
+  }: { cursor?: "after" | "cursor"; refetchMs?: number | ((data: T | undefined) => number) } = {},
 ): CursorList<T> {
   const cursors = (useSearchParams().get("after") ?? "").split(",").filter(Boolean)
   const page = cursors.length + 1
@@ -57,7 +60,11 @@ type AnyPage = { next_after?: string; next?: string } & Record<string, unknown>
  * Every item of a small list we write ourselves (regions, plans): follows the cursors page by page.
  * shortcut: stops after 1000 items; a list that grows past that needs a search on the server.
  */
-export function useAllPages<T>(path: string | null, key: string, refetchMs?: number | ((items: T[] | undefined) => number)) {
+export function useAllPages<T>(
+  path: string | null,
+  key: string,
+  refetchMs?: number | ((items: T[] | undefined) => number),
+) {
   return useQuery<T[], ApiError>({
     queryKey: ["all", path],
     enabled: path !== null,
@@ -66,7 +73,10 @@ export function useAllPages<T>(path: string | null, key: string, refetchMs?: num
       const items: T[] = []
       let after = ""
       do {
-        const page: AnyPage = await api(`${path}${path!.includes("?") ? "&" : "?"}limit=100${after && `&after=${encodeURIComponent(after)}`}`, signal)
+        const page: AnyPage = await api(
+          `${path}${path!.includes("?") ? "&" : "?"}limit=100${after && `&after=${encodeURIComponent(after)}`}`,
+          signal,
+        )
         items.push(...(page[key] as T[]))
         after = page.next_after ?? page.next ?? ""
       } while (after && items.length < 1000)

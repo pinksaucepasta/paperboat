@@ -20,7 +20,10 @@ export type StatusProvider = {
 }
 
 export class StatusProviderError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
     super(message)
   }
 }
@@ -34,7 +37,11 @@ export const ownStatusProvider: StatusProvider = (() => {
     try {
       res = await fetch(new URL(`/api/admin/${path}`, base()), {
         method,
-        headers: { authorization: `Bearer ${token()}`, "content-type": "application/json", ...(key ? { "idempotency-key": key } : {}) },
+        headers: {
+          authorization: `Bearer ${token()}`,
+          "content-type": "application/json",
+          ...(key ? { "idempotency-key": key } : {}),
+        },
         body: body === undefined ? undefined : JSON.stringify(body),
         cache: "no-store",
         signal: AbortSignal.timeout(15_000),
@@ -43,7 +50,11 @@ export const ownStatusProvider: StatusProvider = (() => {
       throw new StatusProviderError(502, "The status service did not answer.")
     }
     const parsed = (await res.json().catch(() => ({}))) as { error?: string }
-    if (!res.ok) throw new StatusProviderError(res.status === 401 ? 502 : res.status, parsed.error ?? `The status service answered ${res.status}.`)
+    if (!res.ok)
+      throw new StatusProviderError(
+        res.status === 401 ? 502 : res.status,
+        parsed.error ?? `The status service answered ${res.status}.`,
+      )
     return parsed
   }
   return {

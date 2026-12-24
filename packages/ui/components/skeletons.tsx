@@ -83,7 +83,16 @@ export function EmptySkeleton() {
  * line of width `second` and a third, a meter's empty track (`track`), or nothing (`empty`, for the "…" column). `false`: not shown.
  */
 export type SkeletonColumn =
-  false | { className?: string; bar?: string; second?: string; third?: string; dot?: boolean; track?: boolean; empty?: boolean }
+  | false
+  | {
+      className?: string
+      bar?: string
+      second?: string
+      third?: string
+      dot?: boolean
+      track?: boolean
+      empty?: boolean
+    }
 
 /**
  * Table rows while they load: one cell per column carrying its header cell's classes (so columns

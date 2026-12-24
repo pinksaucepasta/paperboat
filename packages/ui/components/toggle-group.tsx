@@ -21,7 +21,8 @@ export function ToggleGroup({
         variant={segmented ? "default" : variant}
         size={size}
         className={cn(
-          segmented && "grid h-8 w-full auto-cols-fr grid-flow-col items-stretch gap-0.5 border border-input bg-input/20 p-0.5 dark:bg-input/30 [&>button]:h-auto",
+          segmented &&
+            "grid h-8 w-full auto-cols-fr grid-flow-col items-stretch gap-0.5 border border-input bg-input/20 p-0.5 dark:bg-input/30 [&>button]:h-auto",
           className as string | undefined,
         )}
         {...props}

@@ -53,9 +53,16 @@ export function MachineDot({
   const label = useMachineStatusLabel(machine)
   const time = useTimeFormat()
   return (
-    <HoverTip label={label} trigger={<span />} className={className} content={<StatusDot online={machine.online} letters={letters} />}>
+    <HoverTip
+      label={label}
+      trigger={<span />}
+      className={className}
+      content={<StatusDot online={machine.online} letters={letters} />}
+    >
       <span>{label}</span>
-      {!machine.online && machine.last_seen_at && <span className="opacity-70">{time.dateTime(machine.last_seen_at)}</span>}
+      {!machine.online && machine.last_seen_at && (
+        <span className="opacity-70">{time.dateTime(machine.last_seen_at)}</span>
+      )}
     </HoverTip>
   )
 }

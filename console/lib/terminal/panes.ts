@@ -6,7 +6,11 @@
 /** "row": side by side (split right). "column": one above the other (split down). */
 export type Direction = "row" | "column"
 export type Side = "left" | "right" | "up" | "down"
-export type Split = { direction: Direction; children: Tree[]; /** Percent of the split, one per child. */ sizes: number[] }
+export type Split = {
+  direction: Direction
+  children: Tree[]
+  /** Percent of the split, one per child. */ sizes: number[]
+}
 export type Tree = { pane: string } | Split
 
 export const paneIds = (tree: Tree): string[] => ("pane" in tree ? [tree.pane] : tree.children.flatMap(paneIds))
@@ -24,7 +28,8 @@ function tidy({ direction, children, sizes }: Split): Tree {
 
 /** `added` takes half of `pane`'s room, to its right or below it. */
 export function splitPane(tree: Tree, pane: string, direction: Direction, added: string): Tree {
-  if ("pane" in tree) return tree.pane === pane ? { direction, children: [tree, { pane: added }], sizes: [50, 50] } : tree
+  if ("pane" in tree)
+    return tree.pane === pane ? { direction, children: [tree, { pane: added }], sizes: [50, 50] } : tree
   return tidy({ ...tree, children: tree.children.map((child) => splitPane(child, pane, direction, added)) })
 }
 
@@ -67,7 +72,13 @@ export function neighbour(tree: Tree, pane: string, side: Side): string | undefi
   const across = side === "left" || side === "right"
   const found = all.flatMap((box) => {
     const gap =
-      side === "left" ? from.left - box.right : side === "right" ? box.left - from.right : side === "up" ? from.up - box.down : box.up - from.down
+      side === "left"
+        ? from.left - box.right
+        : side === "right"
+          ? box.left - from.right
+          : side === "up"
+            ? from.up - box.down
+            : box.up - from.down
     const shared = across
       ? Math.min(from.down, box.down) - Math.max(from.up, box.up)
       : Math.min(from.right, box.right) - Math.max(from.left, box.left)
@@ -87,7 +98,10 @@ export function withSizes(tree: Tree, path: number[], sizes: number[]): Tree {
   if ("pane" in tree) return tree
   if (!path.length) return sizes.length === tree.children.length ? { ...tree, sizes } : tree
   const [head, ...rest] = path
-  return { ...tree, children: tree.children.map((child, index) => (index === head ? withSizes(child, rest, sizes) : child)) }
+  return {
+    ...tree,
+    children: tree.children.map((child, index) => (index === head ? withSizes(child, rest, sizes) : child)),
+  }
 }
 
 export type PaneShortcut = { split: Direction } | { move: Side } | { zoom: true }
@@ -128,9 +142,11 @@ function parseTree(value: unknown, seen: Set<string>, depth: number): Tree | und
     seen.add(pane)
     return { pane }
   }
-  if ((direction !== "row" && direction !== "column") || !Array.isArray(children) || !Array.isArray(sizes)) return undefined
+  if ((direction !== "row" && direction !== "column") || !Array.isArray(children) || !Array.isArray(sizes))
+    return undefined
   if (children.length < 2 || children.length > maxPanes || sizes.length !== children.length) return undefined
-  if (!sizes.every((size) => typeof size === "number" && Number.isFinite(size) && size > 0 && size <= 100)) return undefined
+  if (!sizes.every((size) => typeof size === "number" && Number.isFinite(size) && size > 0 && size <= 100))
+    return undefined
   const total = (sizes as number[]).reduce((sum, size) => sum + size, 0)
   const parsed = children.map((child) => parseTree(child, seen, depth + 1))
   if (!parsed.every((child) => child !== undefined)) return undefined

@@ -1,7 +1,16 @@
 import type { Schemas } from "@/lib/api"
 
 /** A signing request or a signed decision; the API document types both lists as plain objects (releaseauthority.Request, Record). */
-export type Decision = { id: string; release_id: string; action: "promote" | "pause" | "quarantine" | "revoke"; version: string; platform: string; architecture: string; policy_revision: number; rollout_percentage: number }
+export type Decision = {
+  id: string
+  release_id: string
+  action: "promote" | "pause" | "quarantine" | "revoke"
+  version: string
+  platform: string
+  architecture: string
+  policy_revision: number
+  rollout_percentage: number
+}
 export type Request = Decision & { status: string; created_at: string }
 export type SignedDecision = Decision & { imported_at: string }
 
@@ -19,15 +28,18 @@ const targetOf = (d: Target) => `${d.version}/${d.platform}/${d.architecture}`
 /** The decision that counts for each version and system: the one with the highest number. */
 export function latestDecisions(signed: SignedDecision[]): SignedDecision[] {
   const latest = new Map<string, SignedDecision>()
-  for (const d of signed) if (d.policy_revision > (latest.get(targetOf(d))?.policy_revision ?? 0)) latest.set(targetOf(d), d)
+  for (const d of signed)
+    if (d.policy_revision > (latest.get(targetOf(d))?.policy_revision ?? 0)) latest.set(targetOf(d), d)
   return [...latest.values()]
 }
 
 /** The number a new decision needs: decisions about one version and system count up. */
-export const aheadOf = (d: Target, signed: SignedDecision[]) => Math.max(0, ...signed.filter((s) => targetOf(s) === targetOf(d)).map((s) => s.policy_revision)) + 1
+export const aheadOf = (d: Target, signed: SignedDecision[]) =>
+  Math.max(0, ...signed.filter((s) => targetOf(s) === targetOf(d)).map((s) => s.policy_revision)) + 1
 
 type SignedFile = { release_id: string }
-const isSigned = (value: unknown): value is SignedFile => Boolean(value) && typeof value === "object" && typeof (value as SignedFile).release_id === "string"
+const isSigned = (value: unknown): value is SignedFile =>
+  Boolean(value) && typeof value === "object" && typeof (value as SignedFile).release_id === "string"
 
 /** The signed decisions in a pasted or chosen answer: one, or a list with one per system. Nothing when it is not that. */
 export function releaseFiles(text: string): SignedFile[] | undefined {
@@ -60,7 +72,13 @@ export function byDecision(requests: Request[]): Request[][] {
 /** What goes to the signers: the request as they take it, or a list of them. */
 export const requestFile = (requests: Request[]) => JSON.stringify(requests.length === 1 ? requests[0] : requests)
 
-export type VersionRow = { version: string; official: boolean; machines: number; online: number; by: Record<string, number> }
+export type VersionRow = {
+  version: string
+  official: boolean
+  machines: number
+  online: number
+  by: Record<string, number>
+}
 
 /** The versions in use over all systems, the most used first. */
 export function byVersion(rows: Schemas["OperatorFleetVersionRow"][]): VersionRow[] {
@@ -73,5 +91,7 @@ export function byVersion(rows: Schemas["OperatorFleetVersionRow"][]): VersionRo
     row.by[r.platform] = (row.by[r.platform] ?? 0) + r.machines
     versions.set(key, row)
   }
-  return [...versions.values()].sort((a, b) => b.machines - a.machines || b.version.localeCompare(a.version, "en", { numeric: true }))
+  return [...versions.values()].sort(
+    (a, b) => b.machines - a.machines || b.version.localeCompare(a.version, "en", { numeric: true }),
+  )
 }

@@ -219,7 +219,11 @@ export async function createTemporary(input: {
         access_mode: input.access,
         expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString(),
         domains: input.hostname ? [input.hostname] : [],
-        lease: { owner_machine_id: input.machineId, owner_session_id: ownerSessionId(), owner_session_kind: "foreground" },
+        lease: {
+          owner_machine_id: input.machineId,
+          owner_session_id: ownerSessionId(),
+          owner_session_kind: "foreground",
+        },
       },
     }),
   )

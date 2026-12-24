@@ -17,14 +17,23 @@ type Start = Partial<Pick<Announcement, "title" | "body" | "link_url" | "audienc
 const places = { notice: "In the bell", banner: "Above every page", mail: "By mail" }
 
 /** A time as `<input type="datetime-local">` shows it, in the viewer's zone. */
-const localOf = (iso?: string) => (iso ? new Date(Date.parse(iso) - new Date(iso).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : "")
+const localOf = (iso?: string) =>
+  iso ? new Date(Date.parse(iso) - new Date(iso).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : ""
 /** Its value back as a time: "" when empty, undefined when it is none. */
-const isoOf = (local: string) => (local === "" ? "" : Number.isNaN(Date.parse(local)) ? undefined : new Date(local).toISOString())
+const isoOf = (local: string) =>
+  local === "" ? "" : Number.isNaN(Date.parse(local)) ? undefined : new Date(local).toISOString()
 
 /** Tell users something: in the console's bell, above every page, or by mail. `start` fills in a new one. */
 export function AnnouncementDialog({ start, ...control }: { start?: Start } & DialogControl) {
   const [place, setPlace] = useState<string>("notice")
-  const where = <ChoiceField label="Where" value={place} onChange={setPlace} options={optionsOf(start ? { notice: places.notice, banner: places.banner } : places)} />
+  const where = (
+    <ChoiceField
+      label="Where"
+      value={place}
+      onChange={setPlace}
+      options={optionsOf(start ? { notice: places.notice, banner: places.banner } : places)}
+    />
+  )
   if (place === "mail") return <MailDialog {...control}>{where}</MailDialog>
   return (
     <ConsoleDialog {...control} kind={place as Announcement["kind"]} start={start}>
@@ -33,21 +42,33 @@ export function AnnouncementDialog({ start, ...control }: { start?: Start } & Di
   )
 }
 
-export const EditDialog = ({ existing, ...control }: { existing: Announcement } & DialogControl) => <ConsoleDialog {...control} kind={existing.kind} start={existing} existing={existing} />
+export const EditDialog = ({ existing, ...control }: { existing: Announcement } & DialogControl) => (
+  <ConsoleDialog {...control} kind={existing.kind} start={existing} existing={existing} />
+)
 
-function ConsoleDialog({ kind, start, existing, children, ...control }: { kind: Announcement["kind"]; start?: Start; existing?: Announcement; children?: React.ReactNode } & DialogControl) {
+function ConsoleDialog({
+  kind,
+  start,
+  existing,
+  children,
+  ...control
+}: { kind: Announcement["kind"]; start?: Start; existing?: Announcement; children?: React.ReactNode } & DialogControl) {
   const [title, setTitle] = useState(start?.title ?? "")
   const [body, setBody] = useState(start?.body ?? "")
   const [link, setLink] = useState(start?.link_url ?? "")
   const [severity, setSeverity] = useState<string>(existing?.severity ?? "info")
   const [dismissible, setDismissible] = useState(existing?.dismissible ?? true)
-  const [audience, setAudience] = useState<Audience>({ kind: start?.audience_kind ?? "all", value: start?.audience_value ?? "" })
+  const [audience, setAudience] = useState<Audience>({
+    kind: start?.audience_kind ?? "all",
+    value: start?.audience_value ?? "",
+  })
   const [starts, setStarts] = useState(localOf(existing?.starts_at))
   const [ends, setEnds] = useState(localOf(existing?.ends_at))
   const now = useNow()
   const from = isoOf(starts)
   const until = isoOf(ends)
-  const timesOk = from !== undefined && until !== undefined && (until === "" || Date.parse(until) > (from ? Date.parse(from) : now))
+  const timesOk =
+    from !== undefined && until !== undefined && (until === "" || Date.parse(until) > (from ? Date.parse(from) : now))
   const linkOk = /^(https:\/\/\S+|\/(?!\/)[^\s\\]*)?$/.test(link.trim())
   const shown = { title: title.trim(), body: body.trim(), link: link.trim() }
   const input = {
@@ -71,16 +92,34 @@ function ConsoleDialog({ kind, start, existing, children, ...control }: { kind: 
       target={existing?.id ?? "announcements"}
       submitLabel={existing ? "Save" : from && Date.parse(from) > now ? "Schedule" : "Show it"}
       valid={shown.title !== "" && linkOk && timesOk && audienceReady(audience)}
-      run={(h) => (existing ? operatorAction("PUT", `/v1/admin/announcements/${encodeURIComponent(existing.id)}`, h, input) : operatorAction("POST", "/v1/admin/announcements", h, input))}
+      run={(h) =>
+        existing
+          ? operatorAction("PUT", `/v1/admin/announcements/${encodeURIComponent(existing.id)}`, h, input)
+          : operatorAction("POST", "/v1/admin/announcements", h, input)
+      }
     >
       {children}
       <AudienceField audience={audience} onChange={setAudience} />
       <TextField label="Title" value={title} onChange={setTitle} maxLength={80} />
       <LongField label="Text" optional value={body} onChange={setBody} maxLength={280} rows={3} />
-      <TextField label="Link" optional value={link} onChange={setLink} maxLength={512} placeholder="https://example.com or /billing" wrong={!linkOk} hint={linkOk ? undefined : "Use an https address or a page of the console, such as /billing."} />
+      <TextField
+        label="Link"
+        optional
+        value={link}
+        onChange={setLink}
+        maxLength={512}
+        placeholder="https://example.com or /billing"
+        wrong={!linkOk}
+        hint={linkOk ? undefined : "Use an https address or a page of the console, such as /billing."}
+      />
       {kind === "banner" && (
         <>
-          <ChoiceField label="How it looks" value={severity} onChange={setSeverity} options={optionsOf({ info: "Information", warning: "Warning", critical: "Urgent" })} />
+          <ChoiceField
+            label="How it looks"
+            value={severity}
+            onChange={setSeverity}
+            options={optionsOf({ info: "Information", warning: "Warning", critical: "Urgent" })}
+          />
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={dismissible} onCheckedChange={(v) => setDismissible(v === true)} />
             Users can close it
@@ -88,12 +127,31 @@ function ConsoleDialog({ kind, start, existing, children, ...control }: { kind: 
         </>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="From" optional type="datetime-local" value={starts} onChange={setStarts} hint="Empty starts now." />
-        <TextField label="Until" optional type="datetime-local" value={ends} onChange={setEnds} wrong={!timesOk} hint={timesOk ? "Empty keeps it until you take it back." : "It must end after it starts."} />
+        <TextField
+          label="From"
+          optional
+          type="datetime-local"
+          value={starts}
+          onChange={setStarts}
+          hint="Empty starts now."
+        />
+        <TextField
+          label="Until"
+          optional
+          type="datetime-local"
+          value={ends}
+          onChange={setEnds}
+          wrong={!timesOk}
+          hint={timesOk ? "Empty keeps it until you take it back." : "It must end after it starts."}
+        />
       </div>
       <div className="flex flex-col gap-1.5 text-sm">
         <span className="text-xs font-medium">What they see</span>
-        {kind === "banner" ? <BannerPreview {...shown} severity={severity} dismissible={dismissible} /> : <BellPreview {...shown} />}
+        {kind === "banner" ? (
+          <BannerPreview {...shown} severity={severity} dismissible={dismissible} />
+        ) : (
+          <BellPreview {...shown} />
+        )}
       </div>
     </ActionDialog>
   )

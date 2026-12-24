@@ -1,7 +1,16 @@
 "use client"
 
 import { idempotencyKey } from "@/lib/api"
-import { paneIds, parseLayout, removePane, splitPane, storedLayout, type Direction, type StoredLayout, type Tree } from "@/lib/terminal/panes"
+import {
+  paneIds,
+  parseLayout,
+  removePane,
+  splitPane,
+  storedLayout,
+  type Direction,
+  type StoredLayout,
+  type Tree,
+} from "@/lib/terminal/panes"
 import type { StartedShell } from "@/lib/terminal/queries"
 
 /** What the terminal page has open: tabs, each a tree of panes, and the panes themselves in one flat list. */
@@ -63,7 +72,8 @@ const changeTab = (open: Open, key: string, change: (tab: Tab) => Tab): Open => 
   tabs: open.tabs.map((tab) => (tab.key === key ? change(tab) : tab)),
 })
 
-export const updateTab = (open: Open, key: string, change: Partial<Tab>) => changeTab(open, key, (tab) => ({ ...tab, ...change }))
+export const updateTab = (open: Open, key: string, change: Partial<Tab>) =>
+  changeTab(open, key, (tab) => ({ ...tab, ...change }))
 
 export const updatePane = (open: Open, key: string, change: Partial<Pane>): Open => ({
   ...open,
@@ -103,7 +113,9 @@ export function closeTabs(open: Open, keys: string[]): Open {
   const gone = new Set(open.tabs.filter((tab) => keys.includes(tab.key)).flatMap((tab) => paneIds(tab.tree)))
   const at = open.tabs.findIndex((tab) => tab.key === open.active)
   const tabs = open.tabs.filter((tab) => !keys.includes(tab.key))
-  const active = tabs.some((tab) => tab.key === open.active) ? open.active : (tabs[Math.min(at, tabs.length - 1)]?.key ?? "")
+  const active = tabs.some((tab) => tab.key === open.active)
+    ? open.active
+    : (tabs[Math.min(at, tabs.length - 1)]?.key ?? "")
   return { tabs, panes: open.panes.filter((pane) => !gone.has(pane.key)), active }
 }
 
@@ -145,7 +157,11 @@ export function initialOpen(
 
 export function remember(key: string, open: Open) {
   const ids = new Map(open.panes.map((pane) => [pane.key, pane.id]))
-  const layout = storedLayout(open.tabs, open.tabs.findIndex((tab) => tab.key === open.active), (pane) => ids.get(pane) ?? "")
+  const layout = storedLayout(
+    open.tabs,
+    open.tabs.findIndex((tab) => tab.key === open.active),
+    (pane) => ids.get(pane) ?? "",
+  )
   try {
     if (layout) localStorage.setItem(key, JSON.stringify(layout))
   } catch {

@@ -22,12 +22,19 @@ const browser = await chromium.launch({ executablePath })
 const context = await browser.newContext({ storageState: state, viewport: { width: 1280, height: 900 } })
 const page = await context.newPage()
 page.on("request", (request) => seen.push(`${request.url()}\n${request.postData() ?? ""}`))
-const recoveryReplace = () => page.getByRole("button", { name: "Turn off…" }).locator("xpath=..").getByRole("button", { name: "Replace…" })
+const recoveryReplace = () =>
+  page.getByRole("button", { name: "Turn off…" }).locator("xpath=..").getByRole("button", { name: "Replace…" })
 const long = { timeout: 90000 }
 const button = (name) => page.getByRole("button", { name, exact: true })
 const body = () => page.locator("body").innerText()
 const html = () => page.content()
-const shownCode = async () => (await page.locator("code", { hasText: /^pbvr1-/ }).first().innerText({ timeout: 30000 })).trim()
+const shownCode = async () =>
+  (
+    await page
+      .locator("code", { hasText: /^pbvr1-/ })
+      .first()
+      .innerText({ timeout: 30000 })
+  ).trim()
 const secrets = []
 
 async function step(name, run) {
@@ -35,7 +42,13 @@ async function step(name, run) {
     const detail = await run()
     pass(name, true, typeof detail === "string" ? detail : "")
   } catch (error) {
-    pass(name, false, String(error.message ?? error).split("\n")[0].slice(0, 160))
+    pass(
+      name,
+      false,
+      String(error.message ?? error)
+        .split("\n")[0]
+        .slice(0, 160),
+    )
     throw error
   }
 }

@@ -17,15 +17,21 @@ test("only the named public settings leave the environment", () => {
     supportEmail: "help@example.test",
     statusUrl: "https://status.example.test",
   })
-  const bad = configFromEnv({ PAPERBOAT_DOCS_URL: "javascript:alert(1)", PAPERBOAT_SUPPORT_EMAIL: "a@example.test?bcc=x@y.test", PAPERBOAT_SITE_URL: "nonsense" })
+  const bad = configFromEnv({
+    PAPERBOAT_DOCS_URL: "javascript:alert(1)",
+    PAPERBOAT_SUPPORT_EMAIL: "a@example.test?bcc=x@y.test",
+    PAPERBOAT_SITE_URL: "nonsense",
+  })
   expect(JSON.parse(JSON.stringify(bad))).toEqual({})
   expect(configFromEnv({}).sentryDsn).toBeUndefined()
-  const rate = (raw: string | undefined) => configFromEnv({ PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE: raw }).sentryTracesSampleRate
+  const rate = (raw: string | undefined) =>
+    configFromEnv({ PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE: raw }).sentryTracesSampleRate
   expect([rate(undefined), rate(" "), rate("0.25")]).toEqual([undefined, undefined, 0.25])
   for (const bad of ["abc", "-1", "1.5", "NaN"]) expect(rate(bad)).toBe(0)
   const dsn = (raw: string) => configFromEnv({ PAPERBOAT_SENTRY_DSN: raw }).sentryDsn
   expect(dsn("https://publickey@sentry.example.test/1")).toBe("https://publickey@sentry.example.test/1")
-  for (const bad of ["http://k@sentry.example.test/1", "https://k:secret@sentry.example.test/1", "sentry"]) expect(dsn(bad)).toBeUndefined()
+  for (const bad of ["http://k@sentry.example.test/1", "https://k:secret@sentry.example.test/1", "sentry"])
+    expect(dsn(bad)).toBeUndefined()
 })
 
 test("the browser script holds the settings and no value can leave its string", () => {

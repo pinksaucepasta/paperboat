@@ -1,6 +1,17 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { AudienceChoice, audienceOf, audiences, choicesOf, isGated, modeFor, offeredAudiences, upgradeHref, whoCanOpen, whoOpens } from "@/components/tunnels/free-browser-gate"
+import {
+  AudienceChoice,
+  audienceOf,
+  audiences,
+  choicesOf,
+  isGated,
+  modeFor,
+  offeredAudiences,
+  upgradeHref,
+  whoCanOpen,
+  whoOpens,
+} from "@/components/tunnels/free-browser-gate"
 import { tunnelWords } from "@/components/tunnels/tunnel-status"
 import type { Tunnel } from "@/lib/tunnels"
 
@@ -30,13 +41,19 @@ test("a team's private link without a list says that access rules let others in"
   const link = (over: object) => ({ kind: "tunnel", access_mode: "private", ...over }) as Tunnel
   const rules = "Its owner, and whoever an access rule allows"
   expect(whoOpens(link({ open_to_access_rules: true })).label).toBe(rules)
-  expect(whoCanOpen(link({ open_to_access_rules: true }))).toBe("Its owner can open it, and whoever an access rule allows.")
+  expect(whoCanOpen(link({ open_to_access_rules: true }))).toBe(
+    "Its owner can open it, and whoever an access rule allows.",
+  )
   // Its first service is a port, and it has a hostname.
-  expect(whoOpens(link({ open_to_access_rules: true, target: { scheme: "tcp", address: "localhost:1" } })).label).toBe(rules)
+  expect(whoOpens(link({ open_to_access_rules: true, target: { scheme: "tcp", address: "localhost:1" } })).label).toBe(
+    rules,
+  )
   // With a list, also one that lets nobody else in, the server leaves the mark out.
   expect(whoOpens(link({ allowed_viewers: 0 })).label).toBe("Only me")
   expect(whoCanOpen(link({}))).toBe("Only you can open it, until you add people on its page.")
-  const choice = renderToStaticMarkup(<AudienceChoice name="t" value="me" label={rules} gated={false} onChange={() => {}} />)
+  const choice = renderToStaticMarkup(
+    <AudienceChoice name="t" value="me" label={rules} gated={false} onChange={() => {}} />,
+  )
   expect(choice).toContain(rules)
   expect(choice).not.toContain("Only me")
 })
@@ -65,7 +82,12 @@ test("who manages another person's tunnel reads that only its owner opens it", (
 })
 
 test("a tunnel's page names the region that is down; the list, with less room, says that it is", () => {
-  const tunnel = { kind: "tunnel", desired_state: "active", summary_code: "region_down", region: { id: "r", name: "Europe", online: false } } as Tunnel
+  const tunnel = {
+    kind: "tunnel",
+    desired_state: "active",
+    summary_code: "region_down",
+    region: { id: "r", name: "Europe", online: false },
+  } as Tunnel
   expect(tunnelWords(tunnel, false, true)).toBe("The region Europe is down")
   expect(tunnelWords(tunnel, false)).toBe("Region is down")
 })

@@ -32,7 +32,8 @@ export function MakePermanentDialog({ tunnel, onClose }: { tunnel: TemporaryTunn
   })
   const taken = save.error instanceof ApiError && save.error.code === "tunnel_name_conflict"
   // A name in use is about the name that was sent, not one typed since.
-  const problem = nameProblem(final) ?? (taken && save.variables === final ? <ErrorMessage error={save.error} /> : undefined)
+  const problem =
+    nameProblem(final) ?? (taken && save.variables === final ? <ErrorMessage error={save.error} /> : undefined)
   return (
     <Dialog open onOpenChange={(next) => !next && !save.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">

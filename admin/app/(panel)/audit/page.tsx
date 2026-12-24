@@ -44,17 +44,26 @@ export default function AuditPage() {
   // To the hour, so the list's address stays the same while it is open.
   const hour = Math.floor(useNow(60_000) / 3_600_000) * 3_600_000
   const operators = useAllPages<Schemas["OperatorSummary"]>("/v1/admin/operators", "operators")
-  const names: Record<string, string> = { staff: "Any operator", ...Object.fromEntries((operators.data ?? []).map((o) => [o.email, o.name ? `${o.name} (${o.email})` : o.email])) }
+  const names: Record<string, string> = {
+    staff: "Any operator",
+    ...Object.fromEntries((operators.data ?? []).map((o) => [o.email, o.name ? `${o.name} (${o.email})` : o.email])),
+  }
   const filters = {
     about,
     by: who === "staff" ? "staff" : "",
     actor: who === "staff" ? "" : who,
     action,
     result,
-    since: when === "custom" ? pickedTime(from) : when && hour ? new Date(hour - spans[when] * 86_400_000).toISOString() : "",
+    since:
+      when === "custom"
+        ? pickedTime(from)
+        : when && hour
+          ? new Date(hour - spans[when] * 86_400_000).toISOString()
+          : "",
     until: when === "custom" ? pickedTime(to, true) : "",
   }
-  const exported = (format: string) => `/api/v1/admin/audit/export?${new URLSearchParams(Object.entries({ ...filters, format }).filter(([, value]) => value))}`
+  const exported = (format: string) =>
+    `/api/v1/admin/audit/export?${new URLSearchParams(Object.entries({ ...filters, format }).filter(([, value]) => value))}`
   return (
     <Page title="Audit log">
       <div className="flex flex-col gap-3">
@@ -69,7 +78,13 @@ export default function AuditPage() {
               onChange: (v) => setWho(v ?? ""),
               options: names,
             },
-            { key: "what", label: "What", value: action || undefined, onChange: (v) => setAction(v ?? ""), options: what },
+            {
+              key: "what",
+              label: "What",
+              value: action || undefined,
+              onChange: (v) => setAction(v ?? ""),
+              options: what,
+            },
             {
               key: "when",
               label: "When",
@@ -78,13 +93,31 @@ export default function AuditPage() {
               options: { day: "Last 24 hours", week: "Last 7 days", month: "Last 30 days", custom: "Pick times" },
               extra: when === "custom" && (
                 <span className="flex items-center gap-1.5 text-sm text-muted-foreground max-sm:w-full max-sm:flex-col max-sm:items-stretch">
-                  <Input type="datetime-local" aria-label="From" className="h-8 sm:w-52" value={from} onChange={(e) => setFrom(e.target.value)} />
+                  <Input
+                    type="datetime-local"
+                    aria-label="From"
+                    className="h-8 sm:w-52"
+                    value={from}
+                    onChange={(e) => setFrom(e.target.value)}
+                  />
                   <span className="max-sm:hidden">to</span>
-                  <Input type="datetime-local" aria-label="To" className="h-8 sm:w-52" value={to} onChange={(e) => setTo(e.target.value)} />
+                  <Input
+                    type="datetime-local"
+                    aria-label="To"
+                    className="h-8 sm:w-52"
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                  />
                 </span>
               ),
             },
-            { key: "result", label: "Result", value: result || undefined, onChange: (v) => setResult(v ?? ""), options: { success: "Done", denied: "Refused", failed: "Failed" } },
+            {
+              key: "result",
+              label: "Result",
+              value: result || undefined,
+              onChange: (v) => setResult(v ?? ""),
+              options: { success: "Done", denied: "Refused", failed: "Failed" },
+            },
           ]}
         >
           <DropdownMenu>
@@ -94,11 +127,16 @@ export default function AuditPage() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem render={<a href={exported("csv")} download />}>CSV, for a spreadsheet</DropdownMenuItem>
-              <DropdownMenuItem render={<a href={exported("jsonl")} download />}>JSON lines, for a program</DropdownMenuItem>
+              <DropdownMenuItem render={<a href={exported("jsonl")} download />}>
+                JSON lines, for a program
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </ListToolbar>
-        <AuditList filters={filters} empty={Object.values(filters).some(Boolean) ? "Nothing matches." : "Nothing yet."} />
+        <AuditList
+          filters={filters}
+          empty={Object.values(filters).some(Boolean) ? "Nothing matches." : "Nothing yet."}
+        />
       </div>
     </Page>
   )

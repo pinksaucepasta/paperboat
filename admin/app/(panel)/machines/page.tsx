@@ -18,14 +18,41 @@ export default function MachinesPage() {
         <ListToolbar
           search={{ value: typed, onChange: setQ, placeholder: "Search by machine or owner" }}
           filters={[
-            { key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { online: "Online", offline: "Offline", removed: "Removed" } },
-            { key: "platform", label: "System", value: platform || undefined, onChange: (v) => setPlatform(v ?? ""), options: { linux: "Linux", darwin: "macOS", windows: "Windows" } },
-            { key: "update", label: "Update", value: update || undefined, onChange: (v) => setUpdate(v ?? ""), options: { failed: "Did not work" } },
+            {
+              key: "state",
+              label: "State",
+              value: state || undefined,
+              onChange: (v) => setState(v ?? ""),
+              options: { online: "Online", offline: "Offline", removed: "Removed" },
+            },
+            {
+              key: "platform",
+              label: "System",
+              value: platform || undefined,
+              onChange: (v) => setPlatform(v ?? ""),
+              options: { linux: "Linux", darwin: "macOS", windows: "Windows" },
+            },
+            {
+              key: "update",
+              label: "Update",
+              value: update || undefined,
+              onChange: (v) => setUpdate(v ?? ""),
+              options: { failed: "Did not work" },
+            },
             // Only offered from the Releases page, which links here with a version.
-            { key: "version", label: "Version", value: version || undefined, onChange: (v) => setVersion(v ?? ""), options: {} },
+            {
+              key: "version",
+              label: "Version",
+              value: version || undefined,
+              onChange: (v) => setVersion(v ?? ""),
+              options: {},
+            },
           ]}
         />
-        <MachinesList filters={filters} empty={Object.values(filters).some(Boolean) ? "No machines match." : "No machines yet."} />
+        <MachinesList
+          filters={filters}
+          empty={Object.values(filters).some(Boolean) ? "No machines match." : "No machines yet."}
+        />
       </div>
     </Page>
   )

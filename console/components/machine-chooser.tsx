@@ -85,9 +85,9 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
             <col className="hidden w-[30%] sm:table-column" />
           </colgroup>
           <ListHead>
-              <th>Machine</th>
-              <th className="hidden sm:table-cell">System</th>
-            </ListHead>
+            <th>Machine</th>
+            <th className="hidden sm:table-cell">System</th>
+          </ListHead>
           <tbody className="divide-y divide-divider border-b border-divider">
             {machines.isPending ? (
               <TableRowsSkeleton

@@ -40,48 +40,114 @@ const state = {
   backup: true,
 }
 const tunnel = (desired) => ({
-  schema: "paperboat.tunnel/v1", kind: "tunnel", id: "tn1", account_id: "user", name: "api tunnel", desired_state: desired,
-  access_mode: "public", etag: '"1"', generation: 1, stable_endpoint: "https://api.example.test", stable_endpoint_id: "e1",
-  created_by_host_id: "m1", created_by_actor_id: "u", summary_code: "pending", created_at: now, updated_at: now,
+  schema: "paperboat.tunnel/v1",
+  kind: "tunnel",
+  id: "tn1",
+  account_id: "user",
+  name: "api tunnel",
+  desired_state: desired,
+  access_mode: "public",
+  etag: '"1"',
+  generation: 1,
+  stable_endpoint: "https://api.example.test",
+  stable_endpoint_id: "e1",
+  created_by_host_id: "m1",
+  created_by_actor_id: "u",
+  summary_code: "pending",
+  created_at: now,
+  updated_at: now,
 })
-const ok = (route, data, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ data }) })
+const ok = (route, data, status = 200) =>
+  route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ data }) })
 
 const browser = await chromium.launch({ executablePath: CHROME })
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 await context.addCookies([{ name: "pb-dev-session", value: "x", url: origin }])
 const page = await context.newPage()
 const reads = []
-if (process.env.DEBUG) page.on("console", (message) => console.log(`[browser ${message.type()}]`, message.text().slice(0, 300)))
+if (process.env.DEBUG)
+  page.on("console", (message) => console.log(`[browser ${message.type()}]`, message.text().slice(0, 300)))
 await context.route("**/api/v1/**", async (route) => {
   const request = route.request()
   const url = new URL(request.url())
   const path = url.pathname.replace("/api/v1/", "")
   const method = request.method()
   if (path === "edges/pair" && method === "GET")
-    return ok(route, state.kind === "managed" ? { kind: "managed", primary: region("fsn1", "Falkenstein"), fallback: region("hel1", "Helsinki") } : ownPair())
+    return ok(
+      route,
+      state.kind === "managed"
+        ? { kind: "managed", primary: region("fsn1", "Falkenstein"), fallback: region("hel1", "Helsinki") }
+        : ownPair(),
+    )
   if (path === "edges/pair" && method === "PUT") {
     state.asked++
     state.saved = request.postData()
     if (state.stopped.length < state.live.length)
       return route.fulfill({
-        status: 409, contentType: "application/json",
-        body: JSON.stringify({ error: { code: "tunnels_running", message: "Stop this workspace's running tunnels first.", details: { count: state.live.length, items: state.live } } }),
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: {
+            code: "tunnels_running",
+            message: "Stop this workspace's running tunnels first.",
+            details: { count: state.live.length, items: state.live },
+          },
+        }),
       })
     state.kind = "self_hosted"
     return ok(route, ownPair())
   }
-  if (path === "workspaces") return ok(route, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] })
+  if (path === "workspaces")
+    return ok(route, {
+      items: [
+        { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
+      ],
+    })
   if (path === "relays") return ok(route, { items: [region("fsn1", "Falkenstein")], observed_at: now })
-  if (path === "edges") return ok(route, { items: [region("fsn1", "Falkenstein"), region("hel1", "Helsinki")], observed_at: now })
+  if (path === "edges")
+    return ok(route, { items: [region("fsn1", "Falkenstein"), region("hel1", "Helsinki")], observed_at: now })
   if (path === "selfhost/regions" && method === "GET") return ok(route, regions())
-  if (path.startsWith("selfhost/pools/")) return ok(route, { mode: path.endsWith("tunnel") ? "managed-only" : "mixed", installation_ids: [] })
-  if (path === "tunnels/tunnel_p1" && method === "GET") return route.fulfill({ status: 200, headers: { etag: '"1"' }, contentType: "application/json", body: JSON.stringify({ data: tunnel("active") }) })
-  if (path === "tunnels/tunnel_p1" && method === "DELETE") { state.stopped.push("temporary"); return ok(route, tunnel("deleted")) }
-  if (path === "tunnels/tn1" && method === "GET") return ok(route, tunnel(state.stopped.includes("tunnel") ? "paused" : "active"))
-  if (path === "tunnels/tn1/pause") { state.stopped.push("tunnel"); return ok(route, tunnel("paused")) }
+  if (path.startsWith("selfhost/pools/"))
+    return ok(route, { mode: path.endsWith("tunnel") ? "managed-only" : "mixed", installation_ids: [] })
+  if (path === "tunnels/tunnel_p1" && method === "GET")
+    return route.fulfill({
+      status: 200,
+      headers: { etag: '"1"' },
+      contentType: "application/json",
+      body: JSON.stringify({ data: tunnel("active") }),
+    })
+  if (path === "tunnels/tunnel_p1" && method === "DELETE") {
+    state.stopped.push("temporary")
+    return ok(route, tunnel("deleted"))
+  }
+  if (path === "tunnels/tn1" && method === "GET")
+    return ok(route, tunnel(state.stopped.includes("tunnel") ? "paused" : "active"))
+  if (path === "tunnels/tn1/pause") {
+    state.stopped.push("tunnel")
+    return ok(route, tunnel("paused"))
+  }
   if (path === "tunnels") return ok(route, { items: [tunnel("paused")], total: 1 })
   if (path === "tunnels/tn1/domains")
-    return ok(route, { items: [{ schema: "paperboat.tunnel/v1", kind: "domain_binding", id: "d1", account_id: "user", tunnel_id: "tn1", hostname: "api.myapp.example.test", route_id: "r1", state: state.kind === "managed" ? "ready" : "waiting_dns", match_type: "exact", dns: { target: "198.51.100.7" }, certificate: { state: "pending" }, generation: 2, etag: '"2"' }], total: 1 })
+    return ok(route, {
+      items: [
+        {
+          schema: "paperboat.tunnel/v1",
+          kind: "domain_binding",
+          id: "d1",
+          account_id: "user",
+          tunnel_id: "tn1",
+          hostname: "api.myapp.example.test",
+          route_id: "r1",
+          state: state.kind === "managed" ? "ready" : "waiting_dns",
+          match_type: "exact",
+          dns: { target: "198.51.100.7" },
+          certificate: { state: "pending" },
+          generation: 2,
+          etag: '"2"',
+        },
+      ],
+      total: 1,
+    })
   reads.push(`${method} ${path}`)
   return ok(route, { items: [], total: 0 })
 })
@@ -92,7 +158,10 @@ try {
   const dialog = page.getByRole("dialog")
   await dialog.getByRole("heading", { name: "Tunnels", exact: true }).waitFor()
   log(true, "Tunnels > Change opens on the Network page")
-  log((await page.getByText(/Falkenstein|Helsinki/).count()) === 0, "none of Paperboat's regions is named on the page or in the dialog")
+  log(
+    (await page.getByText(/Falkenstein|Helsinki/).count()) === 0,
+    "none of Paperboat's regions is named on the page or in the dialog",
+  )
   log((await page.getByRole("columnheader", { name: "Operator" }).count()) === 0, "no Operator column: regions only")
   log((await page.getByText("fsn1.example.test").count()) === 0, "no Paperboat endpoint host on the page")
 
@@ -107,7 +176,10 @@ try {
   await pick(/^Region:/, /Main site/)
   await pick(/^Backup region, optional:/, /No backup/)
   log(await save.isEnabled(), "one region is enough to save")
-  log(await dialog.getByText("With one region, your tunnels are offline while it is down.").isVisible(), "says what one region means")
+  log(
+    await dialog.getByText("With one region, your tunnels are offline while it is down.").isVisible(),
+    "says what one region means",
+  )
   await pick(/^Backup region, optional:/, /Backup site/)
   log(await dialog.getByText(/Both regions serve your tunnels/).isVisible(), "with a backup region both serve")
   await dialog.getByRole("button", { name: "Save" }).click()
@@ -115,8 +187,15 @@ try {
   await dialog.getByText("have to stop before you switch").waitFor()
   const list = dialog.getByRole("list", { name: "Running on the current regions" })
   const items = (await list.locator("li").allInnerTexts()).map((text) => text.replace(/\s+/g, " "))
-  log(items.length === 2 && items.some((t) => t.includes("calm-otter-41") && t.includes("ends")), "the temporary tunnel named, and said to end", items[0])
-  log(items.some((t) => t.includes("api tunnel") && t.includes("is paused")), "tunnel named, and said to pause")
+  log(
+    items.length === 2 && items.some((t) => t.includes("calm-otter-41") && t.includes("ends")),
+    "the temporary tunnel named, and said to end",
+    items[0],
+  )
+  log(
+    items.some((t) => t.includes("api tunnel") && t.includes("is paused")),
+    "tunnel named, and said to pause",
+  )
 
   const confirm = dialog.getByRole("button", { name: "Stop these and switch" })
   log(await confirm.isDisabled(), "Stop these and switch is disabled until the confirmation is typed")
@@ -128,33 +207,65 @@ try {
   await confirm.click()
 
   await page.getByRole("heading", { name: "Regions changed" }).waitFor()
-  log(state.stopped.slice().sort().join() === "temporary,tunnel", "temporary tunnel ended and tunnel paused before the switch", state.stopped.join())
+  log(
+    state.stopped.slice().sort().join() === "temporary,tunnel",
+    "temporary tunnel ended and tunnel paused before the switch",
+    state.stopped.join(),
+  )
   const cutover = dialog.getByRole("list", { name: "Domains on the new regions" })
   await cutover.waitFor()
   const row = (await cutover.locator("li").first().innerText()).replace(/\s+/g, " ")
-  log(row.includes("api.myapp.example.test") && row.includes("api tunnel") && row.includes("Waiting for DNS"), "each hostname shows its DNS state until the new target verifies", row)
-  log(await dialog.getByText(/Resume the paused tunnels and create the ended ones again/).isVisible(), "tells to resume the paused and create the ended again")
+  log(
+    row.includes("api.myapp.example.test") && row.includes("api tunnel") && row.includes("Waiting for DNS"),
+    "each hostname shows its DNS state until the new target verifies",
+    row,
+  )
+  log(
+    await dialog.getByText(/Resume the paused tunnels and create the ended ones again/).isVisible(),
+    "tells to resume the paused and create the ended again",
+  )
   log(await dialog.getByText(/tunnels need your own domain/).isVisible(), "tells that own servers need your own domain")
   log(await dialog.getByText(/old record’s cache expires/).isVisible(), "explains the DNS wait")
   await page.screenshot({ path: process.env.SHOT_DONE ?? "/tmp/edge-switch-done.png" })
-  log(state.saved === JSON.stringify({ kind: "self_hosted", primary_region: "home", fallback_region: "lab" }), "the pair is saved as kind and two region ids", state.saved)
+  log(
+    state.saved === JSON.stringify({ kind: "self_hosted", primary_region: "home", fallback_region: "lab" }),
+    "the pair is saved as kind and two region ids",
+    state.saved,
+  )
   await dialog.getByRole("button", { name: "Done" }).click()
   await dialog.waitFor({ state: "detached" })
   log(true, "Done closes the dialog")
 
-  log(await page.getByText("Served from Main site and Backup site").isVisible(), "Routing names the two regions the workspace is served from")
+  log(
+    await page.getByText("Served from Main site and Backup site").isVisible(),
+    "Routing names the two regions the workspace is served from",
+  )
 
   // The first region stops answering: with a backup the tunnels go on, without one they are offline, and the page says so.
   state.down = "home"
   await page.reload({ waitUntil: "networkidle" })
   const outage = page.locator("[data-outage]")
   // The page first shows what the server rendered (the stub's regions), then reads them again here.
-  await outage.filter({ hasText: /Backup site/ }).waitFor({ timeout: 30_000 }).catch(() => {})
-  log(/Backup site/.test(await outage.innerText()), "one region down: says that the backup serves", await outage.innerText())
+  await outage
+    .filter({ hasText: /Backup site/ })
+    .waitFor({ timeout: 30_000 })
+    .catch(() => {})
+  log(
+    /Backup site/.test(await outage.innerText()),
+    "one region down: says that the backup serves",
+    await outage.innerText(),
+  )
   state.backup = false
   await page.reload({ waitUntil: "networkidle" })
-  await outage.filter({ hasText: /^Main site/ }).waitFor({ timeout: 30_000 }).catch(() => {})
-  log(/Main site/.test(await outage.innerText()) && !/Backup site/.test(await outage.innerText()), "one region down and no backup: says so", await outage.innerText())
+  await outage
+    .filter({ hasText: /^Main site/ })
+    .waitFor({ timeout: 30_000 })
+    .catch(() => {})
+  log(
+    /Main site/.test(await outage.innerText()) && !/Backup site/.test(await outage.innerText()),
+    "one region down and no backup: says so",
+    await outage.innerText(),
+  )
 } catch (error) {
   log(false, "check ran to the end", String(error).split("\n")[0])
   await page.screenshot({ path: "/tmp/edge-switch-failure.png" }).catch(() => {})

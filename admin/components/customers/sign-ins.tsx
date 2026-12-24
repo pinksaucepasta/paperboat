@@ -12,13 +12,19 @@ import { formatPlatform } from "@/lib/format"
 import { useCursorList } from "@/lib/paging"
 
 type Session = Schemas["OperatorCustomerSession"]
-const kinds: Record<Session["kind"], string> = { browser: "Browser", app: "Phone app", cli: "pb on a computer", machine: "A machine’s own sign-in" }
+const kinds: Record<Session["kind"], string> = {
+  browser: "Browser",
+  app: "Phone app",
+  cli: "pb on a computer",
+  machine: "A machine’s own sign-in",
+}
 
 /** Where a user is signed in, and from which addresses lately. */
 export function SignIns({ id, name, version }: { id: string; name: string; version: number }) {
   const path = `/v1/admin/accounts/${encodeURIComponent(id)}`
   const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/sessions">>(`${path}/sessions`)
-  const ips = useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(["account-ips", id], `${path}/ips`).data?.ips ?? []
+  const ips =
+    useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(["account-ips", id], `${path}/ips`).data?.ips ?? []
   return (
     <>
       <Panel title="Signed in now">
@@ -30,9 +36,17 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
           empty="Not signed in anywhere."
           columns={[
             { header: "Where", cell: (s) => <Name title={s.name || kinds[s.kind]} /> },
-            { header: "Kind", className: "hidden w-56 md:table-cell", cell: (s) => [kinds[s.kind], s.os && formatPlatform(s.os)].filter(Boolean).join(", ") },
+            {
+              header: "Kind",
+              className: "hidden w-56 md:table-cell",
+              cell: (s) => [kinds[s.kind], s.os && formatPlatform(s.os)].filter(Boolean).join(", "),
+            },
             { header: "Last used", className: "w-36", cell: (s) => <Time iso={s.used_at} relative /> },
-            { header: "Signed in", className: "hidden w-36 sm:table-cell", cell: (s) => <Time iso={s.created_at} relative /> },
+            {
+              header: "Signed in",
+              className: "hidden w-36 sm:table-cell",
+              cell: (s) => <Time iso={s.created_at} relative />,
+            },
           ]}
           actions={(s) =>
             s.kind === "machine"
@@ -44,7 +58,18 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
                     icon: SignOutIcon,
                     destructive: true,
                     dialog: (c) => (
-                      <ActionDialog {...c} title={`End this sign-in of ${name}?`} description={`${s.name || kinds[s.kind]} is signed out now. They can sign in again.`} target={id} destructive reason submitLabel="End sign-in" run={(h) => operatorAction("POST", `${path}/sessions/revoke`, h, { revision: version, session_id: s.id })} />
+                      <ActionDialog
+                        {...c}
+                        title={`End this sign-in of ${name}?`}
+                        description={`${s.name || kinds[s.kind]} is signed out now. They can sign in again.`}
+                        target={id}
+                        destructive
+                        reason
+                        submitLabel="End sign-in"
+                        run={(h) =>
+                          operatorAction("POST", `${path}/sessions/revoke`, h, { revision: version, session_id: s.id })
+                        }
+                      />
                     ),
                   },
                 ]
@@ -58,13 +83,32 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
             rowKey={(v) => v.ip}
             empty=""
             columns={[
-              { header: "Address", cell: (v) => <Name title={v.ip} state={v.blocked ? { label: "Blocked", bad: true } : undefined} /> },
-              { header: "Sign-ins", className: "hidden w-28 sm:table-cell", cell: (v) => (v.blocked ? <span className="text-destructive">Blocked</span> : v.count) },
+              {
+                header: "Address",
+                cell: (v) => <Name title={v.ip} state={v.blocked ? { label: "Blocked", bad: true } : undefined} />,
+              },
+              {
+                header: "Sign-ins",
+                className: "hidden w-28 sm:table-cell",
+                cell: (v) => (v.blocked ? <span className="text-destructive">Blocked</span> : v.count),
+              },
               { header: "Last seen", className: "w-36", cell: (v) => <Time iso={v.last_seen} relative /> },
             ]}
             actions={(v) => [
               copyAction("address", v.ip),
-              ...(v.blocked ? [] : [{ key: "block", label: "Block address", icon: ProhibitIcon, destructive: true, dialog: (c: { open: boolean; onOpenChange: (open: boolean) => void }) => <BlockIPDialog {...c} address={v.ip} /> }]),
+              ...(v.blocked
+                ? []
+                : [
+                    {
+                      key: "block",
+                      label: "Block address",
+                      icon: ProhibitIcon,
+                      destructive: true,
+                      dialog: (c: { open: boolean; onOpenChange: (open: boolean) => void }) => (
+                        <BlockIPDialog {...c} address={v.ip} />
+                      ),
+                    },
+                  ]),
             ]}
           />
         </Panel>

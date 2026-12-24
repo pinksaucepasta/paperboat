@@ -20,7 +20,11 @@ describe("the tree", () => {
   test("a split takes half of the pane's room, and one of the same direction stays one level", () => {
     const two = splitPane(leaf("a"), "a", "row", "b")
     expect(two).toEqual({ direction: "row", children: [leaf("a"), leaf("b")], sizes: [50, 50] })
-    expect(splitPane(two, "b", "row", "c")).toEqual({ direction: "row", children: [leaf("a"), leaf("b"), leaf("c")], sizes: [50, 25, 25] })
+    expect(splitPane(two, "b", "row", "c")).toEqual({
+      direction: "row",
+      children: [leaf("a"), leaf("b"), leaf("c")],
+      sizes: [50, 25, 25],
+    })
     expect(three).toEqual({
       direction: "row",
       children: [leaf("a"), { direction: "column", children: [leaf("b"), leaf("c")], sizes: [50, 50] }],
@@ -39,7 +43,11 @@ describe("the tree", () => {
   test("collapsing a split merges what is left into a parent of its direction", () => {
     // a | (b over (c | d)) without b: c and d join the row.
     const nested = splitPane(three, "c", "row", "d")
-    expect(removePane(nested, "b")).toEqual({ direction: "row", children: [leaf("a"), leaf("c"), leaf("d")], sizes: [50, 25, 25] })
+    expect(removePane(nested, "b")).toEqual({
+      direction: "row",
+      children: [leaf("a"), leaf("c"), leaf("d")],
+      sizes: [50, 25, 25],
+    })
   })
 
   test("moving goes by where the panes are", () => {
@@ -63,7 +71,14 @@ describe("the tree", () => {
 describe("shortcuts", () => {
   const press = (key: string, held: string, mac: boolean, code = "") =>
     paneShortcut(
-      { key, code, metaKey: held.includes("meta"), ctrlKey: held.includes("ctrl"), shiftKey: held.includes("shift"), altKey: held.includes("alt") },
+      {
+        key,
+        code,
+        metaKey: held.includes("meta"),
+        ctrlKey: held.includes("ctrl"),
+        shiftKey: held.includes("shift"),
+        altKey: held.includes("alt"),
+      },
       mac,
     )
   test("are Ghostty's", () => {
@@ -88,13 +103,21 @@ describe("shortcuts", () => {
 })
 
 describe("the remembered layout", () => {
-  const stored = { tabs: [{ tree: three, pane: "c" }, { tree: leaf("d"), pane: "d" }], active: 1 }
+  const stored = {
+    tabs: [
+      { tree: three, pane: "c" },
+      { tree: leaf("d"), pane: "d" },
+    ],
+    active: 1,
+  }
 
   test("reads back what was written, without panes still being started", () => {
     expect(parseLayout(JSON.stringify(storedLayout(stored.tabs, 1, (pane) => pane)))).toEqual(stored)
     const waiting = storedLayout(stored.tabs, 1, (pane) => (pane === "c" || pane === "d" ? "" : `term_${pane}`))
     expect(waiting).toEqual({
-      tabs: [{ tree: { direction: "row", children: [leaf("term_a"), leaf("term_b")], sizes: [50, 50] }, pane: "term_a" }],
+      tabs: [
+        { tree: { direction: "row", children: [leaf("term_a"), leaf("term_b")], sizes: [50, 50] }, pane: "term_a" },
+      ],
       active: 0,
     })
     expect(storedLayout(stored.tabs, 0, () => "")).toBeUndefined()
@@ -102,7 +125,11 @@ describe("the remembered layout", () => {
 
   test("bad data is no layout", () => {
     const tab = (tree: unknown) => JSON.stringify({ tabs: [{ tree, pane: "a" }], active: 0 })
-    const split = (sizes: unknown, children: unknown = [leaf("a"), leaf("b")], direction = "row") => ({ direction, children, sizes })
+    const split = (sizes: unknown, children: unknown = [leaf("a"), leaf("b")], direction = "row") => ({
+      direction,
+      children,
+      sizes,
+    })
     let deep: unknown = leaf("z")
     for (let n = 0; n < 40; n++) deep = split([50, 50], [deep, leaf(`p${n}`)], n % 2 ? "row" : "column")
     for (const raw of [
@@ -138,9 +165,13 @@ describe("the remembered layout", () => {
   })
 
   test("what only points somewhere wrong is put right, and unknown fields are dropped", () => {
-    const parsed = parseLayout(JSON.stringify({ tabs: [{ tree: { pane: "a", ticket: "secret" }, pane: "zz" }], active: 9, extra: 1 }))
+    const parsed = parseLayout(
+      JSON.stringify({ tabs: [{ tree: { pane: "a", ticket: "secret" }, pane: "zz" }], active: 9, extra: 1 }),
+    )
     expect(parsed).toEqual({ tabs: [{ tree: leaf("a"), pane: "a" }], active: 0 })
-    const scaled = parseLayout(JSON.stringify({ tabs: [{ tree: { direction: "row", children: [leaf("a"), leaf("b")], sizes: [30, 30] } }] }))
+    const scaled = parseLayout(
+      JSON.stringify({ tabs: [{ tree: { direction: "row", children: [leaf("a"), leaf("b")], sizes: [30, 30] } }] }),
+    )
     expect(scaled && paneIds(scaled.tabs[0].tree)).toEqual(["a", "b"])
     expect(scaled?.tabs[0].tree).toMatchObject({ sizes: [50, 50] })
   })

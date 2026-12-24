@@ -2,7 +2,16 @@
 
 import { StatusDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
-import { LockSimpleIcon, PencilSimpleIcon, PlayIcon, RecordIcon, ShareNetworkIcon, TerminalIcon, TerminalWindowIcon, UsersThreeIcon } from "@phosphor-icons/react"
+import {
+  LockSimpleIcon,
+  PencilSimpleIcon,
+  PlayIcon,
+  RecordIcon,
+  ShareNetworkIcon,
+  TerminalIcon,
+  TerminalWindowIcon,
+  UsersThreeIcon,
+} from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
 import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
@@ -30,7 +39,12 @@ import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { EnvUnlock } from "@/components/environment/env-unlock"
 import { useRecordingKeyActions } from "@/components/recordings/recording-access"
-import { RenameRecordingDialog, useRecordingNames, useRecordingTitle, useVaultUnlocked } from "@/components/recordings/recording-names"
+import {
+  RenameRecordingDialog,
+  useRecordingNames,
+  useRecordingTitle,
+  useVaultUnlocked,
+} from "@/components/recordings/recording-names"
 import { ShareRecordingDialog } from "@/components/recordings/share-recording"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { TableRowsSkeleton } from "@/components/skeletons"
@@ -68,7 +82,8 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   if (query.error instanceof ApiError && query.error.code === "team_plan_required") return <TeamsOnly />
   const rows = query.data?.recordings ?? []
   // One unlock names every row; without a copy of the key it would open nothing.
-  const locked = !unlocked && Boolean(query.data?.viewer_key) && rows.some((row) => row.name_sealed || row.command_sealed)
+  const locked =
+    !unlocked && Boolean(query.data?.viewer_key) && rows.some((row) => row.name_sealed || row.command_sealed)
   if (query.isSuccess && query.data.total === 0 && !kind)
     return (
       <div className="flex flex-col gap-4">
@@ -98,7 +113,15 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
                 size="lg"
                 nativeButton={false}
                 // An auditor reads the policy file; only owners and admins get a rule written into it.
-                render={<Link href={workspace?.role === "auditor" ? "/access" : allowRuleHref(teamId, "record", machine ? `machine:${machine.alias}` : "machine:*")} />}
+                render={
+                  <Link
+                    href={
+                      workspace?.role === "auditor"
+                        ? "/access"
+                        : allowRuleHref(teamId, "record", machine ? `machine:${machine.alias}` : "machine:*")
+                    }
+                  />
+                }
               >
                 {workspace?.role === "auditor" ? "Open policy file" : "Add a recording rule"}
               </Button>
@@ -153,15 +176,15 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             <col className="w-12" />
           </colgroup>
           <ListHead>
-              <th>Recording</th>
-              {!scope && <th className="hidden md:table-cell">Machine</th>}
-              {!personal && <th className="hidden xl:table-cell">Person</th>}
-              <th className="hidden xl:table-cell">Result</th>
-              <th className="hidden sm:table-cell">Started</th>
-              <th className="hidden md:table-cell">Duration</th>
-              <th className="hidden text-right xl:table-cell">Size</th>
-              <th className="w-12" aria-label="Actions" />
-            </ListHead>
+            <th>Recording</th>
+            {!scope && <th className="hidden md:table-cell">Machine</th>}
+            {!personal && <th className="hidden xl:table-cell">Person</th>}
+            <th className="hidden xl:table-cell">Result</th>
+            <th className="hidden sm:table-cell">Started</th>
+            <th className="hidden md:table-cell">Duration</th>
+            <th className="hidden text-right xl:table-cell">Size</th>
+            <th className="w-12" aria-label="Actions" />
+          </ListHead>
           {query.isPending ? (
             <tbody>
               <TableRowsSkeleton
@@ -181,7 +204,13 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
           ) : (
             <tbody className="divide-y divide-divider border-b border-divider">
               {rows.map((recording) => (
-                <Row key={recording.id} recording={recording} keys={query.data} showMachine={!scope} members={personal ? undefined : members} />
+                <Row
+                  key={recording.id}
+                  recording={recording}
+                  keys={query.data}
+                  showMachine={!scope}
+                  members={personal ? undefined : members}
+                />
               ))}
             </tbody>
           )}
@@ -194,11 +223,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
       )}
       <ListPager page={pages.page} size={recordingPageSize} total={query.data?.total ?? 0} go={pages.go} />
       {query.isError && (
-        <LoadError
-          what="recordings"
-          error={recordingLoadError(query.error)}
-          retry={() => query.refetch()}
-        />
+        <LoadError what="recordings" error={recordingLoadError(query.error)} retry={() => query.refetch()} />
       )}
     </section>
   )
@@ -232,22 +257,44 @@ function Row({
   const { title, ran, code } = useRecordingTitle(recording.kind, recording.started_at, names)
   const [renaming, setRenaming] = useState(false)
   const [sharing, setSharing] = useState(false)
-  const detail = [recording.run_as && `as ${recording.run_as}`, recording.exit_code != null && `exit ${recording.exit_code}`].filter(Boolean)
+  const detail = [
+    recording.run_as && `as ${recording.run_as}`,
+    recording.exit_code != null && `exit ${recording.exit_code}`,
+  ].filter(Boolean)
   const entries: Entry[] = [
     { kind: "item", label: "Play", icon: PlayIcon, href },
-    { kind: "item", label: "Share…", icon: ShareNetworkIcon, disabled: !recording.shareable, onSelect: () => setSharing(true) },
-    { kind: "item", label: "Rename…", icon: PencilSimpleIcon, disabled: !keys?.viewer_key, onSelect: () => setRenaming(true) },
+    {
+      kind: "item",
+      label: "Share…",
+      icon: ShareNetworkIcon,
+      disabled: !recording.shareable,
+      onSelect: () => setSharing(true),
+    },
+    {
+      kind: "item",
+      label: "Rename…",
+      icon: PencilSimpleIcon,
+      disabled: !keys?.viewer_key,
+      onSelect: () => setRenaming(true),
+    },
   ]
   const row = (actions: React.ReactNode) => (
     <tr
-      className={cn("relative data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3", !deleted && "transition-colors hover:bg-surface")}
+      className={cn(
+        "relative data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3",
+        !deleted && "transition-colors hover:bg-surface",
+      )}
       data-recording-id={recording.id}
     >
       <td data-recording-kind={recording.kind}>
         <div className="flex min-w-0 items-center gap-3">
           <KindIcon className="size-4 shrink-0 text-muted-foreground" />
           <span
-            className={cn("min-w-0 truncate font-medium", code && "font-mono text-code", deleted && "text-muted-foreground")}
+            className={cn(
+              "min-w-0 truncate font-medium",
+              code && "font-mono text-code",
+              deleted && "text-muted-foreground",
+            )}
             title={ran ?? title}
             data-recording-title={names ? "open" : "sealed"}
           >
@@ -297,7 +344,9 @@ function Row({
           <ShareRecordingDialog id={recording.id} title={title} onClose={() => setSharing(false)} />
         ) : (
           renaming &&
-          keys && <RenameRecordingDialog recording={recording} keys={keys} names={names} onClose={() => setRenaming(false)} />
+          keys && (
+            <RenameRecordingDialog recording={recording} keys={keys} names={names} onClose={() => setRenaming(false)} />
+          )
         )
       }
     />

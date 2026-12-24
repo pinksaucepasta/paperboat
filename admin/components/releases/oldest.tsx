@@ -15,9 +15,24 @@ type Policy = Schemas["AdminClientUpdatePolicy"]
 type Part = { id: string; name: string; below: string; effect: string }
 
 const parts: Part[] = [
-  { id: "pb", name: "pb", below: "On the machines of users", effect: "Older ones are told to update the next time they are used." },
-  { id: "edge", name: "Edge", below: "Nodes for tunnels", effect: "Older nodes are refused within a minute and told how to update." },
-  { id: "relay", name: "Relay", below: "Nodes for connections that can’t be direct", effect: "Older nodes are refused within a minute and told how to update." },
+  {
+    id: "pb",
+    name: "pb",
+    below: "On the machines of users",
+    effect: "Older ones are told to update the next time they are used.",
+  },
+  {
+    id: "edge",
+    name: "Edge",
+    below: "Nodes for tunnels",
+    effect: "Older nodes are refused within a minute and told how to update.",
+  },
+  {
+    id: "relay",
+    name: "Relay",
+    below: "Nodes for connections that can’t be direct",
+    effect: "Older nodes are refused within a minute and told how to update.",
+  },
   { id: "pbh", name: "pbh", below: "Installs and updates those nodes", effect: "Older ones are told to update." },
 ]
 const pathOf = (part: Part) => `/v1/admin/client-update-policy${part.id === "pb" ? "" : `?component=${part.id}`}`
@@ -37,10 +52,36 @@ function ChangeDialog({ part, policy, ...control }: { part: Part; policy: Policy
       reason
       submitLabel={none ? "Allow every version" : "Save"}
       valid={(none || isVersion(version)) && !Number.isNaN(at)}
-      run={(h) => operatorAction("PUT", pathOf(part), h, { expected_revision: policy.revision, minimum_version: version, reason: none ? "" : h.reason, enforce_at: !none && at ? new Date(at).toISOString() : null })}
+      run={(h) =>
+        operatorAction("PUT", pathOf(part), h, {
+          expected_revision: policy.revision,
+          minimum_version: version,
+          reason: none ? "" : h.reason,
+          enforce_at: !none && at ? new Date(at).toISOString() : null,
+        })
+      }
     >
-      <TextField label="Version" value={version} onChange={(v) => setVersion(v.trim())} placeholder={policy.latest_version ?? "2026.12.23.1"} hint={policy.latest_version ? `The newest is ${policy.latest_version}. Empty allows every version.` : "Empty allows every version."} />
-      {!none && <TextField label="From" optional type="datetime-local" value={from} onChange={setFrom} hint="Empty starts now." />}
+      <TextField
+        label="Version"
+        value={version}
+        onChange={(v) => setVersion(v.trim())}
+        placeholder={policy.latest_version ?? "2026.12.23.1"}
+        hint={
+          policy.latest_version
+            ? `The newest is ${policy.latest_version}. Empty allows every version.`
+            : "Empty allows every version."
+        }
+      />
+      {!none && (
+        <TextField
+          label="From"
+          optional
+          type="datetime-local"
+          value={from}
+          onChange={setFrom}
+          hint="Empty starts now."
+        />
+      )}
     </ActionDialog>
   )
 }
@@ -58,20 +99,51 @@ export function OldestAllowed() {
   return (
     <Panel title="Oldest allowed version">
       {failed ? (
-        <ErrorBlock what="the oldest allowed versions" error={failed.error!} retry={() => all.forEach((q) => void q.refetch())} />
+        <ErrorBlock
+          what="the oldest allowed versions"
+          error={failed.error!}
+          retry={() => all.forEach((q) => void q.refetch())}
+        />
       ) : (
         <Table
           items={rows}
           placeholders={4}
           rowKey={(r) => r.part.id}
           empty=""
-          actions={admin ? (r) => [{ key: "change", label: "Change", dialog: (c) => <ChangeDialog {...c} part={r.part} policy={r.policy} /> }] : undefined}
+          actions={
+            admin
+              ? (r) => [
+                  {
+                    key: "change",
+                    label: "Change",
+                    dialog: (c) => <ChangeDialog {...c} part={r.part} policy={r.policy} />,
+                  },
+                ]
+              : undefined
+          }
           columns={[
             { header: "Part", cell: (r) => <Name title={r.part.name} /> },
-            { header: "Oldest allowed", className: "w-40", cell: (r) => <span className={r.policy.minimum_version ? "text-foreground tabular-nums" : undefined}>{r.policy.minimum_version || "Any"}</span> },
-            { header: "Newest", className: "hidden w-40 sm:table-cell", cell: (r) => r.policy.latest_version || "None yet" },
+            {
+              header: "Oldest allowed",
+              className: "w-40",
+              cell: (r) => (
+                <span className={r.policy.minimum_version ? "text-foreground tabular-nums" : undefined}>
+                  {r.policy.minimum_version || "Any"}
+                </span>
+              ),
+            },
+            {
+              header: "Newest",
+              className: "hidden w-40 sm:table-cell",
+              cell: (r) => r.policy.latest_version || "None yet",
+            },
             { header: "Reason", className: "hidden w-1/4 lg:table-cell", cell: (r) => r.policy.reason },
-            { header: "Since", className: "hidden w-36 md:table-cell", cell: (r) => (r.policy.enforce_at && r.policy.minimum_version ? <Time iso={r.policy.enforce_at} relative /> : "") },
+            {
+              header: "Since",
+              className: "hidden w-36 md:table-cell",
+              cell: (r) =>
+                r.policy.enforce_at && r.policy.minimum_version ? <Time iso={r.policy.enforce_at} relative /> : "",
+            },
           ]}
         />
       )}

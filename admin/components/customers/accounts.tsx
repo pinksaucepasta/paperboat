@@ -24,7 +24,8 @@ const mailed = (link: Link) => {
 export function InvitePerson(control: DialogControl) {
   const [email, setEmail] = useState("")
   const [team, setTeam] = useState(none)
-  const teams = useApiQuery<Data<"/v1/admin/teams">>(["teams", "for-invite"], "/v1/admin/teams?state=active").data?.teams ?? []
+  const teams =
+    useApiQuery<Data<"/v1/admin/teams">>(["teams", "for-invite"], "/v1/admin/teams?state=active").data?.teams ?? []
   const to = email.trim()
   return (
     <ActionDialog<Link>
@@ -33,12 +34,25 @@ export function InvitePerson(control: DialogControl) {
       target="users"
       submitLabel="Invite"
       valid={isEmail(to)}
-      run={(h) => operatorAction("POST", "/v1/admin/users/invitations", h, { email: to, ...(team !== none && { team_id: team, role: "member" }) })}
+      run={(h) =>
+        operatorAction("POST", "/v1/admin/users/invitations", h, {
+          email: to,
+          ...(team !== none && { team_id: team, role: "member" }),
+        })
+      }
       secrets={linkSecrets(`Mail is off, send it to ${to}`)}
       onDone={mailed}
     >
       <TextField label="Email" type="email" autoComplete="off" value={email} onChange={setEmail} />
-      <ChoiceField label="Team" value={team} onChange={setTeam} options={[{ value: none, label: "No team" }, ...teams.map((each) => ({ value: each.id, label: teamName(each) }))]} />
+      <ChoiceField
+        label="Team"
+        value={team}
+        onChange={setTeam}
+        options={[
+          { value: none, label: "No team" },
+          ...teams.map((each) => ({ value: each.id, label: teamName(each) })),
+        ]}
+      />
     </ActionDialog>
   )
 }
@@ -62,8 +76,13 @@ export function NewTeam(control: DialogControl) {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const owner = email.trim().toLowerCase()
-  const found = useApiQuery<Data<"/v1/admin/accounts">>(["accounts", "owner", owner], isEmail(owner) ? `/v1/admin/accounts?q=${encodeURIComponent(owner)}` : null)
-  const account = found.data?.accounts.find((each) => each.primary_email.toLowerCase() === owner && each.status === "active")
+  const found = useApiQuery<Data<"/v1/admin/accounts">>(
+    ["accounts", "owner", owner],
+    isEmail(owner) ? `/v1/admin/accounts?q=${encodeURIComponent(owner)}` : null,
+  )
+  const account = found.data?.accounts.find(
+    (each) => each.primary_email.toLowerCase() === owner && each.status === "active",
+  )
   const unknown = isEmail(owner) && found.data !== undefined && !account
   return (
     <ActionDialog
@@ -75,7 +94,15 @@ export function NewTeam(control: DialogControl) {
       run={(h) => operatorAction("POST", "/v1/admin/teams", h, { name: name.trim(), owner_user_id: account!.id })}
     >
       <TextField label="Name" maxLength={63} autoComplete="off" value={name} onChange={setName} />
-      <TextField label="Owner's email" type="email" autoComplete="off" value={email} onChange={setEmail} wrong={unknown} hint={unknown ? "No active user has this email." : undefined} />
+      <TextField
+        label="Owner's email"
+        type="email"
+        autoComplete="off"
+        value={email}
+        onChange={setEmail}
+        wrong={unknown}
+        hint={unknown ? "No active user has this email." : undefined}
+      />
     </ActionDialog>
   )
 }

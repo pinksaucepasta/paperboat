@@ -58,11 +58,13 @@ declare global {
   var __PB_CONFIG__: PublicConfig | undefined
 }
 
-export const publicConfig = (): PublicConfig => (typeof window === "undefined" ? configFromEnv(process.env) : (window.__PB_CONFIG__ ?? {}))
+export const publicConfig = (): PublicConfig =>
+  typeof window === "undefined" ? configFromEnv(process.env) : (window.__PB_CONFIG__ ?? {})
 
 /** The script the browser runs; `<` and the two line separators are escaped so no value can leave the string it is in. */
 export const configScript = (config: PublicConfig) =>
-  "window.__PB_CONFIG__=" + JSON.stringify(config).replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029")
+  "window.__PB_CONFIG__=" +
+  JSON.stringify(config).replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029")
 
 /** For what runs before hydration: Next's chunks load async and may run before /runtime-config.js in <head> has; the parser has run it by DOMContentLoaded. */
 export function whenConfigured(run: () => void) {

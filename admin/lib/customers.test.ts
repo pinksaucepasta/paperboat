@@ -2,7 +2,8 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { mails, planName } from "@/lib/customers"
 
-const source = (file: string) => readFileSync(new URL(`../../server/internal/operatoractions/${file}`, import.meta.url), "utf8").replaceAll("%s", "\0")
+const source = (file: string) =>
+  readFileSync(new URL(`../../server/internal/operatoractions/${file}`, import.meta.url), "utf8").replaceAll("%s", "\0")
 
 test("the previewed mails say what the server sends", () => {
   const banned = source("ban_notice.go")

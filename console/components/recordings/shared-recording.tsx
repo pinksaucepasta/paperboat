@@ -90,10 +90,16 @@ function Shared({ share, secret }: { share: string; secret: string }) {
         <Player cast={load.cast} />
       ) : load.phase === "loading" ? (
         <p className="py-12 text-center text-sm text-muted-foreground" data-shared-recording="loading">
-          {load.total ? `Loading the recording… ${formatBytes(load.received)} of ${formatBytes(load.total)}` : "Opening the recording…"}
+          {load.total
+            ? `Loading the recording… ${formatBytes(load.received)} of ${formatBytes(load.total)}`
+            : "Opening the recording…"}
         </p>
       ) : (
-        <Failed error={load.error} signIn={(where) => signIn(share, secret, where)} retry={() => setAttempt(attempt + 1)} />
+        <Failed
+          error={load.error}
+          signIn={(where) => signIn(share, secret, where)}
+          retry={() => setAttempt(attempt + 1)}
+        />
       )}
     </>
   )
@@ -114,17 +120,35 @@ function About({ kind, name, started_at, ended_at, cast }: SharedAbout & { cast?
 }
 
 /** Each answer says what happened and offers the one step that can help. */
-function Failed({ error, signIn, retry }: { error: unknown; signIn: (where: "/auth/sign-in" | "/auth/switch") => void; retry: () => void }) {
+function Failed({
+  error,
+  signIn,
+  retry,
+}: {
+  error: unknown
+  signIn: (where: "/auth/sign-in" | "/auth/switch") => void
+  retry: () => void
+}) {
   const code = error instanceof ApiError ? error.code : ""
   if (code === "recording_share_sign_in")
     return (
-      <Notice code={code} title="Sign in to watch this recording" action="Sign in" onAction={() => signIn("/auth/sign-in")}>
+      <Notice
+        code={code}
+        title="Sign in to watch this recording"
+        action="Sign in"
+        onAction={() => signIn("/auth/sign-in")}
+      >
         It was shared with people by email.
       </Notice>
     )
   if (code === "recording_share_not_allowed")
     return (
-      <Notice code={code} title="Not shared with this account" action="Use another account" onAction={() => signIn("/auth/switch")}>
+      <Notice
+        code={code}
+        title="Not shared with this account"
+        action="Use another account"
+        onAction={() => signIn("/auth/switch")}
+      >
         Sign in with the email address it was shared with.
       </Notice>
     )
@@ -167,7 +191,10 @@ function Notice({
   onAction?: () => void
 }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-16 text-center" data-shared-recording={code}>
+    <div
+      className="flex flex-1 flex-col items-center justify-center gap-4 pb-16 text-center"
+      data-shared-recording={code}
+    >
       <div className="flex flex-col gap-1">
         <h1 className="text-base font-medium text-balance">{title}</h1>
         <p className="text-sm text-muted-foreground">{children}</p>

@@ -18,7 +18,8 @@ import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 type Block = Schemas["OperatorBlock"]
 
 const reasonOf = (b: Block) => (b.legal ? `${b.reason} (asked for by a court or authority)` : b.reason)
-const ownerOf = (b: Block, people: boolean) => (b.kind === "ip" ? "Anyone using it" : b.owner ? (people ? <Owner person={b.owner} /> : personName(b.owner)) : "Nobody")
+const ownerOf = (b: Block, people: boolean) =>
+  b.kind === "ip" ? "Anyone using it" : b.owner ? people ? <Owner person={b.owner} /> : personName(b.owner) : "Nobody"
 const untilOf = (b: Block) => (b.expires_at ? <Time iso={b.expires_at} relative /> : b.running ? "No end" : "Ended")
 
 function unblock(b: Block): RowAction {
@@ -27,9 +28,27 @@ function unblock(b: Block): RowAction {
     label: "Unblock",
     dialog: (c) =>
       b.kind === "ip" ? (
-        <ActionDialog {...c} title={`Unblock ${b.value}?`} description="People can sign up and sign in from it again." target={b.id} submitLabel="Unblock" run={(h) => operatorAction("POST", `/v1/admin/ip-blocks/${encodeURIComponent(b.id)}/remove`, h, {})} />
+        <ActionDialog
+          {...c}
+          title={`Unblock ${b.value}?`}
+          description="People can sign up and sign in from it again."
+          target={b.id}
+          submitLabel="Unblock"
+          run={(h) => operatorAction("POST", `/v1/admin/ip-blocks/${encodeURIComponent(b.id)}/remove`, h, {})}
+        />
       ) : (
-        <ActionDialog {...c} title={`Unblock ${b.value}?`} description="Visitors reach the app again." target={b.value} submitLabel="Unblock" run={(h) => operatorAction("POST", `/v1/admin/publications/${encodeURIComponent(b.value)}/unblock`, h, { revision: b.revision })} />
+        <ActionDialog
+          {...c}
+          title={`Unblock ${b.value}?`}
+          description="Visitors reach the app again."
+          target={b.value}
+          submitLabel="Unblock"
+          run={(h) =>
+            operatorAction("POST", `/v1/admin/publications/${encodeURIComponent(b.value)}/unblock`, h, {
+              revision: b.revision,
+            })
+          }
+        />
       ),
   }
 }
@@ -47,7 +66,15 @@ export function Blocked() {
     <div className="flex flex-col gap-3">
       <ListToolbar
         search={{ value: typed, onChange: setTyped, placeholder: "Search by address or IP" }}
-        filters={[{ key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { ended: "No longer blocked" } }]}
+        filters={[
+          {
+            key: "state",
+            label: "State",
+            value: state || undefined,
+            onChange: (v) => setState(v ?? ""),
+            options: { ended: "No longer blocked" },
+          },
+        ]}
       >
         <Button size="lg" onClick={() => setAdding(true)}>
           Block
@@ -59,7 +86,10 @@ export function Blocked() {
         rows={(d) => d.blocks}
         rowKey={(b) => `${b.kind}:${b.id}`}
         empty={q ? "Nothing blocked matches." : state ? "Nothing was unblocked yet." : "Nothing is blocked."}
-        actions={(b) => [copyAction(b.kind === "ip" ? "IP" : "address", b.value), ...(b.running && (b.kind === "address" || admin) ? [unblock(b)] : [])]}
+        actions={(b) => [
+          copyAction(b.kind === "ip" ? "IP" : "address", b.value),
+          ...(b.running && (b.kind === "address" || admin) ? [unblock(b)] : []),
+        ]}
         columns={[
           { header: "Blocked", cell: (b) => <Name title={b.value} onOpen={() => setOpen(b)} /> },
           { header: "Reason", className: "hidden w-1/5 sm:table-cell", cell: reasonOf },

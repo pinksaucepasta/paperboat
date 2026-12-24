@@ -43,14 +43,14 @@ export function RecordingAccess({ teamId }: { teamId: string }) {
           {waiting === 1 ? "One person can replay but can’t" : `${waiting} people can replay but can’t`} open recordings
           yet.
         </span>
-        <Button
-          size="lg"
-          disabled={grant.isPending}
-          onClick={() => (unlocked ? grant.mutate() : setAsked(true))}
-        >
+        <Button size="lg" disabled={grant.isPending} onClick={() => (unlocked ? grant.mutate() : setAsked(true))}>
           {grant.isPending ? "Giving access…" : "Give access"}
         </Button>
-        {grant.isError && <p className="w-full text-destructive">{<ErrorMessage error={grant.error} message={recordingMessage(grant.error)} />}</p>}
+        {grant.isError && (
+          <p className="w-full text-destructive">
+            {<ErrorMessage error={grant.error} message={recordingMessage(grant.error)} />}
+          </p>
+        )}
       </div>
       {asked && !unlocked && <EnvUnlock title="Enter your environment password to give them access." />}
     </div>
@@ -121,10 +121,7 @@ export function useRecordingKeyActions(teamId: string): { notices: React.ReactNo
         <DotsThreeVerticalIcon weight="bold" className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuItem
-          onClick={() => (unlocked ? setReplacing(true) : setAsked(true))}
-          data-recording-key-replace
-        >
+        <DropdownMenuItem onClick={() => (unlocked ? setReplacing(true) : setAsked(true))} data-recording-key-replace>
           <ArrowsClockwiseIcon /> Replace key
         </DropdownMenuItem>
       </DropdownMenuContent>

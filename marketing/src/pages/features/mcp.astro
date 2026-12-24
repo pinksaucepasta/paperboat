@@ -31,7 +31,10 @@ const faq = [
 ]
 
 const uses = [
-  { title: "Test on the real machine", text: "Your agent writes the fix on your laptop and runs the tests on the Linux box." },
+  {
+    title: "Test on the real machine",
+    text: "Your agent writes the fix on your laptop and runs the tests on the Linux box.",
+  },
   { title: "Find out why it's down", text: "Ask what is wrong with staging. The agent reads the logs and tells you." },
   { title: "Show what it built", text: "The agent opens a private tunnel to its dev server and hands you the link." },
   { title: "Work in the same terminal", text: "It sees the terminal you have open and types the next command in it." },
@@ -57,80 +60,200 @@ const commands: [string, string][] = [
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">One command connects Claude Code, Cursor, Codex and others to your machines. They run commands, edit files and open tunnels, and ask you before anything risky.</p>
+  <p slot="lede">
+    One command connects Claude Code, Cursor, Codex and others to your machines. They run commands, edit files and open
+    tunnels, and ask you before anything risky.
+  </p>
 
   <div slot="visual" class="stage hv">
     <div class="d-float chat">
-      <div class="fhead"><b>Your agent</b><span>paperboat connected</span></div>
+      <div class="fhead">
+        <b>Your agent</b>
+        <span>paperboat connected</span>
+      </div>
       <p class="ask">Run the tests on studio and show me the page.</p>
       <ul class="log">
-        <li><span class="what">Run a command</span><code>studio</code><span class="good">done</span></li>
-        <li><span class="what">Read a file</span><code>studio</code><span class="good">done</span></li>
-        <li><span class="what">Open a private tunnel</span><code>port 3000</code><span class="good">done</span></li>
+        <li>
+          <span class="what">Run a command</span>
+          <code>studio</code>
+          <span class="good">done</span>
+        </li>
+        <li>
+          <span class="what">Read a file</span>
+          <code>studio</code>
+          <span class="good">done</span>
+        </li>
+        <li>
+          <span class="what">Open a private tunnel</span>
+          <code>port 3000</code>
+          <span class="good">done</span>
+        </li>
       </ul>
     </div>
     <div class="d-float confirm">
       <b>Open this tunnel to everyone?</b>
       <p>Anyone with the link can see port 3000 on studio.</p>
-      <div class="answers" aria-hidden="true"><span class="yes">Allow once</span><span>Don't allow</span></div>
+      <div class="answers" aria-hidden="true">
+        <span class="yes">Allow once</span>
+        <span>Don't allow</span>
+      </div>
     </div>
   </div>
 
-  <Row id="connect-title" title="Connected in one command" points={["Uses the sign-in pb already has", "Changes one entry in the agent's settings, and takes it out again", "25 agents, and any other that speaks MCP"]}>
+  <Row
+    id="connect-title"
+    title="Connected in one command"
+    points={[
+      "Uses the sign-in pb already has",
+      "Changes one entry in the agent's settings, and takes it out again",
+      "25 agents, and any other that speaks MCP",
+    ]}
+  >
     <p>No key to copy and no file to edit. Name your agent, restart it, and it knows your machines.</p>
     <Fragment slot="stage">
       <div class="solo">
-        <Term title="laptop" lines={["$ pb mcp install claude-code", "", "# or several, that may only look", "$ pb mcp install codex cursor --read-only"]} />
+        <Term
+          title="laptop"
+          lines={[
+            "$ pb mcp install claude-code",
+            "",
+            "# or several, that may only look",
+            "$ pb mcp install codex cursor --read-only",
+          ]}
+        />
       </div>
     </Fragment>
   </Row>
 
-  <Row id="tools-title" title="Everything you do with pb" flip points={["Commands, files and terminals on any machine", "Tunnels, private services and access", "End to end encrypted between your computer and the machine"]}>
-    <p>The agent works on the machine that has the code, the data or the graphics card, while you stay in the window you're in.</p>
+  <Row
+    id="tools-title"
+    title="Everything you do with pb"
+    flip
+    points={[
+      "Commands, files and terminals on any machine",
+      "Tunnels, private services and access",
+      "End to end encrypted between your computer and the machine",
+    ]}
+  >
+    <p>
+      The agent works on the machine that has the code, the data or the graphics card, while you stay in the window
+      you're in.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
-          <div class="fhead"><b>What it can use</b><span>you choose</span></div>
+          <div class="fhead">
+            <b>What it can use</b>
+            <span>you choose</span>
+          </div>
           <ul class="kv small">
-            <li><span>Run commands</span><code>exec</code></li>
-            <li><span>Read, write and send files</span><code>files</code></li>
-            <li><span>See and use terminals</span><code>sessions</code></li>
-            <li><span>Open and close tunnels</span><code>tunnels</code></li>
-            <li><span>Find and wake devices</span><code>network</code></li>
+            <li>
+              <span>Run commands</span>
+              <code>exec</code>
+            </li>
+            <li>
+              <span>Read, write and send files</span>
+              <code>files</code>
+            </li>
+            <li>
+              <span>See and use terminals</span>
+              <code>sessions</code>
+            </li>
+            <li>
+              <span>Open and close tunnels</span>
+              <code>tunnels</code>
+            </li>
+            <li>
+              <span>Find and wake devices</span>
+              <code>network</code>
+            </li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="ask-title" title="It asks before it matters" points={["Letting more people in asks you, every time", "So does losing something for good", "Values that look like secrets stay hidden"]}>
-    <p>An agent can do what you can do, so the big steps stay yours. The question comes up in the window you already work in.</p>
+  <Row
+    id="ask-title"
+    title="It asks before it matters"
+    points={[
+      "Letting more people in asks you, every time",
+      "So does losing something for good",
+      "Values that look like secrets stay hidden",
+    ]}
+  >
+    <p>
+      An agent can do what you can do, so the big steps stay yours. The question comes up in the window you already work
+      in.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
-          <div class="fhead"><b>Who decides</b><span>pb mcp</span></div>
+          <div class="fhead">
+            <b>Who decides</b>
+            <span>pb mcp</span>
+          </div>
           <ul class="kv small">
-            <li><span>Look at machines and tunnels</span><code class="good">goes ahead</code></li>
-            <li><span>Run a command</span><code>your agent's settings</code></li>
-            <li><span>Open a tunnel to everyone</span><code class="warn">asks you</code></li>
-            <li><span>Remove a machine</span><code class="warn">asks you</code></li>
+            <li>
+              <span>Look at machines and tunnels</span>
+              <code class="good">goes ahead</code>
+            </li>
+            <li>
+              <span>Run a command</span>
+              <code>your agent's settings</code>
+            </li>
+            <li>
+              <span>Open a tunnel to everyone</span>
+              <code class="warn">asks you</code>
+            </li>
+            <li>
+              <span>Remove a machine</span>
+              <code class="warn">asks you</code>
+            </li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="hosted-title" title="Agents in the cloud too" flip points={["Sign in once in the browser", "Looks only, until you allow more", "Disconnect it in the console at any time"]}>
-    <p>An agent that doesn't run on your computer connects to our server. It sees your machines and tunnels, but can't run commands or read files.</p>
+  <Row
+    id="hosted-title"
+    title="Agents in the cloud too"
+    flip
+    points={[
+      "Sign in once in the browser",
+      "Looks only, until you allow more",
+      "Disconnect it in the console at any time",
+    ]}
+  >
+    <p>
+      An agent that doesn't run on your computer connects to our server. It sees your machines and tunnels, but can't
+      run commands or read files.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
-          <div class="fhead"><b>AI agents</b><span>in the console</span></div>
+          <div class="fhead">
+            <b>AI agents</b>
+            <span>in the console</span>
+          </div>
           <ul class="kv small">
-            <li><span>Tunnels</span><code class="good">may change</code></li>
-            <li><span>Machines</span><code>may look</code></li>
-            <li><span>Team</span><code>may look</code></li>
-            <li><span>Commands and files</span><code>never</code></li>
+            <li>
+              <span>Tunnels</span>
+              <code class="good">may change</code>
+            </li>
+            <li>
+              <span>Machines</span>
+              <code>may look</code>
+            </li>
+            <li>
+              <span>Team</span>
+              <code>may look</code>
+            </li>
+            <li>
+              <span>Commands and files</span>
+              <code>never</code>
+            </li>
           </ul>
         </div>
       </div>

@@ -16,11 +16,18 @@ const fail = (what) => {
 
 async function open(hour, minute, options) {
   const context = await browser.newContext(options)
-  await context.addCookies(Object.entries({ "pb-stub": "selfhost", "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([name, value]) => ({ name, value, url: origin })))
+  await context.addCookies(
+    Object.entries({ "pb-stub": "selfhost", "pb-dev-session": "rows", "pb-workspace": "personal" }).map(
+      ([name, value]) => ({ name, value, url: origin }),
+    ),
+  )
   const page = await context.newPage()
   await page.clock.setFixedTime(new Date(2026, 11, 24, hour, minute))
   await page.goto(origin, { timeout: 90_000 })
-  await page.locator("[data-paperboat-card]").getByText(/^Version /).waitFor({ timeout: 60_000 })
+  await page
+    .locator("[data-paperboat-card]")
+    .getByText(/^Version /)
+    .waitFor({ timeout: 60_000 })
   return { context, page }
 }
 
@@ -59,7 +66,10 @@ for (let hour = 0; hour < 24; hour++) {
   const { context, page } = await open(hour, 0, { viewport: { width: 1440, height: 900 } })
   const card = page.locator("[data-paperboat-card]")
   for (const width of [160, 175, 260, 400, 600]) {
-    await card.evaluate((element, width) => Object.assign(element.style, { width: `${width}px`, justifySelf: "start" }), width)
+    await card.evaluate(
+      (element, width) => Object.assign(element.style, { width: `${width}px`, justifySelf: "start" }),
+      width,
+    )
     const found = await card.evaluate(meetings)
     if (found.length) fail(`${hour}:00 at ${width}px: ${found.join(", ")}`)
   }
@@ -68,8 +78,18 @@ for (let hour = 0; hour < 24; hour++) {
 console.log(`${failed ? "FAIL" : "PASS"}  24 hours at 5 widths`)
 
 if (shots)
-  for (const [name, hour, minute] of [["noon", 12, 0], ["ten", 10, 0], ["sunset", 18, 0], ["night", 23, 0]]) {
-    const { context, page } = await open(hour, minute, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+  for (const [name, hour, minute] of [
+    ["noon", 12, 0],
+    ["ten", 10, 0],
+    ["sunset", 18, 0],
+    ["night", 23, 0],
+  ]) {
+    const { context, page } = await open(hour, minute, {
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      deviceScaleFactor: 2,
+    })
     await page.screenshot({ path: `${shots}/card-${name}-390.png` })
     await context.close()
   }

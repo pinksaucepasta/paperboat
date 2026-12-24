@@ -18,8 +18,7 @@ export const mcpClientsQuery = queryOptions({
 export const mcpApprovalQuery = (id: string) =>
   queryOptions({
     queryKey: queryKeys.mcpApproval(id),
-    queryFn: ({ signal }) =>
-      api<Data<"/v1/mcp-approvals/{id}">>(`mcp-approvals/${encodeURIComponent(id)}`, { signal }),
+    queryFn: ({ signal }) => api<Data<"/v1/mcp-approvals/{id}">>(`mcp-approvals/${encodeURIComponent(id)}`, { signal }),
   })
 
 const json = { "content-type": "application/json" }
@@ -53,13 +52,34 @@ export const mcpEndpoint = (apiBase: string) => `${apiBase.replace(/\/+$/, "")}/
 
 /** What an agent can be allowed beyond reading, in the order it is listed (the server's hostedToolsets). */
 export const writeToolsets = [
-  { id: "machines", title: "Machines", allows: "Keep machines awake or let them sleep. Renaming, offering an exit node and removing ask you each time." },
-  { id: "tunnels", title: "Tunnels", allows: "Create private tunnels and pause or stop tunnels. Opening one to other people, resuming, extending and deleting ask you each time." },
-  { id: "access", title: "Who can open links", allows: "Make a tunnel private and take people off its list. Letting more people in asks you each time." },
-  { id: "network", title: "Services and local devices", allows: "Find and wake devices on a machine's network, and unpublish services. Publishing one asks you each time." },
+  {
+    id: "machines",
+    title: "Machines",
+    allows: "Keep machines awake or let them sleep. Renaming, offering an exit node and removing ask you each time.",
+  },
+  {
+    id: "tunnels",
+    title: "Tunnels",
+    allows:
+      "Create private tunnels and pause or stop tunnels. Opening one to other people, resuming, extending and deleting ask you each time.",
+  },
+  {
+    id: "access",
+    title: "Who can open links",
+    allows: "Make a tunnel private and take people off its list. Letting more people in asks you each time.",
+  },
+  {
+    id: "network",
+    title: "Services and local devices",
+    allows: "Find and wake devices on a machine's network, and unpublish services. Publishing one asks you each time.",
+  },
   { id: "sessions", title: "Terminal sessions", allows: "Close terminal sessions. It asks you each time." },
   { id: "team", title: "Teams", allows: "Invite people to your teams. It asks you each time." },
-  { id: "account", title: "Activity and recipes", allows: "Read your activity, with who signed in from where, and your recipes. It changes nothing." },
+  {
+    id: "account",
+    title: "Activity and recipes",
+    allows: "Read your activity, with who signed in from where, and your recipes. It changes nothing.",
+  },
 ] as const
 
 export const toolsetTitle = (id: string) => writeToolsets.find((set) => set.id === id)?.title ?? id
@@ -77,7 +97,8 @@ export const accessText = (client: Pick<McpClient, "write_toolsets">) =>
   client.write_toolsets.length ? `Read, and: ${client.write_toolsets.map(toolsetTitle).join(", ")}` : "Read only"
 
 /** The toolsets `next` grants that `held` doesn't have yet: saving these asks for a confirmation. */
-export const newlyGranted = (held: readonly string[], next: readonly string[]) => next.filter((id) => !held.includes(id))
+export const newlyGranted = (held: readonly string[], next: readonly string[]) =>
+  next.filter((id) => !held.includes(id))
 
 /** `held` with `id` added or removed. Every other toolset stays as it is, including ones this console doesn't list. */
 export const withToolset = (held: readonly string[], id: string, on: boolean) =>
@@ -193,7 +214,9 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
   if (!/^agent(_approval)?\./.test(event.action)) return undefined
   const d = event.details ?? {}
   const clientId = text(d.client_id)
-  const agent = clientId ? agentWithHost({ client_id: clientId, client_name: text(d.client_name) }) : (text(d.client_name) ?? "an AI agent")
+  const agent = clientId
+    ? agentWithHost({ client_id: clientId, client_name: text(d.client_name) })
+    : (text(d.client_name) ?? "an AI agent")
   const tool = text(d.tool) ? toolTitle(text(d.tool)!) : "a call"
   switch (event.action) {
     case "agent.connected":
@@ -271,7 +294,10 @@ export function setups(url: string): Setup[] {
     steps: [
       {
         text: `Add this to ${file}.`,
-        copy: { label: "Settings", code: json(keys.reduceRight<unknown>((inner, key) => ({ [key]: inner }), { paperboat: entry })) },
+        copy: {
+          label: "Settings",
+          code: json(keys.reduceRight<unknown>((inner, key) => ({ [key]: inner }), { paperboat: entry })),
+        },
       },
     ],
     local: `pb mcp install ${id}`,
@@ -340,8 +366,12 @@ export function setups(url: string): Setup[] {
       "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers",
       { type: "http", url, tools: ["*"] },
     ),
-    inFile("antigravity", "Antigravity", "~/.gemini/config/mcp_config.json", "https://antigravity.google/docs/mcp", { serverUrl: url }),
-    inFile("gemini-cli", "Gemini CLI", "~/.gemini/settings.json", "https://geminicli.com/docs/tools/mcp-server.md", { httpUrl: url }),
+    inFile("antigravity", "Antigravity", "~/.gemini/config/mcp_config.json", "https://antigravity.google/docs/mcp", {
+      serverUrl: url,
+    }),
+    inFile("gemini-cli", "Gemini CLI", "~/.gemini/settings.json", "https://geminicli.com/docs/tools/mcp-server.md", {
+      httpUrl: url,
+    }),
     inFile(
       "devin-desktop",
       "Devin Desktop",
@@ -367,11 +397,19 @@ export function setups(url: string): Setup[] {
       { keys: ["mcp"] },
     ),
     {
-      ...inFile("cline", "Cline", "Cline's MCP settings", "https://docs.cline.bot/mcp/mcp-overview.md", { type: "streamableHttp", url }),
+      ...inFile("cline", "Cline", "Cline's MCP settings", "https://docs.cline.bot/mcp/mcp-overview.md", {
+        type: "streamableHttp",
+        url,
+      }),
       localNote: "For Cline CLI. In an editor, add pb mcp in Cline's MCP Servers panel.",
     },
     inFile("kiro", "Kiro", "~/.kiro/settings/mcp.json", "https://kiro.dev/docs/mcp/configuration/"),
-    inFile("junie", "Junie", "~/.junie/mcp/mcp.json", "https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html"),
+    inFile(
+      "junie",
+      "Junie",
+      "~/.junie/mcp/mcp.json",
+      "https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html",
+    ),
     {
       id: "goose",
       title: "Goose",
@@ -388,13 +426,28 @@ export function setups(url: string): Setup[] {
       note: signsIn,
       docs: "https://goose-docs.ai/docs/getting-started/using-extensions",
     },
-    inFile("amp", "Amp", "~/.config/amp/settings.json", "https://ampcode.com/docs/markdown/customize/mcp", { url }, { keys: ["amp.mcpServers"] }),
+    inFile(
+      "amp",
+      "Amp",
+      "~/.config/amp/settings.json",
+      "https://ampcode.com/docs/markdown/customize/mcp",
+      { url },
+      { keys: ["amp.mcpServers"] },
+    ),
     inFile("warp", "Warp", "~/.warp/.mcp.json", "https://docs.warp.dev/agents/capabilities/mcp.md"),
-    inFile("droid", "Factory Droid", "~/.factory/mcp.json", "https://docs.factory.com/harness/mcp.md", { type: "http", url }),
+    inFile("droid", "Factory Droid", "~/.factory/mcp.json", "https://docs.factory.com/harness/mcp.md", {
+      type: "http",
+      url,
+    }),
     {
       id: "grok",
       title: "Grok Build CLI",
-      steps: [{ text: "Add it and sign in.", copy: { label: "Command", code: `grok mcp add --transport http paperboat ${url}` } }],
+      steps: [
+        {
+          text: "Add it and sign in.",
+          copy: { label: "Command", code: `grok mcp add --transport http paperboat ${url}` },
+        },
+      ],
       local: "pb mcp install grok",
       docs: "https://docs.grok.com/build/features/mcp-servers",
     },
@@ -405,9 +458,16 @@ export function setups(url: string): Setup[] {
       "https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/mcp.md",
       { httpUrl: url },
     ),
-    inFile("kimi-code", "Kimi Code", "~/.kimi-code/mcp.json", "https://moonshotai.github.io/kimi-code/en/customization/mcp", { url }, {
-      note: "Then run /mcp-config login paperboat.",
-    }),
+    inFile(
+      "kimi-code",
+      "Kimi Code",
+      "~/.kimi-code/mcp.json",
+      "https://moonshotai.github.io/kimi-code/en/customization/mcp",
+      { url },
+      {
+        note: "Then run /mcp-config login paperboat.",
+      },
+    ),
     inFile(
       "auggie",
       "Auggie",
@@ -416,7 +476,9 @@ export function setups(url: string): Setup[] {
       { type: "http", ...bearer },
       { note: token },
     ),
-    inFile("lm-studio", "LM Studio", "~/.lmstudio/mcp.json", "https://lmstudio.ai/docs/app/mcp", bearer, { note: token }),
+    inFile("lm-studio", "LM Studio", "~/.lmstudio/mcp.json", "https://lmstudio.ai/docs/app/mcp", bearer, {
+      note: token,
+    }),
     inFile(
       "visual-studio",
       "Visual Studio",

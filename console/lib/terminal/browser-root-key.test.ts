@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test"
 import { identityMatchesPin, type RootPin } from "@/lib/terminal/browser-root-key"
 
-const pin: RootPin = { version: 1, ownerAccountID: "acct_installer", rootKeyID: "root_1", publicKey: "key", fingerprint: "a".repeat(64) }
+const pin: RootPin = {
+  version: 1,
+  ownerAccountID: "acct_installer",
+  rootKeyID: "root_1",
+  publicKey: "key",
+  fingerprint: "a".repeat(64),
+}
 const verified = { owner_account_id: "acct_installer", machine_id: "machine_1", root_key_id: "root_1" }
 
 test("a member's shell on a team-owned machine matches the machine account the ticket pinned", () => {

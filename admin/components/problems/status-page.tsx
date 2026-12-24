@@ -17,21 +17,44 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { send, useApiQuery } from "@/lib/api"
 import type { Problem } from "@/lib/problems"
 
-type Incident = { id: string; title: string; status: string; impact: string; components: string[]; created: number; updates: { status: string; body: string; ts: number }[] }
+type Incident = {
+  id: string
+  title: string
+  status: string
+  impact: string
+  components: string[]
+  created: number
+  updates: { status: string; body: string; ts: number }[]
+}
 type Maintenance = { id: string; title: string; components: string[]; starts: number; ends: number }
 type Snapshot =
   | { configured: false }
   | {
       configured: true
-      public: { components: { id: string; name: string; state: string; units: { id: string; name: string; state: string }[] }[]; incidents: Incident[]; maintenance: Maintenance[] }
+      public: {
+        components: { id: string; name: string; state: string; units: { id: string; name: string; state: string }[] }[]
+        incidents: Incident[]
+        maintenance: Maintenance[]
+      }
       admin: { subscribers: number }
     }
 type Shown = Extract<Snapshot, { configured: true }>
 
 const useStatusPage = () => useApiQuery<Snapshot>(["status"], "/status/state", 30_000)
 
-const states: Record<string, string> = { operational: "Operational", degraded: "Degraded", major: "Major outage", delayed: "No recent data", maintenance: "Maintenance" }
-const statuses = { investigating: "Investigating", identified: "Identified", monitoring: "Monitoring", resolved: "Resolved" }
+const states: Record<string, string> = {
+  operational: "Operational",
+  degraded: "Degraded",
+  major: "Major outage",
+  delayed: "No recent data",
+  maintenance: "Maintenance",
+}
+const statuses = {
+  investigating: "Investigating",
+  identified: "Identified",
+  monitoring: "Monitoring",
+  resolved: "Resolved",
+}
 const impacts = { none: "None", minor: "Minor", major: "Major", critical: "Critical" }
 const nameOf = (names: Record<string, string>, key: string) => names[key] ?? key
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -39,7 +62,11 @@ const iso = (ms: number) => new Date(ms).toISOString()
 function State({ state }: { state: string }) {
   return (
     <span className="flex h-[1lh] shrink-0 items-center gap-2 text-muted-foreground">
-      <StatusDot online={state === "operational"} warn={state === "degraded" || state === "maintenance"} className={state === "major" ? "bg-destructive" : undefined} />
+      <StatusDot
+        online={state === "operational"}
+        warn={state === "degraded" || state === "maintenance"}
+        className={state === "major" ? "bg-destructive" : undefined}
+      />
       <span className="trim-cap">{nameOf(states, state)}</span>
     </span>
   )
@@ -49,19 +76,32 @@ function State({ state }: { state: string }) {
 export function StatusPage() {
   const query = useStatusPage()
   const page = query.data
-  if (query.isError && !page) return <ErrorBlock what="the status page" error={query.error} retry={() => query.refetch()} />
-  if (page && !page.configured) return <p className="text-sm text-muted-foreground">This panel is not connected to a status page yet.</p>
+  if (query.isError && !page)
+    return <ErrorBlock what="the status page" error={query.error} retry={() => query.refetch()} />
+  if (page && !page.configured)
+    return <p className="text-sm text-muted-foreground">This panel is not connected to a status page yet.</p>
   return (
     <>
       <Panel title="What users see now">
         <ul className="border-t border-divider text-sm">
-          {!page && [0, 1, 2, 3].map((n) => <li key={n} className="flex min-h-12 items-center border-b border-divider"><Skeleton className="h-4 w-48" /></li>)}
+          {!page &&
+            [0, 1, 2, 3].map((n) => (
+              <li key={n} className="flex min-h-12 items-center border-b border-divider">
+                <Skeleton className="h-4 w-48" />
+              </li>
+            ))}
           {page?.public.components.map((c) => (
-            <li key={c.id} className="flex min-h-12 flex-col justify-center border-b border-divider py-2" data-status-component={c.id}>
+            <li
+              key={c.id}
+              className="flex min-h-12 flex-col justify-center border-b border-divider py-2"
+              data-status-component={c.id}
+            >
               <span className="flex items-center justify-between gap-4">
                 <span className="flex items-center gap-2 font-medium">
                   {c.name}
-                  {c.state === "operational" && <HoverTip label={nameOf(states, c.state)} content={<StatusDot online />} />}
+                  {c.state === "operational" && (
+                    <HoverTip label={nameOf(states, c.state)} content={<StatusDot online />} />
+                  )}
                 </span>
                 {c.state !== "operational" && <State state={c.state} />}
               </span>
@@ -84,14 +124,25 @@ export function StatusPage() {
 }
 
 /** Which parts of the service it is about. */
-function Affected({ page, value, onChange }: { page: Shown | undefined; value: string[]; onChange: (v: string[]) => void }) {
+function Affected({
+  page,
+  value,
+  onChange,
+}: {
+  page: Shown | undefined
+  value: string[]
+  onChange: (v: string[]) => void
+}) {
   return (
     <fieldset className="flex flex-col gap-2 text-sm">
       <legend className="mb-2 text-xs font-medium">What is affected</legend>
       {!page && <Skeleton className="h-4 w-40" />}
       {page?.public.components.map((c) => (
         <label key={c.id} className="flex items-center gap-2">
-          <Checkbox checked={value.includes(c.id)} onCheckedChange={(on) => onChange(on === true ? [...value, c.id] : value.filter((x) => x !== c.id))} />
+          <Checkbox
+            checked={value.includes(c.id)}
+            onCheckedChange={(on) => onChange(on === true ? [...value, c.id] : value.filter((x) => x !== c.id))}
+          />
           {c.name}
         </label>
       ))}
@@ -111,7 +162,10 @@ export function IncidentDialog({ about, ...control }: { about?: Problem } & Dial
   const [status, setStatus] = useState("investigating")
   const [impact, setImpact] = useState(about?.level === "now" ? "major" : "minor")
   const [picked, setPicked] = useState<string[]>()
-  const affected = picked ?? page?.public.components.filter((c) => about?.title.toLowerCase().includes(c.name.toLowerCase())).map((c) => c.id) ?? []
+  const affected =
+    picked ??
+    page?.public.components.filter((c) => about?.title.toLowerCase().includes(c.name.toLowerCase())).map((c) => c.id) ??
+    []
   return (
     <ActionDialog
       {...control}
@@ -120,7 +174,14 @@ export function IncidentDialog({ about, ...control }: { about?: Problem } & Dial
       target="incident"
       submitLabel="Publish"
       valid={title.trim() !== "" && body.trim() !== "" && affected.length > 0}
-      run={(h) => send("POST", "/status/incidents", { title: title.trim(), body: body.trim(), status, impact, components: affected }, { "idempotency-key": h.key })}
+      run={(h) =>
+        send(
+          "POST",
+          "/status/incidents",
+          { title: title.trim(), body: body.trim(), status, impact, components: affected },
+          { "idempotency-key": h.key },
+        )
+      }
       onDone={published}
     >
       <TextField label="Title" value={title} onChange={setTitle} maxLength={140} />
@@ -145,7 +206,14 @@ function UpdateDialog({ incident, ...control }: { incident: Incident } & DialogC
       target={incident.id}
       submitLabel="Publish"
       valid={body.trim() !== ""}
-      run={(h) => send("POST", `/status/incidents/${incident.id}/updates`, { status, impact, body: body.trim() }, { "idempotency-key": h.key })}
+      run={(h) =>
+        send(
+          "POST",
+          `/status/incidents/${incident.id}/updates`,
+          { status, impact, body: body.trim() },
+          { "idempotency-key": h.key },
+        )
+      }
       onDone={published}
     >
       <LongField label="What changed" value={body} onChange={setBody} rows={3} maxLength={4000} />
@@ -171,7 +239,9 @@ function Incidents({ page }: { page: Shown }) {
       }
     >
       <ul className="border-t border-divider text-sm">
-        {page.public.incidents.length === 0 && <li className="border-b border-divider py-3 text-muted-foreground">None in the last 14 days.</li>}
+        {page.public.incidents.length === 0 && (
+          <li className="border-b border-divider py-3 text-muted-foreground">None in the last 14 days.</li>
+        )}
         {page.public.incidents.map((i) => (
           <li key={i.id} className="flex flex-col gap-1 border-b border-divider py-3" data-incident={i.id}>
             <div className="flex items-center justify-between gap-4">
@@ -216,12 +286,27 @@ function PlanDialog({ page, ...control }: { page: Shown } & DialogControl) {
       target="maintenance"
       submitLabel="Plan maintenance"
       valid={title.trim() !== "" && Boolean(starts && ends) && !order && affected.length > 0}
-      run={() => send("POST", "/status/maintenance", { title: title.trim(), body: body.trim(), components: affected, starts: new Date(starts).getTime(), ends: new Date(ends).getTime() })}
+      run={() =>
+        send("POST", "/status/maintenance", {
+          title: title.trim(),
+          body: body.trim(),
+          components: affected,
+          starts: new Date(starts).getTime(),
+          ends: new Date(ends).getTime(),
+        })
+      }
     >
       <TextField label="Title" value={title} onChange={setTitle} maxLength={140} />
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField label="Starts" type="datetime-local" value={starts} onChange={setStarts} />
-        <TextField label="Ends" type="datetime-local" value={ends} onChange={setEnds} wrong={Boolean(order)} hint={order ? "It must end after it starts." : "At most 7 days."} />
+        <TextField
+          label="Ends"
+          type="datetime-local"
+          value={ends}
+          onChange={setEnds}
+          wrong={Boolean(order)}
+          hint={order ? "It must end after it starts." : "At most 7 days."}
+        />
       </div>
       <Affected page={page} value={affected} onChange={setAffected} />
       <LongField label="Details" optional value={body} onChange={setBody} rows={3} maxLength={2000} />
@@ -243,13 +328,20 @@ function PlannedMaintenance({ page }: { page: Shown }) {
       }
     >
       <ul className="border-t border-divider text-sm">
-        {page.public.maintenance.length === 0 && <li className="border-b border-divider py-3 text-muted-foreground">Nothing planned.</li>}
+        {page.public.maintenance.length === 0 && (
+          <li className="border-b border-divider py-3 text-muted-foreground">Nothing planned.</li>
+        )}
         {page.public.maintenance.map((m) => (
-          <li key={m.id} className="flex min-h-14 items-center gap-3 border-b border-divider py-2" data-maintenance={m.id}>
+          <li
+            key={m.id}
+            className="flex min-h-14 items-center gap-3 border-b border-divider py-2"
+            data-maintenance={m.id}
+          >
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="font-medium wrap-anywhere">{m.title}</span>
               <span className="text-xs text-muted-foreground">
-                <Time iso={iso(m.starts)} /> to <Time iso={iso(m.ends)} /> · {m.components.map((c) => nameOf(names, c)).join(", ")}
+                <Time iso={iso(m.starts)} /> to <Time iso={iso(m.ends)} /> ·{" "}
+                {m.components.map((c) => nameOf(names, c)).join(", ")}
               </span>
             </span>
             <ActionMenu

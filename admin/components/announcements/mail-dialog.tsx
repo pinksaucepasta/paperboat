@@ -13,9 +13,22 @@ import { count } from "@/lib/format"
 
 export type Mail = Schemas["OperatorNotice"]
 
-export const mailKinds: Record<string, string> = { price_increase: "Higher price", terms_change: "New terms", subprocessor: "New subprocessor", breach: "Data breach" }
+export const mailKinds: Record<string, string> = {
+  price_increase: "Higher price",
+  terms_change: "New terms",
+  subprocessor: "New subprocessor",
+  breach: "Data breach",
+}
 
-type Field = { key: string; label: string; long?: boolean; optional?: boolean; type?: string; placeholder?: string; hint?: string }
+type Field = {
+  key: string
+  label: string
+  long?: boolean
+  optional?: boolean
+  type?: string
+  placeholder?: string
+  hint?: string
+}
 
 const effective: Field = { key: "effective", label: "From", type: "date", hint: "At least 30 days from today." }
 const changes: Field = { key: "detail", label: "What changes", long: true }
@@ -24,10 +37,32 @@ const contact: Field = { key: "contact", label: "Who to write to", placeholder: 
 /** What each mail needs to say, as our terms promise it. */
 const fields: Record<string, Field[]> = {
   price_increase: [effective, changes, more],
-  terms_change: [effective, changes, { ...more, label: "Link to the new text", optional: false }, { key: "urgent_reason", label: "Why sooner than 30 days", optional: true, hint: "Only for the law or a security problem." }],
-  subprocessor: [effective, { key: "name", label: "Company" }, { key: "purpose", label: "What it does for us", placeholder: "send mail" }, { key: "location", label: "Where", placeholder: "the United States" }, contact, more],
+  terms_change: [
+    effective,
+    changes,
+    { ...more, label: "Link to the new text", optional: false },
+    {
+      key: "urgent_reason",
+      label: "Why sooner than 30 days",
+      optional: true,
+      hint: "Only for the law or a security problem.",
+    },
+  ],
+  subprocessor: [
+    effective,
+    { key: "name", label: "Company" },
+    { key: "purpose", label: "What it does for us", placeholder: "send mail" },
+    { key: "location", label: "Where", placeholder: "the United States" },
+    contact,
+    more,
+  ],
   breach: [
-    { key: "aware_at", label: "When we learned of it", type: "datetime-local", hint: "Customers must hear within 48 hours of this." },
+    {
+      key: "aware_at",
+      label: "When we learned of it",
+      type: "datetime-local",
+      hint: "Customers must hear within 48 hours of this.",
+    },
     { key: "what", label: "What happened", long: true },
     { key: "data", label: "Which data", long: true },
     { key: "actions", label: "What we do about it", long: true },
@@ -41,8 +76,11 @@ export function MailDialog({ children, ...control }: { children: React.ReactNode
   const [kind, setKind] = useState("price_increase")
   const [audience, setAudience] = useState<Audience>({ kind: "paid", value: "" })
   const [text, setText] = useState<Record<string, string>>({})
-  const said = Object.fromEntries(fields[kind].map(({ key }) => [key, (text[key] ?? "").trim()]).filter(([, value]) => value))
-  if (said.aware_at) said.aware_at = Number.isNaN(Date.parse(said.aware_at)) ? "" : new Date(said.aware_at).toISOString()
+  const said = Object.fromEntries(
+    fields[kind].map(({ key }) => [key, (text[key] ?? "").trim()]).filter(([, value]) => value),
+  )
+  if (said.aware_at)
+    said.aware_at = Number.isNaN(Date.parse(said.aware_at)) ? "" : new Date(said.aware_at).toISOString()
   const complete = audienceReady(audience) && fields[kind].every((f) => f.optional || said[f.key])
   const input = JSON.stringify({ kind, audience_kind: audience.kind, audience_value: audience.value, ...said })
   const settled = useDebounced(input, 600)
@@ -50,7 +88,13 @@ export function MailDialog({ children, ...control }: { children: React.ReactNode
     queryKey: ["mail-preview", settled],
     enabled: complete && settled === input,
     retry: false,
-    queryFn: () => operatorAction<Mail>("POST", "/v1/admin/notices", { target: "notices", key: crypto.randomUUID() }, { ...(JSON.parse(settled) as object), dry_run: true }),
+    queryFn: () =>
+      operatorAction<Mail>(
+        "POST",
+        "/v1/admin/notices",
+        { target: "notices", key: crypto.randomUUID() },
+        { ...(JSON.parse(settled) as object), dry_run: true },
+      ),
   })
   const mail = complete && settled === input ? preview.data : undefined
   return (
@@ -68,9 +112,21 @@ export function MailDialog({ children, ...control }: { children: React.ReactNode
       <AudienceField audience={audience} onChange={setAudience} paid />
       {fields[kind].map(({ key, long, ...field }) =>
         long ? (
-          <LongField key={key} {...field} value={text[key] ?? ""} onChange={(value) => setText({ ...text, [key]: value })} maxLength={1000} rows={3} />
+          <LongField
+            key={key}
+            {...field}
+            value={text[key] ?? ""}
+            onChange={(value) => setText({ ...text, [key]: value })}
+            maxLength={1000}
+            rows={3}
+          />
         ) : (
-          <TextField key={key} {...field} value={text[key] ?? ""} onChange={(value) => setText({ ...text, [key]: value })} />
+          <TextField
+            key={key}
+            {...field}
+            value={text[key] ?? ""}
+            onChange={(value) => setText({ ...text, [key]: value })}
+          />
         ),
       )}
       <div className="flex flex-col gap-1.5 text-sm" data-mail-preview>
@@ -81,8 +137,14 @@ export function MailDialog({ children, ...control }: { children: React.ReactNode
           <>
             <span>{mail.subject}</span>
             <iframe title="The mail" sandbox="" srcDoc={mail.html} className="h-64 w-full rounded-lg bg-white" />
-            <span className="text-xs text-muted-foreground">{mail.recipients === 0 ? "Nobody matches, so nothing would be sent." : "A mail can’t be taken back."}</span>
-            {mail.late && <span className="text-xs text-destructive">More than 48 hours have passed. Send it now; it is recorded as late.</span>}
+            <span className="text-xs text-muted-foreground">
+              {mail.recipients === 0 ? "Nobody matches, so nothing would be sent." : "A mail can’t be taken back."}
+            </span>
+            {mail.late && (
+              <span className="text-xs text-destructive">
+                More than 48 hours have passed. Send it now; it is recorded as late.
+              </span>
+            )}
           </>
         ) : preview.isError ? (
           <p role="alert" className="text-destructive">

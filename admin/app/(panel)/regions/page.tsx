@@ -44,14 +44,39 @@ export default function RegionsPage() {
                   <Name
                     href={regionHref(r.id)}
                     title={r.display_name}
-                    state={!r.enabled ? { label: "Turned off" } : r.down > 0 ? { label: `${r.down} not answering`, bad: true } : { label: "Running", ok: true }}
+                    state={
+                      !r.enabled
+                        ? { label: "Turned off" }
+                        : r.down > 0
+                          ? { label: `${r.down} not answering`, bad: true }
+                          : { label: "Running", ok: true }
+                    }
                   />
                 ),
               },
-              { header: "Nodes", className: "hidden w-48 sm:table-cell", cell: (r) => (r.down > 0 && r.enabled ? <span className="text-destructive">{r.servers}, {r.down} not answering</span> : r.servers) },
+              {
+                header: "Nodes",
+                className: "hidden w-48 sm:table-cell",
+                cell: (r) =>
+                  r.down > 0 && r.enabled ? (
+                    <span className="text-destructive">
+                      {r.servers}, {r.down} not answering
+                    </span>
+                  ) : (
+                    r.servers
+                  ),
+              },
               { header: "Machines", className: "w-28", cell: (r) => formatCount(r.machines) },
-              { header: "Traffic this month", className: "hidden w-40 md:table-cell", cell: (r) => formatBytes(r.bytes_month) },
-              { header: "Load", className: "hidden w-24 md:table-cell", cell: (r) => (r.load_percent === undefined ? "None" : `${Math.round(r.load_percent)}%`) },
+              {
+                header: "Traffic this month",
+                className: "hidden w-40 md:table-cell",
+                cell: (r) => formatBytes(r.bytes_month),
+              },
+              {
+                header: "Load",
+                className: "hidden w-24 md:table-cell",
+                cell: (r) => (r.load_percent === undefined ? "None" : `${Math.round(r.load_percent)}%`),
+              },
             ]}
           />
         )}

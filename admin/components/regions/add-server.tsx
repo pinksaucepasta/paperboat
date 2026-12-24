@@ -29,15 +29,37 @@ export function AddMainServerDialog(control: DialogControl) {
       run={(h) => operatorAction("POST", "/v1/admin/server-nodes/enrollments", h, { address, code: secret.trim() })}
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Region" value={region} onChange={(v) => setRegion(v.trim().toLowerCase())} placeholder="helsinki" />
+        <TextField
+          label="Region"
+          value={region}
+          onChange={(v) => setRegion(v.trim().toLowerCase())}
+          placeholder="helsinki"
+        />
         <TextField label="Number in that region" value={number} onChange={setNumber} inputMode="numeric" />
       </div>
-      <TextField label="Its name in the DNS" value={host} onChange={(v) => setHost(v.trim())} placeholder="server-3.example.com" />
+      <TextField
+        label="Its name in the DNS"
+        value={host}
+        onChange={(v) => setHost(v.trim())}
+        placeholder="server-3.example.com"
+      />
       <div className="flex flex-col gap-2 text-sm">
         <span className="text-xs font-medium">Run this command on the new server</span>
-        {ready ? <CommandBlock command={mainCommand(region, number, host)} /> : <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the fields above first.</p>}
+        {ready ? (
+          <CommandBlock command={mainCommand(region, number, host)} />
+        ) : (
+          <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">
+            Fill in the fields above first.
+          </p>
+        )}
       </div>
-      <TextField label="The code it printed" value={secret} onChange={setSecret} hint="The code works once, for 15 minutes." {...code} />
+      <TextField
+        label="The code it printed"
+        value={secret}
+        onChange={setSecret}
+        hint="The code works once, for 15 minutes."
+        {...code}
+      />
       <div className="flex flex-col gap-2 text-sm">
         <span className="text-xs font-medium">Once it is added, start it there</span>
         <CommandBlock command="paperboat-server serve --config /etc/paperboat/node.json" />

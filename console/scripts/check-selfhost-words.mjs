@@ -7,18 +7,62 @@
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 
-const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/, /Paperboat[’']s (relays?|regions?|servers?)|Served from Paperboat|Server[’']s nodes|Share usage statistics|Nodes of others|Other accounts|^File transfers$/]
+const banned = [
+  /\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i,
+  /\b(Pro|Free)\b/,
+  /Paperboat[’']s (relays?|regions?|servers?)|Served from Paperboat|Server[’']s nodes|Share usage statistics|Nodes of others|Other accounts|^File transfers$/,
+]
 const ours = ["stats.example.test"]
 /** Another company's plan, in the steps to connect its agent. */
 const theirs = /Business, Enterprise or Edu plan/g
 
-const machineTabs = ["", "/terminals", "/tunnels", "/services", "/files", "/environment", "/config", "/usage", "/logs", "/recordings"]
-const personal = [
-  "/", ...machineTabs.map((tab) => `/machines/m4${tab}`), "/terminals", "/tunnels", "/files", "/recipes", "/environment", "/environment/vaults",
-  "/environment/settings", "/config", "/network/domains", "/network/regions", "/usage", "/logs", "/team", "/access", "/access?tab=tokens",
-  "/settings/agents", "/account", "/account/delete", "/billing", "/agents/authorize?request=req_1", "/cli/authorize?code=ABCD-2345",
+const machineTabs = [
+  "",
+  "/terminals",
+  "/tunnels",
+  "/services",
+  "/files",
+  "/environment",
+  "/config",
+  "/usage",
+  "/logs",
+  "/recordings",
 ]
-const team = ["/", "/tunnels", "/usage", "/logs", "/team?team=acme", "/team?team=acme&tab=storage", "/team?team=acme&tab=settings", "/account/delete"]
+const personal = [
+  "/",
+  ...machineTabs.map((tab) => `/machines/m4${tab}`),
+  "/terminals",
+  "/tunnels",
+  "/files",
+  "/recipes",
+  "/environment",
+  "/environment/vaults",
+  "/environment/settings",
+  "/config",
+  "/network/domains",
+  "/network/regions",
+  "/usage",
+  "/logs",
+  "/team",
+  "/access",
+  "/access?tab=tokens",
+  "/settings/agents",
+  "/account",
+  "/account/delete",
+  "/billing",
+  "/agents/authorize?request=req_1",
+  "/cli/authorize?code=ABCD-2345",
+]
+const team = [
+  "/",
+  "/tunnels",
+  "/usage",
+  "/logs",
+  "/team?team=acme",
+  "/team?team=acme&tab=storage",
+  "/team?team=acme&tab=settings",
+  "/account/delete",
+]
 
 /** A dialog or menu to open: the page, its workspace and the clicks. */
 const button = (page, name) => page.getByRole("button", { name }).filter({ visible: true }).first()
@@ -44,9 +88,16 @@ const dialogs = [
     "/terminals",
     "personal",
     async (page) => {
-      await button(page, /^Recordings/).or(page.getByRole("tab", { name: /^Recordings/ })).first().click()
+      await button(page, /^Recordings/)
+        .or(page.getByRole("tab", { name: /^Recordings/ }))
+        .first()
+        .click()
       // The first row is still recording and cannot be shared.
-      await page.getByRole("button", { name: /^Actions for / }).filter({ visible: true }).nth(1).click()
+      await page
+        .getByRole("button", { name: /^Actions for / })
+        .filter({ visible: true })
+        .nth(1)
+        .click()
       await page.getByRole("menuitem", { name: "Share…" }).click()
     },
   ],
@@ -63,7 +114,14 @@ const wrappedLabels = async (page) => {
   const found = []
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 })
-    const tall = await page.evaluate(() => [...document.querySelectorAll("dl dt")].filter((dt) => dt.offsetParent && dt.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(dt).lineHeight)).map((dt) => dt.textContent))
+    const tall = await page.evaluate(() =>
+      [...document.querySelectorAll("dl dt")]
+        .filter(
+          (dt) =>
+            dt.offsetParent && dt.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(dt).lineHeight),
+        )
+        .map((dt) => dt.textContent),
+    )
     found.push(...tall.map((label) => `label "${label}" wraps at ${width}`))
   }
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -122,9 +180,11 @@ for (const typed of ["", "bill", "plan", "upgrade", "seat", "invoice"]) {
 /** An error thrown in the page and the page's own view: what reaches the two hosts. */
 const reports = async (stub, sent) => {
   const page = await open("/account", "personal", stub, sent)
-  await page.evaluate(() => setTimeout(() => {
-    throw new Error("reporting probe")
-  }))
+  await page.evaluate(() =>
+    setTimeout(() => {
+      throw new Error("reporting probe")
+    }),
+  )
   await page.waitForTimeout(3_000)
   const text = await page.locator("body").innerText()
   await page.context().close()
@@ -138,7 +198,10 @@ try {
     const names = page.locator("#machines-table tbody td:first-child a").filter({ visible: true })
     await names.first().waitFor()
     const cut = await names.evaluateAll((links) =>
-      links.map((link) => link.firstElementChild ?? link).filter((name) => name.clientWidth < 1 || name.scrollWidth > name.clientWidth + 1).map((name) => name.textContent),
+      links
+        .map((link) => link.firstElementChild ?? link)
+        .filter((name) => name.clientWidth < 1 || name.scrollWidth > name.clientWidth + 1)
+        .map((name) => name.textContent),
     )
     if (cut.length) fail(`recipe machine names at ${width}`, cut.join(", "))
   }
@@ -149,7 +212,9 @@ try {
 await reports("selfhost")
 const reached = new Set()
 const hosted = await reports("", (url) => reached.add(new URL(url).hostname))
-for (const host of ours) if (!reached.has(host)) fail("hosted control", `nothing reached ${host}: the console was not started with the keys above`)
+for (const host of ours)
+  if (!reached.has(host))
+    fail("hosted control", `nothing reached ${host}: the console was not started with the keys above`)
 if (!hosted.includes("Share usage statistics")) fail("hosted control", "no usage statistics switch")
 await browser.close()
 console.log(failed === 0 ? "PASS  no page speaks of plans" : `${failed} failures`)

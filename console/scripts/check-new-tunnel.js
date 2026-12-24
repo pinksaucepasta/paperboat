@@ -49,7 +49,11 @@
   const before = new Set((await tunnels()).map((t) => t.id))
   const pick = async (field, wanted) => {
     ;[...dialog().querySelectorAll("button")].find((b) => b.getAttribute("aria-label")?.startsWith(field))?.click()
-    const option = await until(() => [...document.querySelectorAll("[role=menuitemradio], [role=option]")].find((o) => o.textContent.trim().startsWith(wanted)))
+    const option = await until(() =>
+      [...document.querySelectorAll("[role=menuitemradio], [role=option]")].find((o) =>
+        o.textContent.trim().startsWith(wanted),
+      ),
+    )
     option?.click()
     await sleep(300)
     return Boolean(option)
@@ -60,7 +64,11 @@
   pass("New tunnel dialog opens", Boolean(create))
   if (!create) return steps
   if (wantedMachine)
-    pass("the tunnel's machine is the chosen one", (await pick("Machine", wantedMachine)) && dialog().innerText.includes(wantedMachine), wantedMachine)
+    pass(
+      "the tunnel's machine is the chosen one",
+      (await pick("Machine", wantedMachine)) && dialog().innerText.includes(wantedMachine),
+      wantedMachine,
+    )
   pass("it can end by itself", await pick("Keep it running", "1 hour"))
   type(create, port)
   await sleep(300)
@@ -103,7 +111,10 @@
   if (typed) type(typed, created.name)
   await sleep(300)
   ;[...(confirm?.querySelectorAll("button") ?? [])].find((b) => /^Delete/.test(b.textContent.trim()))?.click()
-  pass("server deletes the tunnel", Boolean(await until(async () => !(await tunnels()).some((t) => t.id === created?.id))))
+  pass(
+    "server deletes the tunnel",
+    Boolean(await until(async () => !(await tunnels()).some((t) => t.id === created?.id))),
+  )
   pass(
     "the tunnel leaves the list",
     Boolean(await until(() => ![...main().querySelectorAll("tr")].some((tr) => tr.innerText.includes(live)))),

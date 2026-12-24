@@ -14,8 +14,18 @@ afterEach(() => {
   ;(globalThis as { addEventListener?: unknown }).addEventListener = realListener
 })
 
-const sealed = { id: "rec_1", kind: "terminal", key_generation: 3, name_sealed: "nm+/", command_sealed: "ab+/cd==" } as const
-const keys = { team_id: "team_1", viewer_key: { generation: 4, sealed: "vk+/" }, chain: [{ generation: 4, sealed_previous: "sp+/" }] }
+const sealed = {
+  id: "rec_1",
+  kind: "terminal",
+  key_generation: 3,
+  name_sealed: "nm+/",
+  command_sealed: "ab+/cd==",
+} as const
+const keys = {
+  team_id: "team_1",
+  viewer_key: { generation: 4, sealed: "vk+/" },
+  chain: [{ generation: 4, sealed_previous: "sp+/" }],
+}
 
 /** What the vault worker was asked, answering each request with `data`. */
 function fakeVault(data: object) {
@@ -47,7 +57,9 @@ test("unopened names fall back to a kind and the second it started, so two recor
 
 test("a recording reads as its name with what ran beside it, else as what ran, always as plain text", () => {
   const at = "2026-12-23T14:32:05Z"
-  expect(renderToStaticMarkup(<Title startedAt={at} names={{ name: "deploy box", command: "vim" }} />)).toBe("deploy box|vim")
+  expect(renderToStaticMarkup(<Title startedAt={at} names={{ name: "deploy box", command: "vim" }} />)).toBe(
+    "deploy box|vim",
+  )
   expect(renderToStaticMarkup(<Title startedAt={at} names={{ command: "<img src=x>" }} />)).toBe("&lt;img src=x&gt;|")
 })
 
@@ -75,7 +87,8 @@ test("a rename sends the server only the sealed name", async () => {
   const sent: unknown[] = []
   globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
     // It still runs, so it cannot be shared.
-    if (String(url).endsWith("/share")) return Response.json({ error: { code: "recording_active", message: "It is still running." } }, { status: 409 })
+    if (String(url).endsWith("/share"))
+      return Response.json({ error: { code: "recording_active", message: "It is still running." } }, { status: 409 })
     sent.push(init?.body)
     return Response.json({ data: { name_sealed: "ne+/" } })
   }) as typeof fetch
@@ -84,7 +97,12 @@ test("a rename sends the server only the sealed name", async () => {
   } finally {
     globalThis.fetch = realFetch
   }
-  expect(requests[0]).toMatchObject({ action: "recording-name-seal", recording_id: "rec_1", key_generation: 3, name: "prod box" })
+  expect(requests[0]).toMatchObject({
+    action: "recording-name-seal",
+    recording_id: "rec_1",
+    key_generation: 3,
+    name: "prod box",
+  })
   expect(sent).toEqual([JSON.stringify({ name_sealed: "ne+/" })])
 })
 

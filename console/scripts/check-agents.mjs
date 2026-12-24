@@ -12,21 +12,58 @@ import { fileURLToPath } from "node:url"
 
 const playwright = await import(process.env.PW_MODULE ?? "playwright-core")
 const chromium = playwright.chromium ?? playwright.default.chromium
-const freePort = () => new Promise((resolve) => { const s = net().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)) }) })
+const freePort = () =>
+  new Promise((resolve) => {
+    const s = net().listen(0, "127.0.0.1", () => {
+      const { port } = s.address()
+      s.close(() => resolve(port))
+    })
+  })
 const shots = process.env.SHOTS
 if (shots) mkdirSync(shots, { recursive: true })
 
 const minutes = (n) => new Date(Date.now() + n * 60_000).toISOString()
 const issuer = "https://api.example.test"
-const claudeCode = { id: "c1", client_id: "https://claude.ai/oauth/claude-code.json", client_name: "Claude Code", connected_at: minutes(-60 * 24 * 9), last_used_at: minutes(-35), write_toolsets: [], write_updated_at: null }
-const cursor = { id: "c2", client_id: "https://cursor.com/oauth/client.json", client_name: "Cursor", connected_at: minutes(-60 * 24 * 3), last_used_at: minutes(-60 * 5), write_toolsets: ["machines", "tunnels"], write_updated_at: minutes(-60 * 24) }
-const chatgpt = { id: "c3", client_id: "https://chatgpt.com/mcp/client-metadata.json", client_name: null, connected_at: minutes(-60), last_used_at: null, write_toolsets: [], write_updated_at: null }
+const claudeCode = {
+  id: "c1",
+  client_id: "https://claude.ai/oauth/claude-code.json",
+  client_name: "Claude Code",
+  connected_at: minutes(-60 * 24 * 9),
+  last_used_at: minutes(-35),
+  write_toolsets: [],
+  write_updated_at: null,
+}
+const cursor = {
+  id: "c2",
+  client_id: "https://cursor.com/oauth/client.json",
+  client_name: "Cursor",
+  connected_at: minutes(-60 * 24 * 3),
+  last_used_at: minutes(-60 * 5),
+  write_toolsets: ["machines", "tunnels"],
+  write_updated_at: minutes(-60 * 24),
+}
+const chatgpt = {
+  id: "c3",
+  client_id: "https://chatgpt.com/mcp/client-metadata.json",
+  client_name: null,
+  connected_at: minutes(-60),
+  last_used_at: null,
+  write_toolsets: [],
+  write_updated_at: null,
+}
 const longValue = "tunnel-with-a-long-name-" + "0123456789abcdef".repeat(12)
 const approval = (id, state, over = {}) => ({
-  id, mcp_client_id: "c2", client_id: cursor.client_id, tool: "tunnel_delete",
+  id,
+  mcp_client_id: "c2",
+  client_id: cursor.client_id,
+  tool: "tunnel_delete",
   arguments: { workspace: "personal", tunnel: longValue, note: "line one\nline two", options: { keep_dns: true } },
   question: `Delete the tunnel "blog" (tunnel_7). Its address stops working for good.`,
-  created_at: minutes(-2), expires_at: minutes(8), decided_at: state === "pending" ? null : minutes(-1), state, ...over,
+  created_at: minutes(-2),
+  expires_at: minutes(8),
+  decided_at: state === "pending" ? null : minutes(-1),
+  state,
+  ...over,
 })
 const state = {
   clients: [],
@@ -35,18 +72,101 @@ const state = {
   unstubbed: new Set(),
 }
 const event = (id, action, details, minutesAgo, phrase) => ({
-  id, occurred_at: minutes(-minutesAgo), workspace: "personal", action, area: "agents", phrase,
-  actor: { kind: "user", id: "usr_1", email: "ana@example.test" }, target: { kind: "user", id: "usr_1" }, result: "success", details,
+  id,
+  occurred_at: minutes(-minutesAgo),
+  workspace: "personal",
+  action,
+  area: "agents",
+  phrase,
+  actor: { kind: "user", id: "usr_1", email: "ana@example.test" },
+  target: { kind: "user", id: "usr_1" },
+  result: "success",
+  details,
 })
 const activity = [
-  event("e1", "agent.tool_called", { tool: "tunnel_delete", client_name: "Cursor", outcome: "ok", duration_ms: 412, source: "hosted", authorization_id: "c2" }, 3, "an AI agent called a tool"),
-  event("e2", "agent_approval.used", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 3, "an AI agent ran an approved call"),
-  event("e3", "agent_approval.approved", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 4, "approved an AI agent's call"),
-  event("e4", "agent_approval.requested", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 5, "an AI agent asked for approval of a call"),
-  event("e5", "agent.tool_called", { tool: "machine_update", client_name: "Claude Code", outcome: "ok", duration_ms: 90, source: "local", authorization_id: "c1" }, 30, "an AI agent called a tool"),
-  event("e6", "agent.tool_called", { tool: "tunnel_delete", client_name: "Claude Code", outcome: "denied", duration_ms: 12, source: "hosted", authorization_id: "c1" }, 40, "an AI agent called a tool"),
-  event("e7", "agent.permissions_changed", { client_name: "Cursor", client_id: cursor.client_id, gained: ["machines", "tunnels"], lost: [], toolsets: ["machines", "tunnels"] }, 60 * 24, "changed what an AI agent may change"),
-  event("e8", "agent.connected", { client_name: "Claude Code", client_id: claudeCode.client_id, authorization_id: "c1" }, 60 * 24 * 9, "connected an AI agent"),
+  event(
+    "e1",
+    "agent.tool_called",
+    {
+      tool: "tunnel_delete",
+      client_name: "Cursor",
+      outcome: "ok",
+      duration_ms: 412,
+      source: "hosted",
+      authorization_id: "c2",
+    },
+    3,
+    "an AI agent called a tool",
+  ),
+  event(
+    "e2",
+    "agent_approval.used",
+    { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" },
+    3,
+    "an AI agent ran an approved call",
+  ),
+  event(
+    "e3",
+    "agent_approval.approved",
+    { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" },
+    4,
+    "approved an AI agent's call",
+  ),
+  event(
+    "e4",
+    "agent_approval.requested",
+    { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" },
+    5,
+    "an AI agent asked for approval of a call",
+  ),
+  event(
+    "e5",
+    "agent.tool_called",
+    {
+      tool: "machine_update",
+      client_name: "Claude Code",
+      outcome: "ok",
+      duration_ms: 90,
+      source: "local",
+      authorization_id: "c1",
+    },
+    30,
+    "an AI agent called a tool",
+  ),
+  event(
+    "e6",
+    "agent.tool_called",
+    {
+      tool: "tunnel_delete",
+      client_name: "Claude Code",
+      outcome: "denied",
+      duration_ms: 12,
+      source: "hosted",
+      authorization_id: "c1",
+    },
+    40,
+    "an AI agent called a tool",
+  ),
+  event(
+    "e7",
+    "agent.permissions_changed",
+    {
+      client_name: "Cursor",
+      client_id: cursor.client_id,
+      gained: ["machines", "tunnels"],
+      lost: [],
+      toolsets: ["machines", "tunnels"],
+    },
+    60 * 24,
+    "changed what an AI agent may change",
+  ),
+  event(
+    "e8",
+    "agent.connected",
+    { client_name: "Claude Code", client_id: claudeCode.client_id, authorization_id: "c1" },
+    60 * 24 * 9,
+    "connected an AI agent",
+  ),
 ]
 
 const json = (response, status, body) => {
@@ -55,7 +175,12 @@ const json = (response, status, body) => {
 }
 const ok = (response, data, status = 200) => json(response, status, { data })
 const fail = (response, status, code, message) => json(response, status, { error: { code, message } })
-const read = (request) => new Promise((resolve) => { let body = ""; request.on("data", (c) => (body += c)); request.on("end", () => resolve(body ? JSON.parse(body) : {})) })
+const read = (request) =>
+  new Promise((resolve) => {
+    let body = ""
+    request.on("data", (c) => (body += c))
+    request.on("end", () => resolve(body ? JSON.parse(body) : {}))
+  })
 
 const api = createServer(async (request, response) => {
   const url = new URL(request.url, "http://x")
@@ -63,10 +188,20 @@ const api = createServer(async (request, response) => {
   const method = request.method
   const get = method === "GET"
   if (path === "auth/csrf") return ok(response, { csrf_token: "stub" })
-  if (get && path === "me") return ok(response, { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" })
-  if (get && path === "workspaces") return ok(response, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }] })
+  if (get && path === "me")
+    return ok(response, {
+      id: "usr_1",
+      email: "ana@example.test",
+      display_name: "Ana",
+      status: "active",
+      role: "user",
+      workos_subject: "sub_1",
+    })
+  if (get && path === "workspaces")
+    return ok(response, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }] })
   if (get && path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
-  if (get && path === "client-configuration") return ok(response, { installer_base_url: "https://get.example.test", issuer })
+  if (get && path === "client-configuration")
+    return ok(response, { installer_base_url: "https://get.example.test", issuer })
   if (get && path === "mcp-clients") return ok(response, { clients: state.clients })
   const client = path.match(/^mcp-clients\/([^/]+)$/)
   if (client) {
@@ -108,7 +243,12 @@ const apiPort = api.address().port
 const port = await freePort()
 const next = spawn("bunx", ["next", "dev", "-p", String(port)], {
   cwd: fileURLToPath(new URL("..", import.meta.url)),
-  env: { ...process.env, PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`, WORKOS_REDIRECT_URI: `http://127.0.0.1:${port}/auth/callback`, NEXT_TELEMETRY_DISABLED: "1" },
+  env: {
+    ...process.env,
+    PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`,
+    WORKOS_REDIRECT_URI: `http://127.0.0.1:${port}/auth/callback`,
+    NEXT_TELEMETRY_DISABLED: "1",
+  },
   stdio: process.env.DEBUG ? "inherit" : "ignore",
 })
 let failed = 0
@@ -121,22 +261,37 @@ let browser
 let page
 try {
   const origin = `http://127.0.0.1:${port}`
-  for (let i = 0; i < 120; i++) { if (await fetch(origin + "/auth/sign-in").then(() => true, () => false)) break; await new Promise((r) => setTimeout(r, 1000)) }
+  for (let i = 0; i < 120; i++) {
+    if (
+      await fetch(origin + "/auth/sign-in").then(
+        () => true,
+        () => false,
+      )
+    )
+      break
+    await new Promise((r) => setTimeout(r, 1000))
+  }
   browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin }).catch(() => {})
   page = await context.newPage()
-  if (process.env.DEBUG) page.on("console", (message) => console.log(`[browser ${message.type()}]`, message.text().slice(0, 300)))
+  if (process.env.DEBUG)
+    page.on("console", (message) => console.log(`[browser ${message.type()}]`, message.text().slice(0, 300)))
   const slow = { timeout: 60_000 }
-  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   // The screen as it is now at desktop and at phone width: a screenshot of each, and no sideways scroll on the phone.
   const both = async (name, fullPage = true) => {
-    for (const [label, width, height] of [["1280", 1280, 900], ["390", 390, 844]]) {
+    for (const [label, width, height] of [
+      ["1280", 1280, 900],
+      ["390", 390, 844],
+    ]) {
       await page.setViewportSize({ width, height })
       await page.waitForTimeout(250)
       if (shots) await page.screenshot({ path: `${shots}/${name}-${label}.png`, fullPage })
-      if (width === 390) check(`${name}: phone (390 px) has no horizontal scroll`, (await overflow()) <= 0, `${await overflow()}px`)
+      if (width === 390)
+        check(`${name}: phone (390 px) has no horizontal scroll`, (await overflow()) <= 0, `${await overflow()}px`)
     }
     await page.setViewportSize({ width: 1280, height: 900 })
   }
@@ -146,8 +301,14 @@ try {
   await page.getByText("No agents connected").waitFor(slow)
   const tiles = page.locator("[data-connect]")
   check("empty: one tile per client (29)", (await tiles.count()) === 29, String(await tiles.count()))
-  check("empty: no list and no Connect button in the heading", (await page.getByRole("button", { name: "Connect an agent" }).count()) === 0)
-  check("sidebar: AI agents follows Access", /Access\s+AI agents/.test(await text(page.locator("[data-sidebar='content'], nav").first())))
+  check(
+    "empty: no list and no Connect button in the heading",
+    (await page.getByRole("button", { name: "Connect an agent" }).count()) === 0,
+  )
+  check(
+    "sidebar: AI agents follows Access",
+    /Access\s+AI agents/.test(await text(page.locator("[data-sidebar='content'], nav").first())),
+  )
   await both("agents-empty")
 
   // 2. A tile opens its steps with the address from the server's own configuration.
@@ -155,21 +316,34 @@ try {
   let dialog = page.getByRole("dialog")
   await dialog.getByRole("heading", { name: "Connect Claude Code" }).waitFor(slow)
   check("claude code: one step", (await dialog.locator("ol > li").count()) === 1)
-  check("claude code: the add command carries the server's address", (await text(dialog)).includes(`claude mcp add --transport http paperboat ${issuer}/v1/mcp`))
+  check(
+    "claude code: the add command carries the server's address",
+    (await text(dialog)).includes(`claude mcp add --transport http paperboat ${issuer}/v1/mcp`),
+  )
   check("claude code: the local install is offered", (await text(dialog)).includes("pb mcp install claude-code"))
   await both("connect-claude-code", false)
   await page.keyboard.press("Escape")
   await dialog.waitFor({ state: "detached" })
-  check("closing the dialog returns focus to the tile", await page.evaluate(() => document.activeElement?.getAttribute("data-connect") === "claude-code"))
+  check(
+    "closing the dialog returns focus to the tile",
+    await page.evaluate(() => document.activeElement?.getAttribute("data-connect") === "claude-code"),
+  )
   await page.locator("[data-connect=cursor]").click()
   dialog = page.getByRole("dialog")
   await dialog.getByRole("heading", { name: "Connect Grok Build", exact: true }).waitFor(slow)
   check("cursor: mcp.json carries the address", (await text(dialog)).includes(`"url": "${issuer}/v1/mcp"`))
-  check("cursor: links to its docs", (await dialog.getByRole("link", { name: "Docs" }).getAttribute("href")) === "https://docs.grok.com/build/agents-window/mcp")
+  check(
+    "cursor: links to its docs",
+    (await dialog.getByRole("link", { name: "Docs" }).getAttribute("href")) ===
+      "https://docs.grok.com/build/agents-window/mcp",
+  )
   await both("connect-cursor", false)
   await dialog.getByRole("button", { name: "All agents" }).click()
   await dialog.getByText("Another agent").click()
-  check("another agent: the API token gets only what is needed", (await text(dialog)).includes("only what the agent needs"))
+  check(
+    "another agent: the API token gets only what is needed",
+    (await text(dialog)).includes("only what the agent needs"),
+  )
   await both("setup-another-agent", false)
   await dialog.getByRole("button", { name: "All agents" }).click()
   check("the dialog's back button returns to the client list", (await dialog.locator("[data-connect]").count()) === 29)
@@ -181,16 +355,34 @@ try {
   // The static shell and the streamed page can both be in the DOM for a moment; wait until exactly the three rows are.
   await page.waitForFunction(() => document.querySelectorAll("[data-agent]").length === 3, null, slow)
   const row = (id) => page.locator(`[data-agent="${id}"]`)
-  check("list: three rows, no tiles", (await page.locator("[data-agent]").count()) === 3 && (await page.locator("[data-connect]").count()) === 0)
-  check("list: read only agent", (await text(row("c1"))).includes("Claude Code (claude.ai)") && (await text(row("c1"))).includes("Read only"))
+  check(
+    "list: three rows, no tiles",
+    (await page.locator("[data-agent]").count()) === 3 && (await page.locator("[data-connect]").count()) === 0,
+  )
+  check(
+    "list: read only agent",
+    (await text(row("c1"))).includes("Claude Code (claude.ai)") && (await text(row("c1"))).includes("Read only"),
+  )
   check("list: agent with toolsets", (await text(row("c2"))).includes("Read, and: Machines, Tunnels"))
-  check("list: unnamed agent is called by its client's host, never used", (await text(row("c3"))).includes("chatgpt.com") && (await text(row("c3"))).includes("never used"))
-  check("list: full client id on hover", (await row("c1").locator("[title]").first().getAttribute("title")) === claudeCode.client_id)
-  check("list: Connect an agent is in the heading", (await page.getByRole("button", { name: "Connect an agent" }).count()) === 1)
+  check(
+    "list: unnamed agent is called by its client's host, never used",
+    (await text(row("c3"))).includes("chatgpt.com") && (await text(row("c3"))).includes("never used"),
+  )
+  check(
+    "list: full client id on hover",
+    (await row("c1").locator("[title]").first().getAttribute("title")) === claudeCode.client_id,
+  )
+  check(
+    "list: Connect an agent is in the heading",
+    (await page.getByRole("button", { name: "Connect an agent" }).count()) === 1,
+  )
   await both("agents-three")
   await page.getByRole("button", { name: "Connect an agent" }).click()
   await both("connect-tiles", false)
-  check("Connect an agent opens the client tiles", (await page.getByRole("dialog").locator("[data-connect]").count()) === 29)
+  check(
+    "Connect an agent opens the client tiles",
+    (await page.getByRole("dialog").locator("[data-connect]").count()) === 29,
+  )
   await page.keyboard.press("Escape")
   await page.getByRole("dialog").waitFor({ state: "detached" })
 
@@ -200,30 +392,63 @@ try {
   dialog = page.getByRole("dialog")
   await dialog.getByRole("heading", { name: "Permissions for Claude Code" }).waitFor(slow)
   const boxes = dialog.getByRole("checkbox")
-  check("permissions: one checkbox per toolset, all unticked", (await boxes.count()) === 7 && (await dialog.locator('[role="checkbox"][aria-checked="true"]').count()) === 0)
-  check("permissions: each has its sentence", (await text(dialog)).includes("Create private tunnels and pause or stop tunnels.") && (await text(dialog)).includes("Invite people to your teams."))
-  check("permissions: says what needs no permission and what a hosted agent never gets", (await text(dialog)).includes("needs no permission here") && (await text(dialog)).includes("never available to a hosted agent"))
-  check("permissions: Save is off until something changes", await dialog.getByRole("button", { name: "Save" }).isDisabled())
+  check(
+    "permissions: one checkbox per toolset, all unticked",
+    (await boxes.count()) === 7 && (await dialog.locator('[role="checkbox"][aria-checked="true"]').count()) === 0,
+  )
+  check(
+    "permissions: each has its sentence",
+    (await text(dialog)).includes("Create private tunnels and pause or stop tunnels.") &&
+      (await text(dialog)).includes("Invite people to your teams."),
+  )
+  check(
+    "permissions: says what needs no permission and what a hosted agent never gets",
+    (await text(dialog)).includes("needs no permission here") &&
+      (await text(dialog)).includes("never available to a hosted agent"),
+  )
+  check(
+    "permissions: Save is off until something changes",
+    await dialog.getByRole("button", { name: "Save" }).isDisabled(),
+  )
   await dialog.getByRole("checkbox", { name: /Services and local devices/ }).click()
   await both("permissions", false)
   await dialog.getByRole("button", { name: "Save" }).click()
   await dialog.getByRole("heading", { name: /Allow Claude Code \(claude\.ai\) this too/ }).waitFor(slow)
-  check("confirm step: names what is being granted, nothing sent yet", (await text(dialog)).includes("Services and local devices") && state.calls.patch.length === 0)
+  check(
+    "confirm step: names what is being granted, nothing sent yet",
+    (await text(dialog)).includes("Services and local devices") && state.calls.patch.length === 0,
+  )
   await both("permissions-confirm", false)
   await dialog.getByRole("button", { name: "Allow", exact: true }).click()
   await dialog.waitFor({ state: "detached" })
-  check("grant: PATCH carries exactly the ticked toolsets", JSON.stringify(state.calls.patch.at(-1)) === JSON.stringify({ id: "c1", write_toolsets: ["network"] }), JSON.stringify(state.calls.patch))
-  await page.waitForFunction(() => document.querySelector('[data-agent="c1"]')?.textContent?.includes("Read, and: Services and local devices"))
+  check(
+    "grant: PATCH carries exactly the ticked toolsets",
+    JSON.stringify(state.calls.patch.at(-1)) === JSON.stringify({ id: "c1", write_toolsets: ["network"] }),
+    JSON.stringify(state.calls.patch),
+  )
+  await page.waitForFunction(() =>
+    document.querySelector('[data-agent="c1"]')?.textContent?.includes("Read, and: Services and local devices"),
+  )
   check("grant: the row shows the new access", true)
-  check("closing the dialog returns focus to Permissions", await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Permissions of Claude Code"))
+  check(
+    "closing the dialog returns focus to Permissions",
+    await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Permissions of Claude Code"),
+  )
   await page.getByRole("button", { name: "Permissions of Cursor" }).click()
   dialog = page.getByRole("dialog")
   await dialog.getByRole("heading", { name: "Permissions for Cursor" }).waitFor(slow)
-  check("permissions: held toolsets are ticked", (await dialog.locator('[role="checkbox"][aria-checked="true"]').count()) === 2)
+  check(
+    "permissions: held toolsets are ticked",
+    (await dialog.locator('[role="checkbox"][aria-checked="true"]').count()) === 2,
+  )
   await dialog.getByRole("checkbox", { name: /Tunnels/ }).click()
   await dialog.getByRole("button", { name: "Save" }).click()
   await dialog.waitFor({ state: "detached" })
-  check("taking a toolset back saves at once, without a confirm step", JSON.stringify(state.calls.patch.at(-1)) === JSON.stringify({ id: "c2", write_toolsets: ["machines"] }), JSON.stringify(state.calls.patch.at(-1)))
+  check(
+    "taking a toolset back saves at once, without a confirm step",
+    JSON.stringify(state.calls.patch.at(-1)) === JSON.stringify({ id: "c2", write_toolsets: ["machines"] }),
+    JSON.stringify(state.calls.patch.at(-1)),
+  )
 
   // 5. Disconnect.
   await page.getByRole("button", { name: "Disconnect chatgpt.com" }).click()
@@ -232,17 +457,26 @@ try {
   check("disconnect: says the next call is refused", (await text(alert)).includes("Its next call is refused"))
   await both("disconnect-confirm", false)
   await alert.getByRole("button", { name: "Cancel" }).click()
-  check("disconnect: cancel changes nothing", state.calls.delete.length === 0 && (await page.locator("[data-agent]").count()) === 3)
+  check(
+    "disconnect: cancel changes nothing",
+    state.calls.delete.length === 0 && (await page.locator("[data-agent]").count()) === 3,
+  )
   await page.getByRole("button", { name: "Disconnect chatgpt.com" }).click()
   await alert.getByRole("button", { name: "Disconnect" }).click()
   await alert.waitFor({ state: "detached" })
   await page.waitForFunction(() => !document.querySelector('[data-agent="c3"]'), null, slow)
-  check("disconnect: DELETE sent and the row is gone", state.calls.delete.join() === "c3" && (await page.locator("[data-agent]").count()) === 2)
+  check(
+    "disconnect: DELETE sent and the row is gone",
+    state.calls.delete.join() === "c3" && (await page.locator("[data-agent]").count()) === 2,
+  )
 
   // 6. The approval page, in every state.
   state.approvals = {
     ap_pending: approval("ap_pending", "pending"),
-    ap_deny: approval("ap_deny", "pending", { tool: "tunnel_delete", arguments: { workspace: "personal", tunnel: "tunnel_1" } }),
+    ap_deny: approval("ap_deny", "pending", {
+      tool: "tunnel_delete",
+      arguments: { workspace: "personal", tunnel: "tunnel_1" },
+    }),
     ap_approved: approval("ap_approved", "approved"),
     ap_expired: approval("ap_expired", "expired", { expires_at: minutes(-5) }),
     ap_late: approval("ap_late", "pending", { expires_at: minutes(-1) }),
@@ -253,15 +487,29 @@ try {
   await approvalPage("ap_pending")
   await page.getByRole("heading", { name: "Delete a tunnel" }).waitFor(slow)
   const body = await text(page.locator("main").last())
-  check("approval: the agent, the tool and the exact arguments", body.includes("Cursor") && body.includes("tunnel_delete") && body.includes("workspace") && body.includes("personal"))
+  check(
+    "approval: the agent, the tool and the exact arguments",
+    body.includes("Cursor") &&
+      body.includes("tunnel_delete") &&
+      body.includes("workspace") &&
+      body.includes("personal"),
+  )
   check("approval: a long value is shown whole, not cut", body.includes(longValue))
   check("approval: when it expires", /Expires\s+in/i.test(body), body.slice(0, 200))
   check("approval: says approving lets this one call run once", body.includes("run this one call, once"))
-  check("approval: Approve once and Deny", (await page.getByRole("button", { name: "Approve once" }).count()) === 1 && (await page.getByRole("button", { name: "Deny" }).count()) === 1)
+  check(
+    "approval: Approve once and Deny",
+    (await page.getByRole("button", { name: "Approve once" }).count()) === 1 &&
+      (await page.getByRole("button", { name: "Deny" }).count()) === 1,
+  )
   await both("approval-pending")
   await page.getByRole("button", { name: "Approve once" }).click()
   await page.getByText("Tell the agent to try again").waitFor(slow)
-  check("approval: approve POSTs once and says what happens next", state.calls.approve.join() === "ap_pending" && (await page.getByRole("button", { name: "Approve once" }).count()) === 0)
+  check(
+    "approval: approve POSTs once and says what happens next",
+    state.calls.approve.join() === "ap_pending" &&
+      (await page.getByRole("button", { name: "Approve once" }).count()) === 0,
+  )
   await both("approval-approved")
   await approvalPage("ap_deny")
   await page.getByRole("heading", { name: "Delete a tunnel" }).waitFor(slow)
@@ -270,11 +518,17 @@ try {
   check("approval: deny POSTs and says it was denied", state.calls.deny.join() === "ap_deny")
   await approvalPage("ap_expired")
   await page.getByText("This approval expired").waitFor(slow)
-  check("approval: expired has no buttons to decide", (await page.getByRole("button", { name: "Approve once" }).count()) === 0)
+  check(
+    "approval: expired has no buttons to decide",
+    (await page.getByRole("button", { name: "Approve once" }).count()) === 0,
+  )
   await both("approval-expired")
   await approvalPage("ap_late")
   await page.getByText("This approval expired").waitFor(slow)
-  check("approval: a pending one past its time reads as expired", (await page.getByRole("button", { name: "Approve once" }).count()) === 0)
+  check(
+    "approval: a pending one past its time reads as expired",
+    (await page.getByRole("button", { name: "Approve once" }).count()) === 0,
+  )
   await approvalPage("ap_denied")
   await page.getByText("Denied. The agent can't run this call.").waitFor(slow)
   await approvalPage("ap_used")
@@ -293,10 +547,22 @@ try {
   const rows = await page.locator("[data-log-row]").allInnerTexts()
   const joined = rows.join("\n")
   check("activity: the area filter reads AI agents", (await page.getByText("AI agents").count()) >= 1)
-  check("activity: a hosted call in words", joined.includes("Cursor used Delete a tunnel (succeeded, hosted)"), joined.slice(0, 300))
-  check("activity: a local call in words", joined.includes("Claude Code used Change a machine (succeeded, on your computer)"))
+  check(
+    "activity: a hosted call in words",
+    joined.includes("Cursor used Delete a tunnel (succeeded, hosted)"),
+    joined.slice(0, 300),
+  )
+  check(
+    "activity: a local call in words",
+    joined.includes("Claude Code used Change a machine (succeeded, on your computer)"),
+  )
   check("activity: a denied call in words", joined.includes("Claude Code used Delete a tunnel (denied, hosted)"))
-  check("activity: approvals", joined.includes("Approval needed: Delete a tunnel") && joined.includes("Approved Delete a tunnel") && joined.includes("Ran Delete a tunnel with your approval"))
+  check(
+    "activity: approvals",
+    joined.includes("Approval needed: Delete a tunnel") &&
+      joined.includes("Approved Delete a tunnel") &&
+      joined.includes("Ran Delete a tunnel with your approval"),
+  )
   check("activity: a grant change", joined.includes("Allowed Cursor (cursor.com): Machines, Tunnels"))
   check("activity: a connection", joined.includes("Connected Claude Code"))
   await both("activity-agents", false)

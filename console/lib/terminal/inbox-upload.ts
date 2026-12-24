@@ -1,7 +1,12 @@
 import { api, apiAction, ApiError } from "@/lib/api"
 import { connectConfig, identityMatchesPin, verifyTicketKey, type RootPin } from "@/lib/terminal/browser-root-key"
 import { validTicketSubprotocols } from "@/lib/terminal/browser-ticket"
-import { loadBrowserTerminal, type BrowserTerminalAPI, type BrowserTerminalEvent, type UploadSource } from "@/lib/terminal/browser-terminal-wasm"
+import {
+  loadBrowserTerminal,
+  type BrowserTerminalAPI,
+  type BrowserTerminalEvent,
+  type UploadSource,
+} from "@/lib/terminal/browser-terminal-wasm"
 import { terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
 import {
   FILE_TRANSFER_MAX_BATCH_FILES,
@@ -144,7 +149,8 @@ export const fetchBrowserTicket = <Role extends string = TerminalRole>(path: str
 export function describeUploadFailure(reason: unknown): string {
   if (reason instanceof FilePasteError) return filePasteMessage(reason.code)
   const closed = ticketCloseCode(reason)
-  if (closed && reason instanceof ApiError) return terminalCloseCodes[closed].message || "The machine could not be reached."
+  if (closed && reason instanceof ApiError)
+    return terminalCloseCodes[closed].message || "The machine could not be reached."
   return reason instanceof Error && reason.message ? reason.message : "The machine could not be reached."
 }
 
@@ -171,7 +177,11 @@ export async function retryTransient<T>(
   attempt: () => Promise<T>,
   options: { delays?: number[]; canceled?: () => boolean; wait?: (ms: number) => Promise<unknown> } = {},
 ): Promise<T> {
-  const { delays = retryDelays, canceled = () => false, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = options
+  const {
+    delays = retryDelays,
+    canceled = () => false,
+    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = options
   for (let tried = 0; ; tried++) {
     try {
       return await attempt()
@@ -217,7 +227,12 @@ export function connectWhenReady<Role extends string = TerminalRole>(
             else if (options.ready(event)) settle.resolve()
             else if (event.type === "state" && endStates.includes(event.state ?? "")) {
               const outcome = terminalCloseCodes[workerCloseCode(event) ?? "edge_unavailable"]
-              settle.reject(new ConnectionClosed(outcome.message || "The connection to the machine was interrupted.", outcome.phase === "reconnect"))
+              settle.reject(
+                new ConnectionClosed(
+                  outcome.message || "The connection to the machine was interrupted.",
+                  outcome.phase === "reconnect",
+                ),
+              )
               if (isReady) options.onClosed?.(connectionID)
             }
           },
@@ -289,15 +304,18 @@ export class InboxUploadFailed extends Error {
  * checks the app, the session and its machine, and holds the delivery the app collects, whenever it is next opened.
  */
 export const holdAppDelivery = (appId: string, sessionId: string, workspace: string, files: { size: number }[]) =>
-  api<{ delivery_id: string; machine_id: string }>(`apps/${encodeURIComponent(appId)}/deliveries?workspace=${encodeURIComponent(workspace)}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      terminal_session_id: sessionId,
-      file_count: files.length,
-      declared_bytes: files.reduce((sum, file) => sum + file.size, 0),
-    }),
-  })
+  api<{ delivery_id: string; machine_id: string }>(
+    `apps/${encodeURIComponent(appId)}/deliveries?workspace=${encodeURIComponent(workspace)}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        terminal_session_id: sessionId,
+        file_count: files.length,
+        declared_bytes: files.reduce((sum, file) => sum + file.size, 0),
+      }),
+    },
+  )
 
 /** The machine has every file of the delivery: it waits for the app for as long as the machine keeps it, not for minutes. */
 const keepAppDelivery = (appId: string, deliveryId: string, workspace: string) =>
@@ -341,7 +359,8 @@ export function uploadToInbox(
       connection = await lastingConnection(browser, {
         session: { id: sessionID, machineId: machine.id },
         canceled: () => canceled,
-        fetchTicket: (key) => fetchBrowserTicket(`terminal-sessions/${encodeURIComponent(sessionID)}/browser-ticket`, key),
+        fetchTicket: (key) =>
+          fetchBrowserTicket(`terminal-sessions/${encodeURIComponent(sessionID)}/browser-ticket`, key),
         ready: (event) => event.type === "attached",
       })
       if (!connection) throw new FilePasteError("canceled")

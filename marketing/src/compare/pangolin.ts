@@ -35,7 +35,8 @@ export const pangolin: Product = {
   slug: "pangolin",
   label: "Pangolin",
   tagline: "Terminals, files and secrets for your machines, next to Pangolin's access to apps.",
-  description: "Paperboat vs Pangolin: terminals, files and tunnels for your machines, or SSO-gated access to apps. Features and pricing.",
+  description:
+    "Paperboat vs Pangolin: terminals, files and tunnels for your machines, or SSO-gated access to apps. Features and pricing.",
   verdict:
     "Pangolin is an open-source platform on WireGuard that gives an organization identity-aware access to apps, servers and desktops. Paperboat is the toolkit for your own machines (terminals, files, secrets and tunnels), and the two run side by side.",
   pickThem: [
@@ -206,9 +207,14 @@ export const pangolin: Product = {
     source: sources.pricing,
   },
   switching: [
-    { text: "Keep Pangolin for the web apps and desktops it already publishes. Move only the terminal, file and secret work." },
+    {
+      text: "Keep Pangolin for the web apps and desktops it already publishes. Move only the terminal, file and secret work.",
+    },
     { text: "Install Paperboat on each machine you reach with pangolin ssh." },
-    { text: "Replace pangolin ssh and pangolin scp with Paperboat's terminals and file sending.", code: "pb ssh studio" },
+    {
+      text: "Replace pangolin ssh and pangolin scp with Paperboat's terminals and file sending.",
+      code: "pb ssh studio",
+    },
     { text: "Move shared secrets into ENV, and settings into a config repository." },
     { text: "Turn off Pangolin SSH resources once nothing uses them." },
   ],

@@ -23,7 +23,8 @@ type Servers = Data<"/v1/admin/main-servers">
 type Elsewhere = Servers["elsewhere"][number]
 
 // "Server, console, admin panel": a capital to start with, the rest as in a sentence.
-const runs = (parts: Part[]) => parts.map((part, index) => (index ? partNames[part].toLowerCase() : partNames[part])).join(", ")
+const runs = (parts: Part[]) =>
+  parts.map((part, index) => (index ? partNames[part].toLowerCase() : partNames[part])).join(", ")
 const elsewhereNames = { database: "Database", storage: "File storage" }
 
 /** Every machine that runs a part of this installation, as its pbh reports it. */
@@ -57,12 +58,35 @@ export function InstallationMachines() {
           columns={[
             {
               header: "Machine",
-              cell: (m) => <Name onOpen={() => setOpened(m.machine_id)} title={m.name} state={m.silent || m.problems > 0 ? { label: m.silent ? "Not reporting" : `${m.problems} open ${m.problems === 1 ? "problem" : "problems"}`, bad: true } : undefined} />,
+              cell: (m) => (
+                <Name
+                  onOpen={() => setOpened(m.machine_id)}
+                  title={m.name}
+                  state={
+                    m.silent || m.problems > 0
+                      ? {
+                          label: m.silent
+                            ? "Not reporting"
+                            : `${m.problems} open ${m.problems === 1 ? "problem" : "problems"}`,
+                          bad: true,
+                        }
+                      : undefined
+                  }
+                />
+              ),
             },
             { header: "Runs", className: "hidden truncate md:table-cell", cell: (m) => runs(m.parts) },
-            { header: "Version", className: "hidden w-32 sm:table-cell", cell: (m) => <span className="font-mono text-code">{m.version}</span> },
+            {
+              header: "Version",
+              className: "hidden w-32 sm:table-cell",
+              cell: (m) => <span className="font-mono text-code">{m.version}</span>,
+            },
             { header: "Disk", className: "w-20", cell: (m) => fullestDisk(m.disks) },
-            { header: "Last report", className: "w-32", cell: (m) => (m.last_report_at ? <Time iso={m.last_report_at} relative /> : "Never") },
+            {
+              header: "Last report",
+              className: "w-32",
+              cell: (m) => (m.last_report_at ? <Time iso={m.last_report_at} relative /> : "Never"),
+            },
           ]}
         />
       )}
@@ -81,9 +105,16 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
         <li key={each.kind} className="flex min-h-12 items-center gap-3 border-b border-divider text-sm">
           <span className="flex shrink-0 items-center gap-2 font-medium">
             {elsewhereNames[each.kind]}
-            <HoverTip label={each.reachable ? "Reachable" : "Not reachable"} content={<StatusDot online={each.reachable} bad={!each.reachable} letters="mixed" />} />
+            <HoverTip
+              label={each.reachable ? "Reachable" : "Not reachable"}
+              content={<StatusDot online={each.reachable} bad={!each.reachable} letters="mixed" />}
+            />
           </span>
-          <HoverTip label={each.address} className="-my-1.5 min-w-0 text-muted-foreground" content={<span className="truncate">{each.address}</span>} />
+          <HoverTip
+            label={each.address}
+            className="-my-1.5 min-w-0 text-muted-foreground"
+            content={<span className="truncate">{each.address}</span>}
+          />
           {!each.reachable && <span className="shrink-0 text-destructive">Not reachable</span>}
           <span className="ml-auto truncate text-muted-foreground max-lg:hidden">
             {[
@@ -115,12 +146,24 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
           single
           rows={[
             ["Runs", runs(m.parts)],
-            ["Address", <span key="a" className="wrap-anywhere">{m.address}</span>],
-            ["Version", <span key="v" className="font-mono text-code">{m.version}</span>],
+            [
+              "Address",
+              <span key="a" className="wrap-anywhere">
+                {m.address}
+              </span>,
+            ],
+            [
+              "Version",
+              <span key="v" className="font-mono text-code">
+                {m.version}
+              </span>,
+            ],
             ["Last report", m.last_report_at ? <Time key="r" iso={m.last_report_at} relative /> : "Never"],
             m.cpu_percent !== undefined && ["CPU", `${Math.round(m.cpu_percent)}%`],
             m.memory_bytes !== undefined && ["Memory", used(m.memory_used_bytes ?? 0, m.memory_bytes)],
-            ...m.disks.map((disk) => [`Disk ${disk.path}`, used(disk.used_bytes, disk.bytes)] as [string, React.ReactNode]),
+            ...m.disks.map(
+              (disk) => [`Disk ${disk.path}`, used(disk.used_bytes, disk.bytes)] as [string, React.ReactNode],
+            ),
             // One label: a certificate's name is too long for the label column.
             m.certificates.length > 0 && [
               "Certificates",
@@ -140,9 +183,25 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
             ],
             // A machine that has not reported yet says nothing about backups or files.
             m.parts.includes("database") && m.last_report_at !== undefined && ["Backups", m.backup ? "On" : "Off"],
-            m.backup?.last_good_at !== undefined && ["Last backup", <Time key="b" iso={m.backup.last_good_at} relative />],
-            m.backup?.message !== undefined && ["Backup problem", <span key="m" className="wrap-anywhere text-destructive">{m.backup.message}</span>],
-            m.storage_folder !== undefined && ["Folder to back up files", <CopyText key="f" value={m.storage_folder ?? ""} title={m.storage_folder} className={`font-mono text-code ${copyShown}`} />],
+            m.backup?.last_good_at !== undefined && [
+              "Last backup",
+              <Time key="b" iso={m.backup.last_good_at} relative />,
+            ],
+            m.backup?.message !== undefined && [
+              "Backup problem",
+              <span key="m" className="wrap-anywhere text-destructive">
+                {m.backup.message}
+              </span>,
+            ],
+            m.storage_folder !== undefined && [
+              "Folder to back up files",
+              <CopyText
+                key="f"
+                value={m.storage_folder ?? ""}
+                title={m.storage_folder}
+                className={`font-mono text-code ${copyShown}`}
+              />,
+            ],
             m.problems > 0 && ["Open problems", m.problems],
           ]}
         />
@@ -216,7 +275,10 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
         <legend className="mb-2 font-medium">What it runs</legend>
         {offered.map((part) => (
           <label key={part} className="flex items-center gap-2">
-            <Checkbox checked={parts.includes(part)} onCheckedChange={(on) => setParts(on === true ? [...parts, part] : parts.filter((each) => each !== part))} />
+            <Checkbox
+              checked={parts.includes(part)}
+              onCheckedChange={(on) => setParts(on === true ? [...parts, part] : parts.filter((each) => each !== part))}
+            />
             {partNames[part]}
           </label>
         ))}

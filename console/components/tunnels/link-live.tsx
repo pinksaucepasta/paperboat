@@ -29,7 +29,7 @@ export function LinkLive({
       <p className="max-w-full font-medium break-words">{title}</p>
       <CopyRow value={endpoint} className="max-w-full font-mono text-code">
         {/* Whole on a phone too: a port at its end must be readable. */}
-        <span className="block whitespace-normal wrap-anywhere">
+        <span className="block wrap-anywhere whitespace-normal">
           <AddressText value={hostOf(endpoint)} />
         </span>
       </CopyRow>

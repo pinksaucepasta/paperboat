@@ -53,12 +53,15 @@ function useShareMachine(onDone: () => void) {
       const waiting = updated.machine_requests?.some((r) => r.machine_id === machine.id && r.state === "pending")
       if (waiting) toast.success(`${machine.alias} is waiting for an owner or admin of ${team.name}`)
       else
-        toast.success(move ? `${machine.alias} moved to ${team.name}` : `${machine.alias} is shared with ${team.name}`, {
-          action: {
-            label: "Set access",
-            onClick: () => router.push(`/team?team=${encodeURIComponent(team.id)}#machine-access`),
+        toast.success(
+          move ? `${machine.alias} moved to ${team.name}` : `${machine.alias} is shared with ${team.name}`,
+          {
+            action: {
+              label: "Set access",
+              onClick: () => router.push(`/team?team=${encodeURIComponent(team.id)}#machine-access`),
+            },
           },
-        })
+        )
       onDone()
     },
   })
@@ -76,7 +79,17 @@ function MembersGet({ team }: { team: Workspace | undefined }) {
   )
 }
 
-function ShareFooter({ share, onCancel, disabled, move }: { share: Share; onCancel: () => void; disabled: boolean; move?: boolean }) {
+function ShareFooter({
+  share,
+  onCancel,
+  disabled,
+  move,
+}: {
+  share: Share
+  onCancel: () => void
+  disabled: boolean
+  move?: boolean
+}) {
   // Done counts as busy: the button keeps its word while the dialog fades out.
   const busy = share.isPending || share.isSuccess
   return (
@@ -101,7 +114,9 @@ function ShareFooter({ share, onCancel, disabled, move }: { share: Share; onCanc
 /** Reads where the machine stands before the dialog opens (the pointer or focus is on its button). */
 export function useReadTeams() {
   const queryClient = useQueryClient()
-  const teams = useApiQuery(workspacesQuery).data?.filter((workspace) => workspace.kind === "team" && !needsSso(workspace))
+  const teams = useApiQuery(workspacesQuery).data?.filter(
+    (workspace) => workspace.kind === "team" && !needsSso(workspace),
+  )
   return () => teams?.forEach((team) => void queryClient.prefetchQuery(teamMachinesQuery(team.id)))
 }
 
@@ -307,7 +322,8 @@ export function PickMachine({ team, onDone }: { team: Workspace; onDone: () => v
   )
   const loading = personal.isPending || !me || inTeam.isPending
 
-  if (personal.isError) return <LoadError what="your machines" error={personal.error} retry={() => personal.refetch()} />
+  if (personal.isError)
+    return <LoadError what="your machines" error={personal.error} retry={() => personal.refetch()} />
   if (!loading && !yours?.length)
     return (
       <p className="text-sm text-muted-foreground">

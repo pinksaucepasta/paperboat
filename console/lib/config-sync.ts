@@ -53,7 +53,13 @@ const readStatus = (raw: StatusPage) => ({
  * One page of a workspace's machines' sync, searched and filtered by the server (`machine` is one machine's row). A team
  * lists the machines on its repositories; Personal, your own that aren't.
  */
-export const configStatusQuery = (options: { workspace: string; q?: string; state?: string; machine?: string; page?: number }) =>
+export const configStatusQuery = (options: {
+  workspace: string
+  q?: string
+  state?: string
+  machine?: string
+  page?: number
+}) =>
   queryOptions({
     queryKey: queryKeys.configStatus(options),
     queryFn: ({ signal }) =>
@@ -142,7 +148,10 @@ const errors: Record<string, string> = {
 const errorLabel = (code: string) => errors[code] ?? "Couldn’t sync"
 
 /** What the machine's page says about an error the policy or the team's connection causes, and who fixes it. */
-export function errorDetail({ error_code, adopted_team_id }: Pick<ConfigEnvironment, "error_code" | "adopted_team_id">) {
+export function errorDetail({
+  error_code,
+  adopted_team_id,
+}: Pick<ConfigEnvironment, "error_code" | "adopted_team_id">) {
   if (error_code === "repository_not_allowed")
     return "The team’s access policy does not let this machine use this repository. Run pb config sync apply on it."
   if (error_code === "repository_unreachable" && adopted_team_id)

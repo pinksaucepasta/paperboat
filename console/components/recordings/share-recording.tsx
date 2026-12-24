@@ -40,7 +40,10 @@ export function ShareRecordingDialog({ id, title, onClose }: { id: string; title
   const state = useApiQuery(shareQuery(id))
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="gap-4 sm:max-w-md" data-recording-share={state.data ? (state.data.share ? "live" : "new") : undefined}>
+      <DialogContent
+        className="gap-4 sm:max-w-md"
+        data-recording-share={state.data ? (state.data.share ? "live" : "new") : undefined}
+      >
         <DialogHeader>
           <DialogTitle className="line-clamp-2 pr-8 wrap-anywhere">Share {title}</DialogTitle>
         </DialogHeader>
@@ -184,7 +187,12 @@ function New({ id, state, onClose }: { id: string; state: ShareState; onClose: (
     <>
       {/* The link is made with the recording's key, so a locked vault is opened first. */}
       {!unlocked && <EnvUnlock title="Recordings are encrypted. Enter your environment password to share this one." />}
-      <TermsFields state={state} terms={terms} disabled={create.isPending} onChange={(change) => setTerms({ ...terms, ...change })} />
+      <TermsFields
+        state={state}
+        terms={terms}
+        disabled={create.isPending}
+        onChange={(change) => setTerms({ ...terms, ...change })}
+      />
       {create.isError && <Problem error={create.error} />}
       <DialogFooter>
         <Button variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>
@@ -192,7 +200,9 @@ function New({ id, state, onClose }: { id: string; state: ShareState; onClose: (
         </Button>
         <Button
           size="lg"
-          disabled={!unlocked || create.isPending || (terms.audience === "specific_emails" && terms.emails.length === 0)}
+          disabled={
+            !unlocked || create.isPending || (terms.audience === "specific_emails" && terms.emails.length === 0)
+          }
           onClick={() => create.mutate()}
         >
           {create.isPending ? "Creating…" : "Create link"}
@@ -202,7 +212,17 @@ function New({ id, state, onClose }: { id: string; state: ShareState; onClose: (
   )
 }
 
-function Live({ id, state, share, onClose }: { id: string; state: ShareState; share: RecordingShare; onClose: () => void }) {
+function Live({
+  id,
+  state,
+  share,
+  onClose,
+}: {
+  id: string
+  state: ShareState
+  share: RecordingShare
+  onClose: () => void
+}) {
   const queryClient = useQueryClient()
   const unlocked = useVaultUnlocked()
   const { relative } = useTimeFormat(60_000)
@@ -236,7 +256,10 @@ function Live({ id, state, share, onClose }: { id: string; state: ShareState; sh
     },
   })
   const { copied, copy } = useCopy(link.data ?? "")
-  const terms: Terms = { audience: inviting ? "specific_emails" : share.audience, emails: inviting ? [] : share.allowed_emails }
+  const terms: Terms = {
+    audience: inviting ? "specific_emails" : share.audience,
+    emails: inviting ? [] : share.allowed_emails,
+  }
   const change = ({ audience, emails, seconds }: Partial<Terms>) => {
     if (seconds !== undefined) save.mutate({ ttl_seconds: seconds })
     else if (audience === "public") save.mutate({ audience })
@@ -254,7 +277,13 @@ function Live({ id, state, share, onClose }: { id: string; state: ShareState; sh
         <Problem error={link.error} />
       ) : (
         <div className="flex gap-2">
-          <Input readOnly aria-label="Link" value={link.data ?? ""} onFocus={(event) => event.target.select()} className="h-8 min-w-0 flex-1 font-mono" />
+          <Input
+            readOnly
+            aria-label="Link"
+            value={link.data ?? ""}
+            onFocus={(event) => event.target.select()}
+            className="h-8 min-w-0 flex-1 font-mono"
+          />
           <Button size="lg" onClick={copy} disabled={!link.data}>
             {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
             Copy link
@@ -268,10 +297,18 @@ function Live({ id, state, share, onClose }: { id: string; state: ShareState; sh
         disabled={busy}
         onChange={change}
       />
-      {inviting && <p className="-mt-2 text-xs text-muted-foreground">Anyone with the link can open it until you add someone.</p>}
+      {inviting && (
+        <p className="-mt-2 text-xs text-muted-foreground">Anyone with the link can open it until you add someone.</p>
+      )}
       {(save.isError || stop.isError) && <Problem error={(save.error ?? stop.error)!} />}
       <DialogFooter>
-        <Button variant="ghost" size="lg" className="text-destructive sm:mr-auto sm:-ml-2.5" disabled={busy} onClick={() => stop.mutate()}>
+        <Button
+          variant="ghost"
+          size="lg"
+          className="text-destructive sm:mr-auto sm:-ml-2.5"
+          disabled={busy}
+          onClick={() => stop.mutate()}
+        >
           {stop.isPending ? "Stopping…" : "Stop sharing"}
         </Button>
         <Button variant="secondary" size="lg" onClick={onClose}>

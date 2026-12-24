@@ -26,7 +26,13 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
   const share = useMutation({ mutationFn: () => createShareCode(scope, server.server_id) })
   return (
     <PanelSection title="Accounts">
-      <Button variant="secondary" size="lg" className="self-start" disabled={share.isPending} onClick={() => share.mutate()}>
+      <Button
+        variant="secondary"
+        size="lg"
+        className="self-start"
+        disabled={share.isPending}
+        onClick={() => share.mutate()}
+      >
         Add to another account
       </Button>
       <Failed error={share.error} />
@@ -81,16 +87,28 @@ export function AddNode({
           <DialogTitle>{offer ? `Use ${offer.node_name}?` : "Add node"}</DialogTitle>
         </DialogHeader>
         {!offer && (
-          <ToggleGroup value={[way]} onValueChange={(next) => next[0] && setWay(next[0] as "machine" | "code")} variant="segmented">
+          <ToggleGroup
+            value={[way]}
+            onValueChange={(next) => next[0] && setWay(next[0] as "machine" | "code")}
+            variant="segmented"
+          >
             <ToggleGroupItem value="machine">New machine</ToggleGroupItem>
             <ToggleGroupItem value="code">Code</ToggleGroupItem>
           </ToggleGroup>
         )}
         {way === "machine" ? (
           <div className="flex flex-col gap-2">
-            <p className="text-muted-foreground">{regions.length ? "In which region?" : "Make a region first, then add the machine to it."}</p>
+            <p className="text-muted-foreground">
+              {regions.length ? "In which region?" : "Make a region first, then add the machine to it."}
+            </p>
             {regions.map((region) => (
-              <Button key={region.id} variant="outline" size="lg" className="justify-start" onClick={() => onMachine(region)}>
+              <Button
+                key={region.id}
+                variant="outline"
+                size="lg"
+                className="justify-start"
+                onClick={() => onMachine(region)}
+              >
                 {region.name}
               </Button>
             ))}
@@ -110,12 +128,22 @@ export function AddNode({
             {offer ? (
               <div className="flex flex-col gap-2">
                 <p>Whoever runs this node can read the web traffic of your tunnels on it.</p>
-                {offer.region_in_use && <p>You already have the region {offer.region}. The two will back each other up.</p>}
+                {offer.region_in_use && (
+                  <p>You already have the region {offer.region}. The two will back each other up.</p>
+                )}
               </div>
             ) : (
               <Field className="gap-1.5">
                 <FieldLabel htmlFor="share-code">Code</FieldLabel>
-                <Input id="share-code" autoFocus autoComplete="off" spellCheck={false} maxLength={64} value={code} onChange={(event) => setCode(event.target.value)} />
+                <Input
+                  id="share-code"
+                  autoFocus
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={64}
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                />
               </Field>
             )}
             <Failed error={look.error ?? use.error} />

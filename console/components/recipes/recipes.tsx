@@ -46,13 +46,13 @@ export function Recipes() {
           <col className="w-12" />
         </colgroup>
         <ListHead>
-            <th>Name</th>
-            <th className="hidden md:table-cell">Tags</th>
-            <th>Machines</th>
-            <th className="hidden lg:table-cell">Expires</th>
-            <th className="hidden lg:table-cell">Last used</th>
-            <th className="w-12" aria-label="Actions" />
-          </ListHead>
+          <th>Name</th>
+          <th className="hidden md:table-cell">Tags</th>
+          <th>Machines</th>
+          <th className="hidden lg:table-cell">Expires</th>
+          <th className="hidden lg:table-cell">Last used</th>
+          <th className="w-12" aria-label="Actions" />
+        </ListHead>
         <tbody className="divide-y divide-divider">
           {!list.data && (
             <TableRowsSkeleton
@@ -68,7 +68,14 @@ export function Recipes() {
             />
           )}
           {workspace &&
-            list.data?.map((recipe) => <RecipeRow key={recipe.id} workspace={workspace.id} manage={managesWorkspace(workspace)} recipe={recipe} />)}
+            list.data?.map((recipe) => (
+              <RecipeRow
+                key={recipe.id}
+                workspace={workspace.id}
+                manage={managesWorkspace(workspace)}
+                recipe={recipe}
+              />
+            ))}
         </tbody>
       </ListTable>
     </section>

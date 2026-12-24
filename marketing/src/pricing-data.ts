@@ -16,7 +16,14 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
   {
     title: "Limits",
     rows: [
-      { feature: "Hosted bandwidth", cells: [`${plans[0].bandwidth}/mo`, `${plans[1].bandwidth}/mo`, `${plans[2].bandwidth.replace(" a seat", "/seat")}/mo`] },
+      {
+        feature: "Hosted bandwidth",
+        cells: [
+          `${plans[0].bandwidth}/mo`,
+          `${plans[1].bandwidth}/mo`,
+          `${plans[2].bandwidth.replace(" a seat", "/seat")}/mo`,
+        ],
+      },
       { feature: "Relay speed", cells: [speeds.relay[0], speeds.relay[1], speeds.relay[2]] },
       { feature: "Traffic through your own region", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: "Direct traffic between your machines", cells: ["Unlimited", "Unlimited", "Unlimited"] },
@@ -42,7 +49,10 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "Android app, early", cells: [true, true, true] },
       { feature: "MCP server for AI agents", cells: [true, true, true] },
       { feature: "ENV: end-to-end encrypted environment variables", cells: [true, true, true] },
-      { feature: "Terminal and pb exec recordings, kept on the machine and replayed in the console or CLI", cells: [true, true, true] },
+      {
+        feature: "Terminal and pb exec recordings, kept on the machine and replayed in the console or CLI",
+        cells: [true, true, true],
+      },
       { feature: "Config sync from a Git repository", cells: [true, true, true] },
     ],
   },
@@ -67,10 +77,22 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "Network flow logs kept for", cells: [false, flowLogRetention[1], flowLogRetention[2]] },
       { feature: "Team members with lasting access to shared machines", cells: [false, false, true] },
       { feature: "Roles: owner, admin, billing, auditor, member", cells: [false, false, true] },
-      { feature: "Single sign-on (SAML, OIDC) and directory sync (SCIM), as add-ons", cells: [false, false, "From $" + addons.sso + "/mo"] },
-      { feature: "Audit log export (CSV, JSON), and sending it to your server or S3 bucket", cells: [false, false, true] },
-      { feature: "Session recordings archived to your own S3 bucket, with recording by rule", cells: [false, false, true] },
-      { feature: "Send files to a teammate's offline machine, held encrypted in your own S3 bucket for up to 30 days", cells: [false, false, true] },
+      {
+        feature: "Single sign-on (SAML, OIDC) and directory sync (SCIM), as add-ons",
+        cells: [false, false, "From $" + addons.sso + "/mo"],
+      },
+      {
+        feature: "Audit log export (CSV, JSON), and sending it to your server or S3 bucket",
+        cells: [false, false, true],
+      },
+      {
+        feature: "Session recordings archived to your own S3 bucket, with recording by rule",
+        cells: [false, false, true],
+      },
+      {
+        feature: "Send files to a teammate's offline machine, held encrypted in your own S3 bucket for up to 30 days",
+        cells: [false, false, true],
+      },
       { feature: "Invoices and receipts", cells: [false, true, true] },
     ],
   },

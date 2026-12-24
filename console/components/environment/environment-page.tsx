@@ -24,7 +24,11 @@ export function EnvironmentPage({ tab }: { tab: "" | "vaults" | "settings" }) {
       <PageTabs
         label="Environment"
         value={tab}
-        tabs={environmentTabs.map(({ slug, title }) => ({ id: slug, title, href: slug ? `/environment/${slug}` : "/environment" }))}
+        tabs={environmentTabs.map(({ slug, title }) => ({
+          id: slug,
+          title,
+          href: slug ? `/environment/${slug}` : "/environment",
+        }))}
       />
       {tab === "" && (
         <>

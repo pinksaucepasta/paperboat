@@ -27,7 +27,8 @@ export const ngrok: Product = {
   slug: "ngrok",
   label: "ngrok",
   tagline: "Terminals, SSH and files on the machines behind your public links.",
-  description: "Paperboat vs ngrok: tunnels and your own domains, plus terminals, SSH and files. Differences and pricing.",
+  description:
+    "Paperboat vs ngrok: tunnels and your own domains, plus terminals, SSH and files. Differences and pricing.",
   verdict:
     "ngrok puts a service on a public address and adds a gateway in front of it, with sign-in, rules and logs. Paperboat gives you the machine behind the link, with terminals, SSH, files and secrets, plus tunnels, and the two run side by side.",
   pickThem: [
@@ -43,7 +44,11 @@ export const ngrok: Product = {
     "You want to run the tunnel server yourself.",
   ],
   glance: [
-    { label: "Public link in one command", them: { text: "Yes, ngrok http 3000", source: sources.quick }, us: "Yes, pb 3000" },
+    {
+      label: "Public link in one command",
+      them: { text: "Yes, ngrok http 3000", source: sources.quick },
+      us: "Yes, pb 3000",
+    },
     {
       label: "See and replay requests",
       them: { text: "Yes, local and cloud inspector; kept 24 to 72 hours", source: sources.inspector },
@@ -64,13 +69,21 @@ export const ngrok: Product = {
       them: { text: "Yes, with OAuth, basic auth or IP rules", source: sources.policy },
       us: "Yes, just you, people you name, or your team",
     },
-    { label: "Keeps a terminal running", them: { text: "No", source: sources.agent }, us: "Yes, sessions keep running on the machine" },
+    {
+      label: "Keeps a terminal running",
+      them: { text: "No", source: sources.agent },
+      us: "Yes, sessions keep running on the machine",
+    },
     {
       label: "SSH",
       them: { text: "Through a TCP endpoint to your own sshd", source: sources.sshrdp },
       us: "Yes, keys and host trust handled",
     },
-    { label: "Send files to a machine", them: { text: "No", source: sources.agent }, us: "Yes, pb send, files and folders, resumes" },
+    {
+      label: "Send files to a machine",
+      them: { text: "No", source: sources.agent },
+      us: "Yes, pb send, files and folders, resumes",
+    },
     { label: "Run it yourself", them: { text: "No", source: sources.agent }, us: "Your own region: tunnels and relay" },
     {
       label: "How you pay",

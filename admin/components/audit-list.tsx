@@ -18,7 +18,8 @@ type Target = AuditEvent["target"]
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** What happened, as a sentence without its subject: "Banned spam@example.net". */
-export const sentence = (e: AuditEvent) => capital([e.phrase, e.target.display_name || e.target.name].filter(Boolean).join(" "))
+export const sentence = (e: AuditEvent) =>
+  capital([e.phrase, e.target.display_name || e.target.name].filter(Boolean).join(" "))
 
 /** Who did it, in words. */
 export function actorName({ actor }: AuditEvent): string {
@@ -33,7 +34,8 @@ export function actorName({ actor }: AuditEvent): string {
 }
 
 /** Why: the words an operator gave, or why it was refused. */
-const why = (e: AuditEvent) => (e.reason ? (/^[a-z_.]+$/.test(e.reason) ? capital(e.reason.replaceAll(/[._]/g, " ")) : e.reason) : "")
+const why = (e: AuditEvent) =>
+  e.reason ? (/^[a-z_.]+$/.test(e.reason) ? capital(e.reason.replaceAll(/[._]/g, " ")) : e.reason) : ""
 
 function targetHref(target: Target): string | undefined {
   if (!target.id) return
@@ -75,7 +77,7 @@ export function AuditList({ filters, empty = "Nothing yet." }: { filters: Record
                 onOpen={() => setOpen(e)}
                 mark={
                   e.result !== "success" && (
-                    <Badge variant="outline" className="trim-cap font-normal text-destructive">
+                    <Badge variant="outline" className="font-normal text-destructive trim-cap">
                       {e.result === "denied" ? "Refused" : "Failed"}
                     </Badge>
                   )
@@ -120,11 +122,20 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
             why(e) !== "" && ["Reason", why(e)],
             Boolean(e.note) && ["Internal note", e.note],
             Boolean(e.target.id) && ["About", <TargetName key="a" target={e.target} />],
-            ...(e.targets ?? []).map((target): [string, React.ReactNode] => [fieldName(target.kind), <TargetName key={target.id} target={target} />]),
-            Boolean(e.machine) && ["Machine", e.machine && <RecordLink href={machineHref(e.machine.id)}>{e.machine.name}</RecordLink>],
+            ...(e.targets ?? []).map((target): [string, React.ReactNode] => [
+              fieldName(target.kind),
+              <TargetName key={target.id} target={target} />,
+            ]),
+            Boolean(e.machine) && [
+              "Machine",
+              e.machine && <RecordLink href={machineHref(e.machine.id)}>{e.machine.name}</RecordLink>,
+            ],
             Boolean(e.ip) && ["IP address", e.ip],
             Boolean(e.user_agent) && ["Browser", e.user_agent],
-            Boolean(e.request_id) && ["Request ID", <CopyText key="r" value={e.request_id ?? ""} title={e.request_id} className={copyShown} />],
+            Boolean(e.request_id) && [
+              "Request ID",
+              <CopyText key="r" value={e.request_id ?? ""} title={e.request_id} className={copyShown} />,
+            ],
           ]}
         />
         {(e.changes ?? []).length > 0 && (

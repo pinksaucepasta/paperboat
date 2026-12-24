@@ -28,6 +28,7 @@ export function updateView(update: Update | null | undefined): UpdateView | null
     return { kind: "problem", label: `${target} was withdrawn. Your admin must update the server.` }
   const waiting = held.get(code ?? "")
   if (waiting) return { kind: "offer", label: waiting, action: "Update now" }
-  const label = code === "automatic_off" ? "Update available" : code === "below_minimum" ? "Update needed" : "Update waiting"
+  const label =
+    code === "automatic_off" ? "Update available" : code === "below_minimum" ? "Update needed" : "Update waiting"
   return { kind: "offer", label, action: "Update" }
 }

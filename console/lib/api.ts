@@ -79,7 +79,8 @@ export async function send(input: string, init?: RequestInit): Promise<Response>
 }
 
 /** Read once the cover is gone, beside the button that was pressed. */
-const refusedChange = () => new ApiError(503, "maintenance", "Paperboat was under maintenance, so nothing was changed. Try again.")
+const refusedChange = () =>
+  new ApiError(503, "maintenance", "Paperboat was under maintenance, so nothing was changed. Try again.")
 
 /**
  * After a 401, asks `/me` what it meant (sessionVerdict): returns when the session is valid, sends
@@ -200,8 +201,7 @@ const sentences: Record<string, string> = {
   scim_needs_addon: "Directory sync needs the SCIM add-on. Add it under Billing.",
   addon_unavailable: "This add-on is not available for sale yet.",
   refund_policy_required: "Accept the Refund Policy to add or change an add-on.",
-  team_suspended:
-    "This team is suspended, so changes are paused. Ask the team owner or your admin to resume it.",
+  team_suspended: "This team is suspended, so changes are paused. Ask the team owner or your admin to resume it.",
 }
 
 /** For actions the server answers without a body (200/202/204), such as closing a terminal. */
@@ -252,7 +252,14 @@ export function useApiQuery<TQueryFnData, TError = Error, TData = TQueryFnData, 
   const [failure, setFailure] = useState<TError | null>(null)
   if (query.error && query.error !== failure) setFailure(query.error)
   if (!hydrated && !fromServer)
-    return withFields(query, { data: undefined, error: null, status: "pending", isPending: true, isError: false, isSuccess: false })
+    return withFields(query, {
+      data: undefined,
+      error: null,
+      status: "pending",
+      isPending: true,
+      isError: false,
+      isSuccess: false,
+    })
   if (failure && query.data === undefined && query.isPending && query.errorUpdateCount)
     return withFields(query, { error: failure, status: "error", isPending: false, isError: true })
   return query
@@ -270,7 +277,10 @@ export function withFields<T extends object>(query: T, fields: Record<string, un
 export type Schemas = components["schemas"]
 
 /** The `data` of a path's successful JSON response, as the server documents it. */
-export type Data<P extends keyof paths, M extends "get" | "post" | "put" | "patch" | "delete" = "get"> = paths[P][M] extends {
+export type Data<
+  P extends keyof paths,
+  M extends "get" | "post" | "put" | "patch" | "delete" = "get",
+> = paths[P][M] extends {
   responses: infer R
 }
   ? R extends { 200: { content: { "application/json": { data?: infer T } } } }
@@ -383,7 +393,10 @@ export const machinesQuery = (workspace: string) =>
   })
 
 /** A list to pick a machine for a terminal, port or folder from: phones host none. */
-const computers = (page: MachinePage): MachinePage => ({ ...page, items: page.items.filter((machine) => !isPhone(machine)) })
+const computers = (page: MachinePage): MachinePage => ({
+  ...page,
+  items: page.items.filter((machine) => !isPhone(machine)),
+})
 
 /** Machines in use (revoked and disconnected ones are left out), by state and platform. */
 export type MachineSummary = Data<"/v1/machines/summary">
@@ -484,7 +497,11 @@ export function trafficBreakdown(measured: Measured, source: TrafficSource): Tra
   if (source !== "all") return result
   const { upload_bytes: upload, download_bytes: download } = measured
   const { direct, relay, edge } = result.byPath
-  return { upload, download, byPath: { direct, relay, edge, other: Math.max(0, upload + download - direct - relay - edge) } }
+  return {
+    upload,
+    download,
+    byPath: { direct, relay, edge, other: Math.max(0, upload + download - direct - relay - edge) },
+  }
 }
 
 export type UpdateObservation = Schemas["UpdateObservation"]
@@ -497,11 +514,14 @@ export type UpdateState = UpdateObservation["state"]
 export async function approveUpdate(workspace: string, machineId: string, targetVersion: string): Promise<void> {
   const machine = encodeURIComponent(machineId)
   const selector = `?workspace=${encodeURIComponent(workspace)}`
-  const approval = await api<Data<"/v1/machines/{machine_id}/maintenance-approvals", "post">>(`machines/${machine}/maintenance-approvals${selector}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "idempotency-key": idempotencyKey() },
-    body: JSON.stringify({ action: "update", target_version: targetVersion, reason: "Approved from the console" }),
-  })
+  const approval = await api<Data<"/v1/machines/{machine_id}/maintenance-approvals", "post">>(
+    `machines/${machine}/maintenance-approvals${selector}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": idempotencyKey() },
+      body: JSON.stringify({ action: "update", target_version: targetVersion, reason: "Approved from the console" }),
+    },
+  )
   await api(`machines/${machine}/maintenance-approvals/${encodeURIComponent(approval.id)}/approve${selector}`, {
     method: "POST",
   })
@@ -613,7 +633,9 @@ export function usePhones(enabled: boolean) {
 
 /** The machines any list has loaded into this browser, in one workspace or all of them. */
 export function loadedMachines(client: QueryClient, workspace?: string): Machine[] {
-  const lists = client.getQueriesData<{ items?: Machine[] }>({ queryKey: ["machines", ...(workspace ? [workspace] : [])] })
+  const lists = client.getQueriesData<{ items?: Machine[] }>({
+    queryKey: ["machines", ...(workspace ? [workspace] : [])],
+  })
   const machines = lists.flatMap(([, page]) => page?.items ?? []).filter((item) => item.alias !== undefined)
   return [...new Map(machines.map((machine) => [machine.id, machine])).values()]
 }

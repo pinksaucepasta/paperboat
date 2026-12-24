@@ -19,7 +19,17 @@ import { count, formatBytes, formatCount } from "@/lib/format"
 import { orReload, useLoadWhenIdle } from "@/lib/load-later"
 import { useAllPages } from "@/lib/paging"
 import { serverState, updating, type ServerStatus } from "@/lib/selfhost"
-import { highest, serversOf, stateNames, stateOf, sum, updateOf, type Node, type Server, type ServerState } from "@/lib/servers"
+import {
+  highest,
+  serversOf,
+  stateNames,
+  stateOf,
+  sum,
+  updateOf,
+  type Node,
+  type Server,
+  type ServerState,
+} from "@/lib/servers"
 import { useNow } from "@/lib/use-now"
 
 const loadAddServerDialog = () => import("@/components/selfhost/add-dialog").then((m) => m.AddServerDialog)
@@ -52,18 +62,46 @@ export default function RegionPage() {
         <p className="py-12 text-center text-sm text-muted-foreground">This region doesn’t exist.</p>
       ) : (
         <>
-          <RecordHeader title={region?.display_name} facts={region ? [count(region.servers, "node", "nodes"), count(region.machines, "machine", "machines"), `${formatBytes(region.bytes_month)} this month`] : []}>
+          <RecordHeader
+            title={region?.display_name}
+            facts={
+              region
+                ? [
+                    count(region.servers, "node", "nodes"),
+                    count(region.machines, "machine", "machines"),
+                    `${formatBytes(region.bytes_month)} this month`,
+                  ]
+                : []
+            }
+          >
             {admin && region?.enabled && (
               <Button size="lg" onClick={() => setAdding(true)}>
                 Add node
               </Button>
             )}
-            {region && <ActionMenu label="More" actions={[copyAction("region ID", id), ...(admin ? regionActions(region, () => router.replace("/regions")) : [])]} />}
+            {region && (
+              <ActionMenu
+                label="More"
+                actions={[
+                  copyAction("region ID", id),
+                  ...(admin ? regionActions(region, () => router.replace("/regions")) : []),
+                ]}
+              />
+            )}
           </RecordHeader>
           <NeedsAttention
             items={[
-              region?.enabled === false && { key: "off", title: "Turned off", detail: "Nobody is sent here. Turn it on in the menu above." },
-              region?.enabled === true && region.down > 0 && { key: "down", title: count(region.down, "node is not answering", "nodes are not answering"), detail: region.down === region.servers ? "Nobody can use this region." : "The others carry on." },
+              region?.enabled === false && {
+                key: "off",
+                title: "Turned off",
+                detail: "Nobody is sent here. Turn it on in the menu above.",
+              },
+              region?.enabled === true &&
+                region.down > 0 && {
+                  key: "down",
+                  title: count(region.down, "node is not answering", "nodes are not answering"),
+                  detail: region.down === region.servers ? "Nobody can use this region." : "The others carry on.",
+                },
             ]}
           />
           <Panel title="Nodes">
@@ -83,29 +121,70 @@ export default function RegionPage() {
                       const state = stateOf(s)
                       // A dot says running and turned off; any other state needs its word.
                       const word = state !== "running" && state !== "off" && (
-                        <span className={state === "down" ? "trim-cap shrink-0 text-xs text-destructive" : "trim-cap shrink-0 text-xs text-muted-foreground"}>{state === "busy" ? "Busy" : stateNames[state]}</span>
+                        <span
+                          className={
+                            state === "down"
+                              ? "shrink-0 text-xs text-destructive trim-cap"
+                              : "shrink-0 text-xs text-muted-foreground trim-cap"
+                          }
+                        >
+                          {state === "busy" ? "Busy" : stateNames[state]}
+                        </span>
                       )
-                      const dot = { label: stateNames[state], ok: state === "running", warn: state === "busy" || state === "emptying" || state === "adding", bad: state === "down" }
-                      return <Name title={s.name} state={dot} mark={word} onOpen={s.server ? () => setOpen(s.server!.server_id) : undefined} />
+                      const dot = {
+                        label: stateNames[state],
+                        ok: state === "running",
+                        warn: state === "busy" || state === "emptying" || state === "adding",
+                        bad: state === "down",
+                      }
+                      return (
+                        <Name
+                          title={s.name}
+                          state={dot}
+                          mark={word}
+                          onOpen={s.server ? () => setOpen(s.server!.server_id) : undefined}
+                        />
+                      )
                     },
                   },
-                  { header: "Where", className: "hidden w-48 2xl:table-cell", cell: (s) => [s.city, s.name === s.host ? "" : s.host].filter(Boolean).join(", ") },
+                  {
+                    header: "Where",
+                    className: "hidden w-48 2xl:table-cell",
+                    cell: (s) => [s.city, s.name === s.host ? "" : s.host].filter(Boolean).join(", "),
+                  },
                   {
                     header: "Version",
                     className: "hidden w-52 lg:table-cell",
                     cell: (s) => {
                       const { version, note, bad, running } = updateOf(s)
                       // One word beside the version; which version, or what happened, is in its tooltip.
-                      const word = running ? "Updating" : !bad ? "Behind" : note?.endsWith("undone") ? "Update undone" : note?.endsWith("failed") ? "Update failed" : "Too old"
+                      const word = running
+                        ? "Updating"
+                        : !bad
+                          ? "Behind"
+                          : note?.endsWith("undone")
+                            ? "Update undone"
+                            : note?.endsWith("failed")
+                              ? "Update failed"
+                              : "Too old"
                       return (
                         <span className="flex items-center gap-2">
                           <span className="tabular-nums">{version || "Unknown"}</span>
-                          {note && <HoverTip label={note} content={<span className={bad ? "text-xs text-destructive" : "text-xs"}>{word}</span>} />}
+                          {note && (
+                            <HoverTip
+                              label={note}
+                              content={<span className={bad ? "text-xs text-destructive" : "text-xs"}>{word}</span>}
+                            />
+                          )}
                         </span>
                       )
                     },
                   },
-                  { header: "Machines", className: "hidden w-28 sm:table-cell", cell: (s) => formatCount(sum(s.nodes, (n) => n.carriers)) },
+                  {
+                    header: "Machines",
+                    className: "hidden w-28 sm:table-cell",
+                    cell: (s) => formatCount(sum(s.nodes, (n) => n.carriers)),
+                  },
                   {
                     header: "Load",
                     className: "hidden w-24 md:table-cell",
@@ -114,12 +193,23 @@ export default function RegionPage() {
                       return load === undefined ? "None" : `${Math.round(load)}%`
                     },
                   },
-                  { header: "Traffic this month", className: "hidden w-40 md:table-cell", cell: (s) => formatBytes(sum(s.nodes, (n) => n.bytes_month)) },
+                  {
+                    header: "Traffic this month",
+                    className: "hidden w-40 md:table-cell",
+                    cell: (s) => formatBytes(sum(s.nodes, (n) => n.bytes_month)),
+                  },
                 ]}
               />
             )}
           </Panel>
-          {adding && region && <AddServerDialog source={source} region={{ id, name: region.display_name, node_prefix: region.node_prefix }} servers={added.data ?? []} onClose={() => setAdding(false)} />}
+          {adding && region && (
+            <AddServerDialog
+              source={source}
+              region={{ id, name: region.display_name, node_prefix: region.node_prefix }}
+              servers={added.data ?? []}
+              onClose={() => setAdding(false)}
+            />
+          )}
           <Sheet open={Boolean(selected)} onOpenChange={(next) => !next && setOpen("")}>
             <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
               {selected?.server && <NodePanel key={selected.key} row={selected} servers={added.data ?? []} />}
@@ -133,15 +223,27 @@ export default function RegionPage() {
 
 /** The console's status, in the table's words for what only the nodes know. */
 function nodeStatus(state: ServerState, server: NonNullable<Server["server"]>, now: number): ServerStatus {
-  if (state === "out" || state === "emptying" || state === "busy") return { ok: false, warn: state !== "out", label: stateNames[state] }
+  if (state === "out" || state === "emptying" || state === "busy")
+    return { ok: false, warn: state !== "out", label: stateNames[state] }
   const own = serverState(server, now)
   if (state !== "down" || updating(server)) return own
   // A part of it that does answer is named under the title.
-  return { ok: false, bad: true, label: stateNames.down, detail: own.detail ?? (own.ok || own.bad ? undefined : own.label) }
+  return {
+    ok: false,
+    bad: true,
+    label: stateNames.down,
+    detail: own.detail ?? (own.ok || own.bad ? undefined : own.label),
+  }
 }
 
 /** A node's panel: the console's, with the drain state, the admin's actions and Remove that asks why. */
-function NodePanel({ row, servers }: { row: Server; servers: NonNullable<ReturnType<typeof useSelfhostServers>["data"]> }) {
+function NodePanel({
+  row,
+  servers,
+}: {
+  row: Server
+  servers: NonNullable<ReturnType<typeof useSelfhostServers>["data"]>
+}) {
   const source = useSelfhost()
   const now = useNow()
   const [removing, setRemoving] = useState(false)

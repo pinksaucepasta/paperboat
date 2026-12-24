@@ -209,13 +209,13 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
         <col className="w-12" />
       </colgroup>
       <ListHead>
-          <th>Terminal</th>
-          {!scope && <th className="hidden md:table-cell">Machine</th>}
-          {running && <th className="hidden xl:table-cell">Running</th>}
-          <th className="hidden lg:table-cell">Folder</th>
-          {view === "closed" && <th className="hidden sm:table-cell">Ended</th>}
-          <th className="w-12" aria-label="Actions" />
-        </ListHead>
+        <th>Terminal</th>
+        {!scope && <th className="hidden md:table-cell">Machine</th>}
+        {running && <th className="hidden xl:table-cell">Running</th>}
+        <th className="hidden lg:table-cell">Folder</th>
+        {view === "closed" && <th className="hidden sm:table-cell">Ended</th>}
+        <th className="w-12" aria-label="Actions" />
+      </ListHead>
       {body}
     </ListTable>
   )
@@ -367,7 +367,9 @@ function TerminalDot({
     return dot(
       `Machine offline${since}`,
       { online: false },
-      <span className="max-w-64">The terminal comes back when the machine reconnects, and closes after 30 days offline.</span>,
+      <span className="max-w-64">
+        The terminal comes back when the machine reconnects, and closes after 30 days offline.
+      </span>,
     )
   }
   if (details === undefined) return null
@@ -558,7 +560,17 @@ function Row({
  * phone, then Status, Machine, Folder and Running as they appear). One cell spanning every column,
  * hidden ones included, gave the table phantom columns that squeezed the names to "smok…" on a phone.
  */
-function SpanShown({ scope, running, ended, children }: { scope: boolean; running: boolean; ended: boolean; children: React.ReactNode }) {
+function SpanShown({
+  scope,
+  running,
+  ended,
+  children,
+}: {
+  scope: boolean
+  running: boolean
+  ended: boolean
+  children: React.ReactNode
+}) {
   const sm = ended ? 3 : 2
   const md = sm + (scope ? 0 : 1)
   const spans: [string, number][] = [

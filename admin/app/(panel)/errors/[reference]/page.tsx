@@ -28,30 +28,69 @@ export default function ErrorPage() {
   const e = query.data
   const records = Object.values(e?.records_by_owner ?? {}).flat()
   const latest = records.at(-1)
-  const people = [...new Set([...records.map((r) => r.owner_id), e?.owner_id])].filter((id): id is string => Boolean(id))
-  const title = e && (latest ? errorWords(latest.code) : e.diagnostic_bundle_uploaded ? "Diagnostic bundle" : "Nothing recorded")
+  const people = [...new Set([...records.map((r) => r.owner_id), e?.owner_id])].filter((id): id is string =>
+    Boolean(id),
+  )
+  const title =
+    e && (latest ? errorWords(latest.code) : e.diagnostic_bundle_uploaded ? "Diagnostic bundle" : "Nothing recorded")
   return (
     <Page parent={{ href: "/errors", title: "Errors" }} title={title}>
       {query.isError && !e ? (
         <ErrorBlock what="this error" error={query.error} retry={() => query.refetch()} />
       ) : (
         <>
-          <RecordHeader title={title} facts={[<CopyText key="ref" value={reference} title={reference} className={`max-w-[calc(100%-1.25rem)] ${copyShown}`} />, latest && <>Last seen <Time key="t" iso={latest.group_last_seen ?? latest.at} relative /></>, latest?.release]}>
+          <RecordHeader
+            title={title}
+            facts={[
+              <CopyText
+                key="ref"
+                value={reference}
+                title={reference}
+                className={`max-w-[calc(100%-1.25rem)] ${copyShown}`}
+              />,
+              latest && (
+                <>
+                  Last seen <Time key="t" iso={latest.group_last_seen ?? latest.at} relative />
+                </>
+              ),
+              latest?.release,
+            ]}
+          >
             {e?.sentry_search_url && (
-              <Button variant="outline" size="lg" nativeButton={false} render={<a href={e.sentry_search_url} target="_blank" rel="noopener noreferrer" />}>
+              <Button
+                variant="outline"
+                size="lg"
+                nativeButton={false}
+                render={<a href={e.sentry_search_url} target="_blank" rel="noopener noreferrer" />}
+              >
                 Open error report
               </Button>
             )}
             <ActionMenu label="More" actions={[copyAction("reference", reference)]} />
           </RecordHeader>
           {!e && <Skeleton className="h-40 w-full" />}
-          {e && records.length === 0 && !e.diagnostic_bundle_uploaded && <p className="py-12 text-center text-sm text-muted-foreground">Nothing is recorded under this reference. Errors are kept for seven days.</p>}
-          {e?.diagnostic_bundle_uploaded && <p className="text-sm text-muted-foreground">They sent a diagnostic bundle with this reference.</p>}
+          {e && records.length === 0 && !e.diagnostic_bundle_uploaded && (
+            <p className="py-12 text-center text-sm text-muted-foreground">
+              Nothing is recorded under this reference. Errors are kept for seven days.
+            </p>
+          )}
+          {e?.diagnostic_bundle_uploaded && (
+            <p className="text-sm text-muted-foreground">They sent a diagnostic bundle with this reference.</p>
+          )}
           {records.map((r) => (
-            <Occurrence key={r.id} record={r} report={r.sentry_event_id ? e?.sentry_links[r.sentry_event_id] : undefined} />
+            <Occurrence
+              key={r.id}
+              record={r}
+              report={r.sentry_event_id ? e?.sentry_links[r.sentry_event_id] : undefined}
+            />
           ))}
           {e?.truncated && <p className="text-sm text-muted-foreground">Only the first {records.length} are shown.</p>}
-          {e && e.dropped_records > 0 && <p className="text-sm text-muted-foreground">The server had to drop {count(e.dropped_records, "record", "records")} since it started, so something may be missing here.</p>}
+          {e && e.dropped_records > 0 && (
+            <p className="text-sm text-muted-foreground">
+              The server had to drop {count(e.dropped_records, "record", "records")} since it started, so something may
+              be missing here.
+            </p>
+          )}
           {people.map((id) => (
             <Who key={id} id={id} />
           ))}
@@ -97,10 +136,19 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
           Boolean(r.error_chain?.length) && [
             "Error",
             <ul key="e" className="py-2 font-mono text-code">
-              {r.error_chain?.map((line, i) => <li key={i}>{line}</li>)}
+              {r.error_chain?.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
             </ul>,
           ],
-          Boolean(r.source_file) && ["Source", <span key="f" className="font-mono text-code">{[`${r.source_file}${r.source_line ? `:${r.source_line}` : ""}`, r.source_function].filter(Boolean).join(" ")}</span>],
+          Boolean(r.source_file) && [
+            "Source",
+            <span key="f" className="font-mono text-code">
+              {[`${r.source_file}${r.source_line ? `:${r.source_line}` : ""}`, r.source_function]
+                .filter(Boolean)
+                .join(" ")}
+            </span>,
+          ],
         ]}
       />
       <Details
@@ -115,7 +163,13 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
           [
             "Report",
             r.sentry_event_id && report ? (
-              <a key="l" href={report} target="_blank" rel="noopener noreferrer" className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30">
+              <a
+                key="l"
+                href={report}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+              >
                 {r.sentry_event_id}
               </a>
             ) : (
@@ -130,7 +184,10 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
 
 /** Who was shown it, and their machines: an error does not say on which one it was. */
 function Who({ id }: { id: string }) {
-  const user = useApiQuery<Data<"/v1/admin/accounts/{account_id}">>(["account", id], `/v1/admin/accounts/${encodeURIComponent(id)}`)
+  const user = useApiQuery<Data<"/v1/admin/accounts/{account_id}">>(
+    ["account", id],
+    `/v1/admin/accounts/${encodeURIComponent(id)}`,
+  )
   const u = user.data
   if (user.isError && !u) return <ErrorBlock what="this user" error={user.error} retry={() => user.refetch()} />
   return (
@@ -138,9 +195,23 @@ function Who({ id }: { id: string }) {
       {u ? (
         <Facts
           rows={[
-            ["Name", <Link key="n" href={userHref(id)} className="rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30">{u.display_name || u.primary_email || "Deleted user"}</Link>],
+            [
+              "Name",
+              <Link
+                key="n"
+                href={userHref(id)}
+                className="rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+              >
+                {u.display_name || u.primary_email || "Deleted user"}
+              </Link>,
+            ],
             ["Email", u.primary_email],
-            u.status !== "active" && ["State", <span key="s" className="text-destructive">{u.status === "suspended" ? "Banned" : "Deleted"}</span>],
+            u.status !== "active" && [
+              "State",
+              <span key="s" className="text-destructive">
+                {u.status === "suspended" ? "Banned" : "Deleted"}
+              </span>,
+            ],
           ]}
         />
       ) : (
@@ -152,13 +223,29 @@ function Who({ id }: { id: string }) {
 }
 
 function Related({ reference }: { reference: string }) {
-  const query = useApiQuery<Data<"/v1/admin/support">>(["errors", "related", reference], `/v1/admin/support?related=${encodeURIComponent(reference)}&limit=20`)
-  if (query.isError && !query.data) return <ErrorBlock what="the related errors" error={query.error} retry={() => query.refetch()} />
+  const query = useApiQuery<Data<"/v1/admin/support">>(
+    ["errors", "related", reference],
+    `/v1/admin/support?related=${encodeURIComponent(reference)}&limit=20`,
+  )
+  if (query.isError && !query.data)
+    return <ErrorBlock what="the related errors" error={query.error} retry={() => query.refetch()} />
   const references: Schemas["OperatorSupportReference"][] | undefined = query.data?.references
   return (
-    <Panel title="Related errors" info="Errors of the same request or operation, and what the same user was shown within ten minutes.">
-      <Table items={references} placeholders={2} rowKey={(r) => r.support_reference} empty="Nothing else went wrong." columns={errorColumns()} actions={errorActions} />
-      {query.data && query.data.total > query.data.references.length && <p className="text-sm text-muted-foreground">{query.data.total - query.data.references.length} more</p>}
+    <Panel
+      title="Related errors"
+      info="Errors of the same request or operation, and what the same user was shown within ten minutes."
+    >
+      <Table
+        items={references}
+        placeholders={2}
+        rowKey={(r) => r.support_reference}
+        empty="Nothing else went wrong."
+        columns={errorColumns()}
+        actions={errorActions}
+      />
+      {query.data && query.data.total > query.data.references.length && (
+        <p className="text-sm text-muted-foreground">{query.data.total - query.data.references.length} more</p>
+      )}
     </Panel>
   )
 }

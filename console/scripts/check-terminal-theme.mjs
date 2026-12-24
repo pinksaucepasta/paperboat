@@ -16,28 +16,44 @@ async function run(name, options) {
   const context = await browser.newContext({ colorScheme: "dark", ...options })
   context.setDefaultTimeout(8000)
   await context.addCookies(
-    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({ name: key, value, url: origin })),
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({
+      name: key,
+      value,
+      url: origin,
+    })),
   )
   // The server's word that something of the account changed: held until `tell`.
   let generation = 1
   let tell = () => {}
   await context.route("**/api/v1/machines/events*", async (route) => {
-    if (new URL(route.request().url()).searchParams.get("generation") === String(generation)) await new Promise((resolve) => (tell = resolve))
+    if (new URL(route.request().url()).searchParams.get("generation") === String(generation))
+      await new Promise((resolve) => (tell = resolve))
     await route.fulfill({ json: { data: { generation: String(generation) } } }).catch(() => {})
   })
   const page = await context.newPage()
   const shot = (what) => out && page.screenshot({ path: `${out}/${name}-${what}.png` })
   const set = (terminal_theme) =>
     page.evaluate(
-      (body) => fetch("/api/v1/me/preferences", { method: "PATCH", headers: { "content-type": "application/json" }, body }).then((r) => r.ok),
+      (body) =>
+        fetch("/api/v1/me/preferences", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body,
+        }).then((r) => r.ok),
       JSON.stringify({ terminal_theme }),
     )
-  const saved = () => page.evaluate(() => fetch("/api/v1/me/preferences").then((r) => r.json()).then((r) => r.data.terminal_theme))
+  const saved = () =>
+    page.evaluate(() =>
+      fetch("/api/v1/me/preferences")
+        .then((r) => r.json())
+        .then((r) => r.data.terminal_theme),
+    )
   /** Waits until the terminal is drawn on this colour. */
   const drawn = async (color) =>
     void (await page.waitForFunction((color) => {
       let at = document.querySelector(".terminal-host")
-      while (at && /^(rgba\(0, 0, 0, 0\)|transparent)$/.test(getComputedStyle(at).backgroundColor)) at = at.parentElement
+      while (at && /^(rgba\(0, 0, 0, 0\)|transparent)$/.test(getComputedStyle(at).backgroundColor))
+        at = at.parentElement
       return at && getComputedStyle(at).backgroundColor === color
     }, color))
   const terminal = async () => {
@@ -99,7 +115,12 @@ async function run(name, options) {
     await drawn(colors.Dracula)
     await item("Use account default").click()
     await drawn(colors.Nord)
-    if (!(await item("Use everywhere").isVisible().catch(() => false))) await menu()
+    if (
+      !(await item("Use everywhere")
+        .isVisible()
+        .catch(() => false))
+    )
+      await menu()
     await item("Dracula", "menuitemradio").click()
     await item("Use everywhere").click()
     for (let tries = 0; tries < 20 && (await saved()) !== "dracula"; tries++) await page.waitForTimeout(100)

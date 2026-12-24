@@ -11,13 +11,20 @@ import { useCursorList } from "@/lib/paging"
 export type Machine = Schemas["OperatorMachine"]
 
 /** What a machine runs on: "macOS, Apple silicon". */
-export const systemOf = (m: Pick<Machine, "platform" | "architecture">) => `${formatPlatform(m.platform)}, ${m.architecture === "arm64" ? (m.platform === "darwin" ? "Apple silicon" : "ARM") : "x86"}`
+export const systemOf = (m: Pick<Machine, "platform" | "architecture">) =>
+  `${formatPlatform(m.platform)}, ${m.architecture === "arm64" ? (m.platform === "darwin" ? "Apple silicon" : "ARM") : "x86"}`
 
 /** Why its last update did not work, in words. */
-export const updateProblem = (m: Machine) => (m.update_state ? `Update to ${m.update_target} ${m.update_state === "rolled_back" ? "was undone" : "failed"}` : "")
+export const updateProblem = (m: Machine) =>
+  m.update_state ? `Update to ${m.update_target} ${m.update_state === "rolled_back" ? "was undone" : "failed"}` : ""
 
 const removed = (m: Machine) => m.state === "revoked" || m.state === "deleted"
-export const machineState = (m: Machine) => (removed(m) ? { label: "Removed" } : m.ready ? { label: "Online", ok: true } : { label: m.last_seen_at ? "Offline" : "Never online" })
+export const machineState = (m: Machine) =>
+  removed(m)
+    ? { label: "Removed" }
+    : m.ready
+      ? { label: "Online", ok: true }
+      : { label: m.last_seen_at ? "Offline" : "Never online" }
 
 export function LastSeen({ machine: m }: { machine: Machine }) {
   if (removed(m)) return "Removed"
@@ -26,7 +33,15 @@ export function LastSeen({ machine: m }: { machine: Machine }) {
 }
 
 /** Machines, the last seen first; `owned` leaves out whose they are, on their owner's page. */
-export function MachinesList({ filters, owned, empty = "No machines." }: { filters: Record<string, string>; owned?: boolean; empty?: string }) {
+export function MachinesList({
+  filters,
+  owned,
+  empty = "No machines.",
+}: {
+  filters: Record<string, string>
+  owned?: boolean
+  empty?: string
+}) {
   const list = useCursorList<Data<"/v1/admin/machines">>("/v1/admin/machines", filters, { refetchMs: 30_000 })
   return (
     <DataTable
@@ -39,11 +54,22 @@ export function MachinesList({ filters, owned, empty = "No machines." }: { filte
       columns={[
         {
           header: "Machine",
-          cell: (m) => (
-            <Name href={machineHref(m.id)} title={m.alias} state={machineState(m)} />
-          ),
+          cell: (m) => <Name href={machineHref(m.id)} title={m.alias} state={machineState(m)} />,
         },
-        ...(owned ? [] : [{ header: "Owner", className: "hidden w-56 sm:table-cell", cell: (m: Machine) => (m.team_id ? <Owner person={m.owner} team={{ id: m.team_id, name: m.team_name }} /> : personName(m.owner)) }]),
+        ...(owned
+          ? []
+          : [
+              {
+                header: "Owner",
+                className: "hidden w-56 sm:table-cell",
+                cell: (m: Machine) =>
+                  m.team_id ? (
+                    <Owner person={m.owner} team={{ id: m.team_id, name: m.team_name }} />
+                  ) : (
+                    personName(m.owner)
+                  ),
+              },
+            ]),
         { header: "System", className: "hidden w-52 md:table-cell", cell: systemOf },
         {
           header: "Version",
@@ -51,7 +77,15 @@ export function MachinesList({ filters, owned, empty = "No machines." }: { filte
           cell: (m) => (
             <>
               <span className="tabular-nums">{m.version || "Unknown"}</span>
-              {(m.too_old || m.update_state) && <span className="ml-2 text-xs text-destructive">{m.update_state ? (m.update_state === "rolled_back" ? "Update undone" : "Update failed") : "Too old, must update"}</span>}
+              {(m.too_old || m.update_state) && (
+                <span className="ml-2 text-xs text-destructive">
+                  {m.update_state
+                    ? m.update_state === "rolled_back"
+                      ? "Update undone"
+                      : "Update failed"
+                    : "Too old, must update"}
+                </span>
+              )}
             </>
           ),
         },

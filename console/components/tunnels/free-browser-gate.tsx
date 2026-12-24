@@ -163,7 +163,11 @@ export function AudienceChoice({
       value={value}
       disabled={disabled}
       onChange={(next) => onChange(next as Audience)}
-      options={offeredAudiences({ value, gated, closed, me, people, team }).map((each) => ({ value: each, ...audienceWords(each, theirs), ...(label && each === value && { label }) }))}
+      options={offeredAudiences({ value, gated, closed, me, people, team }).map((each) => ({
+        value: each,
+        ...audienceWords(each, theirs),
+        ...(label && each === value && { label }),
+      }))}
       last={
         gated &&
         !closed && (

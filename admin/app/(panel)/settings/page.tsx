@@ -30,19 +30,48 @@ const ahead = {
   emergency: () => Promise.all([loadMaintenance(), loadEmergency()]),
 }
 
-const titles = { operators: "Operators", "sign-in": "Sign-in", file: "Settings file", plans: "Plans", me: "My sign-in", emergency: "Emergency" }
+const titles = {
+  operators: "Operators",
+  "sign-in": "Sign-in",
+  file: "Settings file",
+  plans: "Plans",
+  me: "My sign-in",
+  emergency: "Emergency",
+}
 
 export default function SettingsPage() {
   const admin = useCan("admin")
   const billing = useCan("billing")
   // A server with its own accounts sets its sign-in rules here and keeps the rest in its settings file.
   const own = useFeature("own_accounts")
-  const tabs = [...(admin ? (["operators"] as const) : []), ...(admin && own ? (["sign-in", "file"] as const) : []), ...(billing ? (["plans"] as const) : []), "me" as const, ...(admin ? (["emergency"] as const) : [])]
+  const tabs = [
+    ...(admin ? (["operators"] as const) : []),
+    ...(admin && own ? (["sign-in", "file"] as const) : []),
+    ...(billing ? (["plans"] as const) : []),
+    "me" as const,
+    ...(admin ? (["emergency"] as const) : []),
+  ]
   const [tab, setTab] = useTab(tabs)
   return (
     <Page title="Settings">
-      <Tabbed label="Settings" value={tab} onChange={setTab} ahead={ahead} tabs={tabs.map((id) => ({ id, title: id === "emergency" && own ? "Maintenance" : titles[id] }))}>
-        {tab === "operators" ? <Operators /> : tab === "sign-in" ? <SignIn /> : tab === "file" ? <SettingsFile /> : tab === "plans" ? <Plans /> : tab === "me" ? <MySignIn /> : (
+      <Tabbed
+        label="Settings"
+        value={tab}
+        onChange={setTab}
+        ahead={ahead}
+        tabs={tabs.map((id) => ({ id, title: id === "emergency" && own ? "Maintenance" : titles[id] }))}
+      >
+        {tab === "operators" ? (
+          <Operators />
+        ) : tab === "sign-in" ? (
+          <SignIn />
+        ) : tab === "file" ? (
+          <SettingsFile />
+        ) : tab === "plans" ? (
+          <Plans />
+        ) : tab === "me" ? (
+          <MySignIn />
+        ) : (
           <>
             <Maintenance />
             <Emergency />

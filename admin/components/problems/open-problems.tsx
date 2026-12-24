@@ -34,7 +34,8 @@ export function OpenProblems() {
         <StuckWork />
       </>
     )
-  if (query.isError && !query.data) return <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
+  if (query.isError && !query.data)
+    return <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
   const data = query.data
   if (data && !data.configured)
     return (
@@ -54,8 +55,15 @@ export function OpenProblems() {
       <InstallationProblems />
       <Panel title="Open now">
         <ul className="border-t border-divider" data-problems={data?.open.length}>
-          {!data && [0, 1, 2].map((n) => <li key={n} className={row}><Skeleton className="h-8 w-72 max-w-full" /></li>)}
-          {data?.open.map((p) => <Open key={p.seq} p={p} tell={() => setTelling(p)} />)}
+          {!data &&
+            [0, 1, 2].map((n) => (
+              <li key={n} className={row}>
+                <Skeleton className="h-8 w-72 max-w-full" />
+              </li>
+            ))}
+          {data?.open.map((p) => (
+            <Open key={p.seq} p={p} tell={() => setTelling(p)} />
+          ))}
           {data?.open.length === 0 && <li className={cn(row, "text-muted-foreground")}>Nothing is wrong right now.</li>}
         </ul>
       </Panel>
@@ -76,7 +84,9 @@ export function OpenProblems() {
               <li key={p.seq} className={row}>
                 <LevelDot tone="ok" />
                 <What p={p} />
-                <span className="shrink-0 text-xs text-muted-foreground">Lasted {lasted((p.ended ?? data.now) - p.since)}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  Lasted {lasted((p.ended ?? data.now) - p.since)}
+                </span>
               </li>
             ))}
           </ul>
@@ -120,8 +130,26 @@ function Open({ p, tell }: { p: Problem; tell: () => void }) {
         label={`Actions for ${p.title}`}
         actions={[
           { key: "tell", label: "Tell users", icon: MegaphoneIcon, onSelect: tell },
-          ...(p.link ? [{ key: "open", label: "Open the report", icon: ArrowSquareOutIcon, onSelect: () => void window.open(p.link, "_blank", "noopener") }] : []),
-          ...(p.level !== "later" ? [{ key: "mute", label: p.muted ? "Send mails again" : "Stop mails", icon: p.muted ? BellIcon : BellSlashIcon, onSelect: () => mute.mutate() }] : []),
+          ...(p.link
+            ? [
+                {
+                  key: "open",
+                  label: "Open the report",
+                  icon: ArrowSquareOutIcon,
+                  onSelect: () => void window.open(p.link, "_blank", "noopener"),
+                },
+              ]
+            : []),
+          ...(p.level !== "later"
+            ? [
+                {
+                  key: "mute",
+                  label: p.muted ? "Send mails again" : "Stop mails",
+                  icon: p.muted ? BellIcon : BellSlashIcon,
+                  onSelect: () => mute.mutate(),
+                },
+              ]
+            : []),
         ]}
       />
     </li>
@@ -147,7 +175,9 @@ function Watch({ w, now }: { w: Watched; now: number }) {
               {r.name}
               {r.note && <span className="text-xs text-muted-foreground">{r.note}</span>}
             </span>
-            <span className="shrink-0 text-xs text-muted-foreground">{r.seen === null ? "Never" : now - r.seen < 60_000 ? "Now" : <Time iso={iso(r.seen)} relative />}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {r.seen === null ? "Never" : now - r.seen < 60_000 ? "Now" : <Time iso={iso(r.seen)} relative />}
+            </span>
           </li>
         ))}
       </ul>

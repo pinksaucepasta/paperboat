@@ -17,10 +17,27 @@ import { formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
 import { useUrlParam } from "@/lib/url-state"
 
-type Row = { key: string; at: string; title: string; below?: string; place: "notice" | "banner" | "mail"; state: string; audience: { kind: string; value: string }; reached: string; item?: Announcement; until?: string }
+type Row = {
+  key: string
+  at: string
+  title: string
+  below?: string
+  place: "notice" | "banner" | "mail"
+  state: string
+  audience: { kind: string; value: string }
+  reached: string
+  item?: Announcement
+  until?: string
+}
 
 const places = { notice: "Bell", banner: "Banner", mail: "Mail" }
-const states: Record<string, string> = { scheduled: "Starts later", live: "Shown now", ended: "Ended", retracted: "Taken back", sent: "Sent" }
+const states: Record<string, string> = {
+  scheduled: "Starts later",
+  live: "Shown now",
+  ended: "Ended",
+  retracted: "Taken back",
+  sent: "Sent",
+}
 
 const ofConsole = (a: Announcement): Row => ({
   key: a.id,
@@ -34,7 +51,16 @@ const ofConsole = (a: Announcement): Row => ({
   item: a,
   until: a.ends_at,
 })
-const ofMail = (m: Mail): Row => ({ key: m.id ?? m.subject, at: m.created_at ?? "", title: m.subject, below: `${mailKinds[m.kind] ?? "Notice"}${m.late ? ", sent late" : ""}`, place: "mail", state: "sent", audience: { kind: m.audience_kind, value: m.audience_value ?? "" }, reached: `${formatCount(m.recipients)} sent` })
+const ofMail = (m: Mail): Row => ({
+  key: m.id ?? m.subject,
+  at: m.created_at ?? "",
+  title: m.subject,
+  below: `${mailKinds[m.kind] ?? "Notice"}${m.late ? ", sent late" : ""}`,
+  place: "mail",
+  state: "sent",
+  audience: { kind: m.audience_kind, value: m.audience_value ?? "" },
+  reached: `${formatCount(m.recipients)} sent`,
+})
 
 const actionsFor = ({ item }: Row): RowAction[] =>
   !item || item.state === "retracted" || item.state === "ended"
@@ -45,7 +71,19 @@ const actionsFor = ({ item }: Row): RowAction[] =>
           key: "retract",
           label: "Take back",
           destructive: true,
-          dialog: (c) => <ActionDialog {...c} title={`Take back “${item.title}”?`} description="It disappears for everyone at once and can’t be shown again." target={item.id} destructive submitLabel="Take back" run={(h) => operatorAction("POST", `/v1/admin/announcements/${encodeURIComponent(item.id)}/retract`, h, {})} />,
+          dialog: (c) => (
+            <ActionDialog
+              {...c}
+              title={`Take back “${item.title}”?`}
+              description="It disappears for everyone at once and can’t be shown again."
+              target={item.id}
+              destructive
+              submitLabel="Take back"
+              run={(h) =>
+                operatorAction("POST", `/v1/admin/announcements/${encodeURIComponent(item.id)}/retract`, h, {})
+              }
+            />
+          ),
         },
       ]
 
@@ -59,15 +97,29 @@ export default function AnnouncementsPage() {
   const failed = [shown, mails].find((q) => q.isError && !q.data)
   const rows =
     shown.data && mails.data
-      ? [...shown.data.map(ofConsole), ...mails.data.map(ofMail)].filter((r) => (!place || r.place === place) && (!state || r.state === state)).sort((a, b) => b.at.localeCompare(a.at))
+      ? [...shown.data.map(ofConsole), ...mails.data.map(ofMail)]
+          .filter((r) => (!place || r.place === place) && (!state || r.state === state))
+          .sort((a, b) => b.at.localeCompare(a.at))
       : undefined
   return (
     <Page title="Announcements">
       <div className="flex flex-col gap-3">
         <ListToolbar
           filters={[
-            { key: "where", label: "Where", value: place || undefined, onChange: (v) => setPlace(v ?? ""), options: places },
-            { key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: states },
+            {
+              key: "where",
+              label: "Where",
+              value: place || undefined,
+              onChange: (v) => setPlace(v ?? ""),
+              options: places,
+            },
+            {
+              key: "state",
+              label: "State",
+              value: state || undefined,
+              onChange: (v) => setState(v ?? ""),
+              options: states,
+            },
           ]}
         >
           <Button size="lg" onClick={() => setAdding(true)}>
@@ -86,7 +138,11 @@ export default function AnnouncementsPage() {
               { header: "Announcement", cell: (r) => <Name title={r.title} /> },
               { header: "Text", className: "hidden w-48 2xl:table-cell", cell: (r) => r.below },
               { header: "Where", className: "hidden w-24 sm:table-cell", cell: (r) => places[r.place] },
-              { header: "Who gets it", className: "hidden w-44 md:table-cell", cell: (r) => <AudienceName {...r.audience} /> },
+              {
+                header: "Who gets it",
+                className: "hidden w-44 md:table-cell",
+                cell: (r) => <AudienceName {...r.audience} />,
+              },
               { header: "Reached", className: "hidden w-32 lg:table-cell", cell: (r) => r.reached },
               {
                 header: "State",

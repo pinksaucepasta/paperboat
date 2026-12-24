@@ -24,8 +24,11 @@ function useCapacity(enabled: boolean) {
     refetchInterval: 30_000,
     queryFn: async ({ signal }) => {
       const all = await api<Capacity>("/v1/admin/infrastructure/capacity?limit=100", signal)
-      for (let after = all.next_after; after && all.items.length < 1000; ) {
-        const page = await api<Capacity>(`/v1/admin/infrastructure/capacity?limit=100&after=${encodeURIComponent(after)}`, signal)
+      for (let after = all.next_after; after && all.items.length < 1000;) {
+        const page = await api<Capacity>(
+          `/v1/admin/infrastructure/capacity?limit=100&after=${encodeURIComponent(after)}`,
+          signal,
+        )
         all.items.push(...page.items)
         after = page.next_after
       }
@@ -39,7 +42,8 @@ export function NodeLoad({ nodes }: { nodes: { id: string; roles: string[] }[] }
   const allowed = useCan("operate")
   const report = useCapacity(allowed)
   if (!allowed) return null
-  if (report.isError && !report.data) return <ErrorBlock what="the load" error={report.error} retry={() => report.refetch()} />
+  if (report.isError && !report.data)
+    return <ErrorBlock what="the load" error={report.error} retry={() => report.refetch()} />
   if (!report.data) return null
   const { thresholds, items } = report.data
   // Tunnels first, as under Runs.
@@ -51,8 +55,19 @@ export function NodeLoad({ nodes }: { nodes: { id: string; roles: string[] }[] }
     // [label, value, the value it is warned at, the server's warnings about it]
     const rows: [string, string, string | false, string[]][] = []
     if (load.cpu_sustained_percent !== undefined)
-      rows.push(["Processor", `${Math.round(load.cpu_sustained_percent)}%`, !relay && `warning at ${thresholds.edge_cpu_warn_percent}%`, ["edge_cpu_high"]])
-    if (load.rss_bytes !== undefined) rows.push(["Memory", formatBytes(load.rss_bytes), relay && `warning at ${formatBytes(thresholds.relay_rss_warn_bytes)}`, ["relay_memory_high"]])
+      rows.push([
+        "Processor",
+        `${Math.round(load.cpu_sustained_percent)}%`,
+        !relay && `warning at ${thresholds.edge_cpu_warn_percent}%`,
+        ["edge_cpu_high"],
+      ])
+    if (load.rss_bytes !== undefined)
+      rows.push([
+        "Memory",
+        formatBytes(load.rss_bytes),
+        relay && `warning at ${formatBytes(thresholds.relay_rss_warn_bytes)}`,
+        ["relay_memory_high"],
+      ])
     if (load.connections !== undefined) rows.push(["Connections", formatCount(load.connections), false, []])
     if (load.bytes_today !== undefined) rows.push(["Traffic today", formatBytes(load.bytes_today), false, []])
     if (load.bytes_month !== undefined)
@@ -62,7 +77,8 @@ export function NodeLoad({ nodes }: { nodes: { id: string; roles: string[] }[] }
         `warning at ${formatBytes(thresholds.monthly_traffic_bytes * thresholds.traffic_warn_fraction)} of ${formatBytes(thresholds.monthly_traffic_bytes)}`,
         ["traffic_allowance_high", "traffic_allowance_exceeded"],
       ])
-    const about = (codes: string[]): Warning | undefined => load.warnings.find((warning) => codes.includes(warning.code))
+    const about = (codes: string[]): Warning | undefined =>
+      load.warnings.find((warning) => codes.includes(warning.code))
     const rest = load.warnings.filter((warning) => !rows.some((row) => row[3].includes(warning.code)))
     return (
       <PanelSection key={node.id} title={relay ? "Relay load" : "Tunnel load"}>
@@ -76,7 +92,14 @@ export function NodeLoad({ nodes }: { nodes: { id: string; roles: string[] }[] }
                 <dd className="text-right tabular-nums">
                   {/* The icon is inline text, so the value keeps its label's baseline. */}
                   <span className={level?.tone}>
-                    {level && <level.Icon weight="fill" className="mr-1.5 inline size-4 align-text-bottom" role="img" aria-label={level.name} />}
+                    {level && (
+                      <level.Icon
+                        weight="fill"
+                        className="mr-1.5 inline size-4 align-text-bottom"
+                        role="img"
+                        aria-label={level.name}
+                      />
+                    )}
                     {value}
                   </span>
                   {limit && <span className="block text-xs text-muted-foreground">{limit}</span>}
@@ -86,7 +109,10 @@ export function NodeLoad({ nodes }: { nodes: { id: string; roles: string[] }[] }
           })}
         </dl>
         {rest.map((warning) => (
-          <p key={warning.code} className={warning.severity === "critical" ? "text-destructive" : "text-muted-foreground"}>
+          <p
+            key={warning.code}
+            className={warning.severity === "critical" ? "text-destructive" : "text-muted-foreground"}
+          >
             {warning.message}
           </p>
         ))}

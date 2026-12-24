@@ -26,7 +26,13 @@ export function SearchDialog(props: Box) {
 /** The box alone. Its content is mounted per opening. */
 export function SearchBox({ open, onOpenChange, description, children }: Box) {
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search" description={description} className="top-2 sm:top-[12vh] sm:max-w-xl">
+    <CommandDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Search"
+      description={description}
+      className="top-2 sm:top-[12vh] sm:max-w-xl"
+    >
       {open && children}
     </CommandDialog>
   )
@@ -82,5 +88,7 @@ export function SearchRow({
 /** What tells a row from its namesakes, on the right; it gives way to the name first. */
 export function SearchAside({ children }: { children?: React.ReactNode }) {
   if (!children) return null
-  return <span className="ml-auto max-w-1/2 shrink-0 truncate text-xs font-normal text-muted-foreground">{children}</span>
+  return (
+    <span className="ml-auto max-w-1/2 shrink-0 truncate text-xs font-normal text-muted-foreground">{children}</span>
+  )
 }

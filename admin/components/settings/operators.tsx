@@ -28,7 +28,8 @@ const roles: Record<Role, { label: string; detail: string }> = {
 const pathOf = (o: Operator, action: string) => `/v1/admin/operators/${encodeURIComponent(o.id)}/${action}`
 
 /** The link an invited operator opens; what follows the # never reaches a server or its logs. */
-const linkOf = (email: string, token: string) => `${window.location.origin}/login#${new URLSearchParams({ invite: token, email })}`
+const linkOf = (email: string, token: string) =>
+  `${window.location.origin}/login#${new URLSearchParams({ invite: token, email })}`
 
 /** Invite an operator, or give one who has not signed in yet (`again`) a new link. */
 function InviteDialog({ again, ...control }: { again?: Operator } & DialogControl) {
@@ -50,7 +51,14 @@ function InviteDialog({ again, ...control }: { again?: Operator } & DialogContro
       {!again && (
         <>
           <TextField label="Email" type="email" value={email} onChange={setEmail} autoComplete="off" />
-          <ChoiceField label="Role" value={role} onChange={setRole} options={Object.entries(roles).filter(([value]) => value !== "billing" || sells).map(([value, r]) => ({ value, ...r }))} />
+          <ChoiceField
+            label="Role"
+            value={role}
+            onChange={setRole}
+            options={Object.entries(roles)
+              .filter(([value]) => value !== "billing" || sells)
+              .map(([value, r]) => ({ value, ...r }))}
+          />
         </>
       )}
     </ActionDialog>
@@ -62,13 +70,30 @@ function EndSessionsDialog({ operator: o, ...control }: { operator: Operator } &
   const sessions = useAllPages<Schemas["OperatorSession"]>(pathOf(o, "sessions"), "sessions")
   const time = useTimeFormat()
   return (
-    <ActionDialog {...control} title={`Sign out ${operatorName(o)}?`} description="They can sign in again." target={o.id} destructive reason submitLabel="Sign out" run={(h) => operatorAction("POST", pathOf(o, "sessions/revoke"), h, { session_id: session })}>
+    <ActionDialog
+      {...control}
+      title={`Sign out ${operatorName(o)}?`}
+      description="They can sign in again."
+      target={o.id}
+      destructive
+      reason
+      submitLabel="Sign out"
+      run={(h) => operatorAction("POST", pathOf(o, "sessions/revoke"), h, { session_id: session })}
+    >
       {sessions.isError ? (
         <ErrorBlock what="where they are signed in" error={sessions.error} retry={() => sessions.refetch()} />
       ) : !sessions.data ? (
         <Skeleton className="h-9 w-full" />
       ) : (
-        <ChoiceField label="Where" value={session} onChange={setSession} options={[{ value: "all", label: "Everywhere" }, ...sessions.data.map((s) => ({ value: s.id, label: `Signed in ${time.dateTime(s.created_at)}` }))]} />
+        <ChoiceField
+          label="Where"
+          value={session}
+          onChange={setSession}
+          options={[
+            { value: "all", label: "Everywhere" },
+            ...sessions.data.map((s) => ({ value: s.id, label: `Signed in ${time.dateTime(s.created_at)}` })),
+          ]}
+        />
       )}
     </ActionDialog>
   )
@@ -77,18 +102,65 @@ function EndSessionsDialog({ operator: o, ...control }: { operator: Operator } &
 function actionsFor(o: Operator, mine: boolean): RowAction[] {
   const copy = copyAction("email", o.email)
   if (mine) return [copy]
-  if (o.status === "disabled") return [copy, { key: "enable", label: "Let in again", dialog: (c) => <ActionDialog {...c} title={`Let ${operatorName(o)} in again?`} description="They can sign in again." target={o.id} submitLabel="Let in" run={(h) => operatorAction("POST", pathOf(o, "enable"), h, {})} /> }]
+  if (o.status === "disabled")
+    return [
+      copy,
+      {
+        key: "enable",
+        label: "Let in again",
+        dialog: (c) => (
+          <ActionDialog
+            {...c}
+            title={`Let ${operatorName(o)} in again?`}
+            description="They can sign in again."
+            target={o.id}
+            submitLabel="Let in"
+            run={(h) => operatorAction("POST", pathOf(o, "enable"), h, {})}
+          />
+        ),
+      },
+    ]
   return [
     copy,
-    ...(o.invited ? [{ key: "link", label: "New link", icon: LinkIcon, dialog: (c) => <InviteDialog {...c} again={o} /> } satisfies RowAction] : []),
-    ...(o.live_sessions > 0 ? [{ key: "sessions", label: "Sign out", destructive: true, dialog: (c) => <EndSessionsDialog {...c} operator={o} /> } satisfies RowAction] : []),
+    ...(o.invited
+      ? [
+          {
+            key: "link",
+            label: "New link",
+            icon: LinkIcon,
+            dialog: (c) => <InviteDialog {...c} again={o} />,
+          } satisfies RowAction,
+        ]
+      : []),
+    ...(o.live_sessions > 0
+      ? [
+          {
+            key: "sessions",
+            label: "Sign out",
+            destructive: true,
+            dialog: (c) => <EndSessionsDialog {...c} operator={o} />,
+          } satisfies RowAction,
+        ]
+      : []),
     ...(o.mfa_enrolled
       ? [
           {
             key: "authenticator",
             label: "Reset authenticator",
             destructive: true,
-            dialog: (c) => <ActionDialog {...c} title={`Reset the authenticator of ${operatorName(o)}?`} description="They are signed out and set up a new one with their password. Make sure it is really them who asks." target={o.id} destructive reason confirmName={o.email} submitLabel="Reset" run={(h) => operatorAction("POST", pathOf(o, "mfa-reset"), h, {})} />,
+            dialog: (c) => (
+              <ActionDialog
+                {...c}
+                title={`Reset the authenticator of ${operatorName(o)}?`}
+                description="They are signed out and set up a new one with their password. Make sure it is really them who asks."
+                target={o.id}
+                destructive
+                reason
+                confirmName={o.email}
+                submitLabel="Reset"
+                run={(h) => operatorAction("POST", pathOf(o, "mfa-reset"), h, {})}
+              />
+            ),
           } satisfies RowAction,
         ]
       : []),
@@ -96,7 +168,19 @@ function actionsFor(o: Operator, mine: boolean): RowAction[] {
       key: "disable",
       label: "Shut out",
       destructive: true,
-      dialog: (c) => <ActionDialog {...c} title={`Shut out ${operatorName(o)}?`} description="They are signed out now and can’t sign in. You can let them in again." target={o.id} destructive reason confirmName={o.email} submitLabel="Shut out" run={(h) => operatorAction("POST", pathOf(o, "disable"), h, {})} />,
+      dialog: (c) => (
+        <ActionDialog
+          {...c}
+          title={`Shut out ${operatorName(o)}?`}
+          description="They are signed out now and can’t sign in. You can let them in again."
+          target={o.id}
+          destructive
+          reason
+          confirmName={o.email}
+          submitLabel="Shut out"
+          run={(h) => operatorAction("POST", pathOf(o, "disable"), h, {})}
+        />
+      ),
     },
   ]
 }
@@ -126,16 +210,41 @@ export function Operators() {
             cell: (o) => (
               <Name
                 title={operatorName(o)}
-                mark={<span className="trim-cap shrink-0 text-xs text-muted-foreground">{o.email === me?.email ? "You" : o.status === "disabled" ? "" : o.invited ? "Invited" : !o.mfa_enrolled ? "No authenticator" : ""}</span>}
+                mark={
+                  <span className="shrink-0 text-xs text-muted-foreground trim-cap">
+                    {o.email === me?.email
+                      ? "You"
+                      : o.status === "disabled"
+                        ? ""
+                        : o.invited
+                          ? "Invited"
+                          : !o.mfa_enrolled
+                            ? "No authenticator"
+                            : ""}
+                  </span>
+                }
                 state={o.status === "disabled" ? { label: "Shut out" } : undefined}
               />
             ),
           },
           { header: "Email", className: "hidden w-64 lg:table-cell", cell: (o) => o.email },
           { header: "Role", className: "w-32", cell: (o) => roles[o.role].label },
-          { header: "Signed in", className: "hidden w-32 md:table-cell", cell: (o) => (o.live_sessions === 0 ? "Nowhere" : o.live_sessions === 1 ? "In 1 place" : `In ${o.live_sessions} places`) },
-          { header: "Last seen", className: "hidden w-36 sm:table-cell", cell: (o) => (o.last_sign_in_at ? <Time iso={o.last_sign_in_at} relative /> : "Never") },
-          { header: "Added", className: "hidden w-36 lg:table-cell", cell: (o) => <Time iso={o.created_at} relative /> },
+          {
+            header: "Signed in",
+            className: "hidden w-32 md:table-cell",
+            cell: (o) =>
+              o.live_sessions === 0 ? "Nowhere" : o.live_sessions === 1 ? "In 1 place" : `In ${o.live_sessions} places`,
+          },
+          {
+            header: "Last seen",
+            className: "hidden w-36 sm:table-cell",
+            cell: (o) => (o.last_sign_in_at ? <Time iso={o.last_sign_in_at} relative /> : "Never"),
+          },
+          {
+            header: "Added",
+            className: "hidden w-36 lg:table-cell",
+            cell: (o) => <Time iso={o.created_at} relative />,
+          },
         ]}
       />
       {inviting && <InviteDialog open onOpenChange={setInviting} />}

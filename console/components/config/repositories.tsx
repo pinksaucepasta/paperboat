@@ -69,11 +69,18 @@ export function ConfigRepositories() {
             className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm"
           >
             <div className="flex min-w-0 flex-1 items-center gap-4">
-              <span className="min-w-0 truncate font-medium sm:flex-1" title={repository.display_name || repository.external_ref}>
+              <span
+                className="min-w-0 truncate font-medium sm:flex-1"
+                title={repository.display_name || repository.external_ref}
+              >
                 {repository.display_name || repository.external_ref}
               </span>
               <span className="min-w-0 flex-1 truncate text-muted-foreground max-sm:hidden">
-                {repository.provider === "github" ? "GitHub" : repository.display_name ? repository.external_ref : "Git"}
+                {repository.provider === "github"
+                  ? "GitHub"
+                  : repository.display_name
+                    ? repository.external_ref
+                    : "Git"}
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-4">
@@ -157,7 +164,9 @@ export function ConnectDialog({ onClose, url, branch }: { onClose: () => void; u
             }
             onDone={done}
           />
-        ) : <GitUrlForm url={url} branch={branch} onDone={done} onCancel={onClose} />}
+        ) : (
+          <GitUrlForm url={url} branch={branch} onDone={done} onCancel={onClose} />
+        )}
       </DialogContent>
     </Dialog>
   )
@@ -323,7 +332,9 @@ function GitUrlForm(props: { url?: string; branch?: string; onDone: () => void; 
         <Input id="repository-url" autoFocus value={url} onChange={(event) => setUrl(event.target.value)} />
       </Field>
       <Field className="gap-1.5">
-        <FieldName htmlFor="repository-name" optional>Name</FieldName>
+        <FieldName htmlFor="repository-name" optional>
+          Name
+        </FieldName>
         <Input id="repository-name" value={name} onChange={(event) => setName(event.target.value)} />
       </Field>
       <Field className="gap-1.5">

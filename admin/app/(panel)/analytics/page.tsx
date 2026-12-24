@@ -17,7 +17,15 @@ import { useTimeFormat } from "@/lib/use-time-format"
 type Site = Data<"/v1/admin/analytics/site">
 type Console = Data<"/v1/admin/analytics/console">
 
-const features: Record<string, string> = { terminal: "Terminal", exec: "Commands", ssh: "SSH", transfer: "File transfers", tunnel: "Tunnels", env: "ENV", recipe: "Recipes" }
+const features: Record<string, string> = {
+  terminal: "Terminal",
+  exec: "Commands",
+  ssh: "SSH",
+  transfer: "File transfers",
+  tunnel: "Tunnels",
+  env: "ENV",
+  recipe: "Recipes",
+}
 const periods = { "7": "7 days", "30": "30 days", "90": "90 days" }
 const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 
@@ -26,7 +34,13 @@ type Series = { day: string; value: number }[]
 /** Days as the analytics service counts them; noon keeps the date in every zone. */
 function useBars() {
   const time = useTimeFormat()
-  return (series: Series, unit: string): Bar[] => series.map(({ day, value }) => ({ key: day, label: time.date(`${day}T12:00:00Z`, "day"), value, text: `${formatCount(value)} ${unit}` }))
+  return (series: Series, unit: string): Bar[] =>
+    series.map(({ day, value }) => ({
+      key: day,
+      label: time.date(`${day}T12:00:00Z`, "day"),
+      value,
+      text: `${formatCount(value)} ${unit}`,
+    }))
 }
 
 export default function AnalyticsPage() {
@@ -54,7 +68,23 @@ export default function AnalyticsPage() {
           ]}
         />
         <div {...tabPanelProps(app)} className="flex min-w-0 flex-col gap-8">
-          <View key={app} app={app} days={days} period={<FilterChip filter={{ key: "period", label: "Last", value: days, onChange: (v) => setDays(v ?? "30"), required: true, options: periods }} />} />
+          <View
+            key={app}
+            app={app}
+            days={days}
+            period={
+              <FilterChip
+                filter={{
+                  key: "period",
+                  label: "Last",
+                  value: days,
+                  onChange: (v) => setDays(v ?? "30"),
+                  required: true,
+                  options: periods,
+                }}
+              />
+            }
+          />
         </div>
       </div>
     </Page>
@@ -62,10 +92,19 @@ export default function AnalyticsPage() {
 }
 
 function View({ app, days, period }: { app: "site" | "console"; days: string; period: React.ReactNode }) {
-  const site = useApiQuery<Site>(["analytics", "site", days], app === "site" ? `/v1/admin/analytics/site?days=${days}` : null, 300_000)
-  const product = useApiQuery<Console>(["analytics", "console", days], `/v1/admin/analytics/console?days=${days}`, 300_000)
+  const site = useApiQuery<Site>(
+    ["analytics", "site", days],
+    app === "site" ? `/v1/admin/analytics/site?days=${days}` : null,
+    300_000,
+  )
+  const product = useApiQuery<Console>(
+    ["analytics", "console", days],
+    `/v1/admin/analytics/console?days=${days}`,
+    300_000,
+  )
   const query = app === "site" ? site : product
-  if (query.isError && !query.data) return <ErrorBlock what="analytics" error={query.error} retry={() => query.refetch()} />
+  if (query.isError && !query.data)
+    return <ErrorBlock what="analytics" error={query.error} retry={() => query.refetch()} />
   const data = query.data
   const failed = Object.keys(data?.errors ?? {})
   return (
@@ -79,7 +118,12 @@ function View({ app, days, period }: { app: "site" | "console"; days: string; pe
               Updated <Time iso={data.observed_at} relative />
             </span>
             {data.url && (
-              <a href={data.url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:text-foreground hover:underline">
+              <a
+                href={data.url}
+                target="_blank"
+                rel="noreferrer"
+                className="underline-offset-4 hover:text-foreground hover:underline"
+              >
                 Open in PostHog
               </a>
             )}
@@ -88,10 +132,17 @@ function View({ app, days, period }: { app: "site" | "console"; days: string; pe
       </div>
       {failed.length > 0 && (
         <p role="alert" className="rounded-lg bg-warning/10 px-4 py-3 text-sm">
-          PostHog didn’t answer for: {failed.map((name) => name.replaceAll("_", " ")).join(", ")}. Try again in a few minutes.
+          PostHog didn’t answer for: {failed.map((name) => name.replaceAll("_", " ")).join(", ")}. Try again in a few
+          minutes.
         </p>
       )}
-      {!data ? <Loading /> : app === "site" ? <Website d={data as Site} product={product.data} /> : <Product d={data as Console} />}
+      {!data ? (
+        <Loading />
+      ) : app === "site" ? (
+        <Website d={data as Site} product={product.data} />
+      ) : (
+        <Product d={data as Console} />
+      )}
     </>
   )
 }
@@ -112,8 +163,32 @@ function Website({ d, product }: { d: Site; product?: Console }) {
     <>
       <Metrics
         metrics={[
-          { id: "visits", title: "Visits", counts: "Browser tabs that opened the website", ...d.visitors, chart: { title: "Visits per day", bars: bars(d.daily.map((r) => ({ day: r.day, value: r.visitors })), "visits") } },
-          { id: "signups", title: "New accounts", counts: "People who finished signing up", ...d.signups, chart: { title: "New accounts per day", bars: bars(d.daily.map((r) => ({ day: r.day, value: r.signups })), "new") } },
+          {
+            id: "visits",
+            title: "Visits",
+            counts: "Browser tabs that opened the website",
+            ...d.visitors,
+            chart: {
+              title: "Visits per day",
+              bars: bars(
+                d.daily.map((r) => ({ day: r.day, value: r.visitors })),
+                "visits",
+              ),
+            },
+          },
+          {
+            id: "signups",
+            title: "New accounts",
+            counts: "People who finished signing up",
+            ...d.signups,
+            chart: {
+              title: "New accounts per day",
+              bars: bars(
+                d.daily.map((r) => ({ day: r.day, value: r.signups })),
+                "new",
+              ),
+            },
+          },
         ]}
       />
       {product && product.funnel.length > 0 && (
@@ -122,15 +197,41 @@ function Website({ d, product }: { d: Site; product?: Console }) {
           info="Everyone who signed up in this period, and how far they have come since, also after the period."
           steps={[
             { title: "Visited the website", count: d.visitors.value },
-            ...product.funnel.map((s, index) => ({ title: ["Signed up", "Added a machine", "Used it"][index] ?? s.step, count: s.count })),
+            ...product.funnel.map((s, index) => ({
+              title: ["Signed up", "Added a machine", "Used it"][index] ?? s.step,
+              count: s.count,
+            })),
           ]}
         />
       )}
       <div className="grid gap-x-10 gap-y-8 md:grid-cols-2">
         <TopList title="Pages" info="Visits that opened the page." empty="No visits yet." rows={d.pages} />
-        <TopList title="Sources" info="The site a visit came from, and how many of its visits clicked sign up." empty="No visits yet." rows={d.referrers.map((r) => ({ name: sourceName(r.name), count: r.visitors, note: r.signup_clicks > 0 ? `${r.signup_clicks} to sign-up` : undefined }))} />
-        <TopList title="Countries" info="Where the visits came from." empty="No visits yet." rows={d.countries.map((r) => ({ name: countryName(r.name), count: r.count }))} />
-        <TopList title="Campaigns" info="Visits through a link with a campaign name (utm_campaign)." empty="No campaign links were used." rows={d.campaigns.map((r) => ({ name: r.name, count: r.visitors, note: r.signup_clicks > 0 ? `${r.signup_clicks} to sign-up` : undefined }))} />
+        <TopList
+          title="Sources"
+          info="The site a visit came from, and how many of its visits clicked sign up."
+          empty="No visits yet."
+          rows={d.referrers.map((r) => ({
+            name: sourceName(r.name),
+            count: r.visitors,
+            note: r.signup_clicks > 0 ? `${r.signup_clicks} to sign-up` : undefined,
+          }))}
+        />
+        <TopList
+          title="Countries"
+          info="Where the visits came from."
+          empty="No visits yet."
+          rows={d.countries.map((r) => ({ name: countryName(r.name), count: r.count }))}
+        />
+        <TopList
+          title="Campaigns"
+          info="Visits through a link with a campaign name (utm_campaign)."
+          empty="No campaign links were used."
+          rows={d.campaigns.map((r) => ({
+            name: r.name,
+            count: r.visitors,
+            note: r.signup_clicks > 0 ? `${r.signup_clicks} to sign-up` : undefined,
+          }))}
+        />
       </div>
     </>
   )
@@ -139,14 +240,50 @@ function Website({ d, product }: { d: Site; product?: Console }) {
 function Product({ d }: { d: Console }) {
   const bars = useBars()
   const stay = d.retention
-  const active = { title: "Active people per day", bars: bars(d.daily.map((r) => ({ day: r.day, value: r.active })), "active") }
+  const active = {
+    title: "Active people per day",
+    bars: bars(
+      d.daily.map((r) => ({ day: r.day, value: r.active })),
+      "active",
+    ),
+  }
   return (
     <>
       <Metrics
         metrics={[
-          { id: "day", title: "Active today", counts: "Used Paperboat in the last 24 hours", ...d.daily_active, chart: active },
-          { id: "week", title: "Active this week", counts: "Used Paperboat in the last 7 days", ...d.weekly_active, chart: { title: "Active people per week", bars: bars(d.weekly.map((r) => ({ day: r.name, value: r.count })), "active in the week") } },
-          { id: "paid", title: "New paying customers", counts: "Finished a checkout in this period", ...d.paid, chart: { title: "New paying customers per day", bars: bars(d.daily.map((r) => ({ day: r.day, value: r.paid })), "new") } },
+          {
+            id: "day",
+            title: "Active today",
+            counts: "Used Paperboat in the last 24 hours",
+            ...d.daily_active,
+            chart: active,
+          },
+          {
+            id: "week",
+            title: "Active this week",
+            counts: "Used Paperboat in the last 7 days",
+            ...d.weekly_active,
+            chart: {
+              title: "Active people per week",
+              bars: bars(
+                d.weekly.map((r) => ({ day: r.name, value: r.count })),
+                "active in the week",
+              ),
+            },
+          },
+          {
+            id: "paid",
+            title: "New paying customers",
+            counts: "Finished a checkout in this period",
+            ...d.paid,
+            chart: {
+              title: "New paying customers per day",
+              bars: bars(
+                d.daily.map((r) => ({ day: r.day, value: r.paid })),
+                "new",
+              ),
+            },
+          },
         ]}
       />
       <div className="grid gap-x-10 gap-y-8 md:grid-cols-2">
@@ -154,23 +291,38 @@ function Product({ d }: { d: Console }) {
           title="What they use"
           info={`Of the ${formatCount(d.active_accounts)} people active in this period, how many used each.`}
           empty="Nothing used yet."
-          rows={d.adoption.filter((a) => features[a.name]).sort((a, b) => b.count - a.count).map((a) => ({ name: features[a.name], count: a.count, note: `${share(a.count, d.active_accounts)}%` }))}
+          rows={d.adoption
+            .filter((a) => features[a.name])
+            .sort((a, b) => b.count - a.count)
+            .map((a) => ({ name: features[a.name], count: a.count, note: `${share(a.count, d.active_accounts)}%` }))}
         />
-        <Panel title="Do they stay" info="People who signed up at least a week ago in this period and were still active a week or more later.">
+        <Panel
+          title="Do they stay"
+          info="People who signed up at least a week ago in this period and were still active a week or more later."
+        >
           {stay.size === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">Nobody signed up a week ago or more in this period.</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              Nobody signed up a week ago or more in this period.
+            </p>
           ) : (
             <div className="flex flex-col gap-2 text-sm">
               <span className="flex items-baseline gap-2">
                 <span className="text-2xl font-semibold tabular-nums">{share(stay.retained, stay.size)}%</span>
                 {stay.previous_size > 0 && (
                   <span className="text-xs">
-                    <Change points value={share(stay.retained, stay.size)} previous={share(stay.previous_retained, stay.previous_size)} />
+                    <Change
+                      points
+                      value={share(stay.retained, stay.size)}
+                      previous={share(stay.previous_retained, stay.previous_size)}
+                    />
                   </span>
                 )}
               </span>
               <span className="h-2 overflow-hidden rounded-full bg-surface">
-                <span className="block h-full rounded-full bg-primary/70" style={{ width: `${share(stay.retained, stay.size)}%` }} />
+                <span
+                  className="block h-full rounded-full bg-primary/70"
+                  style={{ width: `${share(stay.retained, stay.size)}%` }}
+                />
               </span>
               <span className="text-muted-foreground">
                 {formatCount(stay.retained)} of {formatCount(stay.size)} still active after a week

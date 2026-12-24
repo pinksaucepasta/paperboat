@@ -69,7 +69,14 @@ export function ShareWithTeam({
           <div className="flex items-center gap-2">
             {others.length > 1 && (
               <div className="min-w-0 flex-1 sm:w-56">
-                <WorkspacePicker id="share-with-team" label="Share with a team" workspaces={others} value={chosen.id} note={() => undefined} onChange={setTeam} />
+                <WorkspacePicker
+                  id="share-with-team"
+                  label="Share with a team"
+                  workspaces={others}
+                  value={chosen.id}
+                  note={() => undefined}
+                  onChange={setTeam}
+                />
               </div>
             )}
             <Button

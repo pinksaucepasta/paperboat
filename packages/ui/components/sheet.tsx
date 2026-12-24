@@ -8,7 +8,11 @@ import { SheetClose, SheetContent as UiSheetContent } from "@/components/ui/shee
 export * from "@/components/ui/sheet"
 
 /** shadcn's sheet with its close button at the controls' height. */
-export function SheetContent({ children, showCloseButton = true, ...props }: React.ComponentProps<typeof UiSheetContent>) {
+export function SheetContent({
+  children,
+  showCloseButton = true,
+  ...props
+}: React.ComponentProps<typeof UiSheetContent>) {
   return (
     <UiSheetContent showCloseButton={false} {...props}>
       {children}

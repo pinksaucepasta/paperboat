@@ -90,7 +90,9 @@ function Editor({ machine, current, onDone }: { machine: Machine; current: Desk;
         inputMode="numeric"
         value={portText}
         // Only a port can be typed, so there is nothing to explain when it is wrong.
-        onChange={(event) => /^\d*$/.test(event.target.value) && Number(event.target.value) <= 65535 && setPortText(event.target.value)}
+        onChange={(event) =>
+          /^\d*$/.test(event.target.value) && Number(event.target.value) <= 65535 && setPortText(event.target.value)
+        }
         aria-invalid={!validPort(port)}
         size={5}
         className={`${inPlaceInput} font-mono text-code md:text-code`}

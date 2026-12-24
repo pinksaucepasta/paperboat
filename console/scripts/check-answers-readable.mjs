@@ -14,17 +14,44 @@ const log = (ok, step, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`)
 }
 const refused = []
-page.on("console", (message) => /couldn’t be read|invalid_response/.test(message.text()) && refused.push(message.text().slice(0, 200)))
-const machines = (await (await ctx.request.get(`${origin}/api/v1/machines?workspace=personal&limit=1`)).json()).data?.items ?? []
-const routes = ["/", "/terminals", "/terminals?view=recordings", "/tunnels", "/files", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network", "/usage", "/logs", "/team", "/access", "/settings", "/billing", "/recipes"]
-if (machines[0]) routes.push(`/machines/${machines[0].id}`, `/terminals?machine=${machines[0].id}`, `/files?machine=${machines[0].id}`)
+page.on(
+  "console",
+  (message) => /couldn’t be read|invalid_response/.test(message.text()) && refused.push(message.text().slice(0, 200)),
+)
+const machines =
+  (await (await ctx.request.get(`${origin}/api/v1/machines?workspace=personal&limit=1`)).json()).data?.items ?? []
+const routes = [
+  "/",
+  "/terminals",
+  "/terminals?view=recordings",
+  "/tunnels",
+  "/files",
+  "/environment",
+  "/environment/vaults",
+  "/environment/settings",
+  "/config",
+  "/network",
+  "/usage",
+  "/logs",
+  "/team",
+  "/access",
+  "/settings",
+  "/billing",
+  "/recipes",
+]
+if (machines[0])
+  routes.push(`/machines/${machines[0].id}`, `/terminals?machine=${machines[0].id}`, `/files?machine=${machines[0].id}`)
 for (const route of routes) {
   refused.length = 0
   await page.goto(origin + route, { waitUntil: "networkidle", timeout: 120000 }).catch(() => {})
   await page.waitForTimeout(2500)
   const text = await page.locator("body").innerText()
   const seen = /answer couldn’t be read/.test(text)
-  log(!seen && !refused.length, `${route} shows no unreadable answer`, seen ? text.match(/\(([^)]*)\)\. Try again/)?.[1] : refused[0])
+  log(
+    !seen && !refused.length,
+    `${route} shows no unreadable answer`,
+    seen ? text.match(/\(([^)]*)\)\. Try again/)?.[1] : refused[0],
+  )
 }
 await browser.close()
 console.log(failed ? `${failed} failed` : "all passed")

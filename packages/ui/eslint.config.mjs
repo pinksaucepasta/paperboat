@@ -4,7 +4,18 @@ import nextVitals from "eslint-config-next/core-web-vitals"
 import nextTs from "eslint-config-next/typescript"
 
 // shadcn's files in components/ui are never edited; what we add is in the wrapper of the same name, and only it imports them.
-const wrapped = ["alert-dialog", "button", "command", "context-menu", "dialog", "input", "input-group", "resizable", "sheet", "toggle-group"]
+const wrapped = [
+  "alert-dialog",
+  "button",
+  "command",
+  "context-menu",
+  "dialog",
+  "input",
+  "input-group",
+  "resizable",
+  "sheet",
+  "toggle-group",
+]
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -31,7 +42,8 @@ const eslintConfig = defineConfig([
           message: "toLocale*String depends on the viewer's locale and zone; use useTimeFormat().",
         },
         {
-          selector: "NewExpression[callee.object.name='Intl'][callee.property.name=/^(DateTimeFormat|RelativeTimeFormat)$/]",
+          selector:
+            "NewExpression[callee.object.name='Intl'][callee.property.name=/^(DateTimeFormat|RelativeTimeFormat)$/]",
           message: "Date formatters belong in lib/format.ts and render through useTimeFormat().",
         },
       ],
@@ -44,7 +56,10 @@ const eslintConfig = defineConfig([
               importNames: ["formatDate", "formatDateStable", "formatDateTime", "formatExact", "formatStable"],
               message: "Use useTimeFormat() so the first render is the same on the server and in the browser.",
             },
-            ...wrapped.map((name) => ({ name: `@/components/ui/${name}`, message: `Import from @/components/${name}.` })),
+            ...wrapped.map((name) => ({
+              name: `@/components/ui/${name}`,
+              message: `Import from @/components/${name}.`,
+            })),
           ],
         },
       ],

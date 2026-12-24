@@ -22,7 +22,8 @@ export const legalPage = (slug: string) => legalPages.find((page) => page.slug =
 
 /** The one address for everything people write to us: the one the server publishes. */
 function contact(): string {
-  if (!supportEmail) throw new Error("The server's client configuration publishes no support_email; the legal pages need it")
+  if (!supportEmail)
+    throw new Error("The server's client configuration publishes no support_email; the legal pages need it")
   return supportEmail
 }
 

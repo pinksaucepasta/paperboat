@@ -23,7 +23,11 @@ const kinds: { kind: Found["kind"]; title: string; href: (found: Found) => strin
 /** What CommandSearch opens, loaded with the first opening. */
 export function CommandSearchBox({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <SearchBox open={open} onOpenChange={onOpenChange} description="Opens a user, team, machine, tunnel, error, region or page">
+    <SearchBox
+      open={open}
+      onOpenChange={onOpenChange}
+      description="Opens a user, team, machine, tunnel, error, region or page"
+    >
       <Results close={() => onOpenChange(false)} />
     </SearchBox>
   )
@@ -37,15 +41,25 @@ function Results({ close }: { close: () => void }) {
   const typed = search.trim()
   const q = useDebounced(typed, 200)
   // One letter finds everything, so the server answers from two.
-  const found = useApiQuery<Data<"/v1/admin/search">>(["search", q], q.length > 1 ? `/v1/admin/search?q=${encodeURIComponent(q)}` : null)
+  const found = useApiQuery<Data<"/v1/admin/search">>(
+    ["search", q],
+    q.length > 1 ? `/v1/admin/search?q=${encodeURIComponent(q)}` : null,
+  )
   const results = q.length > 1 ? (found.data?.results ?? []) : []
-  const pages = role ? pagesFor(role, operator?.features).filter((page) => page.title.toLowerCase().includes(typed.toLowerCase())) : []
+  const pages = role
+    ? pagesFor(role, operator?.features).filter((page) => page.title.toLowerCase().includes(typed.toLowerCase()))
+    : []
   const groups = [
     ...kinds.map(({ kind, title, href }) => ({
       title,
-      items: results.filter((f) => f.kind === kind).map((f) => ({ key: f.id, href: href(f), title: f.title, detail: f.detail })),
+      items: results
+        .filter((f) => f.kind === kind)
+        .map((f) => ({ key: f.id, href: href(f), title: f.title, detail: f.detail })),
     })),
-    { title: "Pages", items: pages.map((page) => ({ key: page.href, href: page.href, title: page.title, detail: "" })) },
+    {
+      title: "Pages",
+      items: pages.map((page) => ({ key: page.href, href: page.href, title: page.title, detail: "" })),
+    },
   ]
   return (
     <Command shouldFilter={false} loop>

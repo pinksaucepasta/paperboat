@@ -5,7 +5,15 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { BrandScreen, brandPrimary } from "@/components/brand-screen"
 import { Button } from "@/components/button"
 import { expectedBack, underMaintenance } from "@/lib/maintenance-text"
-import { askNow, askOnReturn, maintenance, maintenanceOver, startMaintenance, watchMaintenance, type Maintenance } from "@/lib/maintenance"
+import {
+  askNow,
+  askOnReturn,
+  maintenance,
+  maintenanceOver,
+  startMaintenance,
+  watchMaintenance,
+  type Maintenance,
+} from "@/lib/maintenance"
 import { useHydrated } from "@/lib/use-hydrated"
 import { useNow } from "@/lib/use-now"
 
@@ -46,7 +54,10 @@ function Cover({ maintenance }: { maintenance: Maintenance }) {
     }
   }, [])
   // Reads that waited go on by themselves; one that gave up meanwhile is asked again.
-  useEffect(() => () => void client.refetchQueries({ type: "active", predicate: (query) => query.state.status === "error" }), [client])
+  useEffect(
+    () => () => void client.refetchQueries({ type: "active", predicate: (query) => query.state.status === "error" }),
+    [client],
+  )
 
   return (
     <dialog
@@ -68,7 +79,10 @@ function Notice({ maintenance, asking }: { maintenance: Maintenance; asking?: bo
   return (
     <BrandScreen home={false}>
       <div className="flex flex-col items-center gap-3 text-center">
-        <h1 id="maintenance-title" className="font-heading text-[clamp(1.75rem,4vw,2.5rem)] leading-[1.1] font-semibold tracking-[-0.03em] text-balance">
+        <h1
+          id="maintenance-title"
+          className="font-heading text-[clamp(1.75rem,4vw,2.5rem)] leading-[1.1] font-semibold tracking-[-0.03em] text-balance"
+        >
           {underMaintenance}
         </h1>
         {back && <p className="text-base text-balance text-white/75">{back}</p>}
@@ -89,7 +103,10 @@ export function MaintenanceFound({ maintenance, next }: { maintenance: Maintenan
   useEffect(() => {
     if (!next) return
     const left = new AbortController()
-    maintenanceOver(left.signal).then(() => window.location.assign(next), () => undefined)
+    maintenanceOver(left.signal).then(
+      () => window.location.assign(next),
+      () => undefined,
+    )
     return () => left.abort()
   }, [next])
   return hydrated ? null : (

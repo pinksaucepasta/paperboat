@@ -13,8 +13,8 @@ export function PaymentLate({ team, onRefresh }: { team?: string; onRefresh: () 
   return (
     <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm" data-payment-late>
       <p className="min-w-0 flex-1 basis-64 text-muted-foreground">
-        <span className="text-foreground">Still confirming your payment{team ? ` for ${team}` : ""}.</span> If this stays
-        for more than a few minutes, don’t pay again;{" "}
+        <span className="text-foreground">Still confirming your payment{team ? ` for ${team}` : ""}.</span> If this
+        stays for more than a few minutes, don’t pay again;{" "}
         {support ? (
           <a href={support.href} className="underline underline-offset-2">
             contact support

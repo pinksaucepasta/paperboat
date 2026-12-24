@@ -13,7 +13,13 @@ import { StatusDot } from "@/components/status-dot"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
 
-export type Option = { value: string; label: string; detail?: string; disabled?: boolean; /** Shown as a dot. */ online?: boolean }
+export type Option = {
+  value: string
+  label: string
+  detail?: string
+  disabled?: boolean
+  /** Shown as a dot. */ online?: boolean
+}
 
 /**
  * One choice from a short radio menu. In a form or dialog it is a `field`: boxed like the inputs beside it, under its
@@ -72,7 +78,10 @@ export function Choice({
           {options.length >= min && <CaretDownIcon className="size-3 shrink-0 text-muted-foreground" />}
         </DropdownMenuTrigger>
       )}
-      <DropdownMenuContent align="start" className={cn(field ? options.some((option) => option.detail) && "min-w-64" : "w-max max-w-80 min-w-40")}>
+      <DropdownMenuContent
+        align="start"
+        className={cn(field ? options.some((option) => option.detail) && "min-w-64" : "w-max max-w-80 min-w-40")}
+      >
         <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
           {options.map((option) => (
             <DropdownMenuRadioItem key={option.value} value={option.value} disabled={option.disabled} closeOnClick>

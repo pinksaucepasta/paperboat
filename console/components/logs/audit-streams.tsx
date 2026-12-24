@@ -20,13 +20,7 @@ import { S3Fields } from "@/components/s3-fields"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Row, Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Switch } from "@/components/ui/switch"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
@@ -142,7 +136,11 @@ function Destination({
             label="Include network flows"
             htmlFor={`stream-${kind}-flows`}
             description={
-              flows.isError ? <span className="text-destructive"><ErrorMessage error={flows.error} /></span> : undefined
+              flows.isError ? (
+                <span className="text-destructive">
+                  <ErrorMessage error={flows.error} />
+                </span>
+              ) : undefined
             }
           >
             <Switch
@@ -261,7 +259,11 @@ function StreamDialog({
       else onOpenChange(false)
     },
   })
-  const field = (name: "url" | "header_name" | "header_value", label: string, props: Partial<React.ComponentProps<typeof TextField>> = {}) => (
+  const field = (
+    name: "url" | "header_name" | "header_value",
+    label: string,
+    props: Partial<React.ComponentProps<typeof TextField>> = {},
+  ) => (
     <TextField
       id={`stream-${name}`}
       label={label}

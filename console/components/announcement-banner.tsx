@@ -18,12 +18,27 @@ export function AnnouncementLink({ url, children }: { url: string; children: Rea
   const className = "font-medium underline underline-offset-4"
   // The server checks this too; a link it did not vouch for is never rendered (javascript:, //host).
   if (!/^(https:\/\/\S+|\/(?!\/)[^\s\\]*)$/.test(url)) return null
-  if (url.startsWith("/")) return <Link href={url} className={className}>{children}</Link>
-  return <a href={url} target="_blank" rel="noreferrer noopener" className={className}>{children}</a>
+  if (url.startsWith("/"))
+    return (
+      <Link href={url} className={className}>
+        {children}
+      </Link>
+    )
+  return (
+    <a href={url} target="_blank" rel="noreferrer noopener" className={className}>
+      {children}
+    </a>
+  )
 }
 
 /** The ribbon itself, for the page and for the operator's preview. */
-export function BannerRibbon({ banner, onDismiss }: { banner: Pick<Banner, "title" | "body" | "link_url" | "severity" | "dismissible">; onDismiss?: () => void }) {
+export function BannerRibbon({
+  banner,
+  onDismiss,
+}: {
+  banner: Pick<Banner, "title" | "body" | "link_url" | "severity" | "dismissible">
+  onDismiss?: () => void
+}) {
   return (
     <div
       role={banner.severity === "critical" ? "alert" : "status"}
@@ -41,7 +56,13 @@ export function BannerRibbon({ banner, onDismiss }: { banner: Pick<Banner, "titl
         )}
       </p>
       {banner.dismissible && onDismiss && (
-        <Button variant="ghost" size="icon-lg" className="-my-1 -mr-2" aria-label="Dismiss announcement" onClick={onDismiss}>
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          className="-my-1 -mr-2"
+          aria-label="Dismiss announcement"
+          onClick={onDismiss}
+        >
           <XIcon />
         </Button>
       )}
@@ -60,7 +81,9 @@ export function AnnouncementBanner() {
     mutationFn: dismissBanner,
     // Gone at once; if the save fails the next read brings it back.
     onMutate: (id) => {
-      queryClient.setQueryData(announcementsQuery.queryKey, (old) => (old && old.banner?.id === id ? { ...old, banner: null } : old))
+      queryClient.setQueryData(announcementsQuery.queryKey, (old) =>
+        old && old.banner?.id === id ? { ...old, banner: null } : old,
+      )
     },
     onError: () => queryClient.invalidateQueries({ queryKey: announcementsQuery.queryKey }),
   })

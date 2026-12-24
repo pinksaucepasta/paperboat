@@ -8,7 +8,19 @@ import { connectConfig, verifyTicketKey } from "@/lib/terminal/browser-root-key"
 import { loadBrowserTerminal, type BrowserTerminalEvent } from "@/lib/terminal/browser-terminal-wasm"
 
 /** What reads a recording's bytes: a machine's channel, or the team bucket's signed downloads. */
-type Answer = Partial<Pick<Replay, "machine_id" | "stream_url" | "subprotocols" | "owner_account_id" | "root_key_id" | "root_public_key" | "root_fingerprint" | "segments">> & {
+type Answer = Partial<
+  Pick<
+    Replay,
+    | "machine_id"
+    | "stream_url"
+    | "subprotocols"
+    | "owner_account_id"
+    | "root_key_id"
+    | "root_public_key"
+    | "root_fingerprint"
+    | "segments"
+  >
+> & {
   recording_id: string
 }
 
@@ -81,7 +93,8 @@ async function readBounded(response: Response, limit: number): Promise<ArrayBuff
 
 /** Why the machine could not serve the recording: its copy is gone or it cannot be reached. */
 const machineGone = (error: unknown) =>
-  error instanceof ApiError && ["recording_deleted", "machine_unavailable", "connection_failed", "connection_lost"].includes(error.code)
+  error instanceof ApiError &&
+  ["recording_deleted", "machine_unavailable", "connection_failed", "connection_lost"].includes(error.code)
 
 /**
  * Plays the copy in the team bucket: the server writes the replay audit event and signs one download per archived
@@ -105,13 +118,22 @@ async function loadArchive<A extends Answer>(
     let file: ArrayBuffer
     try {
       const response = await fetch(segment.url, { headers: segment.headers, cache: "no-store", redirect: "error" })
-      if (!response.ok) throw new ApiError(response.status, "bucket_unavailable", `The team bucket answered ${response.status}.`)
+      if (!response.ok)
+        throw new ApiError(response.status, "bucket_unavailable", `The team bucket answered ${response.status}.`)
       file = await readBounded(response, maxSegmentFile)
     } catch (error) {
       if (error instanceof ApiError) throw error
-      throw new ApiError(0, "bucket_unreachable", "The browser couldn't read the team bucket. Its CORS settings must allow this console's address.")
+      throw new ApiError(
+        0,
+        "bucket_unreachable",
+        "The browser couldn't read the team bucket. Its CORS settings must allow this console's address.",
+      )
     }
-    const text = await recordingVault<{ text: string }>({ action: "recording-segment", handle, file: toBase64(new Uint8Array(file)) })
+    const text = await recordingVault<{ text: string }>({
+      action: "recording-segment",
+      handle,
+      file: toBase64(new Uint8Array(file)),
+    })
     texts.push(text.text)
   }
   if (!stopped()) update({ phase: "ready", cast: parseCast(texts.join("")), answer })
@@ -122,7 +144,11 @@ async function loadArchive<A extends Answer>(
  * event and answers with a single-use browser ticket and the sealed key; the machine streams the ciphertext over the end-to-end channel; the vault
  * worker opens the key and every segment (checking their order and chain). Nothing is decrypted outside the worker.
  */
-export function useRecordingReplay<A extends Answer>(source: ReplaySource<A>, attempt: number, enabled: boolean): ReplayLoad<A> {
+export function useRecordingReplay<A extends Answer>(
+  source: ReplaySource<A>,
+  attempt: number,
+  enabled: boolean,
+): ReplayLoad<A> {
   const [load, setLoad] = useState<ReplayLoad<A>>({ phase: "loading", received: 0, total: 0 })
   useEffect(() => {
     if (!enabled) return
@@ -143,7 +169,14 @@ export function useRecordingReplay<A extends Answer>(source: ReplaySource<A>, at
       if (!machineGone(error) || archiveTried) return update({ phase: "failed", error })
       archiveTried = true
       void loadArchive(source, update, keep, () => stopped).catch((archiveError) =>
-        update({ phase: "failed", error: archiveError instanceof ApiError && ["bucket_not_configured", "recording_not_archived"].includes(archiveError.code) ? error : archiveError }),
+        update({
+          phase: "failed",
+          error:
+            archiveError instanceof ApiError &&
+            ["bucket_not_configured", "recording_not_archived"].includes(archiveError.code)
+              ? error
+              : archiveError,
+        }),
       )
     }
     update({ phase: "loading", received: 0, total: 0 })
@@ -153,17 +186,20 @@ export function useRecordingReplay<A extends Answer>(source: ReplaySource<A>, at
       if ("error" in identity) throw new Error(identity.message)
       const answer = await source.request({ browser_public_key_sha256: identity.public_key_sha256 })
       keep(await source.open(answer))
-      const { stream_url, subprotocols, machine_id, owner_account_id, root_public_key, root_fingerprint, root_key_id } = answer
+      const { stream_url, subprotocols, machine_id, owner_account_id, root_public_key, root_fingerprint, root_key_id } =
+        answer
       // Only a shared recording's answer comes without them: the page names it although its machine is offline.
-      if (!stream_url || !subprotocols || !machine_id || !owner_account_id || !root_public_key || !root_fingerprint || !root_key_id)
-        throw new ApiError(0, "machine_unavailable", "")
-      const pin = await verifyTicketKey(
-        runtime,
-        owner_account_id,
-        root_public_key,
-        root_fingerprint,
-        root_key_id,
+      if (
+        !stream_url ||
+        !subprotocols ||
+        !machine_id ||
+        !owner_account_id ||
+        !root_public_key ||
+        !root_fingerprint ||
+        !root_key_id
       )
+        throw new ApiError(0, "machine_unavailable", "")
+      const pin = await verifyTicketKey(runtime, owner_account_id, root_public_key, root_fingerprint, root_key_id)
       if (stopped) return
       // One read replays the whole recording as one stream (the worker fetches it a segment at a time).
       // Segments open strictly in order: the worker's reader checks each against the one before.
@@ -188,7 +224,11 @@ export function useRecordingReplay<A extends Answer>(source: ReplaySource<A>, at
             update({ phase: "loading", received, total })
             for (const file of framer.push(Number(event.start_sequence), event.data))
               opening = opening.then(async () => {
-                const opened = await recordingVault<{ text: string }>({ action: "recording-segment", handle, file: toBase64(file) })
+                const opened = await recordingVault<{ text: string }>({
+                  action: "recording-segment",
+                  handle,
+                  file: toBase64(file),
+                })
                 texts.push(opened.text)
               })
           } catch (error) {
@@ -202,15 +242,25 @@ export function useRecordingReplay<A extends Answer>(source: ReplaySource<A>, at
               update({ phase: "ready", cast: parseCast(texts.join("")), answer })
             })
             .catch(fail)
-        else if (event.type === "state" && ["denied", "closed", "transport-error", "reconnecting"].includes(event.state ?? ""))
-          fail(new ApiError(0, event.code ?? "connection_lost", event.message ?? "The connection to the machine was lost."))
+        else if (
+          event.type === "state" &&
+          ["denied", "closed", "transport-error", "reconnecting"].includes(event.state ?? "")
+        )
+          fail(
+            new ApiError(
+              0,
+              event.code ?? "connection_lost",
+              event.message ?? "The connection to the machine was lost.",
+            ),
+          )
       }
       const result = await runtime.connect(
         identity.id,
         connectConfig(stream_url, subprotocols, machine_id, pin, { mode: "recording" }),
         onEvent,
       )
-      if (!result.id) throw new ApiError(0, result.error ?? "connection_failed", result.message ?? "The machine couldn't be reached.")
+      if (!result.id)
+        throw new ApiError(0, result.error ?? "connection_failed", result.message ?? "The machine couldn't be reached.")
       connection = result.id
       leave = () => runtime.leave(result.id!)
       if (stopped) leave()

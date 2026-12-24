@@ -101,7 +101,9 @@ export function ChangesDialog({
         )}
         <div className="border-t border-divider pt-4">
           <Field className="gap-1.5">
-            <FieldName htmlFor="policy-message" optional>Message</FieldName>
+            <FieldName htmlFor="policy-message" optional>
+              Message
+            </FieldName>
             <Input
               id="policy-message"
               value={message}
@@ -161,7 +163,9 @@ export function ChangeList({ changes, names }: { changes: AccessChange[]; names?
             {change.change === "gained" ? "Gains" : "Loses"}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="font-medium">{names && change.subject.startsWith("user:") ? personName(names, change.subject) : change.subject}</span>{" "}
+            <span className="font-medium">
+              {names && change.subject.startsWith("user:") ? personName(names, change.subject) : change.subject}
+            </span>{" "}
             <span className="text-muted-foreground">{actionLabels[change.action] ?? change.action} on</span>{" "}
             <span className="font-medium">{change.target}</span>
             {change.ports && (

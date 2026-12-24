@@ -13,9 +13,22 @@ const choice = { kind: "self_hosted" as const, primaryRegion: "r1", fallbackRegi
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } })
 const tunnel = (desired: string) => ({
-  schema: "paperboat.tunnel/v1", kind: "tunnel", id: "t1", account_id: "u", name: "n", desired_state: desired,
-  access_mode: "public", etag: '"1"', generation: 1, stable_endpoint_id: "e", stable_endpoint: "https://t.example.test",
-  created_by_host_id: "m", created_by_actor_id: "u", summary_code: "pending", created_at: "2026-11-18T12:00:00Z", updated_at: "2026-11-18T12:00:00Z",
+  schema: "paperboat.tunnel/v1",
+  kind: "tunnel",
+  id: "t1",
+  account_id: "u",
+  name: "n",
+  desired_state: desired,
+  access_mode: "public",
+  etag: '"1"',
+  generation: 1,
+  stable_endpoint_id: "e",
+  stable_endpoint: "https://t.example.test",
+  created_by_host_id: "m",
+  created_by_actor_id: "u",
+  summary_code: "pending",
+  created_at: "2026-11-18T12:00:00Z",
+  updated_at: "2026-11-18T12:00:00Z",
 })
 const refusal = (items: unknown[], count = items.length) =>
   json(409, { error: { code: "tunnels_running", message: "m", details: { count, items } } })
@@ -35,12 +48,20 @@ test("switching stops what the server names, each its own way, and asks again un
     [JSON.stringify({ id: "p2", name: "n", temporary: true })],
   ]
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://console.test")
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      "http://console.test",
+    )
     const call = `${init?.method ?? "GET"} ${url.pathname.replace("/api/v1/", "")}`
     calls.push(call)
     if (call === "PUT edges/pair") {
       const next = asked.shift()
-      return next ? refusal(next.map((item) => JSON.parse(item)), 3) : json(200, { data: { kind: "self_hosted", primary: region("r1"), fallback: region("r2") } })
+      return next
+        ? refusal(
+            next.map((item) => JSON.parse(item)),
+            3,
+          )
+        : json(200, { data: { kind: "self_hosted", primary: region("r1"), fallback: region("r2") } })
     }
     if (call.startsWith("GET tunnels/")) return json(200, { data: tunnel("active") })
     if (call === "POST tunnels/t1/pause") return json(200, { data: tunnel("paused") })
@@ -49,7 +70,10 @@ test("switching stops what the server names, each its own way, and asks again un
   const { pair, stopped } = await switchEdgesStoppingLive("personal", choice)
   expect(pair.primary.id).toBe("r1")
   expect(stopped.map((item) => item.id)).toEqual(["p1", "t1", "p2"])
-  expect(calls.filter((call) => call.startsWith("DELETE tunnels/")).sort()).toEqual(["DELETE tunnels/p1", "DELETE tunnels/p2"])
+  expect(calls.filter((call) => call.startsWith("DELETE tunnels/")).sort()).toEqual([
+    "DELETE tunnels/p1",
+    "DELETE tunnels/p2",
+  ])
   expect(calls).toContain("POST tunnels/t1/pause")
   expect(calls.filter((call) => call === "PUT edges/pair").length).toBe(3)
 })
@@ -62,9 +86,13 @@ test("a refusal that names nothing stops nothing and is shown as it is", async (
 test("the pair is saved as regions, and a node is changed by its own ID, in its workspace", async () => {
   const sent: string[] = []
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://console.test")
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      "http://console.test",
+    )
     sent.push(`${init?.method} ${url.pathname.replace("/api/v1/", "")}${url.search} ${init?.body ?? ""}`)
-    if (url.pathname.includes("selfhost/servers")) return json(200, { data: sampleFor("GET /v1/selfhost/servers/{serverID}") })
+    if (url.pathname.includes("selfhost/servers"))
+      return json(200, { data: sampleFor("GET /v1/selfhost/servers/{serverID}") })
     return json(200, { data: { kind: "self_hosted", primary: region("r1"), fallback: region("r2") } })
   }) as typeof fetch
   await switchEdgesStoppingLive("personal", choice)

@@ -9,8 +9,22 @@
 // other request is untouched until its own button is pressed. File names and tokens are the only things printed.
 import { chromium } from "playwright-core"
 
-const { STATE, CHROME, CONSOLE_ORIGIN: origin, TEAM: team, APPROVE_FILE: approveFile, DECLINE_FILE: declineFile } = process.env
-for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin, TEAM: team, APPROVE_FILE: approveFile, DECLINE_FILE: declineFile }))
+const {
+  STATE,
+  CHROME,
+  CONSOLE_ORIGIN: origin,
+  TEAM: team,
+  APPROVE_FILE: approveFile,
+  DECLINE_FILE: declineFile,
+} = process.env
+for (const [name, value] of Object.entries({
+  STATE,
+  CHROME,
+  CONSOLE_ORIGIN: origin,
+  TEAM: team,
+  APPROVE_FILE: approveFile,
+  DECLINE_FILE: declineFile,
+}))
   if (!value) throw new Error(`${name} is not set; see the header of check-team-inbox.mjs`)
 if (approveFile === declineFile) throw new Error("APPROVE_FILE and DECLINE_FILE must be different files")
 
@@ -24,7 +38,8 @@ const log = (ok, step, detail = "") => {
 }
 const requests = async () => {
   const res = await ctx.request.get(`${origin}/api/v1/team-inbox/requests?workspace=${encodeURIComponent(team)}`)
-  if (!res.ok()) throw new Error(`GET team-inbox/requests answered ${res.status()}; is STATE signed in as a member of ${team}?`)
+  if (!res.ok())
+    throw new Error(`GET team-inbox/requests answered ${res.status()}; is STATE signed in as a member of ${team}?`)
   const body = await res.json()
   return (body.data ?? body).requests ?? []
 }
@@ -49,39 +64,78 @@ const rowOf = (name) => waiting.filter({ hasText: name }).first()
 try {
   await page.getByText("Waiting for you").first().waitFor({ timeout: 45000 })
 } catch {
-  log(false, "Files shows the 'Waiting for you' section", `not shown for ${team}; is STATE the team owner or an admin with a machine named in the requests?`)
+  log(
+    false,
+    "Files shows the 'Waiting for you' section",
+    `not shown for ${team}; is STATE the team owner or an admin with a machine named in the requests?`,
+  )
 }
-await rowOf(declineFile).waitFor({ timeout: 15000 }).catch(() => {}) // named by the receiving machine
-log((await rowOf(approveFile).count()) === 1 && (await rowOf(declineFile).count()) === 1, "both requests are listed under Waiting for you")
+await rowOf(declineFile)
+  .waitFor({ timeout: 15000 })
+  .catch(() => {}) // named by the receiving machine
+log(
+  (await rowOf(approveFile).count()) === 1 && (await rowOf(declineFile).count()) === 1,
+  "both requests are listed under Waiting for you",
+)
 if (failed) {
   await browser.close()
-  console.log(`${failed} failed before any click: create the fixture first (teammate \`pb send\` of both files to the owner's machine)`)
+  console.log(
+    `${failed} failed before any click: create the fixture first (teammate \`pb send\` of both files to the owner's machine)`,
+  )
   process.exit(1)
 }
 if (stored.length) {
-  const encrypted = page.locator("div.py-3", { has: page.getByRole("button", { name: "Approve" }) }).filter({ hasText: /encrypted files?/i })
-  log((await encrypted.count()) >= 1, "a stored request's row reads 'Encrypted file(s)' with its size", `${stored.length} stored`)
+  const encrypted = page
+    .locator("div.py-3", { has: page.getByRole("button", { name: "Approve" }) })
+    .filter({ hasText: /encrypted files?/i })
+  log(
+    (await encrypted.count()) >= 1,
+    "a stored request's row reads 'Encrypted file(s)' with its size",
+    `${stored.length} stored`,
+  )
 }
-const text = (await rowOf(approveFile).innerText().catch(() => "")).replace(/\s+/g, " ")
+const text = (
+  await rowOf(approveFile)
+    .innerText()
+    .catch(() => "")
+).replace(/\s+/g, " ")
 log(/From .* to .* · .* expires/.test(text), "a row names the size, destination machine and expiry", text.slice(0, 120))
 
 await rowOf(approveFile).getByRole("button", { name: "Approve" }).click()
-await rowOf(approveFile).waitFor({ state: "detached", timeout: 30000 }).catch(() => {})
+await rowOf(approveFile)
+  .waitFor({ state: "detached", timeout: 30000 })
+  .catch(() => {})
 log((await rowOf(approveFile).count()) === 0, "Approve removes its row")
 log((await rowOf(declineFile).count()) === 1, "the other request still waits")
-log(await page.getByText(/Approved; it arrives in/).first().isVisible().catch(() => false), "a toast confirms the approval")
+log(
+  await page
+    .getByText(/Approved; it arrives in/)
+    .first()
+    .isVisible()
+    .catch(() => false),
+  "a toast confirms the approval",
+)
 
 await rowOf(declineFile).getByRole("button", { name: "Decline" }).click()
-await rowOf(declineFile).waitFor({ state: "detached", timeout: 30000 }).catch(() => {})
+await rowOf(declineFile)
+  .waitFor({ state: "detached", timeout: 30000 })
+  .catch(() => {})
 log((await rowOf(declineFile).count()) === 0, "Decline removes its row")
 
 const approved = await statusOf(approveFile)
 const declined = await statusOf(declineFile)
-log(approved.length > 0 && approved.every((s) => ["approved", "consumed", "completed"].includes(s)), "the API says approved", approved.join(","))
+log(
+  approved.length > 0 && approved.every((s) => ["approved", "consumed", "completed"].includes(s)),
+  "the API says approved",
+  approved.join(","),
+)
 log(declined.length > 0 && declined.every((s) => s === "declined"), "the API says declined", declined.join(","))
 
 await page.reload({ waitUntil: "networkidle" })
-log((await rowOf(approveFile).count()) + (await rowOf(declineFile).count()) === 0, "after a reload neither request waits any more")
+log(
+  (await rowOf(approveFile).count()) + (await rowOf(declineFile).count()) === 0,
+  "after a reload neither request waits any more",
+)
 await page.screenshot({ path: "/tmp/team-inbox.png" })
 await browser.close()
 console.log(failed ? `${failed} failed` : "all passed")

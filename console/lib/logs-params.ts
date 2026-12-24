@@ -78,7 +78,13 @@ export const defaultLogFilters: LogFilters = {
 }
 
 /** What a list reads: the filters plus the workspace, the machine and the window resolved at a moment. */
-export type LogScope = { workspace: string; machineId?: string | null; filters: LogFilters; since?: string; until?: string }
+export type LogScope = {
+  workspace: string
+  machineId?: string | null
+  filters: LogFilters
+  since?: string
+  until?: string
+}
 
 /** The query string of the activity list and its export. */
 export function activityParams({ workspace, machineId, filters, since, until }: LogScope): URLSearchParams {

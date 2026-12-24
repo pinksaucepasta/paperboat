@@ -25,7 +25,11 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   const signingIn = signInRoutes.test(path.join("/"))
   // Public, and what says whether this app may report errors (lib/reporting.ts).
   const configuration = request.method === "GET" && path.join("/") === "client-configuration"
-  if (path.length === 0 || !(allowedRoots.has(path[0]) || signingIn || configuration) || !path.every((part) => segment.test(part) && part !== "..")) {
+  if (
+    path.length === 0 ||
+    !(allowedRoots.has(path[0]) || signingIn || configuration) ||
+    !path.every((part) => segment.test(part) && part !== "..")
+  ) {
     return NextResponse.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 })
   }
   const unsafe = request.method !== "GET" && request.method !== "HEAD"
@@ -58,14 +62,22 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
     const reference = `support_${crypto.randomUUID()}`
     if (!request.signal.aborted) reportOutage("admin-relay", error, reference) // the browser going away is not an outage
     return NextResponse.json(
-      { error: { code: "control_plane_unreachable", message: "The control plane did not answer.", support_reference: reference } },
+      {
+        error: {
+          code: "control_plane_unreachable",
+          message: "The control plane did not answer.",
+          support_reference: reference,
+        },
+      },
       { status: 502, headers: { "support-reference": reference } },
     )
   }
   outageOver("admin-relay")
 
   // What opens an operator session answers with its CSRF token.
-  const signIn = request.method === "POST" && /^(operator\/(login|setup)|auth\/links\/use|auth\/providers\/[^/]+\/callback)$/.test(path.join("/"))
+  const signIn =
+    request.method === "POST" &&
+    /^(operator\/(login|setup)|auth\/links\/use|auth\/providers\/[^/]+\/callback)$/.test(path.join("/"))
   const signOut = request.method === "POST" && path.join("/") === "operator/logout"
   let body: BodyInit | null = upstream.status === 204 ? null : await upstream.arrayBuffer()
   let csrfToken: string | undefined

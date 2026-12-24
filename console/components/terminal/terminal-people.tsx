@@ -127,7 +127,8 @@ export function TerminalPeople({
     <aside
       // Over the terminal on a phone, beside it from there up.
       className="flex w-80 shrink-0 flex-col border-l bg-background text-sm max-sm:absolute max-sm:inset-0 max-sm:z-20 max-sm:w-full max-sm:border-l-0"
-      aria-label="People">
+      aria-label="People"
+    >
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-4">
         <h2 className="flex-1 font-medium">
           People <span className="font-normal text-muted-foreground tabular-nums">{people?.length || ""}</span>
@@ -139,7 +140,9 @@ export function TerminalPeople({
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!people ? (
-          <p className="px-4 py-3 text-muted-foreground">Can’t see who’s here until {session.target.name} is connected.</p>
+          <p className="px-4 py-3 text-muted-foreground">
+            Can’t see who’s here until {session.target.name} is connected.
+          </p>
         ) : (
           <ul className="divide-y divide-divider border-b border-divider">
             {people.map((person) => {
@@ -171,7 +174,7 @@ export function TerminalPeople({
                             variant="ghost"
                             size="icon-lg"
                             aria-label={`Actions for ${name}`}
-                            className="text-muted-foreground opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100"
+                            className="text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
                           />
                         }
                       >
@@ -189,9 +192,7 @@ export function TerminalPeople({
             })}
           </ul>
         )}
-        {people && people.length <= 1 && (
-          <p className="px-4 py-3 text-muted-foreground">No one else is here yet.</p>
-        )}
+        {people && people.length <= 1 && <p className="px-4 py-3 text-muted-foreground">No one else is here yet.</p>}
       </div>
 
       {removing && (

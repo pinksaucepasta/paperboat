@@ -6,8 +6,12 @@ import { tunnelPoll, tunnelQuery } from "@/lib/tunnels"
 
 type Body = { state: string }
 const lease = {
-  owner_session_id: "s", owner_session_kind: "foreground", deadline: "2026-11-18T12:00:00Z", last_renewed_at: "2026-11-18T12:00:00Z",
-  endpoint_state: "ready", route_id: "r",
+  owner_session_id: "s",
+  owner_session_kind: "foreground",
+  deadline: "2026-11-18T12:00:00Z",
+  last_renewed_at: "2026-11-18T12:00:00Z",
+  endpoint_state: "ready",
+  route_id: "r",
 }
 const realFetch = globalThis.fetch
 let body: Body
@@ -18,7 +22,13 @@ beforeEach(() => {
   jest.useFakeTimers()
   globalThis.fetch = (async () => {
     polls++
-    return Response.json({ data: { ...(sampleFor("GET /v1/tunnels/{tunnel_id}") as object), address_change: undefined, lease: { ...lease, ...body } } })
+    return Response.json({
+      data: {
+        ...(sampleFor("GET /v1/tunnels/{tunnel_id}") as object),
+        address_change: undefined,
+        lease: { ...lease, ...body },
+      },
+    })
   }) as unknown as typeof fetch
 })
 afterEach(() => {

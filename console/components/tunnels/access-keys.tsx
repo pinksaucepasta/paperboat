@@ -39,9 +39,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 export function AccessKeys({ link }: { link: Tunnel }) {
   const address = link.stable_endpoint
   if (!isWebAddress(address) || !choicesOf(link).people) return null
-  return (
-    <Keys id={link.id} address={address.replace(/\/$/, "")} open={linkAudience(link) === "anyone"} />
-  )
+  return <Keys id={link.id} address={address.replace(/\/$/, "")} open={linkAudience(link) === "anyone"} />
 }
 
 type Target = { id: string }
@@ -72,38 +70,35 @@ function Keys({ id, address, open }: Target & { address: string; open: boolean }
       <p className="border-b border-divider py-3 text-sm text-muted-foreground">
         {open ? "Not needed while anyone can open it." : "For scripts and webhooks that can’t sign in."}
       </p>
-      {query.data
-        ? query.data.items.map((key) => (
-            <div
-              key={key.id}
-              className="flex min-h-12 items-center gap-3 border-b border-divider text-sm"
-              data-access-key={key.id}
-            >
-              <span className="min-w-0 flex-1 truncate">{key.name}</span>
-              <span className="shrink-0 text-muted-foreground">
-                {key.stopped ? (
-                  "Stopped: its creator lost access"
-                ) : key.last_used_at ? (
-                  <>
-                    Used <Time iso={key.last_used_at} relative />
-                  </>
-                ) : (
-                  "Never used"
-                )}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon-lg"
-                aria-label={`Delete ${key.name}`}
-                onClick={() => setDeleting(key)}
-              >
-                <TrashIcon />
-              </Button>
-            </div>
-          ))
-        : query.isError
-          ? <LoadError what="the access keys" error={query.error} retry={() => query.refetch()} instead={loading} />
-          : loading}
+      {query.data ? (
+        query.data.items.map((key) => (
+          <div
+            key={key.id}
+            className="flex min-h-12 items-center gap-3 border-b border-divider text-sm"
+            data-access-key={key.id}
+          >
+            <span className="min-w-0 flex-1 truncate">{key.name}</span>
+            <span className="shrink-0 text-muted-foreground">
+              {key.stopped ? (
+                "Stopped: its creator lost access"
+              ) : key.last_used_at ? (
+                <>
+                  Used <Time iso={key.last_used_at} relative />
+                </>
+              ) : (
+                "Never used"
+              )}
+            </span>
+            <Button variant="ghost" size="icon-lg" aria-label={`Delete ${key.name}`} onClick={() => setDeleting(key)}>
+              <TrashIcon />
+            </Button>
+          </div>
+        ))
+      ) : query.isError ? (
+        <LoadError what="the access keys" error={query.error} retry={() => query.refetch()} instead={loading} />
+      ) : (
+        loading
+      )}
       {creating && <CreateKey id={id} address={address} onClose={() => setCreating(false)} />}
       <DeleteKey id={id} accessKey={deleting} onClose={() => setDeleting(null)} />
     </Section>

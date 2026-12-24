@@ -14,7 +14,12 @@ function worker() {
   let ours = false // whether this window was the last active one
   let offered
   let size = "30;45"
-  const send = (event) => self.postMessage({ type: "events", callbackID: callback, batch: { id: ++batch, events: [{ connection_id: "one", ...event }] } })
+  const send = (event) =>
+    self.postMessage({
+      type: "events",
+      callbackID: callback,
+      batch: { id: ++batch, events: [{ connection_id: "one", ...event }] },
+    })
   const output = (channel, text) => {
     const data = new TextEncoder().encode(text)
     const start_sequence = String(sequence)
@@ -33,7 +38,18 @@ function worker() {
     inspectRoot: () => ({ root_key_id: "key_stub", fingerprint: "0".repeat(64) }),
     connect: (_, callbackID) => {
       callback = callbackID
-      setTimeout(() => send({ type: "attached", role: "owner", columns: 45, rows: 30, screen: new TextEncoder().encode("ready"), screen_sequence: "0" }), 20)
+      setTimeout(
+        () =>
+          send({
+            type: "attached",
+            role: "owner",
+            columns: 45,
+            rows: 30,
+            screen: new TextEncoder().encode("ready"),
+            screen_sequence: "0",
+          }),
+        20,
+      )
       return { id: "one" }
     },
     resize: ([, columns, rows]) => {
@@ -51,18 +67,29 @@ function worker() {
     },
   }
   self.onmessage = ({ data }) => {
-    if (data.type === "call") self.postMessage({ type: "result", id: data.id, value: methods[data.method]?.(data.args, data.callbackID) })
+    if (data.type === "call")
+      self.postMessage({ type: "result", id: data.id, value: methods[data.method]?.(data.args, data.callbackID) })
   }
 }
 
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 context.setDefaultTimeout(8000)
-await context.addCookies(Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([name, value]) => ({ name, value, url: origin })))
-await context.route("**/terminal/browser-terminal-worker.js*", (route) => route.fulfill({ contentType: "text/javascript", body: `(${worker})()` }))
+await context.addCookies(
+  Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([name, value]) => ({
+    name,
+    value,
+    url: origin,
+  })),
+)
+await context.route("**/terminal/browser-terminal-worker.js*", (route) =>
+  route.fulfill({ contentType: "text/javascript", body: `(${worker})()` }),
+)
 const page = await context.newPage()
 await context.route("**/api/v1/terminal-sessions/*/browser-ticket", async (route) => {
-  const session = await context.request.get(route.request().url().replace("/browser-ticket", "/sharing")).then((r) => r.json())
+  const session = await context.request
+    .get(route.request().url().replace("/browser-ticket", "/sharing"))
+    .then((r) => r.json())
   await route.fulfill({ json: { data: { ...machineTicket(session.data.target.machine_id), role: "owner" } } })
 })
 /** The rows drawn, and the last size this window offered. */
@@ -70,7 +97,12 @@ const state = () =>
   page.evaluate(() => {
     const host = document.querySelector(".terminal-host")
     const offers = [...host.paperboatTerminalText().matchAll(/offered (\d+)x(\d+)\./g)]
-    return { drawn: host.querySelectorAll(".term-row:not(.term-scrollback-row)").length, offers: offers.length, columns: Number(offers.at(-1)?.[1]), rows: Number(offers.at(-1)?.[2]) }
+    return {
+      drawn: host.querySelectorAll(".term-row:not(.term-scrollback-row)").length,
+      offers: offers.length,
+      columns: Number(offers.at(-1)?.[1]),
+      rows: Number(offers.at(-1)?.[2]),
+    }
   })
 const until = async (what) => {
   let now
@@ -99,15 +131,22 @@ const hint = page.getByRole("button", { name: "Sized by another window" })
 await page.goto(`${origin}/terminals/term_1`)
 await page.waitForFunction(() => document.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready"))
 let own
-await step("opened while the phone has the size: drawn at the phone's, this window's offered, and the page says so", async () => {
-  own = await until((now) => now.offers > 0)
-  await hint.waitFor()
-  own = await state()
-  if (own.drawn !== 30 || own.columns <= 45 || own.rows <= 30) throw new Error(JSON.stringify(own))
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
-})
+await step(
+  "opened while the phone has the size: drawn at the phone's, this window's offered, and the page says so",
+  async () => {
+    own = await until((now) => now.offers > 0)
+    await hint.waitFor()
+    own = await state()
+    if (own.drawn !== 30 || own.columns <= 45 || own.rows <= 30) throw new Error(JSON.stringify(own))
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
+  },
+)
 await step("in a light browser the frame around the terminal is light too", async () => {
-  const [frame, line] = await page.evaluate(() => ["[data-terminal-phase]", ".terminal-host"].map((at) => getComputedStyle(document.querySelector(at)).backgroundColor))
+  const [frame, line] = await page.evaluate(() =>
+    ["[data-terminal-phase]", ".terminal-host"].map(
+      (at) => getComputedStyle(document.querySelector(at)).backgroundColor,
+    ),
+  )
   if (frame !== line) throw new Error(`the frame is ${frame}, the terminal ${line}`)
 })
 await step("focus leaves the phone its size", async () => {

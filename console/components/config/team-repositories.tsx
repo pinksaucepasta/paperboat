@@ -44,7 +44,9 @@ export function TeamRepositories({ team }: { team: string }) {
             </Button>
           }
         />
-        <p className="text-xs text-muted-foreground sm:text-sm">Change files in GitHub. Machines pick them up on the next sync.</p>
+        <p className="text-xs text-muted-foreground sm:text-sm">
+          Change files in GitHub. Machines pick them up on the next sync.
+        </p>
       </div>
       <div className="flex flex-col border-t border-divider">
         {query.isError ? (

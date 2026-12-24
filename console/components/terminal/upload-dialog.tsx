@@ -58,8 +58,8 @@ export function UploadDialog({
           <span className="text-xs text-muted-foreground">or click to choose</span>
         </button>
         <p className="text-xs text-muted-foreground">
-          Files land in the Paperboat Inbox and their paths are typed into the terminal. You can also drop or paste
-          them there.
+          Files land in the Paperboat Inbox and their paths are typed into the terminal. You can also drop or paste them
+          there.
         </p>
         <input
           ref={inputRef}

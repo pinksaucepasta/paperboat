@@ -19,7 +19,10 @@ const pause = (ms: number, signal: AbortSignal) =>
 async function quiet(client: QueryClient, signal: AbortSignal) {
   for (let tries = 0; tries < 20 && !signal.aborted; tries++) {
     await pause(second / 2, signal)
-    const last = Math.max(0, ...performance.getEntriesByType("resource").map((file) => (file as PerformanceResourceTiming).responseEnd))
+    const last = Math.max(
+      0,
+      ...performance.getEntriesByType("resource").map((file) => (file as PerformanceResourceTiming).responseEnd),
+    )
     if (document.readyState === "complete" && !client.isFetching() && performance.now() - last > second) return
   }
 }
@@ -30,7 +33,7 @@ async function follow(client: QueryClient, signal: AbortSignal) {
   let generation = client.getQueryData<string>(queryKeys.presence) ?? ""
   if (generation) setPresenceLive(true)
   await quiet(client, signal)
-  for (let failures = 0; !signal.aborted; ) {
+  for (let failures = 0; !signal.aborted;) {
     const asked = Date.now()
     try {
       const { generation: next } = await api<Data<"/v1/machines/events">>(
@@ -73,7 +76,10 @@ export function followPresence(client: QueryClient): () => void {
   }
   // Read, not only asked for: a guest has no account to follow.
   const preferencesShown = () =>
-    client.getQueryCache().findAll({ queryKey: queryKeys.preferences, type: "active" }).some(({ state }) => state.data)
+    client
+      .getQueryCache()
+      .findAll({ queryKey: queryKeys.preferences, type: "active" })
+      .some(({ state }) => state.data)
   const shown = () => presenceShown() || preferencesShown()
   const check = () => {
     clearTimeout(leaving)
@@ -88,7 +94,13 @@ export function followPresence(client: QueryClient): () => void {
     void follow(client, running.signal)
   }
   const unsubscribe = client.getQueryCache().subscribe(({ type }) => {
-    if ((type === "updated" && !running) || type === "observerAdded" || type === "observerRemoved" || type === "observerOptionsUpdated") check()
+    if (
+      (type === "updated" && !running) ||
+      type === "observerAdded" ||
+      type === "observerRemoved" ||
+      type === "observerOptionsUpdated"
+    )
+      check()
   })
   document.addEventListener("visibilitychange", check)
   check()

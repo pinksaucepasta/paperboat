@@ -173,11 +173,16 @@ function BucketDialog({ team, bucket, onClose }: { team?: string; bucket?: TeamB
             onChange={(name, value) => setDraft({ ...draft, [name]: value })}
             keepsSecret={keepsSecret}
           >
-            <SettingRow label="Path-style addresses" description="For providers that need the bucket in the path, such as MinIO." htmlFor="bucket-path-style">
+            <SettingRow
+              label="Path-style addresses"
+              description="For providers that need the bucket in the path, such as MinIO."
+              htmlFor="bucket-path-style"
+            >
               <Switch id="bucket-path-style" checked={pathStyle} onCheckedChange={setPathStyle} />
             </SettingRow>
             <p className="text-xs text-muted-foreground">
-              The key must be able to put, get and delete objects. To replay in the browser, add this CORS rule to the bucket.
+              The key must be able to put, get and delete objects. To replay in the browser, add this CORS rule to the
+              bucket.
             </p>
             <CommandBlock command={cors} label="Copy CORS rule" />
           </S3Fields>

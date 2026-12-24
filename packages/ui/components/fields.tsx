@@ -8,7 +8,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
 /** A field's label. An optional field says so at the right of it, the same way everywhere. */
-export function FieldName({ optional, children, ...props }: React.ComponentProps<typeof FieldLabel> & { optional?: boolean }) {
+export function FieldName({
+  optional,
+  children,
+  ...props
+}: React.ComponentProps<typeof FieldLabel> & { optional?: boolean }) {
   return (
     <FieldLabel {...props} className="w-full justify-between">
       <span>{children}</span>
@@ -18,7 +22,21 @@ export function FieldName({ optional, children, ...props }: React.ComponentProps
 }
 
 /** A field of a form: its label, the control and one muted hint. */
-function Labelled({ id, label, optional, hint, wrong, children }: { id: string; label: React.ReactNode; optional?: boolean; hint?: string; wrong?: boolean; children: React.ReactNode }) {
+function Labelled({
+  id,
+  label,
+  optional,
+  hint,
+  wrong,
+  children,
+}: {
+  id: string
+  label: React.ReactNode
+  optional?: boolean
+  hint?: string
+  wrong?: boolean
+  children: React.ReactNode
+}) {
   return (
     <Field className="gap-1.5">
       <FieldName htmlFor={id} optional={optional}>
@@ -34,29 +52,78 @@ function Labelled({ id, label, optional, hint, wrong, children }: { id: string; 
   )
 }
 
-type Common = { label: React.ReactNode; hint?: string; /** The hint says what is wrong. */ wrong?: boolean; optional?: boolean }
+type Common = {
+  label: React.ReactNode
+  hint?: string
+  /** The hint says what is wrong. */ wrong?: boolean
+  optional?: boolean
+}
 
-export function TextField({ label, value, onChange, hint, wrong, optional, ...rest }: Common & { value: string; onChange: (v: string) => void } & Omit<React.ComponentProps<typeof Input>, "onChange" | "value">) {
+export function TextField({
+  label,
+  value,
+  onChange,
+  hint,
+  wrong,
+  optional,
+  ...rest
+}: Common & { value: string; onChange: (v: string) => void } & Omit<
+    React.ComponentProps<typeof Input>,
+    "onChange" | "value"
+  >) {
   const made = useId()
   const id = rest.id ?? made
   return (
     <Labelled id={id} label={label} optional={optional} hint={hint} wrong={wrong}>
-      <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={wrong} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={wrong}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        {...rest}
+      />
     </Labelled>
   )
 }
 
-export function LongField({ label, value, onChange, hint, wrong, optional, ...rest }: Common & { value: string; onChange: (v: string) => void } & Omit<React.ComponentProps<typeof Textarea>, "onChange" | "value">) {
+export function LongField({
+  label,
+  value,
+  onChange,
+  hint,
+  wrong,
+  optional,
+  ...rest
+}: Common & { value: string; onChange: (v: string) => void } & Omit<
+    React.ComponentProps<typeof Textarea>,
+    "onChange" | "value"
+  >) {
   const made = useId()
   const id = rest.id ?? made
   return (
     <Labelled id={id} label={label} optional={optional} hint={hint} wrong={wrong}>
-      <Textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={wrong} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />
+      <Textarea
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={wrong}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        {...rest}
+      />
     </Labelled>
   )
 }
 
-export function ChoiceField({ label, hint, wrong, value, options, onChange, disabled }: Common & { label: string; value: string; options: Option[]; onChange: (v: string) => void; disabled?: boolean }) {
+export function ChoiceField({
+  label,
+  hint,
+  wrong,
+  value,
+  options,
+  onChange,
+  disabled,
+}: Common & { label: string; value: string; options: Option[]; onChange: (v: string) => void; disabled?: boolean }) {
   const id = useId()
   return (
     <Labelled id={id} label={label} hint={hint} wrong={wrong}>
@@ -66,7 +133,8 @@ export function ChoiceField({ label, hint, wrong, value, options, onChange, disa
 }
 
 /** Value and label pairs as a Choice takes them. */
-export const optionsOf = (names: Record<string, string>): Option[] => Object.entries(names).map(([value, label]) => ({ value, label }))
+export const optionsOf = (names: Record<string, string>): Option[] =>
+  Object.entries(names).map(([value, label]) => ({ value, label }))
 
 /** An `<input type="datetime-local">` value as the server's time: "" when empty, undefined when it is not in the future. */
 export function futureTime(local: string, now: number): string | undefined {
@@ -76,7 +144,27 @@ export function futureTime(local: string, now: number): string | undefined {
 }
 
 /** Until when something holds: an optional time in the future. */
-export function UntilField({ value, onChange, now, forever }: { value: string; onChange: (v: string) => void; now: number; /** What an empty field means. */ forever: string }) {
+export function UntilField({
+  value,
+  onChange,
+  now,
+  forever,
+}: {
+  value: string
+  onChange: (v: string) => void
+  now: number
+  /** What an empty field means. */ forever: string
+}) {
   const wrong = futureTime(value, now) === undefined
-  return <TextField label="Until" optional type="datetime-local" value={value} onChange={onChange} wrong={wrong} hint={wrong ? "Pick a time in the future." : forever} />
+  return (
+    <TextField
+      label="Until"
+      optional
+      type="datetime-local"
+      value={value}
+      onChange={onChange}
+      wrong={wrong}
+      hint={wrong ? "Pick a time in the future." : forever}
+    />
+  )
 }

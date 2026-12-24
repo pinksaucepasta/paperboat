@@ -80,7 +80,17 @@ function MenuEntries({ entries, parts }: { entries: Entry[]; parts: typeof dropd
   })
 }
 
-function RowAction({ label, icon: ActionIcon, disabled, onSelect }: { label: string; icon: Icon; disabled?: boolean; onSelect: () => void }) {
+function RowAction({
+  label,
+  icon: ActionIcon,
+  disabled,
+  onSelect,
+}: {
+  label: string
+  icon: Icon
+  disabled?: boolean
+  onSelect: () => void
+}) {
   return (
     <Tooltip>
       <TooltipTrigger

@@ -30,7 +30,8 @@ export const tailscale: Product = {
   slug: "tailscale",
   label: "Tailscale",
   tagline: "Terminals that are still running when you come back, and secrets on every machine.",
-  description: "Tailscale connects your devices. Paperboat adds terminals that keep running, tunnels, files and secrets.",
+  description:
+    "Tailscale connects your devices. Paperboat adds terminals that keep running, tunnels, files and secrets.",
   verdict:
     "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat is that work: terminals that keep running, files, secrets and tunnels, and it runs next to Tailscale.",
   pickThem: [

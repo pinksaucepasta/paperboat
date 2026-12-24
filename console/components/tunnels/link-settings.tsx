@@ -7,9 +7,24 @@ import { useSettled } from "@/lib/use-settled"
 import { usableDomains, workspaceDomainsQuery, type WorkspaceDomain } from "@/lib/workspace-domains"
 import { Choice } from "@/components/choice"
 import { AddressInput, hostnameOf, type Address } from "@/components/domains/hostname-input"
-import { AudienceChoice, audienceOf, modeFor, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
+import {
+  AudienceChoice,
+  audienceOf,
+  modeFor,
+  useBrowserGated,
+  type Audience,
+} from "@/components/tunnels/free-browser-gate"
 import { canTunnel, MachineChoice, PortInput, usePort } from "@/components/tunnels/machine-choice"
-import { examplePorts, likelyProtocol, ProtocolChoice, RegionChoice, ServiceChoice, useFullPlan, useRegion, type Service } from "@/components/tunnels/port-service"
+import {
+  examplePorts,
+  likelyProtocol,
+  ProtocolChoice,
+  RegionChoice,
+  ServiceChoice,
+  useFullPlan,
+  useRegion,
+  type Service,
+} from "@/components/tunnels/port-service"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { useShellState } from "@/lib/use-shell-state"
 import { cn } from "@/lib/utils"
@@ -32,7 +47,10 @@ export const alsoAt = (hostname: string) => `Also at ${hostname} once it is set 
 
 /** A new tunnel's name: its domain, or its machine and port ("homelab-3000"). Short enough for the "-2" of a second one. */
 export const madeUpName = (machine: string, port: number, hostname?: string) => {
-  const word = (hostname ?? machine).toLowerCase().replace(/[^a-z0-9.-]+/g, "-").replace(/^[.-]+/, "")
+  const word = (hostname ?? machine)
+    .toLowerCase()
+    .replace(/[^a-z0-9.-]+/g, "-")
+    .replace(/^[.-]+/, "")
   return hostname ? word.slice(0, 60) : `${word.slice(0, 50).replace(/[.-]+$/, "") || "tunnel"}-${port}`
 }
 
@@ -54,8 +72,7 @@ export function useLinkSettings(machine?: Machine) {
   // The machine signs a tunnel in its owner's name, so only they can have it create one.
   const mine = (candidate: Machine) => candidate.owner_account === me?.id
   const usable = (candidate: Machine) => canTunnel(candidate) && (mine(candidate) || service === "web")
-  const target =
-    chosen ?? machines.data?.find((each) => canTunnel(each) && mine(each)) ?? machines.data?.find(usable)
+  const target = chosen ?? machines.data?.find((each) => canTunnel(each) && mine(each)) ?? machines.data?.find(usable)
   const temporary = Boolean(target && me && !mine(target))
   const defaultAccess = workspace?.default_access.tunnels ?? "private"
   const gated = useBrowserGated()
@@ -137,12 +154,17 @@ function useAddress(
   })
   const [random] = useShellState("tunnels/new-tunnel.tsx:random", randomName)
   if (own) {
-    const problem = !name || /^(@|[a-z0-9]([a-z0-9-]*[a-z0-9])?)$/.test(name) ? undefined : "Use letters, numbers and dashes."
+    const problem =
+      !name || /^(@|[a-z0-9]([a-z0-9-]*[a-z0-9])?)$/.test(name) ? undefined : "Use letters, numbers and dashes."
     const hostname = hostnameOf({ name: name || random, domain: own })
     const taken = domains?.some((each) =>
       each.used_by.some((use) => use.hostname === hostname && use.certificate_state !== "not_applicable"),
     )
-    return { hostname, addressProblem: problem, addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : name ? "With HTTPS." : undefined }
+    return {
+      hostname,
+      addressProblem: problem,
+      addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : name ? "With HTTPS." : undefined,
+    }
   }
   if (!web) return {} // a port's address is its region's name and a number, with nothing to choose
   if (!ours && domains) return { addressProblem: "Your own edges need a domain of yours. Add one first." }
@@ -159,7 +181,9 @@ function useAddress(
 
 /** Eight letters and digits, as unguessable as a random address on Paperboat's domain needs to be on yours. */
 const randomName = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => "abcdefghijkmnpqrstuvwxyz23456789"[byte % 32]).join("")
+  Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => "abcdefghijkmnpqrstuvwxyz23456789"[byte % 32]).join(
+    "",
+  )
 
 function machineProblem(
   machines: Machine[],
@@ -182,13 +206,14 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
   const note = settings.addressProblem ?? settings.addressNote ?? "Leave it empty for a random name."
   return (
     <>
-      <ServiceChoice
-        value={service}
-        onChange={settings.setWeb}
-        port={port.value}
-      />
+      <ServiceChoice value={service} onChange={settings.setWeb} port={port.value} />
       <div className="flex flex-col gap-1.5">
-        <div className={cn("grid gap-3", service === "web" ? "grid-cols-[minmax(0,1fr)_6rem]" : "grid-cols-[minmax(0,1fr)_5rem_6rem]")}>
+        <div
+          className={cn(
+            "grid gap-3",
+            service === "web" ? "grid-cols-[minmax(0,1fr)_6rem]" : "grid-cols-[minmax(0,1fr)_5rem_6rem]",
+          )}
+        >
           <Field className="min-w-0 gap-1.5">
             <FieldLabel>Machine</FieldLabel>
             <MachineChoice
@@ -235,7 +260,10 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
           <p
             id="tunnel-address-note"
             role="status"
-            className={cn("text-xs break-all text-muted-foreground", settings.addressProblem && "break-normal text-destructive")}
+            className={cn(
+              "text-xs break-all text-muted-foreground",
+              settings.addressProblem && "break-normal text-destructive",
+            )}
           >
             {note}
           </p>
@@ -263,7 +291,9 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
           <RegionChoice region={settings.region} />
         </div>
         <p className="text-xs text-muted-foreground">
-          {settings.hours ? "Runs in the background, then ends by itself." : "Runs in the background, also after a restart."}
+          {settings.hours
+            ? "Runs in the background, then ends by itself."
+            : "Runs in the background, also after a restart."}
         </p>
       </div>
     </>

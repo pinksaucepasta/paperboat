@@ -15,7 +15,8 @@ let failed = 0
 function worker({ lines, pageMs }) {
   const told = new BroadcastChannel("stub")
   const encode = (text) => new TextEncoder().encode(text)
-  const row = (n) => `entry ${String(n).padStart(5, "0")} ${n === 7 ? "the needle is here" : "go test ok api/store 1.038s"}\r\n`
+  const row = (n) =>
+    `entry ${String(n).padStart(5, "0")} ${n === 7 ? "the needle is here" : "go test ok api/store 1.038s"}\r\n`
   const all = encode(Array.from({ length: lines }, (_, i) => row(i + 1)).join("") + "$ ")
   const visible = () => Array.from({ length: 23 }, (_, i) => row(lines - 22 + i)).join("") + "$ "
   const pieces = []
@@ -24,7 +25,12 @@ function worker({ lines, pageMs }) {
   let batch = 0
   let sequence = all.length
   let size = "24;80"
-  const send = (event) => self.postMessage({ type: "events", callbackID: callback, batch: { id: ++batch, events: [{ connection_id: "one", ...event }] } })
+  const send = (event) =>
+    self.postMessage({
+      type: "events",
+      callbackID: callback,
+      batch: { id: ++batch, events: [{ connection_id: "one", ...event }] },
+    })
   const output = (channel, data) => {
     const start_sequence = String(sequence)
     sequence += data.length
@@ -38,7 +44,11 @@ function worker({ lines, pageMs }) {
       callback = callbackID
       // As a machine attaches: the screen and 200 lines above it.
       const screen = encode(Array.from({ length: 222 }, (_, i) => row(lines - 221 + i)).join("") + "$ ")
-      setTimeout(() => send({ type: "attached", role: "owner", columns: 80, rows: 24, screen, screen_sequence: String(all.length) }), 20)
+      setTimeout(
+        () =>
+          send({ type: "attached", role: "owner", columns: 80, rows: 24, screen, screen_sequence: String(all.length) }),
+        20,
+      )
       return { id: "one" }
     },
     resize: ([, columns, rows]) => {
@@ -57,7 +67,14 @@ function worker({ lines, pageMs }) {
       const chunks = pieces
         .filter(([at, data]) => at + data.length <= boundary)
         .slice(-4)
-        .map(([at, data]) => ({ start: String(at), end: String(at + data.length), columns: 80, rows: 24, modes: "", data: data.slice() }))
+        .map(([at, data]) => ({
+          start: String(at),
+          end: String(at + data.length),
+          columns: 80,
+          rows: 24,
+          modes: "",
+          data: data.slice(),
+        }))
       return {
         result: {
           boundary: before === "0" ? String(all.length) : "0",
@@ -69,7 +86,12 @@ function worker({ lines, pageMs }) {
     },
   }
   self.onmessage = async ({ data }) => {
-    if (data.type === "call") self.postMessage({ type: "result", id: data.id, value: (await methods[data.method]?.(data.args, data.callbackID)) ?? {} })
+    if (data.type === "call")
+      self.postMessage({
+        type: "result",
+        id: data.id,
+        value: (await methods[data.method]?.(data.args, data.callbackID)) ?? {},
+      })
   }
 }
 
@@ -78,12 +100,20 @@ const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM 
 async function open(options, stub = { lines: 20_000, pageMs: 150 }) {
   const context = await browser.newContext(options)
   context.setDefaultTimeout(20000)
-  await context.addCookies(Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([name, value]) => ({ name, value, url: origin })))
+  await context.addCookies(
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([name, value]) => ({
+      name,
+      value,
+      url: origin,
+    })),
+  )
   await context.addInitScript(() => {
     window.stubLog = []
     new BroadcastChannel("stub").onmessage = ({ data }) => window.stubLog.push(data)
     window.longest = 0
-    new PerformanceObserver((list) => list.getEntries().forEach((entry) => (window.longest = Math.max(window.longest, entry.duration)))).observe({
+    new PerformanceObserver((list) =>
+      list.getEntries().forEach((entry) => (window.longest = Math.max(window.longest, entry.duration))),
+    ).observe({
       entryTypes: ["longtask"],
     })
   })
@@ -91,7 +121,9 @@ async function open(options, stub = { lines: 20_000, pageMs: 150 }) {
     route.fulfill({ contentType: "text/javascript", body: `(${worker})(${JSON.stringify(stub)})` }),
   )
   await context.route("**/api/v1/terminal-sessions/*/browser-ticket", async (route) => {
-    const session = await context.request.get(route.request().url().replace("/browser-ticket", "/sharing")).then((r) => r.json())
+    const session = await context.request
+      .get(route.request().url().replace("/browser-ticket", "/sharing"))
+      .then((r) => r.json())
     await route.fulfill({ json: { data: { ...machineTicket(session.data.target.machine_id), role: "owner" } } })
   })
   const page = await context.newPage()
@@ -103,7 +135,8 @@ async function open(options, stub = { lines: 20_000, pageMs: 150 }) {
 const host = ".terminal-host"
 const text = (page) => page.evaluate((host) => document.querySelector(host).paperboatTerminalText(), host)
 const state = (page) => page.locator(host).getAttribute("data-terminal-history")
-const scroll = (page) => page.locator(host).evaluate((el) => ({ top: el.scrollTop, below: el.scrollHeight - el.scrollTop - el.clientHeight }))
+const scroll = (page) =>
+  page.locator(host).evaluate((el) => ({ top: el.scrollTop, below: el.scrollHeight - el.scrollTop - el.clientHeight }))
 const complete = (page) => page.locator(`${host}[data-terminal-history="complete"]`).waitFor()
 const expect = (ok, detail) => {
   if (!ok) throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail))
@@ -119,7 +152,10 @@ const steps = (name, page) => async (what, test) => {
   }
 }
 const painted = async (page) => {
-  await page.waitForFunction((host) => document.querySelector(host)?.paperboatTerminalText?.().includes("entry 20000"), host)
+  await page.waitForFunction(
+    (host) => document.querySelector(host)?.paperboatTerminalText?.().includes("entry 20000"),
+    host,
+  )
 }
 
 async function desktop() {
@@ -147,13 +183,20 @@ async function desktop() {
     await page.waitForFunction(() => window.stubLog.filter((entry) => entry.kind === "history").length >= 3)
     await page.waitForTimeout(3000)
     const after = await scroll(page)
-    expect((await state(page)) === "loading" && Math.abs(after.top - before.top) <= 2, { before, after, state: await state(page) })
+    expect((await state(page)) === "loading" && Math.abs(after.top - before.top) <= 2, {
+      before,
+      after,
+      state: await state(page),
+    })
   })
   await step("back at the bottom, all 20,000 lines are above", async () => {
     await page.locator(host).evaluate((el) => (el.scrollTop = el.scrollHeight))
     await complete(page)
     const rows = (await text(page)).split("\n")
-    expect(rows[0].startsWith("entry 00001 ") && rows.filter((row) => row.startsWith("entry ")).length === 20_000, [rows[0], rows.length])
+    expect(rows[0].startsWith("entry 00001 ") && rows.filter((row) => row.startsWith("entry ")).length === 20_000, [
+      rows[0],
+      rows.length,
+    ])
     expect(rows.at(-1) === "$ k", rows.at(-1))
     await page.waitForTimeout(300)
     expect((await scroll(page)).below < 5, await scroll(page))
@@ -213,7 +256,10 @@ async function pictures() {
   if (!out) return
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }
   for (const colorScheme of ["light", "dark"])
-    for (const [width, options] of [[1440, { viewport: { width: 1440, height: 900 } }], [390, phone]]) {
+    for (const [width, options] of [
+      [1440, { viewport: { width: 1440, height: 900 } }],
+      [390, phone],
+    ]) {
       const { context, page } = await open({ ...options, colorScheme }, { lines: 2000, pageMs: 0 })
       await page.goto(`${origin}/terminals/term_1`)
       await complete(page)

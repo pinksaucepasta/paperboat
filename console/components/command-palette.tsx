@@ -292,12 +292,19 @@ function Palette({
   const has = (text: string) => matches(text, typed)
   const features = useFeatures()
   const team = workspace?.kind === "team"
-  const recents = readRecents(account, ws).filter((item) => Object.hasOwn(types, item.type) && (!typed || has(`${item.name} ${item.detail ?? ""}`)))
+  const recents = readRecents(account, ws).filter(
+    (item) => Object.hasOwn(types, item.type) && (!typed || has(`${item.name} ${item.detail ?? ""}`)),
+  )
   const shownActions = actions.filter((action) => !typed || has(`${action.title} ${action.words ?? ""}`))
   const shownPages = pages.filter((page) => served(page, features) && (!typed || has(page.title)))
   const shownSettings = typed
     ? settingsIndex
-        .filter((entry) => served(entry, features) && (!entry.team || team) && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
+        .filter(
+          (entry) =>
+            served(entry, features) &&
+            (!entry.team || team) &&
+            has(`${entry.title} ${entry.page} ${entry.words ?? ""}`),
+        )
         .sort((a, b) => Number(has(b.title)) - Number(has(a.title)))
         .slice(0, 6)
     : []
@@ -339,7 +346,8 @@ function Palette({
         .map((type) => ({ type, ...rowsOf(type) }))
         .map((group) => {
           if (mode !== "copy") return group
-          const items = group.type === "machine" ? group.items.flatMap((item) => machineAddresses(item, domain)) : group.items
+          const items =
+            group.type === "machine" ? group.items.flatMap((item) => machineAddresses(item, domain)) : group.items
           return { ...group, items: items.filter((item) => item.address) }
         })
         .filter((group) => group.items.length > 0)
@@ -361,7 +369,11 @@ function Palette({
           <Label name={item.name} online={item.online} />
           <SearchAside>
             {mode === "copy" || type === "machine" ? (
-              item.label ? `${item.label} ${item.address}` : item.address
+              item.label ? (
+                `${item.label} ${item.address}`
+              ) : (
+                item.address
+              )
             ) : item.at ? (
               <>
                 {item.detail === "exec" ? "Command" : "Terminal"} · <Time iso={item.at} relative />

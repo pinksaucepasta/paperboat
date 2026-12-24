@@ -34,10 +34,36 @@ export function projectOf(server: ServerReporting | null) {
 
 /** Coarse browser, OS and device class from the user agent, in PostHog's own names (the SDK-less API does not derive them). */
 export function client(ua: string, mobile?: boolean) {
-  const browser = /Edg\//.test(ua) ? "Microsoft Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /Firefox\/|FxiOS/.test(ua) ? "Firefox" : /Chrome\/|CriOS/.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Other"
-  const os = /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /iPhone|iPad|iPod/.test(ua) ? "iOS" : /Mac OS X|Macintosh/.test(ua) ? "Mac OS X" : /CrOS/.test(ua) ? "Chrome OS" : /Linux|X11/.test(ua) ? "Linux" : "Other"
+  const browser = /Edg\//.test(ua)
+    ? "Microsoft Edge"
+    : /OPR\/|Opera/.test(ua)
+      ? "Opera"
+      : /Firefox\/|FxiOS/.test(ua)
+        ? "Firefox"
+        : /Chrome\/|CriOS/.test(ua)
+          ? "Chrome"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : "Other"
+  const os = /Windows/.test(ua)
+    ? "Windows"
+    : /Android/.test(ua)
+      ? "Android"
+      : /iPhone|iPad|iPod/.test(ua)
+        ? "iOS"
+        : /Mac OS X|Macintosh/.test(ua)
+          ? "Mac OS X"
+          : /CrOS/.test(ua)
+            ? "Chrome OS"
+            : /Linux|X11/.test(ua)
+              ? "Linux"
+              : "Other"
   const tablet = /iPad/.test(ua) || (/Android/.test(ua) && !/Mobile/.test(ua))
-  return { $browser: browser, $os: os, $device_type: tablet ? "Tablet" : mobile || /Mobi|iPhone|iPod/.test(ua) ? "Mobile" : "Desktop" }
+  return {
+    $browser: browser,
+    $os: os,
+    $device_type: tablet ? "Tablet" : mobile || /Mobi|iPhone|iPod/.test(ua) ? "Mobile" : "Desktop",
+  }
 }
 
 /** A UUIDv7 (millisecond timestamp first): PostHog's sessions need the session id to be one. */
@@ -93,7 +119,14 @@ export function routePath(pathname: string, params: Record<string, string | stri
 /** Properties every event carries: the session, the page and the client class. `$current_url` is origin + route, no query. */
 export function common(route: string): Properties {
   const nav = navigator as Navigator & { userAgentData?: { mobile?: boolean } }
-  return { app: "console", $session_id: sessionId(), $pathname: route, $host: location.host, $current_url: location.origin + route, ...client(navigator.userAgent, nav.userAgentData?.mobile) }
+  return {
+    app: "console",
+    $session_id: sessionId(),
+    $pathname: route,
+    $host: location.host,
+    $current_url: location.origin + route,
+    ...client(navigator.userAgent, nav.userAgentData?.mobile),
+  }
 }
 
 /** The route template of the page now showing, set by the pageview hook; events outside it fall back to the raw path's first segment. */

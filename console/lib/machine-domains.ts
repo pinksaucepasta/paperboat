@@ -22,7 +22,8 @@ const privateNameQuery = (name: string) =>
   queryOptions({
     queryKey: ["private-name", name],
     queryFn: async ({ signal }) =>
-      (await api<Data<"/v1/private-names/{name}">>(`private-names/${encodeURIComponent(name)}`, { signal })).points_to_computer,
+      (await api<Data<"/v1/private-names/{name}">>(`private-names/${encodeURIComponent(name)}`, { signal }))
+        .points_to_computer,
     staleTime: 60 * 60_000,
     gcTime: 60 * 60_000,
     retry: false,
@@ -35,7 +36,10 @@ export function useAddresses(host: string): string[] {
   const names = host.slice(0, -(domains.at(-1)?.length ?? 0) - 1)
   // `grafana.*`: a service on every machine, so there is no one name to ask about.
   const name = names.slice(names.lastIndexOf(".") + 1)
-  const leadsHere = useApiQuery({ ...privateNameQuery(`${name}.${own}`), enabled: Boolean(own && name && name !== "*") })
+  const leadsHere = useApiQuery({
+    ...privateNameQuery(`${name}.${own}`),
+    enabled: Boolean(own && name && name !== "*"),
+  })
   if (!domains.length || !names) return []
   if (!own) return [host]
   if (name !== "*" && leadsHere.isPending) return []

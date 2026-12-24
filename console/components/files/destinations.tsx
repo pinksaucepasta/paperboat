@@ -27,8 +27,7 @@ export const canUpload = (machine: Machine) => canReceive(machine) && canHostTer
  * offline can't.
  */
 export type Destination = { id: string; label: string; online: boolean; lastSeen?: string | null } & (
-  | { kind: "machine"; machine: Machine }
-  | { kind: "phone"; machine: PhoneMachine }
+  { kind: "machine"; machine: Machine } | { kind: "phone"; machine: PhoneMachine }
 )
 
 const entry = (machine: Machine) => ({
@@ -38,7 +37,11 @@ const entry = (machine: Machine) => ({
   lastSeen: machine.last_seen_at,
 })
 export const machineDestination = (machine: Machine): Destination => ({ kind: "machine", ...entry(machine), machine })
-export const phoneDestination = (phone: PhoneMachine): Destination => ({ kind: "phone", ...entry(phone), machine: phone })
+export const phoneDestination = (phone: PhoneMachine): Destination => ({
+  kind: "phone",
+  ...entry(phone),
+  machine: phone,
+})
 
 /** Every machine and phone of the workspace, and the machines that can take an upload now. */
 export function useDestinations() {
@@ -113,7 +116,9 @@ export function DestinationChips({
           )}
         </Badge>
       ))}
-      {!selected.length && !rest.length && <span className="font-medium text-foreground">{pending ? "…" : "no machine"}</span>}
+      {!selected.length && !rest.length && (
+        <span className="font-medium text-foreground">{pending ? "…" : "no machine"}</span>
+      )}
       {rest.length > 0 && (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger

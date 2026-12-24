@@ -27,7 +27,10 @@ export function TextInput({
   onChange,
   hint,
   ...rest
-}: { label: string; value: string; onChange: (value: string) => void; hint?: string } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">) {
+}: { label: string; value: string; onChange: (value: string) => void; hint?: string } & Omit<
+  React.ComponentProps<typeof Input>,
+  "value" | "onChange"
+>) {
   const id = useId()
   return (
     <Field className="gap-1.5">
@@ -38,7 +41,15 @@ export function TextInput({
   )
 }
 
-export function NewPassword({ value, onChange, label = "Password" }: { value: string; onChange: (value: string) => void; label?: string }) {
+export function NewPassword({
+  value,
+  onChange,
+  label = "Password",
+}: {
+  value: string
+  onChange: (value: string) => void
+  label?: string
+}) {
   return (
     <TextInput
       label={label}

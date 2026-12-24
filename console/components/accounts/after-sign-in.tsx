@@ -18,12 +18,21 @@ export function enterConsole(returnTo: string, result?: SignInResult) {
 /** Takes a sign-in's answer: straight into the console, or the step it still needs. */
 export function useSignInResult(returnTo: string) {
   const [pending, setPending] = useState<SignInResult>()
-  const accept = (result: SignInResult) => (result.state === "signed_in" ? enterConsole(returnTo, result) : setPending(result))
+  const accept = (result: SignInResult) =>
+    result.state === "signed_in" ? enterConsole(returnTo, result) : setPending(result)
   return { pending, accept }
 }
 
 /** The second factor, its set-up, or an address still to confirm. */
-export function AfterSignIn({ result, accept, returnTo }: { result: SignInResult; accept: (result: SignInResult) => void; returnTo: string }) {
+export function AfterSignIn({
+  result,
+  accept,
+  returnTo,
+}: {
+  result: SignInResult
+  accept: (result: SignInResult) => void
+  returnTo: string
+}) {
   if (result.state === "second_factor") return <SecondFactor accept={accept} />
   if (result.state === "second_factor_setup")
     return (

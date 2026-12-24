@@ -64,4 +64,6 @@ export function domainStatus(domain: WorkspaceDomain): { tone: Tone; label: stri
 
 /** The domains a tunnel hostname can use: verified ones. */
 export const usableDomains = (domains: WorkspaceDomain[] | undefined) =>
-  (domains ?? []).filter((domain) => domain.purpose === "tunnels" && domain.state === "verified").map((domain) => domain.hostname)
+  (domains ?? [])
+    .filter((domain) => domain.purpose === "tunnels" && domain.state === "verified")
+    .map((domain) => domain.hostname)

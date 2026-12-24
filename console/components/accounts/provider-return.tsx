@@ -26,7 +26,10 @@ export function ProviderReturn() {
   const finish = useQuery({
     queryKey: ["provider-return", providerId, state],
     queryFn: async () => {
-      const result = await accountCall<SignInResult>("POST", `providers/${encodeURIComponent(providerId)}/callback`, { code, state })
+      const result = await accountCall<SignInResult>("POST", `providers/${encodeURIComponent(providerId)}/callback`, {
+        code,
+        state,
+      })
       if (result.state === "signed_in") enterConsole(afterProvider(), result)
       return result
     },
@@ -41,11 +44,22 @@ export function ProviderReturn() {
     if (connect) window.location.replace(`/login?connect=1&return_to=${encodeURIComponent(afterProvider())}`)
   }, [connect])
   const pending = next ?? (finish.data && finish.data.state !== "signed_in" ? finish.data : undefined)
-  if (pending) return <AfterSignIn result={pending} returnTo={returnTo} accept={(result) => (result.state === "signed_in" ? enterConsole(returnTo, result) : setNext(result))} />
+  if (pending)
+    return (
+      <AfterSignIn
+        result={pending}
+        returnTo={returnTo}
+        accept={(result) => (result.state === "signed_in" ? enterConsole(returnTo, result) : setNext(result))}
+      />
+    )
   if (!code || !state || (finish.isError && !connect))
     return (
       <AccountCard title="We couldn’t sign you in">
-        {finish.error ? <Failed error={finish.error} /> : <p className="text-sm text-muted-foreground">The provider refused the sign-in.</p>}
+        {finish.error ? (
+          <Failed error={finish.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">The provider refused the sign-in.</p>
+        )}
         <Button size="lg" onClick={() => window.location.assign("/login")}>
           Try again
         </Button>

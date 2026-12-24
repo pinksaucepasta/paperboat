@@ -13,7 +13,16 @@ import { useNow } from "@/lib/use-now"
 import { alsoAt, LinkSettings, madeUpName, useLinkSettings } from "@/components/tunnels/link-settings"
 import { LinkLive } from "@/components/tunnels/link-live"
 import { Starting } from "@/components/tunnels/starting"
-import { MorePorts, needsConfirmation, PortLive, PrivatePort, ServiceChoice, serviceName, useFullPlan, type Service } from "@/components/tunnels/port-service"
+import {
+  MorePorts,
+  needsConfirmation,
+  PortLive,
+  PrivatePort,
+  ServiceChoice,
+  serviceName,
+  useFullPlan,
+  type Service,
+} from "@/components/tunnels/port-service"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
@@ -98,7 +107,13 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
             </DialogFooter>
           </>
         ) : create.data?.temporary ? (
-          <Starting id={create.data.temporary} machineName={machineName} port={port.value} note={note} onDone={onClose} />
+          <Starting
+            id={create.data.temporary}
+            machineName={machineName}
+            port={port.value}
+            note={note}
+            onDone={onClose}
+          />
         ) : create.data?.tunnel ? (
           <>
             {create.data.domainError && (

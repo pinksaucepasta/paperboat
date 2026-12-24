@@ -28,7 +28,9 @@ type Open = "update" | "settings"
 /** Updates of a server that runs its own releases from us: the version, one button for every machine, and how it went. */
 export function UpdatesPage() {
   const admin = useCan("operate")
-  const updates = useApiQuery<Updates>(["updates"], "/v1/admin/updates", (data) => (data?.run?.state === "running" ? 3000 : 60_000))
+  const updates = useApiQuery<Updates>(["updates"], "/v1/admin/updates", (data) =>
+    data?.run?.state === "running" ? 3000 : 60_000,
+  )
   const [open, setOpen] = useState<Open>()
   const data = updates.data
   const control = { open: true, onOpenChange: () => setOpen(undefined) }
@@ -75,7 +77,14 @@ export function UpdatesPage() {
           >
             <Facts
               rows={[
-                ["Automatic updates", value((d) => (d.settings.automatic ? `${weekdays[d.settings.weekday ?? 0]} at ${d.settings.hour ?? 0}:00 UTC` : "Off"))],
+                [
+                  "Automatic updates",
+                  value((d) =>
+                    d.settings.automatic
+                      ? `${weekdays[d.settings.weekday ?? 0]} at ${d.settings.hour ?? 0}:00 UTC`
+                      : "Off",
+                  ),
+                ],
                 ["Region order", value((d) => d.settings.region_order.join(", ") || "Any")],
               ]}
             />
@@ -93,7 +102,12 @@ function NewVersion({ available }: { available: NonNullable<Updates["available"]
     <span className="flex items-center gap-3 whitespace-nowrap">
       <span className="min-w-0 truncate font-mono text-code">{available.version}</span>
       {available.notes_url && (
-        <a href={available.notes_url} target="_blank" rel="noopener noreferrer" className="ml-auto shrink-0 underline underline-offset-4">
+        <a
+          href={available.notes_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-auto shrink-0 underline underline-offset-4"
+        >
           What is new
         </a>
       )}
@@ -104,16 +118,25 @@ function NewVersion({ available }: { available: NonNullable<Updates["available"]
 function RunPanel({ run, version, admin }: { run: Run; version: string; admin: boolean }) {
   const [asked, setAsked] = useState<{ title: string; path: string }>()
   const running = run.state === "running"
-  const title = { running: `Updating to ${run.version}`, failed: `The update to ${run.version} stopped`, done: `Updated to ${run.version}`, stopped: `Stopped at ${run.version}` }[run.state]
+  const title = {
+    running: `Updating to ${run.version}`,
+    failed: `The update to ${run.version} stopped`,
+    done: `Updated to ${run.version}`,
+    stopped: `Stopped at ${run.version}`,
+  }[run.state]
   const runPath = `/v1/admin/updates/${encodeURIComponent(run.run_id)}`
   return (
     <Panel
       title={title}
       action={
         admin && (
-          <span data-full className="grid w-full grid-flow-col auto-cols-fr gap-2 sm:flex sm:w-auto">
+          <span data-full className="grid w-full auto-cols-fr grid-flow-col gap-2 sm:flex sm:w-auto">
             {run.can_continue && (
-              <Button size="lg" variant="outline" onClick={() => setAsked({ title: "Continue with the others", path: `${runPath}/continue` })}>
+              <Button
+                size="lg"
+                variant="outline"
+                onClick={() => setAsked({ title: "Continue with the others", path: `${runPath}/continue` })}
+              >
                 Continue with the others
               </Button>
             )}
@@ -131,13 +154,35 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
           <li key={index} className="flex min-h-12 items-center gap-3 border-b border-divider py-2 text-sm">
             <span className="flex min-w-0 flex-1 items-center gap-2">
               <span className="max-w-full shrink-0 truncate font-medium">{step.name}</span>
-              <HoverTip label={stepStates[step.state]} content={<StatusDot online={step.state === "updated"} warn={step.state === "running"} bad={step.state === "failed"} letters="mixed" />} />
+              <HoverTip
+                label={stepStates[step.state]}
+                content={
+                  <StatusDot
+                    online={step.state === "updated"}
+                    warn={step.state === "running"}
+                    bad={step.state === "failed"}
+                    letters="mixed"
+                  />
+                }
+              />
               {step.message && <OneLine className="text-xs text-muted-foreground">{step.message}</OneLine>}
             </span>
-            {step.version && <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{step.version}</span>}
-            {step.state !== "updated" && step.state !== "waiting" && <span className="shrink-0 text-muted-foreground">{stepStates[step.state]}</span>}
+            {step.version && (
+              <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{step.version}</span>
+            )}
+            {step.state !== "updated" && step.state !== "waiting" && (
+              <span className="shrink-0 text-muted-foreground">{stepStates[step.state]}</span>
+            )}
             {admin && !running && behind(step, version) && (
-              <Button variant="outline" onClick={() => setAsked({ title: `Update ${step.name}`, path: `/v1/admin/updates/regions/${encodeURIComponent(step.region!)}` })}>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  setAsked({
+                    title: `Update ${step.name}`,
+                    path: `/v1/admin/updates/regions/${encodeURIComponent(step.region!)}`,
+                  })
+                }
+              >
                 Update
               </Button>
             )}
@@ -145,7 +190,14 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
         ))}
       </ul>
       {asked && (
-        <ActionDialog open onOpenChange={() => setAsked(undefined)} title={`${asked.title}?`} target="updates" submitLabel={asked.title} run={(h) => operatorAction("POST", asked.path, h)} />
+        <ActionDialog
+          open
+          onOpenChange={() => setAsked(undefined)}
+          title={`${asked.title}?`}
+          target="updates"
+          submitLabel={asked.title}
+          run={(h) => operatorAction("POST", asked.path, h)}
+        />
       )}
     </Panel>
   )
@@ -154,7 +206,13 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
 /** Asks the server whether the update can start before offering to start it. */
 function UpdateDialog({ version, ...control }: { version: string } & DialogControl) {
   // gcTime 0: every opening looks again.
-  const check = useQuery({ queryKey: ["update-check"], queryFn: () => post<Check>("/v1/admin/updates/check"), gcTime: 0, staleTime: Infinity, retry: false })
+  const check = useQuery({
+    queryKey: ["update-check"],
+    queryFn: () => post<Check>("/v1/admin/updates/check"),
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+  })
   const [stop, setStop] = useState(false)
   const result = check.data
   return (
@@ -165,7 +223,13 @@ function UpdateDialog({ version, ...control }: { version: string } & DialogContr
       target="updates"
       submitLabel={result?.short_stop ? "Update with a short stop" : "Update"}
       valid={result?.ready === true}
-      run={(h) => operatorAction("POST", "/v1/admin/updates", h, { version, ...(result?.short_stop && { short_stop: true }), ...(stop && { stop_after_server: true }) })}
+      run={(h) =>
+        operatorAction("POST", "/v1/admin/updates", h, {
+          version,
+          ...(result?.short_stop && { short_stop: true }),
+          ...(stop && { stop_after_server: true }),
+        })
+      }
     >
       {check.isError ? (
         <ErrorBlock what="the check" error={check.error} retry={() => check.refetch()} />
@@ -215,10 +279,20 @@ function SettingsDialog({ settings, ...control }: { settings: Settings } & Dialo
         })
       }
     >
-      <ChoiceField label="Automatic updates" value={automatic} onChange={setAutomatic} options={optionsOf({ off: "Off", weekly: "Every week" })} />
+      <ChoiceField
+        label="Automatic updates"
+        value={automatic}
+        onChange={setAutomatic}
+        options={optionsOf({ off: "Off", weekly: "Every week" })}
+      />
       {automatic === "weekly" && (
         <div className="grid grid-cols-2 gap-3">
-          <ChoiceField label="Day" value={weekday} onChange={setWeekday} options={weekdays.map((label, index) => ({ value: `${index}`, label }))} />
+          <ChoiceField
+            label="Day"
+            value={weekday}
+            onChange={setWeekday}
+            options={weekdays.map((label, index) => ({ value: `${index}`, label }))}
+          />
           <ChoiceField label="Time" value={hour} onChange={setHour} options={optionsOf(hours)} />
         </div>
       )}
@@ -228,10 +302,24 @@ function SettingsDialog({ settings, ...control }: { settings: Settings } & Dialo
           {order.map((region, index) => (
             <span key={region} className="flex items-center gap-2 border-b border-divider py-1">
               <span className="min-w-0 flex-1 truncate">{region}</span>
-              <Button type="button" variant="ghost" size="icon-lg" aria-label={`Move ${region} earlier`} disabled={index === 0} onClick={() => move(index, index - 1)}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                aria-label={`Move ${region} earlier`}
+                disabled={index === 0}
+                onClick={() => move(index, index - 1)}
+              >
                 <ArrowUpIcon />
               </Button>
-              <Button type="button" variant="ghost" size="icon-lg" aria-label={`Move ${region} later`} disabled={index === order.length - 1} onClick={() => move(index, index + 1)}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                aria-label={`Move ${region} later`}
+                disabled={index === order.length - 1}
+                onClick={() => move(index, index + 1)}
+              >
                 <ArrowDownIcon />
               </Button>
             </span>

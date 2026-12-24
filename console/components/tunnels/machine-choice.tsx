@@ -92,7 +92,15 @@ export function usePort(initial = "") {
 }
 
 /** The box a port is typed in. */
-export function PortInput({ port, placeholder, invalid }: { port: ReturnType<typeof usePort>; placeholder: string; invalid?: boolean }) {
+export function PortInput({
+  port,
+  placeholder,
+  invalid,
+}: {
+  port: ReturnType<typeof usePort>
+  placeholder: string
+  invalid?: boolean
+}) {
   return (
     <Input
       id="tunnel-port"

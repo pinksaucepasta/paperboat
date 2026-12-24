@@ -42,8 +42,12 @@ export function Account() {
             retry={() => profile.refetch()}
             instead={
               <>
-                <SettingRow label="Name"><Skeleton className="h-8 w-[17rem]" /></SettingRow>
-                <SettingRow label="Email"><Skeleton className="h-4 w-48" /></SettingRow>
+                <SettingRow label="Name">
+                  <Skeleton className="h-8 w-[17rem]" />
+                </SettingRow>
+                <SettingRow label="Email">
+                  <Skeleton className="h-4 w-48" />
+                </SettingRow>
               </>
             }
           />

@@ -25,7 +25,8 @@ export type BillingWorkspace = components["schemas"]["BillingWorkspace"] & {
 }
 
 /** "2 of 10 seats used": seats bought and used, never the product's seat cap (an internal bound, not a plan fact). */
-export const seatsUsedLabel = (used: number, bought: number) => `${formatCount(used)} of ${formatCount(bought)} seats used`
+export const seatsUsedLabel = (used: number, bought: number) =>
+  `${formatCount(used)} of ${formatCount(bought)} seats used`
 
 /** "6 of 1,000", "6 · Unlimited", or "6 · Unlimited (your own edges)" when the workspace runs its own edges. */
 export const formatLimit = ({ used, limit, granted, self_hosted }: Limit) =>
@@ -54,8 +55,21 @@ export function fairUse(billing: BillingWorkspace) {
   const ownEdges = Boolean(billing.limits?.publications.self_hosted)
   const relay = { mbit: billing.relay_mbit }
   // A paid team's amounts are per seat, pooled in the team: "100 GB × 4 seats".
-  const seats = billing.allowance_seats ? { count: billing.allowance_seats, perSeat: billing.allowance_per_seat_bytes ?? 0 } : undefined
-  if (ownEdges) return { ownEdges, relay, seats, amount: 0, used: billing.usage_bytes, share: 0, throttled: false, mbit: 0, ends: undefined }
+  const seats = billing.allowance_seats
+    ? { count: billing.allowance_seats, perSeat: billing.allowance_per_seat_bytes ?? 0 }
+    : undefined
+  if (ownEdges)
+    return {
+      ownEdges,
+      relay,
+      seats,
+      amount: 0,
+      used: billing.usage_bytes,
+      share: 0,
+      throttled: false,
+      mbit: 0,
+      ends: undefined,
+    }
   if (billing.allowance_bytes === null) return undefined
   const amount = billing.allowance_bytes + billing.topup_bytes_purchased
   const used = billing.usage_bytes
@@ -126,11 +140,11 @@ export function useBilling(workspace: Workspace | undefined) {
 export function planEnded(billing: BillingWorkspace, now: number | undefined): boolean {
   return Boolean(
     billing.product_code &&
-      billing.state === "active" &&
-      billing.cancel_at_period_end &&
-      billing.period_end &&
-      now &&
-      Date.parse(billing.period_end) < now,
+    billing.state === "active" &&
+    billing.cancel_at_period_end &&
+    billing.period_end &&
+    now &&
+    Date.parse(billing.period_end) < now,
   )
 }
 
@@ -153,7 +167,8 @@ export const billingProductsQuery = (workspace: Workspace | undefined) =>
   queryOptions({
     queryKey: queryKeys.billingProducts(workspace?.id ?? ""),
     queryFn: async ({ signal }) =>
-      (await api<Data<"/v1/billing/workspaces/personal/products">>(`${billingPath(workspace!)}/products`, { signal })).items,
+      (await api<Data<"/v1/billing/workspaces/personal/products">>(`${billingPath(workspace!)}/products`, { signal }))
+        .items,
     enabled: Boolean(workspace),
     staleTime: 5 * minute,
   })
@@ -198,7 +213,10 @@ export function formatPrice(product: BillingProduct) {
  * How much less a year of a plan costs than twelve months of it, in whole percent (rounded as the marketing site does).
  * Undefined without both verified prices, or when a year saves nothing.
  */
-export function yearlySaving(products: BillingProduct[] | undefined, type: "personal_subscription" | "team_subscription") {
+export function yearlySaving(
+  products: BillingProduct[] | undefined,
+  type: "personal_subscription" | "team_subscription",
+) {
   const price = (interval: BillingInterval) =>
     products?.find((p) => p.catalog_type === type && p.interval === interval && p.price_verified)?.unit_amount
   const month = price("month")
@@ -209,7 +227,11 @@ export function yearlySaving(products: BillingProduct[] | undefined, type: "pers
 }
 
 /** The rows of a plan card, the same on every card. */
-const planRow = (traffic: string, relayMbit: number, limit: (kind: "machines" | "publications" | "browser_terminals" | "raw_tunnels") => string) => [
+const planRow = (
+  traffic: string,
+  relayMbit: number,
+  limit: (kind: "machines" | "publications" | "browser_terminals" | "raw_tunnels") => string,
+) => [
   { label: "Traffic included", value: traffic },
   { label: "Relay speed", value: formatSpeed(relayMbit) },
   { label: "Machines", value: limit("machines") },
@@ -222,7 +244,9 @@ export const planLabels = planRow("", 0, () => "").map(({ label }) => label)
 
 /** What the workspace has on its current plan, with what it uses of it. */
 export const currentPlanRows = (billing: BillingWorkspace) =>
-  planRow(formatAllowance(billing), billing.relay_mbit, (kind) => (billing.limits?.[kind] ? formatLimit(billing.limits[kind]) : "—"))
+  planRow(formatAllowance(billing), billing.relay_mbit, (kind) =>
+    billing.limits?.[kind] ? formatLimit(billing.limits[kind]) : "—",
+  )
 
 /** What a plan gives, from the limits the server enforces. */
 export function productRows({ plan, catalog_type }: BillingProduct) {
@@ -280,7 +304,13 @@ export const setAddon = (workspace: Workspace, addon: Addon) =>
 export const topupDefaults = { unitBytes: 100e9, maxQuantity: 100 } as const
 
 /** Checkout for `quantity` units of the top-up product (each `unit_bytes`, priced `unit_amount`). */
-export async function buyTopup(workspace: Workspace, product: BillingProduct, quantity: number, key: string, termsVersion: string) {
+export async function buyTopup(
+  workspace: Workspace,
+  product: BillingProduct,
+  quantity: number,
+  key: string,
+  termsVersion: string,
+) {
   const back = `${window.location.origin}/billing`
   const { url } = (await post(
     `${billingPath(workspace)}/topups`,

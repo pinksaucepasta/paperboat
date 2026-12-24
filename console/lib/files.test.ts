@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test"
-import { displayRequestFiles, liveNames, pickHost, sendInboxFile, shareNewFile, storedNames, type InboxFile, type InboxRequest } from "@/lib/files"
+import {
+  displayRequestFiles,
+  liveNames,
+  pickHost,
+  sendInboxFile,
+  shareNewFile,
+  storedNames,
+  type InboxFile,
+  type InboxRequest,
+} from "@/lib/files"
 import { inboxBasename } from "@/lib/terminal/inbox-upload"
 import type { MachineChannels } from "@/lib/terminal/machine-channel"
 
@@ -9,16 +18,27 @@ const file = { name: "report.html", size: 100 } as File
 /** The three calls, recording how they were used. */
 function steps(options: { receipt?: string; items?: InboxFile[]; uploadFails?: string } = {}) {
   const calls = { upload: [] as string[][], shared: [] as unknown[], canceled: 0 }
-  const upload = (machine: { id: string }, workspace: string, files: File[], onProgress: (p: { transferredBytes: number; totalBytes: number }) => void) => {
+  const upload = (
+    machine: { id: string },
+    workspace: string,
+    files: File[],
+    onProgress: (p: { transferredBytes: number; totalBytes: number }) => void,
+  ) => {
     calls.upload.push([machine.id, workspace, ...files.map((entry) => entry.name)])
     onProgress({ transferredBytes: 50, totalBytes: 100 })
     return {
-      done: options.uploadFails ? Promise.reject(new Error(options.uploadFails)) : Promise.resolve([options.receipt ?? "/home/u/Downloads/Paperboat/report.html"]),
+      done: options.uploadFails
+        ? Promise.reject(new Error(options.uploadFails))
+        : Promise.resolve([options.receipt ?? "/home/u/Downloads/Paperboat/report.html"]),
       cancel: () => void calls.canceled++,
     }
   }
   const list = async () => ({ total: 1, items: options.items ?? [item("file_1", "report.html")] })
-  const share = async (machineId: string, fileId: string, input: { access: string; hours: number; workspace: string }) => {
+  const share = async (
+    machineId: string,
+    fileId: string,
+    input: { access: string; hours: number; workspace: string },
+  ) => {
     calls.shared.push([machineId, fileId, input])
     return "tunnel_1"
   }
@@ -64,7 +84,13 @@ const homelab = { id: "machine_1", alias: "homelab" }
 const laptop = { id: "machine_2", label: "laptop" }
 /** Runs one send against the machine's answers in turn (the last one repeats) and says what the page did. */
 async function sendTo(answers: unknown[], upload: { fails?: Error; sourceFails?: boolean } = {}) {
-  const log = { asked: [] as { send_id?: string; poll?: boolean }[], updates: [] as unknown[], piped: [] as unknown[], uploads: [] as unknown[], released: 0 }
+  const log = {
+    asked: [] as { send_id?: string; poll?: boolean }[],
+    updates: [] as unknown[],
+    piped: [] as unknown[],
+    uploads: [] as unknown[],
+    released: 0,
+  }
   const steps = {
     request: async (_machine: string, _workspace: string, ask: { send_id?: string; poll?: boolean }) => {
       log.asked.push(ask)
@@ -76,14 +102,23 @@ async function sendTo(answers: unknown[], upload: { fails?: Error; sourceFails?:
       log.piped.push(source)
       return { failure: () => (upload.sourceFails ? new Error("gone") : undefined), cancel: () => void log.released++ }
     },
-    upload: (...[to, workspace, files, onProgress]: [{ id: string }, string, unknown[], (progress: object) => void]) => {
+    upload: (
+      ...[to, workspace, files, onProgress]: [{ id: string }, string, unknown[], (progress: object) => void]
+    ) => {
       log.uploads.push([to.id, workspace, files.length])
       onProgress({ transferredBytes: 1, totalBytes: 4 })
       return { done: upload.fails ? Promise.reject(upload.fails) : Promise.resolve([]), cancel: () => undefined }
     },
     wait: async () => undefined,
   } as unknown as Parameters<typeof sendInboxFile>[5]
-  const failed = await sendInboxFile(homelab, "personal", item("file_1", "report.pdf"), laptop, (update) => log.updates.push(update), steps).done.then(
+  const failed = await sendInboxFile(
+    homelab,
+    "personal",
+    item("file_1", "report.pdf"),
+    laptop,
+    (update) => log.updates.push(update),
+    steps,
+  ).done.then(
     () => undefined,
     (error: Error) => error.message,
   )
@@ -106,9 +141,20 @@ test("a machine signed in as the person sends its own file; the page starts it o
 test("a machine signed in as somebody else or not at all leaves the file to the page, which pipes the named content", async () => {
   const sent = await sendTo([starting, { state: "not_signed_in", sent: 0, size: 7, etag: "e1", sha256: "s1" }])
   expect(sent.failed).toBeUndefined()
-  expect(sent.piped).toEqual([{ machineId: "machine_1", workspace: "personal", file: { ...item("file_1", "report.pdf"), size: 7 }, etag: "e1", sha256: "s1" }])
+  expect(sent.piped).toEqual([
+    {
+      machineId: "machine_1",
+      workspace: "personal",
+      file: { ...item("file_1", "report.pdf"), size: 7 },
+      etag: "e1",
+      sha256: "s1",
+    },
+  ])
   expect(sent.uploads).toEqual([["machine_2", "personal", 1]])
-  expect(sent.updates.slice(-2)).toEqual([{ by: "page", fraction: 0 }, { by: "page", fraction: 0.25 }])
+  expect(sent.updates.slice(-2)).toEqual([
+    { by: "page", fraction: 0 },
+    { by: "page", fraction: 0.25 },
+  ])
   expect(sent.released).toBe(1)
 })
 
@@ -122,7 +168,10 @@ test("closing the page stops only what the page carries", async () => {
       piped: () => ({ failure: () => undefined, cancel: () => void log.released++ }),
       upload: () => {
         setTimeout(() => close(), 0)
-        return { done: new Promise((_, reject) => (fail = reject)), cancel: () => (log.uploadsCanceled++, fail(new Error("Upload canceled."))) }
+        return {
+          done: new Promise((_, reject) => (fail = reject)),
+          cancel: () => (log.uploadsCanceled++, fail(new Error("Upload canceled."))),
+        }
       },
       wait: async () => close(),
     } as unknown as Parameters<typeof sendInboxFile>[5]
@@ -132,7 +181,11 @@ test("closing the page stops only what the page carries", async () => {
     return log
   }
   expect(await closed(sending)).toEqual({ asks: 2, uploadsCanceled: 0, released: 0 }) // the machine was told nothing: it goes on
-  expect(await closed({ state: "not_signed_in", sent: 0, size: 7, etag: "e1", sha256: "s1" })).toEqual({ asks: 1, uploadsCanceled: 1, released: 1 })
+  expect(await closed({ state: "not_signed_in", sent: 0, size: 7, etag: "e1", sha256: "s1" })).toEqual({
+    asks: 1,
+    uploadsCanceled: 1,
+    released: 1,
+  })
 })
 
 test("a refusal or a failure never changes the way of a send", async () => {
@@ -145,7 +198,9 @@ test("a refusal or a failure never changes the way of a send", async () => {
   expect([refused.failed, refused.uploads]).toEqual(["You do not have access to this machine's files.", []])
   const notSignedIn = { state: "not_signed_in", sent: 0, size: 7, etag: "e1", sha256: "s1" }
   expect((await sendTo([notSignedIn], { fails: new Error("laptop is offline.") })).failed).toBe("laptop is offline.")
-  expect((await sendTo([notSignedIn], { fails: new Error("x"), sourceFails: true })).failed).toMatch(/report.pdf couldn’t be read from homelab/)
+  expect((await sendTo([notSignedIn], { fails: new Error("x"), sourceFails: true })).failed).toMatch(
+    /report.pdf couldn’t be read from homelab/,
+  )
 })
 
 test("Inbox paths of either kind give the file name", () => {
@@ -161,7 +216,8 @@ test("a share dialog pinned to a machine never hosts on another", () => {
   expect(pickHost(hosts, (host) => host === "gone", false)).toBe("canary-a")
 })
 
-const request = (extra: Partial<InboxRequest>) => ({ stored: false, total_bytes: 0, ...extra }) as unknown as InboxRequest
+const request = (extra: Partial<InboxRequest>) =>
+  ({ stored: false, total_bytes: 0, ...extra }) as unknown as InboxRequest
 
 test("a request shows its number of files until a machine names them", () => {
   const files = [
@@ -169,41 +225,106 @@ test("a request shows its number of files until a machine names them", () => {
     { basename: "b.txt", size: 20, sha256: "y" },
   ]
   expect(displayRequestFiles(request({ file_count: 2 }))).toEqual({ title: "2 files", more: 0, encrypted: false })
-  expect(displayRequestFiles(request({ file_count: 2, total_bytes: 30 }), files)).toEqual({ title: "a.txt", more: 1, encrypted: false })
+  expect(displayRequestFiles(request({ file_count: 2, total_bytes: 30 }), files)).toEqual({
+    title: "a.txt",
+    more: 1,
+    encrypted: false,
+  })
 })
 
 test("a stored request has no names: one file reads 'Encrypted file', several say how many", () => {
-  expect(displayRequestFiles(request({ stored: true, file_count: 1 }))).toEqual({ title: "Encrypted file", more: 0, encrypted: true })
-  expect(displayRequestFiles(request({ stored: true, file_count: 3 }))).toEqual({ title: "3 encrypted files", more: 0, encrypted: true })
+  expect(displayRequestFiles(request({ stored: true, file_count: 1 }))).toEqual({
+    title: "Encrypted file",
+    more: 0,
+    encrypted: true,
+  })
+  expect(displayRequestFiles(request({ stored: true, file_count: 3 }))).toEqual({
+    title: "3 encrypted files",
+    more: 0,
+    encrypted: true,
+  })
 })
 
 test("a person's machine names live requests; a list that is not what the sender declared says so", async () => {
-  const rows = [request({ request_id: "r1", file_count: 1, total_bytes: 10 }), request({ request_id: "r2", file_count: 2, total_bytes: 10 }), request({ request_id: "r3", file_count: 1, total_bytes: 1 })]
-  const lists = rows.map(({ request_id }) => ({ request_id, manifest_digest: "d", sealed_manifest: "c2VhbGVk", sealed_key: "a2V5", writer_public: "dw==" }))
-  const grant = (machine_id: string, from: typeof lists) => ({ machine_id, lists: from, credential: `signed ${machine_id}`, expires_at: "", environment_id: "e", machine_generation: 1, access_session_id: "s" })
+  const rows = [
+    request({ request_id: "r1", file_count: 1, total_bytes: 10 }),
+    request({ request_id: "r2", file_count: 2, total_bytes: 10 }),
+    request({ request_id: "r3", file_count: 1, total_bytes: 1 }),
+  ]
+  const lists = rows.map(({ request_id }) => ({
+    request_id,
+    manifest_digest: "d",
+    sealed_manifest: "c2VhbGVk",
+    sealed_key: "a2V5",
+    writer_public: "dw==",
+  }))
+  const grant = (machine_id: string, from: typeof lists) => ({
+    machine_id,
+    lists: from,
+    credential: `signed ${machine_id}`,
+    expires_at: "",
+    environment_id: "e",
+    machine_generation: 1,
+    access_session_id: "s",
+  })
   const asked: unknown[] = []
   const names = await liveNames(rows, "personal", {
     grants: async (ids) => (asked.push(ids), [grant("m1", lists.slice(0, 2)), grant("m2", lists.slice(2))]),
     request: (async (machine: string, _workspace: string, ask: unknown) => {
       asked.push(ask)
       if (machine === "m2") throw new Error("offline")
-      return { lists: ["r1", "r2", "r3", "foreign"].map((request_id) => ({ request_id, files: [{ basename: "a\u202etxt.exe", size: request_id === "r3" ? 1 : 10, sha256: "x" }] })) }
+      return {
+        lists: ["r1", "r2", "r3", "foreign"].map((request_id) => ({
+          request_id,
+          files: [{ basename: "a\u202etxt.exe", size: request_id === "r3" ? 1 : 10, sha256: "x" }],
+        })),
+      }
     }) as MachineChannels["request"],
   })
-  expect(asked.slice(0, 2)).toEqual([["r1", "r2", "r3"], { action: "terminal-details", lists: lists.slice(0, 2), grant: "signed m1" }])
+  expect(asked.slice(0, 2)).toEqual([
+    ["r1", "r2", "r3"],
+    { action: "terminal-details", lists: lists.slice(0, 2), grant: "signed m1" },
+  ])
   const opened = [{ basename: "atxt.exe", size: 10, sha256: "x" }]
   expect(names).toEqual({ r1: opened, r2: opened })
   expect(displayRequestFiles(rows[0], names.r1).title).toBe("atxt.exe")
-  expect(displayRequestFiles(rows[1], names.r2)).toEqual({ title: "2 files declared, but the file list differs", more: 0, encrypted: false })
-  expect(displayRequestFiles(request({ file_count: 1, total_bytes: 1 }), opened).title).toBe("1 file declared, but the file list differs")
+  expect(displayRequestFiles(rows[1], names.r2)).toEqual({
+    title: "2 files declared, but the file list differs",
+    more: 0,
+    encrypted: false,
+  })
+  expect(displayRequestFiles(request({ file_count: 1, total_bytes: 1 }), opened).title).toBe(
+    "1 file declared, but the file list differs",
+  )
 })
 
 test("an unlocked vault names a stored request only through this account's grant", async () => {
   const named = [{ basename: "plan.pdf", size: 2048, sha256: "aa" }]
   const rows = [
-    request({ stored: true, request_id: "stored_granted", file_count: 1, total_bytes: 2048, sealed_manifest: "c2VhbGVk", manifest_digest: "d1" }),
-    request({ stored: true, request_id: "stored_no_grant", file_count: 1, total_bytes: 10, sealed_manifest: "c2VhbGVk", manifest_digest: "d2" }),
-    request({ stored: true, request_id: "stored_wrong_size", file_count: 1, total_bytes: 99, sealed_manifest: "c2VhbGVk", manifest_digest: "d3" }),
+    request({
+      stored: true,
+      request_id: "stored_granted",
+      file_count: 1,
+      total_bytes: 2048,
+      sealed_manifest: "c2VhbGVk",
+      manifest_digest: "d1",
+    }),
+    request({
+      stored: true,
+      request_id: "stored_no_grant",
+      file_count: 1,
+      total_bytes: 10,
+      sealed_manifest: "c2VhbGVk",
+      manifest_digest: "d2",
+    }),
+    request({
+      stored: true,
+      request_id: "stored_wrong_size",
+      file_count: 1,
+      total_bytes: 99,
+      sealed_manifest: "c2VhbGVk",
+      manifest_digest: "d3",
+    }),
     request({ request_id: "live", file_count: 1, sealed_manifest: "c2VhbGVk" }),
   ]
   const asked: string[][] = []
@@ -211,7 +332,11 @@ test("an unlocked vault names a stored request only through this account's grant
   const names = await storedNames(rows, {
     grants: async (ids) => {
       asked.push(ids)
-      return ["stored_granted", "stored_wrong_size", "foreign"].map((id) => ({ request_id: id, sealed: "Z3JhbnQ=", writer_public: "d3JpdGVy" }))
+      return ["stored_granted", "stored_wrong_size", "foreign"].map((id) => ({
+        request_id: id,
+        sealed: "Z3JhbnQ=",
+        writer_public: "d3JpdGVy",
+      }))
     },
     open: async (manifests) => {
       opened.push(...manifests)
@@ -220,12 +345,31 @@ test("an unlocked vault names a stored request only through this account's grant
   })
   expect(asked).toEqual([["stored_granted", "stored_no_grant", "stored_wrong_size"]])
   expect(opened).toEqual([
-    { request_id: "stored_granted", manifest_digest: "d1", sealed_manifest: "c2VhbGVk", grant: "Z3JhbnQ=", writer_public: "d3JpdGVy" },
-    { request_id: "stored_wrong_size", manifest_digest: "d3", sealed_manifest: "c2VhbGVk", grant: "Z3JhbnQ=", writer_public: "d3JpdGVy" },
+    {
+      request_id: "stored_granted",
+      manifest_digest: "d1",
+      sealed_manifest: "c2VhbGVk",
+      grant: "Z3JhbnQ=",
+      writer_public: "d3JpdGVy",
+    },
+    {
+      request_id: "stored_wrong_size",
+      manifest_digest: "d3",
+      sealed_manifest: "c2VhbGVk",
+      grant: "Z3JhbnQ=",
+      writer_public: "d3JpdGVy",
+    },
   ])
   expect(names).toEqual({ stored_granted: named, stored_wrong_size: named })
   expect(displayRequestFiles(rows[2], names.stored_wrong_size).title).toBe("1 file declared, but the file list differs")
   expect(displayRequestFiles(rows[0], names.stored_granted)).toEqual({ title: "plan.pdf", more: 0, encrypted: false })
   expect(displayRequestFiles(rows[1], names.stored_no_grant).encrypted).toBe(true)
-  expect(await storedNames([rows[3]], { grants: async () => { throw new Error("asked for a live row") }, open: async () => ({}) })).toEqual({})
+  expect(
+    await storedNames([rows[3]], {
+      grants: async () => {
+        throw new Error("asked for a live row")
+      },
+      open: async () => ({}),
+    }),
+  ).toEqual({})
 })

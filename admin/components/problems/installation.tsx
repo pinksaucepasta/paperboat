@@ -37,8 +37,12 @@ export function InstallationProblems() {
                   <Skeleton className="h-8 w-72 max-w-full" />
                 </li>
               )}
-              {data?.open.map((problem) => <Open key={problem.problem_id} problem={problem} />)}
-              {data?.open.length === 0 && <li className={cn(row, "text-muted-foreground")}>Nothing is wrong right now.</li>}
+              {data?.open.map((problem) => (
+                <Open key={problem.problem_id} problem={problem} />
+              ))}
+              {data?.open.length === 0 && (
+                <li className={cn(row, "text-muted-foreground")}>Nothing is wrong right now.</li>
+              )}
             </ul>
           </>
         )}
@@ -68,14 +72,16 @@ function What({ problem }: { problem: Problem }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <OneLine>
-        <span className="font-medium">{problem.title}</span> <span className="text-xs text-muted-foreground">{problem.detail}</span>
+        <span className="font-medium">{problem.title}</span>{" "}
+        <span className="text-xs text-muted-foreground">{problem.detail}</span>
       </OneLine>
     </span>
   )
 }
 
 /** A link of the server's own page only: never another address. */
-const openPage = (link: string | undefined) => (link?.startsWith("/") && !link.startsWith("//") ? [{ key: "open", label: "Open", href: link }] : [])
+const openPage = (link: string | undefined) =>
+  link?.startsWith("/") && !link.startsWith("//") ? [{ key: "open", label: "Open", href: link }] : []
 
 function Open({ problem }: { problem: Problem }) {
   const client = useQueryClient()
@@ -83,7 +89,12 @@ function Open({ problem }: { problem: Problem }) {
   const muted = Boolean(problem.muted_until && Date.parse(problem.muted_until) > now)
   const mute = useMutation({
     mutationFn: (hours: number) =>
-      operatorAction("POST", `/v1/admin/problems/${encodeURIComponent(problem.problem_id)}/mute`, { target: problem.problem_id, key: crypto.randomUUID() }, { hours }),
+      operatorAction(
+        "POST",
+        `/v1/admin/problems/${encodeURIComponent(problem.problem_id)}/mute`,
+        { target: problem.problem_id, key: crypto.randomUUID() },
+        { hours },
+      ),
     onSuccess: () => client.invalidateQueries({ queryKey: ["installation-problems"] }),
     onError: errorToastOf,
   })

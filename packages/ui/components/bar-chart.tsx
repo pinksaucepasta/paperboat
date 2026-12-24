@@ -56,7 +56,10 @@ export function BarChart({ title, bars, className }: { title: string; bars: Bar[
         aria-valuemin={0}
         aria-valuemax={last}
         aria-valuenow={active ?? last}
-        aria-valuetext={[`${shown.label}: ${shown.text}`, ...(shown.parts ?? []).map((part) => `${part.label} ${part.text}`)].join(", ")}
+        aria-valuetext={[
+          `${shown.label}: ${shown.text}`,
+          ...(shown.parts ?? []).map((part) => `${part.label} ${part.text}`),
+        ].join(", ")}
         tabIndex={0}
         className="absolute inset-0 flex touch-pan-y rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
         onPointerMove={point}

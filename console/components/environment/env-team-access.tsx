@@ -69,7 +69,9 @@ export function EnvTeamAccess() {
             label="Share variables with the team"
             description={
               owner ? (
-                <>Off. Members you give access to can use them on machines in {team.name}.{lockedNote}</>
+                <>
+                  Off. Members you give access to can use them on machines in {team.name}.{lockedNote}
+                </>
               ) : (
                 "Off. Only the team’s owner can turn them on."
               )
@@ -98,7 +100,9 @@ export function EnvTeamAccess() {
               {owner && (
                 <SettingRow
                   label="Start over"
-                  description={<>Deletes every variable of the team, for when nobody has the key any more.{lockedNote}</>}
+                  description={
+                    <>Deletes every variable of the team, for when nobody has the key any more.{lockedNote}</>
+                  }
                 >
                   <Button variant="outline" disabled={!unlocked} onClick={() => setConfirm("reset")}>
                     Start over…
@@ -199,10 +203,10 @@ function Members({
           {admin && <col className="w-12" />}
         </colgroup>
         <ListHead>
-            <th>Member</th>
-            <th>Access</th>
-            {admin && <th aria-label="Actions" />}
-          </ListHead>
+          <th>Member</th>
+          <th>Access</th>
+          {admin && <th aria-label="Actions" />}
+        </ListHead>
         <tbody className="divide-y divide-divider border-b border-divider">
           {!state || !members || !people ? (
             <TableRowsSkeleton rows={2} columns={[{ bar: "w-36" }, { bar: "w-24" }, admin && { empty: true }]} />

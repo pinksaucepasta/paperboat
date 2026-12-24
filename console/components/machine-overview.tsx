@@ -1,13 +1,7 @@
 "use client"
 
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
-import {
-  useOwnerName,
-  edgesQuery,
-  machineLatencyQuery,
-  useApiQuery,
-  type Machine,
-} from "@/lib/api"
+import { useOwnerName, edgesQuery, machineLatencyQuery, useApiQuery, type Machine } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 import { MachineAddressDetail } from "@/components/machine-address"
 import { addressTips, phoneAddress } from "@/lib/machine-addresses"
@@ -229,7 +223,9 @@ function Network() {
             </InfoTip>
           </h3>
           {!isPending && shown.length === 0 && (
-            <p className="text-sm text-muted-foreground">{isError ? "Couldn’t load regions" : "No regions available"}</p>
+            <p className="text-sm text-muted-foreground">
+              {isError ? "Couldn’t load regions" : "No regions available"}
+            </p>
           )}
           <div className="grid gap-3 empty:hidden sm:grid-cols-2">
             {isPending

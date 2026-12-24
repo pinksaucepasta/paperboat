@@ -17,7 +17,8 @@ export function ByFile({ machines }: { machines: string[] }) {
   if (machines.length === 0) return null
   return (
     <span className="wrap-anywhere">
-      On by a file on {machines.join(", ")}. To end it there, run <code className="font-mono whitespace-nowrap">paperboat-server maintenance off</code> on that machine.
+      On by a file on {machines.join(", ")}. To end it there, run{" "}
+      <code className="font-mono whitespace-nowrap">paperboat-server maintenance off</code> on that machine.
     </span>
   )
 }
@@ -27,7 +28,11 @@ export function MaintenanceBar() {
   const s = useMaintenance().data
   if (!s || (!s.on && s.servers_on_by_file.length === 0)) return null
   return (
-    <aside className="flex flex-wrap items-baseline gap-x-4 gap-y-1 bg-warning/15 px-4 py-2 text-sm" aria-label="Maintenance" data-maintenance-bar>
+    <aside
+      className="flex flex-wrap items-baseline gap-x-4 gap-y-1 bg-warning/15 px-4 py-2 text-sm"
+      aria-label="Maintenance"
+      data-maintenance-bar
+    >
       <span className="font-medium">{s.on ? "Maintenance is on" : "Some servers are in maintenance"}</span>
       <span className="text-muted-foreground">
         {s.since && (

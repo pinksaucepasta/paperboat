@@ -2,14 +2,30 @@
 
 import { StatusDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
-import { CaretDownIcon, CopyIcon, CrownSimpleIcon, DotsThreeVerticalIcon, SignOutIcon, UserMinusIcon, WarningCircleIcon } from "@phosphor-icons/react"
+import {
+  CaretDownIcon,
+  CopyIcon,
+  CrownSimpleIcon,
+  DotsThreeVerticalIcon,
+  SignOutIcon,
+  UserMinusIcon,
+  WarningCircleIcon,
+} from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { toast } from "sonner"
 import { useFeature } from "@/lib/features"
-import { clientConfigQuery, meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
+import {
+  clientConfigQuery,
+  meQuery,
+  useApiQuery,
+  useWorkspace,
+  workspacesQuery,
+  type Me,
+  type Workspace,
+} from "@/lib/api"
 import { billingKey, useBilling, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
 import {
   changeTeamMachine,
@@ -322,7 +338,9 @@ function TeamIdLine({ id }: { id: string }) {
 function TeamIdMenu({ id }: { id: string }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" aria-label="Team menu" className="-ml-2 lg:hidden" />}>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon-lg" aria-label="Team menu" className="-ml-2 lg:hidden" />}
+      >
         <DotsThreeVerticalIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -447,20 +465,20 @@ function Person({ email, name, you }: { email?: string; name?: string; you?: boo
 /** The members table's columns, the same while it loads. */
 const membersHead = (
   <>
-      <colgroup>
-        <col />
-        <col className="hidden w-[34%] lg:table-column" />
-        <col className="w-32 sm:w-36" />
-        <col className="hidden w-36 md:table-column" />
-        <col className="w-12" />
-      </colgroup>
-      <ListHead>
-          <th>Member</th>
-          <th className="hidden lg:table-cell">Email</th>
-          <th>Role</th>
-          <th className="hidden md:table-cell">Joined</th>
-          <th aria-label="Actions" />
-        </ListHead>
+    <colgroup>
+      <col />
+      <col className="hidden w-[34%] lg:table-column" />
+      <col className="w-32 sm:w-36" />
+      <col className="hidden w-36 md:table-column" />
+      <col className="w-12" />
+    </colgroup>
+    <ListHead>
+      <th>Member</th>
+      <th className="hidden lg:table-cell">Email</th>
+      <th>Role</th>
+      <th className="hidden md:table-cell">Joined</th>
+      <th aria-label="Actions" />
+    </ListHead>
   </>
 )
 
@@ -676,12 +694,12 @@ function InvitationsTable({
           <col className="w-40 sm:w-44" />
         </colgroup>
         <ListHead>
-            <th>Email</th>
-            <th className="hidden sm:table-cell">Role</th>
-            <th className="hidden md:table-cell">Invited by</th>
-            <th className="hidden md:table-cell">Expires</th>
-            <th aria-label="Actions" />
-          </ListHead>
+          <th>Email</th>
+          <th className="hidden sm:table-cell">Role</th>
+          <th className="hidden md:table-cell">Invited by</th>
+          <th className="hidden md:table-cell">Expires</th>
+          <th aria-label="Actions" />
+        </ListHead>
         <tbody className="divide-y divide-divider">
           {invitations.map((invitation) => {
             const by =
@@ -707,7 +725,13 @@ function InvitationsTable({
                   <Button
                     variant="ghost"
                     disabled={!teamLive.mail || resend.isPending}
-                    title={!teamLive.mail ? notLiveTitle : mailOff ? "The old link stops working; the invitation gets 30 more days" : "Send the email again; the invitation gets 30 more days"}
+                    title={
+                      !teamLive.mail
+                        ? notLiveTitle
+                        : mailOff
+                          ? "The old link stops working; the invitation gets 30 more days"
+                          : "Send the email again; the invitation gets 30 more days"
+                    }
                     onClick={() => resend.mutate(invitation.invitation_id)}
                   >
                     {mailOff ? "New link" : "Resend"}
@@ -748,7 +772,9 @@ function Delivery({ invitation }: { invitation: TeamInvitation }) {
     <>
       <HoverTip
         label={deliveryLabels[state]}
-        content={<StatusDot online={state === "sent"} warn={state === "queued"} bad={state === "failed"} letters="small" />}
+        content={
+          <StatusDot online={state === "sent"} warn={state === "queued"} bad={state === "failed"} letters="small" />
+        }
       >
         {deliveryLabels[state]}
         {state === "sent" && at && <Time iso={at} relative />}
@@ -866,7 +892,8 @@ function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
         title={owner ? "Delete team" : "Leave team"}
         description={
           owner
-            ? "Members lose access, team ENV and config are deleted, and machines return to their owners." + (sells ? " Cancel the plan in Billing first." : "")
+            ? "Members lose access, team ENV and config are deleted, and machines return to their owners." +
+              (sells ? " Cancel the plan in Billing first." : "")
             : "You lose access to the team’s machines, environment and config."
         }
         action={owner ? "Delete team" : "Leave team"}

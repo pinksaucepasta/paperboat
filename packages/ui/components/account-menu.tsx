@@ -52,7 +52,9 @@ export function AccountMenu({
         <DropdownMenu>
           <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
             <Avatar className="size-8">
-              <AvatarFallback className="bg-primary text-xs font-medium text-primary-foreground">{initials}</AvatarFallback>
+              <AvatarFallback className="bg-primary text-xs font-medium text-primary-foreground">
+                {initials}
+              </AvatarFallback>
             </Avatar>
             {who}
             <DotsThreeVerticalIcon weight="bold" className="text-muted-foreground" />

@@ -50,25 +50,75 @@ export interface Env {
 export const WORKER = "cloudflare"
 /** `vantage`: the one vantage point that decides this unit; "@device" in the catalog means every registered probe device (lib/nodes.ts expands it to one unit per device,
  * `device` names it, `feed` is the unit name that device reports). `host`: set on a unit that is one managed node (lib/nodes.ts): the public page folds those into one row per region, only the admin view lists the host. */
-export interface UnitSpec { id: string; name?: string; vantage: string; slowMs: number; host?: { region: string; region_name: string }; feed?: string; device?: string; line?: boolean }
+export interface UnitSpec {
+  id: string
+  name?: string
+  vantage: string
+  slowMs: number
+  host?: { region: string; region_name: string }
+  feed?: string
+  device?: string
+  line?: boolean
+}
 /** `nodes`: one unit per managed node of that role, from the server's inventory (lib/nodes.ts), after the fixed `units`. */
-export interface NodeUnits { role: "edge" | "relay"; vantage: string; slowMs: number }
+export interface NodeUnits {
+  role: "edge" | "relay"
+  vantage: string
+  slowMs: number
+}
 /** `admin`: decided from the probe device, listed only in the admin view and in our alerts, never on the public page or in incidents. */
-export interface ComponentSpec { id: string; name: string; note: string; units: UnitSpec[]; nodes?: NodeUnits; admin?: true }
-export interface StatusNode { id: string; role: "edge" | "relay"; region: string; region_name: string; site: string; host: string; tcp_port: number }
-export interface Catalog { vantages: string[]; components: ComponentSpec[] }
+export interface ComponentSpec {
+  id: string
+  name: string
+  note: string
+  units: UnitSpec[]
+  nodes?: NodeUnits
+  admin?: true
+}
+export interface StatusNode {
+  id: string
+  role: "edge" | "relay"
+  region: string
+  region_name: string
+  site: string
+  host: string
+  tcp_port: number
+}
+export interface Catalog {
+  vantages: string[]
+  components: ComponentSpec[]
+}
 
 export type Shown = UnitState | "maintenance"
 export interface Incident {
-  id: string; title: string; status: string; components: string[]
-  created: number; updated: number; resolved: number | null; impact: Impact
+  id: string
+  title: string
+  status: string
+  components: string[]
+  created: number
+  updated: number
+  resolved: number | null
+  impact: Impact
   updates: { status: string; body: string; ts: number }[]
 }
-export interface Maintenance { id: string; title: string; body: string; components: string[]; starts: number; ends: number; created: number }
+export interface Maintenance {
+  id: string
+  title: string
+  body: string
+  components: string[]
+  starts: number
+  ends: number
+  created: number
+}
 export interface PublicComponent {
-  id: string; name: string; note: string; state: Shown; since: number
+  id: string
+  name: string
+  note: string
+  state: Shown
+  since: number
   units: { id: string; name: string; state: UnitState }[]
-  days: UptimeDay[]; uptime: number | null
+  days: UptimeDay[]
+  uptime: number | null
 }
 export interface Snapshot {
   at: number

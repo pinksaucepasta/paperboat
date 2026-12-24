@@ -7,7 +7,15 @@ import { formatCount } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 /** How a number changed against the period before it; nothing when both are zero. */
-export function Change({ value, previous, points }: { value: number; previous: number; /** Both are percentages. */ points?: boolean }) {
+export function Change({
+  value,
+  previous,
+  points,
+}: {
+  value: number
+  previous: number
+  /** Both are percentages. */ points?: boolean
+}) {
   if (value === 0 && previous === 0) return null
   if (!points && previous === 0) return <span className="text-muted-foreground">None before</span>
   const change = Math.round(points ? value - previous : ((value - previous) / previous) * 100)
@@ -21,7 +29,14 @@ export function Change({ value, previous, points }: { value: number; previous: n
   )
 }
 
-export type Metric = { id: string; title: string; /** What it counts, in one line. */ counts: string; value: number; previous: number; chart: { title: string; bars: Bar[] } }
+export type Metric = {
+  id: string
+  title: string
+  /** What it counts, in one line. */ counts: string
+  value: number
+  previous: number
+  chart: { title: string; bars: Bar[] }
+}
 
 /** The main numbers in one row; the chart below follows the chosen one. */
 export function Metrics({ metrics }: { metrics: Metric[] }) {
@@ -29,7 +44,11 @@ export function Metrics({ metrics }: { metrics: Metric[] }) {
   const metric = metrics.find((m) => m.id === chosen) ?? metrics[0]
   return (
     <section className="flex flex-col gap-6">
-      <div role="radiogroup" aria-label="Number in the chart" className="grid grid-cols-2 border-b border-divider sm:flex">
+      <div
+        role="radiogroup"
+        aria-label="Number in the chart"
+        className="grid grid-cols-2 border-b border-divider sm:flex"
+      >
         {metrics.map((m) => (
           <button
             key={m.id}
@@ -37,7 +56,10 @@ export function Metrics({ metrics }: { metrics: Metric[] }) {
             role="radio"
             aria-checked={m.id === metric.id}
             onClick={() => choose(m.id)}
-            className={cn("-mb-px flex min-w-0 flex-col items-start gap-1 border-b-2 border-transparent py-3 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:min-w-52", m.id === metric.id ? "border-foreground" : "text-muted-foreground hover:text-foreground")}
+            className={cn(
+              "-mb-px flex min-w-0 flex-col items-start gap-1 border-b-2 border-transparent py-3 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:min-w-52",
+              m.id === metric.id ? "border-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
           >
             <span className="text-sm">{m.title}</span>
             <span className="flex items-baseline gap-2">
@@ -56,7 +78,15 @@ export function Metrics({ metrics }: { metrics: Metric[] }) {
 }
 
 /** The way from the first step to the last: how many got there, and the share lost since the step before. */
-export function Steps({ title, info, steps }: { title: string; info: string; steps: { title: string; count: number }[] }) {
+export function Steps({
+  title,
+  info,
+  steps,
+}: {
+  title: string
+  info: string
+  steps: { title: string; count: number }[]
+}) {
   const first = Math.max(1, steps[0]?.count ?? 0)
   return (
     <Panel title={title} info={info}>
@@ -67,8 +97,14 @@ export function Steps({ title, info, steps }: { title: string; info: string; ste
           return (
             <li key={step.title} className="flex flex-col gap-1.5">
               <div className="flex h-24 items-end rounded-md bg-surface max-sm:h-2">
-                <div className="w-full rounded-md bg-primary/70 max-sm:hidden" style={{ height: `${Math.max(2, (step.count / first) * 100)}%` }} />
-                <div className="h-2 rounded-md bg-primary/70 sm:hidden" style={{ width: `${Math.max(2, (step.count / first) * 100)}%` }} />
+                <div
+                  className="w-full rounded-md bg-primary/70 max-sm:hidden"
+                  style={{ height: `${Math.max(2, (step.count / first) * 100)}%` }}
+                />
+                <div
+                  className="h-2 rounded-md bg-primary/70 sm:hidden"
+                  style={{ width: `${Math.max(2, (step.count / first) * 100)}%` }}
+                />
               </div>
               <span className="flex items-baseline justify-between gap-2">
                 <span className="text-lg font-semibold tabular-nums">{formatCount(step.count)}</span>
@@ -84,7 +120,17 @@ export function Steps({ title, info, steps }: { title: string; info: string; ste
 }
 
 /** The top few of something, each with its share as a bar behind the name. */
-export function TopList({ title, info, empty, rows }: { title: string; info: string; empty: string; rows: { name: string; count: number; note?: string }[] }) {
+export function TopList({
+  title,
+  info,
+  empty,
+  rows,
+}: {
+  title: string
+  info: string
+  empty: string
+  rows: { name: string; count: number; note?: string }[]
+}) {
   const most = Math.max(1, ...rows.map((r) => r.count))
   return (
     <Panel title={title} info={info}>
@@ -95,7 +141,11 @@ export function TopList({ title, info, empty, rows }: { title: string; info: str
           {rows.map((r) => (
             <li key={r.name} className="flex h-8 items-center gap-3">
               <span className="relative flex h-full min-w-0 flex-1 items-center px-2.5">
-                <span aria-hidden className="absolute inset-y-0 left-0 rounded-md bg-primary/10" style={{ width: `${(r.count / most) * 100}%` }} />
+                <span
+                  aria-hidden
+                  className="absolute inset-y-0 left-0 rounded-md bg-primary/10"
+                  style={{ width: `${(r.count / most) * 100}%` }}
+                />
                 <span className="relative truncate">{r.name}</span>
               </span>
               {r.note && <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">{r.note}</span>}
@@ -110,7 +160,8 @@ export function TopList({ title, info, empty, rows }: { title: string; info: str
 
 export const sourceName = (name: string) => (name === "$direct" ? "Typed or bookmarked" : name)
 
-const countries = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : undefined
+const countries =
+  typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : undefined
 export const countryName = (code: string) => {
   try {
     return countries?.of(code.toUpperCase()) ?? code

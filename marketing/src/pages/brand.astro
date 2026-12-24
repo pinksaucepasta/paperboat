@@ -9,13 +9,38 @@ import { company } from "../legal-data"
 import { sourceUrl } from "../site"
 
 const files = [
-  { name: "paperboat-lockup-color", title: "Full-colour logo", note: "For light backgrounds. The default on marketing pages.", tone: "light" },
-  { name: "paperboat-lockup-ink", title: "Ink logo", note: "For light backgrounds, documents and print.", tone: "light" },
-  { name: "paperboat-lockup-white", title: "White logo", note: "For dark backgrounds and the brand gradient.", tone: "dark" },
-  { name: "paperboat-mark-blue", title: "Mark in brand blue", note: "When the name is already on screen.", tone: "light" },
+  {
+    name: "paperboat-lockup-color",
+    title: "Full-colour logo",
+    note: "For light backgrounds. The default on marketing pages.",
+    tone: "light",
+  },
+  {
+    name: "paperboat-lockup-ink",
+    title: "Ink logo",
+    note: "For light backgrounds, documents and print.",
+    tone: "light",
+  },
+  {
+    name: "paperboat-lockup-white",
+    title: "White logo",
+    note: "For dark backgrounds and the brand gradient.",
+    tone: "dark",
+  },
+  {
+    name: "paperboat-mark-blue",
+    title: "Mark in brand blue",
+    note: "When the name is already on screen.",
+    tone: "light",
+  },
   { name: "paperboat-mark-ink", title: "Mark in ink", note: "One colour, for light backgrounds.", tone: "light" },
   { name: "paperboat-mark-white", title: "Mark in white", note: "One colour, for dark backgrounds.", tone: "dark" },
-  { name: "paperboat-app-icon", title: "App icon", note: "For tight spaces such as avatars and app lists.", tone: "light" },
+  {
+    name: "paperboat-app-icon",
+    title: "App icon",
+    note: "For tight spaces such as avatars and app lists.",
+    tone: "light",
+  },
 ]
 
 const colors = [
@@ -53,82 +78,103 @@ const donts = [
     <section class="wrap b-head">
       <h1 class="b-title">Brand</h1>
       <p class="b-lede">
-        The Paperboat logo, colours and type. Use them when you write about Paperboat or show that your product works with it.
+        The Paperboat logo, colours and type. Use them when you write about Paperboat or show that your product works
+        with it.
       </p>
     </section>
 
     <section class="wrap block" aria-labelledby="files-title">
-      <h2 class="d-title s-title" id="files-title">Logo files</h2>
+      <h2 class="d-title s-title" id="files-title">
+        Logo files
+      </h2>
       <ul class="files">
-        {
-          files.map((file) => (
-            <li class="file">
-              <div class={`preview ${file.tone}`}>
-                <img src={`/brand/${file.name}.svg`} alt={file.title} loading="lazy" />
-              </div>
-              <div class="file-text">
-                <b>{file.title}</b>
-                <p>{file.note}</p>
-                <span class="links">
-                  <a href={`/brand/${file.name}.svg`} download>SVG</a>
-                  <a href={`/brand/${file.name}.png`} download>PNG</a>
-                </span>
-              </div>
-            </li>
-          ))
-        }
+        {files.map((file) => (
+          <li class="file">
+            <div class={`preview ${file.tone}`}>
+              <img src={`/brand/${file.name}.svg`} alt={file.title} loading="lazy" />
+            </div>
+            <div class="file-text">
+              <b>{file.title}</b>
+              <p>{file.note}</p>
+              <span class="links">
+                <a href={`/brand/${file.name}.svg`} download>
+                  SVG
+                </a>
+                <a href={`/brand/${file.name}.png`} download>
+                  PNG
+                </a>
+              </span>
+            </div>
+          </li>
+        ))}
       </ul>
     </section>
 
     <section class="wrap block" aria-labelledby="name-title">
-      <h2 class="d-title s-title" id="name-title">The name</h2>
+      <h2 class="d-title s-title" id="name-title">
+        The name
+      </h2>
       <div class="prose-block">
         <p>
-          Write Paperboat as one word with a capital P in sentences. The wordmark in the logo is always lowercase, and it's the only place
-          the name appears that way.
+          Write Paperboat as one word with a capital P in sentences. The wordmark in the logo is always lowercase, and
+          it's the only place the name appears that way.
         </p>
       </div>
     </section>
 
     <section class="wrap block" aria-labelledby="use-title">
-      <h2 class="d-title s-title" id="use-title">Using the logo</h2>
+      <h2 class="d-title s-title" id="use-title">
+        Using the logo
+      </h2>
       <div class="two">
         <div class="list-card">
           <b>Do</b>
-          <ul>{rules.map((rule) => <li>{rule}</li>)}</ul>
+          <ul>
+            {rules.map((rule) => (
+              <li>{rule}</li>
+            ))}
+          </ul>
         </div>
         <div class="list-card">
           <b>Don't</b>
-          <ul>{donts.map((rule) => <li>{rule}</li>)}</ul>
+          <ul>
+            {donts.map((rule) => (
+              <li>{rule}</li>
+            ))}
+          </ul>
         </div>
       </div>
       <div class="prose-block after">
         <p>
-          Next to another company's logo, give both the same visual size and separate them with a thin line. Never merge the two logos,
-          recolour ours to match theirs or blend the names into one word.
+          Next to another company's logo, give both the same visual size and separate them with a thin line. Never merge
+          the two logos, recolour ours to match theirs or blend the names into one word.
         </p>
       </div>
     </section>
 
     <section class="wrap block" aria-labelledby="color-title">
-      <h2 class="d-title s-title" id="color-title">Colour</h2>
-      <div class="gradient"><span>Brand gradient, top to bottom, Sky to Cobalt at 55% to Deep</span></div>
+      <h2 class="d-title s-title" id="color-title">
+        Colour
+      </h2>
+      <div class="gradient">
+        <span>Brand gradient, top to bottom, Sky to Cobalt at 55% to Deep</span>
+      </div>
       <ul class="swatches">
-        {
-          colors.map((color) => (
-            <li>
-              <span class="chip" style={`background: ${color.hex}`} />
-              <b>{color.name}</b>
-              <code>{color.hex}</code>
-              <p>{color.use}</p>
-            </li>
-          ))
-        }
+        {colors.map((color) => (
+          <li>
+            <span class="chip" style={`background: ${color.hex}`} />
+            <b>{color.name}</b>
+            <code>{color.hex}</code>
+            <p>{color.use}</p>
+          </li>
+        ))}
       </ul>
     </section>
 
     <section class="wrap block" aria-labelledby="type-title">
-      <h2 class="d-title s-title" id="type-title">Type</h2>
+      <h2 class="d-title s-title" id="type-title">
+        Type
+      </h2>
       <ul class="types">
         <li>
           <span class="sample brand">paperboat</span>
@@ -149,13 +195,19 @@ const donts = [
     </section>
 
     <section class="wrap block last" aria-labelledby="mark-title">
-      <h2 class="d-title s-title" id="mark-title">Trademark</h2>
+      <h2 class="d-title s-title" id="mark-title">
+        Trademark
+      </h2>
       <div class="prose-block">
         <p>
-          Paperboat and the Paperboat logo are trademarks. You're welcome to use them to refer to Paperboat or to say your software works with
-          it. Please don't use them for a fork, a hosted service or anything that looks official. The
-          <a href={`${sourceUrl}/blob/main/TRADEMARKS.md`} target="_blank" rel="noopener">trademark policy</a> has the details, and press
-          questions go to <a href={`mailto:${company.contactEmail}`}>{company.contactEmail}</a>.
+          Paperboat and the Paperboat logo are trademarks. You're welcome to use them to refer to Paperboat or to say
+          your software works with it. Please don't use them for a fork, a hosted service or anything that looks
+          official. The
+          <a href={`${sourceUrl}/blob/main/TRADEMARKS.md`} target="_blank" rel="noopener">
+            trademark policy
+          </a>{" "}
+          has the details, and press questions go to{" "}
+          <a href={`mailto:${company.contactEmail}`}>{company.contactEmail}</a>.
         </p>
       </div>
     </section>

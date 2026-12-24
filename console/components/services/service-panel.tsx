@@ -1,13 +1,6 @@
 "use client"
 
-import {
-  ArrowSquareOutIcon,
-  CaretLeftIcon,
-  CircleNotchIcon,
-  PlusIcon,
-  PowerIcon,
-  XIcon,
-} from "@phosphor-icons/react"
+import { ArrowSquareOutIcon, CaretLeftIcon, CircleNotchIcon, PlusIcon, PowerIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
@@ -57,7 +50,9 @@ export function useWake(service: Service, told = false) {
     mutationFn: () => wakeService(ws, service.id),
     onSuccess: async () => {
       if (told)
-        toast.success(`${service.machine_alias} is waking ${service.name}`, { description: "It can take a minute to start." })
+        toast.success(`${service.machine_alias} is waking ${service.name}`, {
+          description: "It can take a minute to start.",
+        })
       await queryClient.invalidateQueries({ queryKey: ["services"] })
     },
     onError: (error) => errorToast(`Couldn’t wake ${service.name}`, error),
@@ -94,7 +89,9 @@ export function ServicePanel({
           </button>
         )}
         <SheetTitle className="truncate text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
-        <p className="text-sm text-muted-foreground">{host ? `Device · ${host.ip} near ${alias}` : `${typeLabels[service.kind]} · ${describe(service)}`}</p>
+        <p className="text-sm text-muted-foreground">
+          {host ? `Device · ${host.ip} near ${alias}` : `${typeLabels[service.kind]} · ${describe(service)}`}
+        </p>
         {offline && (
           <p className="mt-1 flex items-center gap-2 text-sm">
             <StatusDot online={false} letters="small" />
@@ -112,7 +109,13 @@ export function ServicePanel({
             host={host}
             onPublish={
               service.can_manage
-                ? () => onPublish({ machineId: service.machine_id, kind: "host", target: host.ip, hints: host.name ? [host.name] : [] })
+                ? () =>
+                    onPublish({
+                      machineId: service.machine_id,
+                      kind: "host",
+                      target: host.ip,
+                      hints: host.name ? [host.name] : [],
+                    })
                 : undefined
             }
           />
@@ -121,7 +124,12 @@ export function ServicePanel({
         ) : service.kind === "host" ? (
           <>
             <Address address={service.address} url={browserUrl(service)} other={other} />
-            <Connect address={service.address} ports={service.ports} checking={service.ports_checking} machine={alias} />
+            <Connect
+              address={service.address}
+              ports={service.ports}
+              checking={service.ports_checking}
+              machine={alias}
+            />
             <Ports service={service} />
             <Wake service={service} offline={offline} />
           </>
@@ -170,14 +178,14 @@ function Address({
         {(url ?? pattern) && (
           <div className="flex flex-col gap-1">
             <dd className="flex items-center gap-1">
-              <CopyRow value={url ?? pattern ?? ""} className="surface h-9 min-w-0 px-3.5 font-mono text-code" />
+              <CopyRow value={url ?? pattern ?? ""} className="h-9 min-w-0 surface px-3.5 font-mono text-code" />
               {url && <OpenLink href={url} />}
             </dd>
             {other && (
               <dd className="flex items-center gap-1">
                 <CopyRow
                   value={`https://${readableName(other)}`}
-                  className="surface h-9 min-w-0 px-3.5 font-mono text-code text-muted-foreground"
+                  className="h-9 min-w-0 surface px-3.5 font-mono text-code text-muted-foreground"
                 />
                 {url && <OpenLink href={`https://${other}`} />}
               </dd>
@@ -195,7 +203,7 @@ function Address({
 const Ip = ({ name, tip, value }: { name: string; tip: string; value: string }) => (
   <div className="flex flex-col gap-1">
     <dd>
-      <CopyRow value={value} className="surface h-9 px-3.5 font-mono text-code" />
+      <CopyRow value={value} className="h-9 surface px-3.5 font-mono text-code" />
     </dd>
     <dt className="text-xs text-muted-foreground">
       {name}. {tip}
@@ -241,7 +249,11 @@ function Connect({
             <li key={port} className="flex min-h-11 items-center gap-1">
               <CopyRow value={text} className="-ml-2.5 min-w-0 font-mono text-code" />
               {/* The copy icons stay in one column beside rows that also open. */}
-              {href ? <OpenLink href={href} /> : lines.some((line) => line.href) && <span className="size-8 shrink-0" />}
+              {href ? (
+                <OpenLink href={href} />
+              ) : (
+                lines.some((line) => line.href) && <span className="size-8 shrink-0" />
+              )}
             </li>
           ))}
         </ul>
@@ -252,11 +264,7 @@ function Connect({
           {machine ? `${machine} is checking which ports are open…` : "Checking which ports are open…"}
         </p>
       ) : (
-        !ports && (
-          <p className="text-muted-foreground">
-            No common port is open. It may be asleep.
-          </p>
-        )
+        !ports && <p className="text-muted-foreground">No common port is open. It may be asleep.</p>
       )}
     </PanelSection>
   )
@@ -387,8 +395,8 @@ function WakeResult({ service }: { service: Service }) {
           <p>{service.name} did not wake up.</p>
           <ol className="flex list-decimal flex-col gap-1 pl-4 text-muted-foreground">
             <li>
-              Wake-on-LAN is off in its BIOS/UEFI or system settings (Windows: network adapter, Power Management; NAS: power
-              settings).
+              Wake-on-LAN is off in its BIOS/UEFI or system settings (Windows: network adapter, Power Management; NAS:
+              power settings).
             </li>
             <li>It is on Wi-Fi; most devices only wake by cable.</li>
             <li>It was unplugged or has no standby power.</li>
@@ -426,7 +434,12 @@ function Access({ service, denied }: { service: Service; denied?: boolean }) {
                   : `${who}, and whoever an access rule allows`}
         </p>
         {team && admin && target && (
-          <Button variant="outline" size="lg" render={<Link href={allowRuleHref(workspace.id, "private_access", target)} />} nativeButton={false}>
+          <Button
+            variant="outline"
+            size="lg"
+            render={<Link href={allowRuleHref(workspace.id, "private_access", target)} />}
+            nativeButton={false}
+          >
             {denied ? "Allow access" : "Allow others"}
           </Button>
         )}
@@ -442,7 +455,8 @@ function Access({ service, denied }: { service: Service; denied?: boolean }) {
 function inRange(ip: string, subnet: string | undefined): boolean {
   const number = (text: string) => {
     const parts = text.split(".").map(Number)
-    return parts.length === 4 && parts.every((part, i) => Number.isInteger(part) && part >= 0 && part < 256 && text.split(".")[i] !== "")
+    return parts.length === 4 &&
+      parts.every((part, i) => Number.isInteger(part) && part >= 0 && part < 256 && text.split(".")[i] !== "")
       ? parts.reduce((sum, part) => sum * 256 + part, 0)
       : undefined
   }
@@ -475,7 +489,8 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
       await queryClient.invalidateQueries({ queryKey: ["services"] })
     },
   })
-  const addable = inRange(q, service.target) && hosts.isSuccess && !hosts.isPlaceholderData && !items.some((host) => host.ip === q)
+  const addable =
+    inRange(q, service.target) && hosts.isSuccess && !hosts.isPlaceholderData && !items.some((host) => host.ip === q)
   const none = hosts.data?.total === 0 && !q
   const loading = <ListSkeleton rows={Math.min(service.host_count || 3, 12)} detail="w-40" />
   return (
@@ -500,9 +515,17 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
                 {items.map((host) => (
                   <li key={host.ip} className="relative flex min-h-14 items-center gap-4 px-3 hover:bg-surface">
                     <div className="flex min-w-0 flex-1 flex-col items-start">
-                      <CopyText value={host.address} title={computerTitle} className="font-mono text-code font-medium" />
+                      <CopyText
+                        value={host.address}
+                        title={computerTitle}
+                        className="font-mono text-code font-medium"
+                      />
                       {phoneAddress(host.address) && (
-                        <CopyText value={phoneAddress(host.address)!} title={phoneTitle} className="font-mono text-xs text-muted-foreground" />
+                        <CopyText
+                          value={phoneAddress(host.address)!}
+                          title={phoneTitle}
+                          className="font-mono text-xs text-muted-foreground"
+                        />
                       )}
                       <button
                         type="button"
@@ -546,8 +569,15 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
                   : "None found yet. Type an IP to add one."}
               </p>
             )}
-            {q && !items.length && !addable && <p className="py-6 text-center text-muted-foreground">No devices match</p>}
-            <ListPager page={page} size={subnetHostPageSize} total={hosts.data?.total ?? 0} go={(next) => setPaged({ q, page: next })} />
+            {q && !items.length && !addable && (
+              <p className="py-6 text-center text-muted-foreground">No devices match</p>
+            )}
+            <ListPager
+              page={page}
+              size={subnetHostPageSize}
+              total={hosts.data?.total ?? 0}
+              go={(next) => setPaged({ q, page: next })}
+            />
           </>
         )}
       </PanelSection>
@@ -575,7 +605,12 @@ function SubnetHostDetail({
   return (
     <>
       <Address address={host.address} />
-      <Connect address={host.address} ports={host.ports} checking={host.ports_checking} machine={service.machine_alias} />
+      <Connect
+        address={host.address}
+        ports={host.ports}
+        checking={host.ports_checking}
+        machine={service.machine_alias}
+      />
       <PanelSection title="By name, over ssh">
         <CommandBlock command={`ssh user@${sshName(hostName(service, host.ip), config)}`} />
       </PanelSection>

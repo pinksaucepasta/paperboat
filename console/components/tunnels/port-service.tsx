@@ -34,8 +34,20 @@ export const examplePorts: Record<Service, string> = {
 
 /** TCP services that strangers scan the internet for, by their usual port. */
 const scannedPorts: Record<number, string> = {
-  22: "SSH", 23: "Telnet", 445: "File sharing", 1433: "SQL Server", 1521: "Oracle", 2375: "Docker", 3306: "MySQL", 3389: "Remote Desktop",
-  5432: "PostgreSQL", 5900: "VNC", 6379: "Redis", 9200: "Elasticsearch", 11211: "Memcached", 27017: "MongoDB",
+  22: "SSH",
+  23: "Telnet",
+  445: "File sharing",
+  1433: "SQL Server",
+  1521: "Oracle",
+  2375: "Docker",
+  3306: "MySQL",
+  3389: "Remote Desktop",
+  5432: "PostgreSQL",
+  5900: "VNC",
+  6379: "Redis",
+  9200: "Elasticsearch",
+  11211: "Memcached",
+  27017: "MongoDB",
 }
 
 /** What a port most likely needs: both, but for a well-known service that speaks TCP alone. */
@@ -93,8 +105,10 @@ export function ServiceChoice({
               {scanned} on {port} will be open to everyone.
             </span>
           </>
+        ) : value === "web" ? (
+          "A website, an API, a webhook."
         ) : (
-          value === "web" ? "A website, an API, a webhook." : "A game server, a database, SSH."
+          "A game server, a database, SSH."
         )}
       </p>
     </div>
@@ -209,7 +223,14 @@ export function ProtocolChoice({ value, onChange }: { value: Service; onChange: 
   return (
     <Field className="gap-1.5">
       <FieldLabel>Protocol</FieldLabel>
-      <Choice field name="protocol" title="Protocol" value={value} options={options} onChange={(next) => onChange(next as Service)} />
+      <Choice
+        field
+        name="protocol"
+        title="Protocol"
+        value={value}
+        options={options}
+        onChange={(next) => onChange(next as Service)}
+      />
     </Field>
   )
 }

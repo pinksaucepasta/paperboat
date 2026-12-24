@@ -50,7 +50,11 @@ export const allServicesQuery = (workspace: string, machineId: string | undefine
   queryOptions({
     queryKey: ["services", workspace, "every", machineId ?? "all", q],
     queryFn: ({ signal }) =>
-      allPages<Service>("services", { workspace, ...(machineId && { machine_id: machineId }), ...(q && { q }) }, signal),
+      allPages<Service>(
+        "services",
+        { workspace, ...(machineId && { machine_id: machineId }), ...(q && { q }) },
+        signal,
+      ),
     refetchInterval: (query) => awaitingMachine(query.state.data?.items),
   })
 
@@ -71,8 +75,11 @@ const patchService = (workspace: string, id: string, body: Schemas["ServiceChang
 export const renameService = (workspace: string, id: string, name: string) => patchService(workspace, id, { name })
 
 /** Adds or removes ports or ranges ("5498", "8000-8100", "53/udp"). */
-export const changePorts = (workspace: string, id: string, change: { add_ports: string[] } | { remove_ports: string[] }) =>
-  patchService(workspace, id, change)
+export const changePorts = (
+  workspace: string,
+  id: string,
+  change: { add_ports: string[] } | { remove_ports: string[] },
+) => patchService(workspace, id, change)
 
 /** A port service's port is changed by publishing the same name again. */
 export const changePort = (workspace: string, { machine_id, name, scope }: Service, port: number) =>
@@ -256,9 +263,7 @@ export const defaultAppName = (port: number) => usualApp(port) ?? `app-${port}`
 
 /** The listening TCP ports to offer, once each: the apps known by their port first. */
 export const listeningPorts = (services: { port: number }[]): number[] =>
-  [...new Set(services.map(({ port }) => port))].sort(
-    (a, b) => Number(!usualApp(a)) - Number(!usualApp(b)) || a - b,
-  )
+  [...new Set(services.map(({ port }) => port))].sort((a, b) => Number(!usualApp(a)) - Number(!usualApp(b)) || a - b)
 
 /** What a found host is called in a list: its own name, else its maker, else nothing (its LAN address is shown). */
 export const neighborName = (neighbor: Neighbor) =>

@@ -13,7 +13,11 @@ export function InputGroup({ className, ...props }: React.ComponentProps<typeof 
   return <UiInputGroup className={cn("h-8", className)} {...props} />
 }
 
-export function InputGroupAddon({ align = "inline-start", className, ...props }: React.ComponentProps<typeof UiInputGroupAddon>) {
+export function InputGroupAddon({
+  align = "inline-start",
+  className,
+  ...props
+}: React.ComponentProps<typeof UiInputGroupAddon>) {
   const edge = align === "inline-start" ? "pl-2.5" : align === "inline-end" ? "pr-2.5" : undefined
   return <UiInputGroupAddon align={align} className={cn(edge, className)} {...props} />
 }

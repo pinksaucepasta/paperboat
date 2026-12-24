@@ -53,7 +53,11 @@ export function RecipePage({ name }: { name: string }) {
               <Button variant="outline" size="lg" onClick={() => setDialog("rotate")}>
                 Rotate token
               </Button>
-              <Button size="lg" nativeButton={false} render={<Link href={`${base}/${encodeURIComponent(recipe.name)}/edit`} />}>
+              <Button
+                size="lg"
+                nativeButton={false}
+                render={<Link href={`${base}/${encodeURIComponent(recipe.name)}/edit`} />}
+              >
                 Edit
               </Button>
             </div>
@@ -67,7 +71,9 @@ export function RecipePage({ name }: { name: string }) {
         <Row label="Expires">
           <Time iso={recipe.expires_at} relative />
         </Row>
-        {workspace?.kind === "team" && <Row label="Created by">{madeBy(recipe.created_by, recipe.created_by_name, me?.email)}</Row>}
+        {workspace?.kind === "team" && (
+          <Row label="Created by">{madeBy(recipe.created_by, recipe.created_by_name, me?.email)}</Row>
+        )}
       </Section>
       <section className="flex flex-col gap-3">
         <SectionHeading title="File" />

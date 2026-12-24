@@ -33,14 +33,27 @@ const matches = (item: Neighbor, q: string) =>
 
 /** `_ssh._tcp` on 22 as "ssh 22", `_coap._udp` on 5683 as "coap 5683/udp". */
 const announced = (item: Neighbor) =>
-  item.mdns_services.map((service) => `${service.type.slice(1).split(".")[0]} ${service.port}${/\._udp\.?$/.test(service.type) ? "/udp" : ""}`).join(", ")
+  item.mdns_services
+    .map(
+      (service) =>
+        `${service.type.slice(1).split(".")[0]} ${service.port}${/\._udp\.?$/.test(service.type) ? "/udp" : ""}`,
+    )
+    .join(", ")
 
 const asName = (name: string | undefined) => name && `as ${name}`
 
 /** More rows than this get a search field. */
 const searchable = 10
 
-export function ListeningApps({ machine, port, onPick }: { machine: Machine; port: string; onPick: (port: number) => void }) {
+export function ListeningApps({
+  machine,
+  port,
+  onPick,
+}: {
+  machine: Machine
+  port: string
+  onPick: (port: number) => void
+}) {
   const listening = useApiQuery({ ...listeningQuery, enabled: machine.online })
   const found = listening.data?.find((item) => item.machine_id === machine.id)
   const ports = listeningPorts(found?.services ?? [])
@@ -162,7 +175,9 @@ export function OnItsNetwork({
               )
             })
           : networks.map((network) => {
-              const near = all.filter((item) => item.ip.startsWith(network.slice(0, network.lastIndexOf(".") + 1))).length
+              const near = all.filter((item) =>
+                item.ip.startsWith(network.slice(0, network.lastIndexOf(".") + 1)),
+              ).length
               return (
                 <PickRow
                   key={network}

@@ -13,7 +13,8 @@ beforeAll(() => {
     ...buildSentryOptions(dsn, "flood", 1),
     transport: () => ({
       send: async (envelope: Envelope) => {
-        for (const [header] of envelope[1]) if (header.type === "event" || header.type === "transaction") counts[header.type]++
+        for (const [header] of envelope[1])
+          if (header.type === "event" || header.type === "transaction") counts[header.type]++
         return {}
       },
       flush: async () => true,
@@ -31,7 +32,8 @@ test("a loop of 2000 different errors sends at most the per-minute event budget"
 })
 
 test("a burst of 5000 sampled requests sends at most the per-minute transaction budget", async () => {
-  for (let i = 0; i < 5000; i++) Sentry.startSpan({ name: "GET /machines", op: "http.server", attributes: { "sentry.source": "route" } }, () => {})
+  for (let i = 0; i < 5000; i++)
+    Sentry.startSpan({ name: "GET /machines", op: "http.server", attributes: { "sentry.source": "route" } }, () => {})
   await Sentry.flush(5000)
   expect(counts.transaction).toBe(defaultLimits.transactionsPerMinute)
 })

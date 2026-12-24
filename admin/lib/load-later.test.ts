@@ -9,7 +9,10 @@ function browser(storage?: Partial<Storage>) {
   let reloads = 0
   Object.assign(globalThis, {
     window: { location: { reload: () => reloads++ } },
-    sessionStorage: storage ?? { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) },
+    sessionStorage: storage ?? {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => kept.set(k, v),
+    },
   })
   return () => reloads
 }

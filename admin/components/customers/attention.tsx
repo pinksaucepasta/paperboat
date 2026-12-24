@@ -12,16 +12,40 @@ import { operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/
 import { limitNames, paymentFailed, paymentName, stripeUrl, type Scope } from "@/lib/customers"
 
 type Operation = Schemas["OperatorBillingOperation"]
-type Customer = { billing?: Schemas["OperatorBilling"]; billing_state: string; ban_reason?: string; banned_at?: string; open_abuse_reports: number }
+type Customer = {
+  billing?: Schemas["OperatorBilling"]
+  billing_state: string
+  ban_reason?: string
+  banned_at?: string
+  open_abuse_reports: number
+}
 
 /** What is wrong with a customer: banned, a failed payment, used up, over a limit, reported, or a payment that waits for a decision. */
-export function CustomerAttention({ scope, id, customer: c, banned, entitlements, unban, give }: { scope: Scope; id: string; customer: Customer; banned: boolean; entitlements?: Schemas["OperatorEntitlements"]; unban: () => void; give: () => void }) {
+export function CustomerAttention({
+  scope,
+  id,
+  customer: c,
+  banned,
+  entitlements,
+  unban,
+  give,
+}: {
+  scope: Scope
+  id: string
+  customer: Customer
+  banned: boolean
+  entitlements?: Schemas["OperatorEntitlements"]
+  unban: () => void
+  give: () => void
+}) {
   const admin = useCan("admin")
   const billing = useCan("billing")
   const operate = useCan("operate")
   const stuck = useApiQuery<Data<"/v1/admin/billing/workspace-operations">>(
     ["stuck-payments", scope, id],
-    billing ? `/v1/admin/billing/workspace-operations?state=uncertain&limit=20&workspace=${encodeURIComponent(`${scope}:${id}`)}` : null,
+    billing
+      ? `/v1/admin/billing/workspace-operations?state=uncertain&limit=20&workspace=${encodeURIComponent(`${scope}:${id}`)}`
+      : null,
   ).data?.operations
   const stripe = stripeUrl(c.billing?.provider_customer_id)
   const over = entitlements?.limits.filter((l) => l.limit !== null && l.used > l.limit) ?? []
@@ -51,7 +75,11 @@ export function CustomerAttention({ scope, id, customer: c, banned, entitlements
       title: "The last payment failed",
       detail: "Stripe keeps trying and mails them.",
       action: stripe && (
-        <Button variant="outline" nativeButton={false} render={<a href={stripe} target="_blank" rel="noopener noreferrer" />}>
+        <Button
+          variant="outline"
+          nativeButton={false}
+          render={<a href={stripe} target="_blank" rel="noopener noreferrer" />}
+        >
           Open in Stripe
         </Button>
       ),
@@ -70,7 +98,11 @@ export function CustomerAttention({ scope, id, customer: c, banned, entitlements
         </Button>
       ),
     },
-    over.length > 0 && { key: "over", title: "Over a limit", detail: over.map((l) => `${limitNames[l.kind] ?? l.kind}: ${l.used} of ${l.limit}`).join(", ") },
+    over.length > 0 && {
+      key: "over",
+      title: "Over a limit",
+      detail: over.map((l) => `${limitNames[l.kind] ?? l.kind}: ${l.used} of ${l.limit}`).join(", "),
+    },
     c.open_abuse_reports > 0 && {
       key: "abuse",
       title: c.open_abuse_reports === 1 ? "An open abuse report" : `${c.open_abuse_reports} open abuse reports`,
@@ -99,25 +131,50 @@ const evidenceOk = (v: string) => /^[A-Za-z0-9][A-Za-z0-9:._/-]{7,255}$/.test(v)
 
 /** The three ways out of a payment whose result Stripe never told us. */
 function PaymentActions({ operation: o }: { operation: Operation }) {
-  const choice = (key: "retire" | "reconcile-checkout" | "supersede-portal", label: string, description: string, reason: boolean) => ({
+  const choice = (
+    key: "retire" | "reconcile-checkout" | "supersede-portal",
+    label: string,
+    description: string,
+    reason: boolean,
+  ) => ({
     key,
     label,
     destructive: key !== "reconcile-checkout",
-    dialog: (c: DialogControl) => <PaymentDialog {...c} operation={o} action={key} label={label} description={description} reason={reason} />,
+    dialog: (c: DialogControl) => (
+      <PaymentDialog {...c} operation={o} action={key} label={label} description={description} reason={reason} />
+    ),
   })
   return (
     <ActionMenu
       label={`Actions for ${paymentName(o).toLowerCase()}`}
       actions={[
-        ...(o.kind === "checkout" ? [choice("reconcile-checkout", "It was paid", "They get what they bought.", false)] : []),
-        ...(o.kind === "portal" ? [choice("supersede-portal", "Replace the billing page", "The old link stops working and they open a new one.", true)] : []),
+        ...(o.kind === "checkout"
+          ? [choice("reconcile-checkout", "It was paid", "They get what they bought.", false)]
+          : []),
+        ...(o.kind === "portal"
+          ? [
+              choice(
+                "supersede-portal",
+                "Replace the billing page",
+                "The old link stops working and they open a new one.",
+                true,
+              ),
+            ]
+          : []),
         choice("retire", "Nothing was charged", "It is closed as not done. Make sure Stripe shows no charge.", true),
       ]}
     />
   )
 }
 
-function PaymentDialog({ operation: o, action, label, description, reason, ...control }: { operation: Operation; action: string; label: string; description: string; reason: boolean } & DialogControl) {
+function PaymentDialog({
+  operation: o,
+  action,
+  label,
+  description,
+  reason,
+  ...control
+}: { operation: Operation; action: string; label: string; description: string; reason: boolean } & DialogControl) {
   const [evidence, setEvidence] = useState("")
   const [session, setSession] = useState("")
   const paid = action === "reconcile-checkout"
@@ -140,7 +197,13 @@ function PaymentDialog({ operation: o, action, label, description, reason, ...co
       }
     >
       {paid && <TextField label="Checkout in Stripe" value={session} onChange={setSession} placeholder="cs_…" />}
-      <TextField label="Where you saw it" value={evidence} onChange={setEvidence} maxLength={256} hint="The Stripe event or payment id." />
+      <TextField
+        label="Where you saw it"
+        value={evidence}
+        onChange={setEvidence}
+        maxLength={256}
+        hint="The Stripe event or payment id."
+      />
     </ActionDialog>
   )
 }

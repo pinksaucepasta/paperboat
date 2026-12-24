@@ -39,7 +39,9 @@ export function portAddress(route: TunnelRoute) {
 
 /** What a port leads to on the machine. */
 export const portService = ({ route, udp }: PortRow) =>
-  originLabel(route.origin).replace(/^tcp:\/\//, udp ? "TCP + UDP " : "TCP ").replace(/^udp:\/\//, "UDP ")
+  originLabel(route.origin)
+    .replace(/^tcp:\/\//, udp ? "TCP + UDP " : "TCP ")
+    .replace(/^udp:\/\//, "UDP ")
 
 /** The ports of a tunnel that has more than one address: a website and a port, or several ports. */
 export function TunnelPorts({ tunnel, rows }: { tunnel: Tunnel; rows: PortRow[] }) {
@@ -99,7 +101,9 @@ function Port({ tunnel, route, udp }: PortRow & { tunnel: Tunnel }) {
       )}
       dialogs={
         <>
-          {editing && <RouteDialog tunnel={tunnel} managed="" route={route} udp={udp} onClose={() => setEditing(false)} />}
+          {editing && (
+            <RouteDialog tunnel={tunnel} managed="" route={route} udp={udp} onClose={() => setEditing(false)} />
+          )}
           <ConfirmAction
             open={deleting}
             onOpenChange={setDeleting}
@@ -135,7 +139,9 @@ export function PortTarget({ tunnel, row }: { tunnel: Tunnel; row: PortRow }) {
       >
         <PencilSimpleIcon className="size-4" />
       </Button>
-      {editing && <RouteDialog tunnel={tunnel} managed="" route={row.route} udp={row.udp} onClose={() => setEditing(false)} />}
+      {editing && (
+        <RouteDialog tunnel={tunnel} managed="" route={row.route} udp={row.udp} onClose={() => setEditing(false)} />
+      )}
     </div>
   )
 }

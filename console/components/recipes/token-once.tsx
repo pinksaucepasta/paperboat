@@ -21,21 +21,21 @@ export function TokenOnce({ token, onDone }: { token: string; onDone: () => void
     <div className="flex flex-col gap-4">
       <SectionHeading title="Token" />
       <OneTimeSecret secrets={[{ value: token, copyLabel: "Copy token" }]} onDone={onDone} start>
-      {lines && (
-        <div className="flex flex-col gap-3 border-t border-divider pt-4">
-          <span className="text-sm text-muted-foreground">Install on Linux or macOS</span>
-          <CommandBlock command={lines.posix} />
-          <span className="text-sm text-muted-foreground">Install on Windows</span>
-          <CommandBlock command={lines.windows} />
-          <details className="text-sm text-muted-foreground">
-            <summary className="cursor-pointer">GitHub Actions</summary>
-            <div className="mt-2 flex flex-col gap-2">
-              <span>Save the token as the secret PB_RECIPE, then add a step:</span>
-              <CommandBlock command={lines.actions} label="Copy step" />
-            </div>
-          </details>
-        </div>
-      )}
+        {lines && (
+          <div className="flex flex-col gap-3 border-t border-divider pt-4">
+            <span className="text-sm text-muted-foreground">Install on Linux or macOS</span>
+            <CommandBlock command={lines.posix} />
+            <span className="text-sm text-muted-foreground">Install on Windows</span>
+            <CommandBlock command={lines.windows} />
+            <details className="text-sm text-muted-foreground">
+              <summary className="cursor-pointer">GitHub Actions</summary>
+              <div className="mt-2 flex flex-col gap-2">
+                <span>Save the token as the secret PB_RECIPE, then add a step:</span>
+                <CommandBlock command={lines.actions} label="Copy step" />
+              </div>
+            </details>
+          </div>
+        )}
       </OneTimeSecret>
     </div>
   )

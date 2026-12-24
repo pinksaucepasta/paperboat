@@ -35,8 +35,10 @@ export const recordingSentences: Record<string, string> = {
   recording_deleted: "This recording was deleted from its machine.",
   machine_unavailable: "The recording's machine is offline. Replay works again once it's back online.",
   recording_unavailable: "Paperboat on the machine cannot record right now. Run pb doctor there.",
-  recording_storage_failed: "The machine could not write the recording to its disk. Free some space there, then try again.",
-  recording_policy_pending: "The machine has not picked up its recording settings yet. Check that it is online, then try again in a minute.",
+  recording_storage_failed:
+    "The machine could not write the recording to its disk. Free some space there, then try again.",
+  recording_policy_pending:
+    "The machine has not picked up its recording settings yet. Check that it is online, then try again in a minute.",
   recording_off: "This machine's team is suspended, so it does not record. The team's owner can fix that.",
   recording_key_unverified:
     "The machine cannot verify the current recording key, so it does not record. If nobody replaced that key on purpose, treat it as a security problem.",
@@ -48,10 +50,17 @@ export const recordingSentences: Record<string, string> = {
 
 /** A machine's refusal to start or stop a recording: the table above, but for the code replay words differently. */
 export const recordingControlSentence = (code: string) =>
-  code === "recording_forbidden" ? "Only a team owner or admin can do that on this machine. Ask one of them." : (recordingSentences[code] ?? code)
+  code === "recording_forbidden"
+    ? "Only a team owner or admin can do that on this machine. Ask one of them."
+    : (recordingSentences[code] ?? code)
 
 /** Refusals that may only mean the machine still waits for its workspace's first key (shared/recording SetupRefusal). */
-const setupRefusals = new Set(["recording_key_unavailable", "recording_policy_pending", "team_plan_required", "recording_off"])
+const setupRefusals = new Set([
+  "recording_key_unavailable",
+  "recording_policy_pending",
+  "team_plan_required",
+  "recording_off",
+])
 
 /** The error's sentence from the table above, else its own message. */
 export const recordingMessage = (error: unknown) =>
@@ -121,14 +130,32 @@ export const recordingKeyQuery = (teamId: string) =>
   })
 
 // The server's JSON carries bytes as standard base64 (Go encoding/json); the vault worker speaks base64url.
-const byteFields = new Set(["sharing_public_key", "sealed", "name_sealed", "command_sealed", "key_sealed", "secret_sealed", "share_name_sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
+const byteFields = new Set([
+  "sharing_public_key",
+  "sealed",
+  "name_sealed",
+  "command_sealed",
+  "key_sealed",
+  "secret_sealed",
+  "share_name_sealed",
+  "sealed_previous",
+  "public_key",
+  "signing_public_key",
+  "rotation_signature",
+  "reset_public_key",
+  "reset_signature",
+  "file",
+])
 
 /** Rewrites every byte field (by name, at any depth) between standard base64 and unpadded base64url. */
 export function convertBytes<T>(value: T, to: "url" | "std"): T {
   const convert = (text: string) =>
     to === "url"
       ? text.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-      : text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "=")
+      : text
+          .replace(/-/g, "+")
+          .replace(/_/g, "/")
+          .padEnd(Math.ceil(text.length / 4) * 4, "=")
   const walk = (item: unknown, key?: string): unknown =>
     Array.isArray(item)
       ? item.map((entry) => walk(entry))
@@ -180,7 +207,11 @@ export const openRecordingNames = (recording: SealedNames, keys: RecordingKeys) 
  * Renames a recording: the vault worker seals the name, so the server only ever holds it encrypted. A shared one's page
  * shows its name under the link's own key, so it is sealed for that too.
  */
-export async function renameRecording(recording: Pick<Recording, "id" | "key_generation">, keys: RecordingKeys, name: string) {
+export async function renameRecording(
+  recording: Pick<Recording, "id" | "key_generation">,
+  keys: RecordingKeys,
+  name: string,
+) {
   const share = await api<Schemas["RecordingShareState"]>(`recordings/${encodeURIComponent(recording.id)}/share`).then(
     (state) => state.share,
     (error: unknown) => {
@@ -194,7 +225,11 @@ export async function renameRecording(recording: Pick<Recording, "id" | "key_gen
     name,
     secret_sealed: share?.secret_sealed ?? "",
   })
-  await api(`recordings/${encodeURIComponent(recording.id)}/name`, { method: "PUT", headers: json, body: JSON.stringify(sealed) })
+  await api(`recordings/${encodeURIComponent(recording.id)}/name`, {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify(sealed),
+  })
 }
 
 /** The bound on a name (cli/internal/recording MaxName, bytes) and its one line, checked again where it is sealed. */
@@ -211,7 +246,9 @@ export function recordingTitle(names: RecordingNames | undefined): { title?: str
 
 /** Viewers a copy can be sealed for: they have a vault, and no copy of the current generation yet. */
 export const waitingViewers = (state: RecordingKeyState) =>
-  state.viewers.filter((viewer): viewer is Required<RecordingViewer> => Boolean(viewer.sharing_public_key) && !viewer.has_grant)
+  state.viewers.filter(
+    (viewer): viewer is Required<RecordingViewer> => Boolean(viewer.sharing_public_key) && !viewer.has_grant,
+  )
 
 /**
  * Generation 1: the vault worker makes the key pair, seals its private half to every viewer that has a vault and
@@ -230,10 +267,12 @@ export async function createRecordingKey(teamId: string, viewers: Required<Recor
   })
 }
 
-export const recordingNeedsEnv = "Recordings are end-to-end encrypted. Choose a vault password first, then start the recording again."
+export const recordingNeedsEnv =
+  "Recordings are end-to-end encrypted. Choose a vault password first, then start the recording again."
 
 /** A team's key is made for the people who may replay; with no replay rule there is nobody to make it for. */
-export const recordingNeedsViewer = "Nobody on this team can replay recordings yet. Allow replay first, then start the recording again."
+export const recordingNeedsViewer =
+  "Nobody on this team can replay recordings yet. Allow replay first, then start the recording again."
 
 /** Making a team's first key needs a team owner or admin (security settings); a member's start cannot. */
 export const recordingNeedsAdmin =
@@ -248,7 +287,9 @@ export async function ensureRecordingKey(teamId: string): Promise<void> {
   if (state.key) return
   if (!state.can_create) throw new Error(recordingNeedsAdmin)
   if (state.viewers.length === 0) throw new Error(recordingNeedsViewer)
-  const sealable = state.viewers.filter((viewer): viewer is Required<RecordingViewer> => Boolean(viewer.sharing_public_key))
+  const sealable = state.viewers.filter((viewer): viewer is Required<RecordingViewer> =>
+    Boolean(viewer.sharing_public_key),
+  )
   if (sealable.length === 0) throw new Error(recordingNeedsEnv)
   try {
     await createRecordingKey(teamId, sealable)
@@ -318,11 +359,18 @@ export async function grantRecordingKey(teamId: string, state: RecordingKeyState
  * recordings stay readable) and the new one to every viewer with a vault. Machines accept the new key only because
  * that signature verifies under the key they pinned. Only public keys, the signature and sealed copies reach the server.
  */
-export async function rotateRecordingKey(teamId: string, state: RecordingKeyState, vault: typeof recordingVault = recordingVault) {
+export async function rotateRecordingKey(
+  teamId: string,
+  state: RecordingKeyState,
+  vault: typeof recordingVault = recordingVault,
+) {
   if (!state.key || !state.my_key) throw new Error(recordingSentences.recording_key_pending)
   // A copy of an older generation cannot sign the next one.
-  if (state.my_key.generation !== state.key.generation) throw new ApiError(409, "recording_key_conflict", recordingSentences.recording_key_conflict)
-  const viewers = state.viewers.filter((viewer): viewer is Required<RecordingViewer> => Boolean(viewer.sharing_public_key))
+  if (state.my_key.generation !== state.key.generation)
+    throw new ApiError(409, "recording_key_conflict", recordingSentences.recording_key_conflict)
+  const viewers = state.viewers.filter((viewer): viewer is Required<RecordingViewer> =>
+    Boolean(viewer.sharing_public_key),
+  )
   if (viewers.length === 0) throw new Error(recordingSentences.recording_key_conflict)
   const made = await vault<{ key: RecordingKey; sealed_previous: string; grants: RecordingGrant[] }>({
     action: "recording-key-rotate",
@@ -348,9 +396,16 @@ export const keyHeld = (state: RecordingKeyState) => state.viewers.some((viewer)
  * it only because that signature verifies under the reset key generation 1 pinned. There is no previous bundle, so every
  * recording made before becomes unreadable. Only public keys, the signature and sealed copies reach the server.
  */
-export async function resetRecordingKey(teamId: string, state: RecordingKeyState, vault: typeof recordingVault = recordingVault) {
-  if (!state.key?.reset_public_key) throw new ApiError(409, "recording_key_conflict", recordingSentences.recording_key_conflict)
-  const viewers = state.viewers.filter((viewer): viewer is Required<RecordingViewer> => Boolean(viewer.sharing_public_key))
+export async function resetRecordingKey(
+  teamId: string,
+  state: RecordingKeyState,
+  vault: typeof recordingVault = recordingVault,
+) {
+  if (!state.key?.reset_public_key)
+    throw new ApiError(409, "recording_key_conflict", recordingSentences.recording_key_conflict)
+  const viewers = state.viewers.filter((viewer): viewer is Required<RecordingViewer> =>
+    Boolean(viewer.sharing_public_key),
+  )
   if (viewers.length === 0) throw new Error(recordingSentences.recording_key_conflict)
   const made = await vault<{ key: RecordingKey; grants: RecordingGrant[] }>({
     action: "recording-key-reset",
@@ -412,7 +467,8 @@ export function parseCast(text: string): Cast {
 }
 
 function execInfo(info?: { kind?: unknown; argv?: unknown; run_as?: unknown }) {
-  if (info?.kind !== "exec" || !Array.isArray(info.argv) || !info.argv.every((arg) => typeof arg === "string")) return undefined
+  if (info?.kind !== "exec" || !Array.isArray(info.argv) || !info.argv.every((arg) => typeof arg === "string"))
+    return undefined
   return { command: info.argv.join(" "), ...(typeof info.run_as === "string" && info.run_as && { runAs: info.run_as }) }
 }
 

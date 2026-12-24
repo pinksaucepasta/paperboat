@@ -174,34 +174,34 @@ function Teams() {
           </div>
         ) : (
           <>
-          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search teams" }} />
-          {/* An account can be in a hundred teams: the list scrolls, the page stays. */}
-          <div className="flex max-h-96 flex-col divide-y divide-divider overflow-y-auto border-y border-divider">
-            {found.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No teams match</p>}
-            {found.map((team) => (
-              <button
-                key={team.id}
-                type="button"
-                onClick={() => setWorkspace(team.id)}
-                className="flex h-16 shrink-0 items-center gap-3 px-3 text-left text-sm hover:bg-surface"
-              >
-                <Avatar className="size-9 rounded-md">
-                  <AvatarFallback className="rounded-md bg-primary/12 font-semibold text-primary dark:text-foreground">
-                    {team.name.slice(0, 1).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium">{team.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {needsSso(team)
-                      ? "Sign in with your work email to open this team"
-                      : `${roleLabels[team.role]}${team.name !== team.id ? ` · ${team.id}` : ""}`}
+            <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search teams" }} />
+            {/* An account can be in a hundred teams: the list scrolls, the page stays. */}
+            <div className="flex max-h-96 flex-col divide-y divide-divider overflow-y-auto border-y border-divider">
+              {found.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No teams match</p>}
+              {found.map((team) => (
+                <button
+                  key={team.id}
+                  type="button"
+                  onClick={() => setWorkspace(team.id)}
+                  className="flex h-16 shrink-0 items-center gap-3 px-3 text-left text-sm hover:bg-surface"
+                >
+                  <Avatar className="size-9 rounded-md">
+                    <AvatarFallback className="rounded-md bg-primary/12 font-semibold text-primary dark:text-foreground">
+                      {team.name.slice(0, 1).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate font-medium">{team.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {needsSso(team)
+                        ? "Sign in with your work email to open this team"
+                        : `${roleLabels[team.role]}${team.name !== team.id ? ` · ${team.id}` : ""}`}
+                    </span>
                   </span>
-                </span>
-                <span className="text-muted-foreground">Open</span>
-              </button>
-            ))}
-          </div>
+                  <span className="text-muted-foreground">Open</span>
+                </button>
+              ))}
+            </div>
           </>
         )}
       </section>

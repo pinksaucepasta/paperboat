@@ -43,10 +43,21 @@ function Releases() {
   const [dialog, setDialog] = useState<"sign" | "roll-out">()
   const versions = useApiQuery<Data<"/v1/admin/fleet/versions">>(["fleet-versions"], "/v1/admin/fleet/versions", 60_000)
   const rollouts = useApiQuery<Data<"/v1/admin/fleet/rollouts">>(["fleet-rollouts"], "/v1/admin/fleet/rollouts", 60_000)
-  const newest = useApiQuery<Schemas["AdminClientUpdatePolicy"]>(["oldest", "pb"], admin ? "/v1/admin/client-update-policy" : null)
+  const newest = useApiQuery<Schemas["AdminClientUpdatePolicy"]>(
+    ["oldest", "pb"],
+    admin ? "/v1/admin/client-update-policy" : null,
+  )
   // Signing is optional: a server without it answers that it is not set up, and the page leaves it out.
-  const requests = useApiQuery<{ requests: Request[] }>(["signing", "requests"], admin ? "/v1/admin/release-authority/requests?limit=200" : null, 60_000)
-  const bundles = useApiQuery<{ bundles: SignedDecision[] }>(["signing", "bundles"], admin ? "/v1/admin/release-authority/bundles?limit=200" : null, 60_000)
+  const requests = useApiQuery<{ requests: Request[] }>(
+    ["signing", "requests"],
+    admin ? "/v1/admin/release-authority/requests?limit=200" : null,
+    60_000,
+  )
+  const bundles = useApiQuery<{ bundles: SignedDecision[] }>(
+    ["signing", "bundles"],
+    admin ? "/v1/admin/release-authority/bundles?limit=200" : null,
+    60_000,
+  )
   const signed = bundles.data?.bundles
   const current = rollouts.data?.rollouts[0]
   const total = versions.data?.machines ?? 0
@@ -60,7 +71,11 @@ function Releases() {
           action: (
             <span className="flex flex-wrap items-center gap-2">
               <CopyButton value={requestFile(group)} label="Copy the request" />
-              <Button size="lg" variant="outline" onClick={() => save(`release-request-${group[0].version}-${group[0].action}.json`, requestFile(group))}>
+              <Button
+                size="lg"
+                variant="outline"
+                onClick={() => save(`release-request-${group[0].version}-${group[0].action}.json`, requestFile(group))}
+              >
                 Download request
               </Button>
               <Button size="lg" onClick={() => setDialog("sign")}>
@@ -94,20 +109,47 @@ function Releases() {
             rowKey={(r) => `${r.official}/${r.version}`}
             empty="No machine has said its version yet."
             columns={[
-              { header: "Version", cell: (r) => <Name href={r.version ? `/machines?version=${encodeURIComponent(r.version)}` : undefined} title={r.version || "Unknown"} mark={<span className="trim-cap truncate text-xs text-muted-foreground">{!r.official ? "Not ours" : r.version === current?.version ? "Current" : ""}</span>} /> },
+              {
+                header: "Version",
+                cell: (r) => (
+                  <Name
+                    href={r.version ? `/machines?version=${encodeURIComponent(r.version)}` : undefined}
+                    title={r.version || "Unknown"}
+                    mark={
+                      <span className="truncate text-xs text-muted-foreground trim-cap">
+                        {!r.official ? "Not ours" : r.version === current?.version ? "Current" : ""}
+                      </span>
+                    }
+                  />
+                ),
+              },
               {
                 header: "Share",
                 className: "w-40 sm:w-56",
                 cell: (r) => (
                   <span className="flex items-center gap-3">
                     <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface">
-                      <span className="block h-full rounded-full bg-primary/70" style={{ width: `${total > 0 ? (r.machines / total) * 100 : 0}%` }} />
+                      <span
+                        className="block h-full rounded-full bg-primary/70"
+                        style={{ width: `${total > 0 ? (r.machines / total) * 100 : 0}%` }}
+                      />
                     </span>
-                    <span className="w-10 text-right tabular-nums">{r.machines > 0 && r.machines * 200 < total ? "<1" : total > 0 ? Math.round((r.machines / total) * 100) : 0}%</span>
+                    <span className="w-10 text-right tabular-nums">
+                      {r.machines > 0 && r.machines * 200 < total
+                        ? "<1"
+                        : total > 0
+                          ? Math.round((r.machines / total) * 100)
+                          : 0}
+                      %
+                    </span>
                   </span>
                 ),
               },
-              ...systems.map((s) => ({ header: formatPlatform(s), className: "hidden w-24 lg:table-cell", cell: (r: ReturnType<typeof byVersion>[number]) => formatCount(r.by[s] ?? 0) })),
+              ...systems.map((s) => ({
+                header: formatPlatform(s),
+                className: "hidden w-24 lg:table-cell",
+                cell: (r: ReturnType<typeof byVersion>[number]) => formatCount(r.by[s] ?? 0),
+              })),
               { header: "Machines", className: "hidden w-28 md:table-cell", cell: (r) => formatCount(r.machines) },
             ]}
           />
@@ -118,7 +160,14 @@ function Releases() {
       </Panel>
       {admin && <OldestAllowed />}
       {dialog === "sign" && <SignedFileDialog open onOpenChange={() => setDialog(undefined)} />}
-      {dialog === "roll-out" && signed && <RollOutDialog latest={newest.data?.latest_version} signed={signed} open onOpenChange={() => setDialog(undefined)} />}
+      {dialog === "roll-out" && signed && (
+        <RollOutDialog
+          latest={newest.data?.latest_version}
+          signed={signed}
+          open
+          onOpenChange={() => setDialog(undefined)}
+        />
+      )}
     </Page>
   )
 }

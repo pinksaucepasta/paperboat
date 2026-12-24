@@ -17,10 +17,13 @@ export async function POST(request: Request): Promise<Response> {
   if (!isSameOrigin(request)) return new Response("Invalid request origin.", { status: 403 })
   const home = new URL("/", consoleOrigin()).toString()
   // return_to (a console path): the next sign-in lands there; used to switch accounts on the edge's login page.
-  const returnTo = safeReturnPath(((await request.formData().catch(() => null))?.get("return_to") as string | null))
+  const returnTo = safeReturnPath((await request.formData().catch(() => null))?.get("return_to") as string | null)
   const withReturn = (response: Response) => {
     if (returnTo)
-      response.headers.append("set-cookie", `pb-return=${encodeURIComponent(returnTo)}; ${cookieAttributes("/auth", 600)}`)
+      response.headers.append(
+        "set-cookie",
+        `pb-return=${encodeURIComponent(returnTo)}; ${cookieAttributes("/auth", 600)}`,
+      )
     return response
   }
   try {

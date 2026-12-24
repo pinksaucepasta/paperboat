@@ -37,29 +37,78 @@ try {
   // 1. Personal: recordings are on every plan (the key setup card, or the list), never the Teams upgrade state.
   await workspace("personal")
   await page.goto(`${origin}/terminals?view=recordings`, { waitUntil: "networkidle", timeout: 120000 })
-  const personalReady = await page.locator("[data-recording-setup], [data-recordings], [data-recordings-empty]").first().waitFor({ timeout: 20000 }).then(() => true, () => false)
-  log(personalReady && !(await page.locator("[data-recordings-upgrade]").count()), "Personal shows recordings (setup or list), not the Teams upgrade state")
+  const personalReady = await page
+    .locator("[data-recording-setup], [data-recordings], [data-recordings-empty]")
+    .first()
+    .waitFor({ timeout: 20000 })
+    .then(
+      () => true,
+      () => false,
+    )
+  log(
+    personalReady && !(await page.locator("[data-recordings-upgrade]").count()),
+    "Personal shows recordings (setup or list), not the Teams upgrade state",
+  )
 
   // 2. The team's list matches the server's first page.
   await workspace(team)
   const list = await get(`teams/${encodeURIComponent(team)}/recordings?limit=50&offset=0`)
   await page.goto(`${origin}/terminals?view=recordings`, { waitUntil: "networkidle", timeout: 120000 })
-  if (list.status === 409) log(await page.locator("[data-recordings-upgrade]").isVisible(), "a team without the plan shows the upgrade state")
+  if (list.status === 409)
+    log(await page.locator("[data-recordings-upgrade]").isVisible(), "a team without the plan shows the upgrade state")
   else {
     const rows = list.body?.data?.recordings ?? []
-    if (rows.length === 0) log(await page.getByText("No recordings yet").waitFor({ timeout: 20000 }).then(() => true, () => false), "an empty team shows No recordings yet")
+    if (rows.length === 0)
+      log(
+        await page
+          .getByText("No recordings yet")
+          .waitFor({ timeout: 20000 })
+          .then(
+            () => true,
+            () => false,
+          ),
+        "an empty team shows No recordings yet",
+      )
     else {
       await page.locator("[data-recording-id]").first().waitFor({ timeout: 30000 })
-      const shown = await page.locator("[data-recording-id]").evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
-      log(JSON.stringify(shown) === JSON.stringify(rows.map((r) => r.id)), "the list shows the server's first page in order", `${rows.length} of ${list.body.data.total}`)
-      const pager = await page.locator("[data-list-range]").textContent().catch(() => null)
-      log(list.body.data.total > 50 ? pager?.includes(`of ${list.body.data.total}`) : pager === null, "the pager follows the server total", pager ?? "one page")
+      const shown = await page
+        .locator("[data-recording-id]")
+        .evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
+      log(
+        JSON.stringify(shown) === JSON.stringify(rows.map((r) => r.id)),
+        "the list shows the server's first page in order",
+        `${rows.length} of ${list.body.data.total}`,
+      )
+      const pager = await page
+        .locator("[data-list-range]")
+        .textContent()
+        .catch(() => null)
+      log(
+        list.body.data.total > 50 ? pager?.includes(`of ${list.body.data.total}`) : pager === null,
+        "the pager follows the server total",
+        pager ?? "one page",
+      )
       const first = rows[0]
-      await page.goto(`${origin}/machines/${encodeURIComponent(first.machine_id)}/recordings`, { waitUntil: "networkidle", timeout: 120000 })
-      const own = await get(`teams/${encodeURIComponent(team)}/recordings?limit=50&offset=0&machine=${encodeURIComponent(first.machine_id)}`)
-      await page.locator("[data-recording-id]").first().waitFor({ timeout: 30000 }).catch(() => {})
-      const tab = await page.locator("[data-recording-id]").evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
-      log(JSON.stringify(tab) === JSON.stringify((own.body?.data?.recordings ?? []).map((r) => r.id)), "a machine's tab lists only its recordings", first.machine_name)
+      await page.goto(`${origin}/machines/${encodeURIComponent(first.machine_id)}/recordings`, {
+        waitUntil: "networkidle",
+        timeout: 120000,
+      })
+      const own = await get(
+        `teams/${encodeURIComponent(team)}/recordings?limit=50&offset=0&machine=${encodeURIComponent(first.machine_id)}`,
+      )
+      await page
+        .locator("[data-recording-id]")
+        .first()
+        .waitFor({ timeout: 30000 })
+        .catch(() => {})
+      const tab = await page
+        .locator("[data-recording-id]")
+        .evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
+      log(
+        JSON.stringify(tab) === JSON.stringify((own.body?.data?.recordings ?? []).map((r) => r.id)),
+        "a machine's tab lists only its recordings",
+        first.machine_name,
+      )
     }
   }
 
@@ -70,24 +119,61 @@ try {
   else {
     const state = key.body.data
     const held = state.viewers.some((viewer) => viewer.has_grant)
-    log((await page.locator("[data-recording-key-lost]").count()) === (state.key?.reset_public_key && !held ? 1 : 0), "a key nobody holds offers a reset, and only then")
+    log(
+      (await page.locator("[data-recording-key-lost]").count()) === (state.key?.reset_public_key && !held ? 1 : 0),
+      "a key nobody holds offers a reset, and only then",
+    )
     const menu = page.getByRole("button", { name: "Recording key actions" })
     const mine = state.key && state.my_key?.generation === state.key.generation
     if (mine && (await page.locator("[data-recordings]").count())) {
       await menu.click()
-      log(await page.locator("[data-recording-key-replace]").waitFor({ timeout: 5000 }).then(() => true, () => false), "the menu offers Replace key")
+      log(
+        await page
+          .locator("[data-recording-key-replace]")
+          .waitFor({ timeout: 5000 })
+          .then(
+            () => true,
+            () => false,
+          ),
+        "the menu offers Replace key",
+      )
       await page.keyboard.press("Escape")
     } else log((await menu.count()) === 0, "no key menu without your own copy of the key")
   }
 
   // 4. Replay: unlock, load, play/pause, seek, speed; then the error states.
   if (recording && process.env.VAULT_PASSWORD_FILE) {
-    await page.goto(`${origin}/recordings/${encodeURIComponent(recording)}`, { waitUntil: "networkidle", timeout: 120000 })
-    log((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) === "locked", "a locked vault asks to unlock first")
-    await page.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+    await page.goto(`${origin}/recordings/${encodeURIComponent(recording)}`, {
+      waitUntil: "networkidle",
+      timeout: 120000,
+    })
+    log(
+      (await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) === "locked",
+      "a locked vault asks to unlock first",
+    )
+    await page
+      .getByLabel("Environment password")
+      .filter({ visible: true })
+      .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
     await page.getByRole("button", { name: "Unlock" }).click()
-    const ready = await page.locator("main[data-recording-phase=ready]").waitFor({ timeout: 120000 }).then(() => true, () => false)
-    log(ready, "the recording loads and decrypts", (ready ? "" : await page.locator("[data-recording-error]").first().getAttribute("data-recording-error", { timeout: 2000 }).catch(() => "")))
+    const ready = await page
+      .locator("main[data-recording-phase=ready]")
+      .waitFor({ timeout: 120000 })
+      .then(
+        () => true,
+        () => false,
+      )
+    log(
+      ready,
+      "the recording loads and decrypts",
+      ready
+        ? ""
+        : await page
+            .locator("[data-recording-error]")
+            .first()
+            .getAttribute("data-recording-error", { timeout: 2000 })
+            .catch(() => ""),
+    )
     if (ready) {
       const clock = () => page.locator("[data-recording-time]").textContent()
       const until = async (probe, ms = 6000) => {
@@ -102,20 +188,47 @@ try {
       await page.locator("[data-recording-toggle]").click()
       const paused = await clock()
       await page.waitForTimeout(1500)
-      log((await clock()) === paused && (await page.locator("[data-recording-toggle]").getAttribute("data-recording-toggle")) === "play", "pause stops the clock", paused)
-      log(await until(async () => (await page.locator(".terminal-host").innerHTML()).length > 0), "the terminal renderer shows the recording")
+      log(
+        (await clock()) === paused &&
+          (await page.locator("[data-recording-toggle]").getAttribute("data-recording-toggle")) === "play",
+        "pause stops the clock",
+        paused,
+      )
+      log(
+        await until(async () => (await page.locator(".terminal-host").innerHTML()).length > 0),
+        "the terminal renderer shows the recording",
+      )
       await page.getByRole("button", { name: "4×" }).click()
-      log((await page.getByRole("button", { name: "4×" }).getAttribute("aria-pressed")) === "true", "speed 4× is selected")
+      log(
+        (await page.getByRole("button", { name: "4×" }).getAttribute("aria-pressed")) === "true",
+        "speed 4× is selected",
+      )
       // A keyboard seek to the start (an empty screen is right there: the first output comes after it).
       await page.getByLabel("Position").press("Home")
-      log(await until(async () => (await clock())?.startsWith("0:00")), "the seek bar moves to the start", await clock())
+      log(
+        await until(async () => (await clock())?.startsWith("0:00")),
+        "the seek bar moves to the start",
+        await clock(),
+      )
     }
     // A recording of a few keystrokes lasts under a second: it still has a length, plays out and ends at its end.
     if (process.env.TINY_RECORDING) {
-      await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.TINY_RECORDING)}`, { waitUntil: "networkidle", timeout: 120000 })
-      await page.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+      await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.TINY_RECORDING)}`, {
+        waitUntil: "networkidle",
+        timeout: 120000,
+      })
+      await page
+        .getByLabel("Environment password")
+        .filter({ visible: true })
+        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
       await page.getByRole("button", { name: "Unlock" }).click()
-      const tinyReady = await page.locator("main[data-recording-phase=ready]").waitFor({ timeout: 120000 }).then(() => true, () => false)
+      const tinyReady = await page
+        .locator("main[data-recording-phase=ready]")
+        .waitFor({ timeout: 120000 })
+        .then(
+          () => true,
+          () => false,
+        )
       log(tinyReady, "a very short recording loads and decrypts")
       if (tinyReady) {
         let label = ""
@@ -126,48 +239,111 @@ try {
           await page.waitForTimeout(250)
         }
         const [position, total] = label.split(" / ")
-        log(Boolean(total) && total !== "0:00" && position === total, "a very short recording has a length and plays to its end", label)
+        log(
+          Boolean(total) && total !== "0:00" && position === total,
+          "a very short recording has a length and plays to its end",
+          label,
+        )
         log((await page.locator(".terminal-host").innerHTML()).length > 0, "a very short recording shows its output")
       }
     }
     // A full navigation locks the vault again: unlock before the error states, which sit behind it.
     const unlock = async () => {
       if ((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) !== "locked") return
-      await page.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+      await page
+        .getByLabel("Environment password")
+        .filter({ visible: true })
+        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
       await page.getByRole("button", { name: "Unlock" }).click()
     }
-    await page.goto(`${origin}/recordings/rec_00000000-0000-4000-8000-000000000000`, { waitUntil: "networkidle", timeout: 120000 })
+    await page.goto(`${origin}/recordings/rec_00000000-0000-4000-8000-000000000000`, {
+      waitUntil: "networkidle",
+      timeout: 120000,
+    })
     await unlock()
-    log(await page.locator("[data-recording-error=recording_not_found]").waitFor({ timeout: 30000 }).then(() => true, () => false), "an unknown recording says it doesn't exist")
+    log(
+      await page
+        .locator("[data-recording-error=recording_not_found]")
+        .waitFor({ timeout: 30000 })
+        .then(
+          () => true,
+          () => false,
+        ),
+      "an unknown recording says it doesn't exist",
+    )
     if (process.env.OFFLINE_RECORDING) {
-      await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.OFFLINE_RECORDING)}`, { waitUntil: "networkidle", timeout: 120000 })
+      await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.OFFLINE_RECORDING)}`, {
+        waitUntil: "networkidle",
+        timeout: 120000,
+      })
       await unlock()
-      log(await page.locator("[data-recording-error=machine_unavailable]").waitFor({ timeout: 60000 }).then(() => true, () => false), "an offline machine says so and offers Retry")
+      log(
+        await page
+          .locator("[data-recording-error=machine_unavailable]")
+          .waitFor({ timeout: 60000 })
+          .then(
+            () => true,
+            () => false,
+          ),
+        "an offline machine says so and offers Retry",
+      )
     } else skip("offline machine state", "OFFLINE_RECORDING not set")
   } else skip("replay rows", "RECORDING and VAULT_PASSWORD_FILE not set")
 
   // 5. Terminal: the owner starts recording, REC shows, the server lists it, stop clears REC.
   if (machine) {
-    await page.goto(`${origin}/terminals/new?machine=${encodeURIComponent(machine)}&workspace=${encodeURIComponent(team)}`, { timeout: 120000 })
+    await page.goto(
+      `${origin}/terminals/new?machine=${encodeURIComponent(machine)}&workspace=${encodeURIComponent(team)}`,
+      { timeout: 120000 },
+    )
     await page.waitForURL(/\/terminals\/(?!new)[^/?]+/, { timeout: 90000 })
     const session = page.url().match(/\/terminals\/([^/?]+)/)?.[1]
-    const attached = await page.locator("[data-terminal-phase=attached]").waitFor({ timeout: 90000 }).then(() => true, () => false)
+    const attached = await page
+      .locator("[data-terminal-phase=attached]")
+      .waitFor({ timeout: 90000 })
+      .then(
+        () => true,
+        () => false,
+      )
     log(attached, "the terminal attaches", session)
     await page.getByRole("button", { name: "Start recording" }).click()
-    log(await page.locator("[data-terminal-recording]").waitFor({ timeout: 15000 }).then(() => true, () => false), "Start recording shows REC")
+    log(
+      await page
+        .locator("[data-terminal-recording]")
+        .waitFor({ timeout: 15000 })
+        .then(
+          () => true,
+          () => false,
+        ),
+      "Start recording shows REC",
+    )
     // Typing right after the click goes to the shell: a button that kept focus would stop and restart the recording on Space and Enter.
     await page.keyboard.type("echo recfocus", { delay: 10 })
     await page.keyboard.press("Enter")
     await page.waitForTimeout(1500)
-    log(await page.locator("[data-terminal-recording]").count() > 0, "typing after Start recording does not toggle it")
+    log(
+      (await page.locator("[data-terminal-recording]").count()) > 0,
+      "typing after Start recording does not toggle it",
+    )
     let live
     for (let i = 0; i < 20 && !live; i++) {
       await page.waitForTimeout(1000)
-      live = (await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)).body?.data?.recordings?.find((r) => r.state === "recording")
+      live = (
+        await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)
+      ).body?.data?.recordings?.find((r) => r.state === "recording")
     }
     log(Boolean(live), "the server lists the live recording", live?.id ?? "")
     await page.getByRole("button", { name: "Stop recording" }).click()
-    log(await page.locator("[data-terminal-recording]").waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false), "Stop recording clears REC")
+    log(
+      await page
+        .locator("[data-terminal-recording]")
+        .waitFor({ state: "detached", timeout: 15000 })
+        .then(
+          () => true,
+          () => false,
+        ),
+      "Stop recording clears REC",
+    )
     if (session) await ctx.request.delete(`${origin}/api/v1/terminal-sessions/${session}`).catch(() => {})
   } else skip("terminal rows", "MACHINE not set")
 
@@ -186,24 +362,48 @@ try {
       await editor.getByRole("dialog").waitFor({ state: "detached", timeout: 30000 })
     }
     const viewer = await ctx.newPage()
-    await viewer.goto(`${origin}/recordings/${encodeURIComponent(process.env.LONG_RECORDING)}`, { waitUntil: "networkidle", timeout: 120000 })
-    await viewer.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+    await viewer.goto(`${origin}/recordings/${encodeURIComponent(process.env.LONG_RECORDING)}`, {
+      waitUntil: "networkidle",
+      timeout: 120000,
+    })
+    await viewer
+      .getByLabel("Environment password")
+      .filter({ visible: true })
+      .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
     await viewer.getByRole("button", { name: "Unlock" }).click()
-    const downloading = await viewer.locator("[data-recording-loading]").waitFor({ timeout: 60000 }).then(() => true, () => false)
+    const downloading = await viewer
+      .locator("[data-recording-loading]")
+      .waitFor({ timeout: 60000 })
+      .then(
+        () => true,
+        () => false,
+      )
     log(downloading, "the long recording is downloading")
     try {
       await save(original.replaceAll('"recording_view"', '"terminal"'))
       const t0 = Date.now()
-      const outcome = await viewer.locator("main[data-recording-phase]").evaluate(async (main) => {
-        for (let i = 0; i < 240; i++) {
-          const phase = main.getAttribute("data-recording-phase")
-          if (phase === "failed" || phase === "ready") return phase
-          await new Promise((r) => setTimeout(r, 500))
-        }
-        return "loading"
-      }).catch(() => "unknown")
-      if (outcome === "ready") skip("permission removal closes the replay", "the whole recording had downloaded before the rule was removed; use a longer recording")
-      else log(outcome === "failed", "removing replay permission ends the open replay", `${outcome} after ${Math.round((Date.now() - t0) / 1000)} s`)
+      const outcome = await viewer
+        .locator("main[data-recording-phase]")
+        .evaluate(async (main) => {
+          for (let i = 0; i < 240; i++) {
+            const phase = main.getAttribute("data-recording-phase")
+            if (phase === "failed" || phase === "ready") return phase
+            await new Promise((r) => setTimeout(r, 500))
+          }
+          return "loading"
+        })
+        .catch(() => "unknown")
+      if (outcome === "ready")
+        skip(
+          "permission removal closes the replay",
+          "the whole recording had downloaded before the rule was removed; use a longer recording",
+        )
+      else
+        log(
+          outcome === "failed",
+          "removing replay permission ends the open replay",
+          `${outcome} after ${Math.round((Date.now() - t0) / 1000)} s`,
+        )
     } finally {
       await save(original)
       log((await file.inputValue()) === original, "the policy file is back")

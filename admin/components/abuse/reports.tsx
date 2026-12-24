@@ -20,11 +20,18 @@ import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 
 type Report = Schemas["AbuseReport"]
 
-const reasons: Record<Report["reason"], string> = { phishing: "Phishing", malware: "Malware", spam: "Spam", illegal: "Illegal", other: "Other" }
+const reasons: Record<Report["reason"], string> = {
+  phishing: "Phishing",
+  malware: "Malware",
+  spam: "Spam",
+  illegal: "Illegal",
+  other: "Other",
+}
 const states: Record<Report["status"], string> = { open: "Open", actioned: "Blocked", dismissed: "Not abuse" }
 
 /** Opened without telling the page where the visitor came from; it can't reach this window. */
-const openSafely = (r: Report) => void window.open(/^https?:\/\//.test(r.url) ? r.url : `https://${r.hostname}`, "_blank", "noopener,noreferrer")
+const openSafely = (r: Report) =>
+  void window.open(/^https?:\/\//.test(r.url) ? r.url : `https://${r.hostname}`, "_blank", "noopener,noreferrer")
 
 function NotAbuse({ report: r, ...control }: { report: Report } & DialogControl) {
   const [note, setNote] = useState("")
@@ -35,7 +42,12 @@ function NotAbuse({ report: r, ...control }: { report: Report } & DialogControl)
       description={`${r.hostname} stays reachable. You can open the report again.`}
       target={r.id}
       submitLabel="Not abuse"
-      run={(h) => operatorAction("POST", `/v1/admin/abuse-reports/${encodeURIComponent(r.id)}/triage`, h, { status: "dismissed", ...(note.trim() && { note: note.trim() }) })}
+      run={(h) =>
+        operatorAction("POST", `/v1/admin/abuse-reports/${encodeURIComponent(r.id)}/triage`, h, {
+          status: "dismissed",
+          ...(note.trim() && { note: note.trim() }),
+        })
+      }
     >
       <TextField label="Note" optional value={note} onChange={setNote} maxLength={1000} hint="Only operators see it." />
     </ActionDialog>
@@ -48,14 +60,38 @@ function actionsFor(r: Report): RowAction[] {
     copyAction("address", r.url || r.hostname),
     ...(r.status === "open"
       ? [
-          { key: "dismiss", label: "Not abuse", icon: CheckIcon, dialog: (c: DialogControl) => <NotAbuse {...c} report={r} /> },
-          { key: "block", label: "Block", icon: ProhibitIcon, destructive: true, dialog: (c: DialogControl) => <BlockAddressDialog {...c} address={r.hostname} report={r.id} /> },
+          {
+            key: "dismiss",
+            label: "Not abuse",
+            icon: CheckIcon,
+            dialog: (c: DialogControl) => <NotAbuse {...c} report={r} />,
+          },
+          {
+            key: "block",
+            label: "Block",
+            icon: ProhibitIcon,
+            destructive: true,
+            dialog: (c: DialogControl) => <BlockAddressDialog {...c} address={r.hostname} report={r.id} />,
+          },
         ]
       : [
           {
             key: "reopen",
             label: "Open again",
-            dialog: (c: DialogControl) => <ActionDialog {...c} title="Open the report again?" description={r.status === "actioned" ? "The address stays blocked." : undefined} target={r.id} submitLabel="Open again" run={(h) => operatorAction("POST", `/v1/admin/abuse-reports/${encodeURIComponent(r.id)}/triage`, h, { status: "open" })} />,
+            dialog: (c: DialogControl) => (
+              <ActionDialog
+                {...c}
+                title="Open the report again?"
+                description={r.status === "actioned" ? "The address stays blocked." : undefined}
+                target={r.id}
+                submitLabel="Open again"
+                run={(h) =>
+                  operatorAction("POST", `/v1/admin/abuse-reports/${encodeURIComponent(r.id)}/triage`, h, {
+                    status: "open",
+                  })
+                }
+              />
+            ),
           },
         ]),
   ]
@@ -68,14 +104,31 @@ export function Reports() {
   const [status, setStatus] = useUrlParam("status", "open")
   const [reason, setReason] = useUrlParam("reason")
   const [open, setOpen] = useState<Report>()
-  const list = useCursorList<Data<"/v1/admin/abuse-reports">>("/v1/admin/abuse-reports", { hostname, status: status === "all" ? "" : status, reason }, { cursor: "cursor", refetchMs: 60_000 })
+  const list = useCursorList<Data<"/v1/admin/abuse-reports">>(
+    "/v1/admin/abuse-reports",
+    { hostname, status: status === "all" ? "" : status, reason },
+    { cursor: "cursor", refetchMs: 60_000 },
+  )
   return (
     <div className="flex flex-col gap-3">
       <ListToolbar
         search={{ value: typed, onChange: setTyped, placeholder: "Search by address" }}
         filters={[
-          { key: "status", label: "State", value: status, onChange: (v) => setStatus(v ?? "open"), options: { ...states, all: "All" }, required: true },
-          { key: "reason", label: "Reason", value: reason || undefined, onChange: (v) => setReason(v ?? ""), options: reasons },
+          {
+            key: "status",
+            label: "State",
+            value: status,
+            onChange: (v) => setStatus(v ?? "open"),
+            options: { ...states, all: "All" },
+            required: true,
+          },
+          {
+            key: "reason",
+            label: "Reason",
+            value: reason || undefined,
+            onChange: (v) => setReason(v ?? ""),
+            options: reasons,
+          },
         ]}
       />
       <DataTable
@@ -88,8 +141,14 @@ export function Reports() {
         columns={[
           { header: "Address", cell: (r) => <Name title={r.hostname} onOpen={() => setOpen(r)} /> },
           { header: "Reason", className: "hidden w-28 sm:table-cell", cell: (r) => reasons[r.reason] },
-          { header: "Owner", className: "hidden w-1/5 md:table-cell", cell: (r) => (r.owner ? people ? <Owner person={r.owner} /> : personName(r.owner) : "Nobody") },
-          ...(status === "open" ? [] : [{ header: "State", className: "hidden w-28 sm:table-cell", cell: (r: Report) => states[r.status] }]),
+          {
+            header: "Owner",
+            className: "hidden w-1/5 md:table-cell",
+            cell: (r) => (r.owner ? people ? <Owner person={r.owner} /> : personName(r.owner) : "Nobody"),
+          },
+          ...(status === "open"
+            ? []
+            : [{ header: "State", className: "hidden w-28 sm:table-cell", cell: (r: Report) => states[r.status] }]),
           { header: "Reported", className: "w-36", cell: (r) => <Time iso={r.created_at} relative /> },
         ]}
       />
@@ -121,7 +180,12 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
             r.status !== "open" && ["Decision", states[r.status]],
             Boolean(r.triaged_by) && ["Decided by", r.triaged_by],
             Boolean(r.triaged_at) && ["Decided", <Time key="d" iso={r.triaged_at!} />],
-            Boolean(r.triage_note) && ["Note", <span key="n" className="wrap-anywhere whitespace-normal">{r.triage_note}</span>],
+            Boolean(r.triage_note) && [
+              "Note",
+              <span key="n" className="wrap-anywhere whitespace-normal">
+                {r.triage_note}
+              </span>,
+            ],
           ]}
         />
         <DialogFooter>

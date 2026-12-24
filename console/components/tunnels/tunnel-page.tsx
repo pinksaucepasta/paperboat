@@ -90,7 +90,9 @@ export function TunnelPage({ id }: { id: string }) {
  */
 function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const router = useRouter()
-  const { toggle, makePermanent, keeping, paused, over, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
+  const { toggle, makePermanent, keeping, paused, over, dialogs, openDelete } = useTunnelActions(tunnel, {
+    onDeleted: () => router.push("/tunnels"),
+  })
   const temporary = isTemporary(tunnel)
   const gone = temporary && over
   const address = tunnelAddress(tunnel)
@@ -106,9 +108,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
   return (
     <>
       <LinkHeader
-        title={
-          !temporary && <TunnelTitle tunnel={tunnel} dot={<TunnelDot tunnel={tunnel} over={gone} />} />
-        }
+        title={!temporary && <TunnelTitle tunnel={tunnel} dot={<TunnelDot tunnel={tunnel} over={gone} />} />}
         link={
           !temporary ? (
             (web || !listed) && <AddressValue tunnel={tunnel} />
@@ -211,11 +211,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
 
           <IpRules id={tunnel.id} />
 
-          <ShareWithTeam
-            id={tunnel.id}
-            ownerTeam={tunnel.owner_team_id}
-            attached={tunnel.attached_team_ids}
-          />
+          <ShareWithTeam id={tunnel.id} ownerTeam={tunnel.owner_team_id} attached={tunnel.attached_team_ids} />
         </>
       )}
 
@@ -229,7 +225,9 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
               <PortTarget tunnel={tunnel} row={ports[0]} />
             ) : (
               // One per service: hostnames of a tunnel can lead to several.
-              [...new Set([...hostnames.map((route) => originLabel(route.origin)), ...ports.map(portService)])].join(", ")
+              [...new Set([...hostnames.map((route) => originLabel(route.origin)), ...ports.map(portService)])].join(
+                ", ",
+              )
             )}
           </Detail>
           {tunnel.region && <Detail label="Region">{tunnel.region.name}</Detail>}
@@ -257,7 +255,9 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
         <DangerZone>
           <DangerRow
             title="Delete tunnel"
-            description={web ? "Its address and public hostnames stop working for good." : "Its address stops working for good."}
+            description={
+              web ? "Its address and public hostnames stop working for good." : "Its address stops working for good."
+            }
             action="Delete"
             onAction={openDelete}
           />
@@ -353,7 +353,9 @@ function AddressValue({ tunnel }: { tunnel: Tunnel }) {
       <div className="flex min-w-0 items-center gap-1">
         <LinkAddress href={tunnelAddress(tunnel)} />
         {/* A TCP or UDP address is its region's, not a name to choose. */}
-        {isWebAddress(tunnel.stable_endpoint) && !isPrivatePort(tunnel) && <ChangeAddress tunnel={tunnel} disabled={change?.state === "moving"} />}
+        {isWebAddress(tunnel.stable_endpoint) && !isPrivatePort(tunnel) && (
+          <ChangeAddress tunnel={tunnel} disabled={change?.state === "moving"} />
+        )}
       </div>
       {change?.state === "moving" && (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground" role="status">

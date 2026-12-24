@@ -64,7 +64,10 @@ export type Selfhost = {
   /** What stops or takes over when `server` no longer runs a role; undefined: nothing to ask about. */
   useOutage: (server: Server, servers: Server[]) => (role: Role) => string | undefined
   createJoin: (input: { region: string; node_id: string; name: string }) => Promise<Join>
-  change: (server: Server, change: { id?: string; name?: string; tunnels?: boolean; relay?: boolean }) => Promise<unknown>
+  change: (
+    server: Server,
+    change: { id?: string; name?: string; tunnels?: boolean; relay?: boolean },
+  ) => Promise<unknown>
   checkPorts: (server: Server) => Promise<unknown>
   update: (server: Server) => Promise<unknown>
   refresh: () => Promise<unknown>
@@ -111,7 +114,11 @@ export function serverState(server: Server, now: number): ServerStatus {
   if (!server.paired) return { ok: false, label: "Not finished. Run its install command again, or remove it." }
   const update = server.update
   if (update && updating(server)) {
-    return { ok: false, warn: true, label: `Updating to ${update.target_version}: ${updateSteps[update.state] ?? update.state}` }
+    return {
+      ok: false,
+      warn: true,
+      label: `Updating to ${update.target_version}: ${updateSteps[update.state] ?? update.state}`,
+    }
   }
   // A failed update stays shown for a day, with the reason and its support reference.
   if (update && update.state !== "succeeded" && now - Date.parse(update.updated_at) < 86_400_000)

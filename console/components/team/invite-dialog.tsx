@@ -76,7 +76,15 @@ export function InviteDialog({
         <DialogHeader>
           <DialogTitle>Invite members</DialogTitle>
         </DialogHeader>
-        {open && <InviteForm team={team} owner={owner} freeSeats={freeSeats} onLinks={setMade} onDone={() => onOpenChange(false)} />}
+        {open && (
+          <InviteForm
+            team={team}
+            owner={owner}
+            freeSeats={freeSeats}
+            onLinks={setMade}
+            onDone={() => onOpenChange(false)}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )
@@ -240,9 +248,7 @@ function InviteForm({
             : "Members use the machines, ENV and config the team gives them."}
         </span>
       </Field>
-      {mailOff && (
-        <p className="text-sm">Mail is off. You get a link for each person to send yourself.</p>
-      )}
+      {mailOff && <p className="text-sm">Mail is off. You get a link for each person to send yourself.</p>}
       {freeSeats !== undefined && (
         <p className={seatShort ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
           {seatShort
@@ -263,7 +269,9 @@ function InviteForm({
           disabled={!emails.length || invalid.length > 0 || emails.length > maxInvites || send.isPending}
         >
           {send.isPending
-            ? mailOff ? "Inviting…" : "Sending…"
+            ? mailOff
+              ? "Inviting…"
+              : "Sending…"
             : `${mailOff ? "Create" : "Send"} ${emails.length > 1 ? `${emails.length} invitations` : "invitation"}`}
         </Button>
       </DialogFooter>

@@ -34,7 +34,9 @@ test("an agent is called by the name it gave, else by its client id's host", () 
   expect(agentName({ client_id: id, client_name: null })).toBe("claude.ai")
   expect(agentName({ client_id: id, client_name: "  " })).toBe("claude.ai")
   expect(agentName({ client_id: id })).toBe("claude.ai")
-  expect(agentWithHost({ client_id: "https://evil.example.test/x", client_name: "Claude" })).toBe("Claude (evil.example.test)")
+  expect(agentWithHost({ client_id: "https://evil.example.test/x", client_name: "Claude" })).toBe(
+    "Claude (evil.example.test)",
+  )
   expect(agentWithHost({ client_id: id })).toBe("claude.ai")
 })
 
@@ -113,15 +115,21 @@ test("each agent event reads as a phrase with the agent, the tool, the outcome a
   expect(phrase("agent_approval.denied", { tool: "tunnel_delete" })).toBe("Denied Delete a tunnel")
   expect(phrase("agent_approval.used", { tool: "tunnel_delete" })).toBe("Ran Delete a tunnel with your approval")
   expect(phrase("agent_approval.expired", { tool: "tunnel_delete" })).toBe("Approval for Delete a tunnel expired")
-  expect(phrase("agent.tool_called", { client_name: "Claude Code", tool: "machine_update", outcome: "ok", source: "local" })).toBe(
-    "Claude Code used Change a machine (succeeded, on your computer)",
-  )
-  expect(phrase("agent.tool_called", { client_name: "Cursor", tool: "machine_list", outcome: "timeout", source: "hosted" })).toBe(
-    "Cursor used List machines (timed out, hosted)",
-  )
-  expect(phrase("agent.tool_called", { client_name: "ci-agent", tool: "machine_list", outcome: "ok", source: "hosted", api_token: "ci" })).toBe(
-    "ci-agent used List machines (succeeded, hosted, API token ci)",
-  )
+  expect(
+    phrase("agent.tool_called", { client_name: "Claude Code", tool: "machine_update", outcome: "ok", source: "local" }),
+  ).toBe("Claude Code used Change a machine (succeeded, on your computer)")
+  expect(
+    phrase("agent.tool_called", { client_name: "Cursor", tool: "machine_list", outcome: "timeout", source: "hosted" }),
+  ).toBe("Cursor used List machines (timed out, hosted)")
+  expect(
+    phrase("agent.tool_called", {
+      client_name: "ci-agent",
+      tool: "machine_list",
+      outcome: "ok",
+      source: "hosted",
+      api_token: "ci",
+    }),
+  ).toBe("ci-agent used List machines (succeeded, hosted, API token ci)")
   expect(phrase("agent.tool_called", { tool: "machine_list" })).toBe("an AI agent used List machines")
 })
 
@@ -134,15 +142,26 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
   const url = "https://api.example.test/v1/mcp"
   const all = setups(url)
   // The same clients `pb mcp install` knows, read from their table, plus the ones set up only in their own settings.
-  const known = [...readFileSync(new URL("../../cli/internal/agentskill/agentskill.go", import.meta.url), "utf8").matchAll(/\{ID: "([a-z-]+)", Title: "([^"]+)"/g)]
+  const known = [
+    ...readFileSync(new URL("../../cli/internal/agentskill/agentskill.go", import.meta.url), "utf8").matchAll(
+      /\{ID: "([a-z-]+)", Title: "([^"]+)"/g,
+    ),
+  ]
   expect(known.length).toBeGreaterThan(20)
   const installed = all.filter((setup) => setup.local?.startsWith("pb mcp install "))
   expect(installed.map((setup) => setup.id).sort()).toEqual(known.map((entry) => entry[1]).sort())
   for (const { id, local } of installed) expect(local).toBe(`pb mcp install ${id}`)
-  expect(all.filter((setup) => !installed.includes(setup)).map((setup) => setup.id)).toEqual(["chatgpt", "jetbrains", "trae", "other"])
+  expect(all.filter((setup) => !installed.includes(setup)).map((setup) => setup.id)).toEqual([
+    "chatgpt",
+    "jetbrains",
+    "trae",
+    "other",
+  ])
   for (const setup of all) {
     expect(setup.steps.length).toBeGreaterThan(0)
-    expect(setup.steps.some((step) => step.copy?.code.includes(["jetbrains", "trae"].includes(setup.id) ? '"pb"' : url))).toBe(true)
+    expect(
+      setup.steps.some((step) => step.copy?.code.includes(["jetbrains", "trae"].includes(setup.id) ? '"pb"' : url)),
+    ).toBe(true)
     expect(setup.docs.startsWith("https://")).toBe(true)
   }
   expect(all.find((setup) => setup.id === "other")!.note).toContain("only what the agent needs")
@@ -154,7 +173,9 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
   expect(all.find((setup) => setup.id === "claude-code")?.steps[0].copy?.code).toBe(
     `claude mcp add --transport http paperboat ${url}`,
   )
-  expect(JSON.parse(all.find((setup) => setup.id === "cursor")!.steps[0].copy!.code)).toEqual({ mcpServers: { paperboat: { url } } })
+  expect(JSON.parse(all.find((setup) => setup.id === "cursor")!.steps[0].copy!.code)).toEqual({
+    mcpServers: { paperboat: { url } },
+  })
   expect(all.find((setup) => setup.id === "codex")?.steps.map((step) => step.copy?.code)).toEqual([
     `codex mcp add paperboat --url ${url}`,
     "codex mcp login paperboat",
@@ -178,7 +199,12 @@ function capture(data: unknown) {
   return calls
 }
 
-const client = { id: "c 1", client_id: "https://a.test/x", connected_at: "2026-12-01T00:00:00Z", write_toolsets: ["machines"] }
+const client = {
+  id: "c 1",
+  client_id: "https://a.test/x",
+  connected_at: "2026-12-01T00:00:00Z",
+  write_toolsets: ["machines"],
+}
 const approval = {
   id: "a/1",
   mcp_client_id: "c1",

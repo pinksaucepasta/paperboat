@@ -24,7 +24,15 @@ export function reportsShownError(error: unknown): boolean {
 }
 
 /** Refusals of what the person typed (a wrong password or code, a password the rules refuse): nothing for support to look up. */
-const typos = new Set(["wrong_credentials", "wrong_code", "invalid_credentials", "invalid_code", "mfa_invalid", "password_common", "password_rules"])
+const typos = new Set([
+  "wrong_credentials",
+  "wrong_code",
+  "invalid_credentials",
+  "invalid_code",
+  "mfa_invalid",
+  "password_common",
+  "password_rules",
+])
 
 /**
  * Whether the reference shown for `error` finds anything: the server's own, or one minted for an error without it. Minted

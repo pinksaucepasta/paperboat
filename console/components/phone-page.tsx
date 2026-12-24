@@ -51,12 +51,22 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
         <Detail label="Name">{phone.alias}</Detail>
         {owner && <Detail label="Owner">{owner}</Detail>}
         {computerIp && (
-          <Detail label="Computer IP" tip={<InfoTip label="About Computer IP">{addressTips.computer}</InfoTip>} mono copy={computerIp}>
+          <Detail
+            label="Computer IP"
+            tip={<InfoTip label="About Computer IP">{addressTips.computer}</InfoTip>}
+            mono
+            copy={computerIp}
+          >
             {computerIp}
           </Detail>
         )}
         {phoneIp && (
-          <Detail label="Phone IP" tip={<InfoTip label="About Phone IP">{addressTips.phone}</InfoTip>} mono copy={phoneIp}>
+          <Detail
+            label="Phone IP"
+            tip={<InfoTip label="About Phone IP">{addressTips.phone}</InfoTip>}
+            mono
+            copy={phoneIp}
+          >
             {phoneIp}
           </Detail>
         )}
@@ -72,9 +82,7 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
           <Time iso={phone.phone.signed_in_at} />
         </Detail>
         {(phone.online || phone.last_seen_at) && (
-          <Detail label="Last seen">
-            {phone.online ? "Connected" : <Time iso={phone.last_seen_at!} relative />}
-          </Detail>
+          <Detail label="Last seen">{phone.online ? "Connected" : <Time iso={phone.last_seen_at!} relative />}</Detail>
         )}
         <Detail label="Files waiting">
           {phone.phone.waiting_files === 0 ? (
@@ -101,7 +109,9 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
           action="Remove machine"
           onAction={() => setConfirming(true)}
         />
-        {confirming && <RemovePhone phone={phone} onClose={() => setConfirming(false)} onDone={() => router.push("/")} />}
+        {confirming && (
+          <RemovePhone phone={phone} onClose={() => setConfirming(false)} onDone={() => router.push("/")} />
+        )}
       </DangerZone>
     </div>
   )
@@ -122,7 +132,11 @@ function PhoneTitle({ phone }: { phone: PhoneMachine }) {
       <div className="group/title flex min-w-0 items-center gap-1">
         <DeviceIcon type={phone.device_type} className="mr-1 size-6" />
         <PageTitle>{phone.alias}</PageTitle>
-        <PhoneDot phone={phone} letters={/^[a-z]/.test(phone.alias) ? "small" : undefined} className="ml-1.5 text-2xl" />
+        <PhoneDot
+          phone={phone}
+          letters={/^[a-z]/.test(phone.alias) ? "small" : undefined}
+          className="ml-1.5 text-2xl"
+        />
         <Button
           variant="ghost"
           size="icon-lg"
