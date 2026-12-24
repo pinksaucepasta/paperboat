@@ -103,12 +103,13 @@ WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NUL
 			return authority{}, err
 		}
 		a.nativeMode = a.mode
-		if pathPrefix != nil && *pathPrefix != "" && *pathPrefix != "/" && path != *pathPrefix && !strings.HasPrefix(path, *pathPrefix+"/") {
-			continue
-		}
-		pathLen := 0
+		// As the edge reads it: none is "/", and "/api/" is "/api".
+		prefix := ""
 		if pathPrefix != nil {
-			pathLen = len(*pathPrefix)
+			prefix = strings.TrimSuffix(*pathPrefix, "/")
+		}
+		if prefix != "" && path != prefix && !strings.HasPrefix(path, prefix+"/") {
+			continue
 		}
 		class, labels := 0, 0
 		if domainMatchType != nil && domainHostname != nil {
@@ -116,7 +117,7 @@ WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NUL
 		}
 		if class == 0 {
 			switch matchType {
-			case "managed", "exact":
+			case "managed", "exact": // both name their hostname (tunnel_routes_check) and serve only that one, as at the edge
 				if exact != nil && *exact == host {
 					class = 3
 				}
@@ -130,16 +131,11 @@ WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NUL
 				}
 			}
 		}
-		// The tunnel's own address is a managed route's host whatever its match_hostname says. A route for another hostname
-		// serves only that one, as the edge does: taken for this host too, it would tie with the managed route.
-		if class == 0 && matchType == "managed" && stableEndpoint == "https://"+host {
-			class = 3
-		}
 		if class == 0 {
 			continue
 		}
 		a.kind = "tunnel"
-		candidates = append(candidates, routeCandidate{authority: a, hostClass: class, suffixLabels: labels, pathLength: pathLen, priority: int(priority)})
+		candidates = append(candidates, routeCandidate{authority: a, hostClass: class, suffixLabels: labels, pathLength: max(len(prefix), 1), priority: int(priority)})
 	}
 	if err := rows.Err(); err != nil {
 		return authority{}, err
