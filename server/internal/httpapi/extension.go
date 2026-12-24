@@ -25,6 +25,7 @@ var (
 	RequireScope          = requireScope
 	RequireCSRF           = requireCSRF
 	OperatorRoute         = operatorRoute
+	OperatorPageLimit     = operatorPageLimit
 	OperatorMutationError = operatorMutationError
 	OperatorMutation      = operatorMutation
 	OperatorRead          = operatorRead

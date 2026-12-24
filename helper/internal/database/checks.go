@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// The checks of deploy/backup_check.py, for a self-hosted database, with limits that follow its schedule.
+// The backup checks of a self-hosted database, with limits that follow its schedule.
 //   backup_archiver  WAL archiving fails, or nothing was archived for an hour although WAL was written (any second only)
 //   backup_wal       pg_wal takes too much of its disk: a dead archive fills it and stops PostgreSQL
 //   backup_fresh     a place cannot be read, or its newest backup or newest full backup is older than the schedule allows

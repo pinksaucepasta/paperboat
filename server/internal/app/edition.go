@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -29,10 +32,26 @@ import (
 type Edition struct {
 	// Settings returns the edition's own settings at their defaults, to load with the configuration.
 	Settings func() config.Extension
+	// Commands are the edition's own paperboat-server commands.
+	Commands []Command
 	// CheckServe refuses a configuration the edition cannot serve with.
 	CheckServe func(config.Config) error
 	// Parts builds the edition's services on the open database.
 	Parts func(Core) (Parts, error)
+}
+
+// Command is one command line of paperboat-server: Run gets the arguments after Name.
+type Command struct {
+	Name, Usage string
+	Run         func(args []string, stdout, stderr io.Writer) error
+}
+
+// Running is the server an edition's Serve runs beside.
+type Running struct {
+	Handler     http.Handler
+	Logger      *slog.Logger
+	Maintenance *maintenance.State
+	StartedAt   time.Time
 }
 
 // Core is what the edition's services are built on.
@@ -80,6 +99,11 @@ type Parts struct {
 	// Credentials are the third-party credentials an emergency key rotation must name.
 	Credentials []breakglass.Provider
 	Workers     []Worker
+	// Middleware wraps the routes inside the core's own request handling.
+	Middleware func(http.Handler) http.Handler
+	// Serve runs while the server does, in every server process, until ctx ends. stop shuts the server down
+	// gracefully, as SIGTERM does.
+	Serve func(ctx context.Context, running Running, stop func())
 }
 
 // check refuses an edition that would start and slow nobody, or give paying customers the Free speed, without a word.
