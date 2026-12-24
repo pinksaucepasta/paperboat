@@ -51,9 +51,9 @@ const pages = [
   ["team-create", "/team", inDialog("Create team")],
   ["billing-gone", "/billing"],
   ["network-regions", "/network/regions", (p) => p.getByText("hetzner-1").first().waitFor()],
-  ["node-code", "/network/regions", all(inDialog("Use a code"), async (p) => { await p.locator("#share-code").fill("Q4M2-7KXA"); await press("Continue")(p); await p.getByText("This node belongs to").waitFor() })],
-  ["node-panel", "/network/regions/eu", async (p) => { await p.getByText("Frankfurt 1").first().click(); await p.getByText("Other accounts").waitFor() }],
-  ["node-share-code", "/network/regions/eu", async (p) => { await p.getByText("Frankfurt 1").first().click(); await press("Let another account use it")(p); await p.getByText("Code for one account").waitFor() }],
+  ["node-code", "/network/regions", all(inDialog("Add node"), async (p) => { await press("Code")(p); await p.locator("#share-code").fill("Q4M2-7KXA"); await press("Continue")(p); await p.getByText("Whoever runs this node").waitFor() })],
+  ["node-panel", "/network/regions/eu", async (p) => { await p.getByText("Frankfurt 1").first().click(); await p.getByRole("button", { name: "Add to another account" }).waitFor() }],
+  ["node-share-code", "/network/regions/eu", async (p) => { await p.getByText("Frankfurt 1").first().click(); await press("Add to another account")(p); await p.getByText("Code for one account").waitFor() }],
 ]
 const looks = [
   ["desk-dark", { viewport: { width: 1440, height: 1000 }, colorScheme: "dark" }],

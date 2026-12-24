@@ -18,7 +18,7 @@ import { CopyRow } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { StatusDot } from "@/components/status-dot"
-import { NodeUsers } from "@/components/network/node-sharing"
+import { NodeShare } from "@/components/network/node-sharing"
 import { nodeUsersQuery } from "@/lib/node-sharing"
 import { ServerPortsSection } from "@/components/network/server-ports"
 import { ServerRuns, useOutage } from "@/components/network/server-runs"
@@ -46,9 +46,9 @@ export function ServerPanel({
   const state = serverState(server, useNow())
   const outage = useOutage(server, servers, workspace)
   const [removing, setRemoving] = useState(false)
-  // Removing it ends it for everyone who uses it, so the question names them.
+  // Removing it ends it for every account that uses it, so the question says so.
   const users = useQuery({ ...nodeUsersQuery(server.server_id), enabled: manage }).data ?? []
-  const others = users.length > 0 ? `Also used by ${users.map((user) => user.name).join(", ")}. ` : ""
+  const others = users.length > 0 ? "It goes from every account that uses it. " : ""
   const lost = [outage("tunnels"), outage("relay")].filter(Boolean).join(" ")
   return (
     <>
@@ -68,7 +68,7 @@ export function ServerPanel({
         <ServerPortsSection server={server} manage={manage} />
         <Version server={server} manage={manage} />
         {manage && <Labels server={server} />}
-        {manage && <NodeUsers server={server} />}
+        {manage && <NodeShare server={server} />}
         {manage && (
           <PanelSection title="Remove">
             <div className="flex items-center justify-between gap-4">

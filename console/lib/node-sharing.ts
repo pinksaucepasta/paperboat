@@ -29,7 +29,6 @@ export const sharedNodesQuery = queryOptions({
 })
 
 export const createShareCode = (id: string) => api<ShareCode>(`${server(id)}/share-code`, json("POST", {}))
-export const endNodeUse = (id: string, account: string) => apiAction(`${server(id)}/accounts/${encodeURIComponent(account)}`, { method: "DELETE" })
 export const inspectShareCode = (code: string) => api<ShareOffer>("selfhost/share-codes/inspect", json("POST", { code }))
 export const acceptShareCode = (code: string) => api<SharedNode>("selfhost/shared-servers", json("POST", { code }))
 export const changeSharedNode = (id: string, change: SharedNodeChange) => api<SharedNode>(shared(id), json("PATCH", change))

@@ -6,7 +6,6 @@ import { DefaultDomains } from "@/components/network/default-domains"
 import { DomainList } from "@/components/domains/domain-list"
 import { PageTabs } from "@/components/page-tabs"
 import { RegionsSection } from "@/components/network/regions-section"
-import { SharedNodes } from "@/components/network/node-sharing"
 import { RoutingSection } from "@/components/network/routing-section"
 
 /*
@@ -35,7 +34,6 @@ export function NetworkPage({ tab }: { tab: (typeof networkTabs)[number]["slug"]
       {tab === "regions" && (
         <>
           <RegionsSection workspace={workspace} />
-          {workspace?.kind === "personal" && <SharedNodes />}
           <RoutingSection workspace={workspace} />
         </>
       )}
