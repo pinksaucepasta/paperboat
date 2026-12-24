@@ -250,6 +250,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
             ) : (
               <WorkspacePicker
                 id="share-machine-team"
+                label="Team"
                 workspaces={offered.map((entry) => entry.team)}
                 value={team?.id ?? ""}
                 placeholder={open.length ? "Choose a team" : "No team can take it now"}

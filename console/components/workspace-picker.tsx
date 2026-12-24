@@ -13,6 +13,7 @@ import { useShellState } from "@/lib/use-shell-state"
  */
 export function WorkspacePicker({
   id,
+  label = "Workspace",
   workspaces,
   value,
   onChange,
@@ -23,6 +24,8 @@ export function WorkspacePicker({
   placeholder,
 }: {
   id?: string
+  /** What the field is called where it stands: the words of the label beside it. */
+  label?: string
   workspaces: Workspace[]
   value: string
   onChange: (id: string) => void
@@ -43,7 +46,7 @@ export function WorkspacePicker({
         <PopoverTrigger
           render={fieldBox}
           id={id}
-          aria-label="Workspace"
+          aria-label={label}
           disabled={disabled}
           className={
             brand
