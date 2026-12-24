@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,15 +22,13 @@ func TestCloseWaitsForARunningRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked, ended, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var ask, end sync.Once
+	// The registration asks for two things at once: every request is held, or it would end without the held one.
 	client := &http.Client{Transport: substrateTransport(func(request *http.Request) (*http.Response, error) {
-		select {
-		case <-asked: // only the first request is held
-		default:
-			close(asked)
-			<-request.Context().Done()
-			close(ended)
-			<-release
-		}
+		ask.Do(func() { close(asked) })
+		<-request.Context().Done()
+		end.Do(func() { close(ended) })
+		<-release
 		return nil, errors.New("offline")
 	})}
 	peer, err := NewPeerTerminalTunnel(PeerTerminalConfig{Issuer: issuer, Store: store, Auth: &rotatingNativeAuth{token: "token"}, HTTPClient: client, TLS: &tls.Config{MinVersion: tls.VersionTLS13}})
