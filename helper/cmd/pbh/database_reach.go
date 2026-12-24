@@ -188,6 +188,6 @@ func applyDatabaseAlone(ctx context.Context, file *settings.File, unattended boo
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "\nYour database is ready. When you set up Paperboat on the other machine, choose \"Let me choose\",\nuntick Database and paste this connection string. It also contains the certificate and the backup\nkeys, so keep it private.\n\n%s\n\n", code)
+	fmt.Fprintf(out, "\nYour database is ready. When you set up the server, choose \"Let me choose\", untick\nDatabase and paste this connection string. It also contains the certificate and the backup keys,\nso keep it private.\n\n%s\n\n", code)
 	return nil
 }

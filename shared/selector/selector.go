@@ -214,8 +214,6 @@ type Options struct {
 	Typed func(string) []Item
 	// Cycle changes a Cycles row by delta and returns the menu's new rows.
 	Cycle func(id string, delta int) []Item
-	// Refuse says what is wrong with the ticked rows when Enter is pressed; "" goes on.
-	Refuse func() string
 	// Problem is what was wrong with the last answer, shown until a key is pressed.
 	Problem string
 }

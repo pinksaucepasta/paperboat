@@ -388,7 +388,7 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 	}
 	if slices.Contains(parts, installation.Database) {
 		if _, _, err := databaseClients(file); err != nil || !databaseIn(file) {
-			return commandError("this command adds a database that is already set up on the machine: run pbh here first, choose Let me choose, tick only Database, then run the command again")
+			return commandError("this command adds a database that is already set up on the machine: run pbh here first, choose Join my existing installation and Database, then run the command again")
 		}
 	}
 	if err := errors.Join(file.Set(installation.PartsHere, partNames(parts)), file.Set(installation.ServerAddress, server)); err != nil {

@@ -32,7 +32,8 @@ func TestTheFirstInstallEndsWithTheWayIn(t *testing.T) {
 	docker(`case "$*" in *"paperboat-server admin link"*) echo https://admin.pb.example.test/link#token=one; echo It works once.;; esac`)
 	got := screen()
 	for _, want := range []string{"Admin panel       https://admin.pb.example.test/link#token=one\n", "one hour", "https://app.pb.example.test", "Ports to open     Open these in your provider's firewall.\n" +
-		"                  TCP      80, 443, 7272, 7274, 7277\n                  UDP      443, 7273-7275\n                  Both     10000-59999   For public TCP and UDP tunnels\n",
+		"                  TCP      80, 443, 7272, 7274, 7277\n                  UDP      443, 7273-7275\n                  Both     10000-59999   For public TCP and UDP tunnels\n" +
+		"                  ICMP     all   Recommended: for ping, and IPv6 needs it\n                                 for large packets\nAdd a computer",
 		"Add machine"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, got)
@@ -50,7 +51,7 @@ func TestTheFirstInstallEndsWithTheWayIn(t *testing.T) {
 
 func TestPortsToOpenOfARelayAlone(t *testing.T) {
 	got := openPorts(selfhost.Config{Listen: "[::]:7277", Components: []selfhost.Component{{Capability: "relay", TCPPort: 443, QUICPort: 7275}}})
-	if !strings.HasSuffix(got, "TCP      443, 7277\n                  UDP      443, 7275\n") {
+	if !strings.Contains(got, "TCP      443, 7277\n                  UDP      443, 7275\n                  ICMP") {
 		t.Error(got)
 	}
 }

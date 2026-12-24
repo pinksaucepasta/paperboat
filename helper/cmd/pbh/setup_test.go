@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
-	"maps"
 	"net"
 	"os"
 	"slices"
@@ -78,7 +77,7 @@ func (a *answers) asker() asker {
 			return answer, err
 		},
 		secret: func(title, _, _ string) (string, error) { return a.next(title) },
-		tick: func(title string, _ []selector.Item, ticked map[string]bool, _ func(string)) error {
+		tick: func(title string, _ []selector.Item, ticked map[string]bool) error {
 			answer, err := a.next(title)
 			clear(ticked)
 			for _, part := range strings.Split(answer, ",") {
@@ -134,7 +133,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-wrong"}, {"Cloudflare Second", ""}, // refused by the company: asked again
 		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
 		{"What is your email", "you@example.com"},
-		{"What should run", "some"}, {"Which parts", "server,console,admin"},
+		{"What should run", "some"}, {"Which parts", "console,admin"},
 		{"What is the S3", "s3.example.com"}, {"Which region", "eu"}, {"What is the bucket", "boat"}, {"What is the access", "hidden-id"}, {"What is the secret", "hidden-secret"}, {"Does your storage", "ENTER"},
 		{"What is your database", "nonsense"}, {"What is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
 		{"Do you want to add", "no"},
@@ -176,39 +175,29 @@ func TestSetupStopsAtADomainNobodyServes(t *testing.T) {
 	}
 }
 
-// What only the server reads is refused on the database's machine, so changing to it takes that out.
-func TestOnlyTheDatabaseKeepsNoSettingsOfTheServer(t *testing.T) {
-	file := parseSettings(t, "PAPERBOAT_PARTS=server,database\nPAPERBOAT_DOMAIN=pb.example.test\nPAPERBOAT_SMTP_PASSWORD_FILE=/x\nPAPERBOAT_DNS_API_TOKEN=t\n"+
-		"PAPERBOAT_STORAGE_ENDPOINT=https://s3.example.test\nPAPERBOAT_BACKUP_SCHEDULE=daily\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:1\n")
-	if err := databaseOnly(file); err != nil {
+// The database of a server elsewhere is a part to join with, set up first; it stays that.
+func TestJoinWithTheDatabase(t *testing.T) {
+	a := &answers{t: t, given: [][2]string{{"What do you want", "join"}, {"What should this machine", "ESC"}, {"What do you want", "join"}, {"What should this machine", "database"}}}
+	if what, err := a.asker().start(); err != nil || what != "database" || len(a.given) != 0 {
+		t.Fatal(what, err)
+	}
+	file, err := newSettings(true)
+	if err != nil {
 		t.Fatal(err)
 	}
-	var left []string
-	for _, s := range file.All() {
-		left = append(left, s.Name)
-	}
-	if want := []string{"PAPERBOAT_PARTS", "PAPERBOAT_BACKUP_SCHEDULE", "PAPERBOAT_HTTPS_PROXY"}; !slices.Equal(left, want) || !databaseAlone(file) {
-		t.Errorf("left %q, want %q", left, want)
+	a = &answers{t: t, given: [][2]string{{"Which address", "10.0.0.4"}, {"What is the address of the server", "10.0.0.5"}, {"How often", "none"}, {"Ready to install", "parts"}, {"Ready to install", "ENTER"}}}
+	ask := a.asker()
+	ask.addresses = func() []string { return []string{"10.0.0.4"} }
+	if apply, err := ask.setup(t.Context(), file); err != nil || !apply || !databaseAlone(file) || shownParts(file) != "only the database" || len(a.given) != 0 {
+		t.Fatal(err, file.Text(), a.given)
 	}
 }
 
-func TestTickingKeepsTheServerOrTheDatabaseAlone(t *testing.T) {
-	ticked := map[string]bool{"server": true, "console": true, "storage": true}
-	for _, step := range [][2]string{{"server", "database"}, {"console", "console,database,server"}, {"database", "console,server"}, {"server", "database"}, {"database", ""}, {"database", "database"}} {
-		togglePart(ticked, step[0], false)
-		var on []string
-		for _, part := range slices.Sorted(maps.Keys(ticked)) {
-			if ticked[part] {
-				on = append(on, part)
-			}
-		}
-		if got := strings.Join(on, ","); got != step[1] {
-			t.Fatalf("after %s: %q, want %q", step[0], got, step[1])
-		}
-	}
-	ticked = map[string]bool{"server": true, "console": true}
-	if togglePart(ticked, "server", true); !ticked["server"] || !ticked["console"] {
-		t.Error("the server of this machine can be taken away")
+func TestNothingNextToTheServer(t *testing.T) {
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\n")
+	a := &answers{t: t, given: [][2]string{{"What should run", "some"}, {"Which parts", ""}}}
+	if err := a.asker().parts(t.Context(), file); err != nil || file.Get("PAPERBOAT_PARTS") != "server" {
+		t.Fatal(err, file.Text())
 	}
 }
 
@@ -243,12 +232,12 @@ func TestSetupTakesTheProxyOfTheShell(t *testing.T) {
 	shellProxy = proxy
 	first := [][2]string{{"What should run", "all"}, {"Which domain", "boat.example.com"}, {"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
 		{"What is your email", "you@example.com"}, {"How often", "none"}, {"Do you want to add", "no"}}
-	file, _ := settings.Parse("")
+	file, _ := newSettings(false)
 	a := &answers{t: t, given: append(slices.Clone(first), [2]string{"Ready to install", "save"})}
 	if _, err := a.asker().setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_HTTPS_PROXY") != proxy || os.Getenv("HTTPS_PROXY") != proxy || shownProxy(file) != "proxy.example.test:3128" {
 		t.Fatal(err, shownProxy(file))
 	}
-	file, _ = settings.Parse("")
+	file, _ = newSettings(false)
 	a = &answers{t: t, given: append(slices.Clone(first), [][2]string{{"Ready to install", "proxy"}, {"Which proxy", ""}, {"Ready to install", "save"}}...)}
 	if _, err := a.asker().setup(t.Context(), file); err != nil || strings.Contains(file.Text(), "PROXY") || os.Getenv("HTTPS_PROXY") != "" {
 		t.Fatal(err, os.Getenv("HTTPS_PROXY") != "")

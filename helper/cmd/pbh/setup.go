@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -34,8 +33,8 @@ import (
 type asker struct {
 	choose func(title, about, selected string, rows []selector.Item) (string, error) // the row's ID
 	text   func(title, about, initial string, good func(string) error) (string, error)
-	secret func(title, about, wrong string) (string, error)                                               // wrong: what the last answer was refused for
-	tick   func(title string, rows []selector.Item, ticked map[string]bool, toggle func(id string)) error // at least one stays ticked
+	secret func(title, about, wrong string) (string, error) // wrong: what the last answer was refused for
+	tick   func(title string, rows []selector.Item, ticked map[string]bool) error
 	out    io.Writer
 
 	nameServers dnsrecords.NameServers
@@ -66,7 +65,7 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 				return nil
 			}})
 		},
-		tick: func(title string, rows []selector.Item, ticked map[string]bool, toggle func(string)) error {
+		tick: func(title string, rows []selector.Item, ticked map[string]bool) error {
 			shown := func() []selector.Item {
 				list := slices.Clone(rows)
 				for i, row := range list {
@@ -75,13 +74,7 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 				return list
 			}
 			_, err := selector.Choose(selector.Options{Context: ctx, Header: *answered, Title: title, Subtitle: "Space ticks, Enter goes on.", Items: shown(), Output: out, Select: "go on", Back: *esc,
-				Cycle: func(id string, _ int) []selector.Item { toggle(id); return shown() },
-				Refuse: func() string {
-					if slices.Contains(slices.Collect(maps.Values(ticked)), true) {
-						return ""
-					}
-					return "Tick at least one part."
-				}})
+				Cycle: func(id string, _ int) []selector.Item { ticked[id] = !ticked[id]; return shown() }})
 			return err
 		},
 		secret: func(title, about, wrong string) (string, error) {
@@ -191,26 +184,24 @@ func setup(ctx context.Context, out io.Writer) error {
 	ask := terminalAsker(ctx, out)
 	file, err := settings.Load(settingsPath)
 	if errors.Is(err, os.ErrNotExist) {
-		what, err := ask.choose("What do you want to do?", "", "", []selector.Item{
-			{ID: setUpHere, Title: "New installation"},
-			{ID: "machine", Title: "Join my existing installation"},
-			{ID: "restore", Title: "Restore from a backup"},
-			{ID: "account", Title: "Add a node to Paperboat Cloud", Description: "Your own relay and edge for our service"},
-		})
+		what, err := ask.start()
 		if err != nil {
 			return stopped(err)
 		}
 		switch what {
 		case "restore":
 			return restoreCommand(ctx, nil, out)
-		case "machine":
-			fmt.Fprintln(out, "Open Main servers, Add a machine in the admin panel and run its command here.")
+		case "pages":
+			fmt.Fprintln(out, "Open Main servers in the admin panel, choose Add machine and run its command here.")
+			return nil
+		case "node":
+			fmt.Fprintln(out, "Open Regions in the admin panel, choose a region, then Add node, and run its command here.")
 			return nil
 		case "account":
 			fmt.Fprintln(out, "Open Network, your region, Add node in the console and run its command here.")
 			return nil
 		}
-		if file, err = settings.Parse("# My Paperboat. After a change by hand run: pbh apply\n"); err != nil {
+		if file, err = newSettings(what == "database"); err != nil {
 			return err
 		}
 	} else if err != nil {
@@ -231,6 +222,43 @@ func setup(ctx context.Context, out io.Writer) error {
 	err = applyCommand(ctx, nil, screen)
 	screen.Close(err != nil)
 	return err
+}
+
+// start asks what an empty machine becomes: "here", "restore", "account", or a part of an installation: "database", "pages", "node".
+func (a asker) start() (string, error) {
+	for {
+		what, err := a.choose("What do you want to do?", "", "", []selector.Item{
+			{ID: setUpHere, Title: "New installation"},
+			{ID: "join", Title: "Join my existing installation", Description: "This machine runs one part of it"},
+			{ID: "restore", Title: "Restore from a backup"},
+			{ID: "account", Title: "Add a node to Paperboat Cloud", Description: "Your own relay and edge for our service"},
+		})
+		if err != nil || what != "join" {
+			return what, err
+		}
+		a.goesBack(true)
+		what, err = a.choose("What should this machine run?", "", "", []selector.Item{
+			{ID: "database", Title: "Database", Description: "Set it up before the server"},
+			{ID: "pages", Title: "Console, admin panel or watcher"},
+			{ID: "node", Title: "Tunnels and relay"},
+		})
+		a.goesBack(false)
+		if !leftWithEsc(err) {
+			return what, err
+		}
+	}
+}
+
+// newSettings is the file of a first setup, with the proxy of the shell: only now, so that one that was taken out stays out.
+func newSettings(onlyDatabase bool) (*settings.File, error) {
+	file, err := settings.Parse("# My Paperboat. After a change by hand run: pbh apply\n")
+	if err == nil && shellProxy != "" {
+		err = setProxy(file, shellProxy)
+	}
+	if err == nil && onlyDatabase {
+		err = file.Set(installation.PartsHere, string(installation.Database))
+	}
+	return file, err
 }
 
 // stopped is a question left with Esc or Ctrl+C: nothing was written.
@@ -285,12 +313,7 @@ func value(name string) func(*settings.File) string {
 
 // setup asks what the file does not say yet, then shows everything. apply is false for "save the file and stop".
 func (a asker) setup(ctx context.Context, file *settings.File) (apply bool, err error) {
-	fresh := len(file.All()) == 0
-	if fresh && shellProxy != "" { // only now: one that was taken out stays out
-		if err := setProxy(file, shellProxy); err != nil {
-			return false, err
-		}
-	}
+	fresh := file.Get(installation.PartsHere) == ""
 	var asked []question
 	again := "" // the question Esc went back to: it has an answer already
 	for i := 0; i < len(questions); i++ {
@@ -510,41 +533,14 @@ func shownDNS(file *settings.File) string {
 }
 
 // partRows are the parts "Let me choose" lists.
-func partRows(serverHere bool) []selector.Item {
-	server := "Without it, only the database can run here"
-	if serverHere {
-		server = "It is installed here and stays"
-	}
-	return []selector.Item{{ID: string(installation.Server), Title: "Server", Description: server}, {ID: string(installation.Console), Title: "Console"},
-		{ID: string(installation.Admin), Title: "Admin panel"}, {ID: string(installation.Database), Title: "Database"}, {ID: string(installation.Storage), Title: "File storage"},
-		{ID: string(installation.Node), Title: "Tunnels and relay"}, {ID: string(installation.Watcher), Title: "Watcher", Description: "Tells you when your server is down"}}
-}
-
-// togglePart ticks or unticks a part and keeps to what can run here: the server with any others, or the database alone.
-func togglePart(ticked map[string]bool, part string, serverHere bool) {
-	server, database := string(installation.Server), string(installation.Database)
-	switch {
-	case part == server && ticked[server]:
-		if !serverHere { // it cannot leave, and its settings would be lost
-			clear(ticked)
-			ticked[database] = true
-		}
-	case part != database && !ticked[part]:
-		ticked[part], ticked[server] = true, true
-	default:
-		ticked[part] = !ticked[part]
-	}
-}
-
-// databaseOnly also takes out what belongs to the server: pbh apply refuses it here, and no question shows it any more.
-func databaseOnly(file *settings.File) error {
-	return errors.Join(file.Set(installation.PartsHere, string(installation.Database)), dropSettings(file, func(name string) bool {
-		return !installation.PbhReads(strings.TrimSuffix(name, "_FILE")) && !errorTracker(name) ||
-			strings.HasPrefix(name, installation.DNSPrefix) || strings.HasPrefix(name, installation.StorageToS3Prefix)
-	}))
-}
+var partRows = []selector.Item{{ID: string(installation.Console), Title: "Console"}, {ID: string(installation.Admin), Title: "Admin panel"}, {ID: string(installation.Database), Title: "Database"},
+	{ID: string(installation.Storage), Title: "File storage"}, {ID: string(installation.Node), Title: "Tunnels and relay"},
+	{ID: string(installation.Watcher), Title: "Watcher", Description: "Tells you when your server is down"}}
 
 func (a asker) parts(ctx context.Context, file *settings.File) error {
+	if databaseAlone(file) {
+		return nil // it stays that
+	}
 	where, err := a.choose("What should run on this machine?", "", "", []selector.Item{
 		{ID: "all", Title: "Everything", Description: "Server, console, admin panel, database and files"}, {ID: "some", Title: "Let me choose"}})
 	if err != nil {
@@ -555,16 +551,12 @@ func (a asker) parts(ctx context.Context, file *settings.File) error {
 		if now, err := partsHere(file); err == nil {
 			here = now
 		}
-		if !slices.Contains(here, installation.Server) { // written by hand
-			here = []installation.Part{installation.Database}
-		}
 		ticked := map[string]bool{}
 		for _, part := range here {
 			ticked[string(part)] = true
 		}
-		serverHere := containers.ServerInstalled(defaultState)
 		before := a.goesBack(true)
-		err := a.tick("Which parts should run on this machine?", partRows(serverHere), ticked, func(part string) { togglePart(ticked, part, serverHere) })
+		err := a.tick("Which parts should run next to the server?", partRows, ticked)
 		a.goesBack(before)
 		if leftWithEsc(err) {
 			return a.parts(ctx, file)
@@ -572,9 +564,7 @@ func (a asker) parts(ctx context.Context, file *settings.File) error {
 		if err != nil {
 			return err
 		}
-		if !ticked[string(installation.Server)] {
-			return databaseOnly(file)
-		}
+		ticked[string(installation.Server)] = true
 		here = slices.DeleteFunc(slices.Clone(installation.Parts), func(part installation.Part) bool { return !ticked[string(part)] })
 	}
 	slices.SortFunc(here, inOrder)
@@ -660,6 +650,9 @@ func shownParts(file *settings.File) string {
 	here, err := partsHere(file)
 	if err == nil && len(here) == len(installation.Parts) {
 		return "everything"
+	}
+	if databaseAlone(file) {
+		return "only the database"
 	}
 	return file.Get(installation.PartsHere)
 }

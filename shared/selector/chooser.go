@@ -34,7 +34,7 @@ type chooserModel struct {
 	filterSeq     int  // latest scheduled debounced filter
 	filterPending bool // the input changed but the filter has not run yet
 	notice        string
-	refused       string // Options.Refuse, under the rows
+	refused       string // Options.Problem, under the rows
 }
 
 // Lists longer than debounceAbove filter 50 ms after the last keystroke; shorter ones
@@ -300,11 +300,6 @@ func (m chooserModel) pressed(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if KeyMatches(m.options.Context, "select", pressed) {
 		m.flushFilter()
-		if m.options.Refuse != nil {
-			if m.refused = SanitizeText(m.options.Refuse()); m.refused != "" {
-				return m, nil
-			}
-		}
 		if item, ok = m.choices.Selected(); ok && item.Cycles {
 			m.cycle(item, 1)
 			return m, nil

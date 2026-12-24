@@ -287,32 +287,19 @@ func TestEmptyMenuNamesNoRowKeys(t *testing.T) {
 	}
 }
 
-// Space ticks a row and keeps the menu; Enter goes on only when Refuse has nothing to say.
+// Space ticks a row and keeps the menu; Enter goes on.
 func TestSpaceTicksAndEnterGoesOn(t *testing.T) {
 	ticked := false
 	rows := func() []Item {
-		return []Item{{ID: "server", Title: map[bool]string{true: "[x] Server", false: "[ ] Server"}[ticked], Ticks: true}}
+		return []Item{{ID: "console", Title: map[bool]string{true: "[x] Console", false: "[ ] Console"}[ticked], Ticks: true}}
 	}
-	model := newChooser(Options{Title: "Parts", Items: rows(), Cycle: func(string, int) []Item { ticked = !ticked; return rows() }, Refuse: func() string {
-		if !ticked {
-			return "Tick at least one part."
-		}
-		return ""
-	}})
+	model := newChooser(Options{Title: "Parts", Items: rows(), Cycle: func(string, int) []Item { ticked = !ticked; return rows() }})
 	model.resize(80, 24)
-	press := func(key tea.KeyPressMsg) tea.Cmd {
-		next, cmd := model.Update(key)
-		model = next.(chooserModel)
-		return cmd
-	}
-	if press(tea.KeyPressMsg{Code: tea.KeyEnter}) != nil || !strings.Contains(model.render(), "Tick at least one part.") {
-		t.Fatalf("Enter went on with nothing ticked:\n%s", model.render())
-	}
-	press(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
-	if view := model.render(); !ticked || !strings.Contains(view, "[x] Server") || strings.Contains(view, "Tick at least") {
+	model, command := press(t, model, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	if view := model.render(); command != nil || !strings.Contains(view, "[x] Console") {
 		t.Fatalf("space did not tick:\n%s", view)
 	}
-	if press(tea.KeyPressMsg{Code: tea.KeyEnter}) == nil {
+	if _, command = press(t, model, tea.KeyPressMsg{Code: tea.KeyEnter}); command == nil {
 		t.Fatal("Enter did not go on")
 	}
 }

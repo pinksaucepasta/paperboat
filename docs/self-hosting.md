@@ -19,6 +19,7 @@ name for each node and region. It never touches a record it did not make.
 | TCP | 80, 443, 7272, 7274, 7277 |
 | UDP | 443, 7273, 7274, 7275 |
 | TCP and UDP | 10000 to 59999 (public TCP and UDP tunnels) |
+| ICMP | all (recommended: for ping, and IPv6 needs it for large packets) |
 
 ## Install
 
@@ -33,7 +34,7 @@ It installs `pbh` and starts setup. Run the same command again to go on with a s
 
 Choose **New installation**. Setup then asks:
 
-1. **What should run on this machine?** Everything, or tick the parts yourself.
+1. **What should run on this machine?** Everything, or tick the parts that run next to the server.
 2. **Which domain should Paperboat use?**
 3. **Where is its DNS managed?** Then that company's token, which setup checks.
 4. **What is your email address?** It is the first admin's address and the one certificates are made for.
@@ -95,9 +96,9 @@ pb tunnel 3000                  # a public address for port 3000 here, until you
 servers**, choose **Add machine**, tick what it runs, and run the command it gives you on the new machine.
 If the admin panel is to go there from the start, run `pbh admin machine console,admin` on the server's machine: it prints that command.
 
-**The database on its own machine**: run the install command there first, choose **New installation**,
-**Let me choose**, and tick only **Database**. It ends with a **connection string**, which also contains the certificate and
-the backup keys: keep it private. On the server's machine choose **Let me choose** too, untick **Database**, and paste it when setup asks
+**The database on its own machine**: run the install command there first, choose **Join my existing
+installation** and **Database**. It ends with a **connection string**, which also contains the certificate and
+the backup keys: keep it private. When you set up the server, choose **Let me choose**, untick **Database**, and paste it when setup asks
 for your database's connection string. The database's machine looks after itself: run `pbh update` on it for a new version.
 
 ## Change a setting later

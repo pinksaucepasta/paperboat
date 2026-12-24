@@ -180,6 +180,8 @@ func openPorts(c selfhost.Config) string {
 	if tunnels != "" {
 		screenLine(&out, "", "Both     "+tunnels+"   For public TCP and UDP tunnels")
 	}
+	screenLine(&out, "", "ICMP     all   Recommended: for ping, and IPv6 needs it")
+	screenLine(&out, "", "               for large packets")
 	return out.String()
 }
 
