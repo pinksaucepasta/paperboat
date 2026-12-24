@@ -42,13 +42,15 @@ func TestSSHStreamWaitsForAccessJustGiven(t *testing.T) {
 					if err != nil {
 						return
 					}
-					if opens.Add(1) <= test.refusals {
-						_ = streamauth.WriteSSHRefusal(conn, test.reason)
-						_ = conn.Close()
-						continue
-					}
+					refuse := opens.Add(1) <= test.refusals
 					go func() {
 						defer conn.Close()
+						if refuse { // not closed on unread input: Windows then drops the line, which the pipe pb reads from keeps
+							_ = streamauth.WriteSSHRefusal(conn, test.reason)
+							_ = conn.(*net.TCPConn).CloseWrite()
+							_, _ = io.Copy(io.Discard, conn)
+							return
+						}
 						_, _ = io.WriteString(conn, "SSH-2.0-server\r\n")
 						_, _ = io.Copy(conn, conn)
 					}()
