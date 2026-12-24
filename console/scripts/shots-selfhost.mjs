@@ -106,6 +106,7 @@ for (const [look, options] of looks) {
     await page.waitForTimeout(500)
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     if (wide > 0) note(`is ${wide}px wider than the window`)
+    if (await page.evaluate(() => [...document.querySelectorAll("[data-mfa-enroll] button span")].some((el) => el.scrollWidth > el.clientWidth))) note("the authenticator's key is cut")
     await page.screenshot({ path: `${out}/${name}.png`, fullPage: !act })
     await context.close()
   }
