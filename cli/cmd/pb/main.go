@@ -99,6 +99,7 @@ func mainExit() (exitCode int) {
 		<-signalDone
 	}()
 	dnsfile.Open(localapi.DNSFile())
+	errorreport.UseCommand(os.Args[1:])
 	reporter := errorreport.FromEnvironment()
 	restoreReporter := errorreport.Install(reporter)
 	defer restoreReporter()
@@ -257,6 +258,10 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		if found, _, findErr := root.Find(resolvedArgs); findErr != nil {
 			err = commandInvocationError(found, findErr)
 		} else {
+			if !slices.Equal(resolvedArgs, args) { // a shortcut can name another server
+				errorreport.UseCommand(resolvedArgs)
+				reporter.ApplyChoice()
+			}
 			root.SetArgs(resolvedArgs)
 			executed, err = root.ExecuteContextC(preferenceContext)
 		}
@@ -422,7 +427,7 @@ Shortcuts and command defaults come from your settings (pb config); flags you ty
 					if err != nil {
 						return invocationError(err)
 					}
-					cfg.ServerURL = normalized
+					cfg.SetServer(normalized)
 					if err := cfg.Save(); err != nil {
 						return err
 					}

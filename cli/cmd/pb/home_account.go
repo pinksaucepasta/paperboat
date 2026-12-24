@@ -85,10 +85,11 @@ func actionHomeConfig(command *cobra.Command) error {
 			if strings.TrimSpace(value) == "" {
 				cfg.ServerURL = ""
 			} else {
-				cfg.ServerURL, loadErr = config.NormalizeServerURL(value)
-				if loadErr != nil {
-					return loadErr
+				server, err := config.NormalizeServerURL(value)
+				if err != nil {
+					return err
 				}
+				cfg.SetServer(server)
 			}
 			if saveErr := cfg.Save(); saveErr != nil {
 				return saveErr

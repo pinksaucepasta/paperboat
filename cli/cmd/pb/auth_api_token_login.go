@@ -43,7 +43,7 @@ func apiTokenLogin(c *command.Context, token string) error {
 	if issuer, err = config.NormalizeServerURL(issuer); err != nil {
 		return invocationError(err)
 	}
-	cfg.ServerURL = issuer
+	cfg.SetServer(issuer)
 	// A headless machine (SSH or CI, no unlocked Keychain) keeps the session in owner-only files, as a
 	// browser sign-in and a recipe pairing do (a test Mac over SSH: Keychain exit 36).
 	store, err := loginProfileStore(c.Context, c.ErrWriter, cfg, issuer)

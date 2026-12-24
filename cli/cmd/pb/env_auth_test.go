@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/spf13/cobra"
+	"github.com/zalando/go-keyring"
 )
 
 func TestEnvironmentVaultUsesSecureCustodyWithFileBackedSession(t *testing.T) {
@@ -39,6 +40,8 @@ func TestEnvironmentVaultUsesSecureCustodyWithFileBackedSession(t *testing.T) {
 		}
 	}))
 	defer server.Close()
+	keyring.MockInit() // never the keychain of whoever runs the test
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 	root := t.TempDir()
 	path := filepath.Join(root, "config.json")
 	store := writeAuthLoginTestProfile(t, root, path, server.URL)
