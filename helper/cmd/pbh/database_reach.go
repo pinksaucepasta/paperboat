@@ -88,9 +88,10 @@ func placeCertificates(value string, place func(name string, data []byte) (path 
 		query.Set(p[0], path)
 		changed = true
 	}
-	if changed {
-		u.RawQuery = query.Encode()
+	if !changed {
+		return value, nil
 	}
+	u.RawQuery = query.Encode()
 	return u.String(), nil
 }
 
@@ -113,7 +114,7 @@ func reachDatabase(ctx context.Context, value string, check bool, place func(nam
 		return "", commandError("the database cannot be used: " + err.Error())
 	}
 	if check {
-		if connection, err = checkExisting(ctx, connection); err != nil {
+		if err := checkExisting(ctx, connection); err != nil {
 			return "", withMessage("the database cannot be used: "+err.Error(), err)
 		}
 	}
@@ -187,6 +188,6 @@ func applyDatabaseAlone(ctx context.Context, file *settings.File, unattended boo
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "\nYour database is ready. When you set up Paperboat on the other machine, choose \"Let me choose\", untick Database and paste this connection string.\nIt also contains the certificate and the backup keys, so keep it private.\n\n%s\n\n", code)
+	fmt.Fprintf(out, "\nYour database is ready. When you set up Paperboat on the other machine, choose \"Let me choose\",\nuntick Database and paste this connection string. It also contains the certificate and the backup\nkeys, so keep it private.\n\n%s\n\n", code)
 	return nil
 }

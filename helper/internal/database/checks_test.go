@@ -3,6 +3,7 @@ package database
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -198,18 +199,24 @@ func TestPgHBA(t *testing.T) {
 
 func TestParseExisting(t *testing.T) {
 	const remote = `postgres://app:p%3Aw%5C@db.example.test:6432/boat`
-	const env = "PGCONNECT_TIMEOUT=15 PGDATABASE=boat PGHOST=db.example.test PGPORT=6432 PGSSLMODE=verify-full PGSSLROOTCERT=system PGUSER=app"
-	for _, given := range []string{remote, remote + "?sslmode=verify-full"} {
-		got, err := parseExisting(given)
+	const env = "PGCONNECT_TIMEOUT=15 PGDATABASE=boat PGHOST=db.example.test PGPORT=6432%s PGUSER=app"
+	for given, tls := range map[string]string{ // the owner's choice, and the authorities the server's driver takes
+		"": "", "?sslmode=disable": " PGSSLMODE=disable", "?sslmode=prefer": " PGSSLMODE=prefer", "?sslmode=require": " PGSSLMODE=require",
+		"?sslmode=verify-ca":                       " PGSSLMODE=verify-ca PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt",
+		"?sslmode=verify-full":                     " PGSSLMODE=verify-full PGSSLROOTCERT=system",
+		"?sslmode=verify-ca&sslrootcert=/ca.crt":   " PGSSLMODE=verify-ca PGSSLROOTCERT=/ca.crt",
+		"?sslmode=verify-full&sslrootcert=/ca.crt": " PGSSLMODE=verify-full PGSSLROOTCERT=/ca.crt",
+	} {
+		got, err := parseExisting(remote + given)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if line := strings.Join(got.env, " "); line != env || got.pass != `*:*:*:*:p\:w\\`+"\n" || got.connection != remote+"?sslmode=verify-full" {
+		if line := strings.Join(got.env, " "); line != fmt.Sprintf(env, tls) || got.pass != `*:*:*:*:p\:w\\`+"\n" {
 			t.Errorf("%s: %q %q", given, line, got.pass)
 		}
 	}
 	for _, local := range []string{"postgres://a:b@127.0.0.1/d?sslmode=disable", "postgres://a:b@localhost/d", "postgres://a:b@[::1]/d"} {
-		if got, err := parseExisting(local); err != nil || got.connection != local {
+		if _, err := parseExisting(local); err != nil {
 			t.Errorf("%s: %v", local, err)
 		}
 	}
@@ -217,7 +224,6 @@ func TestParseExisting(t *testing.T) {
 		"host=db user=a password=hunter2": "give the database as", "postgres://db.example.test/boat": "give the database as",
 		"mysql://a:b@h/d": "give the database as", "postgres://a:hunter2@h/": "give the database as",
 		"postgres://a:hunter2@h/d?options=-cx": "not supported", "postgres://a:hunter2%0A@h/d": "line break",
-		remote + "?sslmode=disable": "verify-full", remote + "?sslmode=require": "verify-full", remote + "?sslmode=verify-ca": "verify-full",
 		remote + "?sslmode=verify-full&sslmode=disable": "twice", remote + "?host=127.0.0.1": "twice", remote + "?password=hunter2": "twice",
 		remote + "?sslmode=verify-full;x": "give the database as", "postgres://a:hunter2@/d?host=/run": "one name", "postgres://a:hunter2@/d?host=h,i": "one name",
 	} {

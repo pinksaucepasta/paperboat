@@ -649,7 +649,7 @@ func (a asker) database(ctx context.Context, file *settings.File) error {
 
 const (
 	databaseQuestion = "What is your database's connection string?"
-	databaseForm     = "It looks like postgres://user:password@host:5432/paperboat and needs PostgreSQL 17 or newer. If pbh set the database up on another machine, paste the connection string it showed there."
+	databaseForm     = "It looks like postgres://user:password@host:5432/paperboat and needs PostgreSQL 17 or newer. Without sslmode in it, the connection is encrypted only if your database offers it. If pbh set the database up on another machine, paste the connection string it showed there."
 )
 
 func shownDatabase(file *settings.File) string {

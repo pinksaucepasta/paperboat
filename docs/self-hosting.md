@@ -46,7 +46,9 @@ It then shows your answers. Install now, save and finish later, or change an ans
 first one it stops and changes nothing.
 
 With everything on this machine, the database and the files are here too. To use a PostgreSQL you already have (17 or newer)
-or your own S3 storage, change the line **Database** or **File storage**.
+or your own S3 storage, change the line **Database** or **File storage**. Your connection string is used exactly as you give it:
+without `sslmode` in it, the connection is encrypted only if your database offers it, and its certificate is not checked. With
+`sslmode=verify-full` it is.
 
 The last screen shows a one-time link into the admin panel, the addresses of the admin panel and the console, and the ports
 your provider's firewall must let in. If you set up backups, it also shows your **recovery key**, only this once. Store it

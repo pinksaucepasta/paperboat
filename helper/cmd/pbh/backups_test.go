@@ -189,11 +189,13 @@ func TestADatabaseOnItsOwnMachine(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "server", "data"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	checkExisting = func(_ context.Context, connection string) (string, error) {
+	checked := false
+	checkExisting = func(_ context.Context, connection string) error {
 		if !strings.Contains(connection, "10.0.0.4:5432") || !strings.Contains(connection, "sslrootcert=") {
 			t.Errorf("checked %s", connection)
 		}
-		return connection + "&checked=1", nil
+		checked = true
+		return nil
 	}
 	server := parseSettings(t, "PAPERBOAT_PARTS=server\n"+databaseSetting+"="+code+"\n")
 	extra := map[string]string{}
@@ -201,7 +203,7 @@ func TestADatabaseOnItsOwnMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files["database-ca"] != "the-ca" || !strings.Contains(extra[databaseSetting], "checked=1") || !strings.Contains(extra[databaseSetting], "database-ca") {
+	if files["database-ca"] != "the-ca" || !checked || !strings.Contains(extra[databaseSetting], "database-ca") {
 		t.Fatalf("the server gets %q and %v", extra[databaseSetting], files)
 	}
 	if shown := shownDatabase(server); shown != "PostgreSQL at 10.0.0.4:5432" {
