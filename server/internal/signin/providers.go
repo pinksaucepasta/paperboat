@@ -302,9 +302,8 @@ func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, 
 		return Outcome{}, err
 	}
 	var out Outcome
-	var taken bool
 	err = s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		out, taken = Outcome{}, false
+		out = Outcome{}
 		// An admin may have switched it off, or pointed it elsewhere, while it was asked.
 		now, err := scanProvider(tx.QueryRow(ctx, `SELECT `+providerColumns+` FROM sign_in_providers WHERE id=$1 AND enabled`, id))
 		if err != nil {
@@ -326,15 +325,12 @@ func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, 
 			out, err = s.providerAdminTx(ctx, tx, known)
 			return err
 		case known != "":
-			out, err = s.beginTx(ctx, tx, known, id, nil)
+			out, err = s.beginTx(ctx, tx, known, id)
 			return err
 		}
-		out, taken, err = s.newAtProviderTx(ctx, tx, now, who)
+		out, err = s.newAtProviderTx(ctx, tx, now, who)
 		return err
 	})
-	if err == nil && taken {
-		err = ErrEmailTaken // with the cookie of the sign-in that waits for the password
-	}
 	return out, err
 }
 
@@ -360,14 +356,14 @@ func (s *Service) providerAdminTx(ctx context.Context, tx *db.Tx, userID string)
 }
 
 // newAtProviderTx is a first sign-in through a provider, with an address that the provider or the admin vouches for: the account with this address when both sides confirm it and the
-// admin trusts the provider, that account after its password (taken), or a new account.
-func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, who person) (out Outcome, taken bool, err error) {
+// admin trusts the provider, or a new account. Any other account with it stays as it is (ErrEmailTaken): the person signs in and connects the provider.
+func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, who person) (out Outcome, err error) {
 	if who.email == "" {
-		return Outcome{}, false, fmt.Errorf("%w: it gives no e-mail address", ErrProviderRefused)
+		return Outcome{}, fmt.Errorf("%w: it gives no e-mail address", ErrProviderRefused)
 	}
 	// Before anything is looked up, so that the answer does not tell whether the address has an account.
 	if !who.confirmed {
-		return Outcome{}, false, ErrEmailUnconfirmed
+		return Outcome{}, ErrEmailUnconfirmed
 	}
 	var userID, address string
 	var confirmed, connected bool
@@ -376,48 +372,46 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 	if err == nil {
 		if p.trustsEmail && confirmed && address == who.email && !connected {
 			if err = s.connectTx(ctx, tx, userID, who.identity); err != nil {
-				return Outcome{}, false, err
+				return Outcome{}, err
 			}
-			out, err = s.beginTx(ctx, tx, userID, p.id, nil)
-			return out, false, err
+			return s.beginTx(ctx, tx, userID, p.id)
 		}
 		if err = s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
-			return Outcome{}, false, err
+			return Outcome{}, err
 		}
-		out, err = s.pendingTx(ctx, tx, userID, stepPassword, p.id, &who.identity)
-		return out, true, err
+		return Outcome{}, ErrEmailTaken
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return Outcome{}, false, err
+		return Outcome{}, err
 	}
 	var invited bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_invitations i JOIN teams t USING(team_id) WHERE paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address($1)
   AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now() AND t.deleted_at IS NULL AND NOT t.suspended)
  OR EXISTS(SELECT 1 FROM sign_in_links WHERE kind='invitation' AND invitation_id IS NULL AND email=$1 AND expires_at>now())`, who.email).Scan(&invited); err != nil {
-		return Outcome{}, false, err
+		return Outcome{}, err
 	}
 	if !invited && !p.registrations {
-		return Outcome{}, false, auth.ErrRegistrationsOff
+		return Outcome{}, auth.ErrRegistrationsOff
 	}
 	if err = signinrules.CheckAddress(ctx, tx); err != nil {
-		return Outcome{}, false, err
+		return Outcome{}, err
 	}
 	if who.name == "" {
 		who.name, _, _ = strings.Cut(who.email, "@")
 	}
 	userID, joined, err := auth.CreateAccountTx(ctx, tx, auth.NewAccount{Email: who.email, Name: who.name, Proven: true, Invited: invited, Method: p.id})
 	if err != nil {
-		return Outcome{}, false, err
+		return Outcome{}, err
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM sign_in_links WHERE kind='invitation' AND invitation_id IS NULL AND email=$1`, who.email); err != nil {
-		return Outcome{}, false, err
+		return Outcome{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO user_identities(user_id,provider,provider_subject,email) VALUES($1,$2,$3,$4)`, userID, who.identity.name(), who.subject, who.email); err != nil {
-		return Outcome{}, false, err
+		return Outcome{}, err
 	}
-	out, err = s.beginTx(ctx, tx, userID, p.id, nil)
+	out, err = s.beginTx(ctx, tx, userID, p.id)
 	out.JoinedTeam = joined
-	return out, false, err
+	return out, err
 }
 
 // connectTx lets the person sign in with this provider account from now on. One account at a provider belongs to one

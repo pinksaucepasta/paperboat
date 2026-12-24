@@ -1449,7 +1449,6 @@ connect_ms_max
 connect_ms_p50
 connect_ms_p99
 connect_on_apply
-connect_provider
 connect_ready_timeout
 connect_status
 connect_timeout

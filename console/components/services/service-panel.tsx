@@ -182,7 +182,7 @@ function Address({
                 {url && <OpenLink href={`https://${other}`} />}
               </dd>
             )}
-            <dt className="text-xs text-muted-foreground">Address</dt>
+            <dt className="sr-only">Address</dt>
           </div>
         )}
         {address && <Ip name="Computer IP" tip={addressTips.computer} value={address} />}

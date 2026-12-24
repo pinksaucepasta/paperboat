@@ -29,7 +29,7 @@ export function SignIn() {
   return (
     <AccountCard title={title}>
       {connecting && view === "sign_in" && (
-        <p className="text-sm text-muted-foreground">This email has an account. Sign in with its password to connect the provider.</p>
+        <p className="text-sm text-muted-foreground">This email has an account. Sign in with its password, then connect the provider under Account.</p>
       )}
       {options.isError ? (
         <LoadError what="the sign-in page" error={options.error} retry={() => options.refetch()} />
