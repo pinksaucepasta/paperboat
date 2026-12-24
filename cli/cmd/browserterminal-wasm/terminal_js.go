@@ -468,6 +468,9 @@ func (connection *browserTerminal) readTerminalStream(stream io.Reader) error {
 			}
 			return &terminalConnectError{state: "transport-error", code: "protocol_error", message: "The machine ended the terminal connection."}
 		}
+		if frame.Type == "event" && connection.deliverUploadEvent(frame) {
+			continue
+		}
 		if frame.Type == "event" && connection.config.Mode == connectionModeMachine {
 			continue // a range is whole by its bytes, not by its end event
 		}
@@ -757,25 +760,48 @@ func (connection *browserTerminal) writeLoop(writer io.Writer, ws *browserWSConn
 		}
 		ws.fail(err)
 	}
+	write := func(item terminalWrite) bool {
+		var err error
+		if !connection.stopping.Load() {
+			// Only this loop writes application frames, so the marker holds for exactly this item's records.
+			ws.fileRecords.Store(item.file)
+			for _, payload := range item.payloads {
+				if err = writeApplicationFrame(writer, item.kind, payload); err != nil {
+					break
+				}
+			}
+			ws.fileRecords.Store(false)
+		}
+		if err != nil {
+			fail(err)
+		}
+		return err == nil
+	}
 	for {
 		select {
 		case <-ws.done:
 			return
-		case item := <-connection.writes.items:
-			var err error
-			if !connection.stopping.Load() {
-				// Only this loop writes application frames, so the marker holds for exactly this item's records.
-				ws.fileRecords.Store(item.file)
-				for _, payload := range item.payloads {
-					if err = writeApplicationFrame(writer, item.kind, payload); err != nil {
-						break
-					}
-				}
-				ws.fileRecords.Store(false)
-			}
+		case item := <-connection.writes.items: // typing goes ahead of a file
+			ok := write(item)
 			connection.writes.release(item)
-			if err != nil {
-				fail(err)
+			if !ok {
+				return
+			}
+			continue
+		default:
+		}
+		select {
+		case <-ws.done:
+			return
+		case item := <-connection.writes.items:
+			ok := write(item)
+			connection.writes.release(item)
+			if !ok {
+				return
+			}
+			continue
+		case item := <-connection.uploadWrites:
+			if !write(item) {
 				return
 			}
 			continue
