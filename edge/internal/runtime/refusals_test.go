@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
-	"github.com/pinksaucepasta/paperboat/shared/runtimewire"
+
 	"github.com/pinksaucepasta/paperboat/shared/tlscertwire"
 )
 

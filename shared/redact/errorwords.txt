@@ -1112,6 +1112,7 @@ certificate_invalid
 certificate_issuance_failed
 certificate_lifecycle
 certificate_master_key
+certificate_messages_left_out
 certificate_names_changed
 certificate_operation_failed
 certificate_owner_id
@@ -3991,6 +3992,7 @@ machine_capabilities
 machine_capability_unavailable
 machine_carrier_attachment_burst
 machine_carrier_attachment_per_minute
+machine_connections_left_out
 machine_control
 machine_control_bootstrap_invalid
 machine_control_credential
@@ -5715,6 +5717,7 @@ private_access_tcp
 private_access_unavailable
 private_authorization
 private_binding
+private_connections_left_out
 private_domain_exists
 private_domains
 private_https_listen_address
