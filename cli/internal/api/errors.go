@@ -299,6 +299,13 @@ var publicAPIMessages = map[string]string{
 	"directory_managed":               "This member is managed by your company directory. Change their membership or role in your identity provider.",
 	"already_member":                  "Invite step: this person is already a member of the team, so no invitation was sent. Nothing to do; `pb team get <team>` lists the members.",
 	"invitation_domain_not_verified":  "This team requires SSO, so invitations go only to its verified domains. Invite an address at a verified domain, or verify the domain with `pb team sso setup <team> --step domain`.",
+
+	// Publishing a service (server/internal/httpapi/service_handlers.go).
+	"name_taken":      "Another service already uses this name. Choose another name, or unpublish that service first.",
+	"name_is_machine": "A machine already has this name, so the address opens that machine. Choose another name.",
+	"target_refused":  "This target cannot be a service. Use the device's address on its network, or its full DNS name (not localhost, .local or .lan).",
+	"publish_denied":  "A workspace policy rule denies publishing services on this machine. Ask a workspace owner or admin.",
+	"limit_reached":   "This workspace has the most services it can have. Unpublish one first.",
 }
 
 // Operation errors are read projections, not HTTP errors. Keep typed machine

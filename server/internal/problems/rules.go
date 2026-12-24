@@ -47,10 +47,14 @@ var Rules = map[string]Rule{
 	"memory_high":        {Later, 10 * time.Minute},
 	"cpu_high":           {Later, 10 * time.Minute},
 	"queue":              {Later, 10 * time.Minute},
+	"error_often":        {Today, 0},
+	"error_new":          {Later, 0},
+	"error_back":         {Later, 0},
 
 	"certificate_expiring": {Today, 0},
 	"certificate_expired":  {Now, 0},
 	"storage_down":         {Now, 3 * time.Minute},
+	"storage_high":         {Today, 3 * time.Minute},
 }
 
 // Percent full, and the points it must fall below its line before the problem is over.
@@ -89,6 +93,7 @@ const (
 // Usage is percent of a machine's capacity. A nil value was not read.
 type Usage struct {
 	CPU, Memory, Files *int
+	Storage            *int // of the file storage's share of the disk
 	Disks              map[string]int
 }
 
@@ -143,6 +148,8 @@ type World struct {
 	Updates  []Update
 	// Storage is nil when this server has no file storage to check.
 	Storage *bool // answers
+	// Errors is what the error tracker said; nil when this server has none.
+	Errors *ErrorLook
 	// Open are the open problems and their level, for the recovery margin.
 	Open map[string]Level
 	// Disks is percent per day for each "machine:mount", for "full in about N days".
@@ -236,6 +243,9 @@ func usageFindings(w World, m Machine) []Finding {
 	}
 	if key := "files:" + m.ID; over(key, m.Usage.Files, filesLine) {
 		add("files_high", key, fmt.Sprintf("%s has %d%% of its files open", m.Name, *m.Usage.Files), "Machine. At 100% nothing new can open a file or a connection.")
+	}
+	if key := "storage:" + m.ID; over(key, m.Usage.Storage, diskLine) {
+		add("storage_high", key, fmt.Sprintf("File storage on %s is %d%% full", m.Name, *m.Usage.Storage), "Storage. At 100% it takes no new file or recording. It has a fixed share of the disk, so the database keeps its room.")
 	}
 	if key := "memory:" + m.ID; over(key, m.Usage.Memory, memoryLine) {
 		add("memory_high", key, fmt.Sprintf("%s memory is over %d%%", m.Name, memoryLine-margin), "Machine.")
@@ -415,7 +425,7 @@ func Findings(w World) []Finding {
 	if w.Storage != nil && !*w.Storage {
 		out = append(out, finding("storage_down", "storage", "storage", "File storage does not answer", "Storage. The server cannot reach it.", time.Time{}))
 	}
-	return out
+	return append(out, errorFindings(w)...)
 }
 
 // Mailed says what mail a problem has been in.
@@ -442,8 +452,14 @@ type Step struct{ Insert, Update, End, Drop []Problem }
 
 // held reports whether a source that went quiet keeps its problem: it says nothing about it until it reports again.
 func held(p Problem, w World) bool {
+	if strings.HasPrefix(p.Key, "silent:") {
+		return false
+	}
+	if p.Source == "errors" {
+		return w.Errors != nil && w.Now.Sub(w.Errors.Seen) > silentErrors
+	}
 	id, ok := strings.CutPrefix(p.Source, "machine:")
-	if !ok || strings.HasPrefix(p.Key, "silent:") {
+	if !ok {
 		return false
 	}
 	i := slices.IndexFunc(w.Machines, func(m Machine) bool { return m.ID == id })

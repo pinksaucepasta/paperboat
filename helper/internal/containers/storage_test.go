@@ -36,7 +36,7 @@ func TestPrepareStorageMakesKeysOnce(t *testing.T) {
 	}
 	got := keys.ServerSettings("files.example.test")
 	if got["PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT"] != "https://files.example.test" || got["PAPERBOAT_DIAGNOSTICS_OBJECT_INTERNAL_ADDRESS"] != "127.0.0.1:3900" ||
-		got["PAPERBOAT_DIAGNOSTICS_OBJECT_REGION"] != "garage" || got["PAPERBOAT_DIAGNOSTICS_OBJECT_FORCE_PATH_STYLE"] != "true" {
+		got["PAPERBOAT_DIAGNOSTICS_OBJECT_REGION"] != "garage" || got["PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE"] != "true" {
 		t.Error(got)
 	}
 }
@@ -48,7 +48,7 @@ func TestOwnStorage(t *testing.T) {
 		return OwnStorage(func(name string) (string, error) { return m[name], nil })
 	}
 	got, err := read(good)
-	if err != nil || got["PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT"] != "https://s3.example.test" || got["PAPERBOAT_DIAGNOSTICS_OBJECT_FORCE_PATH_STYLE"] != "false" {
+	if err != nil || got["PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT"] != "https://s3.example.test" || got["PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE"] != "false" {
 		t.Fatal(got, err)
 	}
 	if got, err := read(nil); got != nil || err != nil {
@@ -104,6 +104,9 @@ func TestStorageIntegration(t *testing.T) {
 	info, err := docker(t.Context(), "exec", name, "/garage", "bucket", "info", keys.Bucket)
 	if err != nil || !strings.Contains(strings.ToLower(string(info)), "size") {
 		t.Fatal(string(info), err)
+	}
+	if used, share, err := StorageUse(t.Context(), dir); err != nil || used != 0 || share < 1<<20 {
+		t.Fatal("how full it is", used, share, err)
 	}
 	os.Stdout.WriteString("IT:NAME=" + name + "\nIT:ACCESS=" + keys.AccessKey + "\nIT:SECRET=" + keys.SecretKey + "\nIT:BUCKET=" + keys.Bucket + "\n")
 }

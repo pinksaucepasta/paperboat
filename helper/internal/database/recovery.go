@@ -1,5 +1,5 @@
 // Package database is the PostgreSQL of a self-hosted Paperboat on this machine: installing it, backing it up with pgBackRest
-// (backup.sh, the same script our own cloud uses) and bringing it back on an empty machine.
+// and bringing it back on an empty machine.
 package database
 
 import (
@@ -241,10 +241,12 @@ func (b Bundle) Write(roots ...string) error {
 			return err
 		}
 	}
+	var written []string
 	for path, content := range b.Files {
 		if err := containers.WritePrivateFile(path, content); err != nil {
-			return fmt.Errorf("write %s: %w", path, err)
+			return errors.Join(fmt.Errorf("write %s: %w", path, err), removeFiles(written...))
 		}
+		written = append(written, path)
 	}
 	return nil
 }

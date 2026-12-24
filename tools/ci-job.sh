@@ -63,6 +63,21 @@ start_postgres() { # NAME PORT DB [postgres args...]: an empty PostgreSQL in a c
   for _ in $(seq 60); do docker exec "$name" pg_isready -U postgres -d "$db" -q 2>/dev/null && return 0; sleep 1; done
   docker logs "$name"; return 1
 }
+# start_garage: the S3 service a self-hosted server runs, one node with one bucket and key, on 127.0.0.1:3900
+start_garage() {
+  local dir; dir=$(mktemp -d)
+  export PAPERBOAT_TEST_GARAGE_ADDRESS=127.0.0.1:3900 PAPERBOAT_TEST_GARAGE_BUCKET=paperboat-test
+  PAPERBOAT_TEST_GARAGE_ACCESS_KEY=GK$(openssl rand -hex 16); PAPERBOAT_TEST_GARAGE_SECRET_KEY=$(openssl rand -hex 32)
+  export PAPERBOAT_TEST_GARAGE_ACCESS_KEY PAPERBOAT_TEST_GARAGE_SECRET_KEY
+  printf '%s\n' 'metadata_dir = "/var/lib/garage/meta"' 'data_dir = "/var/lib/garage/data"' 'db_engine = "sqlite"' 'replication_factor = 1' \
+    'rpc_bind_addr = "[::]:3901"' "rpc_secret = \"$(openssl rand -hex 32)\"" '[s3_api]' 's3_region = "garage"' 'api_bind_addr = "[::]:3900"' >"$dir/garage.toml"
+  docker run -d --name garage -p 127.0.0.1:3900:3900 -v "$dir/garage.toml:/etc/garage.toml:ro" \
+    -e GARAGE_DEFAULT_ACCESS_KEY="$PAPERBOAT_TEST_GARAGE_ACCESS_KEY" -e GARAGE_DEFAULT_SECRET_KEY="$PAPERBOAT_TEST_GARAGE_SECRET_KEY" \
+    -e GARAGE_DEFAULT_BUCKET="$PAPERBOAT_TEST_GARAGE_BUCKET" \
+    dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013 /garage server --single-node --default-bucket >/dev/null || return 1
+  for _ in $(seq 60); do docker exec garage /garage bucket info "$PAPERBOAT_TEST_GARAGE_BUCKET" >/dev/null 2>&1 && return 0; sleep 1; done
+  docker logs garage; return 1
+}
 # run_go FILE [--verbose] [go test args...]: go test through the flaky-test wrapper, its events saved for the skip audit. --verbose (and
 # any narrowed run) prints every test, so a run's log shows each test that ran (--- PASS).
 run_go() {
@@ -176,6 +191,15 @@ server_extras() {
     PAPERBOAT_TEST_DATABASE_DSN="postgres://pgb_app:pgb_app_test@127.0.0.1:5432/lane_pgbouncer_test?sslmode=disable" \
       check run_go pgbouncer --verbose -race -count=1 -run '^TestServerRunsBehindTransactionPoolingPgBouncerOnPostgres$' ./internal/db
     tail -20 /tmp/pgbouncer.log || true
+  fi
+  if wants Garage; then
+    step "storage links against a real Garage"
+    start_garage || failed=1
+    check run_go garage --verbose -race -count=1 -timeout 10m -run '^TestGarage' ./internal/teambucket
+    # A skip exits 0: the tests must have passed here.
+    for t in TestGarageSignedUploads TestGarageClearsRemovedWorkspaces TestGarageKeepsForeignCORSRules; do
+      grep -q "\"Action\":\"pass\".*\"Test\":\"$t\"" "$events/garage.jsonl" || { echo "the Garage test $t skipped or did not run"; failed=1; }
+    done
   fi
   if wants Performance || wants AHundredMachines; then
     # Latency budgets run serially: no -race and no other package on the PostgreSQL, so a median measures the code, not the neighbours.
@@ -315,7 +339,7 @@ policy_job() {
   in_dir tools python3 -m unittest test_check_server_deployed test_check_fleet_deployed
   in_dir tools python3 -m unittest test_console_sourcemaps
   check python3 -m unittest discover -s deploy -p 'test_*.py'
-  apt_install shellcheck; check shellcheck helper/internal/database/backup.sh deploy/test_pgbackrest.sh deploy/test_selfhost_database.sh deploy/test_selfhost_restore.sh deploy/test_console_caddy.sh deploy/test_console_swap.sh deploy/console-host/swap.sh
+  apt_install shellcheck; check shellcheck deploy/pgbackrest/backup.sh deploy/test_pgbackrest.sh deploy/test_selfhost_database.sh deploy/test_selfhost_restore.sh deploy/test_console_caddy.sh deploy/test_console_swap.sh deploy/console-host/swap.sh
   check sh deploy/test_pgbackrest.sh # backup.sh round trip: backups, restore tests, a point-in-time restore (postgres:17 container)
   check sh deploy/test_selfhost_database.sh # pbh's PostgreSQL, backup places and Garage on real software (Ubuntu and Debian containers)
   check sh deploy/test_selfhost_restore.sh # a backup of one machine restored onto an empty one: same rows, keys and settings

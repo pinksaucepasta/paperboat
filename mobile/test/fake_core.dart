@@ -383,6 +383,29 @@ class FakeCore implements Core {
   Future<void> wakeService(String serviceId) async =>
       calls.add('service.wake $serviceId');
 
+  /// What the next publish or exit offer throws.
+  Object? publishError;
+
+  @override
+  Future<String> publishService(
+    String machineId, {
+    required String kind,
+    String name = '',
+    int port = 0,
+    String target = '',
+    String ports = '',
+  }) async {
+    calls.add('service.publish $machineId $kind $name $port $target $ports');
+    if (publishError case final e?) throw e;
+    return '$name.studio.example.test';
+  }
+
+  @override
+  Future<void> setExitOffer(String machineId, bool offered) async {
+    calls.add('exit.offer $machineId $offered');
+    if (publishError case final e?) throw e;
+  }
+
   ExitNodes exits = const ExitNodes([]);
 
   @override

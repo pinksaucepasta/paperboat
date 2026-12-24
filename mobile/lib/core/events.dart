@@ -24,6 +24,7 @@ sealed class CoreEvent {
         for (final f in asJsonList(j['files'])) LocalFile.fromJson(f),
       ]),
       'open' when j['page'] == 'files' => const OpenFilesEvent(),
+      'server' => ServerLinkEvent(asText(j['address']) ?? ''),
       'session' => SessionEvent(asText(j['message']) ?? ''),
       'update' => UpdateEvent(asText(j['message']) ?? ''),
       'network' => NetworkEvent(j['online'] != false),
@@ -87,6 +88,13 @@ final class ShareEvent extends CoreEvent {
 }
 
 /// A file notification was tapped: show the Files page.
+/// A `paperboat://server` link was opened: [address] is what it asks the app to sign in to. Nothing is changed
+/// until the person has seen the address and agreed.
+final class ServerLinkEvent extends CoreEvent {
+  const ServerLinkEvent(this.address);
+  final String address;
+}
+
 final class OpenFilesEvent extends CoreEvent {
   const OpenFilesEvent();
 }

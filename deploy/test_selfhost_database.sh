@@ -28,7 +28,11 @@ step() { echo "test_selfhost_database: $*"; }
 )
 docker network create "$id" >/dev/null
 gateway=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$id")
-start() { docker run -d --name "$id-$1" --network "$id" "$2" sleep infinity >/dev/null; }
+start() {
+  docker run -d --name "$id-$1" --network "$id" "$2" sleep infinity >/dev/null
+  # a container runs no systemd: pbh's daemon-reload has nothing to reload there
+  docker exec -u 0 "$id-$1" sh -c 'printf "#!/bin/sh\n" >/usr/local/bin/systemctl && chmod 755 /usr/local/bin/systemctl'
+}
 address() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id-$1"; }
 start a ubuntu:24.04
 start b debian:13
@@ -117,9 +121,10 @@ for s in "backup auto" verify restore-test check; do
 done
 healthy() {
   on a cat /var/lib/paperboat/backup/state.json >"$work/state"
-  for want in '"problems":{}' '"failed_at":""' '"last_good_at":"20'; do
+  for want in '"problems":{}' '"last_good_at":"20'; do
     grep -q "$want" "$work/state" || fail "$1: state is $(cat "$work/state")"
   done
+  ! grep -q failed_at "$work/state" || fail "$1: state is $(cat "$work/state")"
 }
 healthy "after the scheduled steps"
 

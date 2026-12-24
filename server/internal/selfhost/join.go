@@ -219,7 +219,7 @@ func joinFailure(err error, address string) error {
 	case errors.As(err, &region):
 		return &JoinError{"join_refused", region.message}
 	case errors.Is(err, ErrRevoked), errors.Is(err, ErrUsed):
-		return &JoinError{"join_refused", "This machine was added before. Run `sudo pbh uninstall --remove-data --confirm-remove-data` on it, then the install line again."}
+		return &JoinError{"join_refused", "This machine was added before. Run `sudo pbh uninstall --remove-data` on it, then the install line again."}
 	case errors.Is(err, ErrInvalid):
 		return &JoinError{"join_refused", fmt.Sprintf("%s is not a public address Paperboat can use. Run the install line with --endpoint-host and the server’s public IP address.", address)}
 	}

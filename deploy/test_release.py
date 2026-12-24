@@ -27,14 +27,14 @@ class Fake:
             self.checked.set()
         if "update --abort" in script:
             self.aborted.set()
-        if "update --server-image" in script:
+        if "apply --server-image" in script:
             self.checked.wait(5)
             if self.held:
                 self.aborted.wait(5)
                 return 1, "Upgrade failed, the previous server serves on: stopped by pbh update --abort"
         if self.red and self.red in script:
             return self.code, "boom"
-        if "update --server-image" in script:
+        if "apply --server-image" in script:
             return 0, "Restore point (UTC, before the first migration): 2026-12-15T10:00:00Z\nUpgrade done: the new server serves every request.\n"
         if "server/slot" in script:
             return 0, self.serving + "\n"
@@ -89,11 +89,11 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(fake.reports, [("kept", f"release {COMMIT[:12]}")])
         self.assertEqual(list(state["steps"]), list(release.STEPS))
         order = [index(fake, f) for f in ("pgbr check", "pgbr --log-level-console=error info --output=json", "migration_check.py", "direct-checks",
-                                          "docker pull -q srv:new", "update --server-image srv:new", "install --relay-image relay:new",
+                                          "docker pull -q srv:new", "apply --server-image srv:new", "install --relay-image relay:new",
                                           "console-prod.sh")]
         self.assertEqual(order, sorted(order))
-        upgrade = fake.calls[index(fake, "update --server-image")]
-        self.assertEqual(upgrade, ("srv", "sudo -n /usr/local/lib/paperboat-selfhost/pbh update --server-image srv:new --hold 120s --steps 5,50"))
+        upgrade = fake.calls[index(fake, "apply --server-image")]
+        self.assertEqual(upgrade, ("srv", "sudo -n /usr/local/lib/paperboat-selfhost/pbh apply --server-image srv:new --hold 120s --steps 5,50"))
         self.assertEqual(state["restore_point"], "2026-12-15T10:00:00Z")
         self.assertIn(f"migration_check.py {SERVING} {COMMIT}", fake.calls[index(fake, "migration_check.py")][1])
         self.assertTrue(any("support_report_groups" in s for _, s in fake.calls))
@@ -142,7 +142,7 @@ class ReleaseTest(unittest.TestCase):
         code, out = self.rerun(fake, {**ok, "regions": "red: eu"}, {"india": {"done": True}})
         self.assertEqual(code, 0)
         text = "\n".join(s for _, s in fake.calls)
-        for skipped in ("pgbr check", "update --server-image"):
+        for skipped in ("pgbr check", "apply --server-image"):
             self.assertNotIn(skipped, text)
         self.assertEqual([h for h, s in fake.calls if "install --relay-image relay:new" in s], ["edge-eu", "edge-us"])
         self.assertIn("console-prod.sh", text)
@@ -153,7 +153,7 @@ class ReleaseTest(unittest.TestCase):
         code, _ = self.rerun(fake, {"backup": "ok", "migrations": "ok", "server": "red: x; rolled back"})
         self.assertEqual(code, 0)
         self.assertTrue(any("pgbr check" in s for _, s in fake.calls))
-        self.assertTrue(any("update --server-image" in s for _, s in fake.calls))
+        self.assertTrue(any("apply --server-image" in s for _, s in fake.calls))
 
     def test_a_rerun_after_a_failed_post_deploy_migration_is_refused(self):
         fake = Fake()
@@ -174,7 +174,7 @@ class ReleaseTest(unittest.TestCase):
     def test_each_red_step_rolls_back_that_step_and_stops(self):
         cases = {
             "pgbr check": ("backup", False), "migration_check.py": ("migrations", False),
-            "update --server-image": ("server", True), "install --relay-image relay:new": ("regions", False),
+            "apply --server-image": ("server", True), "install --relay-image relay:new": ("regions", False),
             "console-prod.sh": ("console", False),
         }
         for fragment, (step, upgraded) in cases.items():
@@ -215,7 +215,7 @@ class ReleaseTest(unittest.TestCase):
         code, state, said = run(fake)
         self.assertEqual((code, list(state["steps"])[-1]), (1, "server"))
         self.assertIn("before the upgrade: boom", said)
-        self.assertFalse(any("docker pull" in s or "update --server-image" in s for _, s in fake.calls))
+        self.assertFalse(any("docker pull" in s or "apply --server-image" in s for _, s in fake.calls))
 
     def test_a_server_5xx_during_the_upgrade_stops_pbh(self):
         fake = Fake()
@@ -241,12 +241,12 @@ class ReleaseTest(unittest.TestCase):
         code, state, said = run(fake)
         self.assertEqual((code, list(state["steps"])[-1]), (1, "server"))
         self.assertTrue(state["steps"]["server"].endswith("rolled back"), state["steps"]["server"])
-        self.assertLess(index(fake, "update --server-image"), index(fake, "update --abort"))
+        self.assertLess(index(fake, "apply --server-image"), index(fake, "update --abort"))
         self.assertIn("relay:eu: boom", state["steps"]["server"])
         self.assertIn("paperboat-backup restore", said)
 
     def test_an_upgrade_that_fails_after_the_switch_stops_without_rollback(self):
-        fake = Fake(red="update --server-image")
+        fake = Fake(red="apply --server-image")
         fake.serving = "srv:new"  # pbh's promote moved the serving image before it failed
         code, state, said = run(fake)
         self.assertEqual(code, 2)
@@ -256,7 +256,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertNotIn("point-in-time restore", said)
 
     def test_pbh_exit_4_means_the_new_server_serves_and_stops_without_rollback(self):
-        fake = Fake(red="update --server-image", code=4)  # the serving container may still show the old image
+        fake = Fake(red="apply --server-image", code=4)  # the serving container may still show the old image
         code, state, said = run(fake)
         self.assertEqual(code, 2)
         self.assertEqual([r[0] for r in fake.reports], ["not_rolled_back"])
@@ -297,12 +297,12 @@ class ReleaseTest(unittest.TestCase):
         run(fake)
         i = index(fake, "docker pull -q srv:new")
         self.assertEqual(fake.calls[i], ("srv", "sudo -n docker image inspect srv:new >/dev/null 2>&1 || sudo -n docker pull -q srv:new"))
-        self.assertLess(i, index(fake, "update --server-image"))
+        self.assertLess(i, index(fake, "apply --server-image"))
         for red in ("docker pull -q srv:new", "revision\"}}' srv:new"):
             fake = Fake(red=red)
             code, state, said = run(fake)
             self.assertEqual((code, list(state["steps"])[-1]), (1, "server"), red)
-            self.assertFalse(any("update --server-image" in s for _, s in fake.calls))
+            self.assertFalse(any("apply --server-image" in s for _, s in fake.calls))
             self.assertNotIn("restore", said)  # red before anything was migrated
 
     def test_a_held_lock_changes_nothing(self):
