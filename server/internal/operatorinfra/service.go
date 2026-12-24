@@ -281,8 +281,10 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 				return ErrConflict
 			}
 			// Compare-and-set: a request built on an older read (a resume racing a newer drain) is refused. Only a
-			// drained node resumes: resuming a serving one would take it out of rotation until it re-registers.
-			tag, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes SET operator_revision=operator_revision+1 WHERE id=$1 AND operator_revision=$2 AND ($3<>'resume' OR state='draining' OR (state='offline' AND drain_deadline IS NOT NULL))`, in.NodeID, in.Revision, in.Action)
+			// drained node resumes: resuming a serving one would take it out of rotation until it re-registers. A role that is
+			// switched off comes back with its switch.
+			tag, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes SET operator_revision=operator_revision+1 WHERE id=$1 AND operator_revision=$2 AND ($3<>'resume' OR state='draining' OR (state='offline' AND drain_deadline IS NOT NULL))
+ AND ($3<>'resume' OR NOT EXISTS(SELECT 1 FROM selfhost_installations i JOIN selfhost_servers v ON v.server_id=i.server_id WHERE i.node_id=$1 AND i.state='active' AND NOT CASE i.capability WHEN 'tunnel' THEN v.runs_tunnels ELSE v.runs_relay END))`, in.NodeID, in.Revision, in.Action)
 			if err != nil {
 				return err
 			}

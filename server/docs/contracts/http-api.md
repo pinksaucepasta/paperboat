@@ -753,8 +753,7 @@ Team creation accepts an optional bounded `name`; rename uses the existing team 
 with `{operation_id,expected_generation,action:"rename",name}`. Existing unnamed teams
 project their slug as their name.
 
-Self-hosted installation discovery uses `GET /v1/selfhost/installations` (or the
-operator-only `/v1/admin/selfhost/installations`). The response keeps
+Self-hosted installation discovery uses `GET /v1/selfhost/installations`. The response keeps
 `data.installations` and requires `data.pagination` with `limit`, `offset`, `total`,
 and nullable `next_offset`, plus `data.counts` with complete filtered `ready`,
 `enrolled`, and `pending` totals. Limit defaults to 50, maximum 200; offset is
@@ -768,7 +767,7 @@ one database snapshot, ordered by name, capability, installation ID. Enrollment
 and pool-policy responses remain bounded atomic documents.
 `GET /v1/selfhost/installations/{installationID}` returns one exact current
 installation in `data`, with no query parameters. Absent or invisible records
-return 404. The separate operator detail route only reads global installations.
+return 404.
 
 A workspace's own server is one machine with both roles, each an installation: `GET /v1/selfhost/servers`,
 `GET|PATCH|DELETE /v1/selfhost/servers/{serverID}`, and `POST .../update` and `.../port-check`. `PATCH` takes `id`, `name`,
@@ -776,6 +775,12 @@ A workspace's own server is one machine with both roles, each an installation: `
 `region`, `id` and `name` returns the install line once: its token is stored as a hash, is for one server and one hour, and
 `GET /v1/selfhost/joins/{joinID}` follows it. pbh uses it at `POST /v1/selfhost/join`, where the right of whoever made it is
 checked again. All but the last need a browser session.
+
+The nodes for everyone work the same way for operators, under `/v1/admin/selfhost/servers`, `/joins` and `/ports`: reads need
+`operations`, changes `admin`, with `Operator-Target` (the region of a new node, otherwise the server ID). `node_ids` names
+their entries in `/v1/admin/nodes`. The region must exist and be turned on. Such a node gets its DNS name and domains with its
+line and is added only once its ports answer: until then the join's `failure` and `ports` say what is closed. Turning tunnels
+off or removing a node is refused with `last_serving_edge` when a region that is on would be left without one.
 
 Removing a server revokes its installations' runtime authority and scope eligibility. It retires the physical node
 and signing keys only when no active installation still owns that node. The current scoped

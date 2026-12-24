@@ -132,8 +132,7 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 
 | Command | What it does |
 |---|---|
-| `pbh install` | Install or upgrade the node and its systemd service (`paperboat-selfhost.service`). |
-| `pbh selfhost code` | Print the claim address and a fresh single-use code. |
+| `pbh install` | Add this machine as a node with an install line, or upgrade the node and its systemd service (`paperboat-selfhost.service`). |
 | `pbh status` | Show the service state. |
 | `pbh logs [--follow] [relay\|edge]` | Show the relay and edge container logs, bounded by `--lines` and `--since`. |
 | `pbh journal [server\|edge\|relay]` | Size the host journal that keeps the logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a component, print its Docker logging as JSON. |
