@@ -71,7 +71,7 @@ func TestTelemetryRouteFamilyIsFinite(t *testing.T) {
 		"/healthz":                     "health",
 		"/v1/edge/routes":              "edge_control",
 		"/tuf/root.json":               "release",
-		"/v1/previews/preview_1":       "public_api",
+		"/v1/tunnels/tunnel_1":         "public_api",
 		"/customer.example/token/path": "other",
 	}
 	for path, want := range tests {
@@ -441,7 +441,7 @@ func TestTimeoutDoesNotBufferStreamingResponse(t *testing.T) {
 		}
 	})))
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/prv_1/events", nil)
 	req.Header.Set("Accept", "text/event-stream")
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -470,7 +470,7 @@ func TestTimeoutBypassesStreamingRequestDeadline(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})))
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/prv_1/events", nil)
 	req.Header.Set("Accept", "text/event-stream")
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -530,7 +530,7 @@ func TestRouterPreservesStreamingFlushSupport(t *testing.T) {
 		}),
 	})
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/prv_1/events", nil)
 	req.Header.Set("Accept", "text/event-stream")
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {

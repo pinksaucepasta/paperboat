@@ -478,7 +478,7 @@ OFFLINE_OUTAGE_SECS = 150  # longer than the signed network's 2 min refresh hint
 
 def discovery_hostnames(discovery):
     """Every server-owned hostname in live discovery (GET /v1/client-configuration: cli/internal/api
-    ClientConfiguration, server/.../client_configuration_handlers.go): URL origins plus the tunnel, preview
+    ClientConfiguration, server/.../client_configuration_handlers.go): URL origins plus the tunnel, temporary tunnel
     and runtime base domains. The local-access alias domain is peer DNS, never blocked, so the direct peer
     path stays open."""
     try:
@@ -505,7 +505,7 @@ def discovery_hostnames(discovery):
     for region in data.get('control_regions') or []:
         if isinstance(region, dict):
             add_url(region.get('api_origin'))
-    for key in ('preview_base_domain', 'tunnel_base_domain', 'runtime_base_domain'):
+    for key in ('tunnel_base_domain', 'tunnel_base_domain', 'runtime_base_domain'):
         value = data.get(key)
         if isinstance(value, str) and value and '/' not in value and ' ' not in value:
             hosts.add(value.lower().rstrip('.'))

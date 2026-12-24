@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 import { Detail } from "@/components/detail"
 import { DangerZone } from "@/components/machine-identity"
 import { FrontDesk, FrontDeskTip } from "@/components/front-desk"
+import { useFeature } from "@/lib/features"
 import { InfoTip } from "@/components/info-tip"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
 import { machineVersion } from "@/components/machine-status"
@@ -186,7 +187,7 @@ function UpdateHealth({ machine }: { machine: Machine }) {
 type Relay = { id: string; name: string; self_hosted?: boolean; latency_ms?: number }
 
 /**
- * Where this machine's traffic goes: Paperboat's edge regions (previews and tunnels), your own,
+ * Where this machine's traffic goes: Paperboat's edge regions (tunnels), your own,
  * and the relay regions used when a direct path is not possible. Times are the machine's best
  * connect time to each region, reported every few minutes, and show a dash until it has reported.
  */
@@ -274,6 +275,7 @@ function Network() {
 }
 
 function Hosting({ selfHosted, className }: { selfHosted?: boolean; className?: string }) {
+  const ownServer = useFeature("own_accounts")
   return selfHosted ? (
     // Baseline-aligned like plain text: the icon centers itself and stays out of baseline
     // alignment, so the label's baseline is the text's (an icon's baseline is its bottom edge).
@@ -282,7 +284,7 @@ function Hosting({ selfHosted, className }: { selfHosted?: boolean; className?: 
       <span>Self-hosted</span>
     </span>
   ) : (
-    <span className={cn("text-muted-foreground", className)}>Paperboat</span>
+    <span className={cn("text-muted-foreground", className)}>{ownServer ? "Global" : "Paperboat"}</span>
   )
 }
 

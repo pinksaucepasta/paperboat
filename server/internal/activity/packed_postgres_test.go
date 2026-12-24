@@ -65,8 +65,6 @@ func oldDecode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
 	switch event.Target.Kind {
 	case "user_machine", "machine_access":
 		event.Target.Kind = "machine"
-	case "preview_lease":
-		event.Target.Kind = "preview"
 	}
 	if machine.ID != "" {
 		event.Machine = &machine
@@ -283,8 +281,8 @@ func asJSON(t testing.TB, v any) string {
 // queries is one of every filter, then random combinations of them.
 func (f *packedFixture) queries(random int) []Query {
 	day := func(n int) time.Time { return time.Now().Add(-time.Duration(n) * 24 * time.Hour) }
-	var preview string
-	if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT resource_id FROM audit_reference WHERE resource_type='preview_lease' AND activity_workspace_id=$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 40`, "team:"+f.team).Scan(&preview); err != nil {
+	var tunnel string
+	if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT resource_id FROM audit_reference WHERE resource_type='tunnel' AND activity_workspace_id=$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 40`, "team:"+f.team).Scan(&tunnel); err != nil {
 		f.t.Fatal(err)
 	}
 	values := map[string][]string{
@@ -292,7 +290,7 @@ func (f *packedFixture) queries(random int) []Query {
 		"search": {"ÉMILE", "αθηνα", "Über", "started build", "person.1@", "100%", "_", `\`, "ACCESS", "nothing like it", "staff@", "paperboat", "https://p-0"},
 		"actor":  {"pk_owner", "PERSON.1@example.TEST", audittest.Token(1), audittest.Token(2), "PK_OWNER", "nobody", "staff@example.test"},
 		"action": {"machine", "machine.access_started", "machine.access", "tunnel,member.left", "test", "machine.replaced,user.signed_in"},
-		"target": {audittest.Machine(3), preview, "none"},
+		"target": {audittest.Machine(3), tunnel, "none"},
 	}
 	set := func(q *Query, kind, v string) {
 		*map[string]*string{"machine": &q.MachineID, "area": &q.Area, "result": &q.Result, "search": &q.Search, "actor": &q.Actor, "action": &q.Action, "target": &q.Target}[kind] = v

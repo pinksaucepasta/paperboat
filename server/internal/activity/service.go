@@ -322,8 +322,6 @@ func OperatorView(e audit.Row) Event {
 	switch event.Target.Kind {
 	case "user_machine", "machine_access":
 		event.Target.Kind = "machine"
-	case "preview_lease":
-		event.Target.Kind = "preview"
 	}
 	for _, t := range e.ParseTargets() {
 		event.Targets = append(event.Targets, Target{Kind: t.Type, ID: t.ID, Name: t.Name})

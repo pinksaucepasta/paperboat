@@ -79,20 +79,22 @@ type RouteRule struct {
 	EdgeProcessEpoch           string
 	EdgeFailureDomain          string
 	Kind                       Kind
-	MatchType                  string
-	Hostname                   string
-	WildcardSuffix             string
-	PathPrefix                 string
-	Priority                   int
-	Target                     string
-	Protocol                   string
-	PublicTCPListenerID        string
-	PublicTCPPort              uint16
-	Entry                      string
-	OriginScheme               string
-	AccessMode                 string
-	PreserveHost               bool
-	HostOverride               string
+	// Temporary is a tunnel that ends with its lease: search engines are told not to index it.
+	Temporary           bool
+	MatchType           string
+	Hostname            string
+	WildcardSuffix      string
+	PathPrefix          string
+	Priority            int
+	Target              string
+	Protocol            string
+	PublicTCPListenerID string
+	PublicTCPPort       uint16
+	Entry               string
+	OriginScheme        string
+	AccessMode          string
+	PreserveHost        bool
+	HostOverride        string
 	// RewriteRules are the route's validated header, path and redirect rules; nil for none.
 	RewriteRules  *tunnelrouterules.Rules
 	DesiredState  string
@@ -864,7 +866,7 @@ func normalizeRule(generation uint64, rule RouteRule) (RouteRule, error) {
 	if rule.Generation != generation {
 		return RouteRule{}, ErrInvalid
 	}
-	if rule.Kind != HelperHTTPSWSS && rule.Kind != PreviewHTTPSWSS && rule.Kind != TunnelHTTPSWSS {
+	if rule.Kind != HelperHTTPSWSS && rule.Kind != TunnelHTTPSWSS {
 		return RouteRule{}, ErrInvalid
 	}
 	matchType := strings.ToLower(strings.TrimSpace(rule.MatchType))
@@ -975,7 +977,7 @@ func newNoopStreamLease(ctx context.Context, match RouteMatch) *StreamLease {
 // NewStreamLease creates a request-scoped lease for an external route owner.
 // The owner is responsible for generation fencing; this constructor is used
 // by exact-host registries that are not backed by GenerationRegistry's route
-// table (for example the authenticated preview carrier registry).
+// table (for example the authenticated tunnel carrier registry).
 func NewStreamLease(ctx context.Context, match RouteMatch) *StreamLease {
 	return newNoopStreamLease(ctx, match)
 }

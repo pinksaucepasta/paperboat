@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 )
 
@@ -46,11 +47,6 @@ func selfhostJSON(w http.ResponseWriter, status int, v any) {
 func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 	w.Header().Set("Cache-Control", "no-store")
 	status, code, message := 503, "selfhost_unavailable", "Server enrollment is unavailable; retry shortly."
-	var ports *selfhost.PortCheckError
-	if errors.As(e, &ports) {
-		writeError(w, r, 409, "ports_unreachable", e.Error())
-		return
-	}
 	var live *selfhost.LivePublicationsError
 	if errors.As(e, &live) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -65,6 +61,8 @@ func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 	switch {
 	case expectedHTTPErrorOnly(e, selfhost.ErrServerNotFound):
 		status, code, message = 404, "server_not_found", "This server was not found. It may have been removed."
+	case expectedHTTPErrorOnly(e, nodedrain.ErrLastServingEdge):
+		status, code, message = 409, "last_serving_edge", lastServingEdge
 	case expectedHTTPErrorOnly(e, selfhost.ErrShareCode):
 		status, code, message = 404, "share_code_invalid", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrAlreadyShared):
@@ -161,7 +159,9 @@ func (h *SelfhostHandlers) regionWrite(w http.ResponseWriter, r *http.Request, s
 }
 
 func (h *SelfhostHandlers) Account(w http.ResponseWriter, r *http.Request) { h.handle(w, r, false) }
-func (h *SelfhostHandlers) Global(w http.ResponseWriter, r *http.Request)  { h.handle(w, r, true) }
+
+// Customer lists one customer's own servers for staff.
+func (h *SelfhostHandlers) Customer(w http.ResponseWriter, r *http.Request) { h.handle(w, r, true) }
 func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operator bool) {
 	if h == nil || h.Service == nil {
 		selfhostError(w, r, errors.New("unavailable"))
@@ -196,11 +196,9 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 	}
 	scope := selfhost.Scope{Kind: q.Get("scope_kind"), ID: q.Get("scope_id")}
 	if operator {
-		scope = selfhost.Scope{Kind: "global", ID: "global"}
 		// A customer's own servers have their own paths, so that opening them is recorded as opening their record.
-		if account, team := r.PathValue("account_id"), r.PathValue("team_id"); account != "" {
-			scope = selfhost.Scope{Kind: "account", ID: account}
-		} else if team != "" {
+		scope = selfhost.Scope{Kind: "account", ID: r.PathValue("account_id")}
+		if team := r.PathValue("team_id"); team != "" {
 			scope = selfhost.Scope{Kind: "team", ID: team}
 		}
 	}
@@ -208,7 +206,7 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 	var e error
 	status := 200
 	switch {
-	case operator && (strings.HasSuffix(r.URL.Path, "/regions") || r.PathValue("regionID") != ""):
+	case operator && !isInventory:
 		e = selfhost.ErrInvalid
 	case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/regions"):
 		out, e = h.Service.ListRegions(r.Context(), actor, scope)
@@ -230,32 +228,6 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		}
 	case r.Method == "DELETE" && r.PathValue("regionID") != "":
 		e = h.Service.DeleteRegion(r.Context(), actor, scope, r.PathValue("regionID"))
-	case operator && r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/port-checks"):
-		var b []byte
-		b, e = selfhostRead(w, r)
-		var in selfhost.EnrollRequest
-		if e == nil {
-			e = selfhostDecodeStrict(b, &in)
-		}
-		if e == nil {
-			in.Scope = scope
-			var checks []selfhost.PortCheck
-			checks, e = h.Service.CheckPorts(r.Context(), actor, in, operator)
-			out = map[string]any{"checks": checks}
-		}
-	case operator && r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/enrollments"):
-		var b []byte
-		b, e = selfhostRead(w, r)
-		var in selfhost.EnrollRequest
-		if e == nil {
-			e = selfhostDecodeStrict(b, &in)
-		}
-		if e == nil {
-			in.Scope = scope
-			var list []selfhost.Installation
-			list, e = h.Service.Enroll(r.Context(), actor, in, operator)
-			out = map[string]any{"installations": list}
-		}
 	case isInventory:
 		var options selfhost.InventoryOptions
 		options, e = selfhostInventoryOptions(r)
@@ -267,10 +239,10 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		}
 	case r.Method == "GET" && r.PathValue("installationID") != "":
 		out, e = h.Service.GetInstallation(r.Context(), actor, r.PathValue("installationID"), operator)
-	case r.PathValue("resourceKind") != "":
-		kind, id := r.PathValue("resourceKind"), r.PathValue("resourceID")
+	case r.PathValue("tunnelID") != "":
+		tunnel := r.PathValue("tunnelID")
 		if r.Method == "GET" {
-			out, e = h.Service.Placement(r.Context(), actor, kind, id)
+			out, e = h.Service.Placement(r.Context(), actor, tunnel)
 		} else {
 			var b []byte
 			b, e = selfhostRead(w, r)
@@ -281,7 +253,7 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 				e = selfhostDecode(b, &in)
 			}
 			if e == nil {
-				out, e = h.Service.SetPlacement(r.Context(), actor, kind, id, in.InstallationID)
+				out, e = h.Service.SetPlacement(r.Context(), actor, tunnel, in.InstallationID)
 			}
 		}
 	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/update"):

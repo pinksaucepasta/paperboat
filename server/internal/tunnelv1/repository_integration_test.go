@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
 	"os"
 	"strings"
 	"sync"
@@ -17,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -63,7 +64,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_"+suffix, "trk06-"+suffix+"@e
 	hostID := "mch_trk06_" + suffix
 	if _, err := database.SQL().ExecContext(ctx, `
 INSERT INTO paperboat.user_machines (id, user_id, environment_id, platform, architecture, workspace_root,
-   state, seat_state, public_identity_key, configured_capabilities) VALUES ($1, $2, $3, 'linux', 'amd64', '/workspace', 'online', 'occupied', $4, ARRAY['preview_launch']::text[])`, hostID, accountID, "env_"+suffix, strings.Repeat("A", 43)); err != nil {
+   state, seat_state, public_identity_key, configured_capabilities) VALUES ($1, $2, $3, 'linux', 'amd64', '/workspace', 'online', 'occupied', $4, ARRAY['tunnel_host']::text[])`, hostID, accountID, "env_"+suffix, strings.Repeat("A", 43)); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, accountID) }()
@@ -280,7 +281,7 @@ func TestSQLTranslationKeepsMixedDatabaseFailuresOperational(t *testing.T) {
 		t.Fatalf("sole wrapped no-row error = %v, want ErrNotFound", translatedNoRows)
 	}
 
-	constraint := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_stable_endpoint_key"}
+	constraint := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_live_stable_endpoint"}
 	translatedConstraint := translate(fmt.Errorf("insert: %w", constraint))
 	if !errors.Is(translatedConstraint, ErrEndpointConflict) {
 		t.Fatalf("sole wrapped constraint error = %v, want ErrEndpointConflict", translatedConstraint)
@@ -509,7 +510,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_"+accountID, accountID+"@exam
 	publicIdentityKey := base64.RawURLEncoding.EncodeToString(identityDigest[:])
 	if _, err := f.database.SQL().ExecContext(ctx, `
 INSERT INTO paperboat.user_machines (id, user_id, environment_id, platform, architecture, workspace_root,
-   state, seat_state, public_identity_key, configured_capabilities) VALUES ($1, $2, $3, 'linux', 'amd64', '/workspace', 'online', 'occupied', $4, ARRAY['preview_launch']::text[])`, hostID, accountID, "env_"+hostID, publicIdentityKey); err != nil {
+   state, seat_state, public_identity_key, configured_capabilities) VALUES ($1, $2, $3, 'linux', 'amd64', '/workspace', 'online', 'occupied', $4, ARRAY['tunnel_host']::text[])`, hostID, accountID, "env_"+hostID, publicIdentityKey); err != nil {
 		t.Fatal(err)
 	}
 	f.accounts = append(f.accounts, accountID)

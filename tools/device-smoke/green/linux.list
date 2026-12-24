@@ -1,6 +1,6 @@
 # Checks that have ever passed on linux; every one must pass on a build before it becomes the base.
 access-machine:linux-linux
-cleanup-preview:linux
+cleanup-temporary:linux
 config-sync:linux
 doctor-lifecycle:linux
 exec-long:linux
@@ -9,11 +9,11 @@ exec:linux
 inbox-approval:linux
 inbox-manage:linux-peer
 network-inventory:linux
-preview-access:linux-linux
-preview-inspect:linux-linux
-preview-manage:linux-linux
-preview-protocols:linux
-preview:linux
+temporary-access:linux-linux
+temporary-inspect:linux-linux
+temporary-manage:linux-linux
+temporary-protocols:linux
+temporary:linux
 private-address:linux-linux
 readiness-main:linux-linux
 session-manage:linux-linux

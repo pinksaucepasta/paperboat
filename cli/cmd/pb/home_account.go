@@ -37,15 +37,15 @@ func actionHomeAccount(command *cobra.Command) error {
 		case "status":
 			err = runHomeResult(command, []string{"auth", "status"})
 		case "login":
-			if err = executeInteractiveCommand(command, []string{"auth", "login"}); err != nil && only {
+			if err = executeInteractiveCommand(command, []string{"login"}); err != nil && only {
 				return err
 			}
 		case "change-account":
-			if err = executeInteractiveCommand(command, []string{"auth", "login", "--change-account"}); err == nil {
+			if err = executeInteractiveCommand(command, []string{"login", "--change-account"}); err == nil {
 				return selector.ErrInterrupted // home reopens for the new account
 			}
 		case "logout":
-			err = executeInteractiveCommand(command, []string{"auth", "logout"})
+			err = executeInteractiveCommand(command, []string{"logout"})
 		}
 		if err != nil && !interactiveCanceled(err) {
 			return err

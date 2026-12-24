@@ -50,7 +50,7 @@ func TestAutomaticBrowserDormantAuthorityPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback()
-		host, err := machineservices.ReserveBrowserHostname(ctx, tx, machine, port, "preview.example.test")
+		host, err := machineservices.ReserveBrowserHostname(ctx, tx, machine, port, "tunnel.example.test")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,12 +65,12 @@ func TestAutomaticBrowserDormantAuthorityPostgres(t *testing.T) {
 		var out authority
 		e := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			var err error
-			out, err = resolveAuthority(ctx, tx, hostname, actor, now, "preview.example.test")
+			out, err = resolveAuthority(ctx, tx, hostname, actor, now, "tunnel.example.test")
 			return err
 		})
 		return out, e
 	}
-	for _, scenario := range []struct{ actor, host string }{{other, host}, {owner, "not-allocated.example.test"}, {owner, strings.TrimSuffix(host, ".preview.example.test") + ".attacker.test"}} {
+	for _, scenario := range []struct{ actor, host string }{{other, host}, {owner, "not-allocated.example.test"}, {owner, strings.TrimSuffix(host, ".tunnel.example.test") + ".attacker.test"}} {
 		if _, e = resolve(scenario.actor, scenario.host); !errors.Is(e, ErrNotAuthorized) {
 			t.Fatalf("unauthorized resolution: %v", e)
 		}
@@ -80,7 +80,7 @@ func TestAutomaticBrowserDormantAuthorityPostgres(t *testing.T) {
 		t.Fatalf("unauthorized materialization %d %v", count, e)
 	}
 	a, e := resolve(owner, host)
-	if e != nil || a.kind != "lazy_policy" || a.machine != machine || a.previewOwnerSession == "" {
+	if e != nil || a.kind != "lazy_policy" || a.machine != machine || a.leaseOwnerSession == "" {
 		t.Fatalf("authorized dormant resolution %+v %v", a, e)
 	}
 	if e = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.lazy_activations WHERE policy_id=$1`, a.id).Scan(&count); e != nil || count != 0 {
@@ -92,7 +92,7 @@ func TestAutomaticBrowserDormantAuthorityPostgres(t *testing.T) {
 	}
 	exec(`UPDATE paperboat.user_machines SET personal_auto_enabled=true,machine_service_policy_generation=machine_service_policy_generation+1 WHERE id=$1`, machine)
 	newer, e := resolve(owner, host)
-	if e != nil || newer.previewOwnerSession == a.previewOwnerSession {
+	if e != nil || newer.leaseOwnerSession == a.leaseOwnerSession {
 		t.Fatalf("old authority fingerprint reused %+v %v", newer, e)
 	}
 	snapshot := wire.Snapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: 1, BootID: "boot-browser-family-0123", StartedAt: time.Now().UTC(), Generation: 1, Services: []wire.Port{{Port: 3000, AddressFamily: "ipv6"}, {Port: 3001, AddressFamily: "ipv6"}}}

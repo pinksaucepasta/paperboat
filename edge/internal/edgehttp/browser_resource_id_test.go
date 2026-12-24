@@ -12,7 +12,7 @@ func TestBrowserAuthorizeUsesTheTunnelNotItsCarrier(t *testing.T) {
 	if got := browserResourceID(route.RouteRule{TunnelID: "route_runtime_carrier", ResourceID: "tunnel_owner"}); got != "tunnel_owner" {
 		t.Fatalf("runtime-carried tunnel resource = %q, want the tunnel", got)
 	}
-	if got := browserResourceID(route.RouteRule{TunnelID: "preview_publication"}); got != "preview_publication" {
-		t.Fatalf("preview resource = %q, want its publication", got)
+	if got := browserResourceID(route.RouteRule{TunnelID: "tunnel_publication"}); got != "tunnel_publication" {
+		t.Fatalf("tunnel resource = %q, want its publication", got)
 	}
 }

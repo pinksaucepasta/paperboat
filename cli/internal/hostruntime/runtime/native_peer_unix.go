@@ -30,7 +30,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativesession"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/offlineaudit"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
-	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
@@ -55,7 +54,6 @@ type productionNativePeerConfig struct {
 	privateDial                              func(context.Context, nativeprivate.Binding) (net.Conn, error)
 	privateUDP                               server.NativePrivateUDPOpen
 	inspector                                http.Handler
-	inspectorStore                           *inspector.Store
 	usage                                    *bandwidth.Recorder
 	// offlineAudit records sessions started or refused without Paperboat (F21-11); nil refuses them.
 	offlineAudit *offlineaudit.Queue
@@ -129,17 +127,6 @@ func (nativePeerListenerError) DiagnosticStage() string { return "listener_bind"
 func (nativePeerListenerError) DiagnosticCode() string  { return "native_private_failed" }
 
 type productionNativePrivateValidator func(context.Context, nativeprivate.Binding) error
-
-func localNativePrivateValidator(target interface {
-	ValidateNativePrivateTarget(nativeprivate.Binding) error
-}) productionNativePrivateValidator {
-	return func(_ context.Context, binding nativeprivate.Binding) error {
-		if err := target.ValidateNativePrivateTarget(binding); err != nil {
-			return errors.Join(server.ErrNativePrivateBinding, err)
-		}
-		return nil
-	}
-}
 
 // gateNativePrivate refuses a private-access binding while gate has private.access.v1 off.
 func gateNativePrivate(gate server.CapabilityGate, validator productionNativePrivateValidator) productionNativePrivateValidator {
@@ -264,7 +251,7 @@ func (s *productionNativePeerService) Start(ctx context.Context) error {
 // Invalid identity, protocol, or authorization still fails startup closed.
 // A peer network the server refuses to configure (the account's configuration is too large, or the
 // key generation moved during registration) leaves only peer networking down: the carrier keeps
-// serving exec, terminals and previews through the edge and retries peer networking. Exiting instead
+// serving exec, terminals and temporary tunnels through the edge and retries peer networking. Exiting instead
 // stopped every fresh pair on a large account (2026-10-22).
 // A rejected machine credential (401: the machine was removed or revoked) is the same: the carrier
 // stays up with no peer listener until `pb pair` replaces the credential, like tailscaled's
@@ -378,13 +365,6 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 		appsConfig.Authorize = s.config.dispatch.Authorize
 		appsConfig.ServeAuthorizedTransfer = s.serveStream
 		appsConfig.ServeTransfer = nil
-		appsConfig.ServeHTTP3 = func(serveCtx context.Context, session *native.Session, authorize func(context.Context, streamauth.Header) (string, error)) error {
-			return server.ServeNativePrivateHTTP3WithBindingDial(serveCtx, session, authorize, s.config.dispatch.Current, s.config.dispatch.OpenPrivate, nil)
-		}
-	} else if s.config.privateCurrent != nil && s.config.privateDial != nil {
-		appsConfig.ServeHTTP3 = func(serveCtx context.Context, session *native.Session, authorize func(context.Context, streamauth.Header) (string, error)) error {
-			return server.ServeNativePrivateHTTP3WithBindingDial(serveCtx, session, authorize, s.config.privateCurrent, s.config.privateDial, s.config.inspectorStore)
-		}
 	}
 	apps, err := nativesession.New(appsConfig)
 	if err != nil {
@@ -579,7 +559,7 @@ func (s *productionNativePeerService) supervise(ctx context.Context, generation 
 				generation.requestRefresh()
 			}
 			// A renewal, not a restart: falling through rebuilt the engine (new port, every open exec, ssh,
-			// terminal and inspect dropped) on each peer or inventory event, e.g. a preview being created.
+			// terminal and inspect dropped) on each peer or inventory event, e.g. a temporary tunnel being created.
 			continue
 		case <-identityCheck.C:
 			fingerprint, err := s.currentIdentityFingerprint()

@@ -4,9 +4,9 @@ List tunnels
 
 ### Synopsis
 
-List tunnels you can see: name, link, access and state (--json has the IDs). Filter with --q
+List tunnels you can see, temporary ones too: name, link, access and state (--json has the IDs). Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
---cursor and --limit (1-200, default 100). Previews are in pb preview list.
+--cursor and --limit (1-200, default 100). --state is live, paused or ended; ended ones are left out without it.
 
 JSON output is supported with --json.
 
@@ -18,7 +18,7 @@ pb tunnel list [flags]
 
 ```
   pb tunnel list
-  pb tunnel list --state active --limit 50
+  pb tunnel list --state paused --limit 50
   pb tunnel list --owner mine --json
 ```
 
@@ -45,5 +45,5 @@ pb tunnel list [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
+* [pb tunnel](pb_tunnel.md)	 - Share a local app, and manage every link you made
 

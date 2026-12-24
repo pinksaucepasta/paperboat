@@ -22,7 +22,7 @@ func TestBrowserTerminalBridgeFailureAndRecovery(t *testing.T) {
 	defer cancel()
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_bridge", fence); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestBrowserTerminalBridgeSendsMovedWhenTheRequestIsCanceled(t *testing.T) {
 	defer cancel()
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_moved", fence); err != nil {
 		t.Fatal(err)
@@ -247,7 +247,7 @@ func TestBrowserTerminalBridgeWaitsForAFrozenBrowser(t *testing.T) {
 	defer cancel()
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_frozen", fence); err != nil {
 		t.Fatal(err)
@@ -318,7 +318,7 @@ func TestBrowserTerminalBridgeTellsALaggingBrowserAndStaysUp(t *testing.T) {
 	defer cancel()
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_lag", fence); err != nil {
 		t.Fatal(err)
@@ -439,7 +439,7 @@ func TestBrowserTerminalBridgeDeliversTheHostsLastFrameBeforeTheClose(t *testing
 	defer cancel()
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_end", fence); err != nil {
 		t.Fatal(err)

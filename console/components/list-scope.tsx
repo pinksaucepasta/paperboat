@@ -15,7 +15,7 @@ export function useListScope(tabMachine?: Machine) {
   return { scope: tabMachine?.id ?? picked, machine: tabMachine ?? found }
 }
 
-/** Names the machine of a row that carries only its id (tunnels, previews); a placeholder until the machines are in. */
+/** Names the machine of a row that carries only its id (tunnels); a placeholder until the machines are in. */
 export function useMachineAlias() {
   const machines = useMachines()
   return function aliasOf(id: string): React.ReactNode {

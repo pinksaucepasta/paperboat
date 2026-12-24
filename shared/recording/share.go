@@ -7,7 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
-// Who opens a shared recording: the names previews and tunnels use for their viewer audience.
+// Who opens a shared recording: the names tunnels use for their viewer audience.
 const (
 	SharePublic = "public"          // anyone with the link
 	ShareEmails = "specific_emails" // people signed in with a verified address on the list

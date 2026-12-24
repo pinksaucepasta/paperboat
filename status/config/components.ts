@@ -26,8 +26,8 @@ export default {
     },
     {
       "id": "edges",
-      "name": "Previews & tunnels",
-      "note": "Public previews and tunnels, served by an edge in each region.",
+      "name": "Tunnels",
+      "note": "Public tunnels, served by an edge in each region.",
       "units": [],
       "nodes": { "role": "edge", "vantage": "cloudflare", "slowMs": 5000 }
     },
@@ -58,7 +58,7 @@ export default {
     {
       "id": "device_services",
       "name": "Services",
-      "note": "What only a signed-in machine sees: sign-in, exec, ssh, file send, ENV, previews and public tunnels.",
+      "note": "What only a signed-in machine sees: sign-in, exec, ssh, file send, ENV and public tunnels.",
       "admin": true,
       "units": [
         { "id": "api_auth", "name": "Signed-in read", "vantage": "@device", "slowMs": 8000, "line": true },
@@ -67,7 +67,7 @@ export default {
         { "id": "ssh", "name": "SSH", "vantage": "@device", "slowMs": 15000, "line": true },
         { "id": "send", "name": "Send", "vantage": "@device", "slowMs": 20000, "line": true },
         { "id": "env", "name": "ENV delivery", "vantage": "@device", "slowMs": 20000, "line": true },
-        { "id": "previews", "name": "Previews", "vantage": "@device", "slowMs": 15000, "line": true },
+        { "id": "temporary_tunnels", "name": "Temporary tunnels", "vantage": "@device", "slowMs": 15000, "line": true },
         { "id": "tunnel_url", "name": "Public tunnel", "vantage": "@device", "slowMs": 8000 }
       ]
     },

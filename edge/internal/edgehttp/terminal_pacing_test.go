@@ -125,7 +125,7 @@ func TestTerminalSessionsOfAWorkspaceShareOneCapBucket(t *testing.T) {
 		{Hostname: "a.runtime.example.test", Workspace: "personal:one", BytesPerSecond: 128 << 10, Terminal: true},
 		{Hostname: "b.runtime.example.test", Workspace: "personal:one", BytesPerSecond: 128 << 10, Terminal: true},
 		{Hostname: "c.runtime.example.test", Workspace: "personal:two", BytesPerSecond: 128 << 10, Terminal: true},
-		{Hostname: "preview.example.test", Workspace: "personal:one", BytesPerSecond: 1 << 10},
+		{Hostname: "tunnels.example.test", Workspace: "personal:one", BytesPerSecond: 1 << 10},
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -273,7 +273,7 @@ func TestCountedTerminalCountsWhatTheHostSends(t *testing.T) {
 			_, _, _ = conn.Read(r.Context())
 		}))
 		hub := NewBrowserTerminalHub()
-		identity := testEdgePreviewIdentity(1, 1)
+		identity := testEdgeLeaseIdentity(1, 1)
 		fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 		if err := hub.ActivateRoute("route_counted", fence); err != nil {
 			t.Fatal(err)

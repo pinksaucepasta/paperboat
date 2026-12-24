@@ -1,0 +1,87 @@
+package tunnelv1
+
+import (
+	"crypto/sha256"
+	"errors"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+)
+
+// A temporary tunnel has exactly one route and lives with its lease: everything only a lasting tunnel takes is refused.
+func TestTemporaryTunnelKeepsItsOneRouteOnPostgres(t *testing.T) {
+	f := newTRK07PostgresFixture(t)
+	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	id := "tunnel_temporary_" + f.suffix
+	leased := testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(testutil.EndpointID(id)) + ".tunnels.example.test", Account: account, Machine: host, Ready: true}
+	leased.Insert(t, f.database.SQL())
+	second := trk07RouteInput(f, account, host, id, "route_second_"+f.suffix, "second", "second-"+f.suffix+".example.test")
+	same := trk07RouteInput(f, account, host, id, leased.Route(), "renamed", "renamed-"+f.suffix+".example.test")
+	same.ExpectedGeneration = 1
+	name := "renamed"
+	for what, change := range map[string]func() error{
+		"a second route": func() error { _, err := f.repository.CreateResourceRoute(t.Context(), second); return err },
+		"another target": func() error { _, err := f.repository.PatchResourceRoute(t.Context(), same); return err },
+		"no route":       func() error { _, err := f.repository.DeleteResourceRoute(t.Context(), same); return err },
+		"another name": func() error {
+			_, err := f.repository.Patch(t.Context(), PatchRecord{OperationID: "op_patch_" + f.suffix, AuditEventID: "aud_patch_" + f.suffix, TunnelID: id, AccountID: account, Name: &name,
+				ExpectedGeneration: 1, IdempotencyKey: "patch:" + f.suffix, RequestHash: sha256.Sum256([]byte("patch")), ActorID: account, AuditActorID: account, ActorType: "user",
+				RequestID: "req_patch_" + f.suffix, CorrelationID: "corr_patch_" + f.suffix, Now: f.now})
+			return err
+		},
+	} {
+		if err := change(); !errors.Is(err, ErrTemporary) {
+			t.Errorf("%s: %v, want ErrTemporary", what, err)
+		}
+	}
+	var routes, generation int
+	if err := f.database.SQL().QueryRow(`SELECT (SELECT count(*) FROM paperboat.tunnel_routes WHERE tunnel_id=t.id AND deleted_at IS NULL),generation FROM paperboat.tunnels t WHERE id=$1`, id).Scan(&routes, &generation); err != nil || routes != 1 || generation != 1 {
+		t.Fatalf("%d routes at generation %d after refused changes, %v", routes, generation, err)
+	}
+}
+
+// Changing who can open a running temporary tunnel ends every browser sign-in the old mode admitted, leaves its lease to
+// the owner machine, and is audited once; setting the same mode does neither.
+func TestTemporaryTunnelAccessChangeEndsSignInsOnceOnPostgres(t *testing.T) {
+	f := newTRK07PostgresFixture(t)
+	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	id := "tunnel_temporary_access_" + f.suffix
+	leased := testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(testutil.EndpointID(id)) + ".tunnels.example.test", Account: account, Machine: host, AccessMode: AccessPrivate, Ready: true}
+	leased.Insert(t, f.database.SQL())
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.database.SQL().ExecContext(t.Context(), query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES('ts_'||$1::text,$2,'hash_'||$1::text,'csrf_'||$1::text,now()+interval '1 hour')`, id, account)
+	exec(`INSERT INTO paperboat.browser_access_sessions(grant_id,token_hash,account_id,hostname,resource_kind,resource_id,resource_generation,owner_fingerprint,owner_account_id,access_mode,trusted_session_id,trusted_session_version,trusted_session_expires_at,issued_at,last_seen_at,absolute_expires_at,expires_at,route_id,viewer_policy_generation)
+VALUES('grant_'||$1::text,sha256(convert_to($1::text,'UTF8')),$2,$3,'tunnel',$1,1,'session',$2,'private','ts_'||$1::text,1,now()+interval '1 hour',now(),now(),now()+interval '1 hour',now()+interval '1 hour',$4,1)`, id, account, leased.Host, leased.Route())
+	generation := int64(1)
+	set := func(mode, key string) {
+		t.Helper()
+		result, err := f.repository.Patch(t.Context(), PatchRecord{OperationID: "op_" + key + f.suffix, AuditEventID: "aud_" + key + f.suffix, TunnelID: id, AccountID: account, AccessMode: &mode,
+			ExpectedGeneration: generation, IdempotencyKey: key + f.suffix, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: account, ActorType: "user",
+			RequestID: "req_" + key + f.suffix, CorrelationID: "corr_" + key + f.suffix, Now: f.now})
+		if err != nil || result.Tunnel.AccessMode != mode {
+			t.Fatalf("access to %s: %q, %v", mode, result.Tunnel.AccessMode, err)
+		}
+		generation = result.Tunnel.Generation
+	}
+	want := func(what string, sessions, audits int) {
+		t.Helper()
+		var gotSessions, gotAudits, leases int
+		if err := f.database.SQL().QueryRow(`SELECT (SELECT count(*) FROM paperboat.browser_access_sessions WHERE resource_id=$1 AND revoked_at IS NULL),
+(SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='tunnel.access_changed'),
+(SELECT count(*) FROM paperboat.tunnel_leases WHERE tunnel_id=$1 AND end_reason IS NULL AND owner_session_id='session')`, id).Scan(&gotSessions, &gotAudits, &leases); err != nil {
+			t.Fatal(err)
+		}
+		if gotSessions != sessions || gotAudits != audits || leases != 1 {
+			t.Fatalf("%s: %d open sessions, %d audit events, %d live leases; want %d, %d, 1", what, gotSessions, gotAudits, leases, sessions, audits)
+		}
+	}
+	set(AccessPrivate, "same")
+	want("the same mode", 1, 0)
+	set(AccessTeam, "team")
+	want("a change", 0, 1)
+}

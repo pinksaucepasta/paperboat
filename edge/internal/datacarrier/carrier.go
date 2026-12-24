@@ -332,7 +332,7 @@ func (s *Server) openStream(openCtx, lifetimeCtx context.Context, open StreamOpe
 		return nil, err
 	}
 	// The stream ends with its carrier, not only with its caller: a session whose teardown stalls must not
-	// leave a visitor reading a dead carrier (preview gets the same from its admission lease).
+	// leave a visitor reading a dead carrier (temporary tunnel gets the same from its admission lease).
 	lifetime, cancel := context.WithCancel(lifetimeCtx)
 	stopCarrier := context.AfterFunc(s.ctx, cancel)
 	stream := wrapStream(raw, lifetime, func() { stopCarrier(); cancel(); s.releasePermit() }, open)

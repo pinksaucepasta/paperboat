@@ -8,7 +8,7 @@ import (
 )
 
 // Captures show requests as they were sent, like ngrok's inspector (user
-// decision 2026-10-23): only people allowed to inspect a preview read them,
+// decision 2026-10-23): only people allowed to inspect a temporary tunnel read them,
 // so headers, query strings and bodies are kept in full. This file only
 // bounds what is stored.
 

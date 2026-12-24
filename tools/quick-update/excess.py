@@ -5,7 +5,7 @@
 # (pre/post max) is as high as the in-window excess: then the probe cannot tell, and the row is UNRESOLVED (never PASS).
 #  - request loops (exec, ssh_connect, send): value = that call's own latency, so a loop's cadence
 #    (exec_stdin_large starts one every 10 s) is never counted as a pause;
-#  - streams (exec_long, ssh_stream, term_cli, term_web) and the HTTP fetch loops (preview, tunnel): value = gap
+#  - streams (exec_long, ssh_stream, term_cli, term_web) and the HTTP fetch loops (temporary tunnel, tunnel): value = gap
 #    between consecutive successful markers/fetches, i.e. the outage between the last success before a pause and
 #    the first one after it; a failed or timed-out fetch only makes the gap longer (and counts as a failure).
 # send: a 64 KiB file every second; only sends overlapping the window are scored, by their own latency (`pb send`
@@ -13,8 +13,8 @@
 # throughput check: it fails only on failures and reports MB/s before the window and its lowest inside it.
 import json,sys,datetime,pathlib,collections
 LO,HI,LIMIT=2.0,10.0,1.0
-FEATS=['exec_short','exec_long','exec_stdin','exec_stdin_large','ssh_stream','ssh_connect','send','send_big','preview','tunnel','term_cli','term_web']
-STREAMS={'exec_long','ssh_stream','term_cli','term_web','preview','tunnel'}
+FEATS=['exec_short','exec_long','exec_stdin','exec_stdin_large','ssh_stream','ssh_connect','send','send_big','temporary','tunnel','term_cli','term_web']
+STREAMS={'exec_long','ssh_stream','term_cli','term_web','temporary','tunnel'}
 iso=lambda s:datetime.datetime.fromisoformat(s.strip()).timestamp()
 hms=lambda t:datetime.datetime.fromtimestamp(t,datetime.timezone.utc).strftime('%H:%M:%S.%f')[:-3]
 

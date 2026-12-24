@@ -35,7 +35,7 @@ func TestBandwidthHistoryExpiresInBatchesWithoutNewReportsPostgres(t *testing.T)
 	cfg := config.Default().Retention
 	cfg.Batch = 2
 	const historyWindow = 90 * 24 * time.Hour
-	if _, err := store.Pool().Exec(ctx, `SELECT paperboat.record_bandwidth('bandwidth_retention_'||g,$1,'preview','preview','preview','','','','edge','managed','','',g,0,stamp,stamp,NULL)
+	if _, err := store.Pool().Exec(ctx, `SELECT paperboat.record_bandwidth('bandwidth_retention_'||g,$1,'tunnel','tunnel','tunnel','','','','edge','managed','','',g,0,stamp,stamp,NULL)
  FROM generate_series(1,6) g CROSS JOIN LATERAL
  (SELECT now()-make_interval(secs=>$2::float8)+CASE WHEN g<6 THEN '-1 hour' ELSE '1 hour' END::interval stamp) v`,
 		workspace, historyWindow.Seconds()); err != nil {

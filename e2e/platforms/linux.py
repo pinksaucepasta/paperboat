@@ -309,8 +309,7 @@ true
         # command to re-run (`sudo -- /usr/local/bin/pb uninstall ...`, cli/internal/adminclient Command), so run that,
         # with the harness user's passwordless sudo every other host command here already uses. This is also what a
         # row's own uninstall step (G-26) and cleanup's uninstall check both judge.
-        return self.sh('if [ -x /usr/local/bin/pb ]; then sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" '
-                       '--hostname "$(hostname)" --json; fi', timeout=600)
+        return self.sh('if [ -x /usr/local/bin/pb ]; then sudo -n -- /usr/local/bin/pb uninstall --yes --json; fi', timeout=600)
 
     PURGE = r'''
 for u in $(sudo -n systemctl list-unit-files 'paperboat*' --no-legend 2>/dev/null | awk '{print $1}'); do sudo -n systemctl disable --now "$u"; done

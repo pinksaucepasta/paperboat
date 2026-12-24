@@ -56,7 +56,7 @@ func TestTheCoreServerIncludesEverythingAndRefusesTheFullServersDatabasePostgres
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
 	answers := func() (entitled, gated bool) {
 		t.Helper()
-		if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.team_paid_entitled($1),paperboat.workspace_navigation_gated('preview','p',$2,NULL)`, team, owner).Scan(&entitled, &gated); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.team_paid_entitled($1),paperboat.workspace_navigation_gated('tunnel','p',$2,NULL)`, team, owner).Scan(&entitled, &gated); err != nil {
 			t.Fatal(err)
 		}
 		return entitled, gated

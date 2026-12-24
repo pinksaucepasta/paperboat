@@ -118,7 +118,7 @@ type request struct {
 	Handoff bool `json:"handoff,omitempty"`
 	// Domains is the complete set of private domains of the daemon's workspace ("private_domains").
 	Domains []string `json:"domains,omitempty"`
-	// PAC is the private-preview PAC this daemon's browser gets from the guard's PAC endpoint ("preview_pac");
+	// PAC is the private-tunnel PAC this daemon's browser gets from the guard's PAC endpoint ("tunnel_pac");
 	// empty withdraws it.
 	PAC string `json:"pac,omitempty"`
 }

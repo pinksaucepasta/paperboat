@@ -8,7 +8,7 @@ import (
 )
 
 // IngressURL is the runtime route's address: Paperboat's own hostname for the machine, whatever the workspace's edge
-// mode. Browser terminals and the rest of the runtime route (file inbox, preview dispatch) never use a customer-run
+// mode. Browser terminals and the rest of the runtime route (file inbox, tunnel dispatch) never use a customer-run
 // edge, so a self-hosted-only workspace is reached the same way through its machine's managed carrier.
 func IngressURL(ctx context.Context, database *db.DB, environmentID, publicHost string) (string, error) {
 	found, err := IngressURLs(ctx, database, map[string]string{environmentID: publicHost})

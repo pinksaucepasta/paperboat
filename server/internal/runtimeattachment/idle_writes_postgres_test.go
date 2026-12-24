@@ -47,7 +47,7 @@ func TestUnchangedAttachmentWritesNoRowsOnPostgres(t *testing.T) {
 		t.Fatal("missing backup admission")
 	}
 	assertLifetime(*first.Backup, before)
-	pulled, err := f.service.Pull(f.ctx, f.edge, nil)
+	pulled, err := pull(f.service, f.ctx, f.edge, nil)
 	if err != nil || len(pulled) != 1 {
 		t.Fatalf("pull admissions = %d, err = %v", len(pulled), err)
 	}
@@ -118,7 +118,7 @@ func TestUnchangedAttachmentWritesNoRowsOnPostgres(t *testing.T) {
 	if err != nil || !again.Admission.ExpiresAt.Equal(renewed.Admission.ExpiresAt) || xmins() != renewable {
 		t.Fatalf("a renewed attachment was written again: %+v %v", again.Admission, err)
 	}
-	if pulled, err = f.service.Pull(f.ctx, f.edge, nil); err != nil || len(pulled) != 1 {
+	if pulled, err = pull(f.service, f.ctx, f.edge, nil); err != nil || len(pulled) != 1 {
 		t.Fatalf("pull after the renewal = %d, err = %v", len(pulled), err)
 	}
 	assertLifetime(pulled[0], before)
@@ -161,7 +161,7 @@ func TestConnectedCarrierNeedsNoRenewalOnPostgres(t *testing.T) {
 	if _, err := f.service.Attach(f.ctx, f.proof, changed); err != nil || remaining() < 24*time.Hour {
 		t.Fatalf("a rewritten connected carrier ends in %v: %v", remaining(), err)
 	}
-	if pulled, err := f.service.Pull(f.ctx, f.edge, nil); err != nil || len(pulled) != 1 || time.Until(pulled[0].ExpiresAt) > 10*time.Minute {
+	if pulled, err := pull(f.service, f.ctx, f.edge, nil); err != nil || len(pulled) != 1 || time.Until(pulled[0].ExpiresAt) > 10*time.Minute {
 		t.Fatalf("the edge's own deadline must stay short: %+v %v", pulled, err)
 	}
 	report(false)

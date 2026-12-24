@@ -150,10 +150,7 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		}
 		return f.send(tray.Message{Copy: command})
 	case tray.ActionTerminal:
-		f.mu.Lock()
-		workspace := f.workspace
-		f.mu.Unlock()
-		return f.openConsole("/terminals/new", url.Values{"machine": {target}, "workspace": {workspace}})
+		return f.openMachineTerminal(target)
 	case tray.ActionMachinePage:
 		return f.openConsole("/machines/"+url.PathEscape(target), nil)
 	case tray.ActionMachines:
@@ -212,6 +209,27 @@ func (f *trayFeed) openConsole(path string, query url.Values) error {
 	}
 	return f.openWeb(link)
 }
+
+// openMachineTerminal runs pb connect in a terminal window; the Console's terminal is opened only where this desktop
+// has no terminal program.
+func (f *trayFeed) openMachineTerminal(machineID string) error {
+	f.mu.Lock()
+	machines, workspace := f.state.Machines, f.workspace
+	f.mu.Unlock()
+	for _, machine := range machines {
+		if machine.ID != machineID {
+			continue
+		}
+		err := f.deps.terminal([]string{envHookExecutable(), "connect", "--", machine.Alias})
+		if !errors.Is(err, errNoTerminal) {
+			return err
+		}
+		return f.openConsole("/terminals/new", url.Values{"machine": {machineID}, "workspace": {workspace}})
+	}
+	return errors.New("that machine is no longer in this workspace")
+}
+
+var errNoTerminal = errors.New("no terminal program was found")
 
 // sshCommand is the command that reaches a machine with the managed SSH configuration (`pb ssh` before it is set up).
 func (f *trayFeed) sshCommand(machineID string) (string, error) {

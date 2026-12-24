@@ -44,6 +44,7 @@
         "connector_session_id": "session_26488b4e-2bbe-4f4e-b50a-2ac6591c04a2",
         "route_id": "route_tunnelep_225354727613071"
       },
+      "temporary": false,
       "tunnel_id": "tunnelep_225354727613071_route",
       "resource_id": "tunnelep_225354727613071",
       "viewer_policy_generation": 3,

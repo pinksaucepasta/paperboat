@@ -57,6 +57,8 @@ type PrivateAccessStreamBridgeConfig struct {
 	Clock       func() time.Time
 	// Maintenance ends every stream when it goes on.
 	Maintenance *maintenance.State
+	// Changes tells open streams that access to their route changed.
+	Changes *AccessChanges
 }
 
 type PrivateAccessStreamBridge struct {
@@ -69,6 +71,7 @@ type PrivateAccessStreamBridge struct {
 	idleTimeout      time.Duration
 	clock            func() time.Time
 	maintenance      *maintenance.State
+	changes          *AccessChanges
 }
 
 func NewPrivateAccessStreamBridge(config PrivateAccessStreamBridgeConfig) (*PrivateAccessStreamBridge, error) {
@@ -90,7 +93,7 @@ func NewPrivateAccessStreamBridge(config PrivateAccessStreamBridgeConfig) (*Priv
 	if config.Clock == nil {
 		config.Clock = func() time.Time { return time.Now().UTC() }
 	}
-	return &PrivateAccessStreamBridge{onFailure: config.OnFailure, authorizer: config.Authorizer, target: config.Target, maximum: config.MaximumStreams, authorizeTimeout: config.AuthorizeTimeout, openTimeout: config.OpenTimeout, idleTimeout: config.IdleTimeout, clock: config.Clock, maintenance: config.Maintenance}, nil
+	return &PrivateAccessStreamBridge{onFailure: config.OnFailure, authorizer: config.Authorizer, target: config.Target, maximum: config.MaximumStreams, authorizeTimeout: config.AuthorizeTimeout, openTimeout: config.OpenTimeout, idleTimeout: config.IdleTimeout, clock: config.Clock, maintenance: config.Maintenance, changes: config.Changes}, nil
 }
 
 func (b *PrivateAccessStreamBridge) Serve(ctx context.Context, server *datacarrier.Server) error {
@@ -229,7 +232,9 @@ func (b *PrivateAccessStreamBridge) serveStream(parent context.Context, stream *
 	defer stopStream()
 	stopTarget := lease.Bind(target)
 	defer stopTarget()
-	stopWatch := lease.Poll(func(check context.Context) error {
+	notices, stopNotices := b.changes.watch(open.Request.RouteID)
+	defer stopNotices()
+	stopWatch := lease.PollNotified(notices, func(check context.Context) error {
 		next, e := b.authorizer.RevalidatePrivateAccessGrant(check, open.Grant, open.Request, decision.DecisionID)
 		if errors.Is(e, control.ErrPrivateAccessGrantForbidden) || errors.Is(e, control.ErrPrivateAccessGrantUnauthorized) && (next.Reason == "machine_revoked" || next.Reason == "identity_invalid") {
 			return runtimeadmission.ErrRevoked
@@ -344,7 +349,7 @@ func (t PrivateAccessHTTPTarget) OpenPrivateAccessTarget(ctx context.Context, re
 		return nil, ErrPrivateAccessStreamInvalid
 	}
 	var token uint64
-	if request.ResourceKind == "tunnel" || request.ResourceKind == "preview" {
+	if request.ResourceKind == "tunnel" {
 		d, ok := ctx.Value(privateIngressDecisionKey{}).(*connectorprotocol.IngressDecision)
 		if !ok || d == nil {
 			_ = connection.Close()

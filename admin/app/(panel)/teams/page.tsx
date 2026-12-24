@@ -1,5 +1,8 @@
 "use client"
 
+import { useState } from "react"
+import { NewTeam } from "@/components/customers/accounts"
+import { Button } from "@/components/ui/button"
 import { ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
 import { DataTable, Name } from "@/components/data-table"
@@ -27,6 +30,8 @@ const banAction = (t: Team): RowAction[] => {
 export default function TeamsPage() {
   const admin = useCan("admin")
   const sells = useFeature("billing")
+  const own = useFeature("own_accounts")
+  const [creating, setCreating] = useState(false)
   const [typed, setQ, q] = useUrlSearch("q")
   const [state, setState] = useUrlParam("state")
   const list = useCursorList<Data<"/v1/admin/teams">>("/v1/admin/teams", { q, state })
@@ -37,7 +42,14 @@ export default function TeamsPage() {
           search={{ value: typed, onChange: setQ, placeholder: "Search by team or owner" }}
           filters={[{ key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { active: "Active", ...(sells && { unpaid: "Payment failed" }), banned: "Banned", deleted: "Deleted" } }]}
           summary={list.data && `${formatCount(list.data.total)}${list.data.total_capped ? "+" : ""} teams`}
-        />
+        >
+          {own && admin && (
+            <Button size="lg" onClick={() => setCreating(true)}>
+              Create team
+            </Button>
+          )}
+        </ListToolbar>
+        {creating && <NewTeam open onOpenChange={setCreating} />}
         <DataTable
           what="the teams"
           list={list}

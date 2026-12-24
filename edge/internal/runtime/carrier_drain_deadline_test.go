@@ -41,7 +41,7 @@ func (s openableCarrierSession) OpenStream(context.Context) (datacarrier.StreamL
 	return local, nil
 }
 
-// An edge drain (SIGTERM, pbh stop) keeps a carrier stream (a preview's websocket) open until it ends within the
+// An edge drain (SIGTERM, pbh stop) keeps a carrier stream (a temporary tunnel's websocket) open until it ends within the
 // deadline; one still open at the deadline is cut with its carrier and the edge logs why and how many.
 func TestCarrierDrainWaitsForOpenStreamsAndNamesTheOnesItCuts(t *testing.T) {
 	for _, end := range []string{"stream ends", "deadline"} {

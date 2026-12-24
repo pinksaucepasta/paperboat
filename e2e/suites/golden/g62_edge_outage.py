@@ -1,4 +1,4 @@
-"""G-62: a public preview and a public tunnel keep serving from their last good ingress decisions while
+"""G-62: a public temporary tunnel and a public tunnel keep serving from their last good ingress decisions while
 their edge is cut off the control server for 100 s (F21-17), stay served after it returns, and drop only
 when each is deleted.
 
@@ -61,14 +61,14 @@ def gone_status(url, want=404):
     return probe
 
 
-@golden('G-62', title='Edge cut off the control server: preview and tunnel serve last-good decisions, drop only on delete',
+@golden('G-62', title='Edge cut off the control server: temporary and lasting tunnel serve last-good decisions, drop only on delete',
         platforms=(P.LINUX,),
         asserts=['a release-region edge reporting to the configured API is found, and only it is cut (tagged DROP rules '
                  'in its container\'s network namespace, lifted by this cell or by the edge host\'s dead-man timer)',
-                 'for 100 s with the control server unreachable, the preview and the tunnel answer 200 with the origin '
+                 'for 100 s with the control server unreachable, the temporary tunnel and the tunnel answer 200 with the origin '
                  'marker on every sample, and the cut\'s own rules drop packets (the cut was real)',
                  'for 60 s after the control connection returns, both still answer 200 with the marker on every sample',
-                 'deleting the preview settles it on 404 within 60 s while the tunnel keeps serving; deleting the tunnel '
+                 'deleting the temporary tunnel settles it on 404 within 60 s while the tunnel keeps serving; deleting the tunnel '
                  'settles it on 404 too'],
         timeout=1800, needs=['account', 'devices:1'],
         breaks={'edge-not-cut': 'the DROP rules name a TEST-NET address instead of the control server, so the edge is '
@@ -89,18 +89,18 @@ def run(t):
         t.note('edges_reporting_to_api', len(here))
     marker = f'PB_G62_{t.unique("body")}'
     urls = {}
-    live = {'preview': [], 'tunnel': []}
-    t.cleanup(lambda: live['preview'] and machine.pb('preview', 'delete', live['preview'][0], timeout=90),
-              'delete the preview')
+    live = {'temporary': [], 'tunnel': []}
+    t.cleanup(lambda: live['temporary'] and machine.pb('tunnel', 'delete', live['temporary'][0], timeout=90),
+              'delete the temporary')
     t.cleanup(lambda: live['tunnel'] and tunnel_row.confirmed(t, machine, 'tunnel', 'delete', live['tunnel'][0]),
               'delete the tunnel')
     with t.setup('a local web server on the machine'):
         port = machine.serve_http(marker)
-    with t.step('a preview and a public tunnel serve'):
-        preview = common.pb_json(t, machine, 'preview', str(port), '--background', '--ttl', '30m', '--json', timeout=180)
-        live['preview'].append(preview['id'])
-        urls['preview'] = (preview.get('url') or preview.get('endpoint') or '').rstrip('/') + '/'
-        t.check(urls['preview'].startswith('https://'), f'pb preview gave no https address: {sorted(preview)}')
+    with t.step('a temporary tunnel and a public tunnel serve'):
+        temporary = common.pb_json(t, machine, 'tunnel', str(port), '--background', '--ttl', '30m', '--json', timeout=180)
+        live['temporary'].append(temporary['id'])
+        urls['temporary'] = (temporary.get('url') or temporary.get('stable_endpoint') or '').rstrip('/') + '/'
+        t.check(urls['temporary'].startswith('https://'), f'pb tunnel gave no https address: {sorted(temporary)}')
         created = common.pb_json(t, machine, 'tunnel', 'create', t.unique('g62tun'), '--port', str(port),
                                  '--ttl', '1h', '--wait', '--timeout', '90s', '--json', timeout=180)
         live['tunnel'].append(created['tunnel']['id'])
@@ -140,7 +140,7 @@ def run(t):
     t.cleanup(lift, f'lift the {edge.region} edge cut')
     with t.step(f'the {edge.region} edge is cut off the control server for {OUTAGE_SECONDS} s', independent=True):
         undo.append(E.apply_cut(t, edge, netns, parsed.port or 443, address, tag))
-    with t.step('preview and tunnel keep serving last-good decisions during the outage', independent=True):
+    with t.step('temporary and lasting tunnel keep serving last-good decisions during the outage', independent=True):
         seen = watch(served, list(urls.values()), OUTAGE_SECONDS)
         problems = served_problems(seen, 'during the control outage')
         t.check(not problems, '; '.join(problems))
@@ -151,14 +151,14 @@ def run(t):
     with t.step('the control connection is restored', independent=True):
         lift()
         t.check(tag not in E.rules_of(edge, netns), f'the {edge.region} edge still carries this run\'s DROP rules')
-    with t.step(f'preview and tunnel serve for {RECOVERY_SECONDS} s after control returns', independent=True):
+    with t.step(f'temporary and lasting tunnel serve for {RECOVERY_SECONDS} s after control returns', independent=True):
         seen = watch(served, list(urls.values()), RECOVERY_SECONDS)
         problems = served_problems(seen, 'after the control server is back')
         t.check(not problems, '; '.join(problems))
-    with t.step('deleting the preview drops it on the edge and leaves the tunnel serving', independent=True):
-        common.pb_json(t, machine, 'preview', 'delete', live['preview'][0], '--json', timeout=90)
-        live['preview'].clear()
-        t.wait_until(gone_status(urls['preview']), DROP_BOUND, 'the deleted preview to answer 404', interval=2)
+    with t.step('deleting the temporary tunnel drops it on the edge and leaves the tunnel serving', independent=True):
+        common.pb_json(t, machine, 'tunnel', 'delete', live['temporary'][0], '--json', timeout=90)
+        live['temporary'].clear()
+        t.wait_until(gone_status(urls['temporary']), DROP_BOUND, 'the deleted temporary tunnel to answer 404', interval=2)
         t.wait_until(common.serves(urls['tunnel'], marker), 30, 'the tunnel to keep serving', interval=2)
     with t.step('deleting the tunnel drops it on the edge', independent=True):
         tunnel_row.confirmed(t, machine, 'tunnel', 'delete', live['tunnel'][0])

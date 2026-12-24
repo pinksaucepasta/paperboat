@@ -77,3 +77,12 @@ func TestVersionNamesTheSourceCommit(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminLinkIsOnlyForAServerWithItsOwnAccounts(t *testing.T) {
+	before := edition
+	t.Cleanup(func() { edition = before })
+	edition = app.Edition{Parts: func(app.Core) (app.Parts, error) { return app.Parts{}, nil }}
+	if err := runAdminLink(nil, &bytes.Buffer{}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "operator-setup-token") {
+		t.Fatalf("%v", err)
+	}
+}

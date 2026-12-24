@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 )
 
 // ProbePorts is the fixed short list a published host is checked on (CONTRACT v1.2): common services only, never a
@@ -88,12 +89,9 @@ func NewProber() Prober {
 		Interfaces: InterfacePrefixes, Dial: (&net.Dialer{}).DialContext}
 }
 
-// Probe resolves host (an IP literal or the DNS name of a published host service) on this machine, refuses it when
-// any answer fails the LAN dialer's checks, then tries every port in ProbePorts on the first answer: at most 16 at a
-// time, 1.5 s per port, 10 s in all. It returns the open TCP and UDP ports in ascending order.
-func (p Prober) Probe(ctx context.Context, host string) (open, udp []int, err error) {
-	ctx, cancel := context.WithTimeout(ctx, probeTotal)
-	defer cancel()
+// resolve is the address of host (an IP literal or a DNS name) on this machine, refused when any of its answers is
+// one the LAN dialer never connects to.
+func (p Prober) resolve(ctx context.Context, host string) (netip.Addr, error) {
 	var addrs []netip.Addr
 	if literal, err := netip.ParseAddr(host); err == nil {
 		addrs = []netip.Addr{literal}
@@ -102,21 +100,65 @@ func (p Prober) Probe(ctx context.Context, host string) (open, udp []int, err er
 		addrs, err = p.Lookup(resolveCtx, host)
 		stop()
 		if err != nil || len(addrs) == 0 {
-			return nil, nil, fmt.Errorf("resolve %s on this machine: %w", host, errors.Join(err, ErrRefusedTarget))
+			return netip.Addr{}, fmt.Errorf("resolve %s on this machine: %w", host, errors.Join(err, ErrRefusedTarget))
 		}
 	} else {
-		return nil, nil, fmt.Errorf("%w: %q is not an IP address or a host name", ErrRefusedTarget, host)
+		return netip.Addr{}, fmt.Errorf("%w: %q is not an IP address or a host name", ErrRefusedTarget, host)
 	}
 	own, err := p.Interfaces()
 	if err != nil {
-		return nil, nil, err
+		return netip.Addr{}, err
 	}
 	for _, addr := range addrs {
 		if reason := Refused(addr, own); reason != "" {
-			return nil, nil, fmt.Errorf("%w: %s is %s", ErrRefusedTarget, addr, reason)
+			return netip.Addr{}, fmt.Errorf("%w: %s is %s", ErrRefusedTarget, addr, reason)
 		}
 	}
-	target := addrs[0].Unmap()
+	return addrs[0].Unmap(), nil
+}
+
+// Up reports whether host answers at all: a TCP connection to one of ports or ProbePorts that opens, or that the host
+// itself refuses.
+func (p Prober) Up(ctx context.Context, host string, ports []int) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeResolve+probePortTimeout)
+	defer cancel()
+	target, err := p.resolve(ctx, host)
+	if err != nil {
+		return false, err
+	}
+	try := slices.Concat(ports, ProbePorts)
+	slices.Sort(try)
+	try = slices.Compact(try)
+	answered := make(chan bool, len(try))
+	for _, port := range try {
+		go func() {
+			dialCtx, stop := context.WithTimeout(ctx, probePortTimeout)
+			defer stop()
+			conn, err := p.Dial(dialCtx, "tcp", netip.AddrPortFrom(target, uint16(port)).String())
+			if err == nil {
+				_ = conn.Close()
+			}
+			answered <- err == nil || neterr.Refused(err)
+		}()
+	}
+	for range try {
+		if <-answered {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Probe resolves host (an IP literal or the DNS name of a published host service) on this machine, refuses it when
+// any answer fails the LAN dialer's checks, then tries every port in ProbePorts on the first answer: at most 16 at a
+// time, 1.5 s per port, 10 s in all. It returns the open TCP and UDP ports in ascending order.
+func (p Prober) Probe(ctx context.Context, host string) (open, udp []int, err error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTotal)
+	defer cancel()
+	target, err := p.resolve(ctx, host)
+	if err != nil {
+		return nil, nil, err
+	}
 	var mu sync.Mutex
 	slots := make(chan struct{}, probeConcurrency)
 	var wg sync.WaitGroup

@@ -93,7 +93,7 @@
   }
 
   const idPrefix =
-    /^(machine|tunnel|preview|user|session|team|domain|route|connector|environment|operation|request|support|file|edge|op|evt|inv)_/
+    /^(machine|tunnel|user|session|team|domain|route|connector|environment|operation|request|support|file|edge|op|evt|inv)_/
   const hidden = "code, pre, input, textarea, script, style, [class*=font-mono], [data-allow-raw], svg"
   const visibleText = () => {
     const root = document.querySelector("main")

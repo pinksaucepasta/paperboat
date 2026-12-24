@@ -44,9 +44,6 @@ func TestTheConsoleAndTheAdminPanelAreServedOnlyWhereTheyRun(t *testing.T) {
 		if strings.Contains(strings.Join(args, " "), key) || !slices.Contains(args, "HOSTNAME=127.0.0.1") || !slices.Contains(args, "PORT="+p.ports[1]) {
 			t.Errorf("%s: %v", p.role, args)
 		}
-		if p.role == "admin" && slices.Contains(args, "--env-file") {
-			t.Error("the admin panel got the console's key")
-		}
 	}
 }
 
@@ -54,5 +51,20 @@ func TestTheFileStorageHasItsOwnName(t *testing.T) {
 	c := ServerConfig{Domain: "boat.example.test", Storage: true}
 	if sites := webSites(c, t.TempDir(), nil); !strings.Contains(sites, "files.boat.example.test {") || !strings.Contains(sites, "reverse_proxy "+storageS3) || !slices.Contains(c.Hosts(), c.FilesHost()) {
 		t.Errorf("%q", sites)
+	}
+}
+
+// The server takes a visitor's address only from pages that hold the key: without it everyone counts as this machine.
+func TestBothPagesGetTheClientAddressKey(t *testing.T) {
+	dir := t.TempDir()
+	c := ServerConfig{Domain: "boat.example.test", Images: ServerImages{Console: "console:1", Admin: "admin:1"}}
+	parts := c.webParts(dir)
+	if len(parts) != 2 {
+		t.Fatalf("parts: %v", parts)
+	}
+	for _, p := range parts {
+		if args := strings.Join(p.env, " "); !strings.Contains(args, "--env-file "+webEnvFile(dir)) {
+			t.Fatalf("%s runs without the key: %s", p.role, args)
+		}
 	}
 }

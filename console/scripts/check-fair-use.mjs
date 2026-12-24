@@ -106,7 +106,7 @@ const api = createServer((request, response) => {
       role: "user",
       workos_subject: "sub_1",
     },
-    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] },
+    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] },
     "billing/workspaces/personal": billing(),
     usage: usage(),
     machines: { items: [], pagination: PAGE, total: 0, next_cursor: "" },

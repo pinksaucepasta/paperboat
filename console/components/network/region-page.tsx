@@ -4,11 +4,15 @@ import { HardDrivesIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/reac
 import { useRouter } from "next/navigation"
 import { managesWorkspace, useApiQuery, useWorkspace } from "@/lib/api"
 import { regionsQuery, regionState, regionStateLabel, scopeOf, serversQuery, type Region } from "@/lib/network"
+import { serverState } from "@/lib/selfhost"
+import { useNow } from "@/lib/use-now"
 import { useShellState } from "@/lib/use-shell-state"
-import { AddServerDialog } from "@/components/network/add-server-dialog"
 import { RemoveRegionAction, RenameRegionDialog } from "@/components/network/region-dialogs"
-import { ServerPanel } from "@/components/network/server-panel"
+import { NodeShare } from "@/components/network/node-sharing"
+import { RemovedServerDialog, RemoveServer, useSelfhost } from "@/components/network/selfhost"
 import { ServerTable } from "@/components/network/server-table"
+import { AddServerDialog } from "@/components/selfhost/add-dialog"
+import { ServerPanel } from "@/components/selfhost/server-panel"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
@@ -25,8 +29,11 @@ export function RegionPage({ id }: { id?: string }) {
   const workspace = useWorkspace()
   const scope = scopeOf(workspace)
   const manage = managesWorkspace(workspace)
+  const source = useSelfhost(workspace)
+  const now = useNow()
   const [dialog, setDialog] = useShellState<"rename" | "remove" | "add" | undefined>("network/region-page.tsx:dialog")
   const [open, setOpen] = useShellState("network/region-page.tsx:server", "")
+  const [removed, setRemoved] = useShellState("network/region-page.tsx:removed", "")
   const enabled = Boolean(workspace) && id !== undefined
   const regions = useApiQuery({ ...regionsQuery(scope), enabled })
   const all = useApiQuery({ ...serversQuery(scope), enabled })
@@ -41,7 +48,7 @@ export function RegionPage({ id }: { id?: string }) {
   const add = manage && (
     <Button size="lg" onClick={() => setDialog("add")}>
       <PlusIcon data-icon="inline-start" />
-      Add server
+      Add node
     </Button>
   )
 
@@ -88,10 +95,10 @@ export function RegionPage({ id }: { id?: string }) {
         )}
         {(region || loading) && (
           <section className="flex flex-col gap-3">
-            <SectionHeading title="Servers" action={servers.length > 0 && add} />
+            <SectionHeading title="Nodes" action={servers.length > 0 && add} />
             {all.isError && !all.data ? (
               <LoadError
-                what="your servers"
+                what="your nodes"
                 error={all.error}
                 retry={() => all.refetch()}
                 instead={<ServerTable servers={[]} loading />}
@@ -104,10 +111,10 @@ export function RegionPage({ id }: { id?: string }) {
                   <EmptyMedia variant="icon">
                     <HardDrivesIcon />
                   </EmptyMedia>
-                  <EmptyTitle>No servers yet</EmptyTitle>
+                  <EmptyTitle>No nodes yet</EmptyTitle>
                   <EmptyDescription>
                     {manage
-                      ? "Add a Linux server with a public IP address. You run one line on it and choose here what it does: serve your tunnels, relay your connections, or both."
+                      ? "Add a Linux machine with a public IP address as a node. You run one line on it and choose here what it does: serve your tunnels, relay your connections, or both."
                       : "An owner or admin of the team can add one."}
                   </EmptyDescription>
                 </EmptyHeader>
@@ -120,7 +127,7 @@ export function RegionPage({ id }: { id?: string }) {
           <DangerZone>
             <DangerRow
               title="Remove region"
-              description="Only a region with no servers that no workspace uses can be removed."
+              description="Only a region with no nodes that no workspace uses can be removed."
               action="Remove"
               onAction={() => region && setDialog("remove")}
             />
@@ -133,20 +140,34 @@ export function RegionPage({ id }: { id?: string }) {
           {selected && (
             <ServerPanel
               key={selected.server_id}
+              source={source}
               server={selected}
               servers={all.data ?? []}
-              workspace={workspace}
-              onRemoved={() => setOpen("")}
+              status={serverState(selected, now)}
+              share={<NodeShare scope={scope} server={selected} />}
+              remove={
+                <RemoveServer
+                  source={source}
+                  scope={scope}
+                  server={selected}
+                  servers={all.data ?? []}
+                  onRemoved={() => {
+                    setOpen("")
+                    setRemoved(selected.name)
+                  }}
+                />
+              }
             />
           )}
         </SheetContent>
       </Sheet>
+      {removed && <RemovedServerDialog name={removed} onClose={() => setRemoved("")} />}
       {region && dialog === "rename" && (
         <RenameRegionDialog scope={scope} region={region} onClose={() => setDialog(undefined)} />
       )}
       {region && workspace && all.data && dialog === "add" && (
         <AddServerDialog
-          workspace={workspace}
+          source={source}
           region={region}
           servers={all.data}
           onClose={() => setDialog(undefined)}

@@ -31,7 +31,7 @@ afterEach(() => (globalThis.fetch = realFetch))
 const issued = {
   transaction_id: "t",
   handoff: "bah_test",
-  callback_origin: "https://preview.example.test",
+  callback_origin: "https://quiet-river.tunnel.example.test",
   expires_at: "2026-12-15T15:31:00Z",
   denied: false,
 }

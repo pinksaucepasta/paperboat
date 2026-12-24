@@ -34,7 +34,7 @@ requests, or the workspace.
 
 Admin panel, Settings, Emergency (`internal/breakglass`). It rotates what the server can rotate in one staged run
 and signs everyone out. Keys held in server configuration are deployed ahead, by the steps above and below; the
-preview refuses to start until they are, and says which are missing:
+temporary tunnel refuses to start until they are, and says which are missing:
 
 - mint signing keys: the new key as the active one beside the old one (Planned rotation, steps 1-3);
 - `PAPERBOAT_SESSION_KEYS`: the new key first, the old one kept;

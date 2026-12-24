@@ -7,7 +7,7 @@ the only process manager: it checks the state tree, enrolls the machine on the f
 user that started it: root in a stock container, or uid N in a container run with `--user N`. There is no
 separate service account. It also does what a service install gives hostd: it publishes the session owner
 descriptor, runs the session owner as a child and serves hostd's start request for it with the updater's code. Hostd owns managed SSH channels, file
-transfers, previews and live relay or direct streams; the session owner holds the terminal PTYs. There is no in-container updater: a new version is a new
+transfers, temporary tunnels and live relay or direct streams; the session owner holds the terminal PTYs. There is no in-container updater: a new version is a new
 image or binary and a restart.
 
 Any Linux container works: install `pb` with the one-liner (on a machine without systemd it only

@@ -8,20 +8,17 @@ import (
 )
 
 func tunnelCobraCommandV1() *cobra.Command {
-	root := &cobra.Command{Use: "tunnel", Short: "Share a port on an address that stays the same", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
-		if previewDependenciesOf(command).isTerminal(command) {
-			return runShareScreen(command)
-		}
-		return command.Help()
-	}, SilenceUsage: true, SilenceErrors: true}
-	root.AddCommand(tunnelCreateCommand(), tunnelListCommand(), tunnelShowCommand(), tunnelRenameCommand(), tunnelAddressCommand(), tunnelExtendCommand())
+	root := &cobra.Command{Use: "tunnel [port|url|path]", Short: "Share a local app, and manage every link you made",
+		Args: commandArgs(temporaryTargetArgs), RunE: runTemporaryCobra, SilenceUsage: true, SilenceErrors: true}
+	addTemporaryFlags(root)
+	root.AddCommand(tunnelCreateCommand(), tunnelListCommand(), tunnelShowCommand(), tunnelRenameCommand(), tunnelAddressCommand(), tunnelExtendCommand(), tunnelMakePermanentCommand())
 	root.AddCommand(tunnelStatusCommand(), tunnelDoctorCommand(), tunnelLogsCommand())
 	root.AddCommand(tunnelInspectCommand(), tunnelReplayCommand())
 	for _, action := range []string{"pause", "resume", "delete"} {
 		root.AddCommand(tunnelStateCommand(action))
 	}
 	root.AddCommand(tunnelRouteCommand(), tunnelDomainCommand())
-	root.AddCommand(tunnelPolicyCommand(), ipRulesCommand("tunnel"), linkAccessCommand("tunnel"), accessKeyCommand("tunnel"))
+	root.AddCommand(tunnelPolicyCommand(), ipRulesCommand(), linkAccessCommand(), accessKeyCommand())
 	return root
 }
 

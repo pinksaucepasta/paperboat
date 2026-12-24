@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
@@ -91,7 +92,7 @@ func signedInOperator(t *testing.T, store *db.DB) operatorRequest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentials, _ := json.Marshal(map[string]string{"email": email, "token": token, "password": "operator test password for server nodes", "name": "Root"})
+	account, _ := json.Marshal(map[string]string{"email": email, "token": token, "password": "operator test password for server nodes", "name": "Root"})
 	answer := func(r *httptest.ResponseRecorder, into any) {
 		t.Helper()
 		if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), into) != nil {
@@ -103,7 +104,7 @@ func signedInOperator(t *testing.T, store *db.DB) operatorRequest {
 			CSRFToken string `json:"csrf_token"`
 		} `json:"data"`
 	}
-	answer(request("POST", "/v1/operator/setup", string(credentials), false), &setup)
+	answer(request("POST", "/v1/operator/setup", string(account), false), &setup)
 	csrf = setup.Data.CSRFToken
 	var enrolment struct {
 		Data struct {
@@ -111,7 +112,7 @@ func signedInOperator(t *testing.T, store *db.DB) operatorRequest {
 		} `json:"data"`
 	}
 	answer(request("POST", "/v1/operator/mfa/enroll", "", true), &enrolment)
-	code, err := operatorauth.TOTPCode(enrolment.Data.Secret, time.Now())
+	code, err := credentials.TOTPCode(enrolment.Data.Secret, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

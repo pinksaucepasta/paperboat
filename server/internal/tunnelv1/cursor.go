@@ -10,7 +10,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 )
 
 type tunnelCursorCodec struct {
@@ -39,44 +39,44 @@ func newTunnelCursorCodec(key []byte) (*tunnelCursorCodec, error) {
 
 func (c *tunnelCursorCodec) Encode(accountID string, position ListPosition) (string, error) {
 	if accountID == "" || position.ID == "" || position.CreatedAt.IsZero() {
-		return "", previewtunnelapi.ErrInvalidCursor
+		return "", tunnelapi.ErrInvalidCursor
 	}
 	payload, err := json.Marshal(tunnelCursorPayload{
 		Version: 1, Kind: "tunnel", AccountID: accountID, CreatedAt: position.CreatedAt.UTC(), ID: position.ID,
 	})
 	if err != nil || len(payload) > maxTunnelCursorPayload {
-		return "", previewtunnelapi.ErrInvalidCursor
+		return "", tunnelapi.ErrInvalidCursor
 	}
 	signature := c.sign(payload)
 	encoded := base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(signature)
 	if len(encoded) > maxTunnelCursor {
-		return "", previewtunnelapi.ErrInvalidCursor
+		return "", tunnelapi.ErrInvalidCursor
 	}
 	return encoded, nil
 }
 
 func (c *tunnelCursorCodec) Decode(raw, accountID string) (ListPosition, error) {
 	if len(raw) == 0 || len(raw) > maxTunnelCursor {
-		return ListPosition{}, previewtunnelapi.ErrInvalidCursor
+		return ListPosition{}, tunnelapi.ErrInvalidCursor
 	}
 	parts := splitCursor(raw)
 	if len(parts) != 2 {
-		return ListPosition{}, previewtunnelapi.ErrInvalidCursor
+		return ListPosition{}, tunnelapi.ErrInvalidCursor
 	}
 	encoding := base64.RawURLEncoding.Strict()
 	payload, err := encoding.DecodeString(parts[0])
 	if err != nil || len(payload) > maxTunnelCursorPayload {
-		return ListPosition{}, previewtunnelapi.ErrInvalidCursor
+		return ListPosition{}, tunnelapi.ErrInvalidCursor
 	}
 	signature, err := encoding.DecodeString(parts[1])
 	if err != nil || len(signature) != sha256.Size || !hmac.Equal(signature, c.sign(payload)) {
-		return ListPosition{}, previewtunnelapi.ErrInvalidCursor
+		return ListPosition{}, tunnelapi.ErrInvalidCursor
 	}
 	var value tunnelCursorPayload
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&value); err != nil || decoder.Decode(&struct{}{}) != io.EOF || value.Version != 1 || value.Kind != "tunnel" || value.AccountID != accountID || value.ID == "" || value.CreatedAt.IsZero() {
-		return ListPosition{}, previewtunnelapi.ErrInvalidCursor
+		return ListPosition{}, tunnelapi.ErrInvalidCursor
 	}
 	return ListPosition{ID: value.ID, CreatedAt: value.CreatedAt.UTC()}, nil
 }

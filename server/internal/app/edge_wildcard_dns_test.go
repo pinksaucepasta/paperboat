@@ -61,7 +61,7 @@ func newWildcardFixture(t *testing.T) *wildcardFixture {
 		t.Fatal(err)
 	}
 	f := &wildcardFixture{t: t, store: store, stamp: fmt.Sprint(time.Now().UnixNano()), published: &recordedWildcards{}, now: time.Now()}
-	cfg := config.Config{RuntimeBaseDomain: "runtime.example.test", Preview: config.Preview{BaseDomain: "preview.example.test"}}
+	cfg := config.Config{RuntimeBaseDomain: "runtime.example.test", Tunnel: config.Tunnel{BaseDomain: "tunnel.example.test"}}
 	cfg.NodeCapacity = config.Default().NodeCapacity
 	cfg.Certificates.ManageEdgeWildcards = true
 	f.wildcard = newEdgeWildcards(store, cfg, f.published)
@@ -107,7 +107,7 @@ func (f *wildcardFixture) sync() {
 
 func (f *wildcardFixture) want(addresses ...string) {
 	f.t.Helper()
-	for _, name := range []string{"*.preview.example.test", "*.runtime.example.test"} {
+	for _, name := range []string{"*.tunnel.example.test", "*.runtime.example.test"} {
 		got := f.published.of(name)
 		if len(got) != 1 {
 			f.t.Fatalf("%s: %d publications, want 1", name, len(got))

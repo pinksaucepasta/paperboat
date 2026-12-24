@@ -20,11 +20,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb api-token create](pb_api-token_create.md) | Create an API token and print its secret once |
 | [pb api-token list](pb_api-token_list.md) | List API tokens |
 | [pb api-token revoke](pb_api-token_revoke.md) | Revoke an API token |
-| [pb auth](pb_auth.md) | Sign in, sign out and switch accounts |
-| [pb auth login](pb_auth_login.md) | Add this computer to your account, or sign in again, through browser approval |
-| [pb auth logout](pb_auth_logout.md) | Sign out on this computer |
+| [pb auth](pb_auth.md) | Show and manage the signed-in account |
 | [pb auth status](pb_auth_status.md) | Show the active Paperboat account |
-| [pb auth switch](pb_auth_switch.md) | Switch the active Personal or team workspace |
 | [pb bugreport](pb_bugreport.md) | Upload a redacted diagnostic bundle and print its support reference |
 | [pb completion](pb_completion.md) | Generate the autocompletion script for the specified shell |
 | [pb completion bash](pb_completion_bash.md) | Generate the autocompletion script for bash |
@@ -37,7 +34,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config conflict list](pb_config_conflict_list.md) | List current path conflicts |
 | [pb config conflict resolve](pb_config_conflict_resolve.md) | Choose the machine or repository version |
 | [pb config conflict show](pb_config_conflict_show.md) | Show a current path conflict |
-| [pb config customize](pb_config_customize.md) | Customize local shortcuts, command defaults, and TUI appearance |
+| [pb config customize](pb_config_customize.md) | Import, check or reset local shortcuts, command defaults and appearance |
 | [pb config customize explain](pb_config_customize_explain.md) | Show command expansion without executing it |
 | [pb config customize import](pb_config_customize_import.md) | Validate and replace local preferences from a JSON file |
 | [pb config customize path](pb_config_customize_path.md) | Print the local preference file path |
@@ -69,7 +66,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config sync schema](pb_config_sync_schema.md) | Print the config sync file JSON Schema |
 | [pb config sync validate](pb_config_sync_validate.md) | Review the effective file configuration on this machine |
 | [pb config unassign](pb_config_unassign.md) | Remove a config repository assignment |
-| [pb config unset](pb_config_unset.md) | Remove a local configuration value |
+| [pb config unset](pb_config_unset.md) | Put a configuration value back to its default |
 | [pb connect](pb_connect.md) | Open a terminal on a machine |
 | [pb daemon](pb_daemon.md) | Take this machine online or offline and show Paperboat's state |
 | [pb daemon restart](pb_daemon_restart.md) | Restart Paperboat's connection and terminals host on this machine |
@@ -96,7 +93,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb env import](pb_env_import.md) | Set every variable in a .env file |
 | [pb env init](pb_env_init.md) | Set up variables: choose the password that encrypts them |
 | [pb env list](pb_env_list.md) | List variables and who each is set for |
-| [pb env load](pb_env_load.md) | Load your workspace ENV into the current shell |
 | [pb env lock](pb_env_lock.md) | Lock your variables on this machine |
 | [pb env names](pb_env_names.md) | List the names of the ENV variables commands on this machine receive (never values) |
 | [pb env names access](pb_env_names_access.md) | Show or set whether commands on machines can list ENV names in this workspace |
@@ -122,7 +118,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb env vault create](pb_env_vault_create.md) | Create a vault |
 | [pb env vault delete](pb_env_vault_delete.md) | Delete a vault and its variables |
 | [pb env vault list](pb_env_vault_list.md) | List the workspace's vaults |
-| [pb environments](pb_environments.md) | List enrolled machines available to this account |
 | [pb exec](pb_exec.md) | Run one command on a machine |
 | [pb exit](pb_exit.md) | Send browser traffic through one of your machines |
 | [pb exit off](pb_exit_off.md) | Stop sending browser traffic through an exit node |
@@ -143,7 +138,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb logout](pb_logout.md) | Sign out on this computer |
 | [pb ls](pb_ls.md) | List your machines (short for pb machine list) |
 | [pb machine](pb_machine.md) | List, add, rename and remove machines |
-| [pb machine add](pb_machine_add.md) | Print Linux/macOS and Windows machine enrollment commands |
+| [pb machine add](pb_machine_add.md) | Add another machine: print its install command and wait for it to join |
 | [pb machine availability](pb_machine_availability.md) | Set machine sleep availability |
 | [pb machine list](pb_machine_list.md) | List enrolled machines |
 | [pb machine rename](pb_machine_rename.md) | Rename a machine |
@@ -165,20 +160,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb policy versions](pb_policy_versions.md) | List saved policy versions |
 | [pb port](pb_port.md) | Set a machine's front desk |
 | [pb port front-desk](pb_port_front-desk.md) | Show or set where unnamed addresses of a machine go |
-| [pb preview](pb_preview.md) | Share a local app with a tunnel that ends by itself |
-| [pb preview access](pb_preview_access.md) | Show or change who can open this preview |
-| [pb preview delete](pb_preview_delete.md) | Delete a temporary tunnel |
-| [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
-| [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this preview |
-| [pb preview key](pb_preview_key.md) | Manage access keys, for scripts and webhooks that can't sign in |
-| [pb preview key create](pb_preview_key_create.md) | Create an access key and show it once |
-| [pb preview key delete](pb_preview_key_delete.md) | Delete an access key, by name or ID |
-| [pb preview key list](pb_preview_key_list.md) | List access keys |
-| [pb preview list](pb_preview_list.md) | List tunnels that end by themselves |
-| [pb preview make-permanent](pb_preview_make-permanent.md) | Keep a temporary tunnel: same link, no time limit |
-| [pb preview replay](pb_preview_replay.md) | Send one captured HTTP request again, as it was or edited |
-| [pb preview status](pb_preview_status.md) | Show a temporary tunnel's status |
-| [pb preview stop](pb_preview_stop.md) | Stop a temporary tunnel |
 | [pb recipe](pb_recipe.md) | Create and manage recipes that pair and set up machines |
 | [pb recipe create](pb_recipe_create.md) | Create a recipe from a file and print its token once |
 | [pb recipe list](pb_recipe_list.md) | List the workspace's recipes |
@@ -251,7 +232,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team bucket remove](pb_team_bucket_remove.md) | Disconnect the team's bucket |
 | [pb team bucket set](pb_team_bucket_set.md) | Connect or change the team's bucket |
 | [pb team cancel-invite](pb_team_cancel-invite.md) | Cancel an outstanding invitation |
-| [pb team create](pb_team_create.md) | Create a team by paying for its seats |
+| [pb team create](pb_team_create.md) | Create a team |
 | [pb team decline](pb_team_decline.md) | Decline an invitation bound to this account |
 | [pb team delete](pb_team_delete.md) | Delete a team |
 | [pb team get](pb_team_get.md) | Show one team: members, machines and permissions |
@@ -284,7 +265,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team sso status](pb_team_sso_status.md) | Show SSO connection, verified domains, Require SSO and exemptions |
 | [pb team transfer](pb_team_transfer.md) | Transfer team ownership |
 | [pb trust](pb_trust.md) | Set up browser HTTPS for local services (shows the certificate prompt again) |
-| [pb tunnel](pb_tunnel.md) | Share a port on an address that stays the same |
+| [pb tunnel](pb_tunnel.md) | Share a local app, and manage every link you made |
 | [pb tunnel access](pb_tunnel_access.md) | Show or change who can open this tunnel |
 | [pb tunnel address](pb_tunnel_address.md) | Change a tunnel's public address |
 | [pb tunnel create](pb_tunnel_create.md) | Create a tunnel |
@@ -303,6 +284,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel key list](pb_tunnel_key_list.md) | List access keys |
 | [pb tunnel list](pb_tunnel_list.md) | List tunnels |
 | [pb tunnel logs](pb_tunnel_logs.md) | Show tunnel logs |
+| [pb tunnel make-permanent](pb_tunnel_make-permanent.md) | Keep a temporary tunnel: same link, no time limit |
 | [pb tunnel pause](pb_tunnel_pause.md) | Pause new traffic while preserving tunnel identity and configuration |
 | [pb tunnel policy](pb_tunnel_policy.md) | Manage permission to activate a private port on demand |
 | [pb tunnel policy allow](pb_tunnel_policy_allow.md) | Allow on-demand access to an exact machine port |

@@ -228,7 +228,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 - Docs, Support and Status are in the account menu at the foot of the sidebar, and in ⌘K. No button of their own there.
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to
   that machine; each tab is a route under `/machines/<id>`.
-- **One word: tunnel.** The interface never says "preview": that is the server's name for a tunnel that ends by itself. Tunnels
+- **One word: tunnel.** A tunnel that ends by itself is a temporary tunnel. Tunnels
   is one list, there and on a machine's page; Status is a filter and what runs comes first.
 - One New tunnel dialog makes every tunnel (`components/tunnels/link-settings.tsx`): Web app or TCP / UDP, then the same fields.
 - **One field style in dialogs**: a `Field` with its `FieldLabel` above and one boxed control (`Input`, `<Choice field>`,

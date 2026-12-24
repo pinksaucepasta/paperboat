@@ -452,7 +452,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // errOriginRedirectLoop: the service sent the browser back to the URL it asked for (IsSelfRedirect), as
-// tunnels and previews detect it (eaeb0ec7d). The browser would follow it forever.
+// tunnels detect it (eaeb0ec7d). The browser would follow it forever.
 var errOriginRedirectLoop = errors.New("service redirects to the URL it was asked for")
 
 const unknownHostMessage = "This is not an address Paperboat serves on this computer. Open the machine from the Paperboat console or `pb`."

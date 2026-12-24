@@ -42,7 +42,7 @@ func TestTunnelIPRulesCommandReplacesOnlyTheGivenList(t *testing.T) {
 		deps.resolve = func(context.Context, *api.Client, string) (string, error) { return "tun_1", nil }
 	})
 	run := func(args ...string) (string, error) {
-		command := ipRulesCommand("tunnel")
+		command := ipRulesCommand()
 		var out bytes.Buffer
 		command.SetOut(&out)
 		command.SetArgs(args)

@@ -31,13 +31,11 @@ case $old in .next-a) new=.next-b ;; *) new=.next-a ;; esac
 cd "$build"
 bun install --frozen-lockfile --filter ./admin
 cd admin
-# Error reports: the DSN is the host's own (its admin.env), read here only to build it into the browser bundle; the build names its
-# release by the commit. Source maps are built for the upload below and never reach the host.
-dsn=$(ssh "$host" "sed -n 's/^NEXT_PUBLIC_SENTRY_DSN=//p' /etc/paperboat-admin/admin.env" | tr -d '"'"'")
-# The Stripe dashboard customers are opened in (test or live) is the host's own too; unset, the panel shows the id alone.
-stripe=$(ssh "$host" "sed -n 's/^NEXT_PUBLIC_STRIPE_DASHBOARD_URL=//p' /etc/paperboat-admin/admin.env" | tr -d '"'"'")
-NEXT_PUBLIC_STRIPE_DASHBOARD_URL=$stripe NEXT_PUBLIC_SENTRY_DSN=$dsn SENTRY_RELEASE=$want PB_ADMIN_SOURCE_MAPS=1 NEXT_DIST_DIR=$new bun run build
-NEXT_PUBLIC_SENTRY_DSN=$dsn PB_SOURCEMAP_PROJECT=admin sh "$here/console-sourcemaps.sh" "$build/admin" "$new" "$want"
+# Error reports: the DSN is the host's own (its admin.env), read here only to name the GlitchTip the source maps go to; the
+# build names its release by the commit. Source maps are built for the upload below and never reach the host.
+dsn=$(ssh "$host" "sed -n 's/^PAPERBOAT_SENTRY_DSN=//p' /etc/paperboat-admin/admin.env" | tr -d '"'"'")
+SENTRY_RELEASE=$want PB_ADMIN_SOURCE_MAPS=1 NEXT_DIST_DIR=$new bun run build
+PAPERBOAT_SENTRY_DSN=$dsn PB_SOURCEMAP_PROJECT=admin sh "$here/console-sourcemaps.sh" "$build/admin" "$new" "$want"
 cd "$build"
 ssh "$host" "rm -rf $dir/admin/$new"
 rsync -aR --exclude "$new/cache" package.json bun.lock ./*/package.json packages/*/package.json console/patches admin/next.config.ts admin/public "admin/$new" "$host:$dir/"

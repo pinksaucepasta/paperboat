@@ -1,11 +1,11 @@
 // PostHog events of the console, end to end against the live console (W-08 follow-up): pairs a machine through the Add machine
 // dialog and creates a tunnel through the New tunnel dialog, and checks that the browser sent `add_machine_started`,
 // `machine_paired` and `tunnel_created` to the analytics host and that the host accepted each (HTTP 200).
-//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> POSTHOG_HOST=<the console build's NEXT_PUBLIC_POSTHOG_HOST>
+//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> POSTHOG_HOST=<the console's PAPERBOAT_POSTHOG_HOST>
 //   PAIR_CMD=<shell command that pairs a machine named console6-ph using the token in $TOKEN_FILE and serves HTTP on 18088 there>
 //   [PW_MODULE=<playwright-core index.mjs>] node check-analytics.mjs
 // The token goes to PAIR_CMD only through a mode-600 file that is deleted afterwards; nothing secret is printed. The machine is
-// revoked at the end (exact id). Reuses check-add-machine.js and check-previews.js for the dialogs' own steps.
+// revoked at the end (exact id). Reuses check-add-machine.js and check-new-tunnel.js for the dialogs' own steps.
 import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -65,7 +65,7 @@ const run = async (path, script, globals) => {
 }
 
 const machineId = await run("/", "check-add-machine.js", { __connect: `http://127.0.0.1:${sink.address().port}` })
-await run("/tunnels", "check-previews.js", { __machine: "console6-ph", __port: "18088" })
+await run("/tunnels", "check-new-tunnel.js", { __machine: "console6-ph", __port: "18088" })
 
 // The three events, each accepted by the analytics host.
 await page.waitForTimeout(2000)

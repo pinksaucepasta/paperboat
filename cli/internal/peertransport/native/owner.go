@@ -40,8 +40,6 @@ import (
 
 var ErrInvalid = errors.New("invalid native session")
 
-const PrivateHTTP3ALPN = peerquic.PrivateHTTP3ALPN
-
 type Event struct {
 	Kind   string
 	PeerID string
@@ -338,9 +336,6 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 		return nil, o.failedPeerDial(ctx, peerID, client, err)
 	}
 	tlsConfig := boundTLS(o.tls, peer, false)
-	if class == peerquic.ClassPreview {
-		tlsConfig.NextProtos = []string{PrivateHTTP3ALPN}
-	}
 	pathBefore, _ := o.authority.PeerPath(peerID)
 	started := time.Now()
 	diagnosticlog.TryInfo("native handshake path", "stage", "start", "path_category", pathBefore)
@@ -428,7 +423,7 @@ func (o *Owner) Listen(ctx context.Context, region *tailcfg.DERPRegion, serve fu
 		go func() {
 			defer o.workers.Done()
 			listenerConfig := peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive)
-			listenerConfig.AcceptsHTTP3, listenerConfig.AcceptsDatagrams = true, true
+			listenerConfig.AcceptsDatagrams = true
 			listener, listenErr := peerquic.ListenPacket(socket, boundTLS(o.tls, peer, true), listenerConfig)
 			if listenErr != nil {
 				failure := classifyPeerOperationFailure(ctx, "peer_connect", "native_private_failed", listenErr)
@@ -523,7 +518,6 @@ func boundTLS(base *tls.Config, peer tailnet.NetworkBinding, server bool) *tls.C
 	}
 	if server {
 		result.ClientAuth = tls.RequireAnyClientCert
-		result.NextProtos = []string{peerquic.ALPN, PrivateHTTP3ALPN}
 	}
 	return result
 }

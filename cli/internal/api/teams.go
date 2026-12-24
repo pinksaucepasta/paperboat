@@ -74,12 +74,12 @@ type TeamTerminalSessionGrant struct {
 type TeamCreateRequest struct {
 	OperationID string `json:"operation_id"`
 	TeamID      string `json:"team_id"`
-	Seats       int    `json:"seats"`
-	Interval    string `json:"interval"`
-	SuccessURL  string `json:"success_url"`
-	CancelURL   string `json:"cancel_url"`
+	Seats       int    `json:"seats,omitempty"`
+	Interval    string `json:"interval,omitempty"`
+	SuccessURL  string `json:"success_url,omitempty"`
+	CancelURL   string `json:"cancel_url,omitempty"`
 	// TermsVersion is the no-refund consent version the buyer accepted (the server refuses without it).
-	TermsVersion string `json:"terms_version"`
+	TermsVersion string `json:"terms_version,omitempty"`
 }
 
 // TeamCheckout is the Stripe Checkout address that completes Team creation.

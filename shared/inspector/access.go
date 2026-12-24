@@ -8,9 +8,6 @@ import "time"
 
 // Carrier is the owner machine's current carrier route for one resource.
 type Carrier struct {
-	LeaseGeneration      uint64 `json:"lease_generation"`
-	AttachmentGeneration uint64 `json:"attachment_generation"`
-	OwnerMachineID       string `json:"owner_machine_id"`
 	MachineID            string `json:"machine_id"`
 	RouteGeneration      uint64 `json:"route_generation"`
 	AccountID            string `json:"account_id"`

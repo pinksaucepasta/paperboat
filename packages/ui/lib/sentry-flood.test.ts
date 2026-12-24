@@ -3,14 +3,14 @@ import type { Envelope } from "@sentry/core"
 
 // The SDK-level flood guard (sentry-options.ts `budget`, wired into beforeSend and beforeSendTransaction): whatever loops or breaks,
 // a process sends at most the per-minute budget of events and of transactions. The route-level streaks are in outage-report.test.ts.
-process.env.NEXT_PUBLIC_SENTRY_DSN = "https://publickey@sentry.example.test/1"
+const dsn = "https://publickey@sentry.example.test/1"
 const Sentry = await import("@sentry/browser")
 const { budget, buildSentryOptions, defaultLimits } = await import("@/lib/sentry-options")
 
 const counts = { event: 0, transaction: 0 }
 beforeAll(() => {
   Sentry.init({
-    ...buildSentryOptions(process.env.NEXT_PUBLIC_SENTRY_DSN, "flood", 1),
+    ...buildSentryOptions(dsn, "flood", 1),
     transport: () => ({
       send: async (envelope: Envelope) => {
         for (const [header] of envelope[1]) if (header.type === "event" || header.type === "transaction") counts[header.type]++

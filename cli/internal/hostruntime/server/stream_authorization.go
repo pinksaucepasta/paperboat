@@ -40,7 +40,7 @@ func CredentialStreamAuthorizer(factory AuthorizerFactory) func(context.Context,
 				return Authorization{}, ErrStreamAuthorization
 			}
 		}
-		if header.Consumer == "private_http" || header.Consumer == "private_tcp" || header.Consumer == "private_udp" {
+		if header.Consumer == "private_tcp" || header.Consumer == "private_udp" {
 			if _, err := RevalidateNativePrivate(authorization, header.Target, authorization.MachineID, serverclock.Now().UTC()); err != nil {
 				return Authorization{}, errors.Join(ErrStreamAuthorization, err)
 			}

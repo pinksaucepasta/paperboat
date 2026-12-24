@@ -43,6 +43,7 @@ const trayLocalInterval = 10 * time.Second
 type trayFeedDeps struct {
 	admin     func(context.Context, adminapi.Request) (adminapi.Response, error)
 	open      func(string) error
+	terminal  func(argv []string) error                                 // runs argv in a new terminal window of this desktop; errNoTerminal without one
 	pb        func(ctx context.Context, args ...string) ([]byte, error) // runs this pb binary, stdout only
 	guard     func(context.Context) (trustPending bool, err error)
 	workspace func() (string, error) // the active workspace (pb switch), from this account's own settings
@@ -413,6 +414,8 @@ func defaultTrayFeedDeps(command *cobra.Command) trayFeedDeps {
 		admin: adminapi.Call,
 		open:  platformOpenBrowser,
 		pb:    runTrayPB,
+
+		terminal: openTerminal,
 		guard: func(ctx context.Context) (bool, error) {
 			status, err := installedGuardStatus(ctx)
 			return err == nil && status.Ready && !status.TrustReady && status.BrowserDomain != "", err

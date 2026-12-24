@@ -313,12 +313,12 @@ func validateClaim(c Config, r ClaimRequest) error {
 	// the scope is only known here, so refuse the claim instead of leaving an edge that never starts.
 	if r.ScopeType == "global" {
 		for _, v := range c.Components {
-			if v.Capability == "tunnel" && (c.PreviewDomain == "" || c.TunnelDomain == "" || c.RuntimeDomain == "") {
-				return errors.New("this edge serves every account and needs --preview-domain, --tunnel-domain and --runtime-domain (and --browser-access) on pbh install; copy the command from the admin panel's Enrol a node")
+			if v.Capability == "tunnel" && (c.TunnelDomain == "" || c.RuntimeDomain == "") {
+				return errors.New("this node was not installed for everyone. Uninstall it and run the install line of the admin panel (Regions, the region, Add node)")
 			}
 		}
 	}
-	if err := edgeports.CheckRouteDomains(c.PreviewDomain, c.TunnelDomain, c.RuntimeDomain); err != nil {
+	if err := edgeports.CheckRouteDomains(c.TunnelDomain, c.RuntimeDomain); err != nil {
 		return err
 	}
 	u, err := url.Parse(r.ControlURL)
@@ -384,7 +384,7 @@ func applyClaim(ctx context.Context, dir string, s *state) error {
 			}
 		}
 		listenHost, _, _ := net.SplitHostPort(s.Config.Listen)
-		setup := Setup{ScopeType: s.Claim.ScopeType, ListenHost: listenHost, ControlURL: s.Claim.ControlURL, Name: s.Config.Name, Capability: comp.Capability, EndpointHost: s.Config.EndpointHost, Region: comp.Region, FailureDomain: comp.FailureDomain, TCPPort: comp.TCPPort, QUICPort: comp.QUICPort, TLSCert: filepath.Join(dir, "tls.crt"), TLSKey: filepath.Join(dir, "tls.key"), ControlCA: s.Config.ControlCA, PreviewDomain: s.Config.PreviewDomain, TunnelDomain: s.Config.TunnelDomain, RuntimeDomain: s.Config.RuntimeDomain, BrowserAccess: s.Config.BrowserAccess, BrowserLoginOrigin: s.Config.BrowserLoginOrigin, WithEdge: s.runs("tunnel"), PublicHTTPS: s.installs("tunnel") && !s.runs("tunnel")}
+		setup := Setup{ScopeType: s.Claim.ScopeType, ListenHost: listenHost, ControlURL: s.Claim.ControlURL, Name: s.Config.Name, Capability: comp.Capability, EndpointHost: s.Config.EndpointHost, Region: comp.Region, FailureDomain: comp.FailureDomain, TCPPort: comp.TCPPort, QUICPort: comp.QUICPort, TLSCert: filepath.Join(dir, "tls.crt"), TLSKey: filepath.Join(dir, "tls.key"), ControlCA: s.Config.ControlCA, TunnelDomain: s.Config.TunnelDomain, RuntimeDomain: s.Config.RuntimeDomain, BrowserAccess: s.Config.BrowserAccess, BrowserLoginOrigin: s.Config.BrowserLoginOrigin, WithEdge: s.runs("tunnel"), PublicHTTPS: s.installs("tunnel") && !s.runs("tunnel")}
 		componentDir := filepath.Join(dir, comp.Capability)
 		if err := ExportRuntime(ctx, componentDir, setup, registered.Registration, usage, s.Claim.JWKS, s.Claim.Revocations); err != nil {
 			return err

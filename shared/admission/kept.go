@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// keptMargin is the life an answer must still have to be used: a request can wait 5 s for a starting preview before
+	// keptMargin is the life an answer must still have to be used: a request can wait 5 s for a starting temporary tunnel before
 	// its machine reads the answer, and the machine refuses an expired one.
 	keptMargin  = 5 * time.Second
 	maximumKept = 4096
@@ -53,6 +53,13 @@ func (k *Kept[V]) Put(key string, value V, expires time.Time) {
 		k.answers = map[string]keptAnswer[V]{}
 	}
 	k.answers[key] = keptAnswer[V]{value, expires}
+}
+
+// DropWhere drops every answer gone says so of.
+func (k *Kept[V]) DropWhere(gone func(V) bool) {
+	k.mu.Lock()
+	maps.DeleteFunc(k.answers, func(_ string, answer keptAnswer[V]) bool { return gone(answer.value) })
+	k.mu.Unlock()
 }
 
 func (k *Kept[V]) Drop(key string) {

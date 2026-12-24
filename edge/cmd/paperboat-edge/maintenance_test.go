@@ -39,7 +39,7 @@ func TestEdgeFollowsTheServersMaintenance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		request.Host = "app.preview.example.test"
+		request.Host = "app.tunnel.example.test"
 		request.Header.Set("Accept", "text/html")
 		response, err := client.Do(request)
 		if err != nil {

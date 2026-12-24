@@ -26,7 +26,7 @@ func TestRouteWorkerRetainsLKGAdmissionUntilReplacementPromotion(t *testing.T) {
 	newAssignment.ConfigContentHash = "sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd"
 	newAssignment.State = "staged"
 
-	canonical := route.NewRegistry("", "")
+	canonical := route.NewRegistry("")
 	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{
 		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1",
 	})

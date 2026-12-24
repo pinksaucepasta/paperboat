@@ -6,7 +6,7 @@ test("every page refuses framing and runs, loads and posts only what the console
   const header = (name: string) => everywhere.headers.find((h) => h.key === name)?.value
   expect(header("X-Frame-Options")).toBe("DENY")
   expect(header("X-Content-Type-Options")).toBe("nosniff")
-  // no-referrer would send "Origin: null" with the sign-out and preview sign-in forms, which both check it.
+  // no-referrer would send "Origin: null" with the sign-out and tunnel sign-in forms, which both check it.
   expect(header("Referrer-Policy")).toBe("strict-origin")
   const policy = Object.fromEntries(header("Content-Security-Policy")!.split("; ").map((d) => [d.split(" ")[0], d.split(" ").slice(1)]))
   expect(policy["default-src"]).toEqual(["'self'"])

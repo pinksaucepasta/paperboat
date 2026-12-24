@@ -49,7 +49,7 @@ const csp = [
   "frame-src 'none'",
   "frame-ancestors 'none'",
   "base-uri 'none'",
-  // Signing out goes on to the sign-in provider, and signing in to a preview posts to that preview's own host.
+  // Signing out goes on to the sign-in provider, and signing in to a tunnel posts to that tunnel's own host.
   "form-action 'self' https:",
 ].join("; ")
 
@@ -80,7 +80,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: publicHost ? [publicHost] : [],
   // The Funnel serves the dev server for review; the badge covers real UI. Errors still overlay.
   devIndicators: false,
-  // The preview/tunnel edge sends signed-out browsers to <console>/.paperboat/access/login (F7-03).
+  // The tunnel edge sends signed-out browsers to <console>/.paperboat/access/login (F7-03).
   async rewrites() {
     return [{ source: "/.paperboat/access/login", destination: "/access-login" }]
   },
@@ -91,7 +91,6 @@ const nextConfig: NextConfig = {
       { source: "/recordings", destination: "/terminals?view=recordings", permanent: false },
       { source: "/machines", destination: "/", permanent: false }, // the machine list; the menu bar app and the server link here
       { source: "/access/tokens", destination: "/access?tab=tokens", permanent: false }, // the parent of /access/tokens/new
-      { source: "/previews", destination: "/tunnels", permanent: false }, // one list; /previews/<id> stays
       { source: "/activity", destination: "/logs", permanent: false },
       { source: "/machines/:machineId/activity", destination: "/machines/:machineId/logs", permanent: false },
     ]

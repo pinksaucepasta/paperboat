@@ -51,7 +51,7 @@ func installationState(t *testing.T, capability string) string {
 
 func TestMistypedCommandLineIsAUsageError(t *testing.T) {
 	var cases [][]string
-	for _, command := range [][]string{{"install"}, {"apply"}, {"selfhost", "code"}, {"serve"}, {"logs"}, {"restart"}, {"update"}, {"update-apply"}, {"doctor"}, {"uninstall"}} {
+	for _, command := range [][]string{{"install"}, {"apply"}, {"serve"}, {"logs"}, {"restart"}, {"update"}, {"update-apply"}, {"doctor"}, {"uninstall"}} {
 		cases = append(cases, append(append([]string{}, command...), "--bogus"))
 	}
 	for _, args := range cases {
@@ -67,10 +67,9 @@ func TestMistypedCommandLineIsAUsageError(t *testing.T) {
 	}{
 		{[]string{"logs", "--lines", "many"}, `invalid value "many" for flag -lines`},
 		{[]string{"restart", "--state-dir"}, "flag needs an argument: -state-dir"},
-		{[]string{"install", "--relay=perhaps"}, `invalid boolean value "perhaps" for -relay`},
+		{[]string{"install", "--no-service=perhaps"}, `invalid boolean value "perhaps" for -no-service`},
 		{[]string{"logs", "--lines", "0"}, "--lines must be 1 to"},
 		{[]string{"logs", "relay", "edge"}, "at most one part"},
-		{[]string{"install", "--relay", "--edge"}, "choose only one of"},
 		{[]string{"uninstall", "--remove-data"}, "add --yes"},
 		{[]string{"doctor", "extra"}, "unexpected doctor arguments"},
 		{[]string{"status", "--bogus"}, "status accepts no arguments"},
@@ -96,11 +95,11 @@ func TestRefusalPrintsOnlyItsMessage(t *testing.T) {
 
 func TestFailureOnATerminalPrintsNoStructuredRecord(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
-	code, seen := terminal(t, "selfhost", "code", "--state-dir", missing)
+	code, seen := terminal(t, "logs", "--state-dir", missing)
 	if code != 1 || !strings.HasPrefix(seen, "pbh: ") || !strings.Contains(seen, "support reference ") || strings.Count(seen, "\n") != 1 || strings.Contains(seen, `"schema"`) {
 		t.Fatalf("exit %d, stderr %q", code, seen)
 	}
-	if _, seen = terminal(t, "--debug", "selfhost", "code", "--state-dir", missing); !strings.Contains(seen, `"schema":"paperboat.edge_event.v1"`) {
+	if _, seen = terminal(t, "--debug", "logs", "--state-dir", missing); !strings.Contains(seen, `"schema":"paperboat.edge_event.v1"`) {
 		t.Fatalf("debug run lacks the structured record: %q", seen)
 	}
 }

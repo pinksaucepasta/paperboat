@@ -7,18 +7,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
 type Setup struct {
 	ScopeType                                                                     string
 	ControlURL, Name, Capability, EndpointHost, Region, FailureDomain, ListenHost string
-	TLSCert, TLSKey, ControlCA, PreviewDomain, TunnelDomain, RuntimeDomain        string
+	TLSCert, TLSKey, ControlCA, TunnelDomain, RuntimeDomain                       string
 	BrowserAccess                                                                 bool
 	WithEdge                                                                      bool // an edge (tunnel component) runs on the node
 	PublicHTTPS                                                                   bool // the relay answers on public 443 too: the node's edge is off
@@ -77,7 +78,7 @@ func exportRuntime(ctx context.Context, dir string, s Setup, r Registration, usa
 		if err := writeFile(filepath.Join(dir, "revocations.json"), revocations); err != nil {
 			return err
 		}
-		deployment := map[string]any{"self_hosted": s.ScopeType != "global", "browser_access_enabled": s.BrowserAccess, "control_url": s.ControlURL, "credential_issuer": s.ControlURL, "control_credential_file": filepath.Join(dir, "runtime.credential"), "control_ca_file": s.ControlCA, "jwks_file": filepath.Join(dir, "jwks.json"), "revocations_file": filepath.Join(dir, "revocations.json"), "usage_signing_key_file": filepath.Join(dir, "usage.key"), "infrastructure_tls_cert_file": s.TLSCert, "infrastructure_tls_key_file": s.TLSKey, "connector_advertise_host": s.EndpointHost, "carrier_tcp_listen_address": listenAddress(s.ListenHost, s.TCPPort), "carrier_quic_listen_address": listenAddress(s.ListenHost, s.QUICPort), "public_https_listen_address": listenAddress(s.ListenHost, 443), "private_https_listen_address": fmt.Sprintf("127.0.0.1:%d", edgeports.EdgePrivateHTTPS), "public_http_listen_address": listenAddress(s.ListenHost, 80), "preview_base_domain": s.PreviewDomain, "tunnel_base_domain": s.TunnelDomain, "runtime_base_domain": s.RuntimeDomain, "control_interval": int64(5 * time.Second), "control_timeout": int64(5 * time.Second), "max_body_bytes": int64(50 << 20), "max_header_bytes": int64(32 << 10)}
+		deployment := map[string]any{"self_hosted": s.ScopeType != "global", "browser_access_enabled": s.BrowserAccess, "control_url": s.ControlURL, "credential_issuer": s.ControlURL, "control_credential_file": filepath.Join(dir, "runtime.credential"), "control_ca_file": s.ControlCA, "jwks_file": filepath.Join(dir, "jwks.json"), "revocations_file": filepath.Join(dir, "revocations.json"), "usage_signing_key_file": filepath.Join(dir, "usage.key"), "infrastructure_tls_cert_file": s.TLSCert, "infrastructure_tls_key_file": s.TLSKey, "connector_advertise_host": s.EndpointHost, "carrier_tcp_listen_address": listenAddress(s.ListenHost, s.TCPPort), "carrier_quic_listen_address": listenAddress(s.ListenHost, s.QUICPort), "public_https_listen_address": listenAddress(s.ListenHost, 443), "private_https_listen_address": fmt.Sprintf("127.0.0.1:%d", edgeports.EdgePrivateHTTPS), "public_http_listen_address": listenAddress(s.ListenHost, 80), "tunnel_base_domain": s.TunnelDomain, "runtime_base_domain": s.RuntimeDomain, "control_interval": int64(5 * time.Second), "control_timeout": int64(5 * time.Second), "max_body_bytes": int64(50 << 20), "max_header_bytes": int64(32 << 10)}
 		if s.BrowserLoginOrigin != "" { // what the 2026.11.16.2 edge image requires with browser access (see Config)
 			deployment["browser_login_origin"] = s.BrowserLoginOrigin
 		}

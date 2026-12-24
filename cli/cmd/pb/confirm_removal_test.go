@@ -16,22 +16,20 @@ func TestConfirmRemovalAsksOnceAndNamesYesWithoutATerminal(t *testing.T) {
 		wantErr  string
 		prompted bool
 	}{
-		"yes skips":               {false, []string{"--yes"}, "", "", false},
-		"old flags still confirm": {false, []string{"--confirmation", "UNINSTALL PAPERBOAT", "--hostname", "h"}, "", "", false},
-		"empty old flag refused":  {false, []string{"--confirmation", "UNINSTALL PAPERBOAT", "--hostname", ""}, "", "needs --yes", false},
-		"no terminal":             {false, nil, "y\n", "needs --yes", false},
-		"json without yes":        {true, []string{"--json"}, "y\n", "needs --yes", false},
-		"y removes":               {true, nil, "y\n", "", true},
-		"yes removes":             {true, nil, "yes\n", "", true},
-		"n keeps":                 {true, nil, "n\n", "Nothing was removed.", true},
-		"empty keeps":             {true, nil, "\n", "Nothing was removed.", true},
+		"yes skips":        {false, []string{"--yes"}, "", "", false},
+		"no terminal":      {false, nil, "y\n", "needs --yes", false},
+		"json without yes": {true, []string{"--json"}, "y\n", "needs --yes", false},
+		"y removes":        {true, nil, "y\n", "", true},
+		"yes removes":      {true, nil, "yes\n", "", true},
+		"n keeps":          {true, nil, "n\n", "Nothing was removed.", true},
+		"empty keeps":      {true, nil, "\n", "Nothing was removed.", true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			previous := removalInputIsTerminal
-			removalInputIsTerminal = func(*cobra.Command) bool { return tc.terminal }
-			t.Cleanup(func() { removalInputIsTerminal = previous })
+			previous := confirmInputIsTerminal
+			confirmInputIsTerminal = func(*cobra.Command) bool { return tc.terminal }
+			t.Cleanup(func() { confirmInputIsTerminal = previous })
 			command := &cobra.Command{Use: "uninstall"}
-			addYesFlags(command, "remove without asking")
+			command.Flags().BoolP("yes", "y", false, "")
 			command.Flags().Bool("json", false, "")
 			if err := command.ParseFlags(tc.args); err != nil {
 				t.Fatal(err)

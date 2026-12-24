@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// The access keys of a tunnel or preview outside an API token's workspace or scope answer it, and a pb session made from
+// The access keys of a tunnel outside an API token's workspace or scope answer it, and a pb session made from
 // it, like ones that do not exist, although its creator manages them all.
 func TestAnAPITokenReachesNoAccessKeyOutsideItPostgres(t *testing.T) {
 	f := newTokenWorkspaceFixture(t, func(store *db.DB, opts *Options) {
@@ -27,21 +27,20 @@ func TestAnAPITokenReachesNoAccessKeyOutsideItPostgres(t *testing.T) {
 		}
 		opts.BrowserAccess = &BrowserAccessHandlers{Access: access}
 	})
-	type link struct{ path, key string } // a tunnel or preview, and its one key
+	type link struct{ path, key string } // a tunnel, and its one key
 	place := func(alias, team string) (links [2]link) {
 		t.Helper()
-		machine, preview, tunnel := "mch_"+uuid.NewString(), "prv_"+uuid.NewString(), "tun_"+uuid.NewString()
+		machine, leased, tunnel := "mch_"+uuid.NewString(), "prv_"+uuid.NewString(), "tun_"+uuid.NewString()
 		f.exec(t, `INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, machine, f.user)
 		f.exec(t, `INSERT INTO user_machines(id,user_id,owner_team_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled)
  VALUES($1,$2,nullif($3,''),$1,$4,'linux','amd64','/w','online','occupied',true,1,true)`, machine, f.user, team, alias)
-		f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_team_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
- VALUES($1,$2,$3,$3,nullif($4,''),$5,'s','foreground','http','127.0.0.1:3000','private',now()+interval '1 hour')`, preview, "https://"+strings.ReplaceAll(uuid.NewString(), "-", "")+".example.test", f.user, team, machine)
+		testutil.LeasedTunnel{ID: leased, Host: strings.ReplaceAll(uuid.NewString(), "-", "") + ".example.test", Account: f.user, Team: team, Machine: machine, AccessMode: "private"}.Insert(t, f.store.SQL())
 		endpoint := testutil.EndpointID(tunnel)
 		host := testutil.EndpointLabel(endpoint) + ".example.test"
 		f.exec(t, `INSERT INTO tunnels(id,account_id,owner_team_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,nullif($3,''),$1,$4,$5,$6,$2)`, tunnel, f.user, team, endpoint, "https://"+host, machine)
 		f.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,match_hostname,origin_scheme,origin_address,tls_verification,generation,desired_state,created_by_actor_id,updated_by_actor_id,created_at,updated_at)
  VALUES($1,$2,'web',1,'http','managed',$4,'http','127.0.0.1:3000','not_applicable',1,'active',$3,$3,now(),now())`, "route_"+uuid.NewString(), tunnel, f.user, host)
-		for i, of := range [][2]string{{"tunnel", tunnel}, {"preview", preview}} {
+		for i, of := range [][2]string{{"tunnel", tunnel}, {"tunnel", leased}} {
 			key := "accesskey_" + uuid.NewString()
 			f.exec(t, `INSERT INTO access_keys(id,token_hash,resource_kind,resource_id,name,created_by,created_at) VALUES($1,sha256(convert_to($1,'UTF8')),$2,$3,'hook',$4,now())`, key, of[0], of[1], f.user)
 			if team != "" {
@@ -84,7 +83,7 @@ func TestAnAPITokenReachesNoAccessKeyOutsideItPostgres(t *testing.T) {
 	outside("another team's token", f.credentials(t, workspace.Scope{ID: f.teams[1], TeamID: f.teams[1]}), personal, team)
 	outside("a personal token", mine, personal, team)
 	_, secret, err := f.tokens.Create(t.Context(), f.user, workspace.Scope{ID: "personal"}, apitokens.CreateInput{Name: "scoped",
-		Scope: json.RawMessage(`[{"dst":["machine:named"],"allow":["tunnel_manage","preview_manage"]}]`)}, "")
+		Scope: json.RawMessage(`[{"dst":["machine:named"],"allow":["tunnel_manage"]}]`)}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

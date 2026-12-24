@@ -128,7 +128,7 @@ func setup(ctx context.Context, out io.Writer) error {
 			fmt.Fprintln(out, "In its admin panel open Main servers and choose Add a machine. Run the line it shows here.")
 			return nil
 		case "account":
-			fmt.Fprintln(out, "In the console open Network, your region, and choose Add server. Run the line it shows here.")
+			fmt.Fprintln(out, "In the console open Network, your region, and choose Add node. Run the line it shows here.")
 			return nil
 		}
 		if file, err = settings.Parse("# My Paperboat. After a change by hand run: sudo pbh apply\n"); err != nil {

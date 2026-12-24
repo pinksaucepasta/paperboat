@@ -8,7 +8,7 @@ import { usableDomains, workspaceDomainsQuery, type WorkspaceDomain } from "@/li
 import { Choice } from "@/components/choice"
 import { AddressInput, hostnameOf, type Address } from "@/components/domains/hostname-input"
 import { AudienceChoice, audienceOf, modeFor, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
-import { canPreview, MachineChoice, PortInput, usePort } from "@/components/tunnels/machine-choice"
+import { canTunnel, MachineChoice, PortInput, usePort } from "@/components/tunnels/machine-choice"
 import { examplePorts, likelyProtocol, ProtocolChoice, RegionChoice, ServiceChoice, useFullPlan, useRegion, type Service } from "@/components/tunnels/port-service"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { useShellState } from "@/lib/use-shell-state"
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils"
 /*
  * What New tunnel asks: what to share, from where, who can open it, at which address, and for how long. Only the port
  * has to be typed. What is typed as the address names the tunnel too; without it, its machine and port do. On your own machines it becomes a tunnel resource, with an expiry when it has a time limit; a
- * machine somebody shares with you cannot sign one, so a web app on it becomes a preview, the server's temporary kind.
+ * machine somebody shares with you cannot sign one, so a web app on it gets a temporary tunnel.
  */
 
 /** How long it lasts, in hours; "0" is no limit. */
@@ -53,11 +53,11 @@ export function useLinkSettings(machine?: Machine) {
 
   // The machine signs a tunnel in its owner's name, so only they can have it create one.
   const mine = (candidate: Machine) => candidate.owner_account === me?.id
-  const usable = (candidate: Machine) => canPreview(candidate) && (mine(candidate) || service === "web")
+  const usable = (candidate: Machine) => canTunnel(candidate) && (mine(candidate) || service === "web")
   const target =
-    chosen ?? machines.data?.find((each) => canPreview(each) && mine(each)) ?? machines.data?.find(usable)
-  const kind = !target || !me || mine(target) ? ("tunnel" as const) : ("preview" as const)
-  const defaultAccess = workspace?.default_access[`${kind}s`] ?? "private"
+    chosen ?? machines.data?.find((each) => canTunnel(each) && mine(each)) ?? machines.data?.find(usable)
+  const temporary = Boolean(target && me && !mine(target))
+  const defaultAccess = workspace?.default_access.tunnels ?? "private"
   const gated = useBrowserGated()
   const audience = chosenAccess ?? audienceOf(defaultAccess, gated)
   // Nobody signs in to a TCP or UDP address. Private use needs no tunnel.
@@ -65,12 +65,12 @@ export function useLinkSettings(machine?: Machine) {
   const ours = useOurDomain()
   const region = useRegion("new", service !== "web")
   const domains = useApiQuery({ ...workspaceDomainsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) }).data
-  const checked = useAddress(address, { web: service === "web", ours, domains, fixed: kind === "preview" })
+  const checked = useAddress(address, { web: service === "web", ours, domains, fixed: temporary })
   const problem = machines.data && me ? machineProblem(machines.data, target, service, mine) : undefined
   const portProblem = port.value ? undefined : port.text ? "Use 1 to 65535" : "Enter a port"
   const full = useFullPlan(service) !== undefined
   return {
-    kind,
+    temporary,
     mine,
     usable,
     target,
@@ -85,7 +85,7 @@ export function useLinkSettings(machine?: Machine) {
     },
     setProtocol,
     /** 0 for no time limit. */
-    hours: kind === "preview" && !wantedHours ? 1 : wantedHours,
+    hours: temporary && !wantedHours ? 1 : wantedHours,
     setHours,
     access,
     audience,
@@ -142,7 +142,7 @@ function useAddress(
     const taken = domains?.some((each) =>
       each.used_by.some((use) => use.hostname === hostname && use.certificate_state !== "not_applicable"),
     )
-    return { hostname, addressProblem: problem, addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : name ? "HTTPS is included." : undefined }
+    return { hostname, addressProblem: problem, addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : name ? "With HTTPS." : undefined }
   }
   if (!web) return {} // a port's address is its region's name and a number, with nothing to choose
   if (!ours && domains) return { addressProblem: "Your own edges need a domain of yours. Add one first." }
@@ -172,12 +172,12 @@ function machineProblem(
       ? "None of your machines can do this right now. Bring one online first."
       : "Add a machine first. The address leads to it."
   if (!target.online) return `${target.alias} is offline. Bring it online or choose another machine.`
-  if (!canPreview(target)) return `Tunnels are off on ${target.alias}.`
+  if (!canTunnel(target)) return `Tunnels are off on ${target.alias}.`
   if (service !== "web" && !mine(target)) return `${target.alias} isn’t yours: only a web app can be shared from it.`
 }
 
 export function LinkSettings({ settings }: { settings: ReturnType<typeof useLinkSettings> }) {
-  const { kind, port, portProblem, service } = settings
+  const { temporary, port, portProblem, service } = settings
   // Always a line, so nothing below it moves while a name is typed.
   const note = settings.addressProblem ?? settings.addressNote ?? "Leave it empty for a random name."
   return (
@@ -228,7 +228,7 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
             value={settings.address}
             onChange={settings.setAddress}
             ours={settings.ours}
-            fixed={kind === "preview" ? "" : undefined}
+            fixed={temporary ? "" : undefined}
             invalid={Boolean(settings.addressProblem)}
             describedBy="tunnel-address-note"
           />
@@ -251,7 +251,7 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
               title="Keep it running"
               value={String(settings.hours)}
               options={
-                kind === "preview"
+                temporary
                   ? lifetimes.map((each) =>
                       each.value === "0" ? { ...each, disabled: true, detail: "On your own machines." } : each,
                     )

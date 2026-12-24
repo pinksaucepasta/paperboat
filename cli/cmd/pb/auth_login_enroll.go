@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -130,6 +131,12 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 	}
 	arguments := []string{"bootstrap", "--server", server, "--enrollment-token-file", tokenFile}
 	arguments = append(arguments, loginOwnerArguments(enrollment.AccountID)...)
+	if name := strings.TrimSpace(c.String("name")); name != "" {
+		arguments = append(arguments, "--name", name)
+	}
+	if port := c.Uint("ssh-port"); port != 0 {
+		arguments = append(arguments, "--ssh-port", strconv.FormatUint(uint64(port), 10))
+	}
 	// Progress and administrator prompts reach the terminal; JSON callers get only the final result.
 	var failure boundedTailBuffer
 	var out io.Writer = c.Writer

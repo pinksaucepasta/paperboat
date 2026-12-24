@@ -66,7 +66,7 @@ def main():
         refused('team', 'transfer', args.team, me, '--generation', generation, '--json')
         refused('team', 'role', args.team, stranger, 'admin', '--generation', generation, '--json')
         refused('team', 'remove', args.team, stranger, '--generation', generation, '--json')
-        refused('team', 'delete', args.team, '--generation', generation, '--confirm', 'not-' + args.team, '--json')
+        refused('team', 'delete', args.team, '--generation', generation, '--json')
     finally:
         if invitation:
             current = call('team', 'get', args.team, '--json')['generation']

@@ -3,7 +3,7 @@
 import { GithubLogoIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { useApiQuery } from "@/lib/api"
+import { useApiQuery, useWorkspace } from "@/lib/api"
 import { disconnectGitHub, githubLive, githubStatusQuery, useGitHubConnect, type GitHubAccount } from "@/lib/github"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -29,6 +29,7 @@ const row = "flex min-h-12 items-center gap-3 border-b border-divider py-2 text-
  */
 export function GitHubConnection() {
   const queryClient = useQueryClient()
+  const team = useWorkspace()?.kind === "team"
   const status = useApiQuery(githubStatusQuery)
   const [disconnecting, setDisconnecting] = useState<GitHubAccount | null>(null)
   const connect = useGitHubConnect("/config")
@@ -69,6 +70,11 @@ export function GitHubConnection() {
         </Button>
       }
     >
+      {team && (
+        <p className="border-b border-divider py-2 text-sm text-muted-foreground">
+          In a team, your own account only picks which repositories you connect. The team keeps them if you leave.
+        </p>
+      )}
       {accounts.length === 0 && (
         <p className={`${row} text-muted-foreground`} data-github="disconnected">
           Connect GitHub to pick your private repositories.

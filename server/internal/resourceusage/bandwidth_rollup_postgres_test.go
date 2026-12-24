@@ -65,7 +65,7 @@ func TestOldBandwidthHistoryReadsTheSameWithoutItsReportsPostgres(t *testing.T) 
 		if r.actor != "" {
 			actor = r.actor
 		}
-		exec(`SELECT record_bandwidth($1,$2,'preview',$3,$3||'-'||$1,'','','',$4,'managed','','',$5,$6,$7,$8,$9)`, suffix+string(rune('a'+i)), workspaceID, r.resource, r.mode, r.up, r.down, r.at.Add(-30*time.Second), r.at, actor)
+		exec(`SELECT record_bandwidth($1,$2,'tunnel',$3,$3||'-'||$1,'','','',$4,'managed','','',$5,$6,$7,$8,$9)`, suffix+string(rune('a'+i)), workspaceID, r.resource, r.mode, r.up, r.down, r.at.Add(-30*time.Second), r.at, actor)
 	}
 	service := New(store)
 	read := func(start, end time.Time, actor string) string {

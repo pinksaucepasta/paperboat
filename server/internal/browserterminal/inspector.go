@@ -13,7 +13,7 @@ import (
 )
 
 // RoleInspector marks a console inspector channel (F17): the browser reaches
-// the inspector of the machine that serves a preview or tunnel over the same E2E browser transport as a
+// the inspector of the machine that serves a tunnel over the same E2E browser transport as a
 // terminal, admitted by one inspector credential instead of a terminal session.
 const RoleInspector = "inspector"
 
@@ -24,7 +24,7 @@ type InspectorAuthorizer interface {
 }
 
 // IssueInspector issues a single-use ticket bound to the user, their browser
-// session and key, one live inspector credential and the machine that serves its preview or tunnel.
+// session and key, one live inspector credential and the machine that serves its tunnel.
 func (g *Gateway) IssueInspector(ctx context.Context, userID, browserSessionID, credentialID, origin, browserPublicKeySHA256 string) (Ticket, string, Decision, error) {
 	return g.issue(ctx, Ticket{UserID: userID, BrowserSessionID: browserSessionID, InspectorCredentialID: credentialID, Role: RoleInspector, Origin: origin, BrowserPublicKeySHA256: browserPublicKeySHA256})
 }

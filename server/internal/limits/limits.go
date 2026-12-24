@@ -88,30 +88,30 @@ type Limits struct {
 	ActiveCredentials int   `json:"active_credentials"` // live inspector access credentials per capture
 
 	// Workspace objects.
-	Favorites              int `json:"favorites"`
-	IPRuleEntries          int `json:"ip_rule_entries"`        // per allow list and per deny list
-	AccessKeysPerTunnel    int `json:"access_keys_per_tunnel"` // access keys of one web tunnel or preview
-	DomainsPerPreview      int `json:"domains_per_preview"`
-	MachinesPerService     int `json:"machines_per_service"`
-	ServiceBrowserPolicies int `json:"service_browser_policies"`
-	PortNames              int `json:"port_names"`
+	Favorites                 int `json:"favorites"`
+	IPRuleEntries             int `json:"ip_rule_entries"`        // per allow list and per deny list
+	AccessKeysPerTunnel       int `json:"access_keys_per_tunnel"` // access keys of one web tunnel
+	DomainsPerTemporaryTunnel int `json:"domains_per_temporary_tunnel"`
+	MachinesPerService        int `json:"machines_per_service"`
+	ServiceBrowserPolicies    int `json:"service_browser_policies"`
+	PortNames                 int `json:"port_names"`
 }
 
 func defaults(p Plan) Limits {
 	l := Limits{
-		TeamsPerAccount:        128,
-		PendingInvites:         128,
-		VaultMembers:           10000, // the team member limit (user rule)
-		VaultRotate:            10000,
-		Variables:              128,
-		ActiveCredentials:      128,
-		Favorites:              5,
-		IPRuleEntries:          256,
-		AccessKeysPerTunnel:    10,
-		DomainsPerPreview:      8,
-		MachinesPerService:     128,
-		ServiceBrowserPolicies: 32,
-		PortNames:              512,
+		TeamsPerAccount:           128,
+		PendingInvites:            128,
+		VaultMembers:              10000, // the team member limit (user rule)
+		VaultRotate:               10000,
+		Variables:                 128,
+		ActiveCredentials:         128,
+		Favorites:                 5,
+		IPRuleEntries:             256,
+		AccessKeysPerTunnel:       10,
+		DomainsPerTemporaryTunnel: 8,
+		MachinesPerService:        128,
+		ServiceBrowserPolicies:    32,
+		PortNames:                 512,
 	}
 	switch p {
 	case Free:

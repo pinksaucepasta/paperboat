@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// assertAccessKey opens a private preview with an access key through the real edge: nothing without a key, the page with
+// assertAccessKey opens a private temporary tunnel with an access key through the real edge: nothing without a key, the page with
 // one, nothing again within the 10 s an answer is kept once the key is deleted. It logs what a key costs a request: the
 // first with a key (the edge and the machine each ask the server), the ones a kept answer serves, a link open to anyone,
 // and 100 requests a second.
@@ -24,7 +24,7 @@ func (e *e2eCore) assertAccessKey() {
 		rate, during = 100, 5 * time.Second
 	)
 	machine := e.machines[1]
-	var preview struct{ ID string }
+	var leased struct{ ID string }
 	var private, open string
 	var client *http.Client
 	type key struct{ ID, Secret string }
@@ -58,7 +58,7 @@ func (e *e2eCore) assertAccessKey() {
 		return took[int(q*float64(len(took)-1))].Round(100 * time.Microsecond)
 	}
 
-	e.step("access key: a private preview is closed without a key", func() error {
+	e.step("access key: a private temporary tunnel is closed without a key", func() error {
 		var err error
 		if client, err = e.clientTrusting(filepath.Join(e.work, "pebble-roots.pem"), func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(e.gateway, "443"))
@@ -69,22 +69,22 @@ func (e *e2eCore) assertAccessKey() {
 		if err := e.serveMarker(machine, port, marker); err != nil {
 			return err
 		}
-		out, err := e.createPublication(machine, []string{"preview", port, "--private", "--background", "--ttl", "30m", "--json"})
+		out, err := e.createPublication(machine, []string{"tunnel", port, "--private", "--background", "--ttl", "30m", "--json"})
 		if err != nil {
 			return err
 		}
-		if err := json.Unmarshal([]byte(out), &preview); err != nil || preview.ID == "" {
-			return fmt.Errorf("pb preview printed no id: %v: %s", err, lastBytes(out, 400))
+		if err := json.Unmarshal([]byte(out), &leased); err != nil || leased.ID == "" {
+			return fmt.Errorf("pb tunnel printed no id: %v: %s", err, lastBytes(out, 400))
 		}
 		private = publicHostname(out)
 		for i := range 6 {
-			out, err := e.pb(machine, "preview", "key", "create", preview.ID, fmt.Sprintf("script %d", i), "--json")
+			out, err := e.pb(machine, "tunnel", "key", "create", leased.ID, fmt.Sprintf("script %d", i), "--json")
 			if err != nil {
 				return err
 			}
 			var made key
 			if err := json.Unmarshal([]byte(out), &made); err != nil || made.Secret == "" {
-				return fmt.Errorf("pb preview key create printed no key: %v", err)
+				return fmt.Errorf("pb tunnel key create printed no key: %v", err)
 			}
 			keys = append(keys, made)
 		}
@@ -96,7 +96,7 @@ func (e *e2eCore) assertAccessKey() {
 				return fmt.Errorf("without a right key: %d %v: %s", status, err, lastBytes(body, 200))
 			}
 		}
-		if out, err = e.createPublication(machine, []string{"preview", port, "--background", "--ttl", "30m", "--json"}); err != nil {
+		if out, err = e.createPublication(machine, []string{"tunnel", port, "--background", "--ttl", "30m", "--json"}); err != nil {
 			return err
 		}
 		open = publicHostname(out)
@@ -153,7 +153,7 @@ func (e *e2eCore) assertAccessKey() {
 		return nil
 	})
 	e.step("access key: a deleted key stops within 10 s", func() error {
-		if _, err := e.pb(machine, "preview", "key", "delete", preview.ID, keys[1].ID, "--yes", "--json"); err != nil {
+		if _, err := e.pb(machine, "tunnel", "key", "delete", leased.ID, keys[1].ID, "--yes", "--json"); err != nil {
 			return err
 		}
 		deleted := time.Now()

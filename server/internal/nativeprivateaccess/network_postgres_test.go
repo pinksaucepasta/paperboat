@@ -142,7 +142,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 
 	// A rule on a service is no permission on its machine.
 	var held []string
-	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(json_agg(c),'[]') FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) c
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(json_agg(c),'[]') FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) c
 	 WHERE paperboat.machine_capability_allowed($1,$2,c) OR paperboat.team_machine_capability_allowed($1,$3,$2,c)`, member, machine, team).Scan(jsonInto{&held}); err != nil || len(held) != 0 {
 		t.Errorf("a rule on a service gave its machine's %v, %v", held, err)
 	}

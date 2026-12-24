@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 )
 
@@ -30,10 +31,34 @@ const (
 var (
 	ErrNotFound = errors.New("node not found")
 	ErrRetired  = errors.New("node is retired")
+	// ErrLastServingEdge refuses to take an enabled region's last serving edge out (drain, switch off, remove, or an update that
+	// re-registers it): the region would leave the wildcard DNS names and every pair using it.
+	ErrLastServingEdge = errors.New("last serving edge of an enabled region")
 )
 
 // wakeBatch bounds how many machines one read and one topic write cover.
 var wakeBatch = 1000
+
+// LastServingSQL is whether node $1 is the last serving edge of its enabled region; no row: it is no managed node. It locks the region
+// row, so every drain, removal and update in one region is serialized and two operators cannot each take out one of its last two serving
+// edges.
+var LastServingSQL = `SELECT r.enabled AND $1 IN (SELECT id FROM ` + edgeset.ServingNodes + ` s)
+ AND NOT EXISTS(SELECT 1 FROM ` + edgeset.ServingNodes + ` s JOIN paperboat.managed_node_authority o ON o.node_id=s.id WHERE o.region_id=r.id AND s.id<>$1)
+ FROM paperboat.managed_node_authority m JOIN paperboat.operator_regions r ON r.id=m.region_id WHERE m.node_id=$1 FOR UPDATE OF r`
+
+// RefuseLastServingEdge returns ErrLastServingEdge when node is the last serving edge of its enabled region. Bring a replacement up
+// first, or disable the region.
+func RefuseLastServingEdge(ctx context.Context, tx *db.Tx, node string) error {
+	var last bool
+	err := tx.QueryRow(ctx, LastServingSQL, node).Scan(&last)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err == nil && last {
+		err = ErrLastServingEdge
+	}
+	return err
+}
 
 // Begin puts the node in state draining and not ready, with a deadline one grace away. Draining again keeps the
 // existing deadline, except that Drain and move may shorten it. When move is set and the node is a relay, every
@@ -93,7 +118,7 @@ func Resume(ctx context.Context, tx *db.Tx, node string) error {
 	return nil
 }
 
-// Wake tells every machine holding a live carrier on the node to look at its tunnels and previews again, so it
+// Wake tells every machine holding a live carrier on the node to look at its tunnels again, so it
 // re-attaches now instead of when its attachment expires. Call it after Begin has committed.
 func Wake(ctx context.Context, pool *db.Pool, node string) error {
 	after := ""
@@ -117,10 +142,8 @@ func Wake(ctx context.Context, pool *db.Pool, node string) error {
 		if err != nil {
 			return fmt.Errorf("list machines to wake: %w", err)
 		}
-		for _, topic := range []string{machineevents.TopicTunnels, machineevents.TopicPreviews} {
-			if err = machineevents.Publish(ctx, pool, machines, topic); err != nil {
-				return fmt.Errorf("wake machines on %s: %w", topic, err)
-			}
+		if err = machineevents.Publish(ctx, pool, machines, machineevents.TopicTunnels); err != nil {
+			return fmt.Errorf("wake machines: %w", err)
 		}
 		if len(machines) < wakeBatch {
 			return nil

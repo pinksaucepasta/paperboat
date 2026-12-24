@@ -12,14 +12,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// R7 b: a Free public TCP tunnel is refused in the preview/tunnel error schema with the plan and limit as details
-// (server httpapi writePreviewTunnelLimitReached, TestRawTunnelsOnFreeNeedPro). pb must print "TCP and UDP tunnels
+// R7 b: a Free public TCP tunnel is refused in the tunnel error schema with the plan and limit as details
+// (server httpapi writeTunnelLimitReached, TestRawTunnelsOnFreeNeedPro). pb must print "TCP and UDP tunnels
 // need Pro", not the generic plan-limit text it printed while the server sent no details.
 func TestCreateTCPTunnelOnFreeSaysNeedsPro(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
-		_, _ = io.WriteString(w, `{"error":{"schema":"paperboat.preview-tunnel/v1","kind":"error","code":"raw_tunnels_limit_reached","component":"control","message":"Public TCP and UDP tunnels need Pro or your own edge (`+"`pb edge --help`"+`). Privately it works already, with nothing to create: `+"`pb resolve <machine>`"+` shows the address, add the port. No resource was created.","outcome":"unchanged","retryable":false,"repair_action":"upgrade_plan","details":{"kind":"raw_tunnels","plan":"free","limit":0,"used":0}}}`)
+		_, _ = io.WriteString(w, `{"error":{"schema":"paperboat.tunnel/v1","kind":"error","code":"raw_tunnels_limit_reached","component":"control","message":"Public TCP and UDP tunnels need Pro or your own edge (`+"`pb edge --help`"+`). Privately it works already, with nothing to create: `+"`pb resolve <machine>`"+` shows the address, add the port. No resource was created.","outcome":"unchanged","retryable":false,"repair_action":"upgrade_plan","details":{"kind":"raw_tunnels","plan":"free","limit":0,"used":0}}}`)
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "token"}, server.Client())

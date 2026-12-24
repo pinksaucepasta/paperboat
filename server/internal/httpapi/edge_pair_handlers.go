@@ -104,12 +104,12 @@ func writeEdgePairError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// writeLiveEdgeChange answers a refused edge ownership change: 409 with how many previews, tunnels and browser
-// terminals are running and the first few by name, so the console can list them and offer to stop them.
+// writeLiveEdgeChange answers a refused edge ownership change: 409 with how many tunnels are running
+// and the first few by name, so the console can list them and offer to stop them.
 func writeLiveEdgeChange(w http.ResponseWriter, r *http.Request, live *selfhost.LivePublicationsError) {
 	items := live.Items
 	if items == nil {
 		items = []selfhost.LiveItem{}
 	}
-	writeErrorDetails(w, r, http.StatusConflict, "previews_running", "Stop this workspace's running tunnels before switching between Paperboat's edges and your own servers.", map[string]any{"count": live.Count, "items": items})
+	writeErrorDetails(w, r, http.StatusConflict, "tunnels_running", "Stop this workspace's running tunnels before switching between Paperboat's edges and your own servers.", map[string]any{"count": live.Count, "items": items})
 }

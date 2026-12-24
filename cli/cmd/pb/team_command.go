@@ -150,8 +150,26 @@ func checkTeamSeats(ctx context.Context, client *api.Client, seats int) error {
 	return nil
 }
 
+// createTeamWithoutSeats makes the team at once: a server with its own accounts sells nothing.
+func createTeamWithoutSeats(c *cobra.Command, client *api.Client, team string) error {
+	for _, flag := range []string{"seats", "interval", "accept-terms", "no-wait", "wait-timeout"} {
+		if c.Flags().Changed(flag) {
+			return localArgumentError("--" + flag + " is for a server that sells seats; this one has none to buy")
+		}
+	}
+	sum := sha256.Sum256([]byte("team-create\x00" + team))
+	if _, err := client.CreateTeam(c.Context(), api.TeamCreateRequest{OperationID: "operation_" + hex.EncodeToString(sum[:16]), TeamID: team}); err != nil {
+		return teamCreateFailure(err)
+	}
+	if jsonOutput, _ := c.Flags().GetBool("json"); jsonOutput {
+		return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"team_id": team, "state": "active"})
+	}
+	_, err := fmt.Fprintf(c.OutOrStdout(), "Team %s is ready. Invite people with `pb team invite %s <address>`.\n", team, team)
+	return err
+}
+
 func teamCreateCommand() *cobra.Command {
-	c := &cobra.Command{Use: "create <team>", Short: "Create a team by paying for its seats", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "create <team>", Short: "Create a team", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
 		if !validTeamCLIIdentifier(args[0]) {
 			return localArgumentError("team must be a valid identifier")
 		}
@@ -167,6 +185,11 @@ func teamCreateCommand() *cobra.Command {
 		client, err := backendForCommand(c)
 		if err != nil {
 			return err
+		}
+		if configuration, err := client.ClientConfiguration(c.Context()); err != nil {
+			return err
+		} else if slices.Contains(configuration.Features, serverfeature.OwnAccounts) {
+			return createTeamWithoutSeats(c, client, args[0])
 		}
 		if err := checkTeamSeats(c.Context(), client, seats); err != nil {
 			return err
@@ -279,16 +302,29 @@ func teamInviteCommand() *cobra.Command {
 		if jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(invite)
 		}
-		// The invitation stands either way, so a failed look-up only costs the hint.
-		if configuration, configErr := client.ClientConfiguration(c.Context()); configErr == nil && !slices.Contains(configuration.Features, serverfeature.Mail) {
-			_, err = fmt.Fprintf(c.OutOrStdout(), "Invited %s to %s as member; invitation %s expires %s.\nThis server sends no email. Send them this link yourself: %s/team\nThey sign in with that address and accept there.\n", invite.Email, invite.TeamID, invite.InvitationID, invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00"), strings.TrimRight(configuration.ConsoleURL, "/"))
+		// The invitation stands either way, so a failed look-up only costs the link.
+		link, sendsMail := "", true
+		if configuration, configErr := client.ClientConfiguration(c.Context()); configErr == nil && configuration.ConsoleURL != "" {
+			link = strings.TrimRight(configuration.ConsoleURL, "/") + "/team?invitation=" + url.QueryEscape(invite.InvitationID)
+			sendsMail = slices.Contains(configuration.Features, serverfeature.Mail)
+		}
+		out, expires := c.OutOrStdout(), invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00")
+		if invite.Resent && sendsMail {
+			_, err = fmt.Fprintf(out, "Invitation re-sent to %s; invitation %s now expires %s.\n", email, invite.InvitationID, expires)
+		} else {
+			_, err = fmt.Fprintf(out, "Invited %s to %s as member; invitation %s expires %s.\n", invite.Email, invite.TeamID, invite.InvitationID, expires)
+		}
+		if err != nil {
 			return err
 		}
-		if invite.Resent {
-			_, err = fmt.Fprintf(c.OutOrStdout(), "Invitation re-sent to %s; invitation %s now expires %s.\n", email, invite.InvitationID, invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00"))
-			return err
+		switch {
+		case !sendsMail:
+			_, err = fmt.Fprintf(out, "This server sends no email. Send them this link yourself: %s\nThey sign in with that address, verify it and accept there, or run: pb team accept %s\n", link, invite.InvitationID)
+		case link != "":
+			_, err = fmt.Fprintf(out, "They sign in with that address, verify it and accept here: %s\n", link)
+		default:
+			_, err = fmt.Fprintf(out, "They sign in with that address, verify it and run: pb team accept %s\n", invite.InvitationID)
 		}
-		_, err = fmt.Fprintf(c.OutOrStdout(), "Invited %s to %s as member; invitation %s expires %s. Recipient must sign in and verify this email to accept.\n", invite.Email, invite.TeamID, invite.InvitationID, invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00"))
 		return err
 	}}
 	teamGenerationFlag(c)
@@ -398,15 +434,22 @@ func teamMutationCommand(action string) *cobra.Command {
 			in.AccountID = args[1]
 		}
 		if action == "delete" {
-			confirm, _ := c.Flags().GetString("confirm")
-			if confirm != args[0] {
-				return localArgumentError("team deletion requires --confirm with the exact team identifier")
+			// Asked before anything is sent; the name is looked up only when a person is there to type it.
+			if err := confirmPermanent(c, "Delete the team "+args[0]+"?", teamName(c, args[0])); err != nil {
+				return err
 			}
-			in.Confirmation = confirm
+			in.Confirmation = args[0]
 		}
 		client, err := backendForCommand(c)
 		if err != nil {
 			return err
+		}
+		if in.Role == "billing" {
+			if configuration, err := client.ClientConfiguration(c.Context()); err != nil {
+				return err
+			} else if !slices.Contains(configuration.Features, serverfeature.Billing) {
+				return localArgumentError("this server has no billing, so no billing role: use admin, auditor or member")
+			}
 		}
 		if in.ExpectedGeneration, err = currentTeamGeneration(c, client, args[0]); err != nil {
 			return err
@@ -426,7 +469,7 @@ func teamMutationCommand(action string) *cobra.Command {
 	}}
 	teamGenerationFlag(c)
 	if action == "delete" {
-		c.Flags().String("confirm", "", "exact team identifier")
+		addYesFlag(c)
 	}
 	c.Flags().Bool("json", false, "print canonical JSON")
 	return c
@@ -448,7 +491,7 @@ func teamMutationMessage(action string, args []string) string {
 }
 
 func teamGrantCommand() *cobra.Command {
-	c := &cobra.Command{Use: "grant <team> <account> <env|preview|tunnel> <resource> <permission>", Short: "Set or revoke an explicit resource permission", Args: commandArgs(cobra.ExactArgs(5)), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "grant <team> <account> <env|tunnel> <resource> <permission>", Short: "Set or revoke an explicit resource permission", Args: commandArgs(cobra.ExactArgs(5)), RunE: func(c *cobra.Command, args []string) error {
 		active, _ := c.Flags().GetBool("active")
 		if err := validateTeamResource(args[2], args[4]); err != nil {
 			return err
@@ -482,9 +525,9 @@ func teamGrantCommand() *cobra.Command {
 }
 
 func teamAttachCommand() *cobra.Command {
-	c := &cobra.Command{Use: "attach <team> <preview|tunnel> <resource>", Short: "Attach or detach an explicitly selected personal resource", Args: commandArgs(cobra.ExactArgs(3)), RunE: func(c *cobra.Command, args []string) error {
-		if args[1] != "preview" && args[1] != "tunnel" {
-			return localArgumentError("only preview or tunnel resources may be attached")
+	c := &cobra.Command{Use: "attach <team> tunnel <resource>", Short: "Attach or detach an explicitly selected personal resource", Args: commandArgs(cobra.ExactArgs(3)), RunE: func(c *cobra.Command, args []string) error {
+		if args[1] != "tunnel" {
+			return localArgumentError("only tunnels may be attached: pb team attach <team> tunnel <resource>")
 		}
 		for _, v := range args {
 			if !validTeamCLIIdentifier(v) {
@@ -527,6 +570,18 @@ func currentTeamGeneration(c *cobra.Command, client *api.Client, team string) (u
 	return current.Generation, err
 }
 
+// teamName is what a person types to confirm a permanent delete in a team.
+func teamName(c *cobra.Command, team string) func() (string, error) {
+	return func() (string, error) {
+		client, err := backendForCommand(c)
+		if err != nil {
+			return "", err
+		}
+		current, err := client.GetTeam(c.Context(), team)
+		return firstNonEmpty(current.Name, team), err
+	}
+}
+
 // validTeamAccount accepts how a member may be named: account ID or email address.
 func validTeamAccount(value string) bool {
 	address, err := mail.ParseAddress(value)
@@ -567,14 +622,14 @@ func validateTeamResource(kind, permission string) error {
 		if permission == "read" || permission == "write" {
 			return nil
 		}
-	case "preview", "tunnel":
+	case "tunnel":
 		// Inspector actions are exact-match: use/manage imply neither
 		// inspect nor replay, and inspect does not imply replay.
 		if permission == "use" || permission == "manage" || permission == "inspect" || permission == "replay" {
 			return nil
 		}
 	}
-	return localArgumentError("permission must be read/write for env or use/manage/inspect/replay for preview/tunnel")
+	return localArgumentError("permission must be read/write for env or use/manage/inspect/replay for tunnel")
 }
 func teamInvitationsCommand() *cobra.Command {
 	command := &cobra.Command{Use: "invitations [team]", Short: "Discover pending invitations received by you or administered for a team", Args: commandArgs(cobra.MaximumNArgs(1)), RunE: func(command *cobra.Command, args []string) error {

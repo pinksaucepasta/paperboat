@@ -1,0 +1,191 @@
+"use client"
+
+import { useMutation } from "@tanstack/react-query"
+import { useState } from "react"
+import { toast } from "sonner"
+import { updating, validRegionId, type Selfhost, type Server, type ServerStatus } from "@/lib/selfhost"
+import { CopyRow } from "@/components/copy-button"
+import { ErrorMessage } from "@/components/error-reference"
+import { PanelSection } from "@/components/panel-section"
+import { ServerPortsSection } from "@/components/selfhost/server-ports"
+import { ServerRuns } from "@/components/selfhost/server-runs"
+import { StatusDot } from "@/components/status-dot"
+import { Button } from "@/components/ui/button"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { SheetHeader, SheetTitle } from "@/components/ui/sheet"
+
+/** One server, opened from its row: what it runs, its ports, version, name and ID, and Remove. */
+export function ServerPanel({
+  source,
+  server,
+  servers,
+  status,
+  actions,
+  share,
+  remove,
+}: {
+  source: Selfhost
+  server: Server
+  servers: Server[]
+  status: ServerStatus
+  /** The app's own actions, beside the status. */
+  actions?: React.ReactNode
+  /** The app's own section above Remove. */
+  share?: React.ReactNode
+  /** The app's Remove section. */
+  remove?: React.ReactNode
+}) {
+  return (
+    <>
+      <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
+        <SheetTitle className="truncate text-base">{server.name}</SheetTitle>
+        <div className="flex items-center justify-between gap-4 text-sm text-muted-foreground">
+          <p className="flex min-w-0 items-center gap-2">
+            <StatusDot online={status.ok} warn={status.warn} />
+            {status.label}
+          </p>
+          {actions}
+        </div>
+        {status.detail && <p className="text-sm text-muted-foreground">{status.detail}</p>}
+      </SheetHeader>
+      <div className="flex flex-col gap-8 overflow-y-auto p-6 text-sm">
+        <PanelSection title="Address">
+          <CopyRow value={server.address} className="h-9 surface px-3.5 font-mono text-code" />
+        </PanelSection>
+        <ServerRuns source={source} server={server} servers={servers} />
+        <ServerPortsSection source={source} server={server} />
+        <Version source={source} server={server} />
+        {source.manage && <Labels source={source} server={server} />}
+        {source.manage && share}
+        {source.manage && remove && <PanelSection title="Remove">{remove}</PanelSection>}
+      </div>
+    </>
+  )
+}
+
+function Version({ source, server }: { source: Selfhost; server: Server }) {
+  const update = useMutation({ mutationFn: () => source.update(server), onSuccess: source.refresh })
+  if (!server.version) return null
+  return (
+    <PanelSection title="Version">
+      <div className="flex min-h-8 items-center justify-between gap-4">
+        <p className="text-muted-foreground">
+          <span className="font-mono text-code">{server.version}</span>
+          {!server.update_available && ", the newest"}
+        </p>
+        {source.manage && server.update_available && !updating(server) && (
+          <Button variant="secondary" size="lg" disabled={update.isPending} onClick={() => update.mutate()}>
+            Update to {server.update_available}
+          </Button>
+        )}
+      </div>
+      {update.isError && (
+        <p className="text-destructive">
+          <ErrorMessage error={update.error} />
+        </p>
+      )}
+    </PanelSection>
+  )
+}
+
+/** The server's name and ID. No address carries the ID, so both can change at any time. */
+function Labels({ source, server }: { source: Selfhost; server: Server }) {
+  const [name, setName] = useState(server.name)
+  const [id, setId] = useState(server.id)
+  const wrong = !validRegionId(id)
+  const changed = name.trim() !== server.name || id !== server.id
+  const save = useMutation({
+    mutationFn: () => source.change(server, { name: name.trim(), id }),
+    onSuccess: async () => {
+      await source.refresh()
+      toast.success("Saved")
+    },
+  })
+  return (
+    <PanelSection title="Name and ID">
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (changed && !wrong && name.trim() && !save.isPending) save.mutate()
+        }}
+      >
+        <ServerLabelFields
+          name={name}
+          id={id}
+          onName={(value) => {
+            save.reset()
+            setName(value)
+          }}
+          onId={(value) => {
+            save.reset()
+            setId(value)
+          }}
+        />
+        {save.isError && (
+          <p className="text-destructive">
+            <ErrorMessage error={save.error} />
+          </p>
+        )}
+        {changed && (
+          <Button type="submit" size="lg" className="self-end" disabled={wrong || !name.trim() || save.isPending}>
+            {save.isPending ? "Saving…" : "Save"}
+          </Button>
+        )}
+      </form>
+    </PanelSection>
+  )
+}
+
+/** A server's name and its ID side by side, as they are typed. */
+export function ServerLabelFields({
+  name,
+  id,
+  onName,
+  onId,
+}: {
+  name: string
+  id: string
+  onName: (value: string) => void
+  onId: (value: string) => void
+}) {
+  const wrong = id !== "" && !validRegionId(id)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="grid grid-cols-2 gap-3">
+        <Field className="gap-1.5">
+          <FieldLabel htmlFor="server-name">Name</FieldLabel>
+          <Input
+            id="server-name"
+            placeholder="Frankfurt"
+            maxLength={80}
+            value={name}
+            onChange={(event) => onName(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </Field>
+        <Field className="gap-1.5" data-invalid={wrong || undefined}>
+          <FieldLabel htmlFor="server-id">ID</FieldLabel>
+          <Input
+            id="server-id"
+            className="font-mono"
+            maxLength={40}
+            value={id}
+            onChange={(event) => onId(event.target.value.toLowerCase())}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            aria-invalid={wrong || undefined}
+          />
+        </Field>
+      </div>
+      {wrong && (
+        <p className="text-xs text-muted-foreground">
+          Lowercase letters, digits and dashes. The ID starts with a letter.
+        </p>
+      )}
+    </div>
+  )
+}

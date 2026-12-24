@@ -18,7 +18,7 @@ type contextKey struct{}
 func defaults() Look {
 	return Look{Theme: "terminal", Density: "comfortable", Mouse: "on", Keys: map[string]string{
 		"up": "up", "down": "down", "select": "enter", "back": "esc",
-		"preview_open": "o", "preview_background": "b", "preview_tunnel": "t", "preview_stop": "s",
+		"tunnel_open": "o", "tunnel_background": "b", "tunnel_permanent": "t", "tunnel_stop": "s",
 	}}
 }
 

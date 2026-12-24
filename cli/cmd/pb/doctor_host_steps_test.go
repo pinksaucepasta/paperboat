@@ -62,12 +62,12 @@ func TestDoctorNamesAFailingHostStepUntilItRecovers(t *testing.T) {
 	}
 }
 
-// A failed optional host component degrades only that item (a test Mac: preview_recovery could not set the
+// A failed optional host component degrades only that item (a test Mac: tunnel_recovery could not set the
 // system proxy as a standard user, and doctor called the whole machine unhealthy). A dimension that is down
 // still fails local_state.
 func TestDoctorHostStepsWarnsForADegradedComponentAndFailsWhenDown(t *testing.T) {
 	degraded := typedhealth.Alert{Dimension: typedhealth.DimensionOrigin, Status: typedhealth.StatusDegraded, Code: "start_failed",
-		Summary: "Host component preview_recovery failed to start: private proxy configuration failed", RepairAction: "Restart the Paperboat host service, then run pb doctor again."}
+		Summary: "Host component tunnel_recovery failed to start: private proxy configuration failed", RepairAction: "Restart the Paperboat host service, then run pb doctor again."}
 	check, ok := doctorHostStepsCheck([]typedhealth.Alert{degraded})
 	if !ok || check.Status != doctorpkg.StatusWarning || check.Recovery == "" {
 		t.Fatalf("degraded optional component: %+v", check)

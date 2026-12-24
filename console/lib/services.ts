@@ -23,9 +23,9 @@ const json = { "content-type": "application/json" }
 const enc = encodeURIComponent
 const at = (workspace: string) => `?${new URLSearchParams({ workspace })}`
 
-/** While a machine checks a host's common ports, its answer is a few seconds away. */
-const checkingPorts = (items: { ports_checking: boolean }[] | undefined) =>
-  items?.some((item) => item.ports_checking) ? 2_000 : false
+/** While a machine checks a host's ports, or whether a woken one came on, its answer is seconds away. */
+const awaitingMachine = (items: Pick<Service, "ports_checking" | "wake">[] | undefined) =>
+  items?.some((item) => item.ports_checking || item.wake?.state === "waiting") ? 2_000 : false
 
 /** One server page of a workspace's services, or of one machine's. */
 export const servicesQuery = (workspace: string, machineId: string | undefined, q: string, page: number) =>
@@ -41,7 +41,7 @@ export const servicesQuery = (workspace: string, machineId: string | undefined, 
     // Kept while searching and paging, never from another workspace's or machine's list.
     placeholderData: (previous, query) =>
       query?.queryKey[1] === workspace && query.queryKey[3] === (machineId ?? "all") ? previous : undefined,
-    refetchInterval: (query) => checkingPorts(query.state.data?.items),
+    refetchInterval: (query) => awaitingMachine(query.state.data?.items),
     enabled: Boolean(workspace),
   })
 
@@ -51,7 +51,7 @@ export const allServicesQuery = (workspace: string, machineId: string | undefine
     queryKey: ["services", workspace, "every", machineId ?? "all", q],
     queryFn: ({ signal }) =>
       allPages<Service>("services", { workspace, ...(machineId && { machine_id: machineId }), ...(q && { q }) }, signal),
-    refetchInterval: (query) => checkingPorts(query.state.data?.items),
+    refetchInterval: (query) => awaitingMachine(query.state.data?.items),
   })
 
 /** The ports listening on your online machines, as the machines announce them; read again while they are on screen. */
@@ -102,7 +102,7 @@ export const subnetHostsQuery = (workspace: string, id: string, q: string, page:
       ),
     // Another subnet's hosts are never a placeholder for this one's.
     placeholderData: (previous, query) => (query?.queryKey[3] === id ? previous : undefined),
-    refetchInterval: ({ state: { data } }) => (scanning && data?.total === 0 ? 3_000 : checkingPorts(data?.items)),
+    refetchInterval: ({ state: { data } }) => (scanning && data?.total === 0 ? 3_000 : awaitingMachine(data?.items)),
   })
 
 /** Gives one host of a subnet an address, for a host the scan does not see. */

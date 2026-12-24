@@ -12,13 +12,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
 type Service struct {
 	db          *db.DB
 	mail        config.TransactionalMail
 	mailEnabled bool
-	policy      config.WorkspacePolicy
+	// links: an invitation is a one-time link that also makes the account (package signinlinks).
+	links  bool
+	policy config.WorkspacePolicy
 }
 
 func NewService(store *db.DB) *Service {
@@ -28,6 +31,9 @@ func NewService(store *db.DB) *Service {
 
 // ConfigurePolicy supplies the workspace policy limits before serving requests.
 func (s *Service) ConfigurePolicy(p config.WorkspacePolicy) { s.policy = p }
+
+// UseLinks makes invitations one-time links, on a server with its own accounts.
+func (s *Service) UseLinks() { s.links = true }
 
 // ConfigureMail supplies deployment policy before serving requests.
 func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
@@ -74,6 +80,11 @@ const membershipLockKey, membershipLockSeed = "team-membership", 1885687002
 
 func (s *Service) inMembershipTx(ctx context.Context, fn func(context.Context, *db.Tx) error) error {
 	return s.db.InTxUnderSessionLock(ctx, membershipLockKey, membershipLockSeed, fn)
+}
+
+// InMembershipTx is the transaction for making an account that may join a team with it (package signin).
+func (s *Service) InMembershipTx(ctx context.Context, fn func(context.Context, *db.Tx) error) error {
+	return s.inMembershipTx(ctx, fn)
 }
 
 // LockTeam serializes writes that touch only this team (see db.LockTeamWritesFor).
@@ -265,12 +276,9 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 	if err != nil {
 		return d, err
 	}
-	if kind == "preview" || kind == "tunnel" || kind == "lazy_policy" {
+	if kind == "tunnel" || kind == "lazy_policy" {
 		var current bool
-		query := `SELECT EXISTS(SELECT 1 FROM tunnels r JOIN team_resource_bindings b ON b.resource_id=r.id AND b.owner_account=r.account_id WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND r.id=$2 AND r.deleted_at IS NULL)`
-		if kind == "preview" {
-			query = `SELECT EXISTS(SELECT 1 FROM preview_leases r JOIN team_resource_bindings b ON b.resource_id=r.id AND b.owner_account=r.account_id WHERE b.team_id=$1 AND b.resource_kind='preview' AND r.id=$2 AND r.terminal_state='active' AND r.lease_deadline>now())`
-		}
+		query := `SELECT EXISTS(SELECT 1 FROM tunnels t JOIN team_resource_bindings b ON b.resource_id=t.id AND b.owner_account=t.account_id WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND t.id=$2 AND t.deleted_at IS NULL AND ` + endpoints.UnlapsedTunnel + `)`
 		if kind == "lazy_policy" {
 			query = `SELECT EXISTS(SELECT 1 FROM lazy_access_policies r JOIN team_resource_bindings b ON b.resource_id=r.id AND b.owner_account=r.account_id WHERE b.team_id=$1 AND b.resource_kind='lazy_policy' AND r.id=$2 AND r.deleted_at IS NULL AND r.expires_at>now())`
 		}
@@ -282,7 +290,7 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 		}
 	}
 	if kind == "env" || policyResourceAction(kind, permission) {
-		// The team ENV and preview/tunnel inspect/replay follow the team policy; a policy save
+		// The team ENV and tunnel inspect/replay follow the team policy; a policy save
 		// advances GrantGeneration, which fences what was authorized under the old version.
 		var allowed bool
 		var version uint64

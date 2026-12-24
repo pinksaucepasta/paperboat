@@ -94,32 +94,33 @@ func TestTerminalDetailRowsSayWhatTheMachineSaid(t *testing.T) {
 // An answer the app cannot use is the server's fault, not the connection's: it must not tell the person to check Wi-Fi.
 func TestAPIFailureCallsAnInvalidAnswerServer(t *testing.T) {
 	var u *userError
-	for _, err := range []error{&api.ResponseDecodeError{}, fmt.Errorf("page: %w", api.ErrPreviewLeaseInvalid), api.ErrUnsafeTunnelResponse} {
-		if !asUserError(apiFailure("Paperboat could not list your previews", err), &u) || u.code != "server" {
+	for _, err := range []error{&api.ResponseDecodeError{}, fmt.Errorf("page: %w", api.ErrTunnelLeaseInvalid), api.ErrUnsafeTunnelResponse} {
+		if !asUserError(apiFailure("Paperboat could not list your tunnels", err), &u) || u.code != "server" {
 			t.Errorf("%v = %v, want server", err, u)
 		}
 	}
-	if !asUserError(apiFailure("Paperboat could not list your previews", errors.New("dial tcp: connection refused")), &u) || u.code != "network" {
+	if !asUserError(apiFailure("Paperboat could not list your tunnels", errors.New("dial tcp: connection refused")), &u) || u.code != "network" {
 		t.Errorf("a dial failure = %v, want network", u)
 	}
 }
 
-// The one list has tunnels and the temporary ones (previews) as rows of one shape.
+// The one list has the lasting and the temporary tunnels as rows of one shape.
 func TestTunnelRows(t *testing.T) {
 	ends, two := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC), 2
 	var web, game api.Tunnel
 	web.ID, web.Name, web.StableEndpoint, web.DesiredState, web.SummaryCode, web.AccessMode, web.AllowedViewers = "tun_1", "web", "https://web.example.test", "active", "ready", "private", &two
 	web.CreatedByHostID, web.Target, web.ExpiresAt = "mch_1", &tunnelv1.Target{Scheme: "http", Address: "127.0.0.1:3000"}, &ends
 	game.StableEndpoint, game.DesiredState, game.AccessMode, game.Target = "game.example.test:24567", "paused", "public", &tunnelv1.Target{Scheme: "udp", Address: "127.0.0.1:19132"}
-	var lease api.PreviewLease
-	lease.ID, lease.Endpoint, lease.State, lease.AccessMode, lease.EffectiveAccess, lease.OwnerMachineID = "preview_1", "https://p.example.test", "origin_unavailable", "public", tunnelv1.EffectiveAccessSignInFree, "mch_2"
+	var lease api.Tunnel
+	lease.ID, lease.Name, lease.StableEndpoint, lease.DesiredState, lease.AccessMode, lease.EffectiveAccess, lease.CreatedByHostID = "tun_2", "p", "https://p.example.test", "active", "public", tunnelv1.EffectiveAccessSignInFree, "mch_2"
+	lease.Lease = &tunnelv1.Lease{State: "origin_unavailable"}
 	for name, tc := range map[string]struct {
-		row  api.Publication
+		row  api.Tunnel
 		want map[string]any
 	}{
-		"web":       {api.Publication{Tunnel: &web}, map[string]any{"name": "web", "url": "https://web.example.test", "target": "127.0.0.1:3000", "status": "ready", "machineId": "mch_1", "access": "people", "endsAt": "2026-12-20T10:00:00Z"}},
-		"udp":       {api.Publication{Tunnel: &game}, map[string]any{"url": "game.example.test:24567", "state": "paused", "access": "anyoneAddress"}},
-		"temporary": {api.Publication{Preview: &lease}, map[string]any{"id": "preview_1", "name": "", "state": "active", "status": "origin_unavailable", "machineId": "mch_2", "access": "me"}},
+		"web":       {web, map[string]any{"name": "web", "url": "https://web.example.test", "target": "127.0.0.1:3000", "status": "ready", "machineId": "mch_1", "access": "people", "endsAt": "2026-12-20T10:00:00Z"}},
+		"udp":       {game, map[string]any{"url": "game.example.test:24567", "state": "paused", "access": "anyoneAddress"}},
+		"temporary": {lease, map[string]any{"id": "tun_2", "name": "", "state": "active", "status": "origin_unavailable", "machineId": "mch_2", "access": "me"}},
 	} {
 		got := tunnelRow(tc.row, false)
 		for key, want := range tc.want {
@@ -128,12 +129,12 @@ func TestTunnelRows(t *testing.T) {
 			}
 		}
 	}
-	for _, c := range [][3]string{{"ready", "degraded", "edge_trouble"}, {"ready", "ready", "ready"}, {"connecting", "pending", "starting"}} {
-		if got := previewStatus(c[0], c[1]); got != c[2] {
-			t.Errorf("previewStatus(%s, %s) = %s, want %s", c[0], c[1], got, c[2])
+	for state, want := range map[string]string{"ready": "ready", "connecting": "starting"} {
+		if got := leaseStatus(state); got != want {
+			t.Errorf("leaseStatus(%s) = %s, want %s", state, got, want)
 		}
 	}
-	if row := tunnelRow(api.Publication{Preview: &lease}, true); row["state"] != "ended" || row["url"] != "" {
+	if row := tunnelRow(lease, true); row["state"] != "ended" || row["url"] != "" {
 		t.Errorf("ended row = %v", row)
 	}
 }

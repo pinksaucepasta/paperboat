@@ -8,11 +8,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ipRulesCommand shows or changes a tunnel's or preview's owner IP lists (edge abuse plan 3.5). A
+// ipRulesCommand shows or changes a tunnel's owner IP lists (edge abuse plan 3.5). A
 // list given by flags replaces that list; the other is kept. --clear removes both.
-func ipRulesCommand(kind string) *cobra.Command {
-	command := &cobra.Command{Use: "ip-rules <" + kind + ">", Short: "Show or set which client addresses may open this " + kind,
-		Long: "Without flags, show the " + kind + "'s IP allow and deny lists. --allow and --deny take an address or CIDR and repeat; each replaces that whole list. " +
+func ipRulesCommand() *cobra.Command {
+	command := &cobra.Command{Use: "ip-rules <tunnel>", Short: "Show or set which client addresses may open this tunnel",
+		Long: "Without flags, show the tunnel's IP allow and deny lists. --allow and --deny take an address or CIDR and repeat; each replaces that whole list. " +
 			"An address a deny entry matches is refused, and when the allow list is not empty only its addresses get in. Links answer on IPv4 and IPv6, and one visitor often has both: name both kinds. Refused visitors see 403 \"Access to this link is restricted\".",
 		Args: commandArgs(cobra.ExactArgs(1)), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(command *cobra.Command, args []string) error {
@@ -32,20 +32,11 @@ func ipRulesCommand(kind string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var id string
-			resource := kind + "s"
-			if kind == "tunnel" {
-				if id, err = tunnelDependenciesOf(command.Context()).resolve(command.Context(), client, args[0]); err != nil {
-					return err
-				}
-			} else {
-				lease, err := client.GetPreviewLease(command.Context(), args[0])
-				if err != nil {
-					return err
-				}
-				id = lease.ID
+			id, err := tunnelDependenciesOf(command.Context()).resolve(command.Context(), client, args[0])
+			if err != nil {
+				return err
 			}
-			rules, err := client.IPRules(command.Context(), resource, id)
+			rules, err := client.IPRules(command.Context(), id)
 			if err != nil {
 				return err
 			}
@@ -59,7 +50,7 @@ func ipRulesCommand(kind string) *cobra.Command {
 				if setDeny {
 					rules.Deny = deny
 				}
-				if rules, err = client.PutIPRules(command.Context(), resource, id, rules); err != nil {
+				if rules, err = client.PutIPRules(command.Context(), id, rules); err != nil {
 					return err
 				}
 			}

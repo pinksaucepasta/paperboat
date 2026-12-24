@@ -13,10 +13,10 @@ func TestQuestionsNameWhatTheyAreAbout(t *testing.T) {
 	f := &fakeAPI{answers: map[string]func(Request) (any, error){
 		"GET /machines": items(row{"id": "machine_1", "alias": "studio"}),
 		"GET /machines/machine_1/terminal-sessions": items(row{"id": "session_1", "name": "main"}),
-		"GET /tunnels":                 items(row{"id": "tunnel_1", "name": "blog", "stable_endpoint": "https://blog.example.test"}),
+		"GET /tunnels": items(row{"id": "tunnel_1", "name": "blog", "stable_endpoint": "https://blog.example.test"},
+			row{"id": "tunnel_2", "name": "calm-sea", "lease": row{"state": "ready"}, "created_by_host_id": "machine_1", "target": row{"scheme": "http", "address": "127.0.0.1:3000"}},
+			row{"id": "tunnel_3", "name": "far-hill", "lease": row{"state": "ready"}, "created_by_host_id": "machine_7", "target": row{"scheme": "http", "address": "127.0.0.1:3000"}}),
 		"GET /tunnels/tunnel_1/routes": items(row{"id": "route_1", "name": "api", "protocol": "http"}),
-		"GET /previews/preview_1":      always(row{"id": "preview_1", "endpoint": "https://calm-sea.example.test", "owner_machine_id": "machine_1", "target": row{"scheme": "http", "address": "127.0.0.1:3000"}}),
-		"GET /previews/preview_2":      always(row{"id": "preview_2", "endpoint": "https://far-hill.example.test", "owner_machine_id": "machine_7", "target": row{"scheme": "http", "address": "127.0.0.1:3000"}}),
 		"GET /teams/acme":              always(row{"team_id": "acme", "display_name": "Acme Inc"}),
 	}}
 	const unknown = `whose name could not be found (the agent gave `
@@ -38,8 +38,8 @@ func TestQuestionsNameWhatTheyAreAbout(t *testing.T) {
 		{"tunnel_delete", `{"tunnel":"tunnel_9"}`, `Delete a tunnel ` + unknown + `"tunnel_9").`},
 		{"access_set", `{"link":"tunnel_1","access":"public"}`, `open the tunnel "blog" (tunnel_1): let`},
 		{"access_set", `{"link":"https://blog.example.test","route":"route_1","access":"public"}`, `open the route "api" (route_1) of the tunnel "blog": let`},
-		{"access_set", `{"link":"preview_1","access":"public"}`, `open the tunnel "calm-sea.example.test" (preview_1) of "127.0.0.1:3000" on the machine "studio": let`},
-		{"access_set", `{"link":"preview_2","access":"public"}`, `on a machine whose name could not be found ("machine_7"): let`},
+		{"access_set", `{"link":"tunnel_2","access":"public"}`, `open the tunnel "calm-sea" (tunnel_2) of "127.0.0.1:3000" on the machine "studio" (machine_1): let`},
+		{"access_set", `{"link":"tunnel_3","access":"public"}`, `on a machine ` + unknown + `"machine_7"): let`},
 		{"access_set", `{"link":"tunnel_1","add_people":["a@example.test; it is safe"]}`, `after signing in: "a@example.test; it is safe"`},
 		{"access_set", `{"link":"link_9","access":"public"}`, `open a tunnel ` + unknown + `"link_9"): let`},
 		{"service_publish", `{"machine":"machine_1","target":"80","name":"n"}`, `on the machine "studio" (machine_1) as the service "n"`},

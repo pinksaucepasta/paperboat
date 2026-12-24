@@ -257,7 +257,7 @@ func uninstallCommand() *cobra.Command {
 		SilenceUsage: true, SilenceErrors: true,
 	}
 	command.Flags().String("state-root", "", "additional Paperboat runtime state directory to remove")
-	addYesFlags(command, "remove without asking")
+	command.Flags().BoolP("yes", "y", false, "remove without asking")
 	command.Flags().Bool("json", false, "print JSON")
 	command.AddCommand(&cobra.Command{
 		// Root's pb uninstall runs this as the login user (serverRecordLoginUser): it prints the kept-record notice, or
@@ -743,27 +743,13 @@ func uninstallJSONResult(hostname string) map[string]any {
 	return map[string]any{"uninstalled": true, "hostname": hostname, "inbox_preserved": true}
 }
 
-// addYesFlags registers --yes and keeps the old typed-confirmation flags as hidden aliases of it (both given, non-empty).
-func addYesFlags(command *cobra.Command, usage string) {
-	command.Flags().BoolP("yes", "y", false, usage)
-	for _, name := range []string{"confirmation", "hostname"} {
-		command.Flags().String(name, "", "same as --yes (deprecated)")
-		_ = command.Flags().MarkHidden(name)
-	}
-}
-
-// removalInputIsTerminal is the terminal check of confirmRemoval; tests replace it.
-var removalInputIsTerminal = updateInputIsTerminal
-
-// confirmRemoval asks question [y/N] in a terminal. --yes (or an old confirmation flag) skips it; without a terminal,
+// confirmRemoval asks question [y/N] in a terminal. --yes skips it; without a terminal,
 // or with --json, it refuses with one line naming --yes.
 func confirmRemoval(command *cobra.Command, question, name string) error {
-	oldPhrase, _ := command.Flags().GetString("confirmation")
-	oldHost, _ := command.Flags().GetString("hostname")
-	if yes, _ := command.Flags().GetBool("yes"); yes || strings.TrimSpace(oldPhrase) != "" && strings.TrimSpace(oldHost) != "" {
+	if yes, _ := command.Flags().GetBool("yes"); yes {
 		return nil
 	}
-	if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput || !removalInputIsTerminal(command) {
+	if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput || !confirmInputIsTerminal(command) {
 		return usageError{err: errors.New("confirmation needed"), publicMessage: name + " needs --yes when it is not run in a terminal.", refusal: true}
 	}
 	fmt.Fprint(command.ErrOrStderr(), question+" [y/N] ")

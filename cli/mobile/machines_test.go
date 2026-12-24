@@ -12,11 +12,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// A machine's previews and tunnels open in the browser only as https URLs (console urlOf): a bare host gets https, and
+// A machine's tunnels open in the browser only as https URLs (console urlOf): a bare host gets https, and
 // any other scheme or a URL with credentials is dropped rather than handed to Android.
 func TestPublicURLOpensOnlyHTTPS(t *testing.T) {
 	for endpoint, want := range map[string]string{
-		"app-1.preview.example.test":         "https://app-1.preview.example.test",
+		"app-1.tunnel.example.test":          "https://app-1.tunnel.example.test",
 		"https://tun.example.test/path":      "https://tun.example.test/path",
 		"  https://tun.example.test  ":       "https://tun.example.test",
 		"http://tun.example.test":            "",

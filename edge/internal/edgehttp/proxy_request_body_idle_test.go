@@ -98,7 +98,7 @@ func TestRequestBodyIdleIsAnsweredWith408(t *testing.T) {
 // Through the gateway and a durable carrier: a stalled upload ends with 408, not a hung request.
 func TestStalledUploadThroughDurableTunnelGets408(t *testing.T) {
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	carrier, connector := testEdgePreviewCarrierPair(t, identity)
+	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	rule := replicaRule()
 	rule.Generation, rule.Target, rule.Hostname, rule.MatchType, rule.PathPrefix = 1, rule.RouteID, "upload.customer.test", route.MatchExact, "/"
 	rule.AccessMode, rule.ObservedState, rule.Node, rule.EdgeProcessEpoch, rule.EdgeFailureDomain = "public", "ready", "edge_01", "epoch_0001", "region_01"
@@ -114,11 +114,11 @@ func TestStalledUploadThroughDurableTunnelGets408(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry("runtime.example.test")
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
-	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 16 << 10, MaxBodyBytes: 1 << 20, BodyIdleTimeout: 200 * time.Millisecond, Routes: routes}, "127.0.0.1:1", nil, transport)
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 16 << 10, MaxBodyBytes: 1 << 20, BodyIdleTimeout: 200 * time.Millisecond, Routes: routes}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}

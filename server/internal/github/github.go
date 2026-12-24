@@ -330,9 +330,9 @@ func (s *Service) requiredOAuthScopes() []string {
 
 func (s *Service) initializeRepo(ctx context.Context, _ string, token string, repo Repo) error {
 	files := map[string][]byte{
-		".pbinclude":                      {},
-		".paperboat/preview-url-skill.md": []byte("# Preview URLs\n\nWhen an app starts on localhost inside a Paperboat VM, surface the Paperboat preview URL instead of a raw localhost URL.\n"),
-		".paperboat/config-sync.json":     []byte("{\n  \"schema_version\": 2,\n  \"revision\": \"2\"\n}\n"),
+		".pbinclude":                     {},
+		".paperboat/tunnel-url-skill.md": []byte("# Temporary tunnel URLs\n\nWhen an app starts on localhost inside a Paperboat VM, surface the Paperboat temporary tunnel URL instead of a raw localhost URL.\n"),
+		".paperboat/config-sync.json":    []byte("{\n  \"schema_version\": 2,\n  \"revision\": \"2\"\n}\n"),
 	}
 	for path, content := range files {
 		if _, err := s.client.GetFile(ctx, token, repo.Owner, repo.Name, path, repo.DefaultBranch); err == nil {

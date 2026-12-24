@@ -38,7 +38,12 @@ export async function GET(request: Request): Promise<Response> {
     return redirect("/auth/failed")
   }
   const stored = readCookie(cookie, "pb-return")
-  const returnTo = stored && safeReturnPath(decodeURIComponent(stored))
+  let returnTo: string | undefined
+  try {
+    returnTo = stored ? safeReturnPath(decodeURIComponent(stored)) : undefined
+  } catch {
+    // A broken cookie says nothing; it is cleared below.
+  }
   // The code was not used, but it is too old once maintenance is over: that page starts a new sign-in.
   if (await maintenanceFrom(callback)) return maintenancePage(returnTo)
   const refusal = callback.ok ? undefined : await refusalOf(callback)

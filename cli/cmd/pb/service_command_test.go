@@ -286,8 +286,14 @@ func TestWakeMapsMissingMACToWhatToDo(t *testing.T) {
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`]}}`)
 	fake.on("POST /v1/services/svc_1/wake", 409, `{"error":{"code":"no_mac","message":"no mac"}}`)
 	code, _, errOut := runServiceCLI(t, url, "wake", "nas.homelab")
-	if code == 0 || !strings.Contains(errOut, "pb discover homelab") {
+	if code == 0 || !strings.Contains(errOut, "Turn nas on once so homelab can learn how to wake it.") {
 		t.Fatalf("code=%d err=%s", code, errOut)
+	}
+	fake, url = newServiceFake(t)
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`]}}`)
+	fake.on("POST /v1/services/svc_1/wake", 409, `{"error":{"code":"machine_offline","message":"offline"}}`)
+	if code, _, errOut = runServiceCLI(t, url, "wake", "nas.homelab"); code == 0 || !strings.Contains(errOut, "homelab is offline, so nas can't be reached or woken.") {
+		t.Fatalf("offline: code=%d err=%s", code, errOut)
 	}
 	fake, url = newServiceFake(t)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`]}}`)

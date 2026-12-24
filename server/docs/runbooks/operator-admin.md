@@ -34,6 +34,11 @@ revokes it. Operator sessions last eight hours. Five failed passwords (or
 second-factor codes, together) lock an account for fifteen minutes and end its
 pending sessions.
 
+On a server with its own accounts (no `server/ee`) an admin is a person of that server and signs in to the admin panel with
+the same password and second factor. `paperboat-server admin link` prints a one-time link for the first admin, and later one
+for an admin who is locked out: it works for an hour, from any address, and `-reset-second-factor` also removes the second
+factor. Such a server has no setup token.
+
 ### Second factor (required)
 
 The password step alone gives only a pending session (15 minutes) that the API
@@ -105,7 +110,8 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
 - `/v1/admin/blocks` (operations: addresses; admin: networks too) with `q`, `state=ended`: everything shut out now.
 - `/v1/admin/regions` and `/nodes?region=` (operations): our regions with servers, machines, traffic since the first of the
   month (UTC) and load, and a region's nodes; the edge and the relay on one server share `endpoint_host`.
-- `/v1/admin/selfhost/installations` (operations): our own servers. A customer's are under `/v1/admin/accounts/{id}/servers` and
+- `/v1/admin/selfhost/servers` (operations) and `/{server_id}` (changes: admin): the nodes for everyone, with their switches, ports and
+  version; `POST /v1/admin/selfhost/joins` makes the install line of a new one. A customer's are under `/v1/admin/accounts/{id}/servers` and
   `/v1/admin/teams/{id}/servers`, and opening them is recorded.
 - `/v1/admin/audit` (admin): the whole audit log, newest first, in the shape the customers' logs have
   (docs/teams-business.md) plus the operator's `note`. Filters `by=staff`, `actor` (id, token or email), `action`
@@ -198,13 +204,13 @@ subscription cannot overwrite the grant.
 Revoke only ends a grant; a paid plan is cancelled in Stripe. The audit event records product, days and seats.
 
 Entitlements (extra bandwidth and limit overrides): `GET /v1/admin/billing/workspaces/{workspace_id}/entitlements` reads the
-workspace's bandwidth (plan allowance, granted bytes, usage), every counted limit (machines, previews and tunnels, browser
+workspace's bandwidth (plan allowance, granted bytes, usage), every counted limit (machines, tunnels, browser
 terminals, TCP and UDP tunnels, viewers per shared terminal) with the plan's value and any override, a team's seats, and the
 grants. `POST .../entitlements` with target `personal:<account>` or `team:<team>` and `{"entitlement","amount"[,"ends_at"]}`
 grants `bandwidth` (bytes, running grants add up and add to the period's allowance; an unlimited allowance stays unlimited) or
 overrides one limit kind (a value of at least 1, higher or lower than the plan's; a newer override of the same kind replaces
 the older one; `seats` only for teams). `ends_at` is optional and must be in the future; the grant stops counting at that
-instant by itself. `POST .../entitlements/revoke` with `{"grant_id"}` ends one grant now. Enforcement (machine, preview,
+instant by itself. `POST .../entitlements/revoke` with `{"grant_id"}` ends one grant now. Enforcement (machine, temporary tunnel,
 tunnel, terminal and seat admission, the bandwidth gate, and the usage the customer sees as "granted") reads plan plus grant
 from one place, `internal/planlimits`; an override that lowers a limit below current use deletes nothing, it only refuses new
 use. A seats override sets what invitations may fill; it does not grow the team's pool of TCP and UDP tunnels (override `raw_tunnels` too) and directory sync still buys seats from the bought count. SDK limits are the same for every plan and cannot be overridden. Each write needs a reason and an
@@ -220,7 +226,7 @@ sign-in or sign-up with that subject, that e-mail or that account answers 403 `a
 outbox (`account_deletion_jobs`, kinds `stripe_cancel_at_period_end` / `stripe_subscription`) for the account's personal and its owned
 teams' subscriptions, run after commit with retries. Optional `block_ips` (up to 20 addresses or ranges): blocked with the same
 reason. The data stays. The edge answers the takedown page (403 `publication_blocked`) for the hostnames (and custom domains) of the banned account's and
-banned teams' previews and tunnels (`blocked[]` in the ingress snapshot, within one 5 s poll; a name beyond the edge's 4096-entry bound is withheld and answers "does not exist").
+banned teams' tunnels (`blocked[]` in the ingress snapshot, within one 5 s poll; a name beyond the edge's 4096-entry bound is withheld and answers "does not exist").
 A ban waits for a sign-in in flight (same canonical e-mail lock) and then revokes the session it created; banning an account that is already banned is a conflict (unban first). Unban lifts the ban rows (the account's
 and the team bans it caused), restores sign-in, and does not undo cancelled subscriptions or network blocks; the owner's machines join
 again with a new `pb login`. A team ban (`team_ban`) suspends the team, records the reason and takes `subscriptions` the same way.
@@ -243,7 +249,7 @@ the node so it re-attaches now, and for a relay lists the accounts it serves for
 after 90 seconds (longer than the wildcard record's TTL, so a visitor holding the old address still reaches a carrier
 until it expires). Both are audited (`node.draining`, `node.emptied`), take `{"revision": n}`
 and the usual `Operator-Target`, `Operator-Reason` and `Idempotency-Key` headers. Node responses carry `carriers`,
-the number of machines holding a live carrier on the node: retire a node only when it is 0. They also carry `load_percent` (absent when the node reported nothing in 2 minutes), `in_rotation` (false while the load rule holds a ready node out: an edge out of the wildcard DNS names, a relay out of the relay candidate list; see preview-tunnel-control-plane.md) and `ingress_verified`. `resume` cancels a drain
+the number of machines holding a live carrier on the node: retire a node only when it is 0. They also carry `load_percent` (absent when the node reported nothing in 2 minutes), `in_rotation` (false while the load rule holds a ready node out: an edge out of the wildcard DNS names, a relay out of the relay candidate list; see tunnel-control-plane.md) and `ingress_verified`. `resume` cancels a drain
 and its handovers; the node is ready again after its next heartbeat.
 Tunnel disable/enable uses the normal configuration-generation and operation
 pipeline, so acceptance is distinct from runtime convergence. Team suspension
@@ -296,12 +302,10 @@ the backend implementation.
 
 ## Managed regions and runtime nodes
 
-Paperboat's own relays and edges are installed exactly like a self-hoster's: `pbh install --region <id>` on the host,
-then claimed. A node claimed from the admin panel (Self-hosting → Enrol a node) is **global**: it serves every account,
-and its install region is an operator region. The claim creates that region (enabled, display name = id) if it does not
-exist; rename it with `POST /v1/admin/regions/{region_id}/update`. A node claimed from a customer's console is
-self-hosted and is none of this. There is no separate enrolment or credential for managed nodes: the claim writes the
-node's runtime credential, and the serving set, wildcard DNS, drains and ingress verification read global installations.
+A node for everyone is added like a self-hoster's: in the admin panel open Regions, the region (create it first), **Add node**, and run
+the line on the machine. It is **global**: it serves every account. A node added from a customer's console is self-hosted and is none
+of this. There is no separate enrolment or credential for managed nodes: the claim writes the node's runtime credential, and the
+serving set, wildcard DNS, drains and ingress verification read global installations.
 
 Region actions are `create`, `update`, `enable`, `disable`; node actions are `drain`, `drain-move`, `resume`, `retire`,
 `verify-ingress` (with the node's current `revision`) and `site` (`{"site":"Mumbai"}`, no revision). They require the
@@ -310,7 +314,7 @@ full admin role. Operations staff may read `/v1/admin/regions` and `/v1/admin/no
 
 New nodes are unready until actual runtime registration and fresh observations. Disabling a region refuses its nodes'
 heartbeats and selection, and drains them. Re-enabling does not silently resume nodes: explicitly resume them. To move
-a node to another region, remove the installation and install it again with the new `--region`. These APIs manage
+a node to another region, remove it and add it again with a line of the other region. These APIs manage
 actual machines; they do not purchase or create cloud VMs.
 
 ## Backups

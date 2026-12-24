@@ -3,7 +3,7 @@ import types
 import unittest
 
 from e2e.core import meta, platforms as P
-from e2e.suites.golden import common, g16_preview as g16
+from e2e.suites.golden import common, g16_temporary_tunnel as g16
 
 
 class MacRetire(unittest.TestCase):

@@ -39,10 +39,9 @@ type PrivateAccessAdmission struct {
 	AccessorThumbprint                   string    `json:"accessor_thumbprint"`
 	ResourceKind                         string    `json:"resource_kind"`
 	ResourceID                           string    `json:"resource_id"`
-	TunnelName                           string    `json:"tunnel_name,omitempty"`
-	RouteName                            string    `json:"route_name,omitempty"`
-	OperationID                          string    `json:"operation_id,omitempty"`
-	ConnectorID                          string    `json:"connector_id,omitempty"`
+	TunnelName                           string    `json:"tunnel_name"`
+	RouteName                            string    `json:"route_name"`
+	ConnectorID                          string    `json:"connector_id"`
 	CarrierSessionID                     string    `json:"carrier_session_id"`
 	RouteID                              string    `json:"route_id"`
 	RouteGeneration                      uint64    `json:"route_generation"`
@@ -154,16 +153,7 @@ func (a PrivateAccessAdmission) Validate(now time.Time) error {
 	if !ValidAccessorMatch(a.Protocol, a.Hostname, a.MatchType, a.WildcardSuffix) {
 		return ErrInvalidInput
 	}
-	switch a.ResourceKind {
-	case "preview":
-		if a.TunnelName != "" || a.RouteName != "" || ValidateIdentifier(a.OperationID) != nil || a.ConnectorID != "" || a.Protocol != "http" {
-			return ErrInvalidInput
-		}
-	case "tunnel":
-		if !ValidAccessorName(a.TunnelName, 63) || !ValidAccessorName(a.RouteName, 80) || ValidateIdentifier(a.ConnectorID) != nil || a.OperationID != "" {
-			return ErrInvalidInput
-		}
-	default:
+	if a.ResourceKind != "tunnel" || !ValidAccessorName(a.TunnelName, 63) || !ValidAccessorName(a.RouteName, 80) || ValidateIdentifier(a.ConnectorID) != nil {
 		return ErrInvalidInput
 	}
 	return nil
@@ -178,8 +168,7 @@ type PrivateAccessGrantIssue struct {
 	Audience             string    `json:"audience"`
 	ExpiresAt            time.Time `json:"expires_at"`
 	Nonce                string    `json:"nonce"`
-	OperationID          string    `json:"operation_id,omitempty"`
-	ConnectorID          string    `json:"connector_id,omitempty"`
+	ConnectorID          string    `json:"connector_id"`
 	CarrierSessionID     string    `json:"carrier_session_id"`
 	RouteGeneration      uint64    `json:"route_generation"`
 	ProcessGeneration    uint64    `json:"process_generation"`
@@ -223,8 +212,7 @@ type PrivateAccessDecision struct {
 	ResourceKind         string           `json:"resource_kind,omitempty"`
 	ResourceID           string           `json:"resource_id,omitempty"`
 	RouteID              string           `json:"route_id,omitempty"`
-	OperationID          string           `json:"operation_id,omitempty"`
-	ConnectorID          string           `json:"connector_id,omitempty"`
+	ConnectorID          string           `json:"connector_id"`
 	CarrierSessionID     string           `json:"carrier_session_id,omitempty"`
 	RouteGeneration      uint64           `json:"route_generation,omitempty"`
 	SessionGeneration    uint64           `json:"session_generation,omitempty"`

@@ -10,7 +10,6 @@ import {
   deleteAccessKey,
   isWebAddress,
   type AccessKey,
-  type Preview,
   type Tunnel,
 } from "@/lib/tunnels"
 import { CommandBlock } from "@/components/command-block"
@@ -37,19 +36,18 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** The keys scripts and webhooks open a web link with. A link open to anyone needs none, so it shows only the ones it has. */
-export function AccessKeys({ link }: { link: Tunnel | Preview }) {
-  const kind = link.kind === "tunnel" ? "tunnel" : "preview"
-  const address = (link.kind === "tunnel" ? link.stable_endpoint : link.endpoint) ?? ""
+export function AccessKeys({ link }: { link: Tunnel }) {
+  const address = link.stable_endpoint
   if (!isWebAddress(address)) return null
   return (
-    <Keys kind={kind} id={link.id} address={address.replace(/\/$/, "")} open={linkAudience(link) === "anyone"} />
+    <Keys id={link.id} address={address.replace(/\/$/, "")} open={linkAudience(link) === "anyone"} />
   )
 }
 
-type Target = { kind: "tunnel" | "preview"; id: string }
+type Target = { id: string }
 
-function Keys({ kind, id, address, open }: Target & { address: string; open: boolean }) {
-  const query = useApiQuery(accessKeysQuery(kind, id))
+function Keys({ id, address, open }: Target & { address: string; open: boolean }) {
+  const query = useApiQuery(accessKeysQuery(id))
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<AccessKey | null>(null)
   if (open && !query.data?.items.length) return null
@@ -104,18 +102,18 @@ function Keys({ kind, id, address, open }: Target & { address: string; open: boo
         : query.isError
           ? <LoadError what="the access keys" error={query.error} retry={() => query.refetch()} instead={loading} />
           : loading}
-      {creating && <CreateKey kind={kind} id={id} address={address} onClose={() => setCreating(false)} />}
-      <DeleteKey kind={kind} id={id} accessKey={deleting} onClose={() => setDeleting(null)} />
+      {creating && <CreateKey id={id} address={address} onClose={() => setCreating(false)} />}
+      <DeleteKey id={id} accessKey={deleting} onClose={() => setDeleting(null)} />
     </Section>
   )
 }
 
-function CreateKey({ kind, id, address, onClose }: Target & { address: string; onClose: () => void }) {
+function CreateKey({ id, address, onClose }: Target & { address: string; onClose: () => void }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState("")
   const create = useMutation({
-    mutationFn: () => createAccessKey(kind, id, name.trim()),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: accessKeysQuery(kind, id).queryKey }),
+    mutationFn: () => createAccessKey(id, name.trim()),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accessKeysQuery(id).queryKey }),
   })
   const secret = create.data?.secret
   return (
@@ -177,11 +175,11 @@ function CreateKey({ kind, id, address, onClose }: Target & { address: string; o
   )
 }
 
-function DeleteKey({ kind, id, accessKey, onClose }: Target & { accessKey: AccessKey | null; onClose: () => void }) {
+function DeleteKey({ id, accessKey, onClose }: Target & { accessKey: AccessKey | null; onClose: () => void }) {
   const queryClient = useQueryClient()
   const remove = useMutation({
-    mutationFn: (key: string) => deleteAccessKey(kind, id, key),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: accessKeysQuery(kind, id).queryKey }),
+    mutationFn: (key: string) => deleteAccessKey(id, key),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: accessKeysQuery(id).queryKey }),
     onError: (error) => errorToast("Couldn’t delete the key", error),
   })
   return (

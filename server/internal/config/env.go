@@ -112,7 +112,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setDerived("PAPERBOAT_PUBLIC_BASE_URL", &c.HTTP.PublicBaseURL)
 	setString("PAPERBOAT_MCP_AUTHORIZATION_SERVER", &c.MCP.AuthorizationServer)
 	setDerived("PAPERBOAT_RUNTIME_BASE_DOMAIN", &c.RuntimeBaseDomain)
-	setDerived("PAPERBOAT_PREVIEW_BASE_DOMAIN", &c.Preview.BaseDomain) // production's existing names
 	setDerived("PAPERBOAT_TUNNEL_BASE_DOMAIN", &c.Tunnel.BaseDomain)
 	setDerived("PAPERBOAT_RELEASE_BASE_URL", &c.ReleaseBaseURL)
 	setString("PAPERBOAT_STATE_DIRECTORY", &c.StateDirectory)
@@ -125,6 +124,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 			}
 		}
 	}
+	setDerived("PAPERBOAT_ADMIN_ORIGIN", &c.HTTP.AdminOrigin)
 	// The DSN carries the database password: pbh passes it by file, like every other secret.
 	if err := setSecret("PAPERBOAT_DATABASE_DSN", &c.Database.DSN); err != nil {
 		return err

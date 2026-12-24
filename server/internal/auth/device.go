@@ -174,6 +174,7 @@ type DeviceService struct {
 	keys                       [][]byte
 	enroller                   DeviceEnroller
 	draining                   <-chan struct{} // closes when the server drains; nil: never
+	ownAccounts                bool
 	now                        func() time.Time
 }
 
@@ -368,6 +369,9 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 			return &DeviceError{Code: "invalid_grant"}
 		}
 		due = grant
+		if err := s.checkSignInAddress(ctx, tx); err != nil {
+			return err
+		}
 		now := s.now()
 		if !now.Before(grant.ExpiresAt) {
 			if err := q.ExpireDeviceGrant(ctx, grant.ID); err != nil {
@@ -585,6 +589,9 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 		}
 		var teamID sql.NullString
 		if approve && grant.State == "pending" {
+			if err = s.checkSignInAddress(ctx, tx); err != nil {
+				return err
+			}
 			if teamID, err = s.approvedWorkspace(ctx, tx, grant.Enroll, userID, workspaceID); err != nil {
 				return err
 			}
@@ -682,10 +689,10 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 		return TokenSet{}, err
 	}
 	var out TokenSet
-	var replay bool
+	var ended bool // the session is over: refused after its end is stored
 	err := s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
-		out, replay = TokenSet{}, false
+		out, ended = TokenSet{}, false
 		q := tx.Queries()
 		stored, err := q.GetClientRefreshTokenForUpdate(ctx, s.hashList(token))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -716,11 +723,15 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 			if err != nil || matched {
 				return err
 			}
-			replay = true
+			ended = true
 			return s.revokeTx(ctx, tx, stored.CLIClientSessionID, "refresh_replay")
 		}
 		if !s.now().Before(stored.ExpiresAt) {
 			return ErrUnauthenticated
+		}
+		if over, err := s.signInOverTx(ctx, tx, stored.CLIClientSessionID); err != nil || over {
+			ended = over
+			return err
 		}
 		now := s.now()
 		access, refresh := randomToken(32), randomToken(32)
@@ -736,7 +747,7 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 	if err != nil {
 		return TokenSet{}, err
 	}
-	if replay {
+	if ended {
 		return TokenSet{}, ErrUnauthenticated
 	}
 	return out, nil
@@ -976,14 +987,14 @@ func (s *DeviceService) userCodeHashList(v string) string {
 	return s.hashList("user-code:" + normalizeUserCode(v))
 }
 
-// appScopes: an app reads the account, its machines and their previews and tunnels (to open them) and connects to
-// machines; it never revokes other clients, uploads diagnostics or manages previews, tunnels and operations. It may
+// appScopes: an app reads the account, its machines and their tunnels (to open them) and connects to
+// machines; it never revokes other clients, uploads diagnostics or manages tunnels and operations. It may
 // share a machine's Inbox file as a link: inbox:share is accepted on POST /v1/machines/{id}/inbox/{file_id}/share
-// only (httpapi router), where it stands for previews:write. Keep in step with cli api.AppScopes.
-var appScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read", "inbox:share"}
+// only (httpapi router), where it stands for tunnels:write. Keep in step with cli api.AppScopes.
+var appScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}
 
-// requestableScopes is the exact scope set a device type must ask for. inbox:share is a narrowing of previews:write,
-// so an app may hold it wherever previews:write is allowed; it is not in the configured list, which desktop clients
+// requestableScopes is the exact scope set a device type must ask for. inbox:share is a narrowing of tunnels:write,
+// so an app may hold it wherever tunnels:write is allowed; it is not in the configured list, which desktop clients
 // must request exactly.
 func requestableScopes(deviceType string, allowed []string) []string {
 	if deviceType != "app" {
@@ -991,7 +1002,7 @@ func requestableScopes(deviceType string, allowed []string) []string {
 	}
 	return slices.DeleteFunc(slices.Clone(appScopes), func(v string) bool {
 		if v == "inbox:share" {
-			v = "previews:write"
+			v = "tunnels:write"
 		}
 		return !slices.Contains(allowed, v)
 	})

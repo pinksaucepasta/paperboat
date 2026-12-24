@@ -120,7 +120,7 @@ func (s *Service) CredentialSees(ctx context.Context, account, kind, id string) 
 }
 
 func credentialSees(ctx context.Context, store *db.DB, account, kind, id string) (sees bool, err error) {
-	if kind == "access_key" { // seen with the tunnel or preview it opens
+	if kind == "access_key" { // seen with the tunnel it opens
 		err = store.SQL().QueryRowContext(ctx, `SELECT resource_kind,resource_id FROM paperboat.access_keys WHERE id=$1`, id).Scan(&kind, &id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil

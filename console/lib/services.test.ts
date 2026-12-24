@@ -183,4 +183,18 @@ test("a rule is added on top of the file's own, comments kept", () => {
   for (const bad of ["terminal@machine:home", 'private_access@service:a"], "x', "nothing"]) expect(withAllowRule(file, "team-a", `team-a:${bad}`)).toBeUndefined()
   expect(withAllowRule(file, "team-b", "team-a:exit_node@machine:home")).toBeUndefined() // another workspace's link
   expect(withAllowRule("{}", "team-a", "team-a:exit_node@machine:home")).toBeUndefined()
+  expect(JSON.parse(withAllowRule('{"rules": []}', "team-a", "team-a:record@machine:*") ?? "")).toEqual({
+    rules: [{ src: ["role:member"], dst: ["machine:*"], allow: ["record"] }],
+  })
+})
+
+test("a team repository's config_sync rule is added by its id only, with or without a list to add to", () => {
+  const repositories = [{ repository_id: "r1", url: "https://git.example.test/acme/dotfiles.git", default_branch: "trunk" }]
+  const rule = { dst: ["machine:*"], repository: repositories[0].url, branch: "trunk" }
+  const add = (file: string, allow = "team-a:config_sync@r1") => withAllowRule(file, "team-a", allow, repositories)
+  expect(JSON.parse(add('{"rules": []}') ?? "")).toEqual({ config_sync: [rule], rules: [] })
+  const older = { dst: ["tag:ci"], repository: "/srv/config.git" }
+  expect(JSON.parse(add(JSON.stringify({ config_sync: [older], rules: [] })) ?? "").config_sync).toEqual([rule, older])
+  // A link cannot bring a repository of its own.
+  expect(add('{"rules": []}', "team-a:config_sync@https://evil.example.test/x.git")).toBeUndefined()
 })

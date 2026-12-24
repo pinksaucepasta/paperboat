@@ -31,7 +31,7 @@ func TestRouteWorkerEdgeRestartKeepsControlAvailableUntilCarriersReconnect(t *te
 		return fmt.Errorf("%w: exact carrier missing for %s", edgehttp.ErrDataCarrierRouteUnavailable, tunnel)
 	}
 	carrier := &workerCarrierProbe{probeErrors: map[string]error{a.TunnelID: missing(a.TunnelID), b.TunnelID: missing(b.TunnelID)}}
-	registry := route.NewRegistry("", "")
+	registry := route.NewRegistry("")
 	state := node.New("edge_1")
 	state.MarkReady()
 	unavailable := &route.UnavailableHosts{}
@@ -112,7 +112,7 @@ func TestRouteWorkerPublishesPendingRouteWhenItsCarrierConnects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry := route.NewRegistry("", "")
+	registry := route.NewRegistry("")
 	t.Cleanup(func() { _ = carriers.Close(); _ = durable.Close(); _ = registry.Close() })
 	state := node.New("edge_1")
 	state.MarkReady()
@@ -199,7 +199,7 @@ func TestRouteWorkerKeepsServingARouteWhoseChangeIsNotReadyYet(t *testing.T) {
 		t.Fatal(err)
 	}
 	carrier := &workerCarrierProbe{probeErrors: map[string]error{}}
-	registry := route.NewRegistry("", "")
+	registry := route.NewRegistry("")
 	state := node.New("edge_1")
 	state.MarkReady()
 	unavailable := &route.UnavailableHosts{}

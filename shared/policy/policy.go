@@ -15,14 +15,13 @@ import (
 	"strings"
 )
 
-// Machine actions are exactly the server's machine capabilities plus the preview/tunnel
+// Machine actions are exactly the server's machine capabilities plus the tunnel
 // inspector actions. ENV actions apply only to the env:team target.
 const (
 	ActionTerminal      = "terminal"
 	ActionExec          = "exec"
 	ActionManagedSSH    = "managed_ssh"
 	ActionFiles         = "files"
-	ActionPreviewManage = "preview_manage"
 	ActionTunnelManage  = "tunnel_manage"
 	ActionPrivateAccess = "private_access"
 	ActionInspect       = "inspect"
@@ -43,12 +42,12 @@ const (
 
 // MachineCapabilities are the actions that are machine capabilities on the server
 // (teams.MachineCapabilities); TestMachineCapabilitiesMatchServer keeps them equal.
-var MachineCapabilities = []string{ActionTerminal, ActionExec, ActionManagedSSH, ActionFiles, ActionPreviewManage, ActionTunnelManage, ActionPrivateAccess}
+var MachineCapabilities = []string{ActionTerminal, ActionExec, ActionManagedSSH, ActionFiles, ActionTunnelManage, ActionPrivateAccess}
 
 // MachineActions is what "*" expands to: every action on a machine target.
 var MachineActions = append(slices.Clone(MachineCapabilities), ActionInspect, ActionReplay)
 
-// ResourceActions apply to one preview or tunnel target.
+// ResourceActions apply to one tunnel target.
 var ResourceActions = []string{ActionInspect, ActionReplay}
 
 // RecordingActions apply to machine targets in a team workspace. "*" does not include them and
@@ -75,8 +74,8 @@ var DefaultPrivatePorts = []PortRange{{From: 80, To: 80}, {From: 443, To: 443}, 
 type Document struct {
 	Schema             string              `json:"$schema,omitempty" doc:"The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it." examples:"[\"https://example.test/policy.schema.json\"]"`
 	AllowPrivateAccess *bool               `json:"allow_private_access,omitempty" doc:"Whether rules may give private_access in a team workspace; a personal workspace always has it on and refuses this key." default:"false" examples:"[true]"`
+	DefaultAccess      *DefaultAccess      `json:"default_access,omitempty" doc:"Who can open a new tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already." examples:"[{\"tunnels\": \"team\"}]"`
 	ApproveNewMachines *bool               `json:"approve_new_machines,omitempty" doc:"Whether machines that members add to the team wait until an owner or admin accepts them; a personal workspace refuses this key." default:"true" examples:"[false]"`
-	DefaultAccess      *DefaultAccess      `json:"default_access,omitempty" doc:"Who can open a new tunnel when the person creating it does not choose: previews is for tunnels with a time limit, tunnels for those without; an explicit choice wins, and it changes nothing that exists already." examples:"[{\"previews\": \"private\", \"tunnels\": \"team\"}]"`
 	RecordingSharing   string              `json:"recording_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a recording may be shared with by link: anyone, only chosen people by email, or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
 	RecordingStart     string              `json:"recording_start,omitempty" pattern:"^(anyone|admins)$" doc:"Who may start recording a team terminal by hand: anyone in it, or only owners and admins; rules with record do not need it, and a personal workspace refuses this key." default:"\"anyone\"" examples:"[\"admins\"]"`
 	Groups             map[string][]string `json:"groups,omitempty" ref:"user" keys:"^group:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>." examples:"[{\"group:platform\": [\"user:ana@example.test\", \"user:bo@example.test\"]}]"`
@@ -86,7 +85,7 @@ type Document struct {
 	ConfigSync         []ConfigSyncRule    `json:"config_sync,omitempty" doc:"Which config sync repository machines use, chosen by tag; the first matching rule wins, an explicit per-machine choice comes before it, and the machine owner still applies it." examples:"[[{\"dst\": [\"tag:ci\"], \"repository\": \"https://git.example.test/team/ci-config.git\", \"branch\": \"main\"}]]"`
 }
 
-// Who can open a preview or tunnel (its access_mode).
+// Who can open a tunnel (its access_mode).
 const (
 	AccessPublic  = "public"
 	AccessPrivate = "private"
@@ -106,24 +105,17 @@ const (
 	RecordingStartAdmins = "admins"
 )
 
-// DefaultAccess is who can open what is created without a choice. Both default to public.
+// DefaultAccess is who can open what is created without a choice: public when the file does not say.
 type DefaultAccess struct {
-	Previews string `json:"previews,omitempty" ref:"accessMode" doc:"Access of new tunnels with a time limit (previews); a TCP one is always private." default:"\"public\"" examples:"[\"private\"]"`
-	Tunnels  string `json:"tunnels,omitempty" ref:"accessMode" doc:"Access of new tunnels without a time limit; a TCP one that would get team is private." default:"\"public\"" examples:"[\"team\"]"`
+	Tunnels string `json:"tunnels,omitempty" ref:"accessMode" doc:"Access of new tunnels; a TCP tunnel that would get team is private." default:"\"public\"" examples:"[\"team\"]"`
 }
 
-// Defaults returns the default access of new previews and tunnels, with every unset one public.
+// Defaults returns the default access of new tunnels, public when unset.
 func (d Document) Defaults() DefaultAccess {
-	out := DefaultAccess{Previews: AccessPublic, Tunnels: AccessPublic}
-	if d.DefaultAccess != nil {
-		if d.DefaultAccess.Previews != "" {
-			out.Previews = d.DefaultAccess.Previews
-		}
-		if d.DefaultAccess.Tunnels != "" {
-			out.Tunnels = d.DefaultAccess.Tunnels
-		}
+	if d.DefaultAccess != nil && d.DefaultAccess.Tunnels != "" {
+		return *d.DefaultAccess
 	}
-	return out
+	return DefaultAccess{Tunnels: AccessPublic}
 }
 
 // RecordingShares is who a recording may be shared with; anyone when the file does not say.
@@ -158,7 +150,7 @@ type ConfigSyncRule struct {
 // over an allow, so rule order never matters.
 type Rule struct {
 	Src   []string    `json:"src" required:"true" ref:"subject" minItems:"1" doc:"Who the rule covers: user:<email>, group:<name>, role:owner, role:admin, role:billing, role:auditor, role:member or * for every member." examples:"[[\"group:platform\"], [\"user:ana@example.test\", \"role:admin\"]]"`
-	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only previews and tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
+	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
 	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service or exit_node." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
 	Deny  []string    `json:"deny,omitempty" ref:"action" minItems:"1" doc:"The actions the rule takes away, with exactly one of allow and deny per rule; a deny wins over every allow." examples:"[[\"private_access\"]]"`
 	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the rule covers, only when allow or deny is exactly [\"private_access\"]; without it an allow on machines covers 80, 443 and 1024-65535, and an allow on services and every deny cover every port." examples:"[[5432, \"8000-8100\"]]"`
@@ -175,7 +167,7 @@ func (r Rule) Actions() ([]string, bool) {
 
 type Test struct {
 	Src   string   `json:"src" required:"true" ref:"user" doc:"The member to test, as user:<email>." examples:"[\"user:ana@example.test\"]"`
-	Dst   string   `json:"dst" required:"true" pattern:"^(machine:[^*]+|preview:.+|tunnel:.+|service:[^*]+/[^/*]+|env:team)$" doc:"The one target to test: machine:<alias>, preview:<name>, tunnel:<name>, service:<machine>/<name> or env:team." examples:"[\"machine:ci-1\"]"`
+	Dst   string   `json:"dst" required:"true" pattern:"^(machine:[^*]+|tunnel:.+|service:[^*]+/[^/*]+|env:team)$" doc:"The one target to test: machine:<alias>, tunnel:<name>, service:<machine>/<name> or env:team." examples:"[\"machine:ci-1\"]"`
 	Allow []string `json:"allow,omitempty" doc:"The actions that must be allowed, each an action name or private_access:<port>; a test has allow, deny or both." examples:"[[\"exec\", \"private_access:5432\"]]"`
 	Deny  []string `json:"deny,omitempty" doc:"The actions that must be denied, each an action name or private_access:<port>." examples:"[[\"files\"]]"`
 }

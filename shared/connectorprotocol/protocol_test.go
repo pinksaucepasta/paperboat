@@ -53,7 +53,7 @@ func TestIdentityThumbprintUsesCanonicalRFC7638JWK(t *testing.T) {
 }
 
 func testConfigPayload(generation uint64, hostname string) []byte {
-	return []byte(fmt.Sprintf(`{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":"tunnel_1","generation":%d,"name":"demo","desired_state":"active","access_mode":"public","stable_endpoint":"https://123e4567-e89b-42d3-a456-426614174000.tunnels.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":"route_1","name":"default","protocol":"http","match_type":"exact","match_hostname":"%s","path_prefix":null,"origin_scheme":"http","origin_address":"127.0.0.1:3000","preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":128,"desired_state":"active"}]}`, generation, hostname))
+	return []byte(fmt.Sprintf(`{"schema":"paperboat.tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":"tunnel_1","generation":%d,"name":"demo","desired_state":"active","access_mode":"public","stable_endpoint":"https://123e4567-e89b-42d3-a456-426614174000.tunnels.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":"route_1","name":"default","protocol":"http","match_type":"exact","match_hostname":"%s","path_prefix":null,"origin_scheme":"http","origin_address":"127.0.0.1:3000","preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":128,"desired_state":"active"}]}`, generation, hostname))
 }
 
 func TestCanonicalHashUsesSortedKeysAndJSONNumbers(t *testing.T) {
@@ -80,7 +80,7 @@ func TestSecretBearingPayloadsAreRejected(t *testing.T) {
 		}
 	}
 	// An mTLS client identity belongs to an https origin: the route is https with system verification.
-	safe := strings.Replace(string(testConfigPayload(1, "preview.example.test")), `"mtls_credential_reference":null`, `"mtls_credential_reference":"keychain://paperboat/connectors/connector_1"`, 1)
+	safe := strings.Replace(string(testConfigPayload(1, "tunnel.example.test")), `"mtls_credential_reference":null`, `"mtls_credential_reference":"keychain://paperboat/connectors/connector_1"`, 1)
 	safe = strings.Replace(strings.Replace(safe, `"origin_scheme":"http"`, `"origin_scheme":"https"`, 1), `"tls_verification":"not_applicable"`, `"tls_verification":"system"`, 1)
 	if _, err := ParseConfigSnapshot([]byte(safe), "tunnel_1", 1); err != nil {
 		t.Fatalf("safe reference rejected: %v", err)
@@ -111,7 +111,7 @@ func TestValidIdentifierTextMatchesTheRegexp(t *testing.T) {
 
 func TestPublicStreamSnapshotAccessBoundary(t *testing.T) {
 	for _, protocol := range []string{"tcp", "tls"} {
-		payload := strings.NewReplacer(`"protocol":"http"`, `"protocol":"`+protocol+`"`, `"match_type":"exact"`, `"match_type":"managed_exact"`, `"origin_scheme":"http"`, `"origin_scheme":"tcp"`, `"preserve_host":true`, `"preserve_host":false`).Replace(string(testConfigPayload(1, "preview.example.test")))
+		payload := strings.NewReplacer(`"protocol":"http"`, `"protocol":"`+protocol+`"`, `"match_type":"exact"`, `"match_type":"managed_exact"`, `"origin_scheme":"http"`, `"origin_scheme":"tcp"`, `"preserve_host":true`, `"preserve_host":false`).Replace(string(testConfigPayload(1, "tunnel.example.test")))
 		if _, err := ParseConfigSnapshot([]byte(payload), "tunnel_1", 1); err != nil {
 			t.Fatalf("%s public snapshot: %v", protocol, err)
 		}

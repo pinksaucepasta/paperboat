@@ -74,11 +74,8 @@ BEGIN
    AND NOT EXISTS (SELECT 1 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region=left_node.region
     WHERE i.scope_kind=left_node.scope_kind AND i.scope_id=left_node.scope_id AND i.capability='tunnel' AND i.state='active'
      AND paperboat.selfhost_node_usable_v1(i.id,wanted_kind,wanted_id));
-  DELETE FROM paperboat.selfhost_placements p WHERE p.installation_id=left_node.id AND (
-   EXISTS (SELECT 1 FROM paperboat.tunnels t WHERE p.resource_kind='tunnel' AND t.id=p.resource_id
-    AND CASE WHEN wanted_kind='team' THEN t.owner_team_id=wanted_id ELSE t.owner_team_id IS NULL AND t.account_id=wanted_id END)
-   OR EXISTS (SELECT 1 FROM paperboat.preview_leases v WHERE p.resource_kind='preview' AND v.id=p.resource_id
-    AND CASE WHEN wanted_kind='team' THEN v.owner_team_id=wanted_id ELSE v.owner_team_id IS NULL AND v.account_id=wanted_id END));
+  DELETE FROM paperboat.selfhost_placements p USING paperboat.tunnels t WHERE p.installation_id=left_node.id AND p.resource_kind='tunnel'
+   AND t.id=p.resource_id AND CASE WHEN wanted_kind='team' THEN t.owner_team_id=wanted_id ELSE t.owner_team_id IS NULL AND t.account_id=wanted_id END;
   INSERT INTO paperboat.workspace_edge_wakes(scope_kind,scope_id) VALUES(wanted_kind,wanted_id) ON CONFLICT DO NOTHING;
  ELSE
   WITH people AS (SELECT wanted_id AS id WHERE wanted_kind='account'

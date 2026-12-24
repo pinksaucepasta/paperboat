@@ -1,6 +1,6 @@
 // Browser check for Network > Regions > Routing > Tunnels > Change: switching between Paperboat's regions and your own (one region, and a
 // backup region if you like) while tunnels run. The server API is stubbed (no account or server needed), so the check shows what the
-// dialog does with the 409 `previews_running` answer and the three follow-ups: the refusal lists what runs by name, "Stop these and
+// dialog does with the 409 `tunnels_running` answer and the three follow-ups: the refusal lists what runs by name, "Stop these and
 // switch" stays disabled until "switch regions" is typed, confirming stops each before asking again, and the dialog then shows the
 // cutover view with each hostname's DNS state. Then an outage: one region down, with and without a backup. Users see regions only.
 //   ORIGIN=<console origin, e.g. http://localhost:3199> CHROME=<Chromium> [PW_MODULE=<playwright-core index.mjs>] node check-edge-switch.mjs
@@ -30,8 +30,8 @@ const ownPair = () => ({
 const state = {
   kind: "managed",
   live: [
-    { kind: "preview", id: "pv1", name: "https://calm-otter.preview.example.test" },
-    { kind: "tunnel", id: "tn1", name: "api tunnel" },
+    { id: "tunnel_p1", name: "calm-otter-41", temporary: true },
+    { id: "tn1", name: "api tunnel" },
   ],
   stopped: [],
   asked: 0,
@@ -40,7 +40,7 @@ const state = {
   backup: true,
 }
 const tunnel = (desired) => ({
-  schema: "paperboat.preview-tunnel/v1", kind: "tunnel", id: "tn1", account_id: "user", name: "api tunnel", desired_state: desired,
+  schema: "paperboat.tunnel/v1", kind: "tunnel", id: "tn1", account_id: "user", name: "api tunnel", desired_state: desired,
   access_mode: "public", etag: '"1"', generation: 1, stable_endpoint: "https://api.example.test", stable_endpoint_id: "e1",
   created_by_host_id: "m1", created_by_actor_id: "u", summary_code: "pending", created_at: now, updated_at: now,
 })
@@ -65,23 +65,23 @@ await context.route("**/api/v1/**", async (route) => {
     if (state.stopped.length < state.live.length)
       return route.fulfill({
         status: 409, contentType: "application/json",
-        body: JSON.stringify({ error: { code: "previews_running", message: "Stop this workspace's running previews and tunnels first.", details: { count: state.live.length, items: state.live } } }),
+        body: JSON.stringify({ error: { code: "tunnels_running", message: "Stop this workspace's running tunnels first.", details: { count: state.live.length, items: state.live } } }),
       })
     state.kind = "self_hosted"
     return ok(route, ownPair())
   }
-  if (path === "workspaces") return ok(route, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] })
+  if (path === "workspaces") return ok(route, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] })
   if (path === "relays") return ok(route, { items: [region("fsn1", "Falkenstein")], observed_at: now })
   if (path === "edges") return ok(route, { items: [region("fsn1", "Falkenstein"), region("hel1", "Helsinki")], observed_at: now })
   if (path === "selfhost/regions" && method === "GET") return ok(route, regions())
   if (path.startsWith("selfhost/pools/")) return ok(route, { mode: path.endsWith("tunnel") ? "managed-only" : "mixed", installation_ids: [] })
-  if (path === "previews/pv1" && method === "GET") return route.fulfill({ status: 200, headers: { etag: '"1"' }, contentType: "application/json", body: JSON.stringify({ data: {} }) })
-  if (path === "previews/pv1" && method === "DELETE") { state.stopped.push("preview"); return ok(route, {}) }
+  if (path === "tunnels/tunnel_p1" && method === "GET") return route.fulfill({ status: 200, headers: { etag: '"1"' }, contentType: "application/json", body: JSON.stringify({ data: {} }) })
+  if (path === "tunnels/tunnel_p1" && method === "DELETE") { state.stopped.push("temporary"); return ok(route, {}) }
   if (path === "tunnels/tn1" && method === "GET") return ok(route, tunnel(state.stopped.includes("tunnel") ? "paused" : "active"))
   if (path === "tunnels/tn1/pause") { state.stopped.push("tunnel"); return ok(route, tunnel("paused")) }
   if (path === "tunnels") return ok(route, { items: [tunnel("paused")], total: 1 })
   if (path === "tunnels/tn1/domains")
-    return ok(route, { items: [{ schema: "paperboat.preview-tunnel/v1", kind: "domain_binding", id: "d1", account_id: "user", tunnel_id: "tn1", hostname: "api.myapp.example.test", route_id: "r1", state: state.kind === "managed" ? "ready" : "waiting_dns", match_type: "exact", dns: { target: "198.51.100.7" }, certificate: { state: "pending" }, generation: 2, etag: '"2"' }], total: 1 })
+    return ok(route, { items: [{ schema: "paperboat.tunnel/v1", kind: "domain_binding", id: "d1", account_id: "user", tunnel_id: "tn1", hostname: "api.myapp.example.test", route_id: "r1", state: state.kind === "managed" ? "ready" : "waiting_dns", match_type: "exact", dns: { target: "198.51.100.7" }, certificate: { state: "pending" }, generation: 2, etag: '"2"' }], total: 1 })
   reads.push(`${method} ${path}`)
   return ok(route, { items: [], total: 0 })
 })
@@ -115,7 +115,7 @@ try {
   await dialog.getByText("have to stop before you switch").waitFor()
   const list = dialog.getByRole("list", { name: "Running on the current regions" })
   const items = (await list.locator("li").allInnerTexts()).map((text) => text.replace(/\s+/g, " "))
-  log(items.length === 2 && items.some((t) => t.includes("calm-otter.preview.example.test") && t.includes("ends")), "the first named by its address, and said to end", items[0])
+  log(items.length === 2 && items.some((t) => t.includes("calm-otter-41") && t.includes("ends")), "the temporary tunnel named, and said to end", items[0])
   log(items.some((t) => t.includes("api tunnel") && t.includes("is paused")), "tunnel named, and said to pause")
 
   const confirm = dialog.getByRole("button", { name: "Stop these and switch" })
@@ -128,7 +128,7 @@ try {
   await confirm.click()
 
   await page.getByRole("heading", { name: "Regions changed" }).waitFor()
-  log(state.stopped.slice().sort().join() === "preview,tunnel", "preview ended and tunnel paused before the switch", state.stopped.join())
+  log(state.stopped.slice().sort().join() === "temporary,tunnel", "temporary tunnel ended and tunnel paused before the switch", state.stopped.join())
   const cutover = dialog.getByRole("list", { name: "Domains on the new regions" })
   await cutover.waitFor()
   const row = (await cutover.locator("li").first().innerText()).replace(/\s+/g, " ")

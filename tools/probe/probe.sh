@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Production canary (R-06): one pass of the core paths between two dedicated canary machines A and B.
 # Every step runs (one failure does not hide the others); one JSON line per step; exit 1 if any failed.
-# A preview visit is judged by its FIRST request to each address: retries never turn a failure into a pass, they only
+# A temporary tunnel visit is judged by its FIRST request to each address: retries never turn a failure into a pass, they only
 # add "ok after N s" to it and set "recovered" (what the public status page reads). A failed step carries the
 # evidence of its failed requests (probe_http.py).
 #   RUN_A / RUN_B        command prefix that runs its trailing arguments on A / B as the machine's pb user,
@@ -21,17 +21,17 @@
 #   (a run killed halfway leaves one); only names of the form canary-<digits>-<digits>.txt are ever removed
 #   CANARY_EDGES         every managed edge address (space separated); each must serve the canary tunnel
 #                        directly, so an edge that dropped out of DNS or was null-routed still fails a step.
-#                        The preview step also fetches that run's own new preview through each address and reports
-#                        one step per address, edge_<address> (a fixed preview URL would make one lost preview read as every edge down).
-#                        Then it holds one WebSocket per address to the echo on that preview's origin (ws_origin.py): a
+#                        The temporary tunnel step also fetches that run's own new temporary tunnel through each address and reports
+#                        one step per address, edge_<address> (a fixed temporary tunnel URL would make one lost temporary tunnel read as every edge down).
+#                        Then it holds one WebSocket per address to the echo on that temporary's origin (ws_origin.py): a
 #                        message every 10 s for 90 s, one step per address, ws_<address>; any drop or missed echo fails it,
 #                        with no reconnect (probe_ws.py; CANARY_WS_HOLD, CANARY_WS_INTERVAL, CANARY_WS_ECHO_TIMEOUT).
-#                        The holds run while the other steps do, so they are reported last and the preview is stopped after them
+#                        The holds run while the other steps do, so they are reported last and the temporary tunnel is stopped after them
 #   CANARY_SELF_EDGE     this host's own edge address: left out of every DNS address list (a host cannot fetch its own public edge address: the edge answers
 #                        503), the ring covers it from the previous node
 #   console_reads        every GET behind the console's dashboard, from A with A's sign-in, 5 s each (console_reads.py)
-#   PREVIEW_ON           A (default) or B: the machine that serves the origin, makes the preview, reads the console and runs team_exec (a node's controller has only B:
-#                        its own machine); each preview gets its own short-lived origin
+#   TEMPORARY_ON           A (default) or B: the machine that serves the origin, makes the temporary tunnel, reads the console and runs team_exec (a node's controller has only B:
+#                        its own machine); each temporary tunnel gets its own short-lived origin
 set -uo pipefail
 a=${CANARY_A:?} b=${CANARY_B:?} tunnel=${CANARY_TUNNEL_URL:-} port=${CANARY_PORT:-18099}
 pb=${PB:-/usr/local/bin/pb} limit=${PROBE_STEP_TIMEOUT:-45}
@@ -92,7 +92,7 @@ fetch_all() { # url: every edge address in DNS must serve the run marker (DNS al
   [ -z "${bad// /}" ] || { echo "$bad" >&2; return 1; }
 }
 
-origin() { on "${PREVIEW_ON:-A}" "mkdir -p canary-www && echo $marker >canary-www/index.html && curl -fsS --max-time 5 http://127.0.0.1:$port/" >"$tmp/got" && want; }
+origin() { on "${TEMPORARY_ON:-A}" "mkdir -p canary-www && echo $marker >canary-www/index.html && curl -fsS --max-time 5 http://127.0.0.1:$port/" >"$tmp/got" && want; }
 exec_ab() { on A "$pb exec $b -- echo $marker" >"$tmp/got" && want; }
 exec_ba() { on B "$pb exec $a -- echo $marker" >"$tmp/got" && want; }
 env_from() { # FROM TO: machine FROM runs a command on TO: the managed ENV value must arrive (never printed)
@@ -102,7 +102,7 @@ env_from() { # FROM TO: machine FROM runs a command on TO: the managed ENV value
 }
 env_exec() { env_from A "$b"; }
 env_ba() { env_from B "$a"; }
-team_exec() { on "${PREVIEW_ON:-A}" "$pb --workspace ${CANARY_TEAM:?} exec $CANARY_TEAM_MACHINE -- echo $marker" >"$tmp/got" && want; }
+team_exec() { on "${TEMPORARY_ON:-A}" "$pb --workspace ${CANARY_TEAM:?} exec $CANARY_TEAM_MACHINE -- echo $marker" >"$tmp/got" && want; }
 ssh_ab() { on A "$pb ssh $b -- echo $marker" >"$tmp/got" && want; }
 send_dir() { # FROM TO: FROM sends a file to machine TO, which finds it in its Inbox with the marker inside, then removes it
   local from=$1 to=$2 fromname=$3 toname=$4
@@ -123,13 +123,13 @@ api_auth() { # X peer: an authenticated read of the account's machines from mach
   on "$1" "$pb machine list --json" >"$tmp/got" 2>"$tmp/execerr" || { tail -c 200 "$tmp/execerr" >&2; return 1; }
   grep -qF "$2" "$tmp/got" || { echo "machine list does not show $2" >&2; return 1; }
 }
-console_reads() { # the reads behind the console's dashboard, with the sign-in of A (PREVIEW_ON); the pb call first renews an expiring token
-  on "${PREVIEW_ON:-A}" "$pb machine list --json </dev/null >/dev/null || exit 1
+console_reads() { # the reads behind the console's dashboard, with the sign-in of A (TEMPORARY_ON); the pb call first renews an expiring token
+  on "${TEMPORARY_ON:-A}" "$pb machine list --json </dev/null >/dev/null || exit 1
 python3 - <<'CONSOLE_READS'
 $(cat "$here/console_reads.py")
 CONSOLE_READS"
 }
-declare -A edge_err edge_ok_late # edge address -> what failed on its first visit ("" when it passed), and whether a retry passed; unset when no preview was made
+declare -A edge_err edge_ok_late # edge address -> what failed on its first visit ("" when it passed), and whether a retry passed; unset when no temporary was made
 now_us() { echo "${EPOCHREALTIME/[.,]/}"; }
 since() { local ms=$((($(now_us) - $1) / 1000)); printf '%d.%d s' $((ms / 1000)) $((ms % 1000 / 100)); }
 # visit URL: every address in DNS and every managed edge gets exactly one first request, all at once; the failed ones
@@ -195,24 +195,24 @@ visit() {
   [ -z "$bad" ] || echo "$bad" >&2
   return 1
 }
-preview() { # a new preview of its own origin, fetched from here without credentials (and through each edge address), then stopped
-  local side=${PREVIEW_ON:-A} p # its own short-lived origin in a private directory: concurrent probes never share a marker file
+temporary() { # a new temporary tunnel of its own origin, fetched from here without credentials (and through each edge address), then stopped
+  local side=${TEMPORARY_ON:-A} p # its own short-lived origin in a private directory: concurrent probes never share a marker file
   local ip ws_ips= life=90 ttl=2m
   for ip in ${CANARY_EDGES:-}; do ! wanted "ws_$ip" || ws_ips="$ws_ips $ip"; done
   [ -z "$ws_ips" ] || { life=$((${ws_hold%.*} + 150)); ttl=$(((life + 59) / 60))m; } # both outlive the visit and the hold
-  # The kernel picks the port (a guessed one can be taken, leaving no origin); the preview is made only once it listens.
+  # The kernel picks the port (a guessed one can be taken, leaving no origin); the temporary tunnel is made only once it listens.
   p=$(on "$side" "d=\$(mktemp -d) && mkdir \$d/www && echo $marker >\$d/www/index.html || exit 1
 cat >\$d/origin.py <<'WS_ORIGIN'
 $(cat "$here/ws_origin.py")
 WS_ORIGIN
 (setsid sh -c \"timeout $life python3 -u \$d/origin.py \$d/www >\$d/log 2>&1; rm -rf \$d\" >/dev/null 2>&1 &)
 for _ in \$(seq 50); do p=\$(sed -n 's/^Serving HTTP on .* port \\([0-9]*\\) .*/\\1/p' \$d/log 2>/dev/null); [ -n \"\$p\" ] && break; sleep 0.1; done
-[ -n \"\$p\" ] && echo \$p || { echo \"preview origin did not start: \$(tail -c 200 \$d/log)\" >&2; exit 1; }") || return 1
-  on "$side" "$pb preview $p --background --ttl $ttl --json" >"$tmp/preview.json" || { head -c 600 "$tmp/preview.json" >&2; return 1; }
+[ -n \"\$p\" ] && echo \$p || { echo \"temporary tunnel origin did not start: \$(tail -c 200 \$d/log)\" >&2; exit 1; }") || return 1
+  on "$side" "$pb tunnel $p --background --ttl $ttl --json" >"$tmp/temporary.json" || { head -c 600 "$tmp/temporary.json" >&2; return 1; }
   local id url
-  id=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d["id"])' "$tmp/preview.json") &&
-    url=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d.get("url") or d["endpoint"])' "$tmp/preview.json") ||
-    { echo "unexpected preview answer: $(head -c 200 "$tmp/preview.json")" >&2; return 1; }
+  id=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d["id"])' "$tmp/temporary.json") &&
+    url=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d.get("url") or d["stable_endpoint"])' "$tmp/temporary.json") ||
+    { echo "unexpected temporary answer: $(head -c 200 "$tmp/temporary.json")" >&2; return 1; }
   local rc=0
   visit "$url" || rc=$?
   # The holds start after the visit, so they cannot be any address's first request.
@@ -220,12 +220,12 @@ for _ in \$(seq 50); do p=\$(sed -n 's/^Serving HTTP on .* port \\([0-9]*\\) .*/
     python3 "$here/probe_ws.py" "$ip" "$url" "$marker" >"$tmp/ws.$ip.ev" 2>"$tmp/ws.$ip.err" & ws_pid[$ip]=$!
   done
   held_side=$side held_id=$id
-  [ -n "$ws_ips" ] || preview_stop
+  [ -n "$ws_ips" ] || temporary_stop
   return $rc
 }
-held_side= held_id= # the preview still to be stopped
-preview_stop() {
-  [ -z "$held_id" ] || on "$held_side" "$pb preview stop $held_id --json" >/dev/null 2>&1
+held_side= held_id= # the temporary still to be stopped
+temporary_stop() {
+  [ -z "$held_id" ] || on "$held_side" "$pb tunnel delete $held_id --json" >/dev/null 2>&1
   held_id=
 }
 ws_result() {
@@ -248,7 +248,7 @@ edges() { # fetch_all only sees the addresses in DNS; a dead edge leaves DNS wit
 
 step origin origin
 # Early, so the WebSocket holds it starts overlap the steps below instead of adding to the run.
-step preview preview
+step temporary temporary
 for ip in ${CANARY_EDGES:-}; do [ -z "${edge_err[$ip]+set}" ] || step "edge_$ip" edge_result "$ip"; done
 step exec_a_to_b exec_ab
 step exec_b_to_a exec_ba
@@ -267,5 +267,5 @@ optional env_b_to_a env_ba
 optional send_b_to_a send_ba
 optional api_auth_b api_auth B "$a"
 for ip in ${CANARY_EDGES:-}; do [ -z "${ws_pid[$ip]+set}" ] || step "ws_$ip" ws_result "$ip"; done
-preview_stop
+temporary_stop
 exit $failed

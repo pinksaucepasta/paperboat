@@ -81,7 +81,7 @@ type guardServer struct {
 	certificateGate chan struct{}
 	certificates    map[controlConn]map[string]cachedCertificate
 	private         privateDomains
-	previewPAC      map[controlConn]string
+	leasePAC        map[controlConn]string
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:
@@ -173,7 +173,7 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	g.private.held = domains.Private
 	g.restoreInherited()
 	defer retirePlatform(cfg)
-	defer g.startPreviewPAC(ctx)()
+	defer g.startLeasePAC(ctx)()
 	if err = g.applyRules(ctx); err != nil {
 		recordStartFailure(cfg.Socket, err)
 		return err
@@ -665,8 +665,8 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		return nil, g.persist()
 	case "aliases":
 		return nil, g.replaceAliases(ctx, conn, uid, in.Names)
-	case "preview_pac":
-		return nil, g.setPreviewPAC(conn, in.PAC)
+	case "tunnel_pac":
+		return nil, g.setLeasePAC(conn, in.PAC)
 	case "names":
 		if len(in.Names) > MaxRoutedMachines+MaxRoutedServices {
 			return nil, errors.New("too many machine names")
@@ -769,7 +769,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 	delete(g.names, conn)
 	delete(g.aliases, conn)
 	delete(g.certificates, conn)
-	delete(g.previewPAC, conn)
+	delete(g.leasePAC, conn)
 	// If nft updates fail, retained kernel rules still demand the root-marked
 	// listener; shutting down the shared listening socket disables every SCM_RIGHTS copy.
 	// Existing unmarked replacement sockets still fail the retained SYN mark rule.

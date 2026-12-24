@@ -93,7 +93,7 @@ func startLoadServer(t *testing.T) *loadServer {
 	cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = "http://api.example.test", "https://api.example.test"
 	cfg.CLIAuth.VerificationURL, cfg.CLIAuth.MachinesURL = loadOrigin+"/cli", loadOrigin+"/machines"
 	cfg.LocalAccessBaseDomain, cfg.RuntimeBaseDomain = "local.example.test", "runtime.example.test"
-	cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "preview.example.test", "tunnel.example.test"
+	cfg.Tunnel.BaseDomain = "tunnel.example.test"
 	store, err := db.Open(cfg.Database)
 	if err != nil {
 		t.Fatal(err)
@@ -257,7 +257,7 @@ var refreshMix = []string{
 	"/v1/machines?limit=200&offset=0&sort=alias",
 	"/v1/workspaces",
 	"/v1/machine-services",
-	"/v1/previews?limit=200",
+	"/v1/tunnels?lifetime=temporary&limit=200",
 	"/v1/terminal-sessions?owner=mine&live=false&limit=200&offset=0",
 	"/v1/client-configuration",
 }

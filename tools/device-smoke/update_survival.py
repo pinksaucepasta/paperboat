@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F14-02: during an update, a running file transfer finishes byte-identical and a preview and a tunnel come back on the same URL.
+"""F14-02: during an update, a running file transfer finishes byte-identical and a temporary tunnel and a tunnel come back on the same URL.
 
 Usage: update_survival.py TARGET PEER (--official | --from FILE) [--terminal] --mib 600 (sudo password on stdin).
 With --terminal a shell is also held open in a real PTY (`pb connect`) and, after the update, the SAME shell must answer.
@@ -7,7 +7,7 @@ Runs on TARGET (the machine that is updated). PEER is a Unix machine of the same
 TARGET sends two files to PEER. Use --mib 600 so the transfer is still running when the update starts
 (`pb update`: paperboatd installs the newest official release now, or `pb update --from FILE --force`).
 Afterwards: the sender exits 0 and both files in PEER's Inbox match the sender's SHA-256 digests;
-the preview URL and the tunnel URL are unchanged and serve their marker again (a gap while the runtime restarts is allowed).
+the temporary tunnel URL and the tunnel URL are unchanged and serve their marker again (a gap while the runtime restarts is allowed).
 """
 import argparse
 import contextlib
@@ -26,8 +26,8 @@ import uuid
 
 from install_lifecycle import registration
 from pairing_lifecycle import command_result, invoke
-from preview_lifecycle import stoppable_origin
-from preview_receipt import PREVIEW_COMMAND_TIMEOUT, receipt_value
+from temporary_lifecycle import stoppable_origin
+from temporary_receipt import TEMPORARY_COMMAND_TIMEOUT, receipt_value
 from session_cleanup import cleanup
 from terminal_lifecycle import Terminal, wait_windows_shell
 from update_continuity import SHELL_PID, windows_pid
@@ -109,7 +109,7 @@ def main():
     parser.add_argument('target')
     parser.add_argument('peer')
     parser.add_argument('--mib', type=int, default=40, help='size of each of the two transferred files')
-    parser.add_argument('--transfer-only', action='store_true', help='skip the preview and tunnel checks')
+    parser.add_argument('--transfer-only', action='store_true', help='skip the temporary and lasting tunnel checks')
     parser.add_argument('--terminal', action='store_true', help='hold a terminal on TARGET across the update; the same shell must answer after it')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--official', action='store_true')
@@ -123,7 +123,7 @@ def main():
     marker = 'PB_UPDATE_SURVIVE_' + uuid.uuid4().hex
     name = 'smoke-usurvive-' + uuid.uuid4().hex[:8]
     prefix = 'paperboat-usurvive-' + uuid.uuid4().hex[:10]
-    preview_id = tunnel_id = None
+    temporary_id = tunnel_id = None
     held = None
     terminal_error = ''
     session_name = 'smoke-usurvive-term-' + uuid.uuid4().hex[:8]
@@ -147,11 +147,11 @@ def main():
         sender = None
         try:
             if not args.transfer_only:
-                lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '40m', '--json', timeout=PREVIEW_COMMAND_TIMEOUT)
-                preview_id, preview_url = lease['id'], receipt_value(lease, 'endpoint')
+                lease = invoke(PB, 'tunnel', str(port), '--background', '--ttl', '40m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+                temporary_id, temporary_url = lease['id'], receipt_value(lease, 'stable_endpoint')
                 created = tunnel('create', name, '--port', str(port), '--ttl', '40m', '--wait', '--timeout', '90s')
                 tunnel_id, tunnel_url = created['tunnel']['id'], created['tunnel']['stable_endpoint']
-                wait_for(lambda: marker in body(preview_url), 'the preview to serve', 120)
+                wait_for(lambda: marker in body(temporary_url), 'the temporary tunnel to serve', 120)
                 wait_for(lambda: marker in body(tunnel_url), 'the tunnel to serve', 120)
             if args.terminal:
                 terminal_args = ['connect', args.target, '--name', session_name, '--status-bar', 'off']
@@ -186,22 +186,22 @@ def main():
                 raise RuntimeError('update failed rc=%s: %s' % (update_result.returncode, text[-400:]))
             result['update_started'] = True
             if held is not None:
-                # judged with the rest: a lost shell must not hide whether the preview, tunnel and transfer survived
+                # judged with the rest: a lost shell must not hide whether the temporary tunnel, tunnel and transfer survived
                 if shell_identity('AGAIN') == shell_pid:
                     result['same_shell_after_update'] = True
                 else:
                     terminal_error = 'the held terminal reconnected to a different shell after the update'
             if not args.transfer_only:
-                wait_for(lambda: marker in body(preview_url), 'the preview URL to serve again after the update')
-                result['preview_same_url'] = True
+                wait_for(lambda: marker in body(temporary_url), 'the temporary tunnel URL to serve again after the update')
+                result['temporary_same_url'] = True
                 wait_for(lambda: marker in body(tunnel_url), 'the tunnel URL to serve again after the update')
                 result['tunnel_same_url'] = True
                 def ready_endpoint():
                     try:
-                        return receipt_value(invoke(PB, 'preview', 'status', preview_id, '--json', timeout=30), 'endpoint')
+                        return receipt_value(invoke(PB, 'tunnel', 'show', temporary_id, '--json', timeout=30), 'stable_endpoint')
                     except (ValueError, KeyError, RuntimeError):
                         return None
-                wait_for(lambda: ready_endpoint() == preview_url, 'the preview lease to report ready on the same URL')
+                wait_for(lambda: ready_endpoint() == temporary_url, 'the temporary tunnel lease to report ready on the same URL')
                 wait_for(lambda: tunnel('status', tunnel_id).get('overall_code') == 'ready', 'the tunnel to report ready (same stable URL already served)')
             code = wait_sender(sender, lambda: committed(args.peer, prefix))
             if code != 0:
@@ -212,13 +212,13 @@ def main():
                 raise RuntimeError('received files differ from the sent ones: %r vs %r' % (sorted(received), sorted(hashes)))
             result['transfer_byte_identical'] = True
             if terminal_error:
-                raise RuntimeError(terminal_error + ' (preview, tunnel and transfer survived: %s)' % {k: v for k, v in result.items() if k.endswith(('same_url', 'identical'))})
+                raise RuntimeError(terminal_error + ' (temporary tunnel, tunnel and transfer survived: %s)' % {k: v for k, v in result.items() if k.endswith(('same_url', 'identical'))})
         except BaseException as caught:
             error = caught
             raise
         finally:
             for step in (
-                lambda: invoke(PB, 'preview', 'stop', preview_id, '--json', timeout=60) if preview_id else None,
+                lambda: invoke(PB, 'tunnel', 'delete', temporary_id, '--json', timeout=60) if temporary_id else None,
                 lambda: peer(args.peer, 'rm -f ~/Downloads/Paperboat/%s-*.bin' % prefix, 60),
             ):
                 try:

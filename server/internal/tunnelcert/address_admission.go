@@ -9,7 +9,7 @@ import (
 const (
 	// The budget of one zone: a call every 0.5 s (a quarter of Cloudflare's 1200 requests per 5 minutes
 	// for the whole token) with room for a burst. One publish pass reserves addressStepCalls, so a slower
-	// refill made every new preview wait tens of seconds behind the background reconciler.
+	// refill made every new tunnel wait tens of seconds behind the background reconciler.
 	addressBurst         = 20
 	addressRefillSeconds = 0.5
 	addressStepCalls     = 4 // the zone's id once, the list, and a deletion, which looks the record up first
@@ -203,8 +203,8 @@ func (a *memoryAddressAdmission) Reserve(ctx context.Context, count int) (contex
 }
 
 // providerBlockDelay is how long a 429's Retry-After holds back every write to the zone. The provider's rate-limit
-// window is five minutes, so a longer value never describes real throttling; honouring one blocked all preview
-// DNS writes for 94 minutes, during which new previews resolved through the shared wildcard to the wrong edge.
+// window is five minutes, so a longer value never describes real throttling; honouring one blocked all tunnel
+// DNS writes for 94 minutes, during which new tunnels resolved through the shared wildcard to the wrong edge.
 const addressMaxBlock = 5 * time.Minute
 
 func providerBlockDelay(retryAfter string, now time.Time) time.Duration {

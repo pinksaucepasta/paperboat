@@ -202,7 +202,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 }
 
 // startRemote starts the Remote components side by side: none depends on another, and each waits for the control plane
-// (the machine's first presence report must not queue behind the previews' start). Shutdown stops it (stopRetries)
+// (the machine's first presence report must not queue behind the temporary tunnels' start). Shutdown stops it (stopRetries)
 // before stopping d.started.
 func (d *Daemon) startRemote(ctx context.Context, components []Component) {
 	var starting sync.WaitGroup
@@ -507,7 +507,7 @@ func (c *WorkerController) Start(ctx context.Context, worker Service) error {
 
 // Replace starts a ready candidate, then stops the prior coordination worker.
 // It never calls into daemon workloads and therefore cannot terminate a PTY,
-// transfer, preview, serve listener, or managed SSH stream.
+// transfer, temporary tunnel, serve listener, or managed SSH stream.
 func (c *WorkerController) Replace(ctx context.Context, candidate Service) error {
 	if candidate == nil {
 		return ErrInvalidState

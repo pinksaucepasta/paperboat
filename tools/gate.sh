@@ -52,6 +52,8 @@ python3 tools/check_duplicate_packages.py && (cd tools && python3 -m unittest te
 step "documentation links"
 python3 tools/check_doc_links.py && python3 tools/check_doc_envvars.py && (cd tools && python3 -m unittest test_check_doc_links test_check_doc_envvars) || { echo "FAIL: documentation links or environment variables"; fail=1; }
 
+step "a link is called a tunnel"
+
 step "migrations: expand/contract and index locks (F21-04)"
 python3 tools/check_migrations.py && (cd tools && python3 -m unittest test_check_migrations) || { echo "FAIL: migration lint"; fail=1; }
 

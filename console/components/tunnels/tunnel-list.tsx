@@ -6,7 +6,7 @@ import { useDeferredValue } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { formatCount } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
-import { addressParts, hostOf, isWebAddress, originLabel, publicationsQuery, tunnelAddress, type Preview, type Tunnel } from "@/lib/tunnels"
+import { hostOf, isWebAddress, originLabel, publicationsQuery, isTemporary, tunnelAddress, type Tunnel } from "@/lib/tunnels"
 import { usePageParam } from "@/lib/use-page-param"
 import { useLastCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
@@ -20,14 +20,13 @@ import { ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RememberedEmpty } from "@/components/remembered-empty"
-import { RowMenus, type Entry } from "@/components/row-menus"
+import { RowMenus } from "@/components/row-menus"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { linkAudience, whoOpens } from "@/components/tunnels/free-browser-gate"
 import { AddressText } from "@/components/tunnels/link-page"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
-import { usePreviewActions } from "@/components/tunnels/preview-actions"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
-import { ended, EndedStatus, endsLabel, PreviewStatus, TunnelStatus } from "@/components/tunnels/tunnel-status"
+import { EndedStatus, endsLabel, TunnelStatus } from "@/components/tunnels/tunnel-status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -47,9 +46,8 @@ export function MachineTunnels() {
 }
 
 /**
- * Every address that leads to a machine of the workspace, in one list, whichever of the server's two kinds it is: a
- * tunnel, or a preview, which is a tunnel that ends by itself. What runs comes first; the ended ones are shown only
- * when filtered for.
+ * Every address that leads to a machine of the workspace, in one list, temporary or lasting. What runs comes first; the
+ * ended ones are shown only when filtered for.
  */
 export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
   const { machine } = useListScope(tabMachine)
@@ -181,14 +179,9 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
                 ]}
               />
             ) : (
-              shown.map((link) => {
-                const machine = link.kind === "tunnel" ? link.created_by_host_id : link.owner_machine_id
-                const machineName = scope ? undefined : (aliasOf(machine) ?? "")
-                return link.kind === "tunnel" ? (
-                  <TunnelRow key={link.id} tunnel={link} now={now} machineName={machineName} />
-                ) : (
-                  <PreviewRow key={link.id} preview={link} now={now} machineName={machineName} />
-                )
+              shown.map((tunnel) => {
+                const machineName = scope ? undefined : (aliasOf(tunnel.created_by_host_id) ?? "")
+                return <Row key={tunnel.id} link={tunnel} now={now} machineName={machineName} />
               })
             )}
           </tbody>
@@ -239,81 +232,26 @@ function NoRows({
 const typeNames: Record<string, string> = { http: "Web", https: "Web", h2c: "Web", unix: "Web", tls: "TLS", tcp: "TCP", udp: "UDP", file: "File" }
 
 /** What it serves: "Web", "TCP", or "TCP + UDP" for one that does both. */
-const typeOf = (link: Tunnel | Preview) =>
-  (link.kind === "tunnel" && link.protocols?.length ? link.protocols : [link.target?.scheme ?? "http"])
+const typeOf = (tunnel: Tunnel) =>
+  // A shared file is served over http too.
+  (tunnel.protocols?.length && tunnel.target?.scheme !== "file" ? tunnel.protocols : [tunnel.target?.scheme ?? "http"])
     .map((each) => typeNames[each] ?? each)
     .join(" + ")
 
 type RowProps = { now: number; machineName?: React.ReactNode }
 
-function TunnelRow({ tunnel, ...props }: RowProps & { tunnel: Tunnel }) {
-  const status = <TunnelStatus tunnel={tunnel} />
-  const expired = Boolean(tunnel.expires_at) && Date.parse(tunnel.expires_at!) < props.now
-  return (
-    <Row
-      {...props}
-      {...useTunnelActions(tunnel)}
-      link={tunnel}
-      name={tunnel.name}
-      address={tunnelAddress(tunnel)}
-      href={`/tunnels/${encodeURIComponent(tunnel.id)}`}
-      // The type is beside it: no tcp:// here.
-      target={tunnel.target ? originLabel(tunnel.target).replace(/^(tcp|udp):\/\//, "") : "No routes"}
-      moreRoutes={(tunnel.route_count ?? 0) - 1}
-      status={status}
-      open={tunnel.desired_state === "active" && !expired}
-    />
-  )
-}
-
-function PreviewRow({ preview, ...props }: RowProps & { preview: Preview }) {
-  const live = !ended(preview, props.now)
-  const target = originLabel(preview.target)
-  return (
-    <Row
-      {...props}
-      {...usePreviewActions(preview, live)}
-      link={preview}
-      // It has no name of its own: the word that starts its address, or what it led to once the address is gone.
-      name={(live && addressParts(preview.endpoint).label) || target}
-      address={live ? preview.endpoint : ""}
-      href={`/previews/${encodeURIComponent(preview.id)}`}
-      target={target}
-      status={live ? <PreviewStatus preview={preview} /> : <EndedStatus />}
-      open={live}
-    />
-  )
-}
-
-/** The one row both kinds share: its name opens its page, its address copies itself, and Open sits beside the menu. */
-function Row({
-  link,
-  now,
-  name,
-  address,
-  href,
-  machineName,
-  target,
-  moreRoutes = 0,
-  status,
-  open,
-  entries,
-  dialogs,
-}: RowProps & {
-  link: Tunnel | Preview
-  name: string
-  /** Empty once a preview ended: the server sends none. */
-  address: string
-  href: string
-  target: string
-  /** How many routes it has besides the one to `target`. */
-  moreRoutes?: number
-  status: React.ReactNode
-  /** Whether its address is meant to answer now. */
-  open: boolean
-  entries: Entry[]
-  dialogs: React.ReactNode
-}) {
+/** A tunnel's name opens its page, its address copies itself, and Open sits beside the menu. */
+function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
+  const { entries, dialogs, over } = useTunnelActions(link)
+  const { name } = link
+  // The server sends none once a temporary one ended.
+  const address = over && isTemporary(link) ? "" : tunnelAddress(link)
+  // Whether its address is meant to answer now.
+  const open = link.desired_state === "active" && !over
+  // The type is beside it: no tcp:// here.
+  const target = link.target ? originLabel(link.target).replace(/^(tcp|udp):\/\//, "") : "No routes"
+  const moreRoutes = (link.route_count ?? 0) - 1
+  const status = over ? <EndedStatus /> : <TunnelStatus tunnel={link} />
   const ends = endsLabel(link, now)
   const type = typeOf(link)
   return (
@@ -339,7 +277,7 @@ function Row({
             <div className="flex min-w-0 flex-col items-start">
               <span className="flex h-[1lh] max-w-full items-center gap-2">
                 <Link
-                  href={href}
+                  href={`/tunnels/${encodeURIComponent(link.id)}`}
                   className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
                 >
                   {name}

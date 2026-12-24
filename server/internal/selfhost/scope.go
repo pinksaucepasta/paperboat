@@ -126,7 +126,7 @@ func (s *Service) ListScoped(ctx context.Context, actor string, scope Scope, ope
 		}
 		i.TrustNotice = "Native private traffic remains end-to-end encrypted."
 		if i.Capability == "tunnel" {
-			i.TrustNotice = "Browser HTTP TLS terminates on this server; origin TLS pass-through remains origin-terminated."
+			i.TrustNotice = "Browser HTTP TLS terminates on this node; origin TLS pass-through remains origin-terminated."
 		}
 		out = append(out, i)
 	}
@@ -419,6 +419,16 @@ func removeTx(ctx context.Context, tx *sql.Tx, id, actor string, authorizedScope
 		return err
 	}
 	return revokeIneligible(ctx, tx, scope)
+}
+
+// lockAdmin keeps the admin who made the line of a node for everyone an admin until the node is stored, as lockTeamWrite does for a team.
+func lockAdmin(ctx context.Context, tx *sql.Tx, operator string) error {
+	var id string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM paperboat.operator_accounts WHERE id=$1 AND status='active' AND role='admin' FOR SHARE`, operator).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUnauthorized
+	}
+	return err
 }
 
 func lockTeamWrite(ctx context.Context, tx *sql.Tx, actor string, scope Scope) error {

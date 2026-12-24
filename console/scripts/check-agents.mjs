@@ -44,7 +44,7 @@ const activity = [
   event("e3", "agent_approval.approved", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 4, "approved an AI agent's call"),
   event("e4", "agent_approval.requested", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 5, "an AI agent asked for approval of a call"),
   event("e5", "agent.tool_called", { tool: "machine_update", client_name: "Claude Code", outcome: "ok", duration_ms: 90, source: "local", authorization_id: "c1" }, 30, "an AI agent called a tool"),
-  event("e6", "agent.tool_called", { tool: "preview_stop", client_name: "Claude Code", outcome: "denied", duration_ms: 12, source: "hosted", authorization_id: "c1" }, 40, "an AI agent called a tool"),
+  event("e6", "agent.tool_called", { tool: "tunnel_delete", client_name: "Claude Code", outcome: "denied", duration_ms: 12, source: "hosted", authorization_id: "c1" }, 40, "an AI agent called a tool"),
   event("e7", "agent.permissions_changed", { client_name: "Cursor", client_id: cursor.client_id, gained: ["machines", "tunnels"], lost: [], toolsets: ["machines", "tunnels"] }, 60 * 24, "changed what an AI agent may change"),
   event("e8", "agent.connected", { client_name: "Claude Code", client_id: claudeCode.client_id, authorization_id: "c1" }, 60 * 24 * 9, "connected an AI agent"),
 ]
@@ -200,20 +200,20 @@ try {
   dialog = page.getByRole("dialog")
   await dialog.getByRole("heading", { name: "Permissions for Claude Code" }).waitFor(slow)
   const boxes = dialog.getByRole("checkbox")
-  check("permissions: one checkbox per toolset, all unticked", (await boxes.count()) === 8 && (await dialog.locator('[role="checkbox"][aria-checked="true"]').count()) === 0)
-  check("permissions: each has its sentence", (await text(dialog)).includes("Stop temporary tunnels.") && (await text(dialog)).includes("Invite people to your teams."))
+  check("permissions: one checkbox per toolset, all unticked", (await boxes.count()) === 7 && (await dialog.locator('[role="checkbox"][aria-checked="true"]').count()) === 0)
+  check("permissions: each has its sentence", (await text(dialog)).includes("Create private tunnels and pause or stop tunnels.") && (await text(dialog)).includes("Invite people to your teams."))
   check("permissions: says what needs no permission and what a hosted agent never gets", (await text(dialog)).includes("needs no permission here") && (await text(dialog)).includes("never available to a hosted agent"))
   check("permissions: Save is off until something changes", await dialog.getByRole("button", { name: "Save" }).isDisabled())
-  await dialog.getByRole("checkbox", { name: /Temporary tunnels/ }).click()
+  await dialog.getByRole("checkbox", { name: /Services and local devices/ }).click()
   await both("permissions", false)
   await dialog.getByRole("button", { name: "Save" }).click()
   await dialog.getByRole("heading", { name: /Allow Claude Code \(claude\.ai\) this too/ }).waitFor(slow)
-  check("confirm step: names what is being granted, nothing sent yet", (await text(dialog)).includes("Temporary tunnels") && state.calls.patch.length === 0)
+  check("confirm step: names what is being granted, nothing sent yet", (await text(dialog)).includes("Services and local devices") && state.calls.patch.length === 0)
   await both("permissions-confirm", false)
   await dialog.getByRole("button", { name: "Allow", exact: true }).click()
   await dialog.waitFor({ state: "detached" })
-  check("grant: PATCH carries exactly the ticked toolsets", JSON.stringify(state.calls.patch.at(-1)) === JSON.stringify({ id: "c1", write_toolsets: ["previews"] }), JSON.stringify(state.calls.patch))
-  await page.waitForFunction(() => document.querySelector('[data-agent="c1"]')?.textContent?.includes("Read, and: Temporary tunnels"))
+  check("grant: PATCH carries exactly the ticked toolsets", JSON.stringify(state.calls.patch.at(-1)) === JSON.stringify({ id: "c1", write_toolsets: ["network"] }), JSON.stringify(state.calls.patch))
+  await page.waitForFunction(() => document.querySelector('[data-agent="c1"]')?.textContent?.includes("Read, and: Services and local devices"))
   check("grant: the row shows the new access", true)
   check("closing the dialog returns focus to Permissions", await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Permissions of Claude Code"))
   await page.getByRole("button", { name: "Permissions of Cursor" }).click()
@@ -242,7 +242,7 @@ try {
   // 6. The approval page, in every state.
   state.approvals = {
     ap_pending: approval("ap_pending", "pending"),
-    ap_deny: approval("ap_deny", "pending", { tool: "preview_stop", arguments: { workspace: "personal", preview: "pv_1" } }),
+    ap_deny: approval("ap_deny", "pending", { tool: "tunnel_delete", arguments: { workspace: "personal", tunnel: "tunnel_1" } }),
     ap_approved: approval("ap_approved", "approved"),
     ap_expired: approval("ap_expired", "expired", { expires_at: minutes(-5) }),
     ap_late: approval("ap_late", "pending", { expires_at: minutes(-1) }),
@@ -264,7 +264,7 @@ try {
   check("approval: approve POSTs once and says what happens next", state.calls.approve.join() === "ap_pending" && (await page.getByRole("button", { name: "Approve once" }).count()) === 0)
   await both("approval-approved")
   await approvalPage("ap_deny")
-  await page.getByRole("heading", { name: "Stop a temporary tunnel" }).waitFor(slow)
+  await page.getByRole("heading", { name: "Delete a tunnel" }).waitFor(slow)
   await page.getByRole("button", { name: "Deny" }).click()
   await page.getByText("Denied. The agent can't run this call.").waitFor(slow)
   check("approval: deny POSTs and says it was denied", state.calls.deny.join() === "ap_deny")
@@ -295,7 +295,7 @@ try {
   check("activity: the area filter reads AI agents", (await page.getByText("AI agents").count()) >= 1)
   check("activity: a hosted call in words", joined.includes("Cursor used Delete a tunnel (succeeded, hosted)"), joined.slice(0, 300))
   check("activity: a local call in words", joined.includes("Claude Code used Change a machine (succeeded, on your computer)"))
-  check("activity: a denied call in words", joined.includes("Claude Code used Stop a temporary tunnel (denied, hosted)"))
+  check("activity: a denied call in words", joined.includes("Claude Code used Delete a tunnel (denied, hosted)"))
   check("activity: approvals", joined.includes("Approval needed: Delete a tunnel") && joined.includes("Approved Delete a tunnel") && joined.includes("Ran Delete a tunnel with your approval"))
   check("activity: a grant change", joined.includes("Allowed Cursor (cursor.com): Machines, Tunnels"))
   check("activity: a connection", joined.includes("Connected Claude Code"))

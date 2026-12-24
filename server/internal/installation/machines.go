@@ -36,7 +36,7 @@ type Machines struct {
 	Nodes *selfhost.Service
 	Now   func() time.Time
 	// The names tunnels get, which a node must know before it starts.
-	PreviewDomain, TunnelDomain, RuntimeDomain string
+	TunnelDomain, RuntimeDomain string
 }
 
 const (
@@ -213,7 +213,6 @@ type Joined struct {
 type Node struct {
 	Region        string `json:"region"`
 	EndpointHost  string `json:"endpoint_host"` // empty: the server makes no DNS names, the machine uses its address
-	PreviewDomain string `json:"preview_domain"`
 	TunnelDomain  string `json:"tunnel_domain"`
 	RuntimeDomain string `json:"runtime_domain"`
 }
@@ -362,7 +361,7 @@ func (m *Machines) node(ctx context.Context, tx *sql.Tx, id string, parts []stri
 	if _, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_region=$2 WHERE machine_id=$1`, id, region); err != nil {
 		return nil, err
 	}
-	node := &Node{Region: region, PreviewDomain: m.PreviewDomain, TunnelDomain: m.TunnelDomain, RuntimeDomain: m.RuntimeDomain, EndpointHost: m.Nodes.MachineHost(region, id)}
+	node := &Node{Region: region, TunnelDomain: m.TunnelDomain, RuntimeDomain: m.RuntimeDomain, EndpointHost: m.Nodes.MachineHost(region, id)}
 	return node, nil
 }
 

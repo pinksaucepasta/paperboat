@@ -11,10 +11,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
-	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"io"
 	"log/slog"
 	"net/http"
@@ -22,6 +18,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
@@ -193,7 +194,7 @@ func (s *EdgeService) ObserveRoutes(ctx context.Context, nodeID string, observat
 		if len(tunnelRoutes) != 0 {
 			if _, err := tx.Exec(ctx, `SELECT id FROM tunnels WHERE id IN (
  SELECT e.tunnel_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id
- WHERE r.id=ANY($1::text[]) AND e.kind='tunnel')
+ WHERE r.id=ANY($1::text[]))
  ORDER BY id FOR NO KEY UPDATE`, tunnelRoutes); err != nil {
 				return err
 			}
@@ -864,14 +865,26 @@ func (s *EdgeService) handleRoutes(w http.ResponseWriter, r *http.Request) {
 		Version string `json:"version,omitempty"`
 		// Cursor continues a snapshot the edge is reading page by page ("" is the first page).
 		Cursor string `json:"cursor,omitempty"`
+		// Since is the changed_cursor of the last answer: an edge that was told of a change reads only what changed since.
+		Since string `json:"since,omitempty"`
 	}
 	if !s.decode(w, r, &input) {
 		return
 	}
 	if input.ProcessEpoch != "" {
-		items, err := s.CanonicalRouteSnapshot(r.Context(), input.NodeID, input.ProcessEpoch)
+		changedCursor, changed, _, err := endpoints.ChangedRoutes(r.Context(), s.store.Pool(), input.NodeID, input.ProcessEpoch, input.Since, endpoints.ChangeOverlap, runtimewire.MaximumChangedRoutes)
 		if err != nil {
 			writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
+			return
+		}
+		// No changed row for a change the edge heard of: a deleted one leaves none, so the edge gets everything.
+		items, err := s.CanonicalRouteSnapshot(r.Context(), input.NodeID, input.ProcessEpoch, changed...)
+		if err != nil {
+			writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
+			return
+		}
+		if len(changed) > 0 {
+			writeEdgeJSON(w, http.StatusOK, map[string]any{"complete": true, "changed_route_ids": changed, "changed_cursor": changedCursor, "routes": items})
 			return
 		}
 		legacyRows, err := s.Routes(r.Context(), input.NodeID)
@@ -890,7 +903,7 @@ func (s *EdgeService) handleRoutes(w http.ResponseWriter, r *http.Request) {
 		sum := sha256.Sum256(encoded)
 		version := hex.EncodeToString(sum[:])
 		if input.Version == version && input.Cursor == "" {
-			writeEdgeJSON(w, http.StatusOK, map[string]any{"complete": true, "unchanged": true, "version": version})
+			writeEdgeJSON(w, http.StatusOK, map[string]any{"complete": true, "unchanged": true, "version": version, "changed_cursor": changedCursor})
 			return
 		}
 		page, next, err := routeSnapshotPage(items, input.Cursor)
@@ -898,7 +911,7 @@ func (s *EdgeService) handleRoutes(w http.ResponseWriter, r *http.Request) {
 			writeEdgeError(w, r, http.StatusBadRequest, "invalid_request", false, 0, err)
 			return
 		}
-		body := map[string]any{"complete": next == "", "version": version, "routes": page}
+		body := map[string]any{"complete": next == "", "version": version, "routes": page, "changed_cursor": changedCursor}
 		if next != "" {
 			body["next_cursor"] = next
 		}
@@ -930,8 +943,8 @@ func legacyEdgeRouteJSON(row dbsqlc.ListControlRoutesForNodeRow) map[string]any 
 		"edge_node_id":         row.EdgeNodeID.String,
 		"kind":                 row.Kind,
 		"public_host":          row.PublicHost,
-		"preview_state":        row.PreviewState,
-		"preview_reason":       row.PreviewReason,
+		"route_state":          row.RouteState,
+		"route_reason":         row.RouteReason,
 		"target": map[string]any{
 			"host": row.TargetHost,
 			"port": row.TargetPort,
@@ -1068,7 +1081,7 @@ func observeEngineTunnelRoute(ctx context.Context, tx *db.Tx, nodeID string, obs
 		return err
 	}
 	var accountID, tunnelID string
-	if err := tx.QueryRow(ctx, `SELECT e.account_id,e.tunnel_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id WHERE r.id=$1 AND e.kind='tunnel'`, observation.RouteID).Scan(&accountID, &tunnelID); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT e.account_id,e.tunnel_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id WHERE r.id=$1`, observation.RouteID).Scan(&accountID, &tunnelID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) { // the route is no tunnel's any more: the edge's view is stale (409), not an outage
 			return ErrAssignmentConflict
 		}

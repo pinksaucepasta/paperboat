@@ -16,7 +16,7 @@ import (
 // Every deploy made ~300 daemons send runtime observations in the same seconds. Each was a SERIALIZABLE transaction,
 // and the predicate locks it and its triggers took stayed held while any overlapping serializable transaction ran,
 // until the shared table ran out (SQLSTATE 53200, 186 errors in 13 s on 2026-11-16) and every serializable caller
-// (preview and tunnel operations too) failed with 5xx. Runtime observations now take no predicate locks.
+// (tunnel operations too) failed with 5xx. Runtime observations now take no predicate locks.
 func TestReconnectStormRuntimeObservationsTakeNoPredicateLocksOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -135,7 +135,7 @@ SELECT 'storm_m_'||$3||'_'||g, $1, $2||'_'||g, 'storm-'||g||'-'||right($3,6), 'l
 
 	repo := NewRuntimeRepository(store, time.Hour)
 	// storm runs one observation per machine at once, plus one serializable read per machine when withReaders (the
-	// preview, tunnel and carrier callers that failed beside them); any failure fails the test.
+	// temporary tunnel, tunnel and carrier callers that failed beside them); any failure fails the test.
 	storm := func(generation uint64, withReaders bool) {
 		t.Helper()
 		errs := make(chan error, 2*machines)

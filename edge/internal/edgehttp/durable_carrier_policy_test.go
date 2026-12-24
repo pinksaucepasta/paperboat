@@ -21,13 +21,13 @@ func (f durablePolicyRoundTripFunc) RoundTrip(request *http.Request) (*http.Resp
 }
 
 func TestGatewayDispatchesDurableRouteToCanonicalCarrier(t *testing.T) {
-	for _, host := range []string{"service.customer.test", "smart-cloudy-voyage-6024.tunnels.example.test", "123e4567-e89b-12d3-a456-426614174000.tunnels.example.test", "was-a-preview.preview.example.test"} {
+	for _, host := range []string{"service.customer.test", "smart-cloudy-voyage-6024.tunnels.example.test", "123e4567-e89b-12d3-a456-426614174000.tunnels.example.test", "was-a-tunnel.tunnels.example.test"} {
 		t.Run(host, func(t *testing.T) { testGatewayDispatchesDurableRoute(t, host) })
 	}
 }
 
 func testGatewayDispatchesDurableRoute(t *testing.T, host string) {
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry("runtime.example.test")
 	rule := route.RouteRule{
 		ID:                         "route_durable_01",
 		Revision:                   1,
@@ -82,14 +82,10 @@ func testGatewayDispatchesDurableRoute(t *testing.T, host string) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("from-carrier")), Request: request}, nil
 	})
-	var previewCalls, legacyCalls int
-	preview := durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) {
-		previewCalls++
-		return nil, errors.New("preview transport must not receive durable route")
-	})
+	var legacyCalls int
 	legacy := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { legacyCalls++ })
-	config := Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes}
-	policy, err := NewGatewayWithTransports(config, "127.0.0.1:1", preview, canonical)
+	config := Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes}
+	policy, err := NewGatewayWithTransports(config, "127.0.0.1:1", canonical)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +100,8 @@ func testGatewayDispatchesDurableRoute(t *testing.T, host string) {
 	if recorder.Code != http.StatusOK || recorder.Body.String() != "from-carrier" {
 		t.Fatalf("status=%d body=%q", recorder.Code, recorder.Body.String())
 	}
-	if canonicalCalls != 1 || previewCalls != 0 || legacyCalls != 0 {
-		t.Fatalf("canonical=%d preview=%d legacy=%d", canonicalCalls, previewCalls, legacyCalls)
+	if canonicalCalls != 1 || legacyCalls != 0 {
+		t.Fatalf("canonical=%d legacy=%d", canonicalCalls, legacyCalls)
 	}
 	loop := httptest.NewRequest(http.MethodGet, "https://"+host+"/loop?x=1", nil)
 	loop.Host = host
@@ -166,13 +162,13 @@ func TestDurableIngressRequiresExactRoutePolicyModeAndGeneration(t *testing.T) {
 }
 
 func TestConfiguredRoutesRejectUnownedManagedHostBeforeLegacyFallback(t *testing.T) {
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry("runtime.example.test")
 	rule := route.RouteRule{ID: "route_owned_01", Revision: 1, Kind: route.TunnelHTTPSWSS, MatchType: route.MatchExact, Hostname: "owned.customer.test", PathPrefix: "/", Target: "route_owned_01", Protocol: "http", AccountID: "account_01", HostID: "host_01", TunnelID: "tunnel_01", ConnectorID: "connector_01", ConnectorSessionID: "session_01", ConnectorProcessGeneration: 1, ConfigGeneration: 1, ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Node: "edge_01", EdgeProcessEpoch: "epoch_0001", EdgeFailureDomain: "region_01", AssignmentID: "assignment_01", AssignmentGeneration: 1, ObservedState: "ready"}
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
 	var nextCalls int
-	policy, err := New(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalls++ }))
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalls++ }))
 	if err != nil {
 		t.Fatal(err)
 	}

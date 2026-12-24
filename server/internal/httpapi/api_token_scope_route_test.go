@@ -34,7 +34,7 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"GET", "/v1/machines/update-summary", false},
 		{"GET", "/v1/terminal-sessions", true},
 		{"GET", "/v1/terminal-sessions/s1/browser-access-policy", false},
-		{"GET", "/v1/previews", true},
+		{"GET", "/v1/tunnels", true},
 		{"GET", "/v1/tunnels/t1/routes", true},
 		{"GET", "/v1/services", true},
 		{"GET", "/v1/machine-services", true},
@@ -90,7 +90,7 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"DELETE", "/v1/machines/m1", false},
 		{"POST", "/v1/machines/m1/terminal-sessions/s1/close", true},
 		{"POST", "/v1/terminal-sessions/s1/sharing", false},
-		{"PATCH", "/v1/previews/p1", false},
+		{"PATCH", "/v1/tunnels/t1", false},
 		{"POST", "/v1/machines/m1/tunnels", false},
 	} {
 		if got := scopedTokenRoute(httptest.NewRequest(c.method, c.path, nil)); got != c.want {

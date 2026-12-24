@@ -29,7 +29,7 @@ log(!hrefs.includes("/domains") && !hrefs.includes("/recordings"), "the sidebar 
 const tabLinks = await page.locator("main nav a").evaluateAll((els) => els.map((a) => [a.textContent?.trim(), new URL(a.href).pathname]))
 log(JSON.stringify(tabLinks) === JSON.stringify([["Domains", "/network/domains"], ["Regions", "/network/regions"]]), "Network has the tabs Domains and Regions", JSON.stringify(tabLinks))
 
-// The default domains name each kind: Private (the machine domain) or Public (previews, tunnels). Your own domains follow them.
+// The default domains name each kind: Private (the machine domain) or Public (tunnels). Your own domains follow them.
 await open("/network/domains")
 const addresses = page.locator("section").filter({ has: page.getByRole("heading", { name: "Default domains" }) })
 await addresses.waitFor({ timeout: 30000 }).catch(() => {})

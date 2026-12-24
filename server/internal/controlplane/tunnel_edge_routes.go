@@ -17,12 +17,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
 
-func (s *EdgeService) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, nodeID, processEpoch string) ([]dbsqlc.ListTunnelEdgeRouteAssignmentsForNodeV1Row, error) {
+func (s *EdgeService) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, nodeID, processEpoch string, routeIDs ...string) ([]dbsqlc.ListTunnelEdgeRouteAssignmentsForNodeV1Row, error) {
 	if !validTunnelEdgeIdentifier(nodeID) || !validTunnelEdgeProcessEpoch(processEpoch) || s == nil || s.store == nil {
 		return nil, ErrAssignmentInvalid
 	}
 	rows, err := s.store.Queries().ListTunnelEdgeRouteAssignmentsForNodeV1(ctx, dbsqlc.ListTunnelEdgeRouteAssignmentsForNodeV1Params{
-		EdgeNodeID: nodeID, EdgeProcessEpoch: processEpoch, Now: sql.NullTime{Time: s.clock().UTC(), Valid: true},
+		EdgeNodeID: nodeID, EdgeProcessEpoch: processEpoch, Now: sql.NullTime{Time: s.clock().UTC(), Valid: true}, RouteIds: routeIDs,
 	})
 	return rows, err
 }
@@ -60,9 +60,9 @@ func validTunnelEdgeProcessEpoch(value string) bool {
 // engine route (PLAN 3a step 4) rides on the agent's runtime carrier: its machine thumbprint is the
 // shared connector thumbprint of the agent's key, the one the edge's durable admission registry
 // checks, computed here by the same shared function (connectorprotocol.IdentityThumbprint).
-func (s *EdgeService) CanonicalRouteSnapshot(ctx context.Context, nodeID, processEpoch string) ([]map[string]any, error) {
+func (s *EdgeService) CanonicalRouteSnapshot(ctx context.Context, nodeID, processEpoch string, routeIDs ...string) ([]map[string]any, error) {
 	started := s.clock().UTC()
-	rows, err := s.ListTunnelEdgeRouteAssignmentsForNodeV1(ctx, nodeID, processEpoch)
+	rows, err := s.ListTunnelEdgeRouteAssignmentsForNodeV1(ctx, nodeID, processEpoch, routeIDs...)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,8 @@ func (s *EdgeService) CanonicalRouteSnapshot(ctx context.Context, nodeID, proces
 		row.RewriteRules = rules
 		items = append(items, tunnelEdgeRouteJSON(row))
 	}
-	// Everything committed before this fetch started is in it: tunnel pause and deletion wait for that.
+	// Everything committed before this fetch started is in it, or in what the edge holds when it asked for the changes:
+	// tunnel pause and deletion wait for that.
 	if _, err := s.store.Pool().Exec(ctx, `UPDATE paperboat.control_tunnel_nodes SET tunnel_snapshot_at=$3 WHERE id=$1 AND process_epoch=$2`, nodeID, processEpoch, started); err != nil {
 		return nil, err
 	}
@@ -128,6 +129,7 @@ func tunnelEdgeRouteJSON(row dbsqlc.ListTunnelEdgeRouteAssignmentsForNodeV1Row) 
 		"wildcard_suffix":              nullableTunnelEdgeText(row.WildcardSuffix),
 		"path_prefix":                  nullableTunnelEdgeText(row.PathPrefix),
 		"priority":                     row.Priority,
+		"temporary":                    row.Temporary,
 		"protocol":                     row.Protocol,
 		"public_tcp_listener_id":       nullableTunnelEdgeText(row.PublicTcpListenerID),
 		"public_tcp_port":              nullableTunnelEdgeInt32(row.PublicTcpPort),

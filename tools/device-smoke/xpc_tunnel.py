@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """X-20: tunnels from a machine of each OS behave the same for every origin address, protocol and TLS mode.
 
-  xpc_tunnel.py [--devices L,M,W] [--only bind-v4,bind-v6,bind-all,https,tcp-tls,host-header,preview,grpc,closed-port]
+  xpc_tunnel.py [--devices L,M,W] [--only bind-v4,bind-v6,bind-all,https,tcp-tls,host-header,temporary,grpc,closed-port]
 
 The origins run ON the device (xpc_origin.py, xpc_grpc); `pb tunnel create` publishes them; the controller probes the public URL:
   bind-*       origin on 127.0.0.1 / ::1 / all addresses: marker on HTTP/1.1 and HTTP/2, 16 MiB download (sha256), SSE unbuffered,
-               /xff; on bind-v4 also HTTP/3, WebSocket and a 16 MiB POST (preview_protocol_client.go); then the origin stops and
+               /xff; on bind-v4 also HTTP/3, WebSocket and a 16 MiB POST (lease_protocol_client.go); then the origin stops and
                the edge's error page is recorded (it must be identical on every OS)
   https        HTTPS origin with a self-signed certificate: refused by default, served with --tls-verification pinned --tls-pin
                and with --tls-ca <the certificate's path on the device>
@@ -14,8 +14,8 @@ The origins run ON the device (xpc_origin.py, xpc_grpc); `pb tunnel create` publ
   grpc         gRPC over h2c: unary, streaming, grpc-status trailers
   closed-port  a tunnel to a port nothing listens on names the origin in `pb tunnel status`
   browser      the tunnel URL opens in a headless browser on each OS (Chromium on L, Chrome on M, Edge on W)
-  low-port     `pb preview` of port 80 (L, M) or a Windows excluded port names the port and says nothing answers
-  preview      `pb preview` of a local origin: HTTP/1.1, HTTP/2, 16 MiB, SSE, HTTP/3, WebSocket, POST, owner IP deny and clear
+  low-port     `pb tunnel <port>` of port 80 (L, M) or a Windows excluded port names the port and says nothing answers
+  temporary tunnel      `pb tunnel <port>` of a local origin: HTTP/1.1, HTTP/2, 16 MiB, SSE, HTTP/3, WebSocket, POST, owner IP deny and clear
                (bind-v4 also runs the IP deny on its tunnel)
 Results: results/xpc-tunnel-<stamp>.json (`X-20:<check>:<L|M|W>`), tunnels are deleted on every exit path.
 """
@@ -159,7 +159,7 @@ def t_bind(dev, key):
             if key == 'v4':
                 protocol_client(url, marker)
                 detail.append('H3+WebSocket+16 MiB POST')
-                detail.append(deny_rule(dev, 'tunnel', created.get('tunnel', created)['id'], url, marker))
+                detail.append(deny_rule(dev, created.get('tunnel', created)['id'], url, marker))
             curl(url + '/__stop', '--http1.1')
             time.sleep(4)
             gone = curl(url + '/', '--http1.1').stdout.decode()
@@ -376,7 +376,7 @@ def t_browser(dev):
 
 
 def t_low_port(dev):
-    """A port the OS keeps from an unprivileged listener (Windows excluded range) or that is below 1024: `pb preview` names the port and says nothing answers."""
+    """A port the OS keeps from an unprivileged listener (Windows excluded range) or that is below 1024: `pb tunnel <port>` names the port and says nothing answers."""
     if dev.os == 'windows':
         listing = dev.run(['netsh', 'int', 'ipv4', 'show', 'excludedportrange', 'protocol=tcp']).text
         ranges = [(int(a), int(b)) for a, b in re.findall(r'^\s*(\d+)\s+(\d+)\s*\*?\s*$', listing, re.M)]
@@ -384,35 +384,35 @@ def t_low_port(dev):
     else:
         port = 80
     bind = dev.run([py(dev), '-c', "import socket\ns = socket.socket()\ntry:\n    s.bind(('127.0.0.1', %d))\n    print('a listener may bind it')\nexcept OSError as e:\n    print('bind refused: ' + e.strerror)" % port]).text.strip()
-    done = dev.pb('preview', str(port), '--background', '--ttl', '5m', timeout=180)
+    done = dev.pb('tunnel', str(port), '--background', '--ttl', '5m', timeout=180)
     text = done.text + done.errtext
-    ident = re.search(r'preview_[0-9a-f-]{36}', text) or re.search(r'"id"\s*:\s*"([^"]+)"', dev.pb('preview', 'list', '--json').text)
+    ident = re.search(r'temporary_[0-9a-f-]{36}', text) or re.search(r'"id"\s*:\s*"([^"]+)"', dev.pb('tunnel', 'list', '--json').text)
     try:
-        assert done.rc == 0 and ('Nothing answers on port %d' % port) in text, 'preview of port %d: %s' % (port, text[-300:])
+        assert done.rc == 0 and ('Nothing answers on port %d' % port) in text, 'temporary tunnel of port %d: %s' % (port, text[-300:])
     finally:
         if ident:
-            dev.pb('preview', 'stop', ident.group(0) if ident.group(0).startswith('preview_') else ident.group(1), '--json', timeout=60)
+            dev.pb('tunnel', 'delete', ident.group(0) if ident.group(0).startswith('temporary_') else ident.group(1), '--json', timeout=60)
     return 'port %d (%s): "Nothing answers on port %d yet; the address shows App not responding until your app starts"' % (port, bind, port)
 
 
-def deny_rule(dev, kind, ident, url, marker):
+def deny_rule(dev, ident, url, marker):
     """The owner's IP deny list sees the client address the edge saw (/xff): denied -> refused, cleared -> served again."""
     xff = json.loads(curl(url + '/xff', '--http1.1').stdout.decode().rsplit('\n', 1)[0])['xff'].split(',')[0].strip()
-    fleet.json_pb(dev, kind, 'ip-rules', ident, '--deny', xff)
+    fleet.json_pb(dev, 'tunnel', 'ip-rules', ident, '--deny', xff)
     try:
         served(url, marker, 'deny ' + xff, want=False, tries=8)
     finally:
-        fleet.json_pb(dev, kind, 'ip-rules', ident, '--clear')
+        fleet.json_pb(dev, 'tunnel', 'ip-rules', ident, '--clear')
     served(url, marker, 'cleared rules', tries=8)
     return 'owner deny of %s refused the visitor, clear served it again' % xff
 
 
-def t_preview(dev):
-    port, marker = port_for(dev, 'preview'), 'xpc-preview-' + dev.os
+def t_temporary(dev):
+    port, marker = port_for(dev, 'temporary'), 'xpc-temporary-' + dev.os
     with Origin(dev, 'http', '127.0.0.1', str(port), marker):
-        done = dev.pb('preview', str(port), '--background', '--ttl', '10m', '--json', timeout=180)
+        done = dev.pb('tunnel', str(port), '--background', '--ttl', '10m', '--json', timeout=180)
         urls, ident = re.findall(r'https://[A-Za-z0-9._-]+', done.text), re.search(r'"id"\s*:\s*"([^"]+)"', done.text)
-        assert done.rc == 0 and urls and ident, 'preview: ' + (done.text + done.errtext)[-300:]
+        assert done.rc == 0 and urls and ident, 'temporary tunnel: ' + (done.text + done.errtext)[-300:]
         url = urls[0]
         try:
             retry(lambda: marker_h1_h2(url, marker), 12)
@@ -420,15 +420,15 @@ def t_preview(dev):
             detail = ['H1+H2 marker', '16 MiB sha256', 'SSE ' + sse(url)]
             protocol_client(url, marker)
             detail.append('H3+WebSocket+16 MiB POST')
-            detail.append(deny_rule(dev, 'preview', ident.group(1), url, marker))
+            detail.append(deny_rule(dev, ident.group(1), url, marker))
             return '; '.join(detail)
         finally:
-            dev.pb('preview', 'stop', ident.group(1), '--json', timeout=60)
+            dev.pb('tunnel', 'delete', ident.group(1), '--json', timeout=60)
             kill_fixtures(dev)
 
 
 CHECKS = {'bind-v4': lambda d: t_bind(d, 'v4'), 'bind-v6': lambda d: t_bind(d, 'v6'), 'bind-all': lambda d: t_bind(d, 'all'),
-          'https': t_https, 'tcp-tls': t_tcp_tls, 'host-header': t_host_header, 'preview': t_preview, 'browser': t_browser, 'low-port': t_low_port, 'grpc': t_grpc, 'closed-port': t_closed_port}
+          'https': t_https, 'tcp-tls': t_tcp_tls, 'host-header': t_host_header, 'temporary': t_temporary, 'browser': t_browser, 'low-port': t_low_port, 'grpc': t_grpc, 'closed-port': t_closed_port}
 
 
 def main():

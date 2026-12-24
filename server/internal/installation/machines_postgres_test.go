@@ -53,7 +53,7 @@ func machinesOnPostgres(t *testing.T) (context.Context, *Machines) {
 	if _, err := store.Pool().Exec(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES('operator_1','operator_1@example.test','x','active','admin') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
-	return ctx, &Machines{Store: store, Nodes: selfhost.New(store, "0123456789abcdef0123456789abcdef"), Now: time.Now, PreviewDomain: "preview.example.test"}
+	return ctx, &Machines{Store: store, Nodes: selfhost.New(store, "0123456789abcdef0123456789abcdef"), Now: time.Now, TunnelDomain: "tunnel.example.test"}
 }
 
 type testMachine struct {
@@ -119,7 +119,7 @@ func TestACodeAddsOneMachineOnPostgres(t *testing.T) {
 	}
 	for range 2 { // the first answer may get lost
 		joined, err := first.join(ctx, machines, code)
-		if err != nil || joined.MachineID != first.id || joined.Node == nil || joined.Node.Region == "" || joined.Node.PreviewDomain != "preview.example.test" {
+		if err != nil || joined.MachineID != first.id || joined.Node == nil || joined.Node.Region == "" || joined.Node.TunnelDomain != "tunnel.example.test" {
 			t.Fatalf("joined %+v %v", joined, err)
 		}
 	}

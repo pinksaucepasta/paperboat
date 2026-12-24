@@ -21,10 +21,11 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
 // The edge half of TestE2ECore: a self-hosted installation (relay/selfhost, the supervisor pbh runs) with the real
-// paperboat-edge and paperboat-relay, claimed by the operator as a managed edge, so previews, tunnels, sends and
+// paperboat-edge and paperboat-relay, claimed by the operator as a managed edge, so temporary tunnels, tunnels, sends and
 // relayed native traffic go through it; certificates come from Pebble (Let's Encrypt's test CA, validation off).
 
 const e2ePebbleImage = "ghcr.io/letsencrypt/pebble:2.7.0"
@@ -47,7 +48,7 @@ func allocateE2EPorts(t *testing.T, host string, taken ...string) e2ePorts {
 			}
 		}
 	}
-	return e2ePorts{acme: next(), pebbleManagement: next(), listen: next(), tunnelTCP: next(), tunnelQUIC: next(), relayTCP: next(), relayQUIC: next()}
+	return e2ePorts{acme: next(), pebbleManagement: next(), listen: strconv.Itoa(edgeports.Claim), tunnelTCP: next(), tunnelQUIC: next(), relayTCP: next(), relayQUIC: next()}
 }
 
 // buildEdge builds the edge and relay binaries and the installation supervisor (relay/selfhost TestE2ESelfhostNode).
@@ -125,7 +126,7 @@ func (e *e2eCore) startEdge() error {
 			{"capability": "tunnel", "tcp_port": atoi(e.ports.tunnelTCP), "quic_port": atoi(e.ports.tunnelQUIC), "region": "e2e", "failure_domain": "e2e"},
 			{"capability": "relay", "tcp_port": atoi(e.ports.relayTCP), "quic_port": atoi(e.ports.relayQUIC), "region": "e2e", "failure_domain": "e2e"},
 		},
-		"preview_domain": "public.example.test", "tunnel_domain": "public.example.test", "runtime_domain": "runtime.example.test",
+		"tunnel_domain": "public.example.test", "runtime_domain": "runtime.example.test",
 		"browser_access": true, // pbh install's default: sign-ins and access keys
 		"control_ca":     filepath.Join(e.work, "ca.pem"),
 	})
@@ -167,8 +168,8 @@ func (e *e2eCore) stopEdge() error {
 	}
 }
 
-// claimEdge enrolls the installation as the operator (Dashboard → Network → Add node) and waits until both of its
-// components report ready to the server.
+// claimEdge adds the installation as an admin does (admin panel, Regions, Add node): with the token of an install line, which pbh sends with
+// its address and code. It waits until both of its components report ready to the server.
 func (e *e2eCore) claimEdge() error {
 	var claim struct{ Code, Address string }
 	if err := waitFor(time.Minute, func() error {
@@ -180,8 +181,23 @@ func (e *e2eCore) claimEdge() error {
 	}); err != nil {
 		return err
 	}
-	body, _ := json.Marshal(map[string]string{"address": claim.Address, "code": claim.Code})
-	if _, err := e.operator(http.MethodPost, "/v1/admin/selfhost/enrollments", string(body), claim.Address); err != nil {
+	if _, err := e.operator(http.MethodPost, "/v1/admin/regions/e2e/create", `{"revision":0,"display_name":"E2E"}`, "e2e"); err != nil {
+		return err
+	}
+	raw, err := e.operator(http.MethodPost, "/v1/admin/selfhost/joins", `{"region":"e2e","id":"e2e-1","name":"e2e-edge"}`, "e2e")
+	if err != nil {
+		return err
+	}
+	var line struct{ Data struct{ Command string } }
+	if err := json.Unmarshal(raw, &line); err != nil {
+		return err
+	}
+	token := regexp.MustCompile(`PAPERBOAT_JOIN=(\S+)`).FindStringSubmatch(line.Data.Command)
+	if token == nil {
+		return errors.New("the install line carries no token")
+	}
+	body, _ := json.Marshal(map[string]string{"token": token[1], "address": claim.Address, "code": claim.Code})
+	if _, err := e.operator(http.MethodPost, "/v1/selfhost/join", string(body), ""); err != nil {
 		return err
 	}
 	return e.awaitEdgeReady()
@@ -189,29 +205,18 @@ func (e *e2eCore) claimEdge() error {
 
 func (e *e2eCore) awaitEdgeReady() error {
 	return waitFor(2*time.Minute, func() error {
-		raw, err := e.operator(http.MethodGet, "/v1/admin/selfhost/installations", "", "")
+		raw, err := e.operator(http.MethodGet, "/v1/admin/selfhost/servers", "", "")
 		if err != nil {
 			return err
 		}
 		var out struct {
-			Data struct {
-				Installations []struct {
-					Capability string
-					Ready      bool
-				}
-			}
+			Data []struct{ Tunnels, Relay struct{ Ready bool } }
 		}
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return err
 		}
-		ready := 0
-		for _, installation := range out.Data.Installations {
-			if installation.Ready {
-				ready++
-			}
-		}
-		if len(out.Data.Installations) != 2 || ready != 2 {
-			return fmt.Errorf("edge components: %s", lastBytes(string(raw), 400))
+		if len(out.Data) != 1 || !out.Data[0].Tunnels.Ready || !out.Data[0].Relay.Ready {
+			return fmt.Errorf("the edge's node: %s", lastBytes(string(raw), 400))
 		}
 		return nil
 	})
@@ -220,7 +225,7 @@ func (e *e2eCore) awaitEdgeReady() error {
 // edgeServesWithin bounds how long a restarted edge may take to complete a TLS handshake after it reports ready. It
 // serves the certificates its previous process persisted (edge/internal/tlscert/persist.go) while the server
 // stages the new epoch's, so a deploy is not a TLS outage (it was 18 to 109 s when certificates were memory-only,
-// run 43078027365). The server's preview dispatch gives a handshake 10 s.
+// run 43078027365). The server's tunnel dispatch gives a handshake 10 s.
 const edgeServesWithin = 5 * time.Second
 
 // awaitEdgeServes waits until the edge completes a TLS handshake for a runtime name, which needs the platform
@@ -297,7 +302,7 @@ func (e *e2eCore) operator(method, path, body, target string) ([]byte, error) {
 	return raw, nil
 }
 
-// assertEdge is every path through the edge: a file send (the runtime route), a public preview fetched through the
+// assertEdge is every path through the edge: a file send (the runtime route), a public temporary tunnel fetched through the
 // edge's HTTPS listener from outside, another made permanent while it is fetched, and a public UDP tunnel.
 func (e *e2eCore) assertEdge(phase string) {
 	a, b := e.machines[0], e.machines[1]
@@ -316,32 +321,32 @@ func (e *e2eCore) assertEdge(phase string) {
 		}
 		return waitFor(30*time.Second, func() error { _, err := e.docker(b, "grep", "-rqF", content, strings.TrimSpace(inbox)); return err })
 	})
-	e.step(fmt.Sprintf("%s: preview of %s fetched through the edge", phase, b), func() error {
-		return e.publication(phase, b, "preview", "8080", "--background", "--ttl", "30m", "--json")
+	e.step(fmt.Sprintf("%s: temporary tunnel of %s fetched through the edge", phase, b), func() error {
+		return e.publication(phase, b, "tunnel", "8080", "--background", "--ttl", "30m", "--json")
 	})
-	e.step(fmt.Sprintf("%s: preview of %s made permanent answers throughout", phase, b), func() error {
-		return e.permanentPreview(phase, b)
+	e.step(fmt.Sprintf("%s: temporary tunnel of %s made permanent answers throughout", phase, b), func() error {
+		return e.permanentLease(phase, b)
 	})
 	e.assertUDP(phase)
 }
 
-// permanentPreview makes a live preview permanent and fetches its link all along: every request is answered with the
+// permanentLease makes a live temporary tunnel permanent and fetches its link all along: every request is answered with the
 // app's page while the tunnel takes over, and the tunnel has the same address.
-func (e *e2eCore) permanentPreview(phase, machine string) error {
+func (e *e2eCore) permanentLease(phase, machine string) error {
 	marker := "permanent-ok " + phase
 	if err := e.serveMarker(machine, "8081", marker); err != nil {
 		return err
 	}
-	out, err := e.createPublication(machine, []string{"preview", "8081", "--background", "--ttl", "30m", "--json"})
+	out, err := e.createPublication(machine, []string{"tunnel", "8081", "--background", "--ttl", "30m", "--json"})
 	if err != nil {
 		return err
 	}
-	if err := e.fetchThroughEdge("preview", out, marker, false); err != nil {
+	if err := e.fetchThroughEdge("tunnel", out, marker, false); err != nil {
 		return err
 	}
 	var lease struct{ ID string }
 	if err := json.Unmarshal([]byte(out), &lease); err != nil || lease.ID == "" {
-		return fmt.Errorf("pb preview printed no id: %v: %s", err, lastBytes(out, 400))
+		return fmt.Errorf("pb tunnel printed no id: %v: %s", err, lastBytes(out, 400))
 	}
 	host := publicHostname(out)
 	client, err := e.clientTrusting(filepath.Join(e.work, "pebble-roots.pem"), func(ctx context.Context, network, _ string) (net.Conn, error) {
@@ -352,9 +357,9 @@ func (e *e2eCore) permanentPreview(phase, machine string) error {
 	}
 	made := make(chan error, 1)
 	go func() {
-		out, err := e.pb(machine, "preview", "make-permanent", lease.ID, "--json")
+		out, err := e.pb(machine, "tunnel", "make-permanent", lease.ID, "--json")
 		if err == nil && publicHostname(out) != host {
-			err = fmt.Errorf("the tunnel is at %q, the preview was at %q", publicHostname(out), host)
+			err = fmt.Errorf("the tunnel is at %q, the temporary tunnel was at %q", publicHostname(out), host)
 		}
 		made <- err
 	}()
@@ -368,7 +373,7 @@ func (e *e2eCore) permanentPreview(phase, machine string) error {
 		raw, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
 		response.Body.Close()
 		if response.StatusCode != http.StatusOK || !strings.Contains(string(raw), marker) {
-			return fmt.Errorf("request %d while the preview became a tunnel: %s: %s", requests, response.Status, lastBytes(string(raw), 200))
+			return fmt.Errorf("request %d while the temporary tunnel became a tunnel: %s: %s", requests, response.Status, lastBytes(string(raw), 200))
 		}
 		select {
 		case err := <-made:
@@ -429,8 +434,8 @@ func (e *e2eCore) createPublication(machine string, args []string) (string, erro
 	return out, err
 }
 
-// serveMarker serves marker over HTTP on port in machine. It binds 127.0.0.1, the preview's target: pb's own local-name listeners hold 127.100.0.x on the same port
-// (another machine's preview of that port), and a wildcard bind then fails with EADDRINUSE in the background.
+// serveMarker serves marker over HTTP on port in machine. It binds 127.0.0.1, the temporary tunnel's target: pb's own local-name listeners hold 127.100.0.x on the same port
+// (another machine's temporary tunnel of that port), and a wildcard bind then fails with EADDRINUSE in the background.
 func (e *e2eCore) serveMarker(machine, port, marker string) error {
 	serve := fmt.Sprintf("mkdir -p /tmp/%[1]s && printf %%s %[2]q >/tmp/%[1]s/index.html && cd /tmp/%[1]s && (setsid python3 -m http.server %[1]s --bind 127.0.0.1 >/dev/null 2>&1 &)", port, marker)
 	_, err := e.run(time.Minute, "docker", "exec", "-u", "pbt", e.ctr(machine), "bash", "-c", serve)

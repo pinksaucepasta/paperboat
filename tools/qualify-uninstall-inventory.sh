@@ -11,7 +11,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$run" ] && [ -n "$user" ] && [ -n "$as_user" ] || { echo '--run, --user and --as-user are required' >&2; exit 2; }
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
-out=$(printf '%s\n' 'H=$(hostname); /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$H" --json' | $as_user sh -s 2>&1) || fail "pb uninstall failed: $(echo "$out" | tail -c 300)"
+out=$(printf '%s\n' 'H=$(hostname); /usr/local/bin/pb uninstall --yes --json' | $as_user sh -s 2>&1) || fail "pb uninstall failed: $(echo "$out" | tail -c 300)"
 echo "$out" | grep -q '"uninstalled":true' || fail "uninstall did not report uninstalled"
 echo "$out" | grep -q '"inbox_preserved":true' || fail "uninstall did not report the Inbox preserved"
 left=$({ echo "user=$user"; cat <<'SCRIPT'; } | $run sh -s

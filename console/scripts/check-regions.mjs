@@ -1,10 +1,10 @@
-// Browser check of Network > Regions with your own servers: the empty state, a new region (name and ID), its empty page, Add server
+// Browser check of Network > Regions with your own servers: the empty state, a new region (name and ID), its empty page, Add node
 // (name, ID, ports, install line, the live wait, a refused line, what it runs, its ports), the server list, a server's panel
 // (roles with the outage question, ports closed at the server or at the cloud provider, Check again, name and ID, Remove), Rename and
 // Remove region, and that Paperboat's own regions are never listed.
 // It runs the console from this checkout against a small stub control plane (no real server, nothing is sent or changed).
 // usage: node scripts/check-regions.mjs            PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
-// SHOTS=<folder> keeps a desktop and a phone picture of every screen. It starts `next dev` on a free port. Exits 1 when a step fails.
+// SHOTS=<folder> keeps pictures of every screen: desktop and phone, dark and light. It starts `next dev` on a free port. Exits 1 when a step fails.
 import { createServer } from "node:http"
 import { spawn } from "node:child_process"
 import { createServer as net } from "node:net"
@@ -64,9 +64,9 @@ const api = createServer(async (request, response) => {
   const get = method === "GET"
   if (path === "auth/csrf") return ok(response, { csrf_token: "stub" })
   if (get && path === "me") return ok(response, { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" })
-  if (get && path === "workspaces") return ok(response, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] })
+  if (get && path === "workspaces") return ok(response, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] })
   if (get && path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
-  if (get && path === "client-configuration") return ok(response, { installer_base_url: "https://get.example.test" })
+  if (get && path === "client-configuration") return ok(response, { installer_base_url: "https://get.example.test", features: ["billing"] })
   if (get && path === "relays") return ok(response, { items: [{ id: "fsn1", name: "Falkenstein", status: "ready" }], observed_at: nowIso() })
   if (get && path === "edges") return ok(response, { items: [{ id: "fsn1", name: "Falkenstein", status: "ready" }, { id: "hel1", name: "Helsinki", status: "ready" }], observed_at: nowIso() })
   if (get && path === "edges/pair")
@@ -158,31 +158,39 @@ try {
   const origin = `http://127.0.0.1:${port}`
   for (let i = 0; i < 120; i++) { if (await fetch(origin + "/auth/sign-in").then(() => true, () => false)) break; await new Promise((r) => setTimeout(r, 1000)) }
   browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin }).catch(() => {})
   page = await context.newPage()
   if (process.env.DEBUG) page.on("console", (message) => console.log(`[browser ${message.type()}]`, message.text().slice(0, 300)))
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   const slow = { timeout: 60_000 }
-  const desk = { width: 1280, height: 900 }
+  const desk = { width: 1440, height: 900 }
   const phone = { width: 390, height: 844 }
-  // Every screen: no sideways scrolling at phone width, and with SHOTS a picture of both sizes.
+  const picture = async (name) => {
+    if (!process.env.SHOTS) return
+    for (const colorScheme of ["dark", "light"]) {
+      await page.emulateMedia({ colorScheme })
+      await page.waitForTimeout(150)
+      await page.screenshot({ path: `${process.env.SHOTS}/${name}-${colorScheme}.png` })
+    }
+  }
+  // Every screen: no sideways scrolling at phone width, and with SHOTS pictures of both sizes, dark and light.
   const screen = async (name) => {
     await page.waitForTimeout(400) // the dialog's or panel's own movement
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-desk.png` })
+    await picture(`${name}-desk`)
     await page.setViewportSize(phone)
     await page.waitForTimeout(400)
     check(`${name}: nothing wider than a phone`, (await overflow()) <= 0 && (await page.locator("[role=dialog]").evaluateAll((all) => all.every((el) => el.scrollWidth <= el.clientWidth))), `${await overflow()}px`)
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-phone.png` })
+    await picture(`${name}-phone`)
     await page.setViewportSize(desk)
     await page.waitForTimeout(200)
   }
 
   // 1. No regions.
   await page.goto(`${origin}/network/regions`, { timeout: 120_000 })
-  await page.getByText("Run your own servers in a region you name").waitFor(slow)
-  check("empty: create a region, then add a server to it", await page.getByText("Create a region, then add a server to it.").isVisible())
+  await page.getByText("Run your own nodes in a region you name").waitFor(slow)
+  check("empty: a new machine or a code", await page.getByText("Add a node: a new machine, or the code of one that exists.").isVisible())
   await screen("1-no-regions")
 
   // 2. New region: the ID is suggested from the name and shown where it will stand.
@@ -199,7 +207,7 @@ try {
   const listRow = page.locator('tr[data-region="home-lab"]:visible')
   await listRow.waitFor(slow)
   check("new region: name and ID are sent", JSON.stringify(state.posts.create.at(-1)) === JSON.stringify({ name: "Home lab", id: "home-lab" }), JSON.stringify(state.posts.create))
-  check("region row: name, ID, Empty, 0 servers", /Home lab home-lab Empty 0 servers/.test(await text(listRow)), await text(listRow))
+  check("region row: name, ID, Empty, 0 nodes", /Home lab home-lab Empty 0 nodes/.test(await text(listRow)), await text(listRow))
   await page.getByRole("button", { name: "New region" }).first().click()
   await dialog.getByLabel("Name").fill("home LAB")
   await dialog.getByRole("button", { name: "Create region" }).click()
@@ -213,14 +221,14 @@ try {
   await page.waitForURL("**/network/regions/home-lab", slow)
   const card = page.locator("main main:visible") // the page's own main sits inside the layout's
   const regionStatus = page.locator('div[data-region="home-lab"] [data-region-status]')
-  await card.getByText("No servers yet").waitFor(slow)
-  check("empty region: loads, with one way to add a server", (await card.getByRole("button", { name: "Add server" }).count()) === 1 && (await card.getByText(/Couldn.t load/).count()) === 0)
+  await card.getByText("No nodes yet").waitFor(slow)
+  check("empty region: loads, with one way to add a server", (await card.getByRole("button", { name: "Add node" }).count()) === 1 && (await card.getByText(/Couldn.t load/).count()) === 0)
   check("empty region: no Edges and Relays", !/Add edge|Add relay|Edges|Relays/.test(await text(card)))
   await screen("3-empty-region")
 
-  // 4. Add server: name and ID, the ports, then one line.
-  await card.getByRole("button", { name: "Add server" }).click()
-  await dialog.getByRole("heading", { name: "Add server to Home lab" }).waitFor()
+  // 4. Add node: name and ID, the ports, then one line.
+  await card.getByRole("button", { name: "Add node" }).click()
+  await dialog.getByRole("heading", { name: "Add node to Home lab" }).waitFor()
   await dialog.locator("[data-port]").first().waitFor(slow)
   const ports = await dialog.locator("[data-port]").evaluateAll((rows) => rows.map((row) => `${row.dataset.port} ${row.lastElementChild.textContent.trim()}`))
   check("add server: every port with needed or optional", ports.join() === "TCP 7277 Yes,TCP 443 Yes,UDP 443 Optional,TCP 80 Optional,TCP 7272 Yes,UDP 7273 Yes,TCP 10000-59999 Optional,UDP 10000-59999 Optional,TCP 7274 Yes,UDP 7274 Yes,UDP 7275 Yes", ports.join())
@@ -240,13 +248,13 @@ try {
   const line = await text(dialog.locator("code").first())
   check("add server: exactly one line, which installs and adds it", (await dialog.locator("code").count()) === 1 && /curl .* PAPERBOAT_JOIN=pbj_/.test(line), line)
   check("add server: nothing to paste back", (await dialog.locator("input").count()) === 0)
-  await dialog.getByText("Waiting for the server").waitFor(slow)
+  await dialog.getByText("Waiting for the node").waitFor(slow)
   await screen("5-install-line")
 
   // 5. pbh tried and the port was closed: the dialog says so while it waits.
-  state.join = { ...state.join, failure: "TCP 7277 on 203.0.113.7 does not answer. Open it in the server’s firewall and at your cloud provider." }
+  state.join = { ...state.join, failure: "TCP 7277 on 203.0.113.7 does not answer. Open it in the node’s firewall and at your cloud provider." }
   await dialog.getByText(/TCP 7277 on 203.0.113.7 does not answer/).waitFor(slow)
-  check("add server: a failed try is shown while it keeps waiting", await dialog.getByText("Waiting for the server").isVisible())
+  check("add server: a failed try is shown while it keeps waiting", await dialog.getByText("Waiting for the node").isVisible())
   await screen("6-port-closed-while-waiting")
 
   // 6. The server is added: what it runs, and a closed port at the cloud provider.
@@ -295,12 +303,12 @@ try {
   await dialog.getByRole("heading", { name: "Frankfurt" }).waitFor(slow)
   await screen("11-panel")
   await dialog.getByRole("switch", { name: "Relay" }).click()
-  await dialog.getByText("Off on this server.").waitFor(slow)
+  await dialog.getByText("Off on this node.").waitFor(slow)
   check("roles: the relay goes off without a question while Paperboat's relays help", JSON.stringify(state.posts.change.at(-1)) === '{"relay":false}', JSON.stringify(state.posts.change))
   const alert = page.getByRole("alertdialog")
   await page.waitForTimeout(1_000) // the pair of regions is read
   await dialog.getByRole("switch", { name: "Tunnels" }).click()
-  await alert.getByText("No other server serves your tunnels. They go offline.").waitFor(slow)
+  await alert.getByText("No other node serves your tunnels. They go offline.").waitFor(slow)
   check("roles: the last server for tunnels asks first", state.posts.change.length === 1)
   await screen("12-turn-off-last")
   await alert.getByRole("button", { name: "Turn off" }).click()
@@ -315,16 +323,20 @@ try {
   check("name and ID: both are sent", JSON.stringify(state.posts.change.at(-1)) === JSON.stringify({ name: "Frankfurt main", id: "fra-main" }), JSON.stringify(state.posts.change.at(-1)))
 
   // 11. Remove the servers, then the region.
-  await dialog.getByRole("button", { name: "Remove server" }).click()
-  const removeButton = alert.getByRole("button", { name: "Remove server" })
+  await dialog.getByRole("button", { name: "Remove node" }).click()
+  const removeButton = alert.getByRole("button", { name: "Remove node" })
   check("remove server: disabled until the name is typed", await removeButton.isDisabled())
   await alert.getByLabel(/Type Frankfurt main/).fill("Frankfurt main")
   await removeButton.click()
   await alert.waitFor({ state: "detached", ...slow })
+  const removed = page.getByRole("dialog", { name: "Frankfurt main removed" })
+  await removed.getByText("sudo pbh uninstall --remove-data", { exact: true }).waitFor(slow)
+  check("remove server: sent, and the uninstall command stays on screen", state.posts.remove.join() === "fra-main", state.posts.remove.join())
+  await screen("13-removed")
+  await removed.getByRole("button", { name: "Close" }).click()
   await dialog.waitFor({ state: "detached", ...slow })
-  check("remove server: sent, and its panel closes", state.posts.remove.join() === "fra-main", state.posts.remove.join())
   state.servers = []
-  await card.getByText("No servers yet").waitFor(slow)
+  await card.getByText("No nodes yet").waitFor(slow)
 
   await card.getByRole("button", { name: "Rename region" }).click()
   await dialog.getByLabel("Name").fill("Lab bench")
@@ -343,7 +355,7 @@ try {
   state.inUse = false
   await removeRegion.click()
   await alert.waitFor({ state: "detached" })
-  await page.getByText("Run your own servers in a region you name").waitFor(slow)
+  await page.getByText("Run your own nodes in a region you name").waitFor(slow)
   check("remove region: sent, and the empty state returns", state.posts.deleteRegion.join() === "home-lab,home-lab", state.posts.deleteRegion.join())
 
   // 12. Paperboat's own regions are not listed at all (the stub still serves them: Falkenstein, Helsinki).

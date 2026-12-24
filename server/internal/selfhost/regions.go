@@ -104,6 +104,30 @@ func (s *Service) regionScope(ctx context.Context, actor string, scope Scope, wr
 	return scope, nil
 }
 
+// nodeScope is regionScope for the servers in a region: an operator's are the nodes for everyone.
+func (s *Service) nodeScope(ctx context.Context, actor string, scope Scope, write, operator bool) (Scope, error) {
+	if !operator {
+		return s.regionScope(ctx, actor, scope, write)
+	}
+	if !s.available() || actor == "" {
+		return scope, ErrUnauthorized
+	}
+	return s.authorizeScope(ctx, actor, Scope{Kind: "global"}, write, true)
+}
+
+// seeScope lets actor read what is scope's; anything else is answered as if it were not there. An operator reads the nodes for everyone
+// here, never a customer's.
+func (s *Service) seeScope(ctx context.Context, actor string, scope Scope, operator bool) error {
+	if operator != (scope.Kind == "global") {
+		return ErrServerNotFound
+	}
+	_, err := s.authorizeScope(ctx, actor, scope, false, operator)
+	if errors.Is(err, ErrUnauthorized) {
+		err = ErrServerNotFound
+	}
+	return err
+}
+
 // ListRegions reads the scope's regions: the stored ones and every region its enrolled servers name, by name.
 func (s *Service) ListRegions(ctx context.Context, actor string, scope Scope) ([]Region, error) {
 	scope, err := s.regionScope(ctx, actor, scope, false)
@@ -446,7 +470,7 @@ func (s *Service) DeleteRegion(ctx context.Context, actor string, scope Scope, i
 			return err
 		}
 		if machines {
-			return &regionError{message: fmt.Sprintf("%s still has servers. Remove them first, then remove the region.", name), base: ErrRegionInUse}
+			return &regionError{message: fmt.Sprintf("%s still has nodes. Remove them first, then remove the region.", name), base: ErrRegionInUse}
 		}
 		if pairs {
 			return &regionError{message: fmt.Sprintf("Workspaces still use %s. Switch their regions first, then remove it.", name), base: ErrRegionInUse}

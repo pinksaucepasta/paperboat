@@ -40,7 +40,7 @@ export const finishedStates = new Set<EnrollmentState>([
 
 // Mirrors `machinealias.Valid` in paperboat-server/internal/machinealias/alias.go.
 const reservedNames = new Set(
-  "api auth bugreport config connect doctor e2ee exec inbox internal login logout machine pb ping preview serve session sessions ssh status transfer wait www".split(
+  "api auth bugreport config connect doctor e2ee exec inbox internal login logout machine pb ping serve session sessions ssh status transfer wait www".split(
     " ",
   ),
 )

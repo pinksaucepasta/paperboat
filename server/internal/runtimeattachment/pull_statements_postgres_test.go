@@ -23,7 +23,7 @@ func TestEdgeCarrierPullAndAckStatementsAreConstantOnPostgres(t *testing.T) {
 		return ctx, func(string) {}
 	})
 	statements.Store(0)
-	if _, err := f.service.Pull(f.ctx, f.edge, nil); err != nil {
+	if _, err := pull(f.service, f.ctx, f.edge, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := statements.Load(); got > 3 {

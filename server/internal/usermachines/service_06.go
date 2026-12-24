@@ -171,7 +171,7 @@ var finalDeleteChildren = []struct{ table, column string }{
 	{"user_machine_access_sessions", "user_machine_id"},
 	{"user_machine_terminal_session_operations", "user_machine_id"},
 	{"user_machine_terminal_sessions", "user_machine_id"},
-	{"preview_leases", "owner_machine_id"},
+	{"tunnels", "created_by_host_id"},
 	{"inspector_credentials", "native_machine_id"},
 	{"machine_control_renewals", "machine_id"},
 }
@@ -461,7 +461,7 @@ func mapCapabilities(configured, observed []string) MachineCapabilities {
 	capability := func(name string) CapabilityAvailability {
 		return CapabilityAvailability{Configured: slices.Contains(configured, name), Observed: slices.Contains(observed, name)}
 	}
-	return MachineCapabilities{FileReceive: capability("file_receive"), PreviewLaunch: capability("preview_launch"), TerminalHost: capability("terminal_host"), SessionHost: capability("session_host"), KeepAwake: capability("keep_awake"), EnvironmentInjection: capability("environment_injection")}
+	return MachineCapabilities{FileReceive: capability("file_receive"), TunnelHost: capability("tunnel_host"), TerminalHost: capability("terminal_host"), SessionHost: capability("session_host"), KeepAwake: capability("keep_awake"), EnvironmentInjection: capability("environment_injection")}
 }
 func newID(prefix string) string { return prefix + "_" + uuid.NewString() }
 func randomCode(length int) (string, error) {

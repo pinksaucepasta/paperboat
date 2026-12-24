@@ -16,7 +16,7 @@ import { useTimeFormat } from "@/lib/use-time-format"
 type Site = Data<"/v1/admin/analytics/site">
 type Console = Data<"/v1/admin/analytics/console">
 
-const features: Record<string, string> = { terminal: "Terminal", exec: "Commands", ssh: "SSH", transfer: "File transfers", preview: "Tunnels of a command", tunnel: "Tunnels", env: "ENV", recipe: "Recipes" }
+const features: Record<string, string> = { terminal: "Terminal", exec: "Commands", ssh: "SSH", transfer: "File transfers", tunnel: "Tunnels", env: "ENV", recipe: "Recipes" }
 const periods = { "7": "7 days", "30": "30 days", "90": "90 days" }
 const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 

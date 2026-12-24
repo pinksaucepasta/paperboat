@@ -525,7 +525,7 @@ Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and del
 PL-10, PL-11, PL-13, PL-14, PL-17 and PL-18 (W3-MAP Part A). On one paired Linux machine of a throwaway Free account:
 `tools/device-smoke/free_plan.py` runs as-is (PL-10, through `fixtures/smokerun.py`); a public TCP tunnel is refused with
 the Pro wording (PL-11); a 129-byte ENV name and a 256 KiB + 1 byte ENV value are refused, while a small value still sets
-(PL-13); a 4.9 MiB config file syncs from a local bare repository and a 5 MiB + 1 byte file does not (PL-14); `pb preview
+(PL-13); a 4.9 MiB config file syncs from a local bare repository and a 5 MiB + 1 byte file does not (PL-14); `pb tunnel
 --ttl 25h` is refused naming the 24 h maximum, and `--ttl 2m` closes on time with its URL stopped (PL-18). Every refusal
 asserts a non-zero exit, that nothing was created, and that no raw Go error appears in the output.
 
@@ -533,7 +533,7 @@ PL-17 runs last: 15 GETs of `/v1/auth/workos/state` from the machine's network m
 Retry-After of at least 1 second. That burst blocks sign-in from the host's network for a minute, so the row pauses for it
 before cleanup. The client's own handling of Retry-After is not asserted: no sign-in path in the code shows one.
 
-Class: OWN (its own account and machine), with the sign-in burst last. free_plan.py refuses an account that bought seats, so the row cannot share an account with a row that buys a team; the burst blocks sign-in from the host's network for a minute. The ENV vault is set up (`pb env init` and `unlock`) before the ENV step, so the refusals are the limits and not a missing vault. Cell time: about 15-20 min (sync wait up to 7 min, two 5 min preview waits only on failure, 65 s pause).
+Class: OWN (its own account and machine), with the sign-in burst last. free_plan.py refuses an account that bought seats, so the row cannot share an account with a row that buys a team; the burst blocks sign-in from the host's network for a minute. The ENV vault is set up (`pb env init` and `unlock`) before the ENV step, so the refusals are the limits and not a missing vault. Cell time: about 15-20 min (sync wait up to 7 min, two 5 min temporary tunnel waits only on failure, 65 s pause).
 
 Not verified live yet: the exact text of the ENV and config refusals (the row checks non-zero exit, no leak and nothing
 created), and the config sync's first pull (it waits for automatic pull and fails loudly if a review is required first).
@@ -591,13 +591,13 @@ error or bare 500. The offline step is last: it stops the target's daemon, and t
 Ported from the deleted `tools/device-smoke/staging_edge_outage.py` to the configured test environment (no staging).
 The edge is the first release region of the release config (`E2E_RELEASE_CONFIG`, as G-58) whose deployment reports to
 the run's configured API (`config.api_url()`); the row refuses (SETUP-FAIL) when none does, when its container is not
-running, or when it already carries DROP rules. A preview and a public tunnel on a paired Linux machine serve, then
+running, or when it already carries DROP rules. A temporary tunnel and a public tunnel on a paired Linux machine serve, then
 the edge's container namespace loses its route to the control server for 100 s (tagged DROP rules on the control
 address and port only, public traffic untouched; a dead-man timer on the edge host removes them after 420 s whatever
 happens to the cell, and the cell lifts them itself at the end). Both addresses are sampled every 2 s and must answer
 200 with the marker throughout, the tagged rules must have dropped packets (the cut was real; sabotage
 `edge-not-cut` cuts a TEST-NET address instead and fails there), and both serve for 60 s after control returns.
-Deleting the preview, then the tunnel, settles each on 404 while the other keeps serving. Class: OWN, once per run
+Deleting the temporary tunnel, then the tunnel, settles each on 404 while the other keeps serving. Class: OWN, once per run
 (`core/plan.py`): it disturbs one shared edge's control connection. Helpers: `e2e/fixtures/release_edges.py`
 (selftests `e2e/selftests/test_g62.py`).
 
@@ -733,7 +733,7 @@ machine tabs, `/access/tokens/new`, `/account`, `/account/delete`; four pages at
 leaves it idle for 30 s. Each page must settle with no error-boundary text, no uncaught `pageerror` and no 5xx, and its `/api/` requests are
 judged by `judgeIdle`: `polling.mjs` `judgePolling` (no shared poll faster than every 3 s) plus, per endpoint, at most 3 fetches for the load and
 one per documented poll interval. The documented polls are the table `POLLS` (path, seconds, source file, pages), one row per `refetchInterval`
-in `console/`. Only loads, crashes and loops are checked; page actions are a person's check. Pages that need a created preview, tunnel,
+in `console/`. Only loads, crashes and loops are checked; page actions are a person's check. Pages that need a created temporary tunnel, tunnel,
 recording or terminal session are listed with the reason in `NOT_SWEPT`. `e2e/selftests/test_g19_sweep.py` fails when `sections.ts` or
 `console/app` gains a page, or `console/` gains a poll, that `sweep.mjs` does not list. `tools/device-smoke/console_all_pages.mjs` (read-only
 walk of check-all-pages.js in one page by client-side navigation: error text, dead links, raw text, empty states) is not wrapped: it has no

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// AccessKey lets a script open one web tunnel or preview that is not open to anyone.
+// AccessKey lets a script open one web tunnel that is not open to anyone.
 type AccessKey struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
@@ -25,12 +25,12 @@ type CreatedAccessKey struct {
 
 var accessKeySecret = regexp.MustCompile(`^pbk_[A-Za-z0-9_-]{16,128}$`)
 
-// AccessKeys lists a link's keys; kind is "tunnels" or "previews".
-func (c *Client) AccessKeys(ctx context.Context, kind, id string) ([]AccessKey, error) {
+// AccessKeys lists a link's keys.
+func (c *Client) AccessKeys(ctx context.Context, id string) ([]AccessKey, error) {
 	var out struct {
 		Items []AccessKey `json:"items"`
 	}
-	if err := c.doTunnelRequest(ctx, http.MethodGet, accessKeysPath(kind, id), nil, &out, nil, nil); err != nil {
+	if err := c.doTunnelRequest(ctx, http.MethodGet, accessKeysPath(id), nil, &out, nil, nil); err != nil {
 		return nil, err
 	}
 	for _, key := range out.Items {
@@ -41,21 +41,21 @@ func (c *Client) AccessKeys(ctx context.Context, kind, id string) ([]AccessKey, 
 	return out.Items, nil
 }
 
-func (c *Client) CreateAccessKey(ctx context.Context, kind, id, name string) (CreatedAccessKey, error) {
+func (c *Client) CreateAccessKey(ctx context.Context, id, name string) (CreatedAccessKey, error) {
 	var out CreatedAccessKey
-	err := c.doTunnelRequest(ctx, http.MethodPost, accessKeysPath(kind, id), map[string]string{"name": name}, &out, nil, nil)
+	err := c.doTunnelRequest(ctx, http.MethodPost, accessKeysPath(id), map[string]string{"name": name}, &out, nil, nil)
 	if err == nil && (!validAccessKey(out.AccessKey) || !accessKeySecret.MatchString(out.Secret)) {
 		err = ErrUnsafeTunnelResponse
 	}
 	return out, err
 }
 
-func (c *Client) DeleteAccessKey(ctx context.Context, kind, id, key string) error {
-	return c.doTunnelRequest(ctx, http.MethodDelete, accessKeysPath(kind, id)+"/"+url.PathEscape(key), nil, nil, nil, nil)
+func (c *Client) DeleteAccessKey(ctx context.Context, id, key string) error {
+	return c.doTunnelRequest(ctx, http.MethodDelete, accessKeysPath(id)+"/"+url.PathEscape(key), nil, nil, nil, nil)
 }
 
-func accessKeysPath(kind, id string) string {
-	return "/v1/" + kind + "/" + url.PathEscape(id) + "/access-keys"
+func accessKeysPath(id string) string {
+	return "/v1/tunnels/" + url.PathEscape(id) + "/access-keys"
 }
 
 func validAccessKey(key AccessKey) bool {

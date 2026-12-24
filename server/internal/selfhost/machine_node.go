@@ -28,7 +28,7 @@ var (
 	errMachineSetup = &JoinError{"join_refused", "The node of this machine is not set up as the server said. Run pbh apply again."}
 	errMachineNode  = &JoinError{"join_refused", "This machine has a node already. Remove the machine in the admin panel under Main servers, then add it again."}
 	errAddressTaken = &JoinError{"join_refused", "Another node has this address already. Remove it in the admin panel, or use another address."}
-	errMachineName  = &JoinError{"join_refused", "Another node has the name of this machine’s node. Remove one of them in the admin panel."}
+	errMachineName  = &JoinError{"join_refused", "Another node has the name of this one. Remove it in the admin panel under Regions first."}
 )
 
 // machineNode is what the server gave the machine: a claim that says anything else is refused.
@@ -90,8 +90,8 @@ func (m *machineNode) matches(i Inspection) bool {
 }
 
 // bindMachine ties the node with key to its machine, in the transaction that creates the node and under the scope lock, as
-// RemoveMachine. holders are the other nodes under the same name.
-func (s *Service) bindMachine(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte, holders []string) error {
+// RemoveMachine.
+func (s *Service) bindMachine(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte) error {
 	now, bound, err := s.readMachine(ctx, tx, m.id, " FOR UPDATE")
 	if err != nil {
 		return err
@@ -99,27 +99,43 @@ func (s *Service) bindMachine(ctx context.Context, tx *sql.Tx, m *machineNode, k
 	if now != *m { // it joined again meanwhile
 		return errMachineSetup
 	}
-	var old []string
 	if bound != nil && !bytes.Equal(bound, key) {
-		var claimed bool
-		if old, claimed, err = machineInstallations(ctx, tx, bound); err != nil {
+		old, claimed, err := machineInstallations(ctx, tx, bound)
+		if err != nil {
 			return err
 		}
 		if claimed {
 			return errMachineNode
 		}
+		if err = removeMachineServer(ctx, tx, bound); err != nil {
+			return err
+		}
 		for _, id := range old { // a try that never worked; pbh starts over with a new node
-			if err = removeTx(ctx, tx, id, "", Scope{Kind: "global"}); err != nil {
+			if err = removeTx(ctx, tx, id, "", Scope{Kind: "global", ID: "global"}); err != nil {
 				return err
 			}
 		}
 	}
-	for _, id := range holders {
-		if !slices.Contains(old, id) {
-			return errMachineName
-		}
-	}
 	return oneRow(tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_public_key=$2 WHERE machine_id=$1`, m.id, key))
+}
+
+// addMachineServer stores the server the panel shows for the node of a machine, or finds it on a retry. Its ID comes from its name.
+func addMachineServer(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte, scope Scope) (string, error) {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(json_object_agg(slug,true),'{}') FROM paperboat.selfhost_servers WHERE scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID).Scan(&raw); err != nil {
+		return "", err
+	}
+	taken := map[string]bool{}
+	if err := json.Unmarshal(raw, &taken); err != nil {
+		return "", err
+	}
+	base := regionSlugBase(m.name)
+	return addServer(ctx, tx, key, scope, uniqueRegionSlug(strings.TrimRight(base[:min(len(base), regionSlugMax-4)], "-"), taken), m.name, m.region, m.address)
+}
+
+func removeMachineServer(ctx context.Context, tx *sql.Tx, key []byte) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_servers WHERE scope_kind='global' AND server_id IN (SELECT server_id FROM paperboat.selfhost_installations WHERE installation_public_key=$1)`, key)
+	return err
 }
 
 // stillBound checks, when the claim is complete, that the machine is what the claim began with.
@@ -221,6 +237,9 @@ func removeMachine(ctx context.Context, tx *sql.Tx, operator, id string) error {
 	if len(key) == ed25519.PublicKeySize {
 		installations, _, err := machineInstallations(ctx, tx, key)
 		if err != nil {
+			return err
+		}
+		if err = removeMachineServer(ctx, tx, key); err != nil {
 			return err
 		}
 		for _, installation := range installations {

@@ -95,7 +95,7 @@ ON CONFLICT (id) DO UPDATE SET session_hash=excluded.session_hash,expires_at=exc
 		"{team_machine}", one(`SELECT id FROM paperboat.user_machines WHERE owner_team_id='perf-team-001' AND state='online' ORDER BY id LIMIT 1`),
 		"{solo_machine}", one(`SELECT id FROM paperboat.user_machines WHERE user_id='user_perf_0002' AND owner_team_id IS NULL AND state='online' ORDER BY id LIMIT 1`),
 		"{solo_tunnel}", one(`SELECT id FROM paperboat.tunnels WHERE account_id='user_perf_0002' AND owner_team_id IS NULL AND desired_state='active' ORDER BY id LIMIT 1`),
-		"{solo_preview}", one(`SELECT id FROM paperboat.preview_leases WHERE account_id='user_perf_0002' ORDER BY created_at DESC LIMIT 1`),
+		"{solo_temporary}", one(`SELECT t.id FROM paperboat.tunnels t JOIN paperboat.tunnel_leases l ON l.tunnel_id=t.id WHERE t.account_id='user_perf_0002' ORDER BY t.created_at DESC LIMIT 1`),
 	)
 	measure := func(endpoint perf.Endpoint) (p50, p95 time.Duration, queries int64, status int) {
 		var durations []time.Duration

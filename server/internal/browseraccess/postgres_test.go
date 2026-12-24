@@ -184,9 +184,9 @@ func TestBrowserAccessPostgres(t *testing.T) {
 		t.Fatalf("viewer lookup: %v, want ErrAccessDenied", e)
 	}
 	// Another account's machine service before its first sign-in exists too: "no access".
-	service := "svc-" + suffix + ".preview.example.test"
-	svc.MachineServiceDomain = "preview.example.test"
-	exec(`INSERT INTO paperboat.managed_hostnames(hostname,resource_kind,resource_id,port,domain,machine_id) VALUES($1,'machine',$2,3000,'preview.example.test',$2)`, service, hostMachine)
+	service := "svc-" + suffix + ".tunnel.example.test"
+	svc.MachineServiceDomain = "tunnel.example.test"
+	exec(`INSERT INTO paperboat.managed_hostnames(hostname,resource_kind,resource_id,port,domain,machine_id) VALUES($1,'machine',$2,3000,'tunnel.example.test',$2)`, service, hostMachine)
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.managed_hostnames WHERE hostname=$1`, service)
 	})

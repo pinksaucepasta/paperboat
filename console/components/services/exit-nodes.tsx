@@ -12,7 +12,7 @@ import { exitNodeChanged, setExitNode } from "@/lib/services"
 import { CommandBlock } from "@/components/command-block"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { StatusDot } from "@/components/status-dot"
-import { PanelSection } from "@/components/services/panel-section"
+import { PanelSection } from "@/components/panel-section"
 import { Segmented } from "@/components/services/service-types"
 import { Button } from "@/components/ui/button"
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -80,9 +80,6 @@ export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStop
             <>
               <span>Computer: browsers and apps that use the system proxy. Phone: every app.</span>
               <span>If {machine.alias} goes offline, that traffic stops.</span>
-              <span>
-                SOCKS5 address: <code className="font-mono">pb exit status</code>
-              </span>
             </>
           }
         >
@@ -98,13 +95,12 @@ export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStop
               <dd>
                 <CommandBlock command={exitCommand(machine, workspace)} label="Copy the command to use it" />
               </dd>
+              <dd className="col-start-2 text-xs text-muted-foreground">
+                It prints the SOCKS5 address, for apps that ignore the system proxy.
+              </dd>
               <dt className="text-muted-foreground">Off</dt>
               <dd>
                 <CommandBlock command="pb exit off" label="Copy the command to stop using it" />
-              </dd>
-              <dt className="text-muted-foreground">Or</dt>
-              <dd>
-                <Steps of={["Menu bar or tray", "Exit Node", machine.alias]} />
               </dd>
             </dl>
           ) : (

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
@@ -23,28 +23,36 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// shareLink is one link to an app: a temporary preview or a permanent tunnel.
+// shareLink is one link to an app: a tunnel, temporary or lasting.
 type shareLink struct {
-	kind, id, name string // kind is "preview" or "tunnel"; only a tunnel has a name
-	url            string
-	target         string // empty for a tunnel: its routes say where traffic goes
-	access, state  string
-	effective      string     // the server's effective_access: a public link on Free is only its owner's and their people's
-	deadline       *time.Time // when it stops by itself
-	here           bool       // the app runs on this computer
+	temporary     bool
+	id, name      string // a temporary one has no name
+	url           string
+	target        string // empty for a lasting one: its routes say where traffic goes
+	access, state string
+	effective     string     // the server's effective_access: a public link on Free is only its owner's and their people's
+	deadline      *time.Time // when it stops by itself
+	here          bool       // the app runs on this computer
 }
 
-func previewShareLink(lease api.PreviewLease, machineID string) shareLink {
-	link := shareLink{kind: "preview", id: lease.ID, url: lease.Endpoint, access: lease.AccessMode, effective: lease.EffectiveAccess, state: lease.State, here: lease.OwnerMachineID == machineID,
-		target: formatPreviewTarget(preview.LeaseTarget{Scheme: lease.Target.Scheme, Address: lease.Target.Address, HostHeader: lease.Target.HostHeader})}
-	if lease.UserDeadline != nil && time.Until(*lease.UserDeadline) < previewUntilStoppedTTL-24*time.Hour {
+func temporaryShareLink(lease api.TunnelLease, machineID string) shareLink {
+	link := shareLink{temporary: true, id: lease.ID, url: lease.Endpoint, access: lease.AccessMode, effective: lease.EffectiveAccess, state: lease.State, here: lease.OwnerMachineID == machineID,
+		target: formatTemporaryTarget(tunnellease.LeaseTarget{Scheme: lease.Target.Scheme, Address: lease.Target.Address, HostHeader: lease.Target.HostHeader})}
+	if lease.UserDeadline != nil && time.Until(*lease.UserDeadline) < temporaryUntilStoppedTTL-24*time.Hour {
 		link.deadline = lease.UserDeadline
 	}
 	return link
 }
 
+func shareLinkOf(tunnel api.Tunnel, machineID string) shareLink {
+	if lease, err := tunnel.Leased(); err == nil {
+		return temporaryShareLink(lease, machineID)
+	}
+	return tunnelShareLink(tunnel)
+}
+
 func tunnelShareLink(tunnel api.Tunnel) shareLink {
-	return shareLink{kind: "tunnel", id: tunnel.ID, name: tunnel.Name, url: tunnel.StableEndpoint, access: tunnel.AccessMode, effective: tunnel.EffectiveAccess, state: tunnel.DesiredState, deadline: tunnel.ExpiresAt}
+	return shareLink{id: tunnel.ID, name: tunnel.Name, url: tunnel.StableEndpoint, access: tunnel.AccessMode, effective: tunnel.EffectiveAccess, state: tunnel.DesiredState, deadline: tunnel.ExpiresAt}
 }
 
 // accessLabel says who can open a link, in the words used on every screen.
@@ -80,7 +88,7 @@ func (l shareLink) lifetime() string {
 	switch {
 	case l.deadline != nil:
 		return "stops " + relativeTime(l.deadline)
-	case l.kind == "tunnel":
+	case !l.temporary:
 		return "permanent"
 	}
 	return "until you stop it"
@@ -109,18 +117,17 @@ func (l shareLink) item() selector.Item {
 	if port := l.port(); port != "" {
 		where = "port " + port
 	}
-	return selector.Item{ID: l.kind + ":" + l.id, Group: "Shared links", Title: title, Description: facts(l.stateLabel(), where, l.who(), l.lifetime()), Search: "link " + l.url + " " + l.access + " " + l.state + " " + l.id}
+	return selector.Item{ID: "link:" + l.id, Group: "Shared links", Title: title, Description: facts(l.stateLabel(), where, l.who(), l.lifetime()), Search: "link " + l.url + " " + l.access + " " + l.state + " " + l.id}
 }
 
 // shareData is what the share screen lists.
 type shareData struct {
-	services      []machineservices.Service
-	names         map[uint16]string
-	links         []shareLink
-	filters       url.Values
-	defaults      policy.DefaultAccess // who opens a new link when nobody chooses; empty until it is read
-	previewCursor string               // more previews than listed
-	tunnelCursor  string
+	services []machineservices.Service
+	names    map[uint16]string
+	links    []shareLink
+	filters  url.Values
+	defaults policy.DefaultAccess // who opens a new link when nobody chooses; empty until it is read
+	cursor   string               // more links than listed
 }
 
 func (d *shareData) loadServices(ctx context.Context) {
@@ -128,7 +135,7 @@ func (d *shareData) loadServices(ctx context.Context) {
 	if err != nil {
 		return // typing a port still works
 	}
-	services = slices.DeleteFunc(services, func(s machineservices.Service) bool { return s.UDP }) // a preview or tunnel made here is TCP
+	services = slices.DeleteFunc(services, func(s machineservices.Service) bool { return s.UDP }) // a link made here is TCP
 	ports := make([]uint16, 0, len(services))
 	for _, service := range services {
 		ports = append(ports, service.Port)
@@ -138,59 +145,35 @@ func (d *shareData) loadServices(ctx context.Context) {
 
 const shareLinkPage = 100
 
-// loadLinks reads previews and tunnels together: the first page, or the one after what is listed.
+// loadLinks reads the workspace's tunnels, what is live first: the first page, or the one after what is listed. Ended ones
+// are listed only when the filter names that state.
 func (d *shareData) loadLinks(ctx context.Context, command *cobra.Command, more bool) error {
-	previewClient, err := previewDependenciesOf(command).client(command)
+	client, err := tunnelDependenciesOf(ctx).client(command)
 	if err != nil {
 		return err
 	}
-	tunnelClient, err := tunnelDependenciesOf(ctx).client(command)
-	if err != nil {
-		return err
-	}
-	previewFilters := url.Values{}
-	for key, values := range d.filters {
-		previewFilters[key] = values
-	}
-	if previewFilters.Get("state") == "" {
-		previewFilters.Set("state", "active") // ended previews are kept 30 days; name a state to see them
-	}
-	var previews api.PreviewLeasePage
-	var tunnels api.TunnelPage
-	var previewErr, tunnelErr error
+	var page api.TunnelPage
 	var group sync.WaitGroup
-	if !more || d.previewCursor != "" {
-		group.Go(func() {
-			previews, previewErr = previewClient.ListPreviewLeasesFiltered(ctx, d.previewCursor, shareLinkPage, previewFilters)
-		})
-	}
-	if !more || d.tunnelCursor != "" {
-		group.Go(func() {
-			tunnels, tunnelErr = tunnelClient.ListTunnelsV1Filtered(ctx, d.tunnelCursor, shareLinkPage, d.filters)
-		})
-	}
+	group.Go(func() { page, err = client.ListTunnelsV1(ctx, d.cursor, shareLinkPage, d.filters) })
 	if d.defaults == (policy.DefaultAccess{}) {
-		group.Go(func() { d.defaults = workspaceDefaultAccess(ctx, previewClient) })
+		group.Go(func() { d.defaults = workspaceDefaultAccess(ctx, client) })
 	}
 	group.Wait()
-	if err := errors.Join(previewErr, tunnelErr); err != nil {
+	if err != nil {
 		return err
 	}
-	if previews.NextCursor != "" && previews.NextCursor == d.previewCursor || tunnels.NextCursor != "" && tunnels.NextCursor == d.tunnelCursor {
+	if page.NextCursor != "" && page.NextCursor == d.cursor {
 		return errors.New("inventory pagination did not advance")
 	}
-	links := make([]shareLink, 0, len(previews.Items)+len(tunnels.Items))
+	links := make([]shareLink, 0, len(page.Items))
 	machineID, _ := configuredMachineID()
-	for _, lease := range previews.Items {
-		links = append(links, previewShareLink(lease, machineID))
-	}
-	for _, tunnel := range tunnels.Items {
-		links = append(links, tunnelShareLink(tunnel))
+	for _, tunnel := range page.Items {
+		links = append(links, shareLinkOf(tunnel, machineID))
 	}
 	if more {
 		links = append(slices.Clone(d.links), links...)
 	}
-	d.links, d.previewCursor, d.tunnelCursor = links, previews.NextCursor, tunnels.NextCursor
+	d.links, d.cursor = links, page.NextCursor
 	return nil
 }
 
@@ -250,7 +233,7 @@ func (d *shareData) items() []selector.Item {
 	for _, link := range d.links {
 		items = append(items, link.item())
 	}
-	if d.previewCursor != "" || d.tunnelCursor != "" {
+	if d.cursor != "" {
 		items = append(items, selector.Item{ID: "more", Group: "Shared links", Title: "Load more links", Action: true})
 	}
 	return items
@@ -281,7 +264,7 @@ func shareTypedRows(value string) []selector.Item {
 	if scheme, address, err := splitTunnelOrigin(value); err == nil && scheme == "udp" {
 		return []selector.Item{udp(value, address)}
 	}
-	target, err := parsePreviewTarget(value)
+	target, err := parseTemporaryTarget(value)
 	if err != nil {
 		return nil
 	}
@@ -293,11 +276,11 @@ func shareTypedRows(value string) []selector.Item {
 }
 
 // targetLabel names an app the way a person would: its port when it is a local one.
-func targetLabel(target preview.LeaseTarget) string {
+func targetLabel(target tunnellease.LeaseTarget) string {
 	if host, port, err := net.SplitHostPort(target.Address); err == nil && target.Scheme == "http" && host == "127.0.0.1" && target.Path == "" {
 		return "port " + port
 	}
-	return formatPreviewTarget(target) + target.Path
+	return formatTemporaryTarget(target) + target.Path
 }
 
 // actionShare is the one screen for links: the apps running here, and every link there is. Enter on an app
@@ -416,7 +399,7 @@ func runShareSelection(command *cobra.Command, state *latest[shareData], selecti
 		if err != nil {
 			return err
 		}
-		data.filters, data.previewCursor, data.tunnelCursor = filters, "", ""
+		data.filters, data.cursor = filters, ""
 		return reload(false)
 	case kind == "more":
 		return reload(true)
@@ -438,8 +421,8 @@ func runShareSelection(command *cobra.Command, state *latest[shareData], selecti
 			return err
 		}
 		return reload(false)
-	case kind == "preview" || kind == "tunnel":
-		index := slices.IndexFunc(data.links, func(link shareLink) bool { return link.kind == kind && link.id == value })
+	case kind == "link":
+		index := slices.IndexFunc(data.links, func(link shareLink) bool { return link.id == value })
 		if index < 0 {
 			return nil
 		}
@@ -479,11 +462,11 @@ func createShareLink(command *cobra.Command, options shareOptions) (shareLink, e
 		return shareLink{}, err
 	}
 	if options.name == "" {
-		var lease api.PreviewLease
+		var lease api.TunnelLease
 		if err := json.Unmarshal([]byte(text), &lease); err != nil {
 			return shareLink{}, fmt.Errorf("read the new link: %w", err)
 		}
-		return previewShareLink(lease, lease.OwnerMachineID), nil
+		return temporaryShareLink(lease, lease.OwnerMachineID), nil
 	}
 	var created tunnelCreateOutput
 	if err := json.Unmarshal([]byte(text), &created); err != nil {
@@ -510,7 +493,7 @@ func copyNamed(command *cobra.Command, name, text string) {
 	selector.SetNotice(name + " sent to your terminal's clipboard. If it did not arrive, select it above with Shift+drag.")
 }
 
-// runShareScreen opens the share screen for `pb preview` and `pb tunnel`.
+// runShareScreen opens the share screen for `pb tunnel`.
 func runShareScreen(command *cobra.Command) error {
 	defer selector.BeginScreen(command.ErrOrStderr())()
 	return actionShare(command)

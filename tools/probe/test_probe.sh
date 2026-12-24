@@ -16,9 +16,9 @@ case \$1 in
   send) cp "\$2" "\$HOME/Downloads/Paperboat/"; echo "\$(basename \$2): delivered to \$HOME/Downloads/Paperboat on peer" ;;
   inbox) [ "\${3:-}" = --json ] || { echo "\$HOME/Downloads/Paperboat"; exit; }
     echo '{"data":{"path":"'"\$HOME"'/Downloads/Paperboat"}}' ;;
-  preview) [ -z "\${FAKE_PREVIEW_FAIL:-}" ] || exit 1; [ "\$2" = stop ] && exit 0
+  tunnel) [ "\$2" != delete ] || exit 0; [ -z "\${FAKE_TEMPORARY_FAIL:-}" ] || exit 1
     port=\$2; [ -z "\${FAKE_EDGE_PORT:-}" ] || { echo "\$2" >"$d/origin-port"; port=\$FAKE_EDGE_PORT; }
-    echo '{"data":{"id":"p1","endpoint":"http://'"\${FAKE_PREVIEW_HOST:-127.0.0.1}"':'"\$port"'"}}' ;;
+    echo '{"data":{"id":"p1","stable_endpoint":"http://'"\${FAKE_TEMPORARY_HOST:-127.0.0.1}"':'"\$port"'"}}' ;;
 esac
 FAKE
 chmod +x "$d/bin/pb"
@@ -57,7 +57,7 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 print(server.server_address[1], flush=True)
 server.serve_forever()
 API
-python3 -u "$d/api.py" "$d" >"$d/api.log" 2>&1 & api=$!
+: >"$d/api.log"; python3 -u "$d/api.py" "$d" >"$d/api.log" 2>&1 & api=$!
 trap 'kill $server $api; rm -rf "$d"' EXIT
 for _ in $(seq 50); do api_port=$(sed -n '1s/^\([0-9]*\)$/\1/p' "$d/api.log"); [ -n "$api_port" ] && break; sleep 0.1; done
 [ -n "$api_port" ] || { echo "fake API did not start: $(cat "$d/api.log")"; exit 1; }
@@ -95,11 +95,11 @@ grep -q '"step":"team_exec","ok":false,"seconds":[0-9]*,"error":"team machine un
 # Every configured edge is fetched directly; one that does not answer fails the edges step only.
 out=$(CANARY_WS_HOLD=2 CANARY_WS_INTERVAL=1 CANARY_EDGES="127.0.0.1" "$here/probe.sh") || { echo "edges run failed: $out"; exit 1; }
 grep -q '"step":"edges","ok":true' <<<"$out" || { echo "edges step missing: $out"; exit 1; }
-# With an edge configured, a WebSocket is held through it to the preview's echo; its verdict comes last.
+# With an edge configured, a WebSocket is held through it to the temporary's echo; its verdict comes last.
 grep -q '"step":"ws_127.0.0.1","ok":true' <<<"$(tail -n 1 <<<"$out")" || { echo "ws step missing: $out"; exit 1; }
 # One step per edge address: an edge that does not answer fails its own hold only, with the evidence.
 start=$SECONDS
-out=$(CANARY_WS_HOLD=2 CANARY_WS_INTERVAL=1 PROBE_STEPS="preview ws_127.0.0.1 ws_127.0.0.2" FAKE_PREVIEW_HOST=edge.test CANARY_EDGES="127.0.0.1 127.0.0.2" "$here/probe.sh") && { echo "dead ws edge passed: $out"; exit 1; }
+out=$(CANARY_WS_HOLD=2 CANARY_WS_INTERVAL=1 PROBE_STEPS="temporary ws_127.0.0.1 ws_127.0.0.2" FAKE_TEMPORARY_HOST=edge.test CANARY_EDGES="127.0.0.1 127.0.0.2" "$here/probe.sh") && { echo "dead ws edge passed: $out"; exit 1; }
 python3 - "$out" <<'CHECK' || { echo "per-edge ws: $out"; exit 1; }
 import json, sys
 steps = {s["step"]: s for s in map(json.loads, sys.argv[1].splitlines())}
@@ -109,18 +109,18 @@ assert "recovered" not in bad and "ws-connect-failed close_code=none" in bad["er
 [e] = bad["evidence"]
 assert e["edge"] == "127.0.0.2" and e["utc"].endswith("Z") and (e["close_code"], e["last_echo_utc"], e["reference"]) == (None, None, ""), e
 CHECK
-# Each edge address must serve this run's own preview, one step per address: here edge.test reaches the origin through 127.0.0.1
-# but 127.0.0.2 refuses, so only that edge fails; the preview step itself fails too because edge.test is not in DNS.
-out=$(PROBE_STEPS="preview edge_127.0.0.1 edge_127.0.0.2" FAKE_PREVIEW_HOST=edge.test CANARY_EDGES="127.0.0.1 127.0.0.2" "$here/probe.sh") && { echo "dead edge passed: $out"; exit 1; }
-grep -q '"step":"edge_127.0.0.1","ok":true' <<<"$out" && grep -q '"step":"edge_127.0.0.2","ok":false,"seconds":[0-9]*,"error":"edge 127.0.0.2:' <<<"$out" || { echo "per-edge preview: $out"; exit 1; }
-# Without a preview there is no verdict on an edge (a lost canary machine must not read as every edge down).
-out=$(PROBE_STEPS="preview edge_127.0.0.1" CANARY_EDGES="127.0.0.1" PB=false "$here/probe.sh") && { echo "preview without pb passed: $out"; exit 1; }
-! grep -q '"step":"edge_' <<<"$out" || { echo "edge verdict without a preview: $out"; exit 1; }
-# A preview made from B works the same way (database test host's vantage point has only B).
-out=$(PROBE_STEPS="preview edge_127.0.0.1" PREVIEW_ON=B CANARY_EDGES="127.0.0.1" "$here/probe.sh") || { echo "B preview run failed: $out"; exit 1; }
-[ "$(grep -c '"ok":true' <<<"$out")" = 2 ] || { echo "B preview: $out"; exit 1; }
+# Each edge address must serve this run's own temporary tunnel, one step per address: here edge.test reaches the origin through 127.0.0.1
+# but 127.0.0.2 refuses, so only that edge fails; the temporary tunnel step itself fails too because edge.test is not in DNS.
+out=$(PROBE_STEPS="temporary edge_127.0.0.1 edge_127.0.0.2" FAKE_TEMPORARY_HOST=edge.test CANARY_EDGES="127.0.0.1 127.0.0.2" "$here/probe.sh") && { echo "dead edge passed: $out"; exit 1; }
+grep -q '"step":"edge_127.0.0.1","ok":true' <<<"$out" && grep -q '"step":"edge_127.0.0.2","ok":false,"seconds":[0-9]*,"error":"edge 127.0.0.2:' <<<"$out" || { echo "per-edge temporary: $out"; exit 1; }
+# Without a temporary tunnel there is no verdict on an edge (a lost canary machine must not read as every edge down).
+out=$(PROBE_STEPS="temporary edge_127.0.0.1" CANARY_EDGES="127.0.0.1" PB=false "$here/probe.sh") && { echo "temporary without pb passed: $out"; exit 1; }
+! grep -q '"step":"edge_' <<<"$out" || { echo "edge verdict without a temporary: $out"; exit 1; }
+# A temporary tunnel made from B works the same way (database test host's vantage point has only B).
+out=$(PROBE_STEPS="temporary edge_127.0.0.1" TEMPORARY_ON=B CANARY_EDGES="127.0.0.1" "$here/probe.sh") || { echo "B temporary run failed: $out"; exit 1; }
+[ "$(grep -c '"ok":true' <<<"$out")" = 2 ] || { echo "B temporary: $out"; exit 1; }
 # A vantage with only B (a ring node) serves the origin, reads the console and runs the team step on B: RUN_A is unusable there.
-out=$(RUN_A=false PREVIEW_ON=B PROBE_STEPS="origin console_reads team_exec" CANARY_TEAM=t CANARY_TEAM_MACHINE=c "$here/probe.sh") || { echo "B-only run failed: $out"; exit 1; }
+out=$(RUN_A=false TEMPORARY_ON=B PROBE_STEPS="origin console_reads team_exec" CANARY_TEAM=t CANARY_TEAM_MACHINE=c "$here/probe.sh") || { echo "B-only run failed: $out"; exit 1; }
 [ "$(grep -c '"ok":true' <<<"$out")" = 3 ] || { echo "B-only steps: $out"; exit 1; }
 # This host's own edge address is left out of the DNS addresses (a host cannot fetch its own public edge address): localhost has only that one.
 out=$(PROBE_STEPS="origin tunnel" CANARY_TUNNEL_URL=http://localhost:$port "$here/probe.sh") || { echo "tunnel via localhost failed: $out"; exit 1; }
@@ -143,10 +143,10 @@ rm "$inbox"/*
 # A value that did not reach B's target fails env_b_to_a only, and the error names the pair.
 if out=$(PROBE_STEPS="env_b_to_a" CANARY_ENV_VALUE=other "$here/probe.sh"); then echo "wrong ENV value passed from B: $out"; exit 1; fi
 grep -q '"step":"env_b_to_a","ok":false,"seconds":[0-9]*,"error":"b -> a: CANARY_T did not arrive on a' <<<"$out" && ! grep -q other <<<"$out" || { echo "env_b_to_a: $out"; exit 1; }
-# A step that fails without writing to stderr (here the preview command exits 1 silently) still records why.
-out=$(FAKE_PREVIEW_FAIL=1 PROBE_STEPS=preview CANARY_TUNNEL_URL= "$here/probe.sh") && { echo "silent failure passed: $out"; exit 1; }
-grep -q '"step":"preview","ok":false,"seconds":[0-9]*,"error":"exit 1 with no output' <<<"$out" || { echo "silent failure has no error: $out"; exit 1; }
-# The first visit decides: an edge that answers 404 once and then serves the preview fails both preview steps, says how
+# A step that fails without writing to stderr (here the temporary tunnel command exits 1 silently) still records why.
+out=$(FAKE_TEMPORARY_FAIL=1 PROBE_STEPS=temporary CANARY_TUNNEL_URL= "$here/probe.sh") && { echo "silent failure passed: $out"; exit 1; }
+grep -q '"step":"temporary","ok":false,"seconds":[0-9]*,"error":"exit 1 with no output' <<<"$out" || { echo "silent failure has no error: $out"; exit 1; }
+# The first visit decides: an edge that answers 404 once and then serves the temporary tunnel fails both temporary tunnel steps, says how
 # long it took to recover, and keeps the evidence without any credential.
 edge_port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 cat >"$d/edge.py" <<'EDGE'
@@ -179,11 +179,11 @@ flaky() { # failures: starts an edge that fails its first N requests
 }
 trap 'kill $server $api ${edge:-}; rm -rf "$d"' EXIT
 flaky 1
-out=$(FAKE_EDGE_PORT=$edge_port PROBE_STEPS="preview edge_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "first-visit 404 passed: $out"; exit 1; }
+out=$(FAKE_EDGE_PORT=$edge_port PROBE_STEPS="temporary edge_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "first-visit 404 passed: $out"; exit 1; }
 python3 - "$out" <<'CHECK' || { echo "first-attempt evidence: $out"; exit 1; }
 import json, re, sys
 steps = [json.loads(l) for l in sys.argv[1].splitlines()]
-assert [(s["step"], s["ok"], s.get("recovered")) for s in steps] == [("preview", False, True), ("edge_127.0.0.1", False, True)]
+assert [(s["step"], s["ok"], s.get("recovered")) for s in steps] == [("temporary", False, True), ("edge_127.0.0.1", False, True)]
 ref = "support_11111111-2222-4333-8444-555555555555"
 for s in steps:
     assert re.search(r"first_attempt=404 .*, ok after \d+\.\d s", s["error"]), s["error"]
@@ -195,10 +195,10 @@ assert "SECRET" not in sys.argv[1] and not re.search(r"(?i)set-cookie|authorizat
 CHECK
 # An edge that never serves is not "recovered".
 flaky 1000
-out=$(FAKE_EDGE_PORT=$edge_port PROBE_STEPS="preview edge_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "dead preview passed: $out"; exit 1; }
-grep -q 'still failing after' <<<"$out" && ! grep -q '"recovered"\|SECRET' <<<"$out" && [ "$(grep -c '"ok":false' <<<"$out")" = 2 ] || { echo "dead preview: $out"; exit 1; }
+out=$(FAKE_EDGE_PORT=$edge_port PROBE_STEPS="temporary edge_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "dead temporary passed: $out"; exit 1; }
+grep -q 'still failing after' <<<"$out" && ! grep -q '"recovered"\|SECRET' <<<"$out" && [ "$(grep -c '"ok":false' <<<"$out")" = 2 ] || { echo "dead temporary: $out"; exit 1; }
 # A hold that is dropped part way fails its ws step with the close code, support reference and last echo time. The edge
-# here relays to the real preview origin and ends the WebSocket after the first echo.
+# here relays to the real temporary tunnel origin and ends the WebSocket after the first echo.
 cat >"$d/cut.py" <<'CUT'
 import socket, struct, sys, threading
 port, state = int(sys.argv[1]), sys.argv[2]
@@ -228,11 +228,11 @@ CUT
 kill "$edge"; wait "$edge" 2>/dev/null || true
 python3 "$d/cut.py" "$edge_port" "$d" & edge=$!
 for _ in $(seq 50); do (exec 3<>"/dev/tcp/127.0.0.1/$edge_port") 2>/dev/null && break; sleep 0.1; done
-out=$(CANARY_WS_HOLD=3 CANARY_WS_INTERVAL=1 FAKE_EDGE_PORT=$edge_port PROBE_STEPS="preview edge_127.0.0.1 ws_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "dropped ws passed: $out"; exit 1; }
+out=$(CANARY_WS_HOLD=3 CANARY_WS_INTERVAL=1 FAKE_EDGE_PORT=$edge_port PROBE_STEPS="temporary edge_127.0.0.1 ws_127.0.0.1" CANARY_EDGES=127.0.0.1 "$here/probe.sh") && { echo "dropped ws passed: $out"; exit 1; }
 python3 - "$out" <<'CHECK' || { echo "dropped ws: $out"; exit 1; }
 import json, re, sys
 steps = [json.loads(l) for l in sys.argv[1].splitlines()]
-assert [(s["step"], s["ok"]) for s in steps] == [("preview", True), ("edge_127.0.0.1", True), ("ws_127.0.0.1", False)], steps
+assert [(s["step"], s["ok"]) for s in steps] == [("temporary", True), ("edge_127.0.0.1", True), ("ws_127.0.0.1", False)], steps
 s, ref = steps[-1], "support_11111111-2222-4333-8444-555555555555"
 assert re.search(r"edge 127\.0\.0\.1: ws-close-1001 close_code=1001 .*echoed 1/1, last_echo=\S+Z ref=" + ref, s["error"]), s["error"]
 [e] = s["evidence"]

@@ -39,11 +39,11 @@ var exampleHelpTexts = map[string]helpText{
 	"pb env team grant": {Example: `
   pb env team grant team_abc123 account_abc123`},
 	"pb env team reset": {Example: `
-  pb env team reset team_abc123 --confirm "RESET ENV TEAM team_abc123"`},
+  pb env team reset team_abc123`},
 	"pb env team revoke": {Example: `
-  pb env team revoke team_abc123 --remove account_abc123 --confirm "ROTATE ENV TEAM team_abc123"`},
+  pb env team revoke team_abc123 --remove account_abc123`},
 	"pb env team rotate": {Example: `
-  pb env team rotate team_abc123 --confirm "ROTATE ENV TEAM team_abc123"`},
+  pb env team rotate team_abc123 --yes`},
 	"pb env vault create": {Example: `
   pb env vault create staging`},
 	"pb env vault delete": {Example: `
