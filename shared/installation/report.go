@@ -27,6 +27,14 @@ type Report struct {
 	Certificates    []Certificate `json:"certificates,omitempty"`
 	// Backup is set on the database machine once backups are on.
 	Backup *Backup `json:"backup,omitempty"`
+	// Storage is set on the machine whose pbh runs the file storage.
+	Storage *Storage `json:"storage,omitempty"`
+}
+
+// Storage is how much of its share of the disk the file storage uses. Over the share, it takes no new file.
+type Storage struct {
+	UsedBytes uint64 `json:"used_bytes"`
+	Bytes     uint64 `json:"bytes"`
 }
 
 // Disk is one filesystem. Bytes leaves out what is kept for root, as df does.
@@ -127,6 +135,9 @@ func (r Report) Validate() error {
 		if c.Name == "" || !text(c.Name, 255) || c.ExpiresAt.IsZero() {
 			return errors.New("a certificate is invalid")
 		}
+	}
+	if s := r.Storage; s != nil && (s.UsedBytes > s.Bytes || s.Bytes > 1<<60) {
+		return errors.New("the file storage's figures are invalid")
 	}
 	return r.Backup.validate()
 }

@@ -257,6 +257,16 @@ func TestServerOnlyFindings(t *testing.T) {
 	for _, f := range Findings(w) {
 		got = append(got, string(f.Level)+" "+f.Title)
 	}
+	for _, c := range []struct {
+		percent int
+		open    map[string]Level
+		want    int
+	}{{79, nil, 0}, {80, nil, 1}, {76, map[string]Level{"storage:m": Today}, 1}, {74, map[string]Level{"storage:m": Today}, 0}} {
+		full := Findings(World{Now: testNow, Open: c.open, Machines: []Machine{{ID: "m", Name: "box-1", Seen: testNow, Usage: Usage{Storage: &c.percent}}}})
+		if len(full) != c.want || c.want == 1 && (full[0].Key != "storage:m" || full[0].Level != Today) {
+			t.Errorf("file storage at %d%%, open %v: %+v", c.percent, c.open, full)
+		}
+	}
 	twice := Machine{ID: "m", Name: "box-1", Seen: testNow, Certificates: []Certificate{certificate("x.example.test", day, 90*day), certificate("x.example.test", day, 90*day)}}
 	if step := Advance(nil, Findings(World{Now: testNow, Machines: []Machine{twice}}), World{Now: testNow}); len(step.Insert) != 1 {
 		t.Errorf("one key twice makes %d problems", len(step.Insert))

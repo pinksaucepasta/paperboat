@@ -88,6 +88,10 @@ func (m stored) machine() Machine {
 		memory := percent(r.MemoryUsedBytes, r.MemoryBytes)
 		out.Usage.Memory = &memory
 	}
+	if r.Storage != nil {
+		used := percent(r.Storage.UsedBytes, r.Storage.Bytes)
+		out.Usage.Storage = &used
+	}
 	for _, d := range r.Disks {
 		out.Usage.Disks[d.Path] = percent(d.UsedBytes, d.Bytes)
 	}

@@ -6,7 +6,7 @@
     "ports_full": ["now", 0], "ports_high": ["today", 0], "deploy": ["today", 0],
     "memory_high": ["later", 600], "cpu_high": ["later", 600], "queue": ["later", 600]
   },
-  "server_only": ["certificate_expiring", "certificate_expired", "storage_down"],
+  "server_only": ["certificate_expiring", "certificate_expired", "storage_down", "storage_high"],
   "worker_only": ["site_down", "site_slow", "tests_red", "error_often", "error_new", "error_back", "issue_new", "probe_failed", "refused"],
   "lines": { "disk": 80, "database_disk": 90, "files": 80, "memory": 90, "cpu": 90, "ports": 70, "ports_full": 90 },
   "seconds": { "silent_machine": 180, "silent_backup": 1200, "mail_gap": 600, "settle": 60, "group_wait": 180, "morning_utc": 9000 },

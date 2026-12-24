@@ -70737,6 +70737,25 @@
                       }
                     }
                   },
+                  "storage": {
+                    "type": "object",
+                    "description": "How much of its share of the disk the file storage uses, on the machine that runs it.",
+                    "additionalProperties": false,
+                    "required": [
+                      "used_bytes",
+                      "bytes"
+                    ],
+                    "properties": {
+                      "used_bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  },
                   "backup": {
                     "type": "object",
                     "additionalProperties": false,

@@ -33,7 +33,7 @@ type Rule struct {
 	After time.Duration
 }
 
-// Rules is the one table of alerts. The last four are a server's own and have no twin in the status Worker.
+// Rules is the one table of alerts. The last ones are a server's own and have no twin in the status Worker.
 var Rules = map[string]Rule{
 	"region_down":        {Now, 0},
 	"machine_down":       {Now, 0},
@@ -53,6 +53,7 @@ var Rules = map[string]Rule{
 	"certificate_expiring": {Today, 0},
 	"certificate_expired":  {Now, 0},
 	"storage_down":         {Now, 3 * time.Minute},
+	"storage_high":         {Today, 3 * time.Minute},
 	"reports_refused":      {Later, 0},
 }
 
@@ -92,6 +93,7 @@ const (
 // Usage is percent of a machine's capacity. A nil value was not read.
 type Usage struct {
 	CPU, Memory, Files *int
+	Storage            *int // of the file storage's share of the disk
 	Disks              map[string]int
 }
 
@@ -239,6 +241,9 @@ func usageFindings(w World, m Machine) []Finding {
 	}
 	if key := "files:" + m.ID; over(key, m.Usage.Files, filesLine) {
 		add("files_high", key, fmt.Sprintf("%s has %d%% of its files open", m.Name, *m.Usage.Files), "Machine. At 100% nothing new can open a file or a connection.")
+	}
+	if key := "storage:" + m.ID; over(key, m.Usage.Storage, diskLine) {
+		add("storage_high", key, fmt.Sprintf("File storage on %s is %d%% full", m.Name, *m.Usage.Storage), "Storage. At 100% it takes no new file or recording. It has a fixed share of the disk, so the database keeps its room.")
 	}
 	if key := "memory:" + m.ID; over(key, m.Usage.Memory, memoryLine) {
 		add("memory_high", key, fmt.Sprintf("%s memory is over %d%%", m.Name, memoryLine-margin), "Machine.")
