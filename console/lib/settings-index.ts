@@ -13,6 +13,8 @@ export type SettingEntry = {
   team?: true
   /** Only where the server has it (lib/features.ts). */
   feature?: string
+  /** Only where the server lacks it. */
+  without?: string
 }
 
 export const settingsIndex: SettingEntry[] = [
@@ -23,7 +25,7 @@ export const settingsIndex: SettingEntry[] = [
     href: "/account#privacy",
     words: "hide my email share usage statistics analytics",
   },
-  { title: "File transfers", page: "Account", href: "/account#file-transfers", words: "direct relay transfer mode" },
+  { title: "File transfers", page: "Account", href: "/account#file-transfers", words: "direct relay transfer mode", without: "own_accounts" },
   {
     title: "Where you’re signed in",
     page: "Account",

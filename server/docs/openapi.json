@@ -64986,6 +64986,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
           }
         },
         "operationId": "patch_v1_me_preferences"

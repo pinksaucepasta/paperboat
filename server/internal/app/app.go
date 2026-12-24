@@ -873,6 +873,12 @@ func New(opts Options) (*App, error) {
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
 	}
+	accountPreferences := accountprefs.New(store)
+	// Where the relays are the owner's own, a file transfer is always Unlimited and there is nothing to choose.
+	if slices.Contains(parts.Features, serverfeature.OwnAccounts) {
+		accountPreferences.UseOwnRelays()
+		peerNetworkService.UseOwnRelays()
+	}
 	installationUpdates := &updates.Service{Store: store, Machines: installationMachines, Audit: auditWriter, Answers: selfhostService.VerifyIngress, Version: buildinfo.Version, Now: time.Now}
 	router := httpapi.NewRouter(httpapi.Options{
 		InstallationHealth:       installationProblems,
@@ -933,7 +939,7 @@ func New(opts Options) (*App, error) {
 		APITokens:                apiTokens,
 		Recipes:                  recipeService,
 		AccountDeletion:          accountDeletion,
-		AccountPreferences:       accountprefs.New(store),
+		AccountPreferences:       accountPreferences,
 		Announcements:            announcements.New(store),
 		CustomerNotices:          customerNotices,
 		ControlDiagnostics:       controlDiagnostics,

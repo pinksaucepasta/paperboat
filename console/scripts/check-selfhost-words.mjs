@@ -8,7 +8,7 @@
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 
-const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/, /Paperboat[’']s (relays?|regions?|servers?)|Served from Paperboat|Server[’']s nodes|Share usage statistics|Nodes of others|Other accounts/]
+const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/, /Paperboat[’']s (relays?|regions?|servers?)|Served from Paperboat|Server[’']s nodes|Share usage statistics|Nodes of others|Other accounts|^File transfers$/]
 const ours = ["stats.example.test", "errors.example.test"]
 /** Another company's plan, in the steps to connect its agent. */
 const theirs = /Business, Enterprise or Edu plan/g

@@ -81,7 +81,8 @@ export function Account() {
       </Section>
       {ownAccounts && <SignInMethodsSection />}
       {ownBucket && <PersonalStorage />}
-      <TransferModeSection />
+      {/* Over relays that are all the owner's own, transfers are always Unlimited. */}
+      {!ownAccounts && <TransferModeSection />}
       {ownAccounts ? <SignInSessionsSection /> : <CliSessions />}
       {accountDeletionLive && (
         <DangerZone

@@ -38522,6 +38522,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     report_team_inbox_transfer_progress: {
