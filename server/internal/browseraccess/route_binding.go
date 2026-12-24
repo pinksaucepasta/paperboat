@@ -202,9 +202,10 @@ func compareRouteCandidate(left, right routeCandidate) int {
 func resolveBrowserBound(ctx context.Context, tx *db.Tx, account, host, kind, id, route string, now time.Time) (authority, error) {
 	a, err := resolveBound(ctx, tx, account, host, kind, id, route, now)
 	if team := a.ssoTeam(account); err == nil && team != "" {
-		if _, err = teams.SSOCheckTx(ctx, tx, team, account); err == teams.ErrSSORequired {
-			err = ErrExpired
-		}
+		_, err = teams.SSOCheckTx(ctx, tx, team, account)
+	}
+	if err == teams.ErrSSORequired {
+		err = ErrExpired
 	}
 	return a, err
 }

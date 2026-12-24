@@ -8,6 +8,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
@@ -55,6 +57,8 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusForbidden, "port_not_allowed", "No access to this port of the service. An access rule must allow it.")
 		case err == nativeprivateaccess.ErrDeniedByRule:
 			writeError(w, r, http.StatusForbidden, "denied_by_rule", "An access rule blocks this host. Ask a workspace admin.")
+		case err == teams.ErrSSORequired:
+			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case err == nativeprivateaccess.ErrDenied:
 			writeError(w, r, http.StatusForbidden, "forbidden", "Native private access is not allowed.")
 		case err != nil:

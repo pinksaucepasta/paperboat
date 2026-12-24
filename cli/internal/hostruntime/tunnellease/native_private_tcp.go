@@ -268,7 +268,11 @@ func (a *NativePrivateTCPAccess) machineGrant(ctx context.Context, machineID str
 		grant, err = a.issue(ctx, request)
 	}
 	if err != nil {
-		return "", none, nativePrivateTCPFailed(ctx, "grant_issue", err)
+		failure := nativePrivateTCPFailed(ctx, "grant_issue", err)
+		if due := lanroute.SignInDue(failure); due != nil {
+			return "", none, due
+		}
+		return "", none, failure
 	}
 	raw, err := grant.Binding()
 	if err != nil {

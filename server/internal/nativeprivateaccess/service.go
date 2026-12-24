@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 
@@ -123,7 +124,7 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 		if returnErr != nil {
 			var limit *planlimits.SDKLimitError
 			outcome = "uncertain"
-			if errors.As(returnErr, &limit) || errors.Is(returnErr, ErrDenied) || errors.Is(returnErr, ErrInvalid) || errors.Is(returnErr, ErrServiceNotPublished) || errors.Is(returnErr, ErrPortNotAllowed) || errors.Is(returnErr, machineservices.ErrTeamPrivateAccessOff) {
+			if errors.As(returnErr, &limit) || errors.Is(returnErr, ErrDenied) || errors.Is(returnErr, ErrInvalid) || errors.Is(returnErr, ErrServiceNotPublished) || errors.Is(returnErr, ErrPortNotAllowed) || errors.Is(returnErr, machineservices.ErrTeamPrivateAccessOff) || errors.Is(returnErr, teams.ErrSSORequired) {
 				outcome = "denied"
 			}
 		}
