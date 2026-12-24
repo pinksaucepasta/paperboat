@@ -124,6 +124,9 @@ func TestE2EUpdateIdleStreams(t *testing.T) { updateStreams(t, true) }
 // holdStreams opens the named streams of e2eHeldStreams from client to machine and waits until they answer; stop ends them
 // and returns what each saw.
 func (e *e2eCore) holdStreams(client, machine, every string, names []string) (stop func() (map[string]heldStream, error)) {
+	if _, err := e.docker(client, "rm", "-f", "/tmp/streams.ready", "/tmp/streams.stop"); err != nil {
+		e.t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	e.t.Cleanup(cancel)
 	var printed, failed strings.Builder
@@ -158,6 +161,73 @@ func (e *e2eCore) holdStreams(client, machine, every string, names []string) (st
 	return stop
 }
 
+// answersOver is nil when pb ping from client to machine goes over path (direct or regional_relay) and nothing is lost.
+func (e *e2eCore) answersOver(path, client, machine string) error {
+	var ping struct {
+		Samples []struct {
+			Path string
+			Lost bool
+		}
+	}
+	if err := e.pbJSON(&ping, client, "ping", machine); err != nil {
+		return err
+	}
+	for _, sample := range ping.Samples {
+		if sample.Lost || sample.Path != path {
+			return fmt.Errorf("not over %s: %+v", path, ping.Samples)
+		}
+	}
+	if len(ping.Samples) == 0 {
+		return errors.New("pb ping printed no samples")
+	}
+	return nil
+}
+
+// TestE2ERelayRestart restarts the relay, as every deploy does, under an idle terminal and an idle pb ssh, direct and
+// relayed, with no update before it: both go on, and new commands run.
+func TestE2ERelayRestart(t *testing.T) {
+	const machine, client = "e2e-a", "e2e-b"
+	e := startE2E(t, []string{machine, client})
+	for _, path := range []string{"direct", "regional_relay"} {
+		if path != "direct" {
+			e.step("block the direct path", e.blockDirect)
+		}
+		e.step("the machine answers over "+path, func() error {
+			return waitFor(90*time.Second, func() error { return e.answersOver(path, client, machine) })
+		})
+		names := []string{"terminal", "ssh"}
+		stop := e.holdStreams(client, machine, "3600", names)
+		started := time.Now()
+		e.step("restart the relay", func() error { return errors.Join(e.stopEdge(), e.startEdge()) })
+		var first time.Duration
+		e.step("a new command runs", func() error {
+			err := waitFor(2*time.Minute, func() error { return e.pbWant("new-ok", client, "exec", machine, "--", "echo", "new-ok") })
+			first = time.Since(started)
+			return err
+		})
+		e.step("the relay is ready", e.awaitEdgeReady)
+		time.Sleep(200 * time.Second) // WireGuard renews a session after two minutes and gives it up after three
+		e.step("the idle terminal and pb ssh answer", func() error {
+			streams, err := stop()
+			t.Logf("%s: the first command after the restart began ran after %s", path, first.Round(time.Millisecond))
+			for _, name := range names {
+				s := streams[name]
+				t.Logf("%s, %s: %d answers, %d missing, over 150 ms as [epoch, ms]: %.3f, ended: %q", path, name, s.Answers, s.Missing, s.Silences, s.Ended)
+				if s.Ended != "" {
+					err = errors.Join(err, fmt.Errorf("%s: %s ended: %s", path, name, s.Ended))
+				}
+				for _, silence := range s.Silences {
+					if silence[1] > float64(updateSilence.Milliseconds()) {
+						err = errors.Join(err, fmt.Errorf("%s: %s did not answer for %.0f ms, limit %s", path, name, silence[1], updateSilence))
+					}
+				}
+			}
+			return err
+		})
+		e.step("still over "+path, func() error { return e.answersOver(path, client, machine) })
+	}
+}
+
 func updateStreams(t *testing.T, idle bool) {
 	const updated, client, other = "e2e-a", "e2e-b", "e2e-t"
 	machines, every, names := []string{updated, client}, "0.05", []string{"terminal", "ssh", "exec"}
@@ -175,23 +245,7 @@ func updateStreams(t *testing.T, idle bool) {
 		return nil
 	})
 	e.step("block the direct path", e.blockDirect)
-	relayed := func() error {
-		var ping struct {
-			Samples []struct {
-				Path string
-				Lost bool
-			}
-		}
-		if err := e.pbJSON(&ping, client, "ping", updated); err != nil {
-			return err
-		}
-		for _, sample := range ping.Samples {
-			if sample.Lost || sample.Path != "regional_relay" {
-				return fmt.Errorf("not through the relay: %+v", ping.Samples)
-			}
-		}
-		return nil
-	}
+	relayed := func() error { return e.answersOver("regional_relay", client, updated) }
 	e.step("the machine answers through the relay", func() error { return waitFor(90*time.Second, relayed) })
 
 	stop := e.holdStreams(client, updated, every, names)
