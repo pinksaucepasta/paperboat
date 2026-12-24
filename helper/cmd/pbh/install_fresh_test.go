@@ -95,7 +95,7 @@ func TestFreshInstallRefusedAfterStagingLeavesNoState(t *testing.T) {
 	claim := listener.Addr().String()
 	listener.Close()
 	dir := filepath.Join(t.TempDir(), "protected")
-	args := []string{"install", "--no-service", "--state-dir", dir, "--endpoint-host", "203.0.113.10", "--claim-listen", claim, "--relay-image", "example.test/relay:next", "--control-ca", notCertificate}
+	args := []string{"install", "--no-service", "--state-dir", dir, "--endpoint-host", "203.0.113.10", "--claim-listen", claim, "--relay-image", "example.test/relay:next" + testDigest, "--edge-image", "example.test/edge:next" + testDigest, "--control-ca", notCertificate}
 	if err := run(context.Background(), args, io.Discard); err == nil || !strings.Contains(err.Error(), notCertificate) {
 		t.Fatalf("install accepted an invalid control CA: %v", err)
 	}

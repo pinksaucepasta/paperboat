@@ -96,7 +96,7 @@ A red step sends every request back to the previous server, stops the new one an
 signed release. PAPERBOAT_UPGRADE_HOLD and PAPERBOAT_UPGRADE_STEPS in the settings file set the defaults.
 Examples:
   pbh update --to 2026.12.20.0
-  pbh update --server-image registry.example.com/paperboat/server:test --hold 10m`,
+  pbh update --server-image registry.example.com/paperboat/server@sha256:<digest> --hold 10m`,
 	"update-apply": `Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
 its own systemd unit; run pbh update to update by hand.`,
 	"selfhost code": `Print this installation's claim address and a fresh single-use code (valid for 15 minutes) for

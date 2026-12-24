@@ -19,12 +19,16 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
+	"github.com/theupdateframework/go-tuf/v2/metadata"
 	"github.com/theupdateframework/go-tuf/v2/metadata/config"
 	"github.com/theupdateframework/go-tuf/v2/metadata/updater"
 )
 
 // ErrSignature means the bundle is not the one the signed release metadata names (or the metadata does not verify).
 var ErrSignature = errors.New("the self-host release does not match its signed release metadata")
+
+// ErrWithdrawn means the signed release metadata says that the version must not be installed any more.
+var ErrWithdrawn = errors.New("this version was withdrawn")
 
 // TargetName is the TUF target of the self-host bundle for one version and Linux architecture.
 func TargetName(version, arch string) string {
@@ -86,6 +90,35 @@ func refreshed(ctx context.Context, repositoryURL string, root []byte, cacheDir 
 	return tuf, nil
 }
 
+// permitted refuses a version that the signed list withdrew. pb's own targets say it, for pb and pbh alike: both are one release.
+func permitted(signed map[string]*metadata.TargetFiles, version, arch string) error {
+	for _, channel := range []string{releaseindex.ChannelStable, releaseindex.ChannelNext} {
+		info := signed[releaseindex.TargetPath(channel, "linux", arch)]
+		if info == nil {
+			continue
+		}
+		var custom struct {
+			Index releaseindex.Index `json:"release_index"`
+		}
+		if info.Custom == nil || json.Unmarshal(*info.Custom, &custom) != nil {
+			return fmt.Errorf("%w: the list of withdrawn versions cannot be read", ErrSignature)
+		}
+		if !custom.Index.Permits(version) {
+			return fmt.Errorf("%w: %s; use another version", ErrWithdrawn, version)
+		}
+	}
+	return nil
+}
+
+// Permitted reports, from fresh signed metadata, whether version may be installed: ErrWithdrawn when it may not.
+func Permitted(ctx context.Context, repositoryURL string, root []byte, cacheDir, version, arch string, client *http.Client) error {
+	tuf, err := refreshed(ctx, repositoryURL, root, cacheDir, client)
+	if err != nil {
+		return err
+	}
+	return permitted(tuf.GetTopLevelTargets(), version, arch)
+}
+
 // Target refreshes the signed metadata and returns the bundle it names for version: where its bytes are (a GitHub release),
 // their length and their sha256; Verify checks them. The newest bundle of a channel is a target of its own; every stable
 // version, however old, is in that version's signed file (releaseindex.VersionTargetPath).
@@ -96,6 +129,9 @@ func Target(ctx context.Context, repositoryURL string, root []byte, cacheDir, ve
 	}
 	name := TargetName(version, arch)
 	signed := tuf.GetTopLevelTargets()
+	if err := permitted(signed, version, arch); err != nil {
+		return releaseindex.VersionAsset{}, err
+	}
 	if signed[name] == nil {
 		if info := signed[releaseindex.VersionTargetPath(version)]; info != nil && info.Custom != nil {
 			release, err := releaseindex.FetchVersion(ctx, client, version, *info.Custom, info.Length, info.Hashes["sha256"])
@@ -127,24 +163,31 @@ func Target(ctx context.Context, repositoryURL string, root []byte, cacheDir, ve
 }
 
 // Latest is the newest self-host version the signed metadata carries a bundle for on arch in channel: stable, or for next the
-// newer of stable and next.
+// newer of stable and next. A withdrawn version is passed over for the one before it.
 func Latest(ctx context.Context, repositoryURL string, root []byte, cacheDir, arch, channel string, client *http.Client) (string, error) {
 	tuf, err := refreshed(ctx, repositoryURL, root, cacheDir, client)
 	if err != nil {
 		return "", err
 	}
-	latest := ""
-	for name := range tuf.GetTopLevelTargets() {
+	latest, signed := "", tuf.GetTopLevelTargets()
+	for name := range signed {
 		if channel == releaseindex.ChannelNext {
 			name = strings.TrimPrefix(name, releaseindex.NextPrefix)
 		}
 		version := strings.TrimPrefix(name, "selfhost/")
 		version = strings.TrimSuffix(version, "/paperboat-selfhost-linux-"+arch+".tar.gz")
-		if version == name || strings.Contains(version, "/") || len(strings.Split(version, ".")) != 4 {
+		if kept, ok := releaseindex.VersionFromTargetPath(name); ok {
+			version = kept
+		} else if version == name || !releaseindex.IsVersion(version) {
 			continue
 		}
-		if latest == "" || Newer(version, latest) {
+		if latest != "" && !Newer(version, latest) {
+			continue
+		}
+		if err := permitted(signed, version, arch); err == nil {
 			latest = version
+		} else if !errors.Is(err, ErrWithdrawn) {
+			return "", err
 		}
 	}
 	if latest == "" {

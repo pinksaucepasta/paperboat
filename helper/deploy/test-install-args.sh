@@ -46,6 +46,25 @@ grep -q '^pbh check-host --api https://api.example.test --join-file ' "$join_log
 [ "$(sed -n 2p "$join_log")" = 600 ] && [ "$(sed -n 3p "$join_log")" = pbj_secret ] || fail "the token file: $(cat "$join_log")"
 [ "$(wc -l < "$join_log")" -eq 3 ] || fail "something ran after pbh refused the line: $(cat "$join_log")"
 ! grep -q pbj_secret <<< "$(sed -n 1p "$join_log")" || fail "the token is in a command line"
+# Without PB_VERSION it is the release GitHub marks Latest, never just the newest tag: that can be a release only our own servers try.
+mkdir -p "$tmp/latest"; cp "$tmp"/bin/* "$tmp/latest"
+printf '#!/bin/sh\necho "curl $*" >> "$latest_log"\ncase "$*" in *releases/latest*) echo https://github.com/example/paperboat/releases/tag/2026.12.20.3 ;; *) exit 77 ;; esac\n' > "$tmp/latest/curl"
+latest_log=$tmp/latest.log PATH="$tmp/latest:$PATH" setsid sh "$installer" --relay < /dev/null > "$tmp/latest.out" 2>&1 && fail "a download that failed went on"
+grep -q '/releases/download/selfhost-2026.12.20.3/SHA256SUMS ' "$tmp/latest.log" || fail "not the Latest release: $(cat "$tmp/latest.log")"
+
+# A full disk: the new files do not fit beside the old ones, so the running service is never touched and nothing is left over.
+mkdir -p "$tmp/full"; cp "$tmp"/join/* "$tmp/full"
+printf '#!/bin/sh\n[ "$1" = -tzf ] && exit 0\nfor last; do :; done\nprintf "#!/bin/sh\\nexit 0\\n" > "$last/pbh"\nchmod +x "$last/pbh"\necho "{}" > "$last/images.json"\n' > "$tmp/full/tar"
+printf '#!/bin/sh\necho "install $*" >> "$full_log"\ncase "$*" in *images.json.new) echo "No space left on device" >&2; exit 1 ;; esac\n' > "$tmp/full/install"
+printf '#!/bin/sh\necho "systemctl $*" >> "$full_log"\n' > "$tmp/full/systemctl"
+printf '#!/bin/sh\necho "rm $*" >> "$full_log"\nexec /bin/rm "$@"\n' > "$tmp/full/rm"
+printf '#!/bin/sh\n[ "$1" != --version ] || echo "Docker version 27.1.0, build x"\n' > "$tmp/full/docker"
+printf '#!/bin/sh\n[ "$1" = -n ] && exit 0\nexec "$@"\n' > "$tmp/full/sudo"
+chmod +x "$tmp"/full/*
+full_log=$tmp/full.log PATH="$tmp/full:$PATH" PB_VERSION=2026.12.24.1 setsid sh "$installer" --relay < /dev/null > "$tmp/full.out" 2>&1 && fail "a full disk was not noticed"
+grep -q 'free disk space' "$tmp/full.out" || fail "the full disk is not named: $(cat "$tmp/full.out")"
+! grep -qE '^systemctl (stop|restart|disable)' "$tmp/full.log" || fail "a full disk stopped the service: $(cat "$tmp/full.log")"
+grep -q '^rm .*pbh.new' "$tmp/full.log" || fail "half-written files stay: $(cat "$tmp/full.log")"
 # Elevation (only as a normal user): a passwordless sudo is never asked to validate (-v would prompt);
 # a sudo that needs a password still prompts once with -v.
 if [ "$(id -u)" -ne 0 ]; then

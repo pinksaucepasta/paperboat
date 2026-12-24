@@ -41,15 +41,16 @@ PBH = "/usr/local/lib/paperboat-selfhost/pbh"
 PBH_STATE = "/var/lib/paperboat-selfhost"
 # The server host runs pbh (helper/README.md "Server"): the image of the server container in its serving slot, as it
 # runs (server.json is what pbh wants, which an unfinished upgrade has already changed).
+# --no-trunc: without it docker ps leaves the digest out, and pbh takes back only an image named by its content.
 SERVER_IMAGE = ("s=$(sudo -n cat " + PBH_STATE + "/server/slot 2>/dev/null || echo a); "
-                "sudo -n docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | "
+                "sudo -n docker ps --filter label=io.paperboat.pbh-owner --no-trunc --format '{{.Names}} {{.Image}}' | "
                 "awk -v s=\"-server-$s\" 'substr($1, length($1) - length(s) + 1) == s {print $2}'")
 REVISION = "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}"
 SCHEMA_REFUSED = 3  # pbh: no going back across a post-deployment migration without a schema-skew pass
 # A forced pbh rollback is bounded by pbh at ~81 min (install 10m, two migrations 30m each, stream drain 10m30s).
 ROLLBACK_TIMEOUT = 100 * 60
 REPO = Path(__file__).resolve().parent.parent
-EDGE_IMAGES = "sudo -n docker ps --filter name=paperboat-pbh- --format '{{.Names}} {{.Image}}'"
+EDGE_IMAGES = "sudo -n docker ps --filter name=paperboat-pbh- --no-trunc --format '{{.Names}} {{.Image}}'"
 
 
 def iso(t):
@@ -84,7 +85,7 @@ class Gate:
         try:
             rc, out = self.sh(self.a.server_host, SERVER_IMAGE)
             image = out.strip()
-            version = image.rsplit(":", 1)[-1] if ":" in image else ""
+            version = image.split("@")[0].rpartition(":")[2] if ":" in image.split("@")[0] else ""
             rc2, rev = self.sh(self.a.server_host, "sudo -n " + REVISION.format(shlex.quote(image))) if rc == 0 and image else (1, "")
             commit = rev.strip()
             if not re.fullmatch(r"\d[\w.-]*", version) or not re.fullmatch(r"[0-9a-f]{40}", commit):
