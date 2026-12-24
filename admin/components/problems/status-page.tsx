@@ -8,6 +8,7 @@ import { ErrorBlock } from "@/components/error-block"
 import { ChoiceField, LongField, optionsOf, TextField } from "@/components/fields"
 import { Panel } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
+import { HoverTip } from "@/components/hover-tip"
 import { StatusDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
@@ -58,8 +59,11 @@ export function StatusPage() {
           {page?.public.components.map((c) => (
             <li key={c.id} className="flex min-h-12 flex-col justify-center border-b border-divider py-2" data-status-component={c.id}>
               <span className="flex items-center justify-between gap-4">
-                <span className="font-medium">{c.name}</span>
-                <State state={c.state} />
+                <span className="flex items-center gap-2 font-medium">
+                  {c.name}
+                  {c.state === "operational" && <HoverTip label={nameOf(states, c.state)} content={<StatusDot online />} />}
+                </span>
+                {c.state !== "operational" && <State state={c.state} />}
               </span>
               {c.units
                 .filter((u) => u.state !== "operational")

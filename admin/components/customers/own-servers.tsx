@@ -23,7 +23,7 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
       rowKey={(i) => i.installation_id}
       empty="They run no nodes of their own."
       columns={[
-        { header: "Node", cell: (i) => <Name title={i.name || i.endpoint_host} wrong={i.ready ? undefined : "down"} /> },
+        { header: "Node", cell: (i) => <Name title={i.name || i.endpoint_host} state={stateOf(i)} mark={(i.enrollment_state === "pending" || i.draining) && <span className="trim-cap shrink-0 text-xs text-muted-foreground">{stateOf(i).label}</span>} /> },
         { header: "Address", className: "hidden w-64 lg:table-cell", cell: (i) => i.endpoint_host },
         { header: "Region", className: "hidden w-40 md:table-cell", cell: (i) => i.region },
         {
@@ -36,7 +36,7 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
             </>
           ),
         },
-        { header: "State", className: "w-36", cell: (i) => <State i={i} /> },
+        { header: "Last seen", className: "w-36", cell: (i) => (i.ready ? "Now" : i.last_heartbeat_at ? <Time iso={i.last_heartbeat_at} relative /> : "Never") },
       ]}
       actions={(i) => [
         copyAction("node ID", i.installation_id),
@@ -66,8 +66,8 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
   )
 }
 
-function State({ i }: { i: Installation }) {
-  if (i.enrollment_state === "pending") return "Being added"
-  if (i.ready) return <span className="text-foreground">{i.draining ? "Being emptied" : "Running"}</span>
-  return i.last_heartbeat_at ? <Time iso={i.last_heartbeat_at} relative /> : "Never seen"
+function stateOf(i: Installation) {
+  if (i.enrollment_state === "pending") return { label: "Being added", warn: true }
+  if (i.ready) return i.draining ? { label: "Being emptied", warn: true } : { label: "Running", ok: true }
+  return { label: i.last_heartbeat_at ? "Not answering" : "Never seen", bad: true }
 }

@@ -56,7 +56,7 @@ export function InstallationMachines() {
           columns={[
             {
               header: "Machine",
-              cell: (m) => <Name onOpen={() => setOpened(m.machine_id)} title={m.name} wrong={m.silent || m.problems > 0 ? "down" : undefined} />,
+              cell: (m) => <Name onOpen={() => setOpened(m.machine_id)} title={m.name} state={m.silent || m.problems > 0 ? { label: m.silent ? "Not reporting" : `${m.problems} open ${m.problems === 1 ? "problem" : "problems"}`, bad: true } : undefined} />,
             },
             { header: "Runs", className: "hidden truncate md:table-cell", cell: (m) => runs(m.parts) },
             { header: "Version", className: "hidden w-32 sm:table-cell", cell: (m) => <span className="font-mono text-code">{m.version}</span> },
@@ -78,7 +78,7 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
     <ul className="flex flex-col" data-elsewhere>
       {items.map((each) => (
         <li key={each.kind} className="flex min-h-12 items-center gap-3 border-b border-divider text-sm">
-          <StatusDot online={each.reachable} bad={!each.reachable} />
+          <HoverTip label={each.reachable ? "Reachable" : "Not reachable"} content={<StatusDot online={each.reachable} bad={!each.reachable} />} />
           <span className="shrink-0 font-medium">{elsewhereNames[each.kind]}</span>
           <HoverTip label={each.address} className="-my-1.5 min-w-0 text-muted-foreground" content={<span className="truncate">{each.address}</span>} />
           {!each.reachable && <span className="shrink-0 text-destructive">Not reachable</span>}

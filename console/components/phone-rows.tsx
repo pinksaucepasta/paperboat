@@ -7,13 +7,13 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { machineQuery, removeMachine, updateMachine } from "@/lib/api"
 import { phoneSystem, waitingFiles, type PhoneMachine } from "@/lib/phones"
-import { cn } from "@/lib/utils"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
 import { DeviceIcon } from "@/components/device-icon"
 import { ErrorMessage } from "@/components/error-reference"
 import { SendFilesDialog } from "@/components/files/file-dialogs"
 import { ConfirmAction } from "@/components/list-toolbar"
+import { HoverTip } from "@/components/hover-tip"
 import { StatusDot, type Letters } from "@/components/status-dot"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
@@ -21,7 +21,6 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ListRow } from "@/components/list-table"
 
 /**
@@ -95,12 +94,7 @@ export function PhoneDot({ phone, letters, className }: { phone: PhoneMachine; l
   const time = useTimeFormat()
   const label = phone.online ? "Connected" : phone.last_seen_at && time.now ? `Last seen ${time.relative(phone.last_seen_at)}` : "Offline"
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span className={cn("-m-1.5 inline-flex p-1.5", className)} />} aria-label={label}>
-        <StatusDot online={phone.online} letters={letters} />
-      </TooltipTrigger>
-      <TooltipContent side="top">{label}</TooltipContent>
-    </Tooltip>
+    <HoverTip label={label} trigger={<span />} className={className} content={<StatusDot online={phone.online} letters={letters} />} />
   )
 }
 
