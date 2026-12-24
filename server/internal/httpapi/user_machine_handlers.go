@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/access"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
@@ -750,6 +751,8 @@ func sharedTerminalConnectionDescriptor(service *usermachines.Service) http.Hand
 			return
 		}
 		switch {
+		case errors.Is(err, teams.ErrSSORequired):
+			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case errors.Is(err, usermachines.ErrTerminalSessionNotFound), errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "terminal_session_not_found", "Terminal session was not found.")
 		case errors.Is(err, usermachines.ErrMachineCapabilityUnavailable):

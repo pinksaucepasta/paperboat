@@ -51,14 +51,28 @@ export function TerminalJoin({ id, withCode }: { id: string; withCode: boolean }
     )
   }
   const signedIn = me.data
-  if (!askCode) return <NoAccess id={id} signedIn={signedIn} onCode={() => setAskCode(true)} />
+  const ssoDue = access.error instanceof ApiError && access.error.code === "team_sso_required"
+  if (!askCode) return <NoAccess id={id} signedIn={signedIn} ssoDue={ssoDue} onCode={() => setAskCode(true)} />
   return <JoinForm id={id} signedIn={signedIn} />
 }
 
 const signInHref = (id: string) => `/auth/sign-in?return_to=${encodeURIComponent(`/terminal/${id}`)}`
 
+/** Signs out first: the SSO sign-in is a new one. */
+const signInAgainHref = (id: string) => `/auth/switch?return_to=${encodeURIComponent(`/terminal/${id}`)}`
+
 /** A plain link: the terminal is shared with particular people, so signing in comes first. */
-function NoAccess({ id, signedIn, onCode }: { id: string; signedIn?: Me; onCode: () => void }) {
+function NoAccess({
+  id,
+  signedIn,
+  ssoDue,
+  onCode,
+}: {
+  id: string
+  signedIn?: Me
+  ssoDue: boolean
+  onCode: () => void
+}) {
   return (
     <Frame>
       <TopBar />
@@ -66,10 +80,16 @@ function NoAccess({ id, signedIn, onCode }: { id: string; signedIn?: Me; onCode:
         <div className="flex w-full max-w-sm flex-col gap-5">
           <div className="flex flex-col gap-1.5">
             <h1 className="text-xl font-semibold">
-              {signedIn ? "You don’t have access" : "Sign in to open this terminal"}
+              {ssoDue
+                ? "Sign in with your company’s SSO"
+                : signedIn
+                  ? "You don’t have access"
+                  : "Sign in to open this terminal"}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {signedIn ? (
+              {ssoDue ? (
+                "The team this terminal is shared with requires it. Use your work email."
+              ) : signedIn ? (
                 <>
                   You’re signed in as <span className="font-medium text-foreground">{signedIn.email}</span>. Ask the
                   person who shared it to add this email, or join with a code.
@@ -79,13 +99,13 @@ function NoAccess({ id, signedIn, onCode }: { id: string; signedIn?: Me; onCode:
               )}
             </p>
           </div>
-          {signedIn ? (
+          {signedIn && !ssoDue ? (
             <Button size="lg" onClick={onCode}>
               Join with a code
             </Button>
           ) : (
             <>
-              <Button size="lg" render={<a href={signInHref(id)} />} nativeButton={false}>
+              <Button size="lg" render={<a href={ssoDue ? signInAgainHref(id) : signInHref(id)} />} nativeButton={false}>
                 Sign in
               </Button>
               <p className="text-center text-sm text-muted-foreground">

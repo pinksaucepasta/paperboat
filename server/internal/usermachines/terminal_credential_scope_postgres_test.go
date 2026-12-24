@@ -91,9 +91,17 @@ func TestTerminalConnectIsHeldToTheCredentialPostgres(t *testing.T) {
 	}
 	exec(`DELETE FROM paperboat.user_machine_access_sessions WHERE terminal_session_id=$1`, shared)
 	team := workspace.Scope{ID: f.teamOne, TeamID: f.teamOne}
+	// The team's owner opens it without the SSO sign-in the team requires: allowed, and recorded.
+	exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, f.teamOne, mate)
+	exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, f.teamOne)
 	if err := open(team); err != nil {
 		t.Fatalf("a recipe that reaches the machine's terminals: %v", err)
 	}
+	var bypassed int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND actor_user_id=$2 AND event_type='sso.bypassed'`, f.teamOne, f.account).Scan(&bypassed); err != nil || bypassed != 1 {
+		t.Fatalf("%d records of the access without SSO, %v, want 1", bypassed, err)
+	}
+	exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, f.teamOne)
 	if err := open(workspace.Scope{ID: "personal"}); !errors.Is(err, ErrTerminalSessionNotFound) {
 		t.Fatalf("a Personal recipe opened a team's terminal: %v", err)
 	}

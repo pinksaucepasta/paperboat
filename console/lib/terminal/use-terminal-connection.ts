@@ -1089,6 +1089,7 @@ export function useTerminalConnection({
           } else {
             if (code === "limit") setLimit(reason as ApiError)
             setPhaseValue(outcome.phase)
+            if (reason instanceof ApiError && reason.code === "team_sso_required") setError(reason.message)
             if (outcome.phase === "denied" && accessMethod === "code")
               setError("Your code has stopped working. It may have expired or been replaced; ask for a new one.")
           }

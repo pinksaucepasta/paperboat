@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
 
@@ -200,18 +201,19 @@ WHERE terminal_session_id=$1 AND generation=$7`, sessionID, requested.Audience, 
 
 // ResolveTerminalBrowserRole is the account's current role on the terminal. Like a native connect it asks whether the
 // terminal's owner may use `terminal` on the machine now: without that neither they nor anyone they shared it with
-// has a role. Open connections are checked with it every 2 s (browserterminal.ServeEdgeControl).
+// has a role, and a member of the team it is shared with needs that team's SSO sign-in (teams.ErrSSORequired). Open
+// connections are checked with it every 2 s (browserterminal.ServeEdgeControl).
 func (s *Service) ResolveTerminalBrowserRole(ctx context.Context, accountID, sessionID string) (TerminalBrowserDecision, error) {
 	var decision TerminalBrowserDecision
 	var actorEmail, audience, desiredState, runtimeState string
-	var actorVerified, actorIsOwner, member, teamPaid, ownerMember bool
+	var actorVerified, actorIsOwner, member, teamPaid, signedIn, ownerMember bool
 	var allowed, interactive []string
 	err := s.db.Pool().QueryRow(ctx, `
 SELECT s.id,s.owner_account,m.user_id,coalesce(s.owner_team_id,'personal'),m.id,m.environment_id,s.desired_state,s.runtime_state,
        actor.primary_email,actor.email_verified,
        p.audience,coalesce(p.team_id,''),p.allowed_emails,p.interactive_emails,p.generation,
        (s.owner_account=actor.id),
-       coalesce(tm.active,false),coalesce(team_paid_entitled(p.team_id),false),coalesce(t.generation,0),coalesce(tm.membership_generation,0),coalesce(b.generation,0),coalesce(owner_member.active,false)
+       coalesce(tm.active,false),coalesce(team_paid_entitled(p.team_id),false),coalesce(team_member_sso_ok(p.team_id,actor.id),false),coalesce(t.generation,0),coalesce(tm.membership_generation,0),coalesce(b.generation,0),coalesce(owner_member.active,false)
 FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
 JOIN users owner ON owner.id=s.owner_account AND owner.status='active'
@@ -224,7 +226,7 @@ LEFT JOIN team_resource_bindings b ON b.team_id=p.team_id AND b.resource_kind='t
 WHERE s.id=$1 AND s.deleted_at IS NULL AND machine_capability_allowed(s.owner_account,m.id,'terminal')`, sessionID, accountID).Scan(
 		&decision.SessionID, &decision.OwnerAccountID, &decision.MachineAccountID, &decision.WorkspaceID, &decision.MachineID, &decision.EnvironmentID, &desiredState, &runtimeState,
 		&actorEmail, &actorVerified, &audience, &decision.TeamID, &allowed, &interactive, &decision.PolicyGeneration,
-		&actorIsOwner, &member, &teamPaid, &decision.TeamGeneration, &decision.MembershipGeneration, &decision.BindingGeneration, &ownerMember)
+		&actorIsOwner, &member, &teamPaid, &signedIn, &decision.TeamGeneration, &decision.MembershipGeneration, &decision.BindingGeneration, &ownerMember)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 		return TerminalBrowserDecision{}, ErrTerminalSessionNotFound
 	}
@@ -237,6 +239,9 @@ WHERE s.id=$1 AND s.deleted_at IS NULL AND machine_capability_allowed(s.owner_ac
 	} else {
 		verifiedEmail, emailOK := viewerallow.Terminal.Email(actorEmail)
 		if audience == "team" && member && ownerMember && teamPaid && decision.TeamID != "" && decision.TeamGeneration > 0 {
+			if !signedIn {
+				return TerminalBrowserDecision{}, teams.ErrSSORequired
+			}
 			decision.Role = TerminalBrowserRoleViewer
 		} else if actorVerified && emailOK {
 			switch audience {

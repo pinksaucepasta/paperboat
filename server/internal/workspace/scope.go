@@ -93,7 +93,7 @@ func Validate(ctx context.Context, database *db.DB, account string, scope Scope)
 		return err
 	}
 	return database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		return teams.SSOGuardTx(ctx, tx, scope.TeamID, account)
+		return ssoGuardTx(ctx, tx, scope.TeamID, account)
 	})
 }
 
@@ -110,7 +110,16 @@ func ValidateTx(ctx context.Context, tx *db.Tx, account string, scope Scope) err
 	if err != nil || !ssoRequired {
 		return err
 	}
-	return teams.SSOGuardTx(ctx, tx, scope.TeamID, account)
+	return ssoGuardTx(ctx, tx, scope.TeamID, account)
+}
+
+// ssoGuardTx is teams.SSOGuardTx with this package's refusal, which every caller tells from a failure.
+func ssoGuardTx(ctx context.Context, tx *db.Tx, team, account string) error {
+	err := teams.SSOGuardTx(ctx, tx, team, account)
+	if errors.Is(err, teams.ErrSSORequired) {
+		return ErrSSORequired
+	}
+	return err
 }
 
 // checkTx reports whether the account may select scope, and whether its team requires SSO.

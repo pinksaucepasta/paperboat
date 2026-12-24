@@ -12,6 +12,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 type browserMachineSignerReader interface {
@@ -41,6 +43,8 @@ func writeTerminalBrowserTicket(w http.ResponseWriter, r *http.Request, signer b
 	}
 	var pending browserterminal.TooManyPendingTicketsError
 	switch {
+	case errors.Is(err, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case expectedHTTPErrorOnly(err, browserterminal.ErrBrowserKeyInvalid):
 		writeError(w, r, http.StatusBadRequest, "invalid_browser_key", "Create a new browser terminal key and retry.")
 	case expectedHTTPErrorOnly(err, browserterminal.ErrSessionInactive):

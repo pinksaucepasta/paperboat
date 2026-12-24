@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -118,6 +119,7 @@ func expectedTerminalRejection(err error) bool {
 		ErrTicketInvalid,
 		usermachines.ErrTerminalSessionNotFound,
 		usermachines.ErrTerminalBrowserSessionClosed,
+		teams.ErrSSORequired,
 	)
 }
 
