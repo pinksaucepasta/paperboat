@@ -17744,6 +17744,8 @@ export interface components {
                 /** Format: date-time */
                 expires_at: string;
             }[];
+            /** @description On the machine that runs the file storage: the folder to copy to back the files up. */
+            storage_folder?: string;
             backup?: {
                 /** Format: date-time */
                 last_good_at?: string;

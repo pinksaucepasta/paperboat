@@ -215,8 +215,12 @@ try {
       await has("This installation")
       await open("/releases")
       expect((await main().getByText(/Oldest|Roll out|Who runs what/).count()) === 0, "release controls")
-      await open("/errors")
-      expect((await p.getByRole("tab").count()) === 0, "an error tracker")
+      for (const path of ["/errors", "/analytics"]) {
+        await open(path)
+        await has("This server does not have this")
+        await main().getByRole("button", { name: "Go to Overview" }).or(main().getByRole("link", { name: "Go to Overview" })).waitFor()
+      }
+      await shot("not-on-this-server")
     } finally {
       await p.context().close()
       p = ours
@@ -646,6 +650,18 @@ try {
   })
   // ---- a server someone runs themselves
   p = await signedIn("admin-selfhost")
+  await step("a machine says whether backups are on and which folder to copy; what pbh does not run is looked after by others", async () => {
+    await open("/servers")
+    await main().getByRole("button", { name: "db-1" }).first().click()
+    const said = await dialog().innerText()
+    expect(/Backups\s+Off/.test(said) && said.includes("/var/lib/paperboat-selfhost/storage"), said)
+    await shot("machine-panel")
+    fixture.world("admin-selfhost").databaseElsewhere = true
+    await open("/servers")
+    await has("looked after by whoever runs it")
+    await shot("machine-elsewhere")
+    fixture.world("admin-selfhost").databaseElsewhere = false
+  })
   await step("a server without billing never speaks of plans", async () => {
     const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
     const found = []

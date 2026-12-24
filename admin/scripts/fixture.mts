@@ -245,6 +245,7 @@ function worldOf(size: "many" | "one" | "none") {
         ]
       : [],
     join: undefined as S["SelfhostJoin"] | undefined,
+    databaseElsewhere: false,
     joining: { region: "", id: "", name: "" },
     mainServers: [
       { id: "srv_1", region: "hel", state: "active", version: "2026.12.20.1", commit: "4f1c2ab", started_at: ago(3 * day), last_seen_at: ago(4000), healthy: true, public_address: "203.0.113.10" },
@@ -428,8 +429,11 @@ function read(w: World, url: URL, session: string): unknown {
     case "problems":
       return { checked_at: ago(30_000), mail: true, open: [], fixed: [] }
     case "main-servers": {
-      const part = (machine_id: string, name: string, kind: "database" | "console"): S["MainServer"] => ({ machine_id, name, parts: [kind], version: versions[0], address: "203.0.113.20", last_report_at: ago(4000), silent: false, disks: [], certificates: [], problems: 0 })
-      return { machines: w.size === "none" ? [] : [part("m_db", "db-1", "database"), part("m_web", "web-1", "console")], elsewhere: [] } satisfies S["MainServers"]
+      const part = (machine_id: string, name: string, parts: S["MainServer"]["parts"]): S["MainServer"] => ({ machine_id, name, parts, version: versions[0], address: "203.0.113.20", last_report_at: ago(4000), silent: false, disks: [], certificates: [], problems: 0 })
+      const files = { ...part("m_db", "db-1", ["database", "storage"]), storage_folder: "/var/lib/paperboat-selfhost/storage" }
+      const database = { kind: "database" as const, address: "db.example.test:5432", reachable: true, answer_ms: 3, version: "17.2" }
+      const machines = [w.databaseElsewhere ? { ...files, parts: ["storage" as const] } : files, part("m_web", "web-1", ["console"])]
+      return { machines: w.size === "none" ? [] : machines, elsewhere: w.databaseElsewhere ? [database] : [] } satisfies S["MainServers"]
     }
     case "selfhost":
       if (id === "ports") return joinRules([]).map(({ state: _, ...rule }) => rule)
@@ -731,7 +735,7 @@ export function startFixture(port: number) {
       const own = session.endsWith("-selfhost")
       if (url.pathname.startsWith("/v1/auth/")) return own && url.pathname in selfhostReads ? answer(selfhostReads[url.pathname]) : refused(404, "not_on_this_server", "This server does not have this.")
       if (!me) return refused(401, "unauthenticated", "Sign in required.")
-      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: own ? selfhostFeatures : world(session).size === "none" ? [] : ["billing", "status_page", "releases", "error_tracker", "analytics"], mfa: pending.get(session) ?? "verified" } })
+      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: own ? selfhostFeatures : world(session).size === "none" ? ["error_tracker"] : ["billing", "status_page", "releases", "error_tracker", "analytics"], mfa: pending.get(session) ?? "verified" } })
       if (url.pathname.startsWith("/v1/operator/")) {
         if (req.headers["x-csrf-token"] !== "csrf-fixture") return refused(403, "forbidden", "Operator session or CSRF token is invalid.")
         const step = url.pathname.replace("/v1/operator/", "")

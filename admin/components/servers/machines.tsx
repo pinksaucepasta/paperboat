@@ -87,6 +87,7 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
               each.version,
               each.size_bytes !== undefined && formatBytes(each.size_bytes),
               each.connections !== undefined && `${each.connections} connections`,
+              "looked after by whoever runs it",
             ]
               .filter(Boolean)
               .join(", ")}
@@ -117,8 +118,11 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
             m.memory_bytes !== undefined && ["Memory", used(m.memory_used_bytes ?? 0, m.memory_bytes)],
             ...m.disks.map((disk) => [`Disk ${disk.path}`, used(disk.used_bytes, disk.bytes)] as [string, React.ReactNode]),
             ...m.certificates.map((cert) => [`Certificate ${cert.name}`, <Time key={cert.name} iso={cert.expires_at} relative />] as [string, React.ReactNode]),
+            // A machine that has not reported yet says nothing about backups or files.
+            m.parts.includes("database") && m.last_report_at !== undefined && ["Backups", m.backup ? "On" : "Off"],
             m.backup?.last_good_at !== undefined && ["Last backup", <Time key="b" iso={m.backup.last_good_at} relative />],
             m.backup?.message !== undefined && ["Backup problem", <span key="m" className="wrap-anywhere text-destructive">{m.backup.message}</span>],
+            m.storage_folder !== undefined && ["Folder to back up files", <span key="f" className="font-mono text-code wrap-anywhere">{m.storage_folder}</span>],
             m.problems > 0 && ["Open problems", m.problems],
           ]}
         />
