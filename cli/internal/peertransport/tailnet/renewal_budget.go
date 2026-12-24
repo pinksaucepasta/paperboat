@@ -78,17 +78,23 @@ func (b *tokenBucket) takeAt(now time.Time, announced, admission bool) time.Dura
 		b.announced--
 	case announced && b.tokens < 2:
 		b.deferred++
-		return time.Duration((1 - b.announced) * float64(b.refill))
+		return b.until(b.announced)
 	case b.tokens >= 1:
 		b.tokens--
 	case admission:
 		b.tokens = 0
 	default:
 		b.deferred++
-		return time.Duration((1 - b.tokens) * float64(b.refill))
+		return b.until(b.tokens)
 	}
 	b.granted++
 	return 0
+}
+
+// until is how long tokens, less than one, take to be one; never 0, which would mean that one was spent: the parts of a
+// token can add up to a hair less than one.
+func (b *tokenBucket) until(tokens float64) time.Duration {
+	return max(time.Nanosecond, time.Duration((1-tokens)*float64(b.refill)))
 }
 
 // wait blocks until a token is spent or ctx ends; an urgent wait blocks only for a 429's hold.
