@@ -16,6 +16,7 @@ Commands:
   (no command)    ask what to set up here, or show the settings to change them
   apply           make this machine what /etc/paperboat/paperboat.env says (--check only checks)
   admin link      print a one-time link into the admin panel, for the first or a locked-out admin
+  maintenance     on, off or status: nothing works for users while it is on, and everything says why
   selfhost code   print a fresh single-use code for the admin panel (servers Paperboat runs)
   status          show the paperboat-selfhost service state
   logs            show the relay and edge logs (--follow, --since, --lines)
@@ -71,6 +72,12 @@ Examples:
   pbh journal edge`,
 	"admin link": `Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
 locked out. It works once, for one hour. Run it on the machine of the server. Needs root (it re-runs itself with sudo).`,
+	"maintenance": `Switch maintenance on or off, or show it. While it is on nothing works for users, and the console, pb and tunnels say
+why; it never ends by itself. When the database does not answer, on works for the server of this machine alone and says so. Run it on
+the machine of the server. Needs root (it re-runs itself with sudo).
+Examples:
+  pbh maintenance on --text "We move to a new machine." --until 2h
+  pbh maintenance off`,
 	"restart": `Restart the paperboat-selfhost service (relay and edge), or only the relay or the edge when named. A named
 component is stopped and the service starts it again; restart waits until it runs. Needs root (it re-runs
 itself with sudo).

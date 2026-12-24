@@ -93,8 +93,8 @@ step "pbh apply --check changes nothing"
 pbh apply --check
 [ ! -e "$state" ] || fail "--check made $state"
 
-step "pbh apply"
-pbh apply --tls internal
+step "pbh apply, which takes nothing from the shell"
+sudo env HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 PAPERBOAT_ROUTE='no route!' PAPERBOAT_SENTRY_ENABLED=perhaps PAPERBOAT_LOG_MAX_SIZE=nonsense pbh apply --tls internal
 answers || fail "the server does not answer"
 docker inspect -f '{{json .Config.Env}}' "$(docker ps -qf name=server-)" | grep -qE 'postgres://|not-a-token|secret-key-value' && fail "a secret is in the container's environment"
 
@@ -140,6 +140,54 @@ nodes=$(running)
 [ "$(echo "$nodes" | wc -w)" = 2 ] || fail "relay and edge do not both run"
 pbh apply --server-image "$image:2"
 [ "$(running)" = "$nodes" ] || fail "an apply without a change replaced the node"
+
+step "an office behind one address"
+# 600 people hold a connection to the console at once, from a network of their own that counts as public.
+sudo ip netns add office
+sudo ip link add office0 type veth peer name desk0 netns office
+sudo ip addr add 10.77.0.1/24 dev office0
+sudo ip link set office0 up
+sudo ip netns exec office sh -c 'ip addr add 10.77.0.2/24 dev desk0 && ip link set desk0 up'
+sudo sed 's/iifname != { /&"office0", /' "$state/edge-guard.nft" | sudo nft -f -
+sudo ip netns exec office python3 - "app.$domain" "$state/server/internal-ca.crt" <<'OFFICE' || fail "an office behind one address does not reach the console"
+import concurrent.futures, socket, ssl, sys, time
+name, ca = sys.argv[1:]
+context = ssl.create_default_context(cafile=ca)
+def ask(conn):
+    conn.sendall(f"GET / HTTP/1.1\r\nHost: {name}\r\n\r\n".encode())
+    if not conn.recv(4096).startswith(b"HTTP/1.1 200"): raise OSError("no page")
+    return conn
+def come(_):
+    end = time.monotonic() + 90
+    while True: # the edge takes 20 new ones a second from one address, a browser tries again
+        try: return ask(context.wrap_socket(socket.create_connection(("10.77.0.1", 443), 10), server_hostname=name))
+        except OSError:
+            if time.monotonic() > end: raise
+            time.sleep(1)
+with concurrent.futures.ThreadPoolExecutor(40) as pool:
+    people = list(pool.map(come, range(600)))
+    list(pool.map(ask, people))
+print(len(people), "connections from one address, all answered")
+OFFICE
+sudo ip link del office0
+sudo ip netns del office
+
+step "maintenance, also without the database"
+state_of() { sudo curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --cacert "$state/server/internal-ca.crt" --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/v1/me"; }
+until_state() { for _ in $(seq 20); do [ "$(state_of)" = "$1" ] && return; sleep 1; done; fail "$2: the server answers $(state_of), not $1"; }
+until_state 401 "before maintenance"
+pbh maintenance on --text "We move." --until 2h | grep -q "pbh maintenance off" || fail "the command to end it is not named"
+until_state 503 "maintenance on"
+pbh maintenance status | grep -q "We move." || fail "the status does not show the text"
+pbh maintenance off
+until_state 401 "maintenance off"
+docker stop pb-test-postgres >/dev/null
+pbh maintenance on | grep -q "this machine only" || fail "without the database it does not say that only this machine is in maintenance"
+until_state 503 "maintenance by the file"
+docker start pb-test-postgres >/dev/null
+for _ in $(seq 60); do docker exec pb-test-postgres pg_isready -h 127.0.0.1 -U paperboat -q && break; sleep 1; done
+pbh maintenance off
+until_state 401 "maintenance off after the file"
 
 step "uninstall leaves nothing"
 pbh uninstall --remove-data --confirm-remove-data

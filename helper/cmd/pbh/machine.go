@@ -260,7 +260,9 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 	if _, err := setupJournal(ctx, pbhSetting, out); err != nil {
 		return commandError("the log size setting is invalid: " + err.Error())
 	}
-	return applyMachine(ctx, machineInstall{dir: dir, server: server, controlCA: ca, address: file.Get(installation.Address), code: code, parts: parts, images: images}, out)
+	return withSettings(ctx, dir, file, func() error {
+		return applyMachine(ctx, machineInstall{dir: dir, server: server, controlCA: ca, address: file.Get(installation.Address), code: code, parts: parts, images: images}, out)
+	})
 }
 
 // applyOtherMachine is pbh apply on a machine that does not run the server.
@@ -273,7 +275,7 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 		return commandError(fmt.Sprintf("%s is missing: this machine does not run the server, so it has to know its address", installation.ServerAddress))
 	}
 	for _, s := range file.All() {
-		if !installation.PbhReads(strings.TrimSuffix(s.Name, "_FILE")) {
+		if !installation.PbhReads(strings.TrimSuffix(s.Name, "_FILE")) && !errorTracker(s.Name) {
 			return commandError(fmt.Sprintf("%s: line %d: %s belongs in the settings file of the machine that runs the server", settingsPath, s.Line, s.Name))
 		}
 	}
@@ -288,11 +290,14 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 	if _, err := setupJournal(ctx, pbhSetting, out); err != nil {
 		return commandError("the log size setting is invalid: " + err.Error())
 	}
+	if err := checkProxy(ctx, file, out); err != nil {
+		return err
+	}
 	in := machineInstall{dir: dir, server: server, address: file.Get(installation.Address), parts: parts, images: images}
 	if m != nil {
 		in.controlCA = m.ControlCA
 	}
-	return applyMachine(ctx, in, out)
+	return withSettings(ctx, dir, file, func() error { return applyMachine(ctx, in, out) })
 }
 
 // runnable refuses parts this pbh cannot run on a machine with or without the server.

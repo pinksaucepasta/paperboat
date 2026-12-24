@@ -425,13 +425,16 @@ func TestEdgeGuardLimitsOnlyPublicInterfaces(t *testing.T) {
 	if strings.Join(public, ",") != "enp0s6,wan1" {
 		t.Fatalf("public interfaces = %v", public)
 	}
-	rules := edgeGuardRules(public)
+	rules := edgeGuardRules(public, false)
+	if !strings.Contains(rules, "ct count over 512") || !strings.Contains(edgeGuardRules(public, true), "ct count over 4096") {
+		t.Fatal("the limit of one address, alone and beside the server")
+	}
 	jump := strings.Index(rules, "jump edge_new")
 	exempt := strings.Index(rules, `iifname != { "enp0s6", "wan1" } accept`)
 	if jump < 0 || exempt < 0 || exempt > jump {
 		t.Fatalf("non-public interfaces are not accepted before the limits:\n%s", rules)
 	}
-	if skipped, err := applyEdgeGuard(t.Context(), newFakeHost(t, "60000 65535").run, f.paths.guard); err != nil || !strings.Contains(skipped, "default route") {
+	if skipped, err := applyEdgeGuard(t.Context(), newFakeHost(t, "60000 65535").run, f.paths); err != nil || !strings.Contains(skipped, "default route") {
 		t.Fatalf("a host with no default route: skipped=%q err=%v", skipped, err)
 	}
 }

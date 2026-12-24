@@ -606,6 +606,7 @@ func serverArgs(dir string, c ServerConfig, owner string, journald bool, r serve
 		"--network", "host", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--stop-timeout", strconv.Itoa(serverStopSeconds),
 		"--mount", mountBind(r.in.Secrets, ServerSecretsDir(dir), true), "--mount", bindMount(serverDataDir(dir), false))
+	args = append(append(args, serverPriority...), proxyEnvironmentArgs(dir)...)
 	args = append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true))
 	// The operator's file first, then pbh's own settings: a later --env wins, so a flag beats the file.
 	if r.in.EnvFile != "" {
@@ -630,6 +631,7 @@ func proxyArgs(dir string, c ServerConfig, owner string, journald bool) []string
 		"--mount", "type=volume,src=" + proxyVolume(owner) + ",dst=/data",
 		"--mount", mountBind(caddyfilePath(dir), "/etc/caddy/Caddyfile", true),
 		"--mount", mountBind(ReleasesRoot, releasesInContainer, true)}
+	args = append(append(args, besideServer()...), proxyEnvironmentArgs(dir)...)
 	args = append(args, ContainerLogging(journald, "proxy").dockerArgs()...)
 	return append(args, c.Images.Proxy)
 }

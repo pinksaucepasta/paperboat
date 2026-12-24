@@ -36,6 +36,7 @@ func (c ServerConfig) webParts(dir string) []webPart {
 	here := all[:0]
 	for _, p := range all {
 		if p.image != "" {
+			p.env = append(p.env, proxyEnvironmentArgs(dir)...)
 			here = append(here, p)
 		}
 	}

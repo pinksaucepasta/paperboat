@@ -129,6 +129,9 @@ type question struct {
 }
 
 var questions = []question{
+	{"proxy", "Web proxy", func(f *settings.File) bool {
+		return shellProxy == "" || f.Get(installation.HTTPProxy)+f.Get(installation.HTTPSProxy) != ""
+	}, shownProxy, asker.proxy},
 	{"domain", "Domain", has("PAPERBOAT_DOMAIN"), value("PAPERBOAT_DOMAIN"), asker.domain},
 	{"dns", "DNS", has(installation.DNSProvider), shownDNS, asker.dns},
 	{"email", "First admin", has("PAPERBOAT_OPERATOR_EMAIL"), value("PAPERBOAT_OPERATOR_EMAIL"), asker.email},
@@ -177,6 +180,32 @@ func (a asker) setup(ctx context.Context, file *settings.File) (apply bool, err 
 			}
 		}
 	}
+}
+
+// proxy comes first: the next questions already need the internet.
+func (a asker) proxy(_ context.Context, file *settings.File) error {
+	now := file.Get(installation.HTTPSProxy)
+	if now == "" {
+		now = shellProxy
+	}
+	answer, err := a.text("Does this machine reach the internet through a web proxy?", "Such as http://proxy.example.com:3128. Leave it empty if not.", now, func(v string) error {
+		if v = strings.TrimSpace(v); v != "" && !containers.ValidProxy(v) {
+			return errors.New("write an address such as http://proxy.example.com:3128")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	answer = strings.TrimSpace(answer)
+	return errors.Join(file.Set(installation.HTTPProxy, answer), file.Set(installation.HTTPSProxy, answer), useProxy(answer))
+}
+
+func shownProxy(file *settings.File) string {
+	if u, err := url.Parse(file.Get(installation.HTTPSProxy)); err == nil && u.Host != "" {
+		return u.Host // never the password
+	}
+	return "none"
 }
 
 func (a asker) domain(_ context.Context, file *settings.File) error {

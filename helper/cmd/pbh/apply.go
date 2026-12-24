@@ -150,6 +150,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if _, err := joinedMachine(*dir, api, here); err != nil {
 		return err
 	}
+	if err := checkProxy(ctx, file, out); err != nil {
+		return err
+	}
 	if !*noService {
 		if err := ensureServerImages(ctx, c, file, out); err != nil {
 			return err
@@ -182,18 +185,20 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if *check {
 		return checkSettings(ctx, *dir, c, env, out)
 	}
-	if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
-		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
-		return err
-	}
-	if err := containers.WriteShownSettings(*dir, shownSettings(file, known)); err != nil || *noService {
-		return err
-	}
-	machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
-	if c.TLS == containers.TLSInternal {
-		machine.controlCA = containers.ProxyCAFile(*dir)
-	}
-	return applyMachine(ctx, machine, out)
+	return withSettings(ctx, *dir, file, func() error {
+		if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
+			upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
+			return err
+		}
+		if err := containers.WriteShownSettings(*dir, shownSettings(file, known)); err != nil || *noService {
+			return err
+		}
+		machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
+		if c.TLS == containers.TLSInternal {
+			machine.controlCA = containers.ProxyCAFile(*dir)
+		}
+		return applyMachine(ctx, machine, out)
+	})
 }
 
 // consoleKey is what the server gets for a console on this machine: the key it trusts for the visitors' addresses, unless the
