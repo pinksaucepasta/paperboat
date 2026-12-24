@@ -311,7 +311,7 @@ void main() {
     expect(find.text(reason), findsOneWidget);
     await tester.tap(find.text('Copy details'));
     await settle(tester);
-    expect(find.text('Copied error details'), findsOneWidget);
+    expect(find.text('Error details copied'), findsOneWidget);
   });
 
   testWidgets('no receiving error, no card', (tester) async {

@@ -41,7 +41,9 @@ import {
   workspacesQuery,
   type Machine,
 } from "@/lib/api"
-import { copyText } from "@/lib/clipboard"
+import { copyText, copyWithToast } from "@/lib/clipboard"
+import { phoneAddress } from "@/lib/machine-addresses"
+import { useMachineDomains } from "@/lib/machine-domains"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
@@ -230,8 +232,11 @@ function Palette({
     router.push(href)
     if (new URL(href, window.location.href).pathname === window.location.pathname) openedUrl(href)
   }
-  const copy = (item: SearchItem) => {
+  // The name every machine has; a workspace's own domain may not lead to all of them.
+  const domain = useMachineDomains().at(-1)
+  const copy = (item: Copyable) => {
     onClose()
+    if (item.label) return void copyWithToast(item.address ?? "", item.label)
     void copyText(item.address ?? "").then((done) =>
       done ? toast.success(`Copied ${item.address}`) : toast.error("Couldn’t copy", { description: item.address }),
     )
@@ -353,14 +358,18 @@ function Palette({
   const groups = searchable
     ? (mode === "copy" ? copyable : typeOrder)
         .map((type) => ({ type, ...rowsOf(type) }))
-        .map((group) => (mode === "copy" ? { ...group, items: group.items.filter((item) => item.address) } : group))
+        .map((group) => {
+          if (mode !== "copy") return group
+          const items = group.type === "machine" ? group.items.flatMap((item) => machineAddresses(item, domain)) : group.items
+          return { ...group, items: items.filter((item) => item.address) }
+        })
         .filter((group) => group.items.length > 0)
     : []
   const failed = searchable ? (found.data?.failed ?? []) : []
   const machineGroup = groups.filter((group) => group.type === "machine")
   const otherGroups = groups.filter((group) => group.type !== "machine")
 
-  const resultGroup = ({ type, items, more }: { type: SearchType; items: SearchItem[]; more: boolean }) => (
+  const resultGroup = ({ type, items, more }: { type: SearchType; items: Copyable[]; more: boolean }) => (
     // Temporary tunnels go on under the tunnels' heading.
     <CommandGroup key={type} heading={type === "preview" ? (groups.some((group) => group.type === "tunnel") ? undefined : types.tunnel.title) : types[type].title}>
       {items.map((item) => (
@@ -373,7 +382,7 @@ function Palette({
           <Label name={item.name} online={item.online} />
           <Aside>
             {mode === "copy" || type === "machine" ? (
-              item.address
+              item.label ? `${item.label} ${item.address}` : item.address
             ) : item.at ? (
               <>
                 {item.detail === "exec" ? "Command" : "Terminal"} · <Time iso={item.at} relative />
@@ -609,6 +618,19 @@ const machineItem = (machine: Machine): SearchItem => ({
   address: machine.assigned_ip,
   online: machine.online,
 })
+/** A search row, or one of a machine's addresses to copy, named. */
+type Copyable = SearchItem & { label?: string }
+
+/** A machine in "Copy the address of…": one row for each address it has. */
+function machineAddresses(item: SearchItem, domain: string | undefined): Copyable[] {
+  const all = [
+    ["Address", domain && `${item.name}.${domain}`],
+    ["Computer IP", item.address],
+    ["Phone IP", phoneAddress(item.address)],
+  ]
+  return all.flatMap(([label, address]) => (address ? [{ ...item, id: `${item.id}:${label}`, label, address }] : []))
+}
+
 const itemText = (item: SearchItem) => `${item.name} ${item.detail ?? ""} ${item.address ?? ""}`
 
 /**

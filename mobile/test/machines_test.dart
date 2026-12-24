@@ -766,8 +766,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Details'));
     await settle(tester);
-    // The name works on both, the VPN address on the phone, the local address on a computer; no words.
-    expect(find.byTooltip('Works on a computer with pb'), findsNWidgets(2));
+    // The name works on both, the phone IP on the phone, the computer IP on a computer; no words.
+    expect(find.byTooltip('Works on computers running pb'), findsNWidgets(2));
     expect(find.text('This phone'), findsNothing);
     expect(find.text('Computer'), findsNothing);
     expect(find.text('Needs VPN'), findsNothing);
@@ -784,7 +784,7 @@ void main() {
     // With the VPN off the phone icon is dimmed; the computer icons are not.
     final dimmed = phoneAlpha();
     expect(
-      find.byTooltip('Works on this phone with the VPN on. The VPN is off'),
+      find.byTooltip('Works on a phone with the VPN on. The VPN is off'),
       findsNWidgets(2),
     );
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
@@ -792,7 +792,7 @@ void main() {
     expect(phoneAlpha(), greaterThan(dimmed));
     // A screen reader hears the same, and that the VPN is off while it is.
     expect(
-      find.byTooltip('Works on this phone with the VPN on'),
+      find.byTooltip('Works on a phone with the VPN on'),
       findsNWidgets(2),
     );
     handle.dispose();
@@ -810,7 +810,9 @@ void main() {
       'Send files',
       'Details',
       'Rename',
-      'Copy name',
+      'Copy address',
+      'Copy computer IP',
+      'Copy phone IP',
     ]) {
       expect(find.text(item), findsOneWidget);
     }
@@ -1208,13 +1210,13 @@ void main() {
     );
   });
 
-  testWidgets('Copy name copies the machine name', (tester) async {
+  testWidgets('Copy address copies the machine name', (tester) async {
     await pumpApp(tester, FakeCore());
     await tester.tap(find.byTooltip('Actions for nas'));
     await settle(tester);
-    await tester.tap(find.text('Copy name'));
+    await tester.tap(find.text('Copy address'));
     await settle(tester);
-    expect(find.text('Copied name'), findsOneWidget);
+    expect(find.text('Address copied'), findsOneWidget);
   });
 
   testWidgets('a list opened again shows what it had while it refreshes', (

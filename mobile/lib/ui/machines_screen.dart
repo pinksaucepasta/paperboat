@@ -86,6 +86,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
               m.alias,
               m.dnsName,
               m.address,
+              m.localAddress,
               m.platform,
               ...m.tags,
             ].whereType<String>().join(' ').toLowerCase().contains(q));

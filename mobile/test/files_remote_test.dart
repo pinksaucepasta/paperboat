@@ -360,7 +360,7 @@ void main() {
     );
     await tester.tap(find.byTooltip('Copy link'));
     await settle(tester);
-    expect(find.text('Copied link'), findsOneWidget);
+    expect(find.text('Link copied'), findsOneWidget);
     // Open and Share are one row at the dialog's right edge.
     final open = tester.getRect(
       find.descendant(of: dialog, matching: find.text('Open')),

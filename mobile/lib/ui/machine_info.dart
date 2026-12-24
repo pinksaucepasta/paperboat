@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../theme/space.dart';
+import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
 import '../widgets/sheets.dart';
@@ -53,31 +54,27 @@ List<Widget> _details(BuildContext context, Machine m, VpnState vpn) {
   final vpnOn = vpn.phase == VpnPhase.on;
   final now = DateTime.now();
   final os = machineOs(m);
-  // Where each address opens, as icons: the name on both, the VPN address on this phone (VPN on), the local one only on
-  // a computer running pb (it is that computer's loopback).
-  final phone = _Mark(
-    Icons.smartphone,
-    vpnOn
-        ? 'Works on this phone with the VPN on'
-        : 'Works on this phone with the VPN on. The VPN is off',
-    dim: !vpnOn,
-  );
-  const computer = _Mark(Icons.computer, 'Works on a computer with pb');
+  final phone = phoneMark(vpnOn: vpnOn);
   return [
     _Field('Status', machineStatus(m, now), dot: m.online),
     _Field('Owner', m.shared ? 'Shared with you' : 'You'),
     if (m.dnsName != null)
-      CopyRow(label: 'Address', value: m.dnsName!, marks: [phone, computer]),
-    if (m.address != null)
-      CopyRow(label: 'IP', value: m.address!, marks: [phone]),
+      CopyRow(
+        label: 'Address',
+        value: m.dnsName!,
+        marks: [phone, computerMark],
+      ),
     if (m.localAddress != null)
       CopyRow(
-        label: 'Local address',
+        label: 'Computer IP',
         value: m.localAddress!,
-        marks: const [computer],
+        marks: const [computerMark],
       ),
+    if (m.address != null)
+      CopyRow(label: 'Phone IP', value: m.address!, marks: [phone]),
+    // The phone in hand has no address in the list: the VPN gives it one.
     if (m.phone?.own == true && vpn.address != null)
-      CopyRow(label: 'VPN address', value: vpn.address!),
+      CopyRow(label: 'Phone IP', value: vpn.address!, marks: [phone]),
     if (os.isNotEmpty) _Field('OS', os),
     if ((m.phone?.model ?? '').isNotEmpty) _Field('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),
@@ -159,31 +156,6 @@ class _Field extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Where an address works, next to its label: [hint] is read out, and shows on a long press.
-class _Mark extends StatelessWidget {
-  const _Mark(this.icon, this.hint, {this.dim = false});
-
-  final IconData icon;
-  final String hint;
-  final bool dim;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.only(left: Space.x2),
-      child: Tooltip(
-        message: hint,
-        child: Icon(
-          icon,
-          size: 16,
-          color: dim ? ink.withValues(alpha: 0.35) : ink,
         ),
       ),
     );

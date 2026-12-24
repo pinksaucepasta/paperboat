@@ -14,6 +14,7 @@ Machine publisher({bool canManage = true}) => Machine.fromJson({
   'state': 'online',
   'canManage': canManage,
   'address': '100.127.0.5',
+  'localAddress': '127.100.0.5',
   'udpPorts': [53, 19132],
   'lanServices': [
     {
@@ -23,6 +24,7 @@ Machine publisher({bool canManage = true}) => Machine.fromJson({
       'target': '192.168.1.20',
       'ports': '80',
       'address': '100.127.128.5',
+      'localAddress': '127.100.128.5',
       'host': 'printer.nas.example.test',
     },
     {
@@ -60,15 +62,19 @@ void main() {
     await settle(tester);
     expect(find.text('100.127.128.5'), findsOneWidget);
     expect(find.text('100.127.128.6'), findsOneWidget);
+    expect(find.text('127.100.128.5'), findsOneWidget);
+    expect(find.text('127.100.0.5:19132'), findsOneWidget);
 
     await tester.tap(find.text('100.127.0.5:19132'));
     await settle(tester);
-    expect(find.text('Copied address'), findsOneWidget);
+    expect(find.text('Phone IP copied'), findsOneWidget);
 
-    await tester.tap(find.text('printer'));
+    await tester.ensureVisible(find.text('127.100.128.5'));
+    await tester.tap(find.text('127.100.128.5'));
     await settle(tester);
-    expect(find.text('Copied address of printer'), findsOneWidget);
+    expect(find.text('Computer IP copied'), findsOneWidget);
 
+    await tester.ensureVisible(find.byTooltip('Open printer in browser'));
     await tester.tap(find.byTooltip('Open printer in browser'));
     await settle(tester);
     expect(

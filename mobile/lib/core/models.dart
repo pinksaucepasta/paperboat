@@ -90,6 +90,7 @@ class LanService {
     required this.target,
     this.subnet = false,
     this.address,
+    this.localAddress,
     this.host,
     this.ports = '',
     this.hosts = const [],
@@ -101,6 +102,7 @@ class LanService {
     target: asText(j['target']) ?? '',
     subnet: j['kind'] == 'subnet',
     address: asText(j['address']),
+    localAddress: asText(j['localAddress']),
     host: asText(j['host']),
     ports: asText(j['ports']) ?? '',
     hosts: [for (final h in asJsonList(j['hosts'])) LanService.fromJson(h)],
@@ -115,6 +117,9 @@ class LanService {
 
   /// 100.127.128.x: works in every app while the VPN is on.
   final String? address;
+
+  /// 127.100.128.x: the same on a computer running pb.
+  final String? localAddress;
 
   /// Its name, `<service>.<machine>.<domain>`.
   final String? host;
@@ -281,6 +286,12 @@ class Machine {
   List<String> get udpAddresses => [
     if (address != null)
       for (final p in udpPorts) '$address:$p',
+  ];
+
+  /// The same ports from a computer running pb.
+  List<String> get udpLocalAddresses => [
+    if (localAddress != null)
+      for (final p in udpPorts) '$localAddress:$p',
   ];
 
   /// A terminal can be opened now.

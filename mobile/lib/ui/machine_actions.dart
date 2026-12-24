@@ -204,8 +204,11 @@ Future<void> runMachineAction(
       await showRenameMachine(context, machine);
     case MachineAction.changeIcon:
       await showMachineIconSheet(context, machine);
-    case MachineAction.copyName:
-      final name = machine.dnsName ?? machine.address;
-      if (name != null) copyText(context, name, 'name');
+    case MachineAction.copyAddress:
+      copyText(context, machine.dnsName!, 'address');
+    case MachineAction.copyComputerIp:
+      copyText(context, machine.localAddress!, 'computer IP');
+    case MachineAction.copyPhoneIp:
+      copyText(context, machine.address!, 'phone IP');
   }
 }

@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
-import '../theme/app_theme.dart';
 import '../theme/space.dart';
+import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
 import '../widgets/section_header.dart';
 import '../widgets/states.dart';
@@ -12,7 +12,7 @@ import '../widgets/tap_row.dart';
 import 'open_url.dart';
 
 /// What [machine] publishes from its network (hosts, and the hosts of published subnets) and its own UDP ports, which no
-/// browser opens, each with the address that works in every app while the VPN is on. A tap copies it.
+/// browser opens, each with its name and both IPs. A tap copies one.
 class ServicesList extends StatelessWidget {
   const ServicesList({super.key, required this.machine});
 
@@ -31,16 +31,12 @@ class ServicesList extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: Space.x2),
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, Space.x2),
-          child: Text('These addresses work in every app while the VPN is on.'),
-        ),
         if (machine.udpAddresses.isNotEmpty) const SectionHeader('UDP ports'),
-        for (final address in machine.udpAddresses)
-          TapRow(
-            onTap: () => copyText(context, address, 'address'),
-            child: Text(address, style: AppText.mono()),
-          ),
+        ..._addresses(
+          context,
+          computer: machine.udpLocalAddresses,
+          phone: machine.udpAddresses,
+        ),
         if (machine.udpAddresses.isNotEmpty && services.isNotEmpty)
           const SectionHeader('On its network'),
         for (final s in services)
@@ -73,6 +69,25 @@ class ServicesList extends StatelessWidget {
   }
 }
 
+/// The IP rows of a published thing, the computer's first.
+List<Widget> _addresses(
+  BuildContext context, {
+  String? name,
+  required List<String> computer,
+  required List<String> phone,
+}) {
+  final vpnOn = AppScope.of(context).vpn.state.phase == VpnPhase.on;
+  final phones = phoneMark(vpnOn: vpnOn);
+  return [
+    if (name != null)
+      CopyRow(label: 'Address', value: name, marks: [phones, computerMark]),
+    for (final value in computer)
+      CopyRow(label: 'Computer IP', value: value, marks: const [computerMark]),
+    for (final value in phone)
+      CopyRow(label: 'Phone IP', value: value, marks: [phones]),
+  ];
+}
+
 class _HostRow extends StatelessWidget {
   const _HostRow({required this.service, this.onWake});
 
@@ -83,48 +98,51 @@ class _HostRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final address = service.address;
     final host = service.host;
-    return TapRow(
-      onTap: address == null
-          ? null
-          : () => copyText(context, address, 'address of ${service.label}'),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (service.opensInBrowser && host != null)
-            IconButton(
-              tooltip: 'Open ${service.label} in browser',
-              onPressed: () => openUrl(context, 'https://$host'),
-              icon: const Icon(Icons.public, size: 20),
-            ),
-          if (onWake != null)
-            IconButton(
-              tooltip: 'Wake ${service.label}',
-              onPressed: onWake,
-              icon: const Icon(Icons.power_settings_new, size: 20),
-            ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(service.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(
-            address ?? service.target,
-            style: AppText.mono().copyWith(color: cs.onSurface),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TapRow(
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (service.opensInBrowser && host != null)
+                IconButton(
+                  tooltip: 'Open ${service.label} in browser',
+                  onPressed: () => openUrl(context, 'https://$host'),
+                  icon: const Icon(Icons.public, size: 20),
+                ),
+              if (onWake != null)
+                IconButton(
+                  tooltip: 'Wake ${service.label}',
+                  onPressed: onWake,
+                  icon: const Icon(Icons.power_settings_new, size: 20),
+                ),
+            ],
           ),
-          Text(
-            [
-              service.target,
-              if (service.ports.isNotEmpty) 'ports ${service.ports}',
-            ].join(' · '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(service.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(
+                [
+                  service.target,
+                  if (service.ports.isNotEmpty) 'ports ${service.ports}',
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+        ..._addresses(
+          context,
+          name: host,
+          computer: [?service.localAddress],
+          phone: [?service.address],
+        ),
+      ],
     );
   }
 }

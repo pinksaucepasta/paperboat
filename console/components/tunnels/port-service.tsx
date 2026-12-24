@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query"
 import { ownRegionsQuery, tunnelAddress, type Tunnel, type TunnelRoute } from "@/lib/tunnels"
 import { Choice } from "@/components/choice"
 import { CopyRow } from "@/components/copy-button"
+import { addressTips, phoneAddress } from "@/lib/machine-addresses"
 import { FixedField } from "@/components/crumb-picker"
 import { LinkLive } from "@/components/tunnels/link-live"
 import { MachineChoice, PortInput, type usePort } from "@/components/tunnels/machine-choice"
@@ -134,6 +135,7 @@ export function PrivatePort({
 }) {
   const usable = (each: Machine) => each.online && mine(each) && Boolean(each.assigned_ip)
   const ip = machine && usable(machine) && port.value && privatePort(port.value) ? machine.assigned_ip : undefined
+  const phone = phoneAddress(ip)
   const link = "text-foreground underline underline-offset-4"
   return (
     <>
@@ -154,13 +156,8 @@ export function PrivatePort({
       </div>
       {ip ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <PrivateAddress label="On your computers" value={`${ip}:${port.value}`} note="With pb, TCP or UDP." />
-          {/* The app's VPN shows a machine's 127.100.x.y as 100.127.x.y (cli/mobile/machines.go, deviceAddress). */}
-          <PrivateAddress
-            label="On your phone"
-            value={`${ip.replace(/^127\.100\./, "100.127.")}:${port.value}`}
-            note="With the app’s VPN on."
-          />
+          <PrivateAddress label="Computer IP" value={`${ip}:${port.value}`} note={addressTips.computer} />
+          {phone && <PrivateAddress label="Phone IP" value={`${phone}:${port.value}`} note={addressTips.phone} />}
         </div>
       ) : (
         <Field className="min-w-0 gap-1.5">
