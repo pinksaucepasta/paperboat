@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 )
@@ -56,7 +58,7 @@ func TestSendToThisComputerCopiesIntoItsOwnInbox(t *testing.T) {
 		}
 	}))
 	defer backend.Close()
-	writeTestProfile(t, directory, configPath, backend.URL)
+	writeTestProfileOf(t, directory, configPath, backend.URL, config.Account{ID: "user_1"})
 	registration.ServerURL, registration.InboxPath = backend.URL, inboxPath
 	registration.UpdatedAt = time.Now().UTC()
 	if err = state.SaveRegistration(registration); err != nil {
@@ -87,23 +89,23 @@ func TestSendToThisComputerCopiesIntoItsOwnInbox(t *testing.T) {
 		}
 		return out.String()
 	}
-	send := func() cliJSONEnvelope {
+	send := func(account string) error {
 		t.Helper()
 		command := newRootCommand()
 		var out, stderr bytes.Buffer
 		command.SetOut(&out)
 		command.SetErr(&stderr)
-		command.SetArgs([]string{"--config", configPath, "--no-customization", "send", file, "--to", "thiscomputer", "--json"})
+		command.SetArgs([]string{"--config", configPath, "--no-customization", "send", file, "--to", "thiscomputer", "--json", "--as-account", account})
 		commandCtx, finish := context.WithTimeout(context.Background(), 10*time.Second)
 		defer finish()
 		if err := command.ExecuteContext(commandCtx); err != nil {
-			t.Fatalf("send to this computer failed: %v (%s)", err, stderr.String())
+			return err
 		}
 		var receipt cliJSONEnvelope
 		if err := json.Unmarshal(out.Bytes(), &receipt); err != nil || !receipt.OK {
 			t.Fatalf("receipt %s: %v", out.String(), err)
 		}
-		return receipt
+		return nil
 	}
 	var receipt struct {
 		Data struct {
@@ -121,7 +123,13 @@ func TestSendToThisComputerCopiesIntoItsOwnInbox(t *testing.T) {
 	if first.TransferID == "" || first.InitiatingUserID != "user_1" || first.State != "delivered" {
 		t.Fatalf("receipt lacks its identity: %+v", first)
 	}
-	send()
+	// The console's sends name the asker: only their own sign-in sends for them.
+	if err := send("user_2"); !errors.Is(err, config.ErrNoCredentials) {
+		t.Fatalf("a send for another account: %v", err)
+	}
+	if err := send("user_1"); err != nil {
+		t.Fatalf("send to this computer failed: %v", err)
+	}
 	// The receipt's transfer id is valid for the transfer history afterwards.
 	var history struct {
 		Data struct {

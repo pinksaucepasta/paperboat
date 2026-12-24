@@ -281,7 +281,8 @@ the API host name, the commands, the upgrade steps and the hold times. Nothing i
 **Migrations: pre-deploy and post-deploy.** During pbh's upgrade the new and the previous server share one database, so a
 migration the new one applies must keep the previous server working. A migration whose first line is `-- +paperboat post-deploy` runs
 only after the previous server stopped: `paperboat-server migrate --pre-deploy` (before the new server starts) stops before
-the first pending one, and the plain `migrate` after the switch runs it. `migration_check.py` refuses, unless marked post-deploy: a dropped
+the first pending one, and the plain `migrate` after the switch runs it. A database without an account gets every migration at
+once, since no earlier server reads it. `migration_check.py` refuses, unless marked post-deploy: a dropped
 table or column, row DML, a column type change, an added constraint without `NOT VALID`; and a pre-deploy migration
 numbered after a post-deploy one. Prior art: [GitLab post-deployment migrations](https://docs.gitlab.com/development/database/post_deployment_migrations/),
 [strong_migrations](https://github.com/ankane/strong_migrations), [squawk](https://squawkhq.com).

@@ -193,7 +193,7 @@ export function NewToken() {
             <AreaTable permissions={form.permissions} onChange={(permissions) => change({ permissions })} />
           </Block>
           <MachinesBlock form={form} onChange={change} problem={tried ? machinesProblem : undefined} />
-          <Block title="Machine actions">
+          <Block title="On machines">
             <PermissionList actions={form.actions} onChange={(actions) => change({ actions })} />
           </Block>
         </>

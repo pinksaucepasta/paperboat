@@ -33,7 +33,7 @@ func TestTheLockedKeysAndSettingsComeBackOnPostgres(t *testing.T) {
 		}
 		_ = store.Close()
 	})
-	if err := db.Migrate(ctx, store); err != nil {
+	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Pool().Exec(ctx, `DELETE FROM paperboat.installation_recovery`); err != nil {
