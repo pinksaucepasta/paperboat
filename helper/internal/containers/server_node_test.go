@@ -1,7 +1,10 @@
 package containers
 
 import (
+	"encoding/json"
+	"net/http/httptrace"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -41,5 +44,44 @@ func TestAServerAndANodeShareOneMachine(t *testing.T) {
 	}
 	if _, err := localServer(dir, "tunnel"); err == nil {
 		t.Fatal("an unreadable server configuration started an edge that would cut off the console")
+	}
+}
+
+// Port 443 opens only once the node runs, so a node that looked for its server there would never start.
+func TestANodeAsksTheServerBesideItWithoutPort443(t *testing.T) {
+	dir := t.TempDir()
+	c := testServerConfig()
+	c.BehindEdge = true
+	if err := SaveServerConfig(dir, c); err != nil {
+		t.Fatal(err)
+	}
+	node := filepath.Join(dir, "relay")
+	if err := os.Mkdir(node, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dialled := func(control string) string {
+		args, _ := json.Marshal([]string{"-node-id", "node_1", "-control-url", control})
+		for name, b := range map[string][]byte{"runtime.args": args, "runtime.credential": []byte(strings.Repeat("c", 48))} {
+			if err := os.WriteFile(filepath.Join(node, name), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		client, err := newNodeClient("relay", node)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.http.CloseIdleConnections()
+		var address string
+		ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{ConnectStart: func(_, to string) { address = to }})
+		if _, err := client.readiness(ctx); err == nil {
+			t.Fatal("a server that does not run answered")
+		}
+		return address
+	}
+	if got := dialled("https://api.pb.example.test/"); got != "127.0.0.1:7281" {
+		t.Errorf("the server on this machine was asked at %q", got)
+	}
+	if got := dialled("https://127.0.0.1:1"); got == "127.0.0.1:7281" {
+		t.Errorf("another server was asked at this machine's proxy: %q", got)
 	}
 }

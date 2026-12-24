@@ -89,7 +89,8 @@ choose_setup() {
   setup=true
 }
 
-# Stdin is this script, so the questions are answered on the terminal itself.
+# Stdin is this script, so the questions are answered on the terminal itself. It runs after the installation is complete: a question that
+# is left does not take pbh away again.
 run_setup() {
   if ! (: < /dev/tty) 2>/dev/null; then
     say "pbh is installed. There is no terminal to ask questions on; run this on one: sudo pbh setup"
@@ -262,8 +263,7 @@ install_docker() {
   $elevate apt-get update -qq && $elevate env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-ce docker-ce-cli containerd.io
 }
 
-# Keeps the previous files for cleanup, stops the service, then replaces pbh atomically and lets it install; setup comes later, because
-# questions that are left do not take pbh away again.
+# Keeps the previous files for cleanup, stops the service, then replaces pbh atomically and lets it install.
 install_pbh() {
   if [ -f "$lib/pbh" ]; then cp "$lib/pbh" "$work/previous-pbh"; fi
   if [ -f "$lib/images.json" ]; then cp "$lib/images.json" "$work/previous-list"; fi
