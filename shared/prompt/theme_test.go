@@ -7,17 +7,14 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
+	"github.com/pinksaucepasta/paperboat/shared/tuilook"
 )
 
 func TestPromptContextKeysKeepSafetyControlsAndCompactLayout(t *testing.T) {
-	ctx := preferences.WithContext(context.Background(), preferences.Document{
-		Version: 1,
-		TUI: preferences.TUI{
-			Theme:   "mono",
-			Density: "compact",
-			Keys:    map[string]string{"select": "ctrl+j", "back": "alt+left"},
-		},
+	ctx := tuilook.WithContext(context.Background(), tuilook.Look{
+		Theme:   "mono",
+		Density: "compact",
+		Keys:    map[string]string{"select": "ctrl+j", "back": "alt+left"},
 	})
 	model := textModel{
 		options: TextOptions{Context: ctx, Title: "Input", Description: "optional details", Validate: func(string) error { return nil }},

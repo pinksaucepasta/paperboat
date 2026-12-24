@@ -26,7 +26,7 @@ const maxLogLines = 10000
 
 // componentNames are the words pbh logs and pbh restart take: a relay or edge installation's components, and a
 // server installation's containers.
-var componentNames = map[string]bool{"relay": true, "edge": true, "server": true, "proxy": true}
+var componentNames = map[string]bool{"relay": true, "edge": true, "server": true, "proxy": true, "console": true, "admin": true}
 
 // splitComponent takes the optional component word out of args, wherever it stands among the flags.
 func splitComponent(args []string) (component string, rest []string, err error) {
@@ -34,7 +34,7 @@ func splitComponent(args []string) (component string, rest []string, err error) 
 		if !componentNames[arg] {
 			rest = append(rest, arg)
 		} else if component != "" {
-			return "", nil, usage("name at most one component: relay, edge, server or proxy")
+			return "", nil, usage("name at most one component: relay, edge, server, proxy, console or admin")
 		} else {
 			component = arg
 		}
@@ -93,17 +93,25 @@ func nodeComponentContainers(dir, component string) (map[string]string, error) {
 }
 
 func serverComponentContainers(dir, component string) (map[string]string, error) {
-	if _, err := containers.LoadServerConfig(dir); err != nil {
+	c, err := containers.LoadServerConfig(dir)
+	if err != nil {
 		return nil, withMessage("read the server installation failed; run pbh apply", err)
 	}
 	found := map[string]string{}
-	for _, role := range []string{"server", "proxy"} {
+	roles := []string{"server", "proxy"}
+	if c.Images.Console != "" {
+		roles = append(roles, "console")
+	}
+	if c.Images.Admin != "" {
+		roles = append(roles, "admin")
+	}
+	for _, role := range roles {
 		if component == "" || component == role {
 			found[role] = containers.ServerContainer(dir, role)
 		}
 	}
 	if len(found) == 0 {
-		return nil, commandError("this server installation does not run the " + component + " (it runs the server and the proxy)")
+		return nil, commandError("this server installation does not run the " + component + " (it runs " + strings.Join(roles, ", ") + ")")
 	}
 	return found, nil
 }
@@ -165,7 +173,7 @@ func logsCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return usage("unexpected logs arguments; use pbh logs [--follow] [relay|edge|server|proxy]")
+		return usage("unexpected logs arguments; use pbh logs [--follow] [relay|edge|server|proxy|console|admin]")
 	}
 	if *lines < 1 || *lines > maxLogLines || *since < 0 {
 		return usage("--lines must be 1 to " + strconv.Itoa(maxLogLines) + " and --since must not be negative")
@@ -267,7 +275,7 @@ func restartCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return usage("unexpected restart arguments; use pbh restart [relay|edge|server|proxy]")
+		return usage("unexpected restart arguments; use pbh restart [relay|edge|server|proxy|console|admin]")
 	}
 	if os.Geteuid() != 0 && *dir == defaultState {
 		return elevated(ctx, append([]string{"restart"}, args...), out)
@@ -287,8 +295,12 @@ func restartCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err := requireContainer(ctx, component, container); err != nil {
 		return err
 	}
-	if _, err := exec.CommandContext(ctx, "docker", "stop", container).Output(); err != nil {
-		return withMessage("stop the "+component+" failed; run pbh logs "+component, err)
+	verb := "stop" // the service starts it again
+	if component == "console" || component == "admin" {
+		verb = "restart" // Docker keeps these two running
+	}
+	if _, err := exec.CommandContext(ctx, "docker", verb, container).Output(); err != nil {
+		return withMessage("restart the "+component+" failed; run pbh logs "+component, err)
 	}
 	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {
