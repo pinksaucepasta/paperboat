@@ -43,7 +43,7 @@ class _TerminalSearchBarState extends State<TerminalSearchBar> {
     return Material(
       elevation: 2,
       child: Padding(
-        padding: const EdgeInsets.only(left: Space.md),
+        padding: const EdgeInsets.only(left: Space.x4),
         child: Row(
           children: [
             Expanded(

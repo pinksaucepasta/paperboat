@@ -237,7 +237,13 @@ void main() {
       expect(find.byType(TextField), findsNothing);
       expect(
         terminalControllers['h1']!.calls,
-        containsAllInOrder(['search err 0', 'search err 1', 'search gone 0', 'search  0', 'focus']),
+        containsAllInOrder([
+          'search err 0',
+          'search err 1',
+          'search gone 0',
+          'search  0',
+          'focus',
+        ]),
       );
     });
 

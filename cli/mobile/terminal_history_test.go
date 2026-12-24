@@ -42,9 +42,8 @@ func TestHistoryReplacesTheTerminalWithoutADoubledOrLostLine(t *testing.T) {
 	visible := func(upTo int) []byte {
 		screen := xterm.New(xterm.WithCols(40), xterm.WithRows(6), xterm.WithScrollback(1000))
 		_, _ = screen.Write([]byte(text[:upTo]))
-		rows := strings.Split(strings.TrimSuffix(text[:upTo], "\r\n"), "\r\n")
-		last := rows[len(rows)-5:]
-		return []byte("\x1b[8;6;40t" + strings.Join(last, "\r\n") + "\r\n")
+		none := 0
+		return append([]byte("\x1b[8;6;40t"), xterm.NewSerializeAddon(screen).Serialize(&xterm.SerializeOptions{Scrollback: &none})...)
 	}
 	chunk := func(start, stop int) protocol.TerminalHistoryChunk {
 		return protocol.TerminalHistoryChunk{Start: uint64(start), End: uint64(stop), Columns: 40, Rows: 6, Data: []byte(text[start:stop])}
