@@ -119,6 +119,8 @@ type leaseFacts struct {
 	HostHeader       string    `json:"host_header"`
 	// Served: every edge a visitor may reach serves the route.
 	Served bool `json:"served"`
+	// Domains: it has, or had, custom domains.
+	Domains bool `json:"domains"`
 }
 
 // describe adds the lease to the view of its tunnel, whose summary becomes the lease's state.

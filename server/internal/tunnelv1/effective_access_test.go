@@ -17,7 +17,7 @@ type gatedTunnelRepository struct {
 	gated map[string]bool
 }
 
-func (g gatedTunnelRepository) ViewFacts(_ context.Context, _ string, ids []string) (ViewFacts, error) {
+func (g gatedTunnelRepository) ViewFacts(_ context.Context, _, ids []string) (ViewFacts, error) {
 	out := map[string]bool{}
 	for _, id := range ids {
 		out[id] = g.gated[id]
@@ -60,7 +60,7 @@ func TestTunnelViewsCarryTheEffectiveAccess(t *testing.T) {
 
 type attachedTunnelRepository struct{ *fakeTunnelRepository }
 
-func (attachedTunnelRepository) ViewFacts(_ context.Context, _ string, ids []string) (ViewFacts, error) {
+func (attachedTunnelRepository) ViewFacts(_ context.Context, _, ids []string) (ViewFacts, error) {
 	return ViewFacts{AttachedTeams: map[string][]string{ids[0]: {"team_a"}}}, nil
 }
 

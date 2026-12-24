@@ -318,11 +318,8 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		for lifetime, id := range map[string]string{"temporary": in.leased, "lasting": in.tunnel} {
 			filtered := workspace.WithInventoryFilters(c.ctx, workspace.InventoryFilters{Lifetime: lifetime})
 			found, err := tunnels.List(filtered, user, nil, 1)
-			if err != nil || len(found) != min(c.items, 1) || c.items == 1 && found[0].ID != id {
-				t.Errorf("%s: %s tunnels %+v %v", c.name, lifetime, found, err)
-			}
-			if n, err := tunnels.Count(filtered, user); err != nil || n != c.items {
-				t.Errorf("%s: %d %s tunnels %v, want %d", c.name, n, lifetime, err, c.items)
+			if err != nil || len(found.Rows) != min(c.items, 1) || c.items == 1 && found.Rows[0].ID != id || found.Total != c.items {
+				t.Errorf("%s: %s tunnels %+v %v, want %d", c.name, lifetime, found, err, c.items)
 			}
 		}
 		if list, err := recorded.List(c.ctx, user, "personal", recordings.Filter{}); err != nil || int(list.Total) != c.recs || len(list.Recordings) != c.recs {

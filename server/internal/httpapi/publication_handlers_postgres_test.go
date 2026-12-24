@@ -120,7 +120,7 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 		Items      []item
 		NextCursor string `json:"next_cursor"`
 		Total      int
-		Counts     tunnelCounts
+		Counts     tunnelv1.TunnelCounts
 	}
 	get := func(user, path string, query url.Values) (int, page) {
 		t.Helper()
@@ -188,10 +188,12 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 				return (filter.Get("machine_id") == "" || strings.Contains(i.ID, "_b")) &&
 					(filter.Get("q") == "" || filter.Get("q") == "-t1" && i.Lease == nil && strings.HasPrefix(i.ID[len("tun_a"+x):], "1"))
 			}
-			var counts tunnelCounts
+			var counts tunnelv1.TunnelCounts
 			for _, i := range every {
-				if fits(i) {
-					*map[string]*int{"live": &counts.Live, "paused": &counts.Paused, "ended": &counts.Ended}[stateOf(i)]++
+				if fits(i) && stateOf(i) == "live" {
+					counts.Live++
+				} else if fits(i) && stateOf(i) == "paused" {
+					counts.Paused++
 				}
 			}
 			for _, state := range []string{"", "live", "paused", "ended"} {

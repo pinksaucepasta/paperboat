@@ -1066,7 +1066,7 @@ function answer(path, url, scenario, wrote) {
       const wanted = url.searchParams.get("state")
       return {
         ...paged(wanted ? groups[wanted] : [...groups.live, ...groups.paused], url),
-        counts: { live: groups.live.length, paused: groups.paused.length, ended: groups.ended.length },
+        counts: { live: groups.live.length, paused: groups.paused.length },
       }
     }
     case "terminal-sessions": {

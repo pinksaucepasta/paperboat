@@ -35,6 +35,8 @@ export const queryKeys = {
   tunnelsPage: (workspace: string, options: object) => ["tunnels", workspace, "page", options],
   /** A page of tunnels; `options` as publicationsQuery takes them (lib/tunnels.ts). */
   publications: (workspace: string, options: PublicationFilters) => ["tunnels", workspace, "all", options],
+  /** How many tunnels ended; `options` as endedTunnelsQuery takes them (lib/tunnels.ts). */
+  endedTunnels: (workspace: string, options: object) => ["tunnels", workspace, "ended", options],
   /** A config-sync status page; `options` as configStatusQuery takes them (lib/config-sync.ts). */
   configStatus: (options: { workspace: string; q?: string; state?: string; machine?: string; page?: number }) => ["config-sync", options],
   configRepositories: (page: number) => ["config-sync", "repositories", page] as const,

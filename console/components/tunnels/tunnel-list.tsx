@@ -6,7 +6,16 @@ import { useDeferredValue } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { formatCount } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
-import { hostOf, isWebAddress, originLabel, publicationsQuery, isTemporary, tunnelAddress, type Tunnel } from "@/lib/tunnels"
+import {
+  endedTunnelsQuery,
+  hostOf,
+  isTemporary,
+  isWebAddress,
+  originLabel,
+  publicationsQuery,
+  tunnelAddress,
+  type Tunnel,
+} from "@/lib/tunnels"
 import { usePageParam } from "@/lib/use-page-param"
 import { useLastCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
@@ -81,8 +90,12 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
     }),
     enabled: Boolean(workspace),
   })
+  const { data: ended, isPending: endedPending } = useApiQuery({
+    ...endedTunnelsQuery({ workspace: workspace?.id ?? "", q, machine: scope ?? undefined }),
+    enabled: Boolean(workspace),
+  })
   const shown = query.data?.items ?? []
-  const counts = query.data?.counts
+  const counts: Partial<Record<State, number>> = { ...query.data?.counts, ended }
   const filtered = Boolean(q || state)
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
@@ -91,7 +104,10 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
     query.data && !q ? shown.length : undefined,
   )
   // Whether there was nothing at all last time, ended ones included: then the page loads as its empty state.
-  const everything = counts && counts.live + counts.paused + counts.ended
+  const current = query.data && query.data.counts.live + query.data.counts.paused
+  const everything = current === 0 ? ended : current
+  // Nothing runs, and whether anything ended is not known yet: the list or its empty state.
+  const undecided = !filtered && current === 0 && endedPending
   const lastEmpty = useLastCount(
     `tunnels-empty:${workspaceId}:${scope ?? ""}`,
     filtered || everything === undefined ? undefined : Number(everything === 0),
@@ -116,7 +132,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
       <EmptyContent>{newButton}</EmptyContent>
     </Empty>
   )
-  if (!filtered && (everything === undefined ? query.isPending && lastEmpty === 1 : everything === 0)) return empty
+  if (!filtered && (everything === undefined ? (query.isPending || undecided) && lastEmpty === 1 : everything === 0)) return empty
 
   const list = (
     <section className="flex flex-col gap-3">
@@ -130,17 +146,18 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
             options: Object.fromEntries(
               Object.entries(states).map(([id, title]) => [
                 id,
-                counts ? `${title} ${formatCount(counts[id as State])}` : title,
+                counts[id as State] === undefined ? title : `${title} ${formatCount(counts[id as State]!)}`,
               ]),
             ),
             onChange: (next) => setState(next ?? ""),
           },
         ]}
       >
-        {counts && (
-          <span data-tunnel-counts className="text-xs whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden">
-            {formatCount(counts.live)} live{counts.paused > 0 && ` · ${formatCount(counts.paused)} paused`} ·{" "}
-            {formatCount(counts.ended)} ended
+        {query.data && (
+          <span data-tunnel-counts className="min-w-52 text-xs whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden">
+            {formatCount(query.data.counts.live)} live
+            {query.data.counts.paused > 0 && ` · ${formatCount(query.data.counts.paused)} paused`}
+            {ended !== undefined && ` · ${formatCount(ended)} ended`}
           </span>
         )}
         {newButton}
@@ -166,7 +183,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               <th aria-label="Actions" />
             </ListHead>
           <tbody className="divide-y divide-divider border-b border-divider">
-            {query.isPending ? (
+            {query.isPending || undecided ? (
               <TableRowsSkeleton
                 rows={lastRows ?? 5}
                 list="tunnels:{workspace}:{machine}:"
@@ -192,8 +209,8 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
           <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
         )}
         {query.isError && <LoadError what="tunnels" error={query.error} retry={() => query.refetch()} />}
-        {query.isSuccess && shown.length === 0 && (
-          <NoRows q={q} state={state} ended={counts?.ended ?? 0} showEnded={() => setState("ended")} />
+        {query.isSuccess && !undecided && shown.length === 0 && (
+          <NoRows q={q} state={state} ended={ended} showEnded={() => setState("ended")} />
         )}
       </div>
     </section>
@@ -216,15 +233,16 @@ function NoRows({
 }: {
   q: string
   state: State | ""
-  ended: number
+  /** Unknown until its own request answers, or when that failed. */
+  ended?: number
   showEnded: () => void
 }) {
   return (
     <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground">
       <p>{q ? `No tunnels match “${q}”` : state ? `No ${state} tunnels` : "No tunnels running"}</p>
-      {!state && ended > 0 && (
+      {!state && ended !== 0 && (
         <Button variant="outline" onClick={showEnded}>
-          Show {formatCount(ended)} ended
+          Show {ended === undefined ? "" : `${formatCount(ended)} `}ended
         </Button>
       )}
     </div>
