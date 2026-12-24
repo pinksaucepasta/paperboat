@@ -56,8 +56,8 @@ func TestEngineTunnelRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 	})
 	service, edge := startConnectedRuntimeCarrierWith(t, ctx, time.Now().Add(time.Hour), func() int { return http.StatusOK },
-		func(a *admission) { a.EndpointsServed, a.TunnelEndpointsServed = true, true }, tunnels)
-	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}}
+		func(a *admission) { a.TunnelEndpointsServed = true }, tunnels)
+	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -192,8 +192,8 @@ func TestEngineTunnelServesPublicTCPAndRefusesPlainStreamsOnPrivateTunnels(t *te
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 	})
 	service, edge := startConnectedRuntimeCarrierWith(t, ctx, time.Now().Add(time.Hour), func() int { return http.StatusOK },
-		func(a *admission) { a.EndpointsServed, a.TunnelEndpointsServed = true, true }, tunnels)
-	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}}
+		func(a *admission) { a.TunnelEndpointsServed = true }, tunnels)
+	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -277,8 +277,8 @@ func TestEngineTunnelReportsAStoppedOriginAsUnreachable(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("{}")), Request: request}, nil
 	})
 	service, _ := startConnectedRuntimeCarrierWith(t, ctx, time.Now().Add(time.Hour), func() int { return http.StatusOK },
-		func(a *admission) { a.EndpointsServed, a.TunnelEndpointsServed = true, true }, server)
-	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, originInterval: 20 * time.Millisecond}
+		func(a *admission) { a.TunnelEndpointsServed = true }, server)
+	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil), originInterval: 20 * time.Millisecond}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -325,9 +325,9 @@ func TestEngineTunnelReportsAnOriginRedirectLoop(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("{}")), Request: request}, nil
 	})
 	service, _ := startConnectedRuntimeCarrierWith(t, ctx, time.Now().Add(time.Hour), func() int { return http.StatusOK },
-		func(a *admission) { a.EndpointsServed, a.TunnelEndpointsServed = true, true }, server)
+		func(a *admission) { a.TunnelEndpointsServed = true }, server)
 	transport := &tunnelmanager.OriginHTTPTransport{}
-	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: transport}, Prober: tunnelmanager.NetworkOriginProber{}}
+	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: transport}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -839,7 +839,7 @@ func TestRuntimeCarrierConnectsWhileAnotherEdgeCandidateIsUnresponsive(t *testin
 }
 
 // PLAN 3a: the agent advertises that it serves endpoint routes on its runtime carriers, and uses
-// the engine for temporary tunnels only when the server says every edge of the attachment admits them.
+// the engine for its tunnels only when the server says every edge of the attachment admits them.
 func TestRuntimeAttachmentAdvertisesEndpointsAndReadsWhetherEdgesServeThem(t *testing.T) {
 	var sent struct {
 		Capabilities []string `json:"capabilities"`
@@ -850,7 +850,7 @@ func TestRuntimeAttachmentAdvertisesEndpointsAndReadsWhetherEdgesServeThem(t *te
 		if err := json.Unmarshal(raw, &sent); err != nil {
 			t.Fatal(err)
 		}
-		document := admission{Schema: "paperboat.runtime-carrier/v1", RouteKind: "runtime_https_wss", ExpiresAt: time.Now().Add(time.Hour), EndpointsServed: served,
+		document := admission{Schema: "paperboat.runtime-carrier/v1", RouteKind: "runtime_https_wss", ExpiresAt: time.Now().Add(time.Hour), TunnelEndpointsServed: served,
 			Binding: binding{HostID: "machine-test", InstallationGeneration: 1, ProcessGeneration: 1, RouteID: "route-test", SessionID: "session-test"}}
 		payload, _ := json.Marshal(struct {
 			Data admission `json:"data"`
@@ -867,37 +867,9 @@ func TestRuntimeAttachmentAdvertisesEndpointsAndReadsWhetherEdgesServeThem(t *te
 		if len(sent.Capabilities) != 2 || sent.Capabilities[0] != "endpoints" || sent.Capabilities[1] != "tunnel_endpoints" {
 			t.Fatalf("attachment request capabilities = %v", sent.Capabilities)
 		}
-		if out.EndpointsServed != want {
-			t.Fatalf("endpoints_served = %v, want %v", out.EndpointsServed, want)
+		if out.TunnelEndpointsServed != want {
+			t.Fatalf("tunnel_endpoints_served = %v, want %v", out.TunnelEndpointsServed, want)
 		}
-	}
-}
-
-// F7-04: a background temporary tunnel resumed right after a host restart must not choose its carrier
-// before the agent's first attachment answer says whether the edges serve endpoint routes.
-func TestEndpointsServedWaitsForTheFirstAttachmentAnswer(t *testing.T) {
-	service := newRuntimeAttachmentTestService(t, roundTripperFunc(func(*http.Request) (*http.Response, error) {
-		return nil, errors.New("unused")
-	}))
-	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	if service.EndpointsServed(short) {
-		t.Fatal("served reported before any attachment answer")
-	}
-	result := make(chan bool, 1)
-	go func() { result <- service.EndpointsServed(t.Context()) }()
-	time.Sleep(50 * time.Millisecond)
-	service.hubsMu.Lock()
-	service.served = true
-	service.hubsMu.Unlock()
-	service.answeredOnce.Do(func() { close(service.answered) })
-	select {
-	case served := <-result:
-		if !served {
-			t.Fatal("waiting caller got false after the answer said served")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("waiting caller not released by the first answer")
 	}
 }
 

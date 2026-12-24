@@ -345,9 +345,9 @@ func TestEdgeGoawayKeepsAHeldTunnelConnectionAndServesTheNextOnTheReplacement(t 
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 	})
 	h := startRuntimeCarrier(t, ctx, runtimeCarrierOptions{expiry: time.Now().Add(time.Hour), status: func() int { return http.StatusOK }, other: tunnels,
-		tweak: func(a *admission) { a.EndpointsServed, a.TunnelEndpointsServed = true, true }})
+		tweak: func(a *admission) { a.TunnelEndpointsServed = true }})
 	old := nextEdge(t, h, 5*time.Second)
-	engine := &EngineTunnels{Service: h.service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}}
+	engine := &EngineTunnels{Service: h.service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

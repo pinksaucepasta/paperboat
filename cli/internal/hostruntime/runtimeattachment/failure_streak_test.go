@@ -47,7 +47,7 @@ func TestEngineTunnelFailuresAreReportedOncePerStreak(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"data": map[string]any{"tunnels": list}})
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 	}))
-	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}}
+	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
 	defer engine.stopAll()
 	var fetch engineFetch
 	for range 1000 {
