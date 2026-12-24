@@ -27,7 +27,7 @@ import { useMachineQuery } from "@/components/machine-query"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
-import { BouncingLogo } from "@/components/bouncing-logo"
+import { PaperboatCard } from "@/components/paperboat-card"
 import { StripedPanel } from "@/components/striped-panel"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
 import { BarChartFrame } from "@/components/bar-chart"
@@ -74,8 +74,8 @@ export function UsageLimits() {
           {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
         </Card>
       ) : (
-        // A server without billing has nothing to say here. Until its list is read, the card is only its place.
-        <StripedPanel className="min-h-37.5">{features && <BouncingLogo />}</StripedPanel>
+        // A server without billing has no included traffic. Until its list is read, the card is only its place.
+        features ? <PaperboatCard /> : <StripedPanel className="min-h-37.5" />
       )}
       <Card
         label="Bandwidth"
