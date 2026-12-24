@@ -45,7 +45,12 @@ async function run(name, options) {
     await page.locator(".terminal-host textarea").first().waitFor({ state: "attached" })
   }
   const item = (text, role = "menuitem") => page.getByRole(role, { name: text, exact: true })
-  const menu = () => page.getByRole("button", { name: "Theme", exact: true }).click()
+  // On a phone the themes are inside More.
+  const menu = async () => {
+    if (!options.isMobile) return page.getByRole("button", { name: "Theme", exact: true }).click()
+    await page.getByRole("button", { name: "More", exact: true }).click()
+    await item("Theme").click()
+  }
   const step = async (what, test) => {
     try {
       const result = await test()
@@ -98,6 +103,7 @@ async function run(name, options) {
     await item("Dracula", "menuitemradio").click()
     await item("Use everywhere").click()
     for (let tries = 0; tries < 20 && (await saved()) !== "dracula"; tries++) await page.waitForTimeout(100)
+    await page.waitForFunction(() => localStorage.getItem("paperboat:terminal-theme") === null)
     return (await saved()) === "dracula" || (await saved())
   })
   await step("an open terminal follows a default changed elsewhere", async () => {

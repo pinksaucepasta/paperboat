@@ -18,13 +18,13 @@ function worker() {
   const connections = new Map()
   // The page has a program write something, such as a window title.
   new BroadcastChannel("stub-program").onmessage = ({ data }) => {
-    for (const connection of connections.values()) if (connection.terminal === data.terminal) output(connection, data.text)
+    for (const connection of connections.values()) if (connection.terminal === data.terminal) output(connection, data.text, 1)
   }
-  const output = (connection, text) => {
+  const output = (connection, text, channel = 2) => {
     const data = new TextEncoder().encode(text)
     const start_sequence = String(connection.sequence)
     connection.sequence += data.length
-    send(connection, { type: "output", channel: 2, data, start_sequence, next_sequence: String(connection.sequence) })
+    send(connection, { type: "output", channel, data, start_sequence, next_sequence: String(connection.sequence) })
   }
   let last = 0
   const send = (connection, event) =>
@@ -428,6 +428,7 @@ async function narrow() {
     expect(JSON.stringify(controls) === '["Terminals","Share","More"]', controls)
     await bar.getByText("api server").waitFor()
     await page.getByRole("button", { name: "More" }).click()
+    await page.getByRole("menuitem").first().waitFor()
     const entries = await page.getByRole("menuitem").allInnerTexts()
     expect(JSON.stringify(entries) === '["Start recording","Search","Upload files","Theme","People (0)","Close terminal"]', entries)
     if (out) await page.screenshot({ path: `${out}/light-390-more.png` })

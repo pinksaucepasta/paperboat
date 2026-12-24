@@ -67,10 +67,11 @@ export function TerminalThemeChoices() {
   // The account's default is this browser's theme from then on, so a later change of it shows here too.
   const useEverywhere = () => {
     if (choice === null) return
-    save.mutate(choice, {
-      onSuccess: () => choose(null),
-      onError: (error) => errorToast("The theme could not be saved", error),
-    })
+    // The promise, not mutate's own callbacks: the menu closes with the click, and those end with it.
+    save.mutateAsync(choice).then(
+      () => choose(null),
+      (error) => errorToast("The theme could not be saved", error),
+    )
   }
   return (
     <>
