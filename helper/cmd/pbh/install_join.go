@@ -73,30 +73,26 @@ func joinError(err error) error {
 		return commandError(refused.Message)
 	}
 	if err != nil {
-		return withMessage("could not ask Paperboat about this install line; check this server's network and run the line again", err)
+		return withMessage("could not ask Paperboat about this install line; check this node's network and run the line again", err)
 	}
 	return nil
 }
 
 // prepareJoin asks where the server goes and sets that as the installation's region and name, with both roles: the console chooses
-// what runs. An earlier try with the same line keeps its identity, one that was meant for something else is dropped. A machine that
-// is added already is only upgraded.
+// what runs. An earlier try with the same line keeps its identity, one that was meant for something else is dropped. A machine that is a
+// node already is added to the workspace of the line too, and upgraded.
 func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSet, dir string) error {
 	chosen := false
 	fs.Visit(func(f *flag.Flag) { chosen = chosen || f.Name == "relay" || f.Name == "edge" || f.Name == "both" })
 	if chosen {
-		return usage("this install line takes no --relay, --edge or --both: choose what the server runs in the console")
+		return usage("this install line takes no --relay, --edge or --both: choose what the node runs in the console")
 	}
 	added, err := selfhost.RuntimeReady(dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if added {
-		var refused containers.ResponseError
-		if _, err := containers.InstallationEpochs(ctx, dir); errors.As(err, &refused) && refused.Status == 401 {
-			return commandError("this machine was removed from Paperboat. Run `sudo pbh uninstall --remove-data`, then the install line again")
-		}
-		return nil
+		return joinError(joiner.AddHere(ctx, dir))
 	}
 	target, err := joiner.Target(ctx)
 	if err != nil {
@@ -122,7 +118,7 @@ func completeJoin(ctx context.Context, add func(ctx context.Context, address, co
 	if err != nil && !errors.Is(err, selfhost.ErrClaimed) {
 		return err
 	}
-	fmt.Fprintln(out, "Adding this server to Paperboat.")
+	fmt.Fprintln(out, "Adding this node to Paperboat.")
 	said := ""
 	for {
 		if err == nil {

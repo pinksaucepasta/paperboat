@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { errorHref, machineHref, regionHref, teamHref, userHref } from "@/components/links"
-import { SearchButton } from "@/components/search-button"
-import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { SearchAside, SearchDialog, SearchList, SearchRow } from "@/components/search-dialog"
+import { Command, CommandGroup, CommandInput } from "@/components/ui/command"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, useOperator, type Data } from "@/lib/api"
 import { pagesFor } from "@/lib/sections"
@@ -24,25 +24,23 @@ const kinds: { kind: Found["kind"]; title: string; href: (found: Found) => strin
 export function CommandSearch() {
   const [open, setOpen] = useState(false)
   return (
-    <>
-      <SearchButton onOpen={() => setOpen(true)} onShortcut={() => setOpen((current) => !current)} />
-      <CommandDialog open={open} onOpenChange={setOpen} title="Search" description="Opens a user, team, machine, tunnel, error, region or page" className="top-[12vh] sm:max-w-lg">
-        {open && <Results close={() => setOpen(false)} />}
-      </CommandDialog>
-    </>
+    <SearchDialog open={open} onOpenChange={setOpen} description="Opens a user, team, machine, tunnel, error, region or page">
+      <Results close={() => setOpen(false)} />
+    </SearchDialog>
   )
 }
 
 function Results({ close }: { close: () => void }) {
   const router = useRouter()
-  const role = useOperator()?.role
+  const operator = useOperator()
+  const role = operator?.role
   const [search, setSearch] = useState("")
   const typed = search.trim()
   const q = useDebounced(typed, 200)
   // One letter finds everything, so the server answers from two.
   const found = useApiQuery<Data<"/v1/admin/search">>(["search", q], q.length > 1 ? `/v1/admin/search?q=${encodeURIComponent(q)}` : null)
   const results = q.length > 1 ? (found.data?.results ?? []) : []
-  const pages = role ? pagesFor(role).filter((page) => page.title.toLowerCase().includes(typed.toLowerCase())) : []
+  const pages = role ? pagesFor(role, operator?.features).filter((page) => page.title.toLowerCase().includes(typed.toLowerCase())) : []
   const groups = [
     ...kinds.map(({ kind, title, href }) => ({
       title,
@@ -53,14 +51,13 @@ function Results({ close }: { close: () => void }) {
   return (
     <Command shouldFilter={false} loop>
       <CommandInput autoFocus placeholder="Email, name, id, address or IP" value={search} onValueChange={setSearch} />
-      <CommandList className="max-h-[60vh]">
-        <CommandEmpty>{typed !== q || found.isFetching ? "Searching…" : "No match."}</CommandEmpty>
+      <SearchList searching={typed !== q || found.isFetching}>
         {groups.map(
           ({ title, items }) =>
             items.length > 0 && (
               <CommandGroup key={title} heading={title}>
                 {items.map((item) => (
-                  <CommandItem
+                  <SearchRow
                     key={item.key}
                     value={`${title}:${item.key}`}
                     onSelect={() => {
@@ -69,8 +66,8 @@ function Results({ close }: { close: () => void }) {
                     }}
                   >
                     <span className="min-w-0 truncate">{item.title}</span>
-                    {item.detail && item.detail !== item.title && <span className="ml-auto max-w-[50%] truncate text-xs text-muted-foreground">{item.detail}</span>}
-                  </CommandItem>
+                    {item.detail !== item.title && <SearchAside>{item.detail}</SearchAside>}
+                  </SearchRow>
                 ))}
               </CommandGroup>
             ),
@@ -80,7 +77,7 @@ function Results({ close }: { close: () => void }) {
             Couldn’t search. Try again.
           </p>
         )}
-      </CommandList>
+      </SearchList>
     </Command>
   )
 }

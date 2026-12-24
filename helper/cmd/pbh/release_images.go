@@ -1,12 +1,12 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
@@ -15,19 +15,19 @@ import (
 var releaseImagesFile = filepath.Join(defaultBinaries, releaseindex.ImagesFile)
 
 // releaseImages fills every image that no flag named from this release's list, so what runs is exactly what the release signed.
-// A pbh built without a package has no list: the caller refuses the image that is still missing.
+// An image that a flag names must be named by its content too: nothing signed says what a tag is.
 func releaseImages(images map[string]*string) error {
 	missing := false
-	for _, image := range images {
+	for part, image := range images {
+		if *image != "" && !containers.Pinned(*image) {
+			return commandError(fmt.Sprintf("the %s image %s is named by a tag, which can be moved. Name its content: NAME@sha256:… (docker buildx imagetools inspect NAME:TAG shows it), or for an image that is only on this machine its ID (docker image inspect --format '{{.Id}}' NAME:TAG)", part, *image))
+		}
 		missing = missing || *image == ""
 	}
 	if !missing {
 		return nil
 	}
 	list, err := readReleaseImages()
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
@@ -42,7 +42,7 @@ func releaseImages(images map[string]*string) error {
 func readReleaseImages() (releaseindex.Images, error) {
 	data, err := os.ReadFile(releaseImagesFile)
 	if err != nil {
-		return releaseindex.Images{}, err
+		return releaseindex.Images{}, withMessage("this pbh has no list of its images beside it ("+releaseImagesFile+"); install pbh again with the release installer, nothing was changed", err)
 	}
 	list, err := releaseindex.ParseImages(data, version)
 	if err != nil {
@@ -59,7 +59,7 @@ func namedServerImage(name string) (string, error) {
 	}
 	list, err := readReleaseImages()
 	if err != nil {
-		return "", withMessage("this pbh has no list of images; install it with the release installer", err)
+		return "", err
 	}
 	for _, part := range []string{"server", "server-ee"} {
 		if ref := list.Images[part]; ref != "" && imageName(ref) == name {

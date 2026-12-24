@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,7 +81,8 @@ func (s *Service) returned(ctx context.Context, tx *db.Tx) error {
 		return err
 	}
 	for _, p := range r.steps {
-		if p.state != "skipped" {
+		// The version that failed in its region is not for it either, until somebody tries the region again.
+		if p.state != "skipped" || slices.ContainsFunc(r.steps, func(q step) bool { return q.state == "failed" && q.part == p.part && q.region == p.region }) {
 			continue
 		}
 		on, _, err := s.seen(ctx, tx, p)

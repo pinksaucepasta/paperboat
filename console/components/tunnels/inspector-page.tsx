@@ -368,7 +368,7 @@ function Inspector({
           title="Capture is off"
           detail={
             channel.canReplay
-              ? `Requests are kept in memory on ${machine}, for up to 24 hours. Paperboat’s servers never store them.`
+              ? `Requests are kept in memory on ${machine}, for up to 24 hours. No server stores them.`
               : `Ask the ${kind}’s owner to turn on capture.`
           }
         >

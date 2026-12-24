@@ -182,7 +182,7 @@ func TestDigestMismatchLeavesInstalledBinaryUntouched(t *testing.T) {
 	}
 	entries, _ := os.ReadDir(statedir.UpdateDir())
 	for _, entry := range entries {
-		if entry.Name() != "last.json" {
+		if entry.Name() != "last.json" && entry.Name() != serverName {
 			t.Fatalf("left %s in the update dir", entry.Name())
 		}
 	}

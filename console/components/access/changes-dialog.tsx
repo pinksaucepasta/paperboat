@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { actionLabels, personName, PolicyError, type AccessChange, type Policy, type Validation } from "@/lib/policy"
 import { ensureRecordingKey, recordingKeyQuery, recordingMessage, recordsSessions } from "@/lib/recordings"
 import { toast } from "sonner"
+import { FieldName } from "@/components/fields"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
@@ -100,9 +101,7 @@ export function ChangesDialog({
         )}
         <div className="border-t border-divider pt-4">
           <Field className="gap-1.5">
-            <FieldLabel htmlFor="policy-message" className="flex justify-between">
-              Message <span className="font-normal text-muted-foreground">Optional</span>
-            </FieldLabel>
+            <FieldName htmlFor="policy-message" optional>Message</FieldName>
             <Input
               id="policy-message"
               value={message}

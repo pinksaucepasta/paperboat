@@ -53,7 +53,7 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import { copyText } from "@/lib/clipboard"
+import { CopyButton, useCopy } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Choice } from "@/components/choice"
 import { AccessList } from "@/components/access-list"
@@ -64,20 +64,6 @@ const expiryLabels: Record<Expiry, string> = { 3600: "1 hour", 28800: "8 hours",
 
 export function codeIsLive(access: CodeAccess | undefined, now: number) {
   return !!access?.enabled && !!access.expires_at && Date.parse(access.expires_at) > now
-}
-
-export function useCopy() {
-  const [copied, setCopied] = useState<string | null>(null)
-  return {
-    copied,
-    copy: (key: string, text: string, message?: string) =>
-      void copyText(text).then((done) => {
-        if (!done) return void toast.error("Couldn’t copy", { description: "Select it and copy it yourself." })
-        setCopied(key)
-        if (message) toast.success(message)
-        setTimeout(() => setCopied((current) => (current === key ? null : current)), 1500)
-      }),
-  }
 }
 
 /**
@@ -335,7 +321,6 @@ function JoiningInfo({
   const live = codeIsLive(access, now)
   const code = useKnownCode(session.id, access)
   const [expiresIn, setExpiresIn] = useState<Expiry>(28800)
-  const { copied, copy } = useCopy()
 
   const change = useMutation({
     mutationFn: (next: { reset?: boolean; role?: CodeAccess["role"]; expiresIn?: Expiry; confirm?: boolean }) => {
@@ -381,20 +366,13 @@ function JoiningInfo({
   const hours = live ? Math.round((Date.parse(access.expires_at!) - now) / 3_600_000) : 0
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-surface px-4 py-3">
-      <CopyField
-        label="Link"
-        value={terminalLink(session.id, true)}
-        copied={copied === "link"}
-        onCopy={() => copy("link", terminalLink(session.id, true))}
-      />
+      <CopyField label="Link" value={terminalLink(session.id, true)} />
       <div className="flex h-10 min-w-0 items-center gap-3">
         <span className="w-10 shrink-0 text-xs text-muted-foreground">Code</span>
         {code && live ? (
           <>
             <span className="min-w-0 flex-1 truncate font-mono text-lg tracking-[0.2em]">{code}</span>
-            <Button size="icon-sm" variant="ghost" aria-label="Copy code" onClick={() => copy("code", code)}>
-              {copied === "code" ? <CheckIcon /> : <CopyIcon />}
-            </Button>
+            <CopyButton value={code} label="Copy code" />
           </>
         ) : change.isError ? (
           <span className="min-w-0 flex-1 truncate text-xs text-destructive">
@@ -453,41 +431,27 @@ function JoiningInfo({
   )
 }
 
-function CopyField({
-  label,
-  value,
-  copied,
-  onCopy,
-}: {
-  label: string
-  value: string
-  copied: boolean
-  onCopy: () => void
-}) {
+function CopyField({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex h-8 min-w-0 items-center gap-3">
       <span className="w-10 shrink-0 text-xs text-muted-foreground">{label}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-xs">{value}</span>
-      <Button size="icon-sm" variant="ghost" aria-label={`Copy ${label.toLowerCase()}`} onClick={onCopy}>
-        {copied ? <CheckIcon /> : <CopyIcon />}
-      </Button>
+      <CopyButton value={value} label={`Copy ${label.toLowerCase()}`} />
     </div>
   )
 }
 
 /** The dialog's one main action. With `access` anyone may join, so the invite carries the code; named people and teams sign in, so the link is all they need. */
 function InviteButton({ session, access, now }: { session: TerminalSession; access?: CodeAccess; now: number }) {
-  const { copied, copy } = useCopy()
   const code = useKnownCode(session.id, access)
+  const { copied, copy } = useCopy(access ? inviteText(session, code, access.expires_at) : inviteText(session), "Invite copied")
   return (
     <Button
       size="lg"
       disabled={access && (!code || !codeIsLive(access, now))}
-      onClick={() =>
-        copy("invite", access ? inviteText(session, code, access.expires_at) : inviteText(session), "Invite copied")
-      }
+      onClick={copy}
     >
-      {copied === "invite" ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+      {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
       Copy invite
     </Button>
   )

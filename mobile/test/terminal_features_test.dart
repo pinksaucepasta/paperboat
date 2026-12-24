@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperboat/core/events.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/terminal/extra_key_defs.dart';
@@ -217,6 +218,33 @@ void main() {
         'links',
         'open http://b.test/old',
       ]);
+    });
+
+    testWidgets('search marks matches, counts them and ends on close', (
+      tester,
+    ) async {
+      await openTerminal(tester);
+      await openMenu(tester, 'Search');
+      await tester.enterText(find.byType(TextField), 'err');
+      await settle(tester);
+      expect(find.text('1 of 3'), findsOneWidget);
+      await tester.tap(find.byTooltip('Previous match'));
+      await tester.enterText(find.byType(TextField), 'gone');
+      await settle(tester);
+      expect(find.text('No matches'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close search'));
+      await settle(tester);
+      expect(find.byType(TextField), findsNothing);
+      expect(
+        terminalControllers['h1']!.calls,
+        containsAllInOrder([
+          'search err 0',
+          'search err 1',
+          'search gone 0',
+          'search  0',
+          'focus',
+        ]),
+      );
     });
 
     testWidgets('links on screen says so when there are none', (tester) async {
@@ -447,32 +475,84 @@ void main() {
 
       await tester.tap(find.widgetWithText(SwitchListTile, 'Vibrate'));
       await tester.tap(find.widgetWithText(SwitchListTile, 'Notification'));
-      await tester.tap(
-        find.widgetWithText(SwitchListTile, 'Volume keys change text size'),
+      final volume = find.widgetWithText(
+        SwitchListTile,
+        'Volume keys change text size',
       );
+      await tester.ensureVisible(volume);
+      await settle(tester);
+      await tester.tap(volume);
       await settle(tester);
       expect(models.terminalPrefs.bell.vibrate, isFalse);
       expect(models.terminalPrefs.bell.notify, isTrue);
       expect(models.terminalPrefs.volumeKeys, isFalse);
     });
 
-    testWidgets('a theme is picked in terminal settings', (tester) async {
+    testWidgets('terminal settings pick the account\'s theme', (tester) async {
       final models = await openTerminal(tester);
+      final core = models.core as FakeCore;
       await openMenu(tester, 'Terminal settings');
-      expect(find.text('Automatic: Paperboat Light'), findsOneWidget);
+      expect(find.text('Account default: Automatic'), findsOneWidget);
       await tester.tap(find.text('Theme'));
       await settle(tester);
       await tester.tap(find.text('Dracula'));
       await settle(tester);
+      expect(core.calls, contains('terminal.setTheme dracula'));
       expect(models.terminalPrefs.themeId, 'dracula');
-      expect(find.text('Dracula'), findsOneWidget);
+      expect(find.text('Account default: Dracula'), findsOneWidget);
+      expect(find.text('Use account default'), findsNothing);
+
+      // A theme of this phone's own is said there, with the way back.
+      models.terminalPrefs.setOwnTheme('nord');
+      await settle(tester);
+      expect(find.text('This phone uses Nord'), findsOneWidget);
+      await tester.tap(find.text('Use account default'));
+      await settle(tester);
+      expect(models.terminalPrefs.themeId, 'dracula');
+    });
+
+    testWidgets(
+      'a theme picked in the terminal is this phone\'s until it is used everywhere',
+      (tester) async {
+        final models = await openTerminal(tester);
+        final core = models.core as FakeCore;
+        final prefs = models.terminalPrefs;
+        await openMenu(tester, 'Theme');
+        await tester.tap(find.text('Paperboat Dark'));
+        await settle(tester);
+        expect(prefs.ownTheme, 'paperboat-dark');
+        expect(core.accountTheme, 'automatic');
+        await tester.tap(find.text('Use account default'));
+        await settle(tester);
+        expect(prefs.ownTheme, isNull);
+
+        await tester.tap(find.text('Paperboat Dark'));
+        await settle(tester);
+        await tester.tap(find.text('Use everywhere'));
+        await settle(tester);
+        expect(core.accountTheme, 'paperboat-dark');
+        expect(prefs.ownTheme, isNull);
+        expect(prefs.themeId, 'paperboat-dark');
+      },
+    );
+
+    testWidgets('a theme changed in the console shows here at once', (
+      tester,
+    ) async {
+      final models = await openTerminal(tester);
+      final core = models.core as FakeCore..accountTheme = 'nord';
+      core.emit(const DataChangedEvent({'preferences'}));
+      await settle(tester);
+      expect(models.terminalPrefs.themeId, 'nord');
     });
 
     testWidgets(
       'the theme list is a half-height sheet that opens on the chosen theme',
       (tester) async {
         final models = await openTerminal(tester);
-        models.terminalPrefs.setTheme('solarized-light'); // far down the list
+        models.terminalPrefs.setAccountTheme(
+          'solarized-light',
+        ); // far down the list
         await openMenu(tester, 'Terminal settings');
         await tester.tap(find.text('Theme'));
         await settle(tester);
@@ -517,6 +597,7 @@ void main() {
     ) async {
       final models = await openTerminal(tester);
       await openMenu(tester, 'Terminal settings');
+      await tester.scrollUntilVisible(find.text('Key height'), 200);
       await tester.ensureVisible(find.byType(Slider).last);
       await settle(tester);
       await tester.drag(find.byType(Slider).last, const Offset(400, 0));

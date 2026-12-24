@@ -17,7 +17,7 @@
 #                        grant to that account (fixture); when set, team_exec runs A -> that machine in the team workspace
 #   ssh_b_to_a send_b_to_a env_b_to_a api_auth_b  (opt-in; exec_b_to_a always runs) the same actions driven from B, for the vantage point that hosts B
 #                        (tools/probe/status_run.py). On the probe device (tools/probe/device/README.md) both machines are local: RUN_A and RUN_B, CANARY_A and CANARY_B
-#   Every send removes what it delivered from the receiver's Inbox (~/Paperboat) and any canary marker file there older than 5 minutes
+#   Every send removes what it delivered from the receiver's Inbox and any canary marker file there older than 5 minutes
 #   (a run killed halfway leaves one); only names of the form canary-<digits>-<digits>.txt are ever removed
 #   CANARY_EDGES         every managed edge address (space separated); each must serve the canary tunnel
 #                        directly, so an edge that dropped out of DNS or was null-routed still fails a step.
@@ -43,8 +43,7 @@ tmp=$(mktemp -d); trap 'kill ${ws_pid[@]-} 2>/dev/null; rm -rf "$tmp"' EXIT
 marker="canary-$(date +%s)-$$"
 failed=0
 # Cleanup of the receiver's Inbox, run on the receiving machine (directly, or by the sender through pb exec).
-# shortcut: assumes the default Inbox under ~/Paperboat (Linux canary machines), upgrade when a canary machine runs elsewhere
-sweep='find "$HOME/Paperboat" -type f -name "'$marker'.txt" -delete; find "$HOME/Paperboat" -type f -name "canary-[0-9]*-[0-9]*.txt" -mmin +5 -delete'
+sweep='i=$('$pb' inbox path) || exit 1; find "$i" -type f -name "'$marker'.txt" -delete; find "$i" -type f -name "canary-[0-9]*-[0-9]*.txt" -mmin +5 -delete'
 # The pair each step tests, named in its error: with a ring the same step name tests a different pair on every vantage point.
 declare -A pair=([exec_a_to_b]="$a -> $b" [ssh_a_to_b]="$a -> $b" [send_a_to_b]="$a -> $b" [env_exec]="$a -> $b" [api_auth_a]="$a -> $b"
   [exec_b_to_a]="$b -> $a" [ssh_b_to_a]="$b -> $a" [send_b_to_a]="$b -> $a" [env_b_to_a]="$b -> $a" [api_auth_b]="$b -> $a")

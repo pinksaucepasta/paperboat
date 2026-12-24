@@ -4,7 +4,6 @@ import {
   ArrowClockwiseIcon,
   BroadcastIcon,
   CaretRightIcon,
-  CircleNotchIcon,
   CopyIcon,
   GearSixIcon,
   GlobeIcon,
@@ -29,7 +28,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
-import { toast } from "sonner"
 import { setWorkspace } from "@/lib/workspace"
 import { useDebounced } from "@/hooks/use-debounced"
 import {
@@ -41,32 +39,27 @@ import {
   workspacesQuery,
   type Machine,
 } from "@/lib/api"
-import { copyText } from "@/lib/clipboard"
+import { copyWithToast } from "@/lib/clipboard"
+import { phoneAddress } from "@/lib/machine-addresses"
+import { useMachineDomains } from "@/lib/machine-domains"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
-import { apiTokensPage, navigationGroups } from "@/lib/sections"
+import { useFeatures } from "@/lib/features"
+import { apiTokensPage, navigationGroups, served } from "@/lib/sections"
 import { exitId } from "@/lib/services"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
 import { useHelp } from "@/components/help-links"
 import { openedUrl } from "@/components/list-toolbar"
 import { MachineOptionLabel } from "@/components/machine-status"
-import { SearchButton } from "@/components/search-button"
+import { SearchAside, SearchDialog, SearchList, SearchRow, searchRow } from "@/components/search-dialog"
 import { StatusDot } from "@/components/status-dot"
 import type { PublishDraft } from "@/components/services/publish-dialog"
 import { useSignOut } from "@/components/sign-out"
 import { canHostTerminal, openNewTerminal } from "@/components/terminal/new-terminal"
 import { Time } from "@/components/time"
-import {
-  Command,
-  CommandDialog,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
+import { Command, CommandGroup, CommandInput, CommandItem } from "@/components/ui/command"
 
 // The windows the actions open are loaded with the first use of one, not with every page. `ssr: false` gives each its own
 // loading boundary: without one the whole page is hidden while it loads, and hiding resets it (ResetWhenHidden).
@@ -111,7 +104,7 @@ const pages = [
 type Mode = "all" | "terminal" | "scan" | "exit" | "copy" | "workspace"
 const placeholders: Record<Mode, string> = {
   all: "Search or run a command",
-  terminal: "Open a terminal on…",
+  terminal: "New terminal on…",
   scan: "Scan the network of…",
   exit: "Exit node on…",
   copy: "Copy the address of…",
@@ -146,27 +139,18 @@ export function CommandPalette() {
   }
   return (
     <>
-      <SearchButton onOpen={() => setOpen(true)} onShortcut={() => setState((current) => ({ ...closed, open: !current.open }))} />
-      <CommandDialog
-        open={state.open}
-        onOpenChange={setOpen}
-        title="Search"
-        description="Open anything by name, or run a command"
-        className="top-2 sm:top-[12vh] sm:max-w-xl"
-      >
-        {state.open && (
-          <Palette
-            state={state}
-            onChange={(next) => setState((current) => ({ ...current, ...next }))}
-            onClose={() => setOpen(false)}
-            onDialog={(next, about) => {
-              setDraft(about)
-              setDialog(next)
-            }}
-            onSignOut={signOut}
-          />
-        )}
-      </CommandDialog>
+      <SearchDialog open={state.open} onOpenChange={setOpen} description="Open anything by name, or run a command">
+        <Palette
+          state={state}
+          onChange={(next) => setState((current) => ({ ...current, ...next }))}
+          onClose={() => setOpen(false)}
+          onDialog={(next, about) => {
+            setDraft(about)
+            setDialog(next)
+          }}
+          onSignOut={signOut}
+        />
+      </SearchDialog>
       {dialog === "machine" && <AddMachineWindow open onOpenChange={close} />}
       {dialog === "tunnel" && <NewTunnelDialog onClose={close} />}
       {dialog === "publish" && (
@@ -230,11 +214,11 @@ function Palette({
     router.push(href)
     if (new URL(href, window.location.href).pathname === window.location.pathname) openedUrl(href)
   }
-  const copy = (item: SearchItem) => {
+  // The name every machine has; a workspace's own domain may not lead to all of them.
+  const domain = useMachineDomains().at(-1)
+  const copy = (item: Copyable) => {
     onClose()
-    void copyText(item.address ?? "").then((done) =>
-      done ? toast.success(`Copied ${item.address}`) : toast.error("Couldn’t copy", { description: item.address }),
-    )
+    void copyWithToast(item.address ?? "", item.label ?? "Address")
   }
   const start = (next: Dialog, draft?: PublishDraft) => {
     onClose()
@@ -307,13 +291,14 @@ function Palette({
 
   // Everything below is already in this browser, so it answers before the search does.
   const has = (text: string) => matches(text, typed)
+  const features = useFeatures()
   const team = workspace?.kind === "team"
   const recents = readRecents(account, ws).filter((item) => Object.hasOwn(types, item.type) && (!typed || has(`${item.name} ${item.detail ?? ""}`)))
   const shownActions = actions.filter((action) => !typed || has(`${action.title} ${action.words ?? ""}`))
-  const shownPages = pages.filter((page) => !typed || has(page.title))
+  const shownPages = pages.filter((page) => served(page, features) && (!typed || has(page.title)))
   const shownSettings = typed
     ? settingsIndex
-        .filter((entry) => (!entry.team || team) && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
+        .filter((entry) => served(entry, features) && (!entry.team || team) && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
         .sort((a, b) => Number(has(b.title)) - Number(has(a.title)))
         .slice(0, 6)
     : []
@@ -353,27 +338,31 @@ function Palette({
   const groups = searchable
     ? (mode === "copy" ? copyable : typeOrder)
         .map((type) => ({ type, ...rowsOf(type) }))
-        .map((group) => (mode === "copy" ? { ...group, items: group.items.filter((item) => item.address) } : group))
+        .map((group) => {
+          if (mode !== "copy") return group
+          const items = group.type === "machine" ? group.items.flatMap((item) => machineAddresses(item, domain)) : group.items
+          return { ...group, items: items.filter((item) => item.address) }
+        })
         .filter((group) => group.items.length > 0)
     : []
   const failed = searchable ? (found.data?.failed ?? []) : []
   const machineGroup = groups.filter((group) => group.type === "machine")
   const otherGroups = groups.filter((group) => group.type !== "machine")
 
-  const resultGroup = ({ type, items, more }: { type: SearchType; items: SearchItem[]; more: boolean }) => (
+  const resultGroup = ({ type, items, more }: { type: SearchType; items: Copyable[]; more: boolean }) => (
     // Temporary tunnels go on under the tunnels' heading.
     <CommandGroup key={type} heading={type === "preview" ? (groups.some((group) => group.type === "tunnel") ? undefined : types.tunnel.title) : types[type].title}>
       {items.map((item) => (
-        <Row
+        <SearchRow
           key={item.id}
           value={`${type}:${item.id}`}
           icon={types[type].icon}
           onSelect={() => (mode === "copy" ? copy(item) : go(searchHref(type, item)))}
         >
           <Label name={item.name} online={item.online} />
-          <Aside>
+          <SearchAside>
             {mode === "copy" || type === "machine" ? (
-              item.address
+              item.label ? `${item.label} ${item.address}` : item.address
             ) : item.at ? (
               <>
                 {item.detail === "exec" ? "Command" : "Terminal"} · <Time iso={item.at} relative />
@@ -381,15 +370,15 @@ function Palette({
             ) : (
               item.detail
             )}
-          </Aside>
-        </Row>
+          </SearchAside>
+        </SearchRow>
       ))}
       {more && (
-        <Row value={`more:${type}`} icon={CaretRightIcon} onSelect={() => setWide(type)}>
+        <SearchRow value={`more:${type}`} icon={CaretRightIcon} onSelect={() => setWide(type)}>
           <span className="text-muted-foreground">
             {wide === type && wider.isFetching ? "Loading…" : `More ${types[type].title.toLowerCase()}`}
           </span>
-        </Row>
+        </SearchRow>
       )}
     </CommandGroup>
   )
@@ -414,26 +403,17 @@ function Palette({
           enter("all")
         }}
       />
-      <CommandList className="max-h-[60dvh] sm:max-h-96" data-searching={searching || undefined}>
-        <CommandEmpty>
-          {searching ? (
-            <span className="inline-flex items-center gap-2">
-              <CircleNotchIcon className="size-3.5 animate-spin" /> Searching…
-            </span>
-          ) : hosts.isError ? (
-            "Couldn’t search. Check your connection and try again."
-          ) : (
-            "Nothing found"
-          )}
-        </CommandEmpty>
-
+      <SearchList
+        searching={searching}
+        empty={hosts.isError ? "Couldn’t search. Check your connection and try again." : undefined}
+      >
         {machineModes.includes(mode) && hosts.data && hosts.data.items.length > 0 && (
           <CommandGroup heading="Machines">
             {hosts.data.items.map((machine) => (
               <CommandItem
                 key={machine.id}
                 value={machine.id}
-                className={row}
+                className={searchRow}
                 disabled={mode === "terminal" && !canHostTerminal(machine)}
                 onSelect={() => {
                   if (mode === "scan") return start("publish", { machineId: machine.id, kind: "host" })
@@ -462,15 +442,15 @@ function Palette({
             {!typed && recents.length > 0 && (
               <CommandGroup heading="Recent">
                 {recents.slice(0, 5).map((item) => (
-                  <Row
+                  <SearchRow
                     key={item.href}
                     value={`recent:${item.href}`}
                     icon={types[item.type].icon}
                     onSelect={() => go(item.href)}
                   >
                     <Label name={item.name} />
-                    <Aside>{item.detail}</Aside>
-                  </Row>
+                    <SearchAside>{item.detail}</SearchAside>
+                  </SearchRow>
                 ))}
               </CommandGroup>
             )}
@@ -479,7 +459,7 @@ function Palette({
             {shownActions.length > 0 && (
               <CommandGroup heading="Actions">
                 {shownActions.map((action) => (
-                  <Row
+                  <SearchRow
                     key={action.id}
                     value={`action:${action.id}`}
                     icon={action.icon}
@@ -487,22 +467,22 @@ function Palette({
                   >
                     {action.title}
                     {action.mode && "…"}
-                  </Row>
+                  </SearchRow>
                 ))}
               </CommandGroup>
             )}
             {shownSettings.length > 0 && (
               <CommandGroup heading="Settings">
                 {shownSettings.map((entry) => (
-                  <Row
+                  <SearchRow
                     key={entry.href + entry.title}
                     value={`setting:${entry.href}:${entry.title}`}
                     icon={GearSixIcon}
                     onSelect={() => go(entry.href)}
                   >
                     <Label name={entry.title} />
-                    <Aside>{entry.page}</Aside>
-                  </Row>
+                    <SearchAside>{entry.page}</SearchAside>
+                  </SearchRow>
                 ))}
               </CommandGroup>
             )}
@@ -513,14 +493,14 @@ function Palette({
             {variables.length > 0 && (
               <CommandGroup heading="Environment variables">
                 {variables.map((entry) => (
-                  <Row
+                  <SearchRow
                     key={entry.href + entry.name}
                     value={`variable:${entry.href}:${entry.name}`}
                     icon={KeyIcon}
                     onSelect={() => go(entry.href)}
                   >
                     <Label name={entry.name} />
-                  </Row>
+                  </SearchRow>
                 ))}
               </CommandGroup>
             )}
@@ -529,22 +509,22 @@ function Palette({
         )}
         {(failed.length > 0 || (searchable && found.isError)) && !searching && (
           <CommandGroup>
-            <Row value="retry" icon={ArrowClockwiseIcon} onSelect={() => found.refetch()}>
+            <SearchRow value="retry" icon={ArrowClockwiseIcon} onSelect={() => found.refetch()}>
               <span className="text-muted-foreground">
                 {found.isError
                   ? "Couldn’t search. Try again"
                   : `Couldn’t search ${failed.map((type) => types[type].title.toLowerCase()).join(", ")}. Try again`}
               </span>
-            </Row>
+            </SearchRow>
           </CommandGroup>
         )}
-      </CommandList>
+      </SearchList>
     </Command>
   )
 
   function workspaceRow({ id, name }: { id: string; name: string }) {
     return (
-      <Row
+      <SearchRow
         key={id}
         value={`workspace:${id}`}
         icon={SwapIcon}
@@ -554,37 +534,16 @@ function Palette({
         }}
       >
         <Label name={name} />
-      </Row>
+      </SearchRow>
     )
   }
   function pageRow({ href, title, icon }: { href: string; title: string; icon: Icon }) {
     return (
-      <Row key={href} value={`page:${href}`} icon={icon} onSelect={() => go(href)}>
+      <SearchRow key={href} value={`page:${href}`} icon={icon} onSelect={() => go(href)}>
         {title}
-      </Row>
+      </SearchRow>
     )
   }
-}
-
-/** Finger-sized on a phone, compact beside a keyboard; cmdk's own check marks nothing here. */
-const row = "max-sm:min-h-11 [&_[data-slot=command-check]]:hidden"
-
-function Row({
-  icon: Icon,
-  children,
-  ...item
-}: {
-  value: string
-  icon: Icon
-  onSelect: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <CommandItem {...item} className={row}>
-      <Icon className="text-muted-foreground" />
-      {children}
-    </CommandItem>
-  )
 }
 
 function Label({ name, online }: { name: string; online?: boolean }) {
@@ -596,12 +555,6 @@ function Label({ name, online }: { name: string; online?: boolean }) {
   )
 }
 
-/** What tells a row from its namesakes, on the right; it gives way to the name first. */
-function Aside({ children }: { children?: React.ReactNode }) {
-  if (!children) return null
-  return <span className="max-w-1/2 shrink-0 truncate text-xs font-normal text-muted-foreground">{children}</span>
-}
-
 const machineText = (machine: Machine) => `${machine.alias} ${machine.assigned_ip ?? ""}`
 const machineItem = (machine: Machine): SearchItem => ({
   id: machine.id,
@@ -609,6 +562,19 @@ const machineItem = (machine: Machine): SearchItem => ({
   address: machine.assigned_ip,
   online: machine.online,
 })
+/** A search row, or one of a machine's addresses to copy, named. */
+type Copyable = SearchItem & { label?: string }
+
+/** A machine in "Copy the address of…": one row for each address it has. */
+function machineAddresses(item: SearchItem, domain: string | undefined): Copyable[] {
+  const all = [
+    ["Address", domain && `${item.name}.${domain}`],
+    ["Computer IP", item.address],
+    ["Phone IP", phoneAddress(item.address)],
+  ]
+  return all.flatMap(([label, address]) => (address ? [{ ...item, id: `${item.id}:${label}`, label, address }] : []))
+}
+
 const itemText = (item: SearchItem) => `${item.name} ${item.detail ?? ""} ${item.address ?? ""}`
 
 /**

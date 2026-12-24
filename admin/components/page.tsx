@@ -32,9 +32,10 @@ export function RecordHeader({ title, facts, children }: { title?: React.ReactNo
             <Skeleton className="my-0.5 h-4 w-72 max-w-full" />
           ) : (
             shown.map((fact, index) => (
-              <span key={index} className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 wrap-anywhere">{fact}</span>
-                {index < shown.length - 1 && <span aria-hidden>·</span>}
+              // The dot is part of the fact's text, so on a wrapped fact it follows the last word.
+              <span key={index} className="min-w-0 wrap-anywhere">
+                {fact}
+                {index < shown.length - 1 && <span aria-hidden className="ml-2">·</span>}
               </span>
             ))
           )}
@@ -105,28 +106,3 @@ export function Facts({ rows, single }: { rows: Fact[]; single?: boolean }) {
     </dl>
   )
 }
-
-/** The end of a record's page: what takes something away, each row with a light chip that opens its confirmation. */
-export function DangerZone({ children }: { children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3" data-danger-zone>
-      <SectionHeading title="Danger zone" className="text-destructive" />
-      <div className="flex flex-col divide-y divide-destructive/10 rounded-lg bg-destructive/5 dark:bg-destructive/10">{children}</div>
-    </section>
-  )
-}
-
-export function DangerRow({ title, description, children }: { title: string; description: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-4 p-4">
-      <div className="flex min-w-0 flex-1 basis-52 flex-col gap-0.5">
-        <p className="text-sm font-medium">{title}</p>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
-      {children}
-    </div>
-  )
-}
-
-/** The chip that opens a Danger zone confirmation. */
-export const dangerChip = "bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"

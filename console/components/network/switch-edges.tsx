@@ -117,7 +117,7 @@ export function SwitchedEdges({
         <p className="text-sm">
           {stopped.length > 0 && "Resume the paused tunnels and create the ended ones again."}
           {stopped.length > 0 && toOwnServers && " "}
-          {toOwnServers && "On your own servers, tunnels need your own domain."}
+          {toOwnServers && "On your own nodes, tunnels need your own domain."}
         </p>
       )}
       {rows.length > 0 && (

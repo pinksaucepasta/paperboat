@@ -171,31 +171,6 @@ class ChannelCore implements Core {
       _call('service.wake', {'serviceId': serviceId});
 
   @override
-  Future<String> publishService(
-    String machineId, {
-    required String kind,
-    String name = '',
-    int port = 0,
-    String target = '',
-    String ports = '',
-  }) async =>
-      asText(
-        (await _call('service.publish', {
-          'machineId': machineId,
-          'kind': kind,
-          'name': name,
-          'port': port,
-          'target': target,
-          'ports': ports,
-        }))['host'],
-      ) ??
-      name;
-
-  @override
-  Future<void> setExitOffer(String machineId, bool offered) =>
-      _call('exit.offer', {'machineId': machineId, 'offered': offered});
-
-  @override
   Future<ExitNodes> exitNodes() async =>
       ExitNodes.fromJson(await _call('exit.list'));
 
@@ -398,8 +373,12 @@ class ChannelCore implements Core {
       _call('terminal.input', {'handle': handle, 'data': data});
 
   @override
-  Future<List<LocalFile>> filesPick() async =>
-      _files(await _call('files.pick'));
+  Future<List<LocalFile>> filesPick([String source = 'files']) async =>
+      _files(await _call('files.pick', {'source': source}));
+
+  @override
+  Future<Uint8List?> filesThumbnail(String uri) =>
+      _methods.invokeMethod<Uint8List>('files.thumbnail', {'uri': uri});
 
   @override
   Future<String> filesSend(String machineId, List<LocalFile> files) async =>
@@ -455,13 +434,7 @@ class ChannelCore implements Core {
   Future<void> inboxDelete(String id) => _call('inbox.delete', {'id': id});
 
   @override
-  Future<SavedFile> inboxSave(String id) async {
-    final reply = await _call('inbox.save', {'id': id});
-    return (
-      name: asText(reply['name']) ?? '',
-      folder: asText(reply['folder']) ?? 'Downloads',
-    );
-  }
+  Future<void> inboxSaveAgain() => _call('inbox.saveAgain');
 
   @override
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''}) async =>
@@ -550,6 +523,14 @@ class ChannelCore implements Core {
   @override
   Future<TransferMode> setTransferMode(TransferMode mode) async =>
       _mode(await _call('files.setTransferMode', {'mode': mode.name}));
+
+  @override
+  Future<String> terminalTheme() async =>
+      asText((await _call('terminal.theme'))['id']) ?? 'automatic';
+
+  @override
+  Future<void> setTerminalTheme(String id) =>
+      _call('terminal.setTheme', {'id': id});
 
   TransferMode _mode(Json j) => TransferMode.values.firstWhere(
     (m) => m.name == j['mode'],

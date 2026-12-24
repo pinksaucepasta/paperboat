@@ -1,5 +1,6 @@
 "use client"
 
+import { ResetLink } from "@/components/customers/accounts"
 import { useParams } from "next/navigation"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
@@ -16,8 +17,9 @@ import { TunnelsList } from "@/components/customers/tunnels"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { teamHref } from "@/components/links"
-import { DangerRow, dangerChip, DangerZone, Page, Panel, RecordHeader, Tabbed } from "@/components/page"
+import { Page, Panel, RecordHeader, Tabbed } from "@/components/page"
 import { ActionMenu, copyAction } from "@/components/row-menu"
+import { DangerRow, DangerZone } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { operatorAction, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
@@ -25,7 +27,7 @@ import { planName } from "@/lib/customers"
 import { useTab } from "@/lib/url-state"
 
 type User = Schemas["OperatorAccountRecord"]
-type Dialog = "ban" | "unban" | "give" | "sign-out" | "keys"
+type Dialog = "ban" | "unban" | "give" | "sign-out" | "keys" | "reset"
 
 const tabs = ["overview", "machines", "tunnels", "servers", "sign-ins", "errors", "history"] as const
 const adminTabs: (typeof tabs)[number][] = ["tunnels", "servers", "sign-ins", "history"]
@@ -36,10 +38,11 @@ export default function UserPage() {
   const admin = useCan("admin")
   const billing = useCan("billing")
   const sells = useFeature("billing")
+  const own = useFeature("own_accounts")
   const user = useApiQuery<User>(["account", id], `/v1/admin/accounts/${encodeURIComponent(id)}`)
   const entitlements = useApiQuery<Data<"/v1/admin/billing/workspaces/{workspace_id}/entitlements">>(
     ["entitlements", id],
-    admin && user.data && user.data.status !== "deleted" ? `/v1/admin/billing/workspaces/${encodeURIComponent(`personal:${id}`)}/entitlements` : null,
+    sells && admin && user.data && user.data.status !== "deleted" ? `/v1/admin/billing/workspaces/${encodeURIComponent(`personal:${id}`)}/entitlements` : null,
   )
   const shown = tabs.filter((tab) => admin || !adminTabs.includes(tab))
   const [tab, setTab] = useTab(shown)
@@ -56,7 +59,7 @@ export default function UserPage() {
       ) : (
         <>
           <RecordHeader title={title} facts={u ? [u.primary_email, sells && planName(u.plan), <>Joined <Time key="j" iso={u.created_at} relative /></>, <>Last seen <Time key="s" iso={u.last_seen_at} relative /></>] : []}>
-            {admin && billing && u?.status === "active" && (
+            {sells && admin && billing && u?.status === "active" && (
               <Button size="lg" onClick={() => setDialog("give")}>
                 Give plan or allowance
               </Button>
@@ -67,23 +70,20 @@ export default function UserPage() {
           <Tabbed label="User" value={tab} onChange={setTab} tabs={shown.map((t) => ({ id: t, title: titles[t], ...(t === "machines" && { count: u?.machines }) }))}>
             {tab === "overview" && (
               <>
-                {admin && u?.status !== "deleted" && <Usage query={entitlements} />}
-                <Plan record={u} />
-                <Allowances entitlements={entitlements.data} plan={u?.billing && { billing: u.billing, name }} />
+                {sells && (
+                  <>
+                    {admin && u?.status !== "deleted" && <Usage query={entitlements} />}
+                    <Plan record={u} />
+                    <Allowances entitlements={entitlements.data} plan={u?.billing && { billing: u.billing, name }} />
+                  </>
+                )}
                 {u && u.teams.length > 0 && <Teams teams={u.teams} />}
                 {admin && u && u.status !== "deleted" && (
                   <DangerZone>
-                    <DangerRow title="Sign out everywhere" description="Every browser, app and pb is signed out. They can sign in again.">
-                      <Chip open={() => setDialog("sign-out")}>Sign out</Chip>
-                    </DangerRow>
-                    <DangerRow title="Replace SSH keys" description="Their machines get new keys within minutes. Open SSH sessions stay.">
-                      <Chip open={() => setDialog("keys")}>Replace keys</Chip>
-                    </DangerRow>
-                    {u.status === "active" && (
-                      <DangerRow title="Ban" description="They can’t sign in, and everything of theirs stops. Their data is kept.">
-                        <Chip open={() => setDialog("ban")}>Ban</Chip>
-                      </DangerRow>
-                    )}
+                    <DangerRow title="Sign out everywhere" description="Every browser, app and pb is signed out. They can sign in again." action="Sign out" onAction={() => setDialog("sign-out")} />
+                    {own && u.status === "active" && <DangerRow title="New password" description="Makes a link with which they choose another one." action="Make a reset link" onAction={() => setDialog("reset")} />}
+                    <DangerRow title="Replace SSH keys" description="Their machines get new keys within minutes. Open SSH sessions stay." action="Replace keys" onAction={() => setDialog("keys")} />
+                    {u.status === "active" && <DangerRow title="Ban" description="They can’t sign in, and everything of theirs stops. Their data is kept." action="Ban" onAction={() => setDialog("ban")} />}
                   </DangerZone>
                 )}
               </>
@@ -114,6 +114,7 @@ export default function UserPage() {
               run={(h) => operatorAction("POST", `/v1/admin/accounts/${encodeURIComponent(id)}/sessions/revoke`, h, { revision: u.version })}
             />
           )}
+          {dialog === "reset" && <ResetLink {...control} id={id} name={name} />}
           {dialog === "keys" && (
             <ActionDialog
               {...control}
@@ -131,12 +132,6 @@ export default function UserPage() {
     </Page>
   )
 }
-
-const Chip = ({ open, children }: { open: () => void; children: string }) => (
-  <Button variant="secondary" size="lg" className={dangerChip} onClick={open}>
-    {children}
-  </Button>
-)
 
 function Teams({ teams }: { teams: User["teams"] }) {
   return (

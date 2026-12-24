@@ -28,6 +28,8 @@ import {
   type Shell,
 } from "@/lib/enrollment"
 import { awaitPresence } from "@/lib/presence"
+import { useFeature } from "@/lib/features"
+import { FieldName } from "@/components/fields"
 import { CommandBlock } from "@/components/command-block"
 import { PickMachine } from "@/components/share-machine-dialog"
 import { Button } from "@/components/ui/button"
@@ -347,7 +349,9 @@ function AddMachine({
       {!plain && (
         <div className="flex flex-col gap-3 border-t border-divider pt-4">
           <Field data-invalid={Boolean(problem)} className="gap-1.5">
-            <OptionalLabel htmlFor="machine-name">Name</OptionalLabel>
+            <FieldName htmlFor="machine-name" optional>
+              Name
+            </FieldName>
             <Input
               id="machine-name"
               placeholder="Uses the computer’s name"
@@ -365,21 +369,17 @@ function AddMachine({
   )
 }
 
-function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
-  return (
-    <FieldLabel htmlFor={htmlFor} className="flex items-baseline justify-between">
-      {children}
-      <span className="text-xs font-normal text-muted-foreground">Optional</span>
-    </FieldLabel>
-  )
-}
-
 /** Pairing refused because the workspace reached its plan’s machine limit (no billing_url here). The enrollment answer carries no support reference, so none is shown. */
 const machineLimit = new ApiError(
   409,
   "machine_limit_reached",
   "This workspace has reached its plan’s machine limit. Remove machines you no longer use, or upgrade your plan.",
 )
+
+/** The same on a server without plans, where only its safety limit refuses. */
+const safetyLimit = new ApiError(409, "machine_limit_reached", "This server has no room for another machine. Remove machines you no longer use.", {
+  plan: "none",
+})
 
 function EnrollmentStatus({
   state,
@@ -390,8 +390,9 @@ function EnrollmentStatus({
   failure?: string
   onRetry: () => void
 }) {
+  const sells = useFeature("billing")
   if (state === "failed_retryable" && failure === "machine_limit_reached")
-    return <LimitReached error={machineLimit} removeMachines />
+    return <LimitReached error={sells ? machineLimit : safetyLimit} removeMachines />
   if (state === "expired" || state === "cancelled" || state === "denied" || state === "failed_retryable") {
     return (
       <span className="flex items-center gap-2">

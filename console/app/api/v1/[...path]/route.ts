@@ -7,6 +7,7 @@ import {
   relayCookies,
 } from "@/lib/server/control-plane"
 import { maintenanceFrom } from "@/lib/maintenance"
+import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { withDeadline } from "@/lib/deadline"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 
@@ -24,6 +25,11 @@ const segment = /^[A-Za-z0-9_.:@~-]{1,256}$/
  * the share, not a session or CSRF token. Only these exact routes skip the session-backed CSRF step.
  */
 const guestWrites = /^(terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)|recording-shares\/[A-Za-z0-9_-]{1,64}\/open)$/
+/**
+ * Signing in to a server with its own accounts: these writes may come before there is a session, so they pass without a
+ * CSRF token when there is none. The control plane checks the console origin, and counts tries per visitor address.
+ */
+const signInWrites = /^auth\/(password\/(sign-in|sign-up|forgot)|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
 const forwardedRequestHeaders = ["accept", "content-type", "idempotency-key", "if-match", "last-event-id"]
 const forwardedResponseHeaders = [
   "support-reference",
@@ -80,6 +86,9 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
   }
   let cookie = request.headers.get("cookie") ?? ""
   let issued: Response | undefined
+  const signingIn = unsafe && signInWrites.test(path.join("/"))
+  // The server limits sign-in tries and applies its address rules by the visitor's address, not the console's.
+  if (unsafe) for (const [name, value] of Object.entries(consoleClientIpHeaders(request.headers))) headers.set(name, value)
   if (unsafe && guestWrites.test(path.join("/"))) {
     headers.set("origin", consoleOrigin())
   } else if (unsafe) {
@@ -92,10 +101,12 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
       return refuse(503, "unavailable", "Paperboat is temporarily unavailable.")
     }
     outageOver("relay-csrf")
-    if (!csrf) return problem(401, "unauthenticated", "Authentication is required.", reference)
-    cookie = csrf.cookie
-    issued = csrf.issued
-    headers.set("x-csrf-token", csrf.token)
+    if (!csrf && !signingIn) return problem(401, "unauthenticated", "Authentication is required.", reference)
+    if (csrf) {
+      cookie = csrf.cookie
+      issued = csrf.issued
+      headers.set("x-csrf-token", csrf.token)
+    }
     headers.set("origin", consoleOrigin())
   }
   if (cookie) headers.set("cookie", cookie)

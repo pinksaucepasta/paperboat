@@ -66,7 +66,7 @@ const api = createServer(async (request, response) => {
   if (get && path === "me") return ok(response, { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" })
   if (get && path === "workspaces") return ok(response, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] })
   if (get && path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
-  if (get && path === "client-configuration") return ok(response, { installer_base_url: "https://get.example.test" })
+  if (get && path === "client-configuration") return ok(response, { installer_base_url: "https://get.example.test", features: ["billing"] })
   if (get && path === "relays") return ok(response, { items: [{ id: "fsn1", name: "Falkenstein", status: "ready" }], observed_at: nowIso() })
   if (get && path === "edges") return ok(response, { items: [{ id: "fsn1", name: "Falkenstein", status: "ready" }, { id: "hel1", name: "Helsinki", status: "ready" }], observed_at: nowIso() })
   if (get && path === "edges/pair")
@@ -181,7 +181,7 @@ try {
 
   // 1. No regions.
   await page.goto(`${origin}/network/regions`, { timeout: 120_000 })
-  await page.getByText("Run your own servers in a region you name").waitFor(slow)
+  await page.getByText("Run your own nodes in a region you name").waitFor(slow)
   check("empty: create a region, then add a server to it", await page.getByText("Create a region, then add a server to it.").isVisible())
   await screen("1-no-regions")
 
@@ -199,7 +199,7 @@ try {
   const listRow = page.locator('tr[data-region="home-lab"]:visible')
   await listRow.waitFor(slow)
   check("new region: name and ID are sent", JSON.stringify(state.posts.create.at(-1)) === JSON.stringify({ name: "Home lab", id: "home-lab" }), JSON.stringify(state.posts.create))
-  check("region row: name, ID, Empty, 0 servers", /Home lab home-lab Empty 0 servers/.test(await text(listRow)), await text(listRow))
+  check("region row: name, ID, Empty, 0 nodes", /Home lab home-lab Empty 0 nodes/.test(await text(listRow)), await text(listRow))
   await page.getByRole("button", { name: "New region" }).first().click()
   await dialog.getByLabel("Name").fill("home LAB")
   await dialog.getByRole("button", { name: "Create region" }).click()
@@ -213,14 +213,14 @@ try {
   await page.waitForURL("**/network/regions/home-lab", slow)
   const card = page.locator("main main:visible") // the page's own main sits inside the layout's
   const regionStatus = page.locator('div[data-region="home-lab"] [data-region-status]')
-  await card.getByText("No servers yet").waitFor(slow)
-  check("empty region: loads, with one way to add a server", (await card.getByRole("button", { name: "Add server" }).count()) === 1 && (await card.getByText(/Couldn.t load/).count()) === 0)
+  await card.getByText("No nodes yet").waitFor(slow)
+  check("empty region: loads, with one way to add a server", (await card.getByRole("button", { name: "Add node" }).count()) === 1 && (await card.getByText(/Couldn.t load/).count()) === 0)
   check("empty region: no Edges and Relays", !/Add edge|Add relay|Edges|Relays/.test(await text(card)))
   await screen("3-empty-region")
 
   // 4. Add server: name and ID, the ports, then one line.
-  await card.getByRole("button", { name: "Add server" }).click()
-  await dialog.getByRole("heading", { name: "Add server to Home lab" }).waitFor()
+  await card.getByRole("button", { name: "Add node" }).click()
+  await dialog.getByRole("heading", { name: "Add node to Home lab" }).waitFor()
   await dialog.locator("[data-port]").first().waitFor(slow)
   const ports = await dialog.locator("[data-port]").evaluateAll((rows) => rows.map((row) => `${row.dataset.port} ${row.lastElementChild.textContent.trim()}`))
   check("add server: every port with needed or optional", ports.join() === "TCP 7277 Yes,TCP 443 Yes,UDP 443 Optional,TCP 80 Optional,TCP 7272 Yes,UDP 7273 Yes,TCP 10000-59999 Optional,UDP 10000-59999 Optional,TCP 7274 Yes,UDP 7274 Yes,UDP 7275 Yes", ports.join())
@@ -240,13 +240,13 @@ try {
   const line = await text(dialog.locator("code").first())
   check("add server: exactly one line, which installs and adds it", (await dialog.locator("code").count()) === 1 && /curl .* PAPERBOAT_JOIN=pbj_/.test(line), line)
   check("add server: nothing to paste back", (await dialog.locator("input").count()) === 0)
-  await dialog.getByText("Waiting for the server").waitFor(slow)
+  await dialog.getByText("Waiting for the node").waitFor(slow)
   await screen("5-install-line")
 
   // 5. pbh tried and the port was closed: the dialog says so while it waits.
   state.join = { ...state.join, failure: "TCP 7277 on 203.0.113.7 does not answer. Open it in the server’s firewall and at your cloud provider." }
   await dialog.getByText(/TCP 7277 on 203.0.113.7 does not answer/).waitFor(slow)
-  check("add server: a failed try is shown while it keeps waiting", await dialog.getByText("Waiting for the server").isVisible())
+  check("add server: a failed try is shown while it keeps waiting", await dialog.getByText("Waiting for the node").isVisible())
   await screen("6-port-closed-while-waiting")
 
   // 6. The server is added: what it runs, and a closed port at the cloud provider.
@@ -295,12 +295,12 @@ try {
   await dialog.getByRole("heading", { name: "Frankfurt" }).waitFor(slow)
   await screen("11-panel")
   await dialog.getByRole("switch", { name: "Relay" }).click()
-  await dialog.getByText("Off on this server.").waitFor(slow)
+  await dialog.getByText("Off on this node.").waitFor(slow)
   check("roles: the relay goes off without a question while Paperboat's relays help", JSON.stringify(state.posts.change.at(-1)) === '{"relay":false}', JSON.stringify(state.posts.change))
   const alert = page.getByRole("alertdialog")
   await page.waitForTimeout(1_000) // the pair of regions is read
   await dialog.getByRole("switch", { name: "Tunnels" }).click()
-  await alert.getByText("No other server serves your tunnels. They go offline.").waitFor(slow)
+  await alert.getByText("No other node serves your tunnels. They go offline.").waitFor(slow)
   check("roles: the last server for tunnels asks first", state.posts.change.length === 1)
   await screen("12-turn-off-last")
   await alert.getByRole("button", { name: "Turn off" }).click()
@@ -315,8 +315,8 @@ try {
   check("name and ID: both are sent", JSON.stringify(state.posts.change.at(-1)) === JSON.stringify({ name: "Frankfurt main", id: "fra-main" }), JSON.stringify(state.posts.change.at(-1)))
 
   // 11. Remove the servers, then the region.
-  await dialog.getByRole("button", { name: "Remove server" }).click()
-  const removeButton = alert.getByRole("button", { name: "Remove server" })
+  await dialog.getByRole("button", { name: "Remove node" }).click()
+  const removeButton = alert.getByRole("button", { name: "Remove node" })
   check("remove server: disabled until the name is typed", await removeButton.isDisabled())
   await alert.getByLabel(/Type Frankfurt main/).fill("Frankfurt main")
   await removeButton.click()
@@ -324,7 +324,7 @@ try {
   await dialog.waitFor({ state: "detached", ...slow })
   check("remove server: sent, and its panel closes", state.posts.remove.join() === "fra-main", state.posts.remove.join())
   state.servers = []
-  await card.getByText("No servers yet").waitFor(slow)
+  await card.getByText("No nodes yet").waitFor(slow)
 
   await card.getByRole("button", { name: "Rename region" }).click()
   await dialog.getByLabel("Name").fill("Lab bench")
@@ -343,7 +343,7 @@ try {
   state.inUse = false
   await removeRegion.click()
   await alert.waitFor({ state: "detached" })
-  await page.getByText("Run your own servers in a region you name").waitFor(slow)
+  await page.getByText("Run your own nodes in a region you name").waitFor(slow)
   check("remove region: sent, and the empty state returns", state.posts.deleteRegion.join() === "home-lab,home-lab", state.posts.deleteRegion.join())
 
   // 12. Paperboat's own regions are not listed at all (the stub still serves them: Falkenstein, Helsinki).

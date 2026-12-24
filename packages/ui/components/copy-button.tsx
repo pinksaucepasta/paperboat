@@ -8,7 +8,7 @@ import { toast } from "sonner"
 import { copyText } from "@/lib/clipboard"
 
 /** Copies text and reports `copied` for a moment, for any control that wants the feedback. */
-export function useCopy(value: string) {
+export function useCopy(value: string, message?: string) {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -17,10 +17,11 @@ export function useCopy(value: string) {
   }, [copied])
   const copy = useCallback(() => {
     void copyText(value).then((done) => {
-      if (done) setCopied(true)
-      else toast.error("Couldn’t copy", { description: "Select it and copy it yourself." })
+      if (!done) return void toast.error("Couldn’t copy", { description: "Select it and copy it yourself." })
+      setCopied(true)
+      if (message) toast.success(message)
     })
-  }, [value])
+  }, [value, message])
   return { copied, copy }
 }
 
@@ -64,16 +65,19 @@ export function CopyRow({
   value,
   children,
   className,
+  title,
 }: {
   value: string
   children?: React.ReactNode
   className?: string
+  title?: string
 }) {
   const { copied, copy } = useCopy(value)
   return (
     <button
       type="button"
       onClick={copy}
+      title={title}
       aria-label={copied ? "Copied" : `Copy ${value}`}
       className={cn(
         "group/copy flex w-full items-center justify-between gap-4 rounded-md py-1.5 pr-2 pl-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30",
@@ -90,12 +94,23 @@ export function CopyRow({
 export const wholeAddress = "[&>span]:wrap-anywhere [&>span]:whitespace-normal"
 
 /** Inline text that copies itself when clicked; the icon appears on hover and confirms the copy. */
-export function CopyText({ value, children, className }: { value: string; children?: React.ReactNode; className?: string }) {
+export function CopyText({
+  value,
+  children,
+  className,
+  title,
+}: {
+  value: string
+  children?: React.ReactNode
+  className?: string
+  title?: string
+}) {
   const { copied, copy } = useCopy(value)
   return (
     <button
       type="button"
       onClick={copy}
+      title={title}
       aria-label={copied ? "Copied" : `Copy ${value}`}
       className={cn(
         "group/copy relative z-10 inline-flex max-w-full items-center gap-1.5 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30",

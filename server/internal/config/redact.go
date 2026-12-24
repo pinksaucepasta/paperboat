@@ -25,6 +25,9 @@ func (c Config) RedactedJSON() string {
 	if redacted.Secrets.TestFixturesToken != "" {
 		redacted.Secrets.TestFixturesToken = "[redacted]"
 	}
+	if redacted.Secrets.CertificateDNSSettings != "" {
+		redacted.Secrets.CertificateDNSSettings = "[redacted]"
+	}
 	if redacted.Secrets.StatusNodesToken != "" {
 		redacted.Secrets.StatusNodesToken = "[redacted]"
 	}

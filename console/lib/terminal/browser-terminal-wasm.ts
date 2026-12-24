@@ -1,3 +1,5 @@
+import type { HistoryPage } from "@/lib/terminal/history"
+
 export type BrowserTerminalEvent = {
   type: string
   connection_id?: string
@@ -112,6 +114,8 @@ export type BrowserTerminalAPI = {
     recordingID: string,
   ): Promise<{ result?: { recording_id: string; segments: number; bytes: number; final: boolean }; error?: string; message?: string }>
   /** Machine channels only (`mode: "machine"`): one request to the machine itself (shared/machinechannel). */
+  /** A page of the output before `before` ("0": the newest, with the screen), for the terminal's owner. */
+  history(id: string, before: string): Promise<{ result?: HistoryPage; error?: string; message?: string }>
   machineRequest(id: string, payload: MachineRequest): Promise<{ result?: unknown; error?: string; message?: string }>
   /** Machine channels only: one range of an Inbox file, at most 1 MiB. */
   machineRead(
@@ -354,6 +358,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     },
     recordingControl: (id, action) => call("recordingControl", recordingArgs.control(id, action)),
     recordingRead: (id, recordingID) => call("recordingRead", recordingArgs.read(id, recordingID)),
+    history: (id, before) => call("history", [id, before]),
     machineRequest: (id, payload) => call("machineRequest", [id, payload]),
     // The worker ends a range itself when the machine goes quiet; a slow link may take minutes, and this timeout would
     // stop the worker under every terminal of the page.

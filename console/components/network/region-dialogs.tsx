@@ -235,7 +235,7 @@ export function RemoveRegionAction({
       open={open}
       onOpenChange={onOpenChange}
       title={`Remove ${region.name}?`}
-      description="Only a region with no servers that no workspace uses can be removed."
+      description="Only a region with no nodes that no workspace uses can be removed."
       action="Remove region"
       pending="Removing…"
       confirmName={region.name}

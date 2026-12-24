@@ -1,12 +1,11 @@
 -- +goose Up
--- One own node used by several accounts. Whoever added it keeps it (selfhost_servers); every other account or team that was given a
--- code has a row here, with its own two switches. account_ref is what the owner's requests call it: its account id is never shown.
+-- One own node used by several accounts, all alike. One of them is in selfhost_servers itself (whoever added it, until they leave);
+-- every other account or team that was given a code has a row here, with its own two switches.
 SET LOCAL lock_timeout = '5s';
 CREATE TABLE paperboat.selfhost_server_accounts (
  server_id text NOT NULL REFERENCES paperboat.selfhost_servers(server_id) ON DELETE CASCADE,
  scope_kind text NOT NULL CHECK (scope_kind IN ('account','team')),
  scope_id text NOT NULL,
- account_ref text NOT NULL UNIQUE,
  runs_tunnels boolean NOT NULL DEFAULT true,
  runs_relay boolean NOT NULL DEFAULT true,
  created_at timestamptz NOT NULL DEFAULT now(),
@@ -17,11 +16,22 @@ CREATE INDEX selfhost_server_accounts_scope ON paperboat.selfhost_server_account
 CREATE TABLE paperboat.selfhost_share_codes (
  code_hash bytea PRIMARY KEY CHECK (octet_length(code_hash) = 32),
  server_id text NOT NULL REFERENCES paperboat.selfhost_servers(server_id) ON DELETE CASCADE,
+ scope_kind text NOT NULL, -- the workspace it was made in; it works while that one has the server
+ scope_id text NOT NULL,
  created_by text NOT NULL REFERENCES paperboat.users(id) ON DELETE CASCADE,
  expires_at timestamptz NOT NULL
 );
 CREATE INDEX selfhost_share_codes_server ON paperboat.selfhost_share_codes (server_id);
 CREATE INDEX selfhost_share_codes_created_by ON paperboat.selfhost_share_codes (created_by);
+-- A server's typed ID is the same for all who have it, so it cannot be unique in one of their workspaces only.
+ALTER TABLE paperboat.selfhost_servers DROP CONSTRAINT selfhost_servers_scope_kind_scope_id_slug_key;
+CREATE INDEX selfhost_servers_scope ON paperboat.selfhost_servers (scope_kind, scope_id);
+
+-- Everyone who has a server, with their own switches. All of them may see and change it alike.
+CREATE VIEW paperboat.selfhost_server_scopes AS
+SELECT server_id,scope_kind,scope_id,runs_tunnels,runs_relay FROM paperboat.selfhost_servers WHERE scope_id<>server_id
+UNION ALL
+SELECT server_id,scope_kind,scope_id,runs_tunnels,runs_relay FROM paperboat.selfhost_server_accounts;
 
 -- Everyone an own node serves, one row per installation (its edge or its relay): the owner and the accounts it was shared with. uses
 -- is that account's own switch. While the node drains, which happens once the last switch is off, whoever used it keeps it until the drain ends.
@@ -37,8 +47,7 @@ FROM paperboat.selfhost_server_accounts a JOIN paperboat.selfhost_installations 
 JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id;
 
 -- The one check: may this workspace send its tunnels or relay traffic over this own node. Its owner, or an account it was shared with,
--- with the switch on; a person also over what a team they are in may use. Seeing and changing a node is another question, which only
--- its owner passes (selfhost_scope_visible on the installation's own scope).
+-- with the switch on; a person also over what a team they are in may use.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.selfhost_node_usable_v1(wanted_installation text, wanted_kind text, wanted_id text) RETURNS boolean LANGUAGE plpgsql STABLE
  SET plan_cache_mode TO 'force_generic_plan' AS $$
@@ -46,14 +55,6 @@ BEGIN
  RETURN (SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u WHERE u.installation_id=wanted_installation AND u.uses
   AND ((u.scope_kind=wanted_kind AND u.scope_id=wanted_id) OR (wanted_kind='account' AND paperboat.selfhost_scope_visible(u.scope_kind,u.scope_id,wanted_id)))));
 END $$;
--- +goose StatementEnd
-
--- What a workspace is called on a node it shares: never an e-mail address or an account id.
--- +goose StatementBegin
-CREATE FUNCTION paperboat.selfhost_scope_name_v1(wanted_kind text, wanted_id text) RETURNS text LANGUAGE sql STABLE AS $$
-SELECT CASE WHEN wanted_kind='team' THEN coalesce((SELECT coalesce(nullif(t.display_name,''),t.team_id) FROM paperboat.teams t WHERE t.team_id=wanted_id),'A team')
- ELSE coalesce((SELECT nullif(u.display_name,'') FROM paperboat.users u WHERE u.id=wanted_id),'Someone without a name') END
-$$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
@@ -93,28 +94,41 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- The end of every other account's use of a server: whoever added it removed it, or deleted their account or team. Each gets a notice.
-CREATE FUNCTION paperboat.selfhost_end_shares_v1(wanted_server text, relay_grace interval) RETURNS void LANGUAGE plpgsql AS $$
+-- Whoever added a server stops being the one who has it: the account that uses it longest gets the server's row, and the two change places,
+-- each with its own switches. The numbers the others' tunnels have on it move along, because they are claimed per region of whoever has
+-- the server. An account in whose region one of those numbers is taken is
+-- passed over. When nobody takes it, it is no account's (scope_id is its own server_id) and its owner's switches are off: the machine
+-- stays paired and idle until somebody runs an install line on it again (selfhost.JoinNode).
+CREATE FUNCTION paperboat.selfhost_hand_over_v1(wanted_server text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
- share record;
+ old record;
+ heir record;
+ other record;
 BEGIN
- FOR share IN DELETE FROM paperboat.selfhost_server_accounts a USING paperboat.selfhost_servers v WHERE a.server_id=wanted_server AND v.server_id=a.server_id
-  RETURNING a.scope_kind,a.scope_id,a.account_ref,v.name,paperboat.selfhost_scope_name_v1(v.scope_kind,v.scope_id) AS owner_name LOOP
-  PERFORM paperboat.selfhost_leave_v1(wanted_server,'tunnel',share.scope_kind,share.scope_id,relay_grace);
-  PERFORM paperboat.selfhost_leave_v1(wanted_server,'relay',share.scope_kind,share.scope_id,relay_grace);
-  PERFORM paperboat.selfhost_share_ended_notice_v1(share.scope_kind,share.scope_id,share.account_ref,share.name,share.owner_name);
+ SELECT * INTO old FROM paperboat.selfhost_servers WHERE server_id=wanted_server FOR UPDATE;
+ FOR heir IN SELECT * FROM paperboat.selfhost_server_accounts WHERE server_id=wanted_server ORDER BY created_at,scope_kind,scope_id LOOP
+  BEGIN
+   UPDATE paperboat.selfhost_servers v SET scope_kind=heir.scope_kind,scope_id=heir.scope_id,runs_tunnels=heir.runs_tunnels,runs_relay=heir.runs_relay
+    WHERE v.server_id=wanted_server;
+   UPDATE paperboat.selfhost_installations SET scope_kind=heir.scope_kind,scope_id=heir.scope_id WHERE server_id=wanted_server;
+   UPDATE paperboat.selfhost_server_accounts SET scope_kind=old.scope_kind,scope_id=old.scope_id,runs_tunnels=old.runs_tunnels,runs_relay=old.runs_relay
+    WHERE server_id=wanted_server AND scope_kind=heir.scope_kind AND scope_id=heir.scope_id;
+   PERFORM paperboat.reclaim_public_ports_v1(heir.scope_kind,heir.scope_id);
+   FOR other IN SELECT scope_kind,scope_id FROM paperboat.selfhost_server_accounts WHERE server_id=wanted_server
+     AND (scope_kind,scope_id)<>(old.scope_kind,old.scope_id) ORDER BY scope_kind,scope_id LOOP
+    PERFORM paperboat.reclaim_public_ports_v1(other.scope_kind,other.scope_id);
+   END LOOP;
+   RETURN;
+  EXCEPTION WHEN unique_violation THEN NULL; -- everything above is undone; the next account
+  END;
  END LOOP;
+ UPDATE paperboat.selfhost_servers SET scope_kind='account',scope_id=server_id,runs_tunnels=false,runs_relay=false WHERE server_id=wanted_server;
+ UPDATE paperboat.selfhost_installations SET scope_kind='account',scope_id=server_id WHERE server_id=wanted_server;
+ FOR other IN SELECT scope_kind,scope_id FROM paperboat.selfhost_server_accounts WHERE server_id=wanted_server ORDER BY scope_kind,scope_id LOOP
+  PERFORM paperboat.reclaim_public_ports_v1(other.scope_kind,other.scope_id);
+ END LOOP;
+ INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,runs_tunnels,runs_relay) VALUES(wanted_server,old.scope_kind,old.scope_id,old.runs_tunnels,old.runs_relay);
 END $$;
--- +goose StatementEnd
-
--- +goose StatementBegin
-CREATE FUNCTION paperboat.selfhost_share_ended_notice_v1(wanted_kind text, wanted_id text, ref text, node_name text, owner_name text) RETURNS void LANGUAGE sql AS $$
-INSERT INTO paperboat.announcements(id,kind,title,body,link_url,severity,dismissible,audience_kind,audience_value,starts_at,ends_at,created_by,idempotency_key)
-SELECT 'ann_'||gen_random_uuid(),'notice','Node gone: '||left(node_name,60),left(owner_name,60)||' ended your use of the node '||left(node_name,60)||'. Your tunnels and relay traffic no longer go over it.',
- '/network/regions','warning',true,'user',CASE WHEN wanted_kind='team' THEN (SELECT t.owner_account FROM paperboat.teams t WHERE t.team_id=wanted_id) ELSE wanted_id END,
- now(),now()+interval '30 days','system','node-share-ended:'||ref
-ON CONFLICT (created_by,idempotency_key) DO NOTHING
-$$;
 -- +goose StatementEnd
 
 -- The functions that asked for the owner or their team now ask that; nothing else in them changes, except that a region has the name

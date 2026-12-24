@@ -12,7 +12,7 @@ import { ServerTable } from "@/components/network/server-table"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
-import { DangerZone, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
@@ -41,7 +41,7 @@ export function RegionPage({ id }: { id?: string }) {
   const add = manage && (
     <Button size="lg" onClick={() => setDialog("add")}>
       <PlusIcon data-icon="inline-start" />
-      Add server
+      Add node
     </Button>
   )
 
@@ -88,10 +88,10 @@ export function RegionPage({ id }: { id?: string }) {
         )}
         {(region || loading) && (
           <section className="flex flex-col gap-3">
-            <SectionHeading title="Servers" action={servers.length > 0 && add} />
+            <SectionHeading title="Nodes" action={servers.length > 0 && add} />
             {all.isError && !all.data ? (
               <LoadError
-                what="your servers"
+                what="your nodes"
                 error={all.error}
                 retry={() => all.refetch()}
                 instead={<ServerTable servers={[]} loading />}
@@ -104,10 +104,10 @@ export function RegionPage({ id }: { id?: string }) {
                   <EmptyMedia variant="icon">
                     <HardDrivesIcon />
                   </EmptyMedia>
-                  <EmptyTitle>No servers yet</EmptyTitle>
+                  <EmptyTitle>No nodes yet</EmptyTitle>
                   <EmptyDescription>
                     {manage
-                      ? "Add a Linux server with a public IP address. You run one line on it and choose here what it does: serve your tunnels, relay your connections, or both."
+                      ? "Add a Linux machine with a public IP address as a node. You run one line on it and choose here what it does: serve your tunnels, relay your connections, or both."
                       : "An owner or admin of the team can add one."}
                   </EmptyDescription>
                 </EmptyHeader>
@@ -117,12 +117,14 @@ export function RegionPage({ id }: { id?: string }) {
           </section>
         )}
         {manage && (region || loading) && (
-          <DangerZone
-            title="Remove region"
-            description="Only a region with no servers that no workspace uses can be removed."
-            action="Remove"
-            onAction={() => region && setDialog("remove")}
-          />
+          <DangerZone>
+            <DangerRow
+              title="Remove region"
+              description="Only a region with no nodes that no workspace uses can be removed."
+              action="Remove"
+              onAction={() => region && setDialog("remove")}
+            />
+          </DangerZone>
         )}
       </PageMain>
 

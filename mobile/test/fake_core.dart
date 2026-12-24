@@ -383,29 +383,6 @@ class FakeCore implements Core {
   Future<void> wakeService(String serviceId) async =>
       calls.add('service.wake $serviceId');
 
-  /// What the next publish or exit offer throws.
-  Object? publishError;
-
-  @override
-  Future<String> publishService(
-    String machineId, {
-    required String kind,
-    String name = '',
-    int port = 0,
-    String target = '',
-    String ports = '',
-  }) async {
-    calls.add('service.publish $machineId $kind $name $port $target $ports');
-    if (publishError case final e?) throw e;
-    return '$name.studio.example.test';
-  }
-
-  @override
-  Future<void> setExitOffer(String machineId, bool offered) async {
-    calls.add('exit.offer $machineId $offered');
-    if (publishError case final e?) throw e;
-  }
-
   ExitNodes exits = const ExitNodes([]);
 
   @override
@@ -612,7 +589,7 @@ class FakeCore implements Core {
   @override
   Future<String> consoleUrl() async => consoleAddress;
 
-  Set<String> features = {'billing', 'config_sync'};
+  Set<String> features = {'billing'};
 
   @override
   Future<Set<String>> serverFeatures() async => features;
@@ -659,8 +636,14 @@ class FakeCore implements Core {
       inputs.add(data);
 
   @override
-  Future<List<LocalFile>> filesPick() {
-    calls.add('files.pick');
+  Future<Uint8List?> filesThumbnail(String uri) async => thumbnails[uri];
+
+  /// The pictures behind picked files' addresses.
+  final thumbnails = <String, Uint8List>{};
+
+  @override
+  Future<List<LocalFile>> filesPick([String source = 'files']) {
+    calls.add(source == 'files' ? 'files.pick' : 'files.pick $source');
     return onPick();
   }
 
@@ -715,10 +698,7 @@ class FakeCore implements Core {
   Future<void> inboxDelete(String id) async => calls.add('inbox.delete $id');
 
   @override
-  Future<SavedFile> inboxSave(String id) async {
-    calls.add('inbox.save $id');
-    return (name: 'saved-$id', folder: 'Downloads/Paperboat');
-  }
+  Future<void> inboxSaveAgain() async => calls.add('inbox.saveAgain');
 
   /// What `machines.inbox` answers for any machine; [machineInboxError] makes it throw instead.
   var remoteFiles = <RemoteFile>[];
@@ -835,6 +815,17 @@ class FakeCore implements Core {
   Future<TransferMode> setTransferMode(TransferMode next) async {
     calls.add('files.setTransferMode ${next.name}');
     return mode = next;
+  }
+
+  String accountTheme = 'automatic';
+
+  @override
+  Future<String> terminalTheme() async => accountTheme;
+
+  @override
+  Future<void> setTerminalTheme(String id) async {
+    calls.add('terminal.setTheme $id');
+    accountTheme = id;
   }
 
   @override

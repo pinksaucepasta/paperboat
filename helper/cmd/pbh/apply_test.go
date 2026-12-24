@@ -23,16 +23,16 @@ func writeInput(t *testing.T, name, value string) string {
 // serverEnvText is a complete settings file: secrets inline and as NAME_FILE.
 func serverEnvText(t *testing.T, extra ...string) string {
 	return strings.Join(append([]string{"# my server", "PAPERBOAT_PARTS=server", "PAPERBOAT_DOMAIN=pb.example.test", "PAPERBOAT_OPERATOR_EMAIL=ops@example.test",
-		"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=zone123", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=pb-diagnostics",
+		"PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=pb-diagnostics",
 		"PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=minioadmin",
 		"PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=" + writeInput(t, "dsk", "minioadmin-secret"), "PAPERBOAT_WORKOS_CLIENT_ID=client_123",
-		"PAPERBOAT_WORKOS_API_KEY_FILE=" + writeInput(t, "workos", "sk_test_1"), "PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=" + writeInput(t, "dns", "cf_token_1"),
+		"PAPERBOAT_WORKOS_API_KEY_FILE=" + writeInput(t, "workos", "sk_test_1"), "PAPERBOAT_CERTIFICATES_DNS_SETTINGS_FILE=" + writeInput(t, "dns", `{"api_token":"cf_token_1"}`),
 		"PAPERBOAT_DATABASE_DSN_FILE=" + writeInput(t, "dsn", testDatabaseURL)}, extra...), "\n") + "\n"
 }
 
 // applyIn runs pbh apply on an isolated state directory, without the service.
 func applyIn(dir string, extra ...string) error {
-	return run(context.Background(), append([]string{"apply", "--no-service", "--state-dir", dir, "--server-image", "example.test/server:1", "--proxy-image", "caddy:2"}, extra...), io.Discard)
+	return run(context.Background(), append([]string{"apply", "--no-service", "--state-dir", dir, "--server-image", "example.test/server:1" + testDigest, "--proxy-image", "caddy:2" + testDigest}, extra...), io.Discard)
 }
 
 const testDatabaseURL = "postgres://paperboat:pw@db.example.test:5432/paperboat?sslmode=verify-full"
@@ -60,7 +60,7 @@ func TestApplyKeepsSecretsOutOfWhatTheContainerIsStartedWith(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := containers.LoadServerConfig(dir)
-	if err != nil || c.Domain != "pb.example.test" || c.Images.Server != "example.test/server:1" {
+	if err != nil || c.Domain != "pb.example.test" || c.Images.Server != "example.test/server:1"+testDigest {
 		t.Fatalf("config %+v %v", c, err)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, containers.ServerConfigFile))
@@ -97,13 +97,13 @@ func TestApplyFollowsTheFileButNeverToAnotherDomain(t *testing.T) {
 	next := strings.Replace(text, "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=minioadmin", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=rotated", 1)
 	next = strings.Replace(next, "PAPERBOAT_WORKOS_CLIENT_ID=client_123\n", "", 1)
 	useSettings(t, strings.Replace(next, "ops@example.test", "else@example.test", 1))
-	if err := applyIn(dir, "--server-image", "example.test/server:2"); err != nil {
+	if err := applyIn(dir, "--server-image", "example.test/server:2"+testDigest); err != nil {
 		t.Fatal(err)
 	}
 	if secretValue(t, dir, "diagnostics-access-key") != "rotated" || secretValue(t, dir, "workos-client-id") != "" || secretValue(t, dir, "database-dsn") != testDatabaseURL {
 		t.Fatal("the secrets do not follow the settings file")
 	}
-	if c, err := containers.LoadServerConfig(dir); err != nil || c.Images.Server != "example.test/server:2" || c.Email != "else@example.test" {
+	if c, err := containers.LoadServerConfig(dir); err != nil || c.Images.Server != "example.test/server:2"+testDigest || c.Email != "else@example.test" {
 		t.Fatalf("after the change %+v %v", c, err)
 	}
 	useSettings(t, strings.Replace(text, "pb.example.test", "other.example.test", 1))

@@ -233,6 +233,7 @@ github.com/pinksaucepasta/paperboat/edge/tools/metric-schema
 github.com/pinksaucepasta/paperboat/helper/cmd/pbh
 github.com/pinksaucepasta/paperboat/helper/internal/containers
 github.com/pinksaucepasta/paperboat/helper/internal/database
+github.com/pinksaucepasta/paperboat/helper/internal/proxycert
 github.com/pinksaucepasta/paperboat/helper/internal/report
 github.com/pinksaucepasta/paperboat/helper/internal/selfupdate
 github.com/pinksaucepasta/paperboat/helper/internal/settings
@@ -403,6 +404,7 @@ github.com/pinksaucepasta/paperboat/shared/httpaccess
 github.com/pinksaucepasta/paperboat/shared/httptransport
 github.com/pinksaucepasta/paperboat/shared/inspector
 github.com/pinksaucepasta/paperboat/shared/installation
+github.com/pinksaucepasta/paperboat/shared/installline
 github.com/pinksaucepasta/paperboat/shared/jwks
 github.com/pinksaucepasta/paperboat/shared/lanaddr
 github.com/pinksaucepasta/paperboat/shared/lazyre

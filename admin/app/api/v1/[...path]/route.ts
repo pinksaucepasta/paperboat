@@ -9,9 +9,12 @@ import {
   sessionCookie,
 } from "@/lib/server/control-plane"
 import { outageOver, reportOutage } from "@/lib/outage-report"
+import { consoleClientIpHeaders } from "@/lib/client-ip"
 
-// The panel talks to the operator and admin APIs only; everything else on the control plane stays out of reach.
+// The panel talks to the operator and admin APIs only, and on a server with its own accounts to the few sign-in
+// requests below; everything else on the control plane stays out of reach.
 const allowedRoots = new Set(["operator", "admin"])
+const signInRoutes = /^auth\/(options|links\/(inspect|use)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
 const segment = /^[A-Za-z0-9._:~%-]{1,256}$/
 const forwardedRequestHeaders = ["content-type", "accept", "idempotency-key", "operator-target", "operator-reason"]
 const forwardedResponseHeaders = ["content-type", "request-id", "correlation-id", "support-reference", "retry-after"]
@@ -19,7 +22,10 @@ const sessionSeconds = 8 * 60 * 60
 
 async function relay(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params
-  if (path.length === 0 || !allowedRoots.has(path[0]) || !path.every((part) => segment.test(part) && part !== "..")) {
+  const signingIn = signInRoutes.test(path.join("/"))
+  // Public, and what says whether this app may report errors (lib/reporting.ts).
+  const configuration = request.method === "GET" && path.join("/") === "client-configuration"
+  if (path.length === 0 || !(allowedRoots.has(path[0]) || signingIn || configuration) || !path.every((part) => segment.test(part) && part !== "..")) {
     return NextResponse.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 })
   }
   const unsafe = request.method !== "GET" && request.method !== "HEAD"
@@ -27,13 +33,16 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
     return NextResponse.json({ error: { code: "origin_failed", message: "Origin is not allowed." } }, { status: 403 })
   }
   const cookies = request.headers.get("cookie")
-  const headers = new Headers({ origin: adminOrigin() })
+  // The server counts sign-in tries and applies the admins' address rule by the visitor's address, not the panel's.
+  const headers = new Headers({ origin: adminOrigin(), ...consoleClientIpHeaders(request.headers) })
   for (const name of forwardedRequestHeaders) {
     const value = request.headers.get(name)
     if (value) headers.set(name, value)
   }
   const session = readCookie(cookies, sessionCookie)
-  if (session) headers.set("cookie", `${sessionCookie}=${session}`)
+  // A sign-in also carries the cookie that binds a provider's answer to this browser; the origin holds only the panel's.
+  if (signingIn && cookies) headers.set("cookie", cookies)
+  else if (session) headers.set("cookie", `${sessionCookie}=${session}`)
   const csrf = readCookie(cookies, csrfCookie)
   if (unsafe && csrf) headers.set("x-csrf-token", csrf)
 
@@ -55,7 +64,8 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   }
   outageOver("admin-relay")
 
-  const signIn = request.method === "POST" && (path.join("/") === "operator/login" || path.join("/") === "operator/setup")
+  // What opens an operator session answers with its CSRF token.
+  const signIn = request.method === "POST" && /^(operator\/(login|setup)|auth\/links\/use|auth\/providers\/[^/]+\/callback)$/.test(path.join("/"))
   const signOut = request.method === "POST" && path.join("/") === "operator/logout"
   let body: BodyInit | null = upstream.status === 204 ? null : await upstream.arrayBuffer()
   let csrfToken: string | undefined

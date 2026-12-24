@@ -57,20 +57,6 @@ abstract class Core {
   /// Asks the publishing machine to send a published host a Wake-on-LAN packet.
   Future<void> wakeService(String serviceId);
 
-  /// Publishes a port of a machine (`kind: 'port'`), or a device (`host`) or network (`subnet`) near it, and returns
-  /// its address. An empty [name] is made from the target.
-  Future<String> publishService(
-    String machineId, {
-    required String kind,
-    String name = '',
-    int port = 0,
-    String target = '',
-    String ports = '',
-  });
-
-  /// Offers a machine as an exit node, or stops offering it.
-  Future<void> setExitOffer(String machineId, bool offered);
-
   Future<ExitNodes> exitNodes();
 
   /// Sends every app's internet traffic through [machineId], or '' for none.
@@ -156,7 +142,11 @@ abstract class Core {
   Future<void> terminalEnd(String handle);
   Future<void> terminalInput(String handle, Uint8List data);
 
-  Future<List<LocalFile>> filesPick();
+  /// [source] is "files", "photos" or "camera" (one picture).
+  Future<List<LocalFile>> filesPick([String source = 'files']);
+
+  /// A small picture of a picked image, or null when it is not one.
+  Future<Uint8List?> filesThumbnail(String uri);
   Future<String> filesSend(String machineId, List<LocalFile> files);
 
   /// The account's other phones signed in with the app.
@@ -175,8 +165,8 @@ abstract class Core {
   Future<void> shareLink(String text);
   Future<void> inboxDelete(String id);
 
-  /// Copies a received file out of the app ([saveFolder]); returns the name it was saved under and the folder.
-  Future<SavedFile> inboxSave(String id);
+  /// Tries again to save the received files that are still only in the app; Android 8-9 first ask for storage.
+  Future<void> inboxSaveAgain();
 
   /// The newest files in a machine's Inbox; [q] narrows by name. Throws `machine_offline`, `machine_unavailable` (connected, no route) or `machine_update_required`.
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''});
@@ -212,6 +202,10 @@ abstract class Core {
   Future<TransferMode> transferMode();
   Future<TransferMode> setTransferMode(TransferMode mode);
 
+  /// The account's default terminal theme: a theme's id or 'automatic'.
+  Future<String> terminalTheme();
+  Future<void> setTerminalTheme(String id);
+
   Future<VpnState> vpnStart();
   Future<VpnState> vpnStop();
   Future<VpnState> vpnState();
@@ -241,7 +235,7 @@ abstract class Core {
   /// Opens one of Android's own settings pages for this app (`settings.open`).
   Future<void> openSystemSettings(SystemSettingsPage page);
 
-  /// The folder `inbox.save` copies received files to: its name, or null for
+  /// The folder received files are saved to: its name, or null for
   /// Downloads/Paperboat.
   Future<String?> saveFolder();
 

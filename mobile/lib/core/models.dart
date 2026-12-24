@@ -110,6 +110,7 @@ class LanService {
     required this.target,
     this.subnet = false,
     this.address,
+    this.localAddress,
     this.host,
     this.ports = '',
     this.hosts = const [],
@@ -121,6 +122,7 @@ class LanService {
     target: asText(j['target']) ?? '',
     subnet: j['kind'] == 'subnet',
     address: asText(j['address']),
+    localAddress: asText(j['localAddress']),
     host: asText(j['host']),
     ports: asText(j['ports']) ?? '',
     hosts: [for (final h in asJsonList(j['hosts'])) LanService.fromJson(h)],
@@ -135,6 +137,9 @@ class LanService {
 
   /// 100.127.128.x: works in every app while the VPN is on.
   final String? address;
+
+  /// 127.100.128.x: the same on a computer running pb.
+  final String? localAddress;
 
   /// Its name, `<service>.<machine>.<domain>`.
   final String? host;
@@ -179,7 +184,6 @@ class Machine {
     this.deviceTypeDetected = '',
     this.deviceTypeOverride,
     this.canManage = false,
-    this.exitNodeOffered = false,
     this.address,
     this.localAddress,
     this.dnsName,
@@ -189,6 +193,7 @@ class Machine {
     this.terminalBlocked = Blocked.none,
     this.filesBlocked = Blocked.none,
     this.shared = false,
+    this.teamOwned = false,
     this.services = const [],
     this.udpPorts = const [],
     this.lanServices = const [],
@@ -212,7 +217,6 @@ class Machine {
     deviceTypeDetected: asText(j['deviceTypeDetected']) ?? '',
     deviceTypeOverride: asText(j['deviceTypeOverride']),
     canManage: j['canManage'] == true,
-    exitNodeOffered: j['exitNodeOffered'] == true,
     address: asText(j['address']),
     localAddress: asText(j['localAddress']),
     dnsName: asText(j['dnsName']),
@@ -222,6 +226,7 @@ class Machine {
     terminalBlocked: Blocked.parse(j['terminalBlocked']),
     filesBlocked: Blocked.parse(j['filesBlocked']),
     shared: j['shared'] == true,
+    teamOwned: j['teamOwned'] == true,
     services: [
       for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
     ],
@@ -268,7 +273,6 @@ class Machine {
 
   /// The person may change the machine (its name and icon): the server decides.
   final bool canManage;
-  final bool exitNodeOffered;
 
   /// 100.127.x.y
   final String? address;
@@ -282,6 +286,9 @@ class Machine {
   final Blocked terminalBlocked;
   final Blocked filesBlocked;
   final bool shared;
+
+  /// A team owns it: the workspace's team.
+  final bool teamOwned;
 
   /// Published ports, by port.
   final List<MachineService> services;
@@ -307,6 +314,12 @@ class Machine {
   List<String> get udpAddresses => [
     if (address != null)
       for (final p in udpPorts) '$address:$p',
+  ];
+
+  /// The same ports from a computer running pb.
+  List<String> get udpLocalAddresses => [
+    if (localAddress != null)
+      for (final p in udpPorts) '$localAddress:$p',
   ];
 
   /// A terminal can be opened now.
@@ -348,16 +361,25 @@ class MachineList {
 
 @immutable
 class TerminalSession {
-  const TerminalSession({required this.id, required this.name, this.createdAt});
+  const TerminalSession({
+    required this.id,
+    required this.name,
+    this.named = false,
+    this.createdAt,
+  });
 
   factory TerminalSession.fromJson(Json j) => TerminalSession(
     id: asText(j['id']) ?? '',
     name: asText(j['name']) ?? '',
+    named: j['named'] == true,
     createdAt: DateTime.tryParse(asText(j['createdAt']) ?? ''),
   );
 
   final String id;
   final String name;
+
+  /// A person chose [name].
+  final bool named;
   final DateTime? createdAt;
 }
 
@@ -367,6 +389,7 @@ class TerminalRow {
   const TerminalRow({
     required this.id,
     required this.name,
+    this.named = false,
     required this.machineId,
     this.machine = '',
     this.state = '',
@@ -380,6 +403,7 @@ class TerminalRow {
   factory TerminalRow.fromJson(Json j) => TerminalRow(
     id: asText(j['id']) ?? '',
     name: asText(j['name']) ?? '',
+    named: j['named'] == true,
     machineId: asText(j['machineId']) ?? '',
     machine: asText(j['machine']) ?? '',
     state: asText(j['state']) ?? '',
@@ -394,6 +418,7 @@ class TerminalRow {
   TerminalRow describe(TerminalDetails d) => TerminalRow(
     id: id,
     name: name,
+    named: named,
     machineId: machineId,
     machine: machine,
     state: switch (d.attached) {
@@ -410,6 +435,9 @@ class TerminalRow {
 
   final String id;
   final String name;
+
+  /// A person chose [name].
+  final bool named;
   final String machineId;
 
   /// The machine's name.
@@ -424,6 +452,38 @@ class TerminalRow {
 
   /// Someone else's terminal, shared with this account.
   final bool shared;
+
+  /// What it is called on screen (terminalLabel).
+  String get label => terminalLabel(
+    name,
+    named: named,
+    shows: TerminalDetails(
+      title: title ?? '',
+      folder: folder,
+      running: running ?? '',
+    ),
+  );
+
+  /// What is running, when [label] does not say it already: the program's own title, or the program.
+  String? get activity => [title, running].nonNulls
+      .where((said) => said.isNotEmpty && !label.startsWith(said))
+      .firstOrNull;
+}
+
+/// What a terminal is called on screen, as in the console (console/lib/terminal/details.ts terminalLabel): the name a
+/// person gave it, else the title its program set, else the program and its folder, else the name it was given.
+String terminalLabel(
+  String name, {
+  required bool named,
+  TerminalDetails? shows,
+}) {
+  if (named || shows == null) return name;
+  if (shows.title.isNotEmpty) return shows.title;
+  if (shows.running.isEmpty) return name;
+  final folder = shows.folder
+      .split(RegExp(r'[/\\]'))
+      .lastWhere((part) => part.isNotEmpty, orElse: () => shows.folder);
+  return folder.isEmpty ? shows.running : '${shows.running} · $folder';
 }
 
 /// What a terminal shows, as its machine says over the encrypted stream (`terminals.details`).
@@ -521,17 +581,22 @@ class TerminalOpen {
     required this.handle,
     required this.sessionId,
     required this.sessionName,
+    this.named = false,
   });
 
   factory TerminalOpen.fromJson(Json j) => TerminalOpen(
     handle: asText(j['handle']) ?? '',
     sessionId: asText(j['sessionId']) ?? '',
     sessionName: asText(j['sessionName']) ?? '',
+    named: j['named'] == true,
   );
 
   final String handle;
   final String sessionId;
   final String sessionName;
+
+  /// A person chose [sessionName].
+  final bool named;
 }
 
 @immutable
@@ -562,6 +627,7 @@ class InboxFile {
     this.receivedAt,
     this.fromMachine,
     this.mime,
+    this.folder,
   });
 
   factory InboxFile.fromJson(Json j) => InboxFile(
@@ -571,6 +637,7 @@ class InboxFile {
     receivedAt: DateTime.tryParse(asText(j['receivedAt']) ?? ''),
     fromMachine: asText(j['fromMachine']),
     mime: asText(j['mime']),
+    folder: asText(j['folder']),
   );
 
   final String id;
@@ -579,19 +646,40 @@ class InboxFile {
   final DateTime? receivedAt;
   final String? fromMachine;
   final String? mime;
+
+  /// The folder on the phone the file was saved to; null while it is only in the app.
+  final String? folder;
 }
+
+/// Received files that are still only in the app, why, and what one tap does about it: `folder` (choose one), `storage`
+/// (allow access) or `retry`.
+typedef Unsaved = ({int count, String message, String fix});
 
 @immutable
 class InboxList {
-  const InboxList(this.files, {this.receiving = false, this.error});
+  const InboxList(
+    this.files, {
+    this.receiving = false,
+    this.error,
+    this.unsaved,
+  });
 
   factory InboxList.fromJson(Json j) => InboxList(
     [for (final f in asJsonList(j['files'])) InboxFile.fromJson(f)],
     receiving: j['receiving'] == true,
     error: asText(j['error']),
+    unsaved: switch (j['unsaved']) {
+      final Map<Object?, Object?> u => (
+        count: asInt(u['count'], 1),
+        message: asText(u['message']) ?? '',
+        fix: asText(u['fix']) ?? 'retry',
+      ),
+      _ => null,
+    },
   );
 
   final List<InboxFile> files;
+  final Unsaved? unsaved;
   final bool receiving;
 
   /// Why the last collection of files sent to this device failed (the path and a support reference); null when none.
@@ -951,6 +1039,7 @@ class Transfer {
     this.incoming = false,
     this.path,
     this.inboxId,
+    this.paths = const [],
   });
 
   factory Transfer.fromJson(Json j) => Transfer(
@@ -965,6 +1054,11 @@ class Transfer {
     incoming: j['incoming'] == true,
     path: ConnectionPath.parse(j['path']),
     inboxId: asText(j['inboxId']),
+    paths: [
+      if (j['paths'] case final List<Object?> paths)
+        for (final p in paths)
+          if (p is String) p,
+    ],
   );
 
   final String id;
@@ -986,6 +1080,9 @@ class Transfer {
 
   /// On a finished download: the name the file got in this device's Inbox (not always the name it had on the machine).
   final String? inboxId;
+
+  /// On a finished send to a machine: where it put the files, in the order sent.
+  final List<String> paths;
 
   /// 0..1 when the size is known, otherwise null (indeterminate).
   double? get progress =>

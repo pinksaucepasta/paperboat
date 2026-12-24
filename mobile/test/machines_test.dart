@@ -31,7 +31,7 @@ void main() {
     // One line under a name: the address, or when an offline machine was last seen. The IP is in Details.
     expect(find.text('100.127.0.5'), findsNothing);
     expect(find.text('laptop'), findsOneWidget);
-    expect(find.text('Last seen 3 h ago'), findsOneWidget);
+    expect(find.text('Last seen 3 hours ago'), findsOneWidget);
     // The status and the system are no words on the row: a dot after the name and an icon for the device type.
     expect(find.text('Connected'), findsNothing);
     expect(find.text('Linux'), findsNothing);
@@ -219,7 +219,7 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('Connected')), findsNWidgets(2));
       expect(find.bySemanticsLabel(RegExp('Offline')), findsOneWidget);
       expect(find.byTooltip('Connected'), findsNWidgets(2));
-      expect(find.byTooltip('Last seen 3 h ago'), findsOneWidget);
+      expect(find.byTooltip('Last seen 3 hours ago'), findsOneWidget);
       handle.dispose();
     },
   );
@@ -371,8 +371,8 @@ void main() {
     await pumpApp(tester, core);
     double top(String t) => tester.getTopLeft(find.text(t)).dy;
     expect(top('alpha'), lessThan(top('Zed')));
-    expect(top('Zed'), lessThan(top('Shared machines')));
-    expect(top('Shared machines'), lessThan(top('build')));
+    expect(top('Zed'), lessThan(top('Shared with you')));
+    expect(top('Shared with you'), lessThan(top('build')));
     expect(find.text('Your machines'), findsOneWidget);
   });
 
@@ -766,8 +766,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Details'));
     await settle(tester);
-    // The name works on both, the VPN address on the phone, the local address on a computer; no words.
-    expect(find.byTooltip('Works on a computer with pb'), findsNWidgets(2));
+    // The name works on both, the phone IP on the phone, the computer IP on a computer; no words.
+    expect(find.byTooltip('Works on computers running pb'), findsNWidgets(2));
     expect(find.text('This phone'), findsNothing);
     expect(find.text('Computer'), findsNothing);
     expect(find.text('Needs VPN'), findsNothing);
@@ -784,7 +784,7 @@ void main() {
     // With the VPN off the phone icon is dimmed; the computer icons are not.
     final dimmed = phoneAlpha();
     expect(
-      find.byTooltip('Works on this phone with the VPN on. The VPN is off'),
+      find.byTooltip('Works on a phone with the VPN on. The VPN is off'),
       findsNWidgets(2),
     );
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
@@ -792,7 +792,7 @@ void main() {
     expect(phoneAlpha(), greaterThan(dimmed));
     // A screen reader hears the same, and that the VPN is off while it is.
     expect(
-      find.byTooltip('Works on this phone with the VPN on'),
+      find.byTooltip('Works on a phone with the VPN on'),
       findsNWidgets(2),
     );
     handle.dispose();
@@ -810,7 +810,9 @@ void main() {
       'Send files',
       'Details',
       'Rename',
-      'Copy name',
+      'Copy address',
+      'Copy computer IP',
+      'Copy phone IP',
     ]) {
       expect(find.text(item), findsOneWidget);
     }
@@ -1091,7 +1093,7 @@ void main() {
       final core = FakeCore();
       await openDetails(tester, core);
       await tab(tester, 'Tunnels');
-      expect(find.text('This machine has no tunnels.'), findsOneWidget);
+      expect(find.text('No tunnels yet'), findsOneWidget);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Ended'));
       await settle(tester);
       expect(find.text('No ended tunnels'), findsOneWidget);
@@ -1183,6 +1185,7 @@ void main() {
             const TerminalRow(
               id: 'work',
               name: 'work',
+              named: true,
               machineId: 'm1',
               state: 'running',
             ),
@@ -1208,13 +1211,13 @@ void main() {
     );
   });
 
-  testWidgets('Copy name copies the machine name', (tester) async {
+  testWidgets('Copy address copies the machine name', (tester) async {
     await pumpApp(tester, FakeCore());
     await tester.tap(find.byTooltip('Actions for nas'));
     await settle(tester);
-    await tester.tap(find.text('Copy name'));
+    await tester.tap(find.text('Copy address'));
     await settle(tester);
-    expect(find.text('Copied name'), findsOneWidget);
+    expect(find.text('Address copied'), findsOneWidget);
   });
 
   testWidgets('a list opened again shows what it had while it refreshes', (
@@ -1317,16 +1320,20 @@ void main() {
     testWidgets('a machine with no published ports says how to add one', (
       tester,
     ) async {
-      await pumpApp(tester, FakeCore());
+      final core = FakeCore();
+      await pumpApp(tester, core);
       await tester.tap(find.byTooltip('Actions for laptop'));
       await settle(tester);
       await tester.tap(find.text('Open in browser'));
       await settle(tester);
       expect(find.text('laptop has no published ports'), findsOneWidget);
-      expect(find.text('Publish a port to open it here.'), findsOneWidget);
-      await tester.tap(find.text('New service'));
+      expect(find.text('Services are set up in the console.'), findsOneWidget);
+      await tester.tap(find.text('Open console'));
       await settle(tester);
-      expect(find.text('New service on laptop'), findsOneWidget);
+      expect(
+        core.calls.last,
+        'browser.open https://console.example.test/machines/m2/services?workspace=w0',
+      );
     });
 
     testWidgets('the sheet offers the certificate steps', (tester) async {
@@ -1343,6 +1350,7 @@ void main() {
       name: 'build',
       machineId: 'm1',
       machine: 'nas',
+      named: true,
       state: 'detached',
       running: 'make',
     ),

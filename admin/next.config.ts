@@ -17,28 +17,6 @@ const release =
     }
   })()
 
-// The browser sends its error events to the tracker named by the DSN (the configured address, never a fixed host).
-const trackerOrigin = (() => {
-  try {
-    return process.env.NEXT_PUBLIC_SENTRY_DSN ? new URL(process.env.NEXT_PUBLIC_SENTRY_DSN).origin : undefined
-  } catch {
-    return undefined
-  }
-})()
-
-const csp = [
-  "default-src 'self'",
-  // Next injects inline bootstrap scripts and styles; nothing else may run, load or frame.
-  "script-src 'self' 'unsafe-inline'" + (process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"),
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self' data:",
-  ["connect-src 'self'", trackerOrigin].filter(Boolean).join(" "),
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-].join("; ")
-
 const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_SENTRY_RELEASE: release ?? "" },
   // The workspace: packages/ui and the root node_modules are outside this folder.
@@ -55,7 +33,6 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: csp },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "X-Frame-Options", value: "DENY" },
@@ -63,6 +40,8 @@ const nextConfig: NextConfig = {
           { key: "Cache-Control", value: "no-store" },
         ],
       },
+      // The public settings hold no operator data and are revalidated by their ETag.
+      { source: "/runtime-config.js", headers: [{ key: "Cache-Control", value: "private, no-cache" }] },
     ]
   },
   experimental: {

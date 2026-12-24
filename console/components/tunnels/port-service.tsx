@@ -2,13 +2,14 @@
 
 import { WarningIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
-import { billingQuery } from "@/lib/billing"
+import { ApiError, useWorkspace, type Machine } from "@/lib/api"
+import { useBilling } from "@/lib/billing"
 import { formatCount } from "@/lib/format"
 import { useQuery } from "@tanstack/react-query"
 import { ownRegionsQuery, tunnelAddress, type Tunnel, type TunnelRoute } from "@/lib/tunnels"
 import { Choice } from "@/components/choice"
 import { CopyRow } from "@/components/copy-button"
+import { addressTips, phoneAddress } from "@/lib/machine-addresses"
 import { FixedField } from "@/components/crumb-picker"
 import { LinkLive } from "@/components/tunnels/link-live"
 import { MachineChoice, PortInput, type usePort } from "@/components/tunnels/machine-choice"
@@ -42,7 +43,7 @@ export const likelyProtocol = (port: number): Service => (scannedPorts[port] ? "
 
 /** How many TCP and UDP tunnels the workspace's plan allows when all are in use; undefined while one is left, or not known. */
 export function useFullPlan(service: Service) {
-  const limits = useApiQuery(billingQuery(useWorkspace())).data?.limits
+  const limits = useBilling(useWorkspace()).data?.limits
   if (service === "web" || !limits) return
   const { used, limit } = limits.raw_tunnels
   return limit !== null && used >= limit ? limit : undefined
@@ -134,6 +135,7 @@ export function PrivatePort({
 }) {
   const usable = (each: Machine) => each.online && mine(each) && Boolean(each.assigned_ip)
   const ip = machine && usable(machine) && port.value && privatePort(port.value) ? machine.assigned_ip : undefined
+  const phone = phoneAddress(ip)
   const link = "text-foreground underline underline-offset-4"
   return (
     <>
@@ -154,13 +156,8 @@ export function PrivatePort({
       </div>
       {ip ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <PrivateAddress label="On your computers" value={`${ip}:${port.value}`} note="With pb, TCP or UDP." />
-          {/* The app's VPN shows a machine's 127.100.x.y as 100.127.x.y (cli/mobile/machines.go, deviceAddress). */}
-          <PrivateAddress
-            label="On your phone"
-            value={`${ip.replace(/^127\.100\./, "100.127.")}:${port.value}`}
-            note="With the app’s VPN on."
-          />
+          <PrivateAddress label="Computer IP" value={`${ip}:${port.value}`} note={addressTips.computer} />
+          {phone && <PrivateAddress label="Phone IP" value={`${phone}:${port.value}`} note={addressTips.phone} />}
         </div>
       ) : (
         <Field className="min-w-0 gap-1.5">
@@ -197,7 +194,7 @@ const PrivateAddress = ({ label, value, note }: { label: string; value: string; 
     <FieldLabel>{label}</FieldLabel>
     <CopyRow
       value={value}
-      className="h-7 border border-input bg-input/20 px-2 py-0 font-mono text-sm md:text-xs/relaxed dark:bg-input/30"
+      className="h-8 border border-input bg-input/20 px-2.5 py-0 font-mono text-xs/relaxed dark:bg-input/30"
     />
     <p className="text-xs text-muted-foreground">{note}</p>
   </Field>

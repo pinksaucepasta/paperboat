@@ -194,7 +194,9 @@ class _PickerState extends State<_Picker> {
         ? 'Needs one of your machines online'
         : p.online
         ? null
-        : 'Closed${seen == null ? '' : ' · last seen ${relativeTime(seen, DateTime.now())}'}';
+        : seen == null
+        ? 'Offline'
+        : 'Last seen ${relativeTime(seen, DateTime.now())}';
     return TapRow(
       onTap: canHold ? () => widget.onPhone!(p) : null,
       child: Row(
@@ -219,7 +221,7 @@ class _PickerState extends State<_Picker> {
                       ),
                       const SizedBox(width: Space.x2),
                       Semantics(
-                        label: p.online ? 'Open' : 'Closed',
+                        label: p.online ? 'Connected' : 'Offline',
                         child: StatusDot(
                           on: p.online,
                           letters: DotLetters.mixed,

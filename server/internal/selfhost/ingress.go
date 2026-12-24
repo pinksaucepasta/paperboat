@@ -24,7 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
-var ErrIngress = errors.New("public ingress verification failed; check that the installation hostname A/AAAA records point at this server, that HTTPS port 443 is open and that the edge is running with the identity it enrolled with, then retry verify-ingress")
+var ErrIngress = errors.New("public ingress verification failed; check that the installation hostname A/AAAA records point at this node, that HTTPS port 443 is open and that the edge is running with the identity it enrolled with, then retry verify-ingress")
 
 type ingressProbeFailure struct{ cause error }
 

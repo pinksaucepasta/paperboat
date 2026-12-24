@@ -10,14 +10,17 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/adrg/xdg"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"golang.org/x/sys/windows"
 )
 
 func useProfile(t *testing.T, dir string) {
-	previous := windowsProfileDir
+	previous, previousDownloads := windowsProfileDir, xdg.UserDirs.Download
 	windowsProfileDir = func() (string, error) { return dir, nil }
-	t.Cleanup(func() { windowsProfileDir = previous })
+	xdg.UserDirs.Download = filepath.Join(dir, "Downloads")
+	t.Cleanup(func() { windowsProfileDir, xdg.UserDirs.Download = previous, previousDownloads })
 }
 
 // The home cleanup of an elevated uninstall runs without the administrator's rights: a link the user planted in the
@@ -53,16 +56,16 @@ func TestUnelevatedTokenDropsAdministrators(t *testing.T) {
 func TestCleanUserHomeRemovesAnEmptyInboxAndKeepsReceivedFiles(t *testing.T) {
 	home := t.TempDir()
 	useProfile(t, home)
-	if err := os.MkdirAll(filepath.Join(home, "Paperboat", "Inbox", "from-laptop"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(inbox.DefaultBelow(home), "from-laptop"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := CleanUserHome(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(filepath.Join(home, "Paperboat")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(inbox.DefaultBelow(home)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("empty Inbox kept: %v", err)
 	}
-	file := filepath.Join(home, "Paperboat", "Inbox", "report.pdf")
+	file := filepath.Join(inbox.DefaultBelow(home), "report.pdf")
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +83,7 @@ func TestCleanUserHomeRemovesAnEmptyInboxAndKeepsReceivedFiles(t *testing.T) {
 func TestCleanUserHomeRefusesALinkedProfile(t *testing.T) {
 	base := t.TempDir()
 	target, link := filepath.Join(base, "real"), filepath.Join(base, "link")
-	if err := os.MkdirAll(filepath.Join(target, "Paperboat", "Inbox"), 0o700); err != nil {
+	if err := os.MkdirAll(inbox.DefaultBelow(target), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if output, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
@@ -90,7 +93,7 @@ func TestCleanUserHomeRefusesALinkedProfile(t *testing.T) {
 	if err := CleanUserHome(); err == nil {
 		t.Fatal("a profile that is a junction was cleaned")
 	}
-	if _, err := os.Stat(filepath.Join(target, "Paperboat", "Inbox")); err != nil {
+	if _, err := os.Stat(inbox.DefaultBelow(target)); err != nil {
 		t.Fatalf("the junction's target was cleaned: %v", err)
 	}
 }
@@ -98,7 +101,7 @@ func TestCleanUserHomeRefusesALinkedProfile(t *testing.T) {
 func TestLoginUserHomeOfAnotherAccountIsLeftAlone(t *testing.T) {
 	home := t.TempDir()
 	useProfile(t, home)
-	inboxDir := filepath.Join(home, "Paperboat", "Inbox")
+	inboxDir := inbox.DefaultBelow(home)
 	if err := os.MkdirAll(inboxDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

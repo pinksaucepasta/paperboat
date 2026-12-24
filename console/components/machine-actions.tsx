@@ -10,6 +10,7 @@ import { EditMachineDialog } from "@/components/machine-edit"
 import { RemoveMachineDialog } from "@/components/machine-remove"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { copyWithToast } from "@/lib/clipboard"
+import { phoneAddress } from "@/lib/machine-addresses"
 import { useShellState } from "@/lib/use-shell-state"
 import { errorToastOf } from "@/components/error-reference"
 
@@ -48,6 +49,7 @@ function useMachineMenu(machine: Machine) {
 
   const copy = (value: string, what: string) => () => void copyWithToast(value, what)
   const [hostname] = useMachineHostnames(machine.alias)
+  const phone = phoneAddress(machine.assigned_ip)
 
   const entries: Entry[] = [
     {
@@ -62,7 +64,10 @@ function useMachineMenu(machine: Machine) {
       ? [{ kind: "item" as const, label: "Copy address", icon: CopyIcon, onSelect: copy(hostname, "Address") }]
       : []),
     ...(machine.assigned_ip
-      ? [{ kind: "item" as const, label: "Copy IP", icon: CopyIcon, onSelect: copy(machine.assigned_ip, "IP") }]
+      ? [{ kind: "item" as const, label: "Copy computer IP", icon: CopyIcon, onSelect: copy(machine.assigned_ip, "Computer IP") }]
+      : []),
+    ...(phone
+      ? [{ kind: "item" as const, label: "Copy phone IP", icon: CopyIcon, onSelect: copy(phone, "Phone IP") }]
       : []),
     ...(machine.reach
       ? []

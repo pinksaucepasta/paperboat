@@ -169,8 +169,8 @@ in time and a missing or unreadable status are all FAIL. The cell is FAIL at `cl
 behind` (one more failed step if it already failed). The failure names every entry left; `evidence/uninstall-<device>.log`
 and, on Windows, `uninstall-<device>-status.json` keep the rest. The purge follows, so the host ends clean.
 
-The Paperboat Inbox is judged from `~/Paperboat` before and after (`fixtures/uninstall_inbox.py`; names and sizes in
-`evidence/inbox-<device>.log`; G-26 and G-33 too). With no user file in the Inbox, it and `~/Paperboat` must be gone.
+The Paperboat Inbox (`~/Downloads/Paperboat`, on a Mac `~/Paperboat/Inbox`) is judged before and after (`fixtures/uninstall_inbox.py`; names and sizes in
+`evidence/inbox-<device>.log`; G-26 and G-33 too). With no user file in the Inbox, it and a Mac's `~/Paperboat` must be gone.
 With any, each must be unchanged and uninstall must say it kept the Inbox (its sentence, or `inbox_kept`). Not user
 files: empty folders, OS clutter (`.DS_Store`, `._*`, `.localized`, `Icon\r`, `desktop.ini`, `Thumbs.db`) and
 Paperboat's own files in the Inbox folder, the journal's crash temporaries included (`MARKERS`, full names only). All else is one, other dot files and links included (a link is

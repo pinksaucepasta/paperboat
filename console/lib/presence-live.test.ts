@@ -5,6 +5,7 @@ import { sampleFor } from "@/lib/api-sample"
 import { machineQuery } from "@/lib/api"
 import { watchPresence } from "@/lib/presence"
 import { followPresence } from "@/lib/presence-live"
+import { queryKeys } from "@/lib/query-keys"
 
 let visible = "visible"
 const page = new EventTarget() as Document
@@ -109,6 +110,24 @@ test("a hidden tab waits for nothing; what it missed is read when it is shown", 
   page.dispatchEvent(new Event("visibilitychange"))
   expect((await advance(2)).reads).toBeGreaterThanOrEqual(1)
   expect(waits.some((wait) => wait.known === known)).toBe(true)
+})
+
+test("a page that shows a preference and no machine follows it too, and a guest's page follows nothing", async () => {
+  for (const end of cleanups.reverse()) end()
+  const page = (queryFn: () => Promise<unknown>) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    cleanups = [followPresence(client), new QueryObserver(client, { queryKey: queryKeys.preferences, queryFn }).subscribe(() => {})]
+  }
+  let themes = 0
+  page(async () => ++themes)
+  await advance(5)
+  const before = themes
+  change()
+  await advance(0.5)
+  expect(themes).toBe(before + 1)
+  for (const end of cleanups.reverse()) end()
+  page(() => Promise.reject(new Error("no account")))
+  expect((await advance(20)).waits).toBe(0)
 })
 
 test("a server that is stopping is not asked in a loop", async () => {
