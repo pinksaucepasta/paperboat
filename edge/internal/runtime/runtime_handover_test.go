@@ -18,21 +18,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 )
 
-// a test VM feat9: at pb update the old worker's tunnel carrier closed while the edge still routed
-// the temporary tunnel to it, and 21 temporary tunnel GETs failed. The handover is make-before-break: the old
+// a test VM feat9: at pb update the old worker's carrier closed while the edge still routed to it, and 21 GETs failed. The handover is make-before-break: the old
 // worker sends a goaway and keeps serving, the server names the new worker's carrier, the edge
 // keeps the old one serving until the new one attaches, then the old one closes. A GET every
 // 50 ms through all of it never fails.
-func TestEndpointRouteMovesToTheNextWorkerWithoutAFailedRequest(t *testing.T) {
+func TestRuntimeRouteMovesToTheNextWorkerWithoutAFailedRequest(t *testing.T) {
 	oldRuntime := runtimeAdmission(t)
-	oldEndpoint := endpointAdmission(oldRuntime, "public")
 	newRuntime := oldRuntime
 	newRuntime.Binding.SessionID, newRuntime.Binding.ProcessGeneration, newRuntime.AttachmentGeneration = "session_2", 2, 2
-	newEndpoint := endpointAdmission(newRuntime, "public")
-	newEndpoint.AttachmentGeneration = oldEndpoint.AttachmentGeneration + 1
 	epoch, node := oldRuntime.Binding.EdgeProcessEpoch, oldRuntime.Binding.EdgeNodeID
 
-	source := &runtimeSourceFake{admissions: []runtimewire.Admission{oldRuntime, oldEndpoint}}
+	source := &runtimeSourceFake{admissions: []runtimewire.Admission{oldRuntime}}
 	expected, err := datacarrier.NewExpectedAdmissionRegistry(datacarrier.ExpectedAdmissionRegistryConfig{NodeID: node, ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
@@ -41,15 +37,14 @@ func TestEndpointRouteMovesToTheNextWorkerWithoutAFailedRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoints := endpointRegistry(t, epoch)
-	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpoints, Interval: 20 * time.Millisecond, EndpointInterval: 20 * time.Millisecond, Timeout: time.Second}
+	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: 20 * time.Millisecond, Timeout: time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if err := w.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = w.Shutdown(context.Background()) }()
-	waitRuntime(t, func() bool { return len(expected.Snapshot()) == 2 })
+	waitRuntime(t, func() bool { return len(expected.Snapshot()) == 1 })
 
 	identity := func(a runtimewire.Admission) datacarrier.Identity {
 		ea, err := control.ExpectedRuntimeAdmissionOnNode(a, node, epoch, "", time.Now())
@@ -58,12 +53,12 @@ func TestEndpointRouteMovesToTheNextWorkerWithoutAFailedRequest(t *testing.T) {
 		}
 		return ea.Identity
 	}
-	oldServer, oldClient := handoverCarrier(t, identity(oldEndpoint), expected, "old")
+	oldServer, oldClient := handoverCarrier(t, identity(oldRuntime), expected, "old")
 	handleInBackground(t, ctx, w, oldServer)
-	host := oldEndpoint.Hostname
-	waitRuntime(t, func() bool { r, ok := endpoints.Lookup(host); return ok && r.Server == oldServer })
+	host := oldRuntime.Hostname
+	waitRuntime(t, func() bool { r, ok := routes.Lookup(host); return ok && r.Server == oldServer })
 
-	transport, err := edgehttp.NewRuntimeRouteTransport(edgehttp.RuntimeRouteTransportConfig{Registry: endpoints, StreamOpenTimeout: time.Second})
+	transport, err := edgehttp.NewRuntimeRouteTransport(edgehttp.RuntimeRouteTransportConfig{Registry: routes, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,19 +97,19 @@ func TestEndpointRouteMovesToTheNextWorkerWithoutAFailedRequest(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	// The old worker goes away: goaway first, then the server names the new worker's carrier.
-	sendHostGoaway(t, oldClient, identity(oldEndpoint), oldEndpoint.Binding.RouteID)
+	sendHostGoaway(t, oldClient, identity(oldRuntime), oldRuntime.Binding.RouteID)
 	waitRuntime(t, oldServer.DrainingNow)
 	source.mu.Lock()
-	source.admissions = []runtimewire.Admission{newRuntime, newEndpoint}
+	source.admissions = []runtimewire.Admission{newRuntime}
 	source.mu.Unlock()
 	time.Sleep(300 * time.Millisecond) // several pulls: the old carrier still serves the route
-	if r, ok := endpoints.Lookup(host); !ok || r.Server != oldServer {
+	if r, ok := routes.Lookup(host); !ok || r.Server != oldServer {
 		t.Fatal("the route left the old carrier before the new one attached")
 	}
 
-	newServer, _ := handoverCarrier(t, identity(newEndpoint), expected, "new")
+	newServer, _ := handoverCarrier(t, identity(newRuntime), expected, "new")
 	handleInBackground(t, ctx, w, newServer)
-	waitRuntime(t, func() bool { r, ok := endpoints.Lookup(host); return ok && r.Server == newServer })
+	waitRuntime(t, func() bool { r, ok := routes.Lookup(host); return ok && r.Server == newServer })
 	time.Sleep(200 * time.Millisecond)
 	_ = oldClient.Close()
 	time.Sleep(300 * time.Millisecond)
@@ -193,9 +188,8 @@ func sendHostGoaway(t *testing.T, client *testCarrierClient, id datacarrier.Iden
 // moving back ends that state. A withdrawn route, and one withdrawn without the word, is cut at once.
 func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 	runtimeRoute := runtimeAdmission(t)
-	endpoint := endpointAdmission(runtimeRoute, "public")
-	epoch, node, host := runtimeRoute.Binding.EdgeProcessEpoch, runtimeRoute.Binding.EdgeNodeID, endpoint.Hostname
-	source := &runtimeSourceFake{admissions: []runtimewire.Admission{runtimeRoute, endpoint}}
+	epoch, node, host := runtimeRoute.Binding.EdgeProcessEpoch, runtimeRoute.Binding.EdgeNodeID, runtimeRoute.Hostname
+	source := &runtimeSourceFake{admissions: []runtimewire.Admission{runtimeRoute}}
 	expected, err := datacarrier.NewExpectedAdmissionRegistry(datacarrier.ExpectedAdmissionRegistryConfig{NodeID: node, ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
@@ -204,16 +198,15 @@ func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoints := endpointRegistry(t, epoch)
-	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpoints, Interval: 20 * time.Millisecond, EndpointInterval: 20 * time.Millisecond, Timeout: time.Second}
+	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: 20 * time.Millisecond, Timeout: time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if err := w.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = w.Shutdown(context.Background()) }()
-	waitRuntime(t, func() bool { return len(expected.Snapshot()) == 2 })
-	admitted, err := control.ExpectedRuntimeAdmissionOnNode(endpoint, node, epoch, "", time.Now())
+	waitRuntime(t, func() bool { return len(expected.Snapshot()) == 1 })
+	admitted, err := control.ExpectedRuntimeAdmissionOnNode(runtimeRoute, node, epoch, "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,10 +220,10 @@ func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 		_, _ = io.Copy(conn, buffered)
 	}))
 	handleInBackground(t, ctx, w, server)
-	serves := func() bool { r, ok := endpoints.Lookup(host); return ok && r.Server == server }
+	serves := func() bool { r, ok := routes.Lookup(host); return ok && r.Server == server }
 	waitRuntime(t, serves)
 
-	transport, err := edgehttp.NewRuntimeRouteTransport(edgehttp.RuntimeRouteTransportConfig{Registry: endpoints, StreamOpenTimeout: time.Second})
+	transport, err := edgehttp.NewRuntimeRouteTransport(edgehttp.RuntimeRouteTransportConfig{Registry: routes, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,23 +275,23 @@ func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 	socket := open()
 	defer socket.Close()
 	echoes(socket)
-	answer(true, runtimeRoute, endpoint)
+	answer(true, runtimeRoute)
 	waitRuntime(t, server.Moved)
 	time.Sleep(100 * time.Millisecond) // several pulls
 	echoes(socket)
-	if held := append(endpoints.HeldHosts(), routes.HeldHosts()...); len(held) != 0 || !endpoints.Moved(host) {
+	if held := routes.HeldHosts(); len(held) != 0 || !routes.Moved(host) {
 		t.Fatalf("a moved machine is still announced here: %v", held)
 	}
-	answer(false, runtimeRoute, endpoint) // it moved back
-	waitRuntime(t, func() bool { return !server.Moved() && len(endpoints.HeldHosts()) == 1 })
+	answer(false, runtimeRoute) // it moved back
+	waitRuntime(t, func() bool { return !server.Moved() && len(routes.HeldHosts()) == 1 })
 	echoes(socket)
 
-	answer(true, runtimeRoute, endpoint)
+	answer(true, runtimeRoute)
 	waitRuntime(t, server.Moved)
-	answer(true, runtimeRoute) // the temporary tunnel was deleted or its access revoked during the drain
+	answer(true) // the server revoked or removed the route during the drain
 	cutAtOnce(socket)
 
-	answer(false, runtimeRoute, endpoint)
+	answer(false, runtimeRoute)
 	waitRuntime(t, serves)
 	second := open()
 	defer second.Close()

@@ -24,26 +24,24 @@ type runtimeSourceFake struct {
 	mu           sync.Mutex
 	admissions   []runtimewire.Admission
 	err          error
-	endpointErr  error
 	observations []runtimewire.Observation
 	reports      [][]runtimewire.Observation
 	unsaved      []string // the answer to every report
-	// endpointUpdate, when set, answers endpoint pulls; endpointPulls records each since sent.
-	endpointUpdate func(since string) control.EndpointUpdate
-	endpointPulls  []string
 	// runtimeUpdate, when set, answers runtime pulls.
-	runtimeUpdate func(since string) control.EndpointUpdate
+	runtimeUpdate func(since string) control.AdmissionUpdate
+	// tunnelChanges, when set, answers tunnel change requests.
+	tunnelChanges func(ctx context.Context, since string, wait time.Duration) (runtimewire.TunnelChanges, error)
 	pulls         int // RuntimeCarrierAdmissions calls, failed ones too
 }
 
-func (s *runtimeSourceFake) RuntimeCarrierAdmissions(_ context.Context, _, _, since string) (control.EndpointUpdate, error) {
+func (s *runtimeSourceFake) RuntimeCarrierAdmissions(_ context.Context, _, _, since string) (control.AdmissionUpdate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pulls++
 	if s.runtimeUpdate != nil {
 		return s.runtimeUpdate(since), s.err
 	}
-	return control.EndpointUpdate{Complete: true, Admissions: append([]runtimewire.Admission(nil), s.admissions...)}, s.err
+	return control.AdmissionUpdate{Complete: true, Admissions: append([]runtimewire.Admission(nil), s.admissions...)}, s.err
 }
 
 // pullsAfter waits for n more admission pulls to start: the worker pulls one at a time, so the pulls before the last
@@ -55,20 +53,12 @@ func (s *runtimeSourceFake) pullsAfter(t *testing.T, n int) {
 	s.mu.Unlock()
 	waitRuntime(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.pulls >= want })
 }
-func (s *runtimeSourceFake) EndpointAdmissions(_ context.Context, _, _, since string, _ time.Duration) (control.EndpointUpdate, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.endpointPulls = append(s.endpointPulls, since)
-	if s.endpointUpdate != nil {
-		return s.endpointUpdate(since), s.endpointErr
+func (s *runtimeSourceFake) TunnelChanges(ctx context.Context, _, _, since string, wait time.Duration) (runtimewire.TunnelChanges, error) {
+	if s.tunnelChanges != nil {
+		return s.tunnelChanges(ctx, since, wait)
 	}
-	out := []runtimewire.Admission{}
-	for _, a := range s.admissions {
-		if a.EndpointID != "" {
-			out = append(out, a)
-		}
-	}
-	return control.EndpointUpdate{Complete: true, Admissions: out, Cursor: "cursor"}, s.endpointErr
+	<-ctx.Done()
+	return runtimewire.TunnelChanges{}, ctx.Err()
 }
 func (s *runtimeSourceFake) ObserveRuntimeCarriers(_ context.Context, _, _ string, o []runtimewire.Observation) ([]string, error) {
 	s.mu.Lock()
@@ -129,7 +119,7 @@ func TestRuntimeCarrierReadinessRevocationExpiryAndRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, a.Binding.EdgeProcessEpoch), Interval: 20 * time.Millisecond, Timeout: time.Second}
+			w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: 20 * time.Millisecond, Timeout: time.Second}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if err = w.Start(ctx); err != nil {
@@ -233,7 +223,7 @@ func TestRuntimeCarrierKeepsOmittedRoutesThroughReconnectGrace(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, a.Binding.EdgeProcessEpoch), Interval: 20 * time.Millisecond, Timeout: time.Second}
+			w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: 20 * time.Millisecond, Timeout: time.Second}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if err = w.Start(ctx); err != nil {
@@ -326,7 +316,7 @@ func TestRuntimeCarrierRoutesStayOnHostGoaway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, a.Binding.EdgeProcessEpoch), Interval: 20 * time.Millisecond, Timeout: time.Second}
+	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: 20 * time.Millisecond, Timeout: time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if err := w.Start(ctx); err != nil {
@@ -408,7 +398,7 @@ func TestRuntimeCarrierRequestPullCoalescesAndSeesNewAdmissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, a.Binding.EdgeProcessEpoch), Interval: 5 * time.Minute, Timeout: time.Second}
+	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: 5 * time.Minute, Timeout: time.Second}
 	if err := w.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +446,7 @@ func TestRuntimeCarrierReportsOnlyChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, a.Binding.EdgeProcessEpoch), Interval: time.Minute, Timeout: time.Second}
+	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: time.Minute, Timeout: time.Second}
 	tick := func(want int, why string) {
 		t.Helper()
 		source.reports = nil
@@ -487,4 +477,102 @@ func TestRuntimeCarrierReportsOnlyChanges(t *testing.T) {
 	_ = w.reconcile(context.Background(), nil)
 	source.err = nil
 	tick(1, "after an outage")
+}
+
+// After the first full set the runtime pull sends its cursor and applies what changed: a new carrier appears, a
+// removed one goes, the rest stay with the answer's deadline. A failed pull asks for the full set again.
+func TestRuntimePullAppliesChanges(t *testing.T) {
+	first := runtimeAdmission(t)
+	second := first
+	second.Binding.RouteID, second.Hostname = "runtime_route_2", "second.runtime.example.test"
+	var sinces []string
+	source := &runtimeSourceFake{}
+	source.runtimeUpdate = func(since string) control.AdmissionUpdate {
+		sinces = append(sinces, since)
+		switch since {
+		case "":
+			return control.AdmissionUpdate{Complete: true, Admissions: []runtimewire.Admission{first}, Cursor: "one"}
+		case "one":
+			return control.AdmissionUpdate{Admissions: []runtimewire.Admission{second}, Cursor: "two", ExpiresAt: time.Now().Add(time.Hour)}
+		}
+		return control.AdmissionUpdate{Removed: []string{first.Binding.RouteID}, Cursor: "three", ExpiresAt: time.Now().Add(2 * time.Hour)}
+	}
+	epoch := first.Binding.EdgeProcessEpoch
+	expected, err := datacarrier.NewExpectedAdmissionRegistry(datacarrier.ExpectedAdmissionRegistryConfig{NodeID: first.Binding.EdgeNodeID, ProcessEpoch: epoch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: runtimeRoutes(t, epoch), Timeout: time.Second}
+	routes := func() (out []string) {
+		for _, a := range w.runtimeSet {
+			out = append(out, a.Binding.RouteID)
+		}
+		return out
+	}
+	for i, want := range [][]string{{first.Binding.RouteID}, {first.Binding.RouteID, "runtime_route_2"}, {"runtime_route_2"}} {
+		if err := w.reconcile(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := routes(); fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("after pull %d the edge holds %v, want %v", i+1, got, want)
+		}
+	}
+	if left := time.Until(w.runtimeSet[0].ExpiresAt); left < 100*time.Minute {
+		t.Fatalf("a kept carrier expires in %s, want the last answer's deadline", left)
+	}
+	source.err = context.DeadlineExceeded
+	_ = w.reconcile(t.Context(), nil)
+	source.err = nil
+	if err := w.reconcile(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(sinces) != "[ one two three ]" {
+		t.Fatalf("cursors sent = %q, want the full set first and again after the failed pull", sinces)
+	}
+}
+
+// A replacement edge process takes over only once it has applied its first runtime admissions; a request in that window
+// is still served by the serving process.
+func TestRuntimeCarrierWorkerIsWarmOnlyAfterTheFirstPull(t *testing.T) {
+	a := runtimeAdmission(t)
+	release := make(chan struct{})
+	source := &runtimeSourceFake{}
+	source.runtimeUpdate = func(string) control.AdmissionUpdate {
+		<-release
+		return control.AdmissionUpdate{Complete: true, Admissions: []runtimewire.Admission{a}}
+	}
+	epoch := a.Binding.EdgeProcessEpoch
+	expected, err := datacarrier.NewExpectedAdmissionRegistry(datacarrier.ExpectedAdmissionRegistryConfig{NodeID: a.Binding.EdgeNodeID, ProcessEpoch: epoch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: runtimeRoutes(t, epoch), Interval: 5 * time.Minute, Timeout: 5 * time.Second}
+	if err := w.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Shutdown(context.Background()) }()
+	select {
+	case <-w.Pulled():
+		t.Fatal("warm before the first pull was applied")
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-w.Pulled():
+	case <-time.After(runtimeWaitBound):
+		t.Fatal("not warm after the first pull was applied")
+	}
+	if len(expected.Snapshot()) != 1 {
+		t.Fatal("warm without the pulled admission")
+	}
+}
+
+func runtimeRoutes(t *testing.T, epoch string) *edgehttp.RuntimeRouteRegistry {
+	t.Helper()
+	r, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	return r
 }

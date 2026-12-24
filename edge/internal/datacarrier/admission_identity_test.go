@@ -97,8 +97,7 @@ func TestExpectedAdmissionRegistryRejectsStaleCraftedRemoval(t *testing.T) {
 		"schema":                     func(value *ExpectedAdmission) { value.Schema = "paperboat.tunnel/v2" },
 		"edge node":                  func(value *ExpectedAdmission) { value.EdgeNodeID = "edge_2" },
 		"edge process epoch":         func(value *ExpectedAdmission) { value.EdgeProcessEpoch = "_epoch13" },
-		"tunnel":                     func(value *ExpectedAdmission) { value.TunnelID = "tunnel_2" },
-		"access mode":                func(value *ExpectedAdmission) { value.AccessMode = AccessTeam },
+		"tunnel":                     func(value *ExpectedAdmission) { value.Identity.TunnelID = "tunnel_2" },
 		"carrier session":            func(value *ExpectedAdmission) { value.Identity.SessionID = "session_2" },
 		"carrier process generation": func(value *ExpectedAdmission) { value.Identity.ProcessGeneration++ },
 		"installation generation":    func(value *ExpectedAdmission) { value.InstallationGeneration++ },
@@ -106,7 +105,7 @@ func TestExpectedAdmissionRegistryRejectsStaleCraftedRemoval(t *testing.T) {
 		"config hash": func(value *ExpectedAdmission) {
 			value.ConfigContentHash = "sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd"
 		},
-		"route kind":            func(value *ExpectedAdmission) { value.RouteKind = runtimewire.RouteKind },
+		"route kind":            func(value *ExpectedAdmission) { value.RouteKind = "other_kind" },
 		"hostname":              func(value *ExpectedAdmission) { value.Hostname = "other.tunnels.example.test" },
 		"route revision":        func(value *ExpectedAdmission) { value.RouteRevision++ },
 		"attachment generation": func(value *ExpectedAdmission) { value.AttachmentGeneration++ },
@@ -151,12 +150,12 @@ func testExpectedAdmissionForRegistry(expiresAt time.Time) ExpectedAdmission {
 	}
 	digest := sha256.Sum256(public)
 	return ExpectedAdmission{
-		Schema: runtimewire.Schema, EdgeNodeID: "edge_1", TunnelID: "tunnel_leased_1",
+		Schema: runtimewire.Schema, EdgeNodeID: "edge_1",
 		Identity:               Identity{AccountID: "account_1", HostID: "host_1", TunnelID: "tunnel_1", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, Generation: 1},
 		InstallationGeneration: 1, ConfigGeneration: 1,
 		ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		RouteID:           "route_1", EdgeProcessEpoch: "_epoch12", AccessMode: AccessPublic,
-		RouteKind: runtimewire.TunnelRouteKind, Hostname: "tunnel-1.tunnels.example.test", RouteRevision: 1,
+		RouteID:           "route_1", EdgeProcessEpoch: "_epoch12",
+		RouteKind: runtimewire.RouteKind, Hostname: "tunnel-1.tunnels.example.test", RouteRevision: 1,
 		AttachmentGeneration: 1, Endpoint: "https://tunnel-1.tunnels.example.test", ExpiresAt: expiresAt,
 		EdgeCarrierServerSPKISHA256:          "sha256:" + strings.Repeat("a", 64),
 		EdgeCarrierServerCertificateChainPEM: "test-public-certificate-chain",

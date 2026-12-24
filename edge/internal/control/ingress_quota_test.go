@@ -83,16 +83,16 @@ func TestIngressAuthorityRefusesBlockedHostname(t *testing.T) {
 	}
 }
 
-// A temporary tunnel whose owner machine sleeps is listed by the server without a decision: the edge reports it
-// owner-offline (the "machine offline" page, and TLS for it), and a name no longer listed is not.
-func TestIngressAuthorityListsOwnerOfflineLeases(t *testing.T) {
+// A tunnel whose machine does not serve it is listed by the server without a decision: the edge reports it offline (the
+// "machine offline" page, and TLS for it), and a name no longer listed is not.
+func TestIngressAuthorityListsOfflineTunnels(t *testing.T) {
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	var listed atomic.Bool
 	listed.Store(true)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		offline := []connectorprotocol.IngressOffline{}
 		if listed.Load() {
-			offline = append(offline, connectorprotocol.IngressOffline{Hostname: "asleep.tunnel.test"}, connectorprotocol.IngressOffline{Hostname: "stopped.tunnel.test", Tunnel: true})
+			offline = append(offline, connectorprotocol.IngressOffline{Hostname: "asleep.tunnel.test"}, connectorprotocol.IngressOffline{Hostname: "stopped.tunnel.test"})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision}, "offline": offline})
 	}))
@@ -105,19 +105,17 @@ func TestIngressAuthorityListsOwnerOfflineLeases(t *testing.T) {
 	if _, err := authority.Snapshot(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !authority.OwnerOffline("asleep.tunnel.test") || authority.OwnerOffline("other.tunnel.test") || authority.AdmitsLease("asleep.tunnel.test") {
-		t.Fatal("owner-offline set wrong: it must list only the named tunnel and grant no carrier decision")
+	if !authority.TunnelOffline("asleep.tunnel.test") || !authority.TunnelOffline("stopped.tunnel.test") || authority.TunnelOffline("other.tunnel.test") {
+		t.Fatal("offline set wrong: it must list only the named tunnels")
 	}
-	// A stopped tunnel is its own set (G-17): the tunnel's 502 page, and never the temporary tunnel's owner-offline answer, which
-	// would stop the edge forwarding it to a holder whose carrier came back.
-	if authority.OwnerOffline("stopped.tunnel.test") || !authority.TunnelOffline("stopped.tunnel.test") || authority.TunnelOffline("asleep.tunnel.test") {
-		t.Fatal("tunnel-offline set wrong: only the listed tunnel is a stopped tunnel, and it is not an owner-offline temporary tunnel")
+	if _, err := authority.Resolve(t.Context(), route.RouteRule{RouteID: decision.Binding.RouteID, Hostname: "asleep.tunnel.test"}); !errors.Is(err, connectorprotocol.ErrIngressDenied) {
+		t.Fatalf("an offline name got a carrier decision: %v", err)
 	}
 	listed.Store(false)
 	if _, err := authority.snapshot(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	if authority.OwnerOffline("asleep.tunnel.test") || authority.TunnelOffline("stopped.tunnel.test") {
+	if authority.TunnelOffline("asleep.tunnel.test") || authority.TunnelOffline("stopped.tunnel.test") {
 		t.Fatal("a name the server no longer lists as offline is still reported so")
 	}
 }

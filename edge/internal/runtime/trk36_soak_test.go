@@ -162,7 +162,7 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 			t.Fatalf("sample %d matched stale endpoint: %+v", report.Samples, match.Rule)
 		}
 		report.StableEndpointChecks++
-		stream, openErr := carrier.OpenRouteStream(requestContext, match.Rule, requestID)
+		stream, openErr := pairs[0].openRouteStream(requestContext, match.Rule, requestID)
 		if openErr != nil {
 			_ = lease.Close()
 			cancelRequest()

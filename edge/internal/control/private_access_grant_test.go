@@ -128,7 +128,6 @@ func TestAccessorAdmissionRejectsMalformedWireFields(t *testing.T) {
 		},
 		"protocol resource mismatch": func(a *PrivateAccessCarrierAdmission) {
 			a.RouteID = a.ResourceID
-			a.OperationID = "operation_1"
 			a.ConnectorID = ""
 			a.TunnelName = ""
 			a.RouteName = ""
