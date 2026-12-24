@@ -239,23 +239,25 @@ func (s *Server) takeLocked(p *peerConn, peer key.NodePublic, session peerSessio
 	p.sessions[peer] = session
 }
 
+// claim is a start answer to no question (its nonce is zero): what a process says to the relay on a new connection.
+func claim(m packet) bool { return startAnswer(m) && [8]byte(m.data[5:13]) == [8]byte{} }
+
 // strangerLocked reports whether msg, from p, would lead peer away from the other worker it belongs to.
 func (s *Server) strangerLocked(p *peerConn, peer key.NodePublic, msg packet) bool {
 	if p == nil || !startAnswer(msg) && !discovery(msg) {
 		return false
 	}
 	holder := s.holderLocked(p, peer)
-	return holder != nil && holder != p && holder.sessions[peer].passed == 0
+	return holder != nil && holder != p && (holder.sessions[peer].passed == 0 || claim(msg))
 }
 
 // noteSentLocked records from an authorized send of p that peer is p's.
 func (s *Server) noteSentLocked(p *peerConn, peer key.NodePublic, msg packet) {
 	holder := s.holderLocked(p, peer)
-	var session, held peerSession
-	left := false // the peer has left p for a newer connection's worker
+	var session peerSession
+	left := false // the peer has left p for a newer connection's worker; p goes on trying to reach it
 	if holder != nil {
-		held = holder.sessions[peer]
-		session.peerStart = held.peerStart
+		session.peerStart = holder.sessions[peer].peerStart
 		if holder != p {
 			members := s.dups[routeKey(p.key, p.namespace)].members
 			left = slices.Index(members, p) < slices.Index(members, holder)
@@ -264,8 +266,7 @@ func (s *Server) noteSentLocked(p *peerConn, peer key.NodePublic, msg packet) {
 	switch {
 	case startQuestion(msg), startAnswer(msg):
 	case wireGuardInitiation(msg), wireGuardResponse(msg):
-		// It goes on trying to reach the peer it lost. While the holder owes an answer itself, whoever gives one has the peer.
-		if left && held.asked.IsZero() && held.questioned.IsZero() {
+		if left {
 			return
 		}
 	case wireGuardData(msg):
@@ -298,8 +299,9 @@ func (p *peerConn) silent(heard uint64, waited time.Duration) bool {
 	return stats.PacketsReceived == heard && waited >= 3*stats.SmoothedRTT
 }
 
-// knowProcessLocked learns from msg, which p sends, which process p is a connection of. A process that made a new
-// connection takes its peers along: the one before can have broken unnoticed and stays registered for up to 45 s then.
+// knowProcessLocked learns from msg, which p sends, which process p is a connection of: its first message
+// on a connection says so (the CLI's ClaimSessions). A process that made a new connection takes its peers along: the one
+// before can have broken unnoticed and stays registered for up to 45 s then.
 func (s *Server) knowProcessLocked(p *peerConn, msg packet) {
 	if p == nil || !startQuestion(msg) && !startAnswer(msg) {
 		return

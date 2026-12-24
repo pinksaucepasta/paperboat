@@ -96,20 +96,22 @@ func (b *locoBackend) installHeldLocked(peer key.NodePublic) {
 // ClaimSessions tells the relay of region, on a connection just made, which peers have their session with this process: it
 // answers a question nobody asked, which only the relay reads (relay/derpquic/dupset.go). The relay sends a peer to the newest
 // worker otherwise, and a session on a direct route shows it nothing else. Again a little later: a peer may be reconnecting too.
+// The one to itself says which process this is: the peers of its connection before, idle ones too, come along.
 func (s *Server) ClaimSessions(region tailcfg.DERPRegionID) {
 	if s.lb == nil || !s.startBackground() {
 		return
 	}
 	defer s.background.Done()
-	mc := s.lb.sys.MagicSock.Get()
+	mc, claim := s.lb.sys.MagicSock.Get(), EncodeMeowed([meowNonceLen]byte{}, s.startID)
 	for _, wait := range []time.Duration{0, 5 * time.Second, 25 * time.Second} {
 		select {
 		case <-s.closingContext().Done():
 			return
 		case <-time.After(wait):
 		}
+		_ = mc.SendDERPPacketToRegion(s.Key.Public(), region, claim)
 		for _, peer := range s.lb.establishedPeers() {
-			_, _ = mc.SendDERPPacketTo(peer, region, EncodeMeowed([meowNonceLen]byte{}, s.startID))
+			_, _ = mc.SendDERPPacketTo(peer, region, claim)
 		}
 	}
 }

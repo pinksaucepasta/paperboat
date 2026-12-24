@@ -393,9 +393,11 @@ func TestAHandshakeLeftUnansweredGoesToTheNextWorker(t *testing.T) {
 	to(data, 30*time.Second, p[0])
 	to(initiation, 38*time.Second, p[2])
 	to(initiation, 47*time.Second, p[1])
-	s.noteSentLocked(p[0], peer, initiation)
-	to(data, 49*time.Second, p[0])
-	to(data, time.Hour, p[0]) // on a direct path all that time, now back: still the worker with its session
+	s.noteSentLocked(p[0], peer, initiation) // the holder owes an answer, but an older one trying to reach the peer gives none
+	to(data, 48*time.Second, p[1])
+	s.noteSentLocked(p[2], peer, initiation)
+	to(data, 49*time.Second, p[2])
+	to(data, time.Hour, p[2]) // on a direct path all that time, now back: still the worker with its session
 
 	// A worker the peer may not reach (yet) neither holds it nor takes its turn.
 	s.noteSentLocked(p[2], peer, response)
@@ -455,6 +457,9 @@ func TestAPeersQuestionGoesToTheWorkerThatHasIt(t *testing.T) {
 	stranger(p[2], true) // it was only slow
 	to(question(1), 20*time.Second, p[0])
 	to(question(1), 22*time.Second, p[2])
+	if !s.strangerLocked(p[1], peer, control("meow\x02"+strings.Repeat("\x00", 8)+strings.Repeat("n", 8))) {
+		t.Fatal("a worker may claim the peer without answering its question")
+	}
 	s.noteSentLocked(p[2], peer, answer)
 	to(data, 23*time.Second, p[2])
 	stranger(p[0], true)
@@ -475,7 +480,7 @@ func TestAPeersQuestionGoesToTheWorkerThatHasIt(t *testing.T) {
 	to(question(2), 60*time.Second, p[2]) // the peer itself restarted: it has no session
 
 	// The worker lost its relay connection and made a new one: its data shows whose the peer is.
-	s.noteSentLocked(p[0], peer, wireGuardResponsePacket)
+	s.takeLocked(p[0], peer, peerSession{})
 	again := &peerConn{key: k}
 	s.registerLocked(k, again)
 	s.noteSentLocked(again, peer, data)
@@ -492,12 +497,14 @@ func TestAProcessTakesItsPeersToItsNewConnection(t *testing.T) {
 	k, peer, idle, others, now := key.NewNode().Public(), key.NewNode().Public(), key.NewNode().Public(), key.NewNode().Public(), time.Now()
 	data := packet{data: append([]byte{4, 0, 0, 0}, make([]byte, 60)...)}
 	claim := func(start string) packet {
-		return control("meow\x02" + strings.Repeat("\x00", 8) + strings.Repeat(start, 8))
+		msg := control("meow\x02" + strings.Repeat("\x00", 8) + strings.Repeat(start, 8))
+		msg.peer = k // to itself, as on every new connection
+		return msg
 	}
 	s := bareServer()
 	p := conns(s, k, 2)
 	for i, start := range []string{"a", "b"} {
-		s.knowProcessLocked(p[i], claim(start))
+		s.route(p[i], claim(start))
 	}
 	s.noteSentLocked(p[0], peer, claim("a"))
 	s.noteSentLocked(p[0], idle, claim("a"))
@@ -507,7 +514,7 @@ func TestAProcessTakesItsPeersToItsNewConnection(t *testing.T) {
 	if !s.strangerLocked(again, peer, claim("a")) {
 		t.Fatal("a connection of an unknown process may answer for the holder")
 	}
-	s.knowProcessLocked(again, claim("a"))
+	s.route(again, claim("a"))
 	if s.strangerLocked(again, peer, claim("a")) {
 		t.Fatal("the process's new connection may not answer")
 	}

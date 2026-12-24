@@ -594,6 +594,9 @@ func (s *Server) route(p *peerConn, msg packet) {
 		return s.authorizedLocked(p, q, now) || msg.control && p != nil && q != nil && s.registeredLocked(p) && s.registeredLocked(q) && controlAdmitted(p.grant, q.grant)
 	}
 	s.knowProcessLocked(p, msg)
+	if p != nil && dst == routeKey(p.key, p.namespace) {
+		return // to itself: it only said which process it is
+	}
 	if s.strangerLocked(p, dst, msg) {
 		s.drop(DroppedNotHolder)
 		return
