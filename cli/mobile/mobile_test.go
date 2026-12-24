@@ -403,6 +403,7 @@ func TestEveryShownReferenceHasAnEvent(t *testing.T) {
 	sent := &sentEvents{}
 	defer errorreport.Install(errorreport.NewReporterOn(sent))()
 	c := testCore(t)
+	allowReports(t)
 	for _, area := range []string{"terminal", "files"} {
 		shown := c.shown(area, connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "Retry.", syscall.ETIMEDOUT))
 		if shown.reference == "" {
@@ -423,6 +424,7 @@ func TestEveryShownReferenceHasAnEvent(t *testing.T) {
 
 func TestFailureStreakIsReportedOnce(t *testing.T) {
 	c := testCore(t)
+	allowReports(t)
 	broken := failure("server", "Paperboat could not list the Inbox.", syscall.EIO)
 	sent := 0
 	for range 5 {

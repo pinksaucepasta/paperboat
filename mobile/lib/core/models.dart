@@ -935,6 +935,7 @@ class CoreState {
     this.customServer = false,
     this.workspace,
     this.updateRequired = false,
+    this.reportsAllowed = false,
   });
 
   factory CoreState.fromJson(Json j) => CoreState(
@@ -949,6 +950,7 @@ class CoreState {
         ? null
         : Workspace.fromJson(asJson(j['workspace'])),
     updateRequired: j['updateRequired'] == true,
+    reportsAllowed: j['reportsAllowed'] == true,
   );
 
   final bool signedIn;
@@ -964,6 +966,9 @@ class CoreState {
 
   /// The server no longer accepts this app version.
   final bool updateRequired;
+
+  /// The core's decision: every account signed in on this device is on the build's own server, and at least one is.
+  final bool reportsAllowed;
 }
 
 /// An account signed in on this device (`accounts.list`); [current] is the one in use. Switching to another needs

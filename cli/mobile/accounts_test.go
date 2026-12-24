@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -276,6 +277,98 @@ func TestServerChoiceIsKeptAcrossSignOut(t *testing.T) {
 	}
 }
 
+// allowReports is a phone signed in to the build's own server, for a test about something else. Call it after New.
+func allowReports(t *testing.T) {
+	t.Helper()
+	reportsAllowed.Store(true)
+	t.Cleanup(func() { reportsAllowed.Store(false) })
+}
+
+// Reports, and the crash the last run left, went to us before any sign-in and from a phone with one account on our
+// server and one elsewhere. They go only while every account signed in is on the build's own server.
+func TestReportsOnlyWhileEveryAccountIsOnTheBuildsServer(t *testing.T) {
+	const own, other = "https://api.example.test", "https://pb.example.test"
+	crash := "panic: x\n\ngoroutine 9 [running]:\ngithub.com/pinksaucepasta/paperboat/cli/mobile.(*Core).boom(0x1)\n\t/src/cli/mobile/core.go:12 +0x1\n"
+	for _, tc := range []struct {
+		name       string
+		accounts   []string // the server of each account signed in
+		chosen     string   // the server chosen on the sign-in screen
+		unreadable bool
+		allowed    bool
+	}{
+		{name: "not signed in"},
+		{name: "own server", accounts: []string{own}, allowed: true},
+		{name: "two accounts on the own server", accounts: []string{own, own}, allowed: true},
+		{name: "other server", accounts: []string{other}},
+		{name: "own and other", accounts: []string{own, other}},
+		{name: "other and own", accounts: []string{other, own}},
+		{name: "own, and a slot that cannot be read", accounts: []string{own}, unreadable: true},
+		{name: "signing in to another server", chosen: other},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sent := &sentEvents{}
+			defer errorreport.Install(errorreport.NewReporterOn(sent))()
+			t.Setenv("PB_TELEMETRY", "off")
+			t.Cleanup(func() { reportsAllowed.Store(false) })
+			dir := t.TempDir()
+			p := &apiPlatform{eventPlatform: eventPlatform{events: make(chan map[string]any, 1024)}, secrets: map[string]string{}}
+			for i, issuer := range tc.accounts {
+				slot, err := newSlot(dir)
+				if err == nil {
+					err = chooseSlot(dir, slot)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				signInSlot(t, &Core{dataDir: dir, slot: slot, issuer: issuer, store: slotStore(dir, p, slot)}, "acct_"+strconv.Itoa(i))
+			}
+			if tc.unreadable {
+				if err := os.MkdirAll(filepath.Join(slotDir(dir, strings.Repeat("1", 32)), slotServer), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.chosen != "" {
+				if err := os.WriteFile(filepath.Join(dir, serverFile), []byte(tc.chosen), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(dir, crashFile)
+			if err := os.WriteFile(path, []byte(crash), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			lastCrash.Store(path)
+			c, err := New(dir, own, "Test device", p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			_, reported := c.report("inbox", errors.New("broken"))
+			sent.mu.Lock()
+			events := len(sent.events)
+			sent.mu.Unlock()
+			want := 0
+			if tc.allowed {
+				want = 2 // the crash and the failure
+			}
+			if c.ReportsAllowed() != tc.allowed || reported != tc.allowed || events != want || call(t, c, "core.state", "{}")["reportsAllowed"] != tc.allowed {
+				t.Fatalf("allowed %t, reported %t, %d events; want %t and %d", c.ReportsAllowed(), reported, events, tc.allowed, want)
+			}
+			if left, err := os.ReadFile(path); err != nil || len(left) != 0 {
+				t.Fatalf("the crash file still holds %q, %v", left, err)
+			}
+			if !tc.allowed {
+				return
+			}
+			if _, err := c.endSession(nil, false); err != nil {
+				t.Fatal(err)
+			}
+			if still := len(tc.accounts) > 1; c.ReportsAllowed() != still {
+				t.Fatalf("after a sign-out allowed = %t, want %t", c.ReportsAllowed(), still)
+			}
+		})
+	}
+}
+
 // Error reports had no off switch. Off, nothing is sent and no support reference is shown (it would find nothing).
 func TestErrorReportsSwitchStopsReporting(t *testing.T) {
 	sent := &sentEvents{}
@@ -283,6 +376,7 @@ func TestErrorReportsSwitchStopsReporting(t *testing.T) {
 	t.Setenv("PB_TELEMETRY", "on")
 	t.Cleanup(func() { reportsOff.Store(false) })
 	c := testCore(t)
+	allowReports(t)
 	if out := call(t, c, "reporting.set", `{"on":false}`); out["on"] != false {
 		t.Fatalf("reporting.set = %v", out)
 	}
@@ -320,6 +414,7 @@ func TestCrashOfTheLastRunIsReportedAtStart(t *testing.T) {
 	if err := os.WriteFile(path, []byte(crash), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	allowReports(t)
 	reportCrash(reporter, path)
 	sent.mu.Lock()
 	events := sent.events

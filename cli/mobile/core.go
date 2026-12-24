@@ -169,6 +169,10 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	}
 	_ = inbox.RemoveStaleStaging(c.inboxDir(), staleStaging) // downloads a killed app left half-written; never blocks start
 	useInterfacesFrom(platform)
+	c.decideReports()
+	if path, _ := lastCrash.Swap("").(string); path != "" {
+		reportCrash(errorreport.Current(), path)
+	}
 	c.startDiagnostics()
 	return c, nil
 }
@@ -279,7 +283,7 @@ func (c *Core) state(arguments) (any, error) {
 	c.mu.Unlock()
 	out := map[string]any{"signedIn": false, "vpn": c.vpnState(), "serverUrl": c.issuer, "customServer": c.customServer,
 		"localDomains":   c.inventory.localDomains(), // the names the app may open over plain http (browser.open)
-		"updateRequired": updateRequired, "errorReports": !reportsOff.Load()}
+		"updateRequired": updateRequired, "errorReports": !reportsOff.Load(), "reportsAllowed": reportsAllowed.Load()}
 	if s, err := c.currentSession(); err == nil {
 		out["signedIn"] = true
 		out["account"] = s.account()
@@ -308,12 +312,13 @@ func (c *Core) Close() {
 // Kotlin calls it once before New with the build-time DSN; an empty DSN (a local build) reports nothing.
 // The flood state lives in dataDir, so a crash-looping app still sends one event per streak. Nothing is sent while
 // the person has turned error reports off (reporting.set, kept in dataDir so the VPN starting without the app obeys
-// it too). A Go panic ends the process, so the runtime writes it to dataDir and the next start reports it.
+// it too), nor before New has found every account signed in here on the build's own server (decideReports). A Go panic
+// ends the process, so the runtime writes it to dataDir; the next New reports it, or drops it by the same rule.
 func StartErrorReporting(dsn, release, dataDir string) {
 	if strings.TrimSpace(dsn) == "" || errorreport.Current() != nil || !filepath.IsAbs(dataDir) {
 		return
 	}
-	// The reporter is built on and then set to the person's choice: built off, it could never be turned on.
+	// The reporter is built on and then held off: built off, it could never be turned on.
 	for key, value := range map[string]string{"PB_TELEMETRY": "on", "PB_SENTRY_DSN": dsn, "PB_SENTRY_RELEASE": release, "PB_SENTRY_TRACES_SAMPLE_RATE": "0",
 		"PB_SENTRY_METRICS_ENABLED": "false", config.EnvConfigPath: filepath.Join(dataDir, "reporting-config.json")} { // ApplyChoice reads a config; the app has none
 		_ = os.Setenv(key, value)
@@ -322,8 +327,9 @@ func StartErrorReporting(dsn, release, dataDir string) {
 	reporter.PersistFloodState(filepath.Join(dataDir, "error-report-flood.json"))
 	errorreport.Install(reporter)
 	_, err := os.Stat(filepath.Join(dataDir, reportsOffFile))
-	applyReporting(err != nil)
-	reportCrash(reporter, filepath.Join(dataDir, crashFile))
+	reportsOff.Store(err == nil)
+	applyReporting()
+	lastCrash.Store(filepath.Join(dataDir, crashFile))
 }
 
 const (
@@ -332,18 +338,38 @@ const (
 	maxCrashOutput = 256 << 10 // the crashed goroutine comes first; the rest of a dump is not read
 )
 
-// reportsOff: the person turned error reports off. Read by report (no support reference that finds nothing).
-var reportsOff atomic.Bool
+// reportsOff: the person turned error reports off. reportsAllowed: they may go to us at all (decideReports); false
+// until New has decided. lastCrash is the crash file of the previous run until New has dealt with it.
+var (
+	reportsOff, reportsAllowed atomic.Bool
+	lastCrash                  atomic.Value
+)
 
-func applyReporting(on bool) {
-	reportsOff.Store(!on)
+// reporting is read by report too: no support reference that finds nothing.
+func reporting() bool { return reportsAllowed.Load() && !reportsOff.Load() }
+
+func applyReporting() {
 	value := "off"
-	if on {
+	if reporting() {
 		value = "on"
 	}
 	_ = os.Setenv("PB_TELEMETRY", value)
 	errorreport.Current().ApplyChoice() // the reporter's own gate: off drops what is queued, and its tick keeps it off
 }
+
+// decideReports is the one place that decides whether this phone's reports, the core's and the app's, may go to us: only
+// while at least one account is signed in and every one is on the build's own server. A slot that cannot be read may be
+// an account elsewhere, and an open sign-in to another server counts as one.
+func (c *Core) decideReports() {
+	allowed := !c.customServer && onlyOwnServer(c.dataDir, c.platform, c.buildIssuer)
+	if reportsAllowed.Swap(allowed) != allowed {
+		applyReporting()
+		c.emit("reports", map[string]any{"allowed": allowed})
+	}
+}
+
+// ReportsAllowed is decideReports' answer, for Kotlin.
+func (c *Core) ReportsAllowed() bool { return reportsAllowed.Load() }
 
 // reportCrash sends the crash the previous run left in path, then has the runtime write the next one there
 // (debug.SetCrashOutput covers a panic in any goroutine, and fatal runtime errors). Tailscale only logs the panicking
@@ -352,7 +378,7 @@ func reportCrash(reporter *errorreport.Reporter, path string) {
 	if f, err := os.Open(path); err == nil {
 		out, _ := io.ReadAll(io.LimitReader(f, maxCrashOutput))
 		_ = f.Close()
-		if frames := errorreport.CrashFrames(out); len(frames) > 0 && !reportsOff.Load() {
+		if frames := errorreport.CrashFrames(out); len(frames) > 0 && reporting() {
 			reporter.CaptureCrash(context.Background(), "paperboat-mobile", frames)
 		}
 	}
@@ -379,7 +405,8 @@ func (c *Core) reportingSet(a arguments) (any, error) {
 	} else {
 		err = os.WriteFile(path, nil, 0o600)
 	}
-	applyReporting(on) // now, even when saving the choice failed: the person asked for it
+	reportsOff.Store(!on)
+	applyReporting() // now, even when saving the choice failed: the person asked for it
 	if err != nil {
 		return nil, failure("internal", "Paperboat could not save the error reports choice; it applies until the app restarts.", err)
 	}
@@ -391,7 +418,7 @@ func (c *Core) reportingSet(a arguments) (any, error) {
 // reporter's flood guard still bounds everything else. Outcomes the user caused or must act on (denied, expired,
 // signed out, not allowed) are not failures of the app and are not sent.
 func (c *Core) report(area string, err error) (reference string, sent bool) {
-	if reportsOff.Load() {
+	if !reporting() {
 		return "", false
 	}
 	var u *userError
