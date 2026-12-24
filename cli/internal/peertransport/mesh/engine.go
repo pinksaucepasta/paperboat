@@ -244,17 +244,21 @@ func (s *Server) Start() error {
 				// "meowed" is the ack that tells the client it can
 				// start dialing. Disallowed clients get no reply.
 				if lb.onMeow(src, discoPub) {
-					restarted := s.recordPeerStart(src, start)
-					lb.peerAnsweredAs(src, start)
-					if restarted {
-						lb.forgetPeerPath(src)
+					restarted, stranger := s.recordPeerStart(src, start)
+					if stranger { // it gets its answer, and the process that has the session keeps the addresses and the route
+						diagnosticlog.TryInfo("native underlay session", "stage", "other_process_asked")
+					} else {
+						lb.peerAnsweredAs(src, start)
+						if restarted {
+							lb.forgetPeerPath(src)
+						}
+						// The peer reached us through regionID, so it is a rendezvous both ends hold: answer it there
+						// rather than on the peer's default region, which may be a relay this engine cannot reach
+						// (a test Mac 2026-11-05). Tailscale replies on the region it heard a peer from (magicsock
+						// derp.go derpRoute, issue 150).
+						// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
+						_ = lb.setPeerRelayRegion(src, regionID)
 					}
-					// The peer reached us through regionID, so it is a rendezvous both ends hold: answer it there
-					// rather than on the peer's default region, which may be a relay this engine cannot reach
-					// (a test Mac 2026-11-05). Tailscale replies on the region it heard a peer from (magicsock
-					// derp.go derpRoute, issue 150).
-					// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
-					_ = lb.setPeerRelayRegion(src, regionID)
 					if _, err := mc.SendDERPPacketTo(src, regionID, EncodeMeowed(nonce, s.startID)); err == nil {
 						// The client's peer map is installed before it sends the meow.
 						// Advertise after the acknowledgment on the same DERP route so
@@ -478,14 +482,18 @@ func (s *Server) notePeerStartLocked(peer key.NodePublic, start [meowNonceLen]by
 
 // recordPeerStart notes the start id a peer's ping carries, so our own later dial to a peer that only ever dialed us
 // can tell it restarted. It never resets: the peer that pings is about to handshake with us, and dropping our end of
-// that fresh session would strand it. It reports whether the peer restarted since we last heard its start id.
-func (s *Server) recordPeerStart(peer key.NodePublic, start [meowNonceLen]byte) bool {
+// that fresh session would strand it. It reports whether the peer restarted since we last heard its start id. A stranger
+// (strangerLocked) is not noted.
+func (s *Server) recordPeerStart(peer key.NodePublic, start [meowNonceLen]byte) (restarted, stranger bool) {
 	if start == ([meowNonceLen]byte{}) {
-		return false
+		return false, false
 	}
 	s.peerReadyMu.Lock()
 	defer s.peerReadyMu.Unlock()
-	return s.notePeerStartLocked(peer, start)
+	if s.strangerLocked(peer, start) {
+		return false, true
+	}
+	return s.notePeerStartLocked(peer, start), false
 }
 
 // resetRestartedPeer drops the WireGuard session held with a peer that restarted with the same keys and port: the
