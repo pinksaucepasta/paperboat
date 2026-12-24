@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/spf13/cobra"
 )
 
@@ -33,7 +34,7 @@ func adminUpdate(command *cobra.Command) error {
 func askUpdate(command *cobra.Command, request adminapi.Request) (adminapi.Response, error) {
 	ctx, cancel := context.WithTimeout(command.Context(), 17*time.Minute+30*time.Second)
 	defer cancel()
-	response, err := adminDo(ctx, request)
+	response, err := callUpdate(ctx, command, request, "Checking for an update and downloading it...")
 	if !errors.Is(err, adminapi.ErrNotRoot) {
 		return response, err
 	}
@@ -46,6 +47,23 @@ func askUpdate(command *cobra.Command, request adminapi.Request) (adminapi.Respo
 		}
 	}
 	return response, &adminclient.Refusal{Message: message, Cause: err}
+}
+
+// callUpdate sends one update request under a live step: the service checks, downloads and installs before it
+// answers, which must never look like a blank screen.
+func callUpdate(ctx context.Context, command *cobra.Command, request adminapi.Request, step string) (adminapi.Response, error) {
+	end, yield := updateStep(command, step, "")
+	response, err := adminDo(adminclient.BeforeRerun(ctx, yield), request)
+	end(err == nil)
+	return response, err
+}
+
+// updateStep shows one pb update step on stderr; --json shows nothing.
+func updateStep(command *cobra.Command, text, note string) (end func(ok bool), yield func()) {
+	if updateJSON(command) {
+		return func(bool) {}, func() {}
+	}
+	return hostruntimecmd.StartUpdateStep(command.ErrOrStderr(), text, note)
 }
 
 func printUpdateResult(command *cobra.Command, op adminapi.Op, response adminapi.Response) error {
@@ -300,7 +318,7 @@ func adminUpdateFrom(command *cobra.Command, input string) error {
 	args, _ := json.Marshal(adminapi.UpdateFromArgs{Path: path, Force: force})
 	ctx, cancel := context.WithTimeout(command.Context(), 17*time.Minute+30*time.Second)
 	defer cancel()
-	response, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpUpdateFrom, Args: args})
+	response, err := callUpdate(ctx, command, adminapi.Request{Op: adminapi.OpUpdateFrom, Args: args}, "Checking the release file and installing it...")
 	if err != nil {
 		return err
 	}

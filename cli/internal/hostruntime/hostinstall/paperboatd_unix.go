@@ -467,7 +467,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		stopErr := h.stopUnit(ctx)
 		// As uninstall: what still answers was not stopped, so nothing it runs on is removed.
 		if answering := answeringSockets(ctx, []string{statedir.AdminSocket(), statedir.WorkSocket()}); len(answering) > 0 {
-			return errors.Join(stopErr, fmt.Errorf("%w: %s; pb and its files were kept: run `sudo pb uninstall`", ErrStillAnswering, strings.Join(answering, ", ")))
+			return errors.Join(stopErr, fmt.Errorf("%w: %s; pb and its files were kept: run `pb uninstall`", ErrStillAnswering, strings.Join(answering, ", ")))
 		}
 		if err := undo(ctx); err != nil {
 			return errors.Join(stopErr, err)

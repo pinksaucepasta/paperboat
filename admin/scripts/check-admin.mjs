@@ -118,7 +118,7 @@ try {
 
   // ---- sign-in
   p = await signedIn()
-  await step("a page asks for sign-in and is opened afterwards; a wrong password says so with its reference", async () => {
+  await step("a page asks for sign-in and is opened afterwards; a wrong password says so, without a reference: it is no fault of ours", async () => {
     await p.goto(`${ORIGIN}/teams`)
     await p.waitForURL(/\/login/)
     await p.fill("#email", "root@example.test")
@@ -126,7 +126,7 @@ try {
     await p.fill("#password", "wrong")
     await p.getByRole("button", { name: "Continue" }).click()
     const said = await p.locator("[data-login-error]").textContent()
-    expect(said.includes("Sign-in failed") && said.includes("support_"), `said ${said}`)
+    expect(said.includes("Sign-in failed") && !said.includes("support_"), `said ${said}`)
     await p.fill("#password", "correct horse battery")
     await p.getByRole("button", { name: "Continue" }).click()
     await p.getByLabel("6-digit code").fill("123456") // the sixth digit sends it
@@ -143,6 +143,10 @@ try {
     await p.fill("#name", "Nadia Brandt")
     await p.fill("#password", "a sufficiently long password")
     await p.getByRole("button", { name: "Set password and continue" }).click()
+    for (const width of [360, 1440]) {
+      await p.setViewportSize({ width, height: 1000 })
+      expect(await p.locator("[data-mfa-enroll] button span").evaluate((el) => el.scrollWidth <= el.clientWidth), `the authenticator's key is cut at ${width}`)
+    }
     await p.getByLabel("6-digit code").fill("123456")
     await p.locator("[data-recovery-codes]").waitFor()
     expect(await p.getByRole("button", { name: "Open the panel" }).isDisabled(), "it goes on before the codes were saved")
@@ -400,6 +404,43 @@ try {
     await row("Oslo").waitFor()
     await shot("region-page")
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page scrolls sideways")
+  })
+  await step("regions: a node’s panel shows its state as a dot beside the name, in words only when something is wrong", async () => {
+    const nodes = fixture.world("admin").nodes.filter((n) => ["relay_2", "edge_2"].includes(n.id))
+    const tip = () => p.locator('[data-slot="tooltip-content"]')
+    const header = () => dialog().locator('[data-slot="sheet-header"]')
+    const look = async (picture, server, name, word, said) => {
+      await open("/regions/eu")
+      await row(server).getByRole("button", { name }).click()
+      const dot = header().getByRole("button", { name: word, exact: true })
+      await dot.waitFor()
+      expect((await header().locator("p").count()) === (said ? 1 : 0), `${word}: ${await header().innerText()}`)
+      if (said) expect((await header().locator("p").innerText()) === said, await header().locator("p").innerText())
+      expect((await tip().count()) === 0, `${word}: the tooltip is open before anyone asked`)
+      await shot(picture)
+      await p.setViewportSize({ width: 360, height: 800 })
+      await dot.click()
+      await tip().getByText(word).waitFor()
+      await shot(`${picture}-360`)
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+    await look("state-ready", "eu-helsinki-2", "Helsinki 2", "Ready")
+    for (const node of nodes) node.in_rotation = false
+    await look("state-busy", "eu-helsinki-2", "Helsinki 2", "Busy, takes no new machines", "Busy, takes no new machines")
+    for (const node of nodes) delete node.in_rotation
+    await look("state-down", "eu-frankfurt-1", "Frankfurt 1", "Not answering", "Not answering")
+    // A finger, which no tooltip hovers for.
+    const phone = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true })
+    await phone.addCookies([{ name: "pb-operator-session", value: "admin", url: ORIGIN }, { name: "pb-admin-csrf", value: "csrf-fixture", url: ORIGIN }])
+    const touch = await phone.newPage()
+    try {
+      await touch.goto(`${ORIGIN}/regions/eu`)
+      await touch.getByRole("button", { name: "Helsinki 2" }).tap()
+      await touch.getByRole("button", { name: "Ready", exact: true }).tap()
+      await touch.locator('[data-slot="tooltip-content"]').getByText("Ready").waitFor()
+    } finally {
+      await phone.close()
+    }
   })
   await step("regions: a warning no row says stays a sentence", async () => {
     await open("/regions/eu")
