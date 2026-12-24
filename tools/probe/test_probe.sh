@@ -57,7 +57,7 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 print(server.server_address[1], flush=True)
 server.serve_forever()
 API
-python3 -u "$d/api.py" "$d" >"$d/api.log" 2>&1 & api=$!
+: >"$d/api.log"; python3 -u "$d/api.py" "$d" >"$d/api.log" 2>&1 & api=$!
 trap 'kill $server $api; rm -rf "$d"' EXIT
 for _ in $(seq 50); do api_port=$(sed -n '1s/^\([0-9]*\)$/\1/p' "$d/api.log"); [ -n "$api_port" ] && break; sleep 0.1; done
 [ -n "$api_port" ] || { echo "fake API did not start: $(cat "$d/api.log")"; exit 1; }
