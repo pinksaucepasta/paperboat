@@ -104,25 +104,23 @@ func (s *Service) ResolveTerminalSession(ctx context.Context, account, session s
 // ResolveTerminalSessionInTeam resolves a shared session in the requested team
 // when team is nonempty. The team filter prevents a workspace selection from
 // falling back to another team that happens to grant the same terminal.
+// terminal_session_role decides, as everywhere: a share ends with its owner's own right to the terminal.
 func (s *Service) ResolveTerminalSessionInTeam(ctx context.Context, account, session, team string) (TerminalSessionDecision, error) {
 	var out TerminalSessionDecision
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := LockReads(ctx, tx); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `WITH source AS (
-		 SELECT s.id,s.owner_account,'machine'::text target_kind,s.user_machine_id target_id,s.user_machine_id machine_id FROM user_machine_terminal_sessions s WHERE s.id=$2 AND s.deleted_at IS NULL
-		), candidate AS (
-		 SELECT b.team_id,b.resource_id,t.generation team_generation,m.membership_generation,b.generation binding_generation,b.terminal_process_generation,src.owner_account,src.target_kind,src.target_id,src.machine_id,
-		  selected.account_id selected_account,selected.active selected_active,selected.role selected_role,selected.generation selected_generation,
-		  all_grant.active all_active,all_grant.role all_role,all_grant.generation all_generation
-		 FROM source src JOIN team_resource_bindings b ON b.resource_kind='terminal_session' AND b.resource_id=src.id AND b.owner_account=src.owner_account AND b.active
+		return tx.QueryRow(ctx, `SELECT d.* FROM (
+		 SELECT b.team_id,b.resource_id,terminal_session_role($1,$2) AS role,'machine'::text,s.user_machine_id,s.user_machine_id,s.owner_account,t.generation,m.membership_generation,b.generation,
+		  CASE WHEN selected.account_id IS NOT NULL THEN selected.generation ELSE all_grant.generation END,b.terminal_process_generation
+		 FROM user_machine_terminal_sessions s JOIN team_resource_bindings b ON b.resource_kind='terminal_session' AND b.resource_id=s.id AND b.owner_account=s.owner_account AND b.active
 		 JOIN teams t USING(team_id) JOIN team_members m ON m.team_id=b.team_id AND m.account_id=$1 AND m.active
 		 LEFT JOIN team_terminal_session_grants selected ON selected.team_id=b.team_id AND selected.terminal_session_id=b.resource_id AND selected.audience='selected_member' AND selected.account_id=$1
 		 LEFT JOIN team_terminal_session_grants all_grant ON all_grant.team_id=b.team_id AND all_grant.terminal_session_id=b.resource_id AND all_grant.audience='all_members'
-			 WHERE t.deleted_at IS NULL AND team_paid_entitled(b.team_id) AND ($3='' OR b.team_id=$3))
-		SELECT team_id,resource_id,CASE WHEN selected_account IS NOT NULL THEN CASE WHEN selected_active THEN selected_role END ELSE CASE WHEN all_active THEN all_role END END,target_kind,target_id,machine_id,owner_account,team_generation,membership_generation,binding_generation,CASE WHEN selected_account IS NOT NULL THEN selected_generation ELSE all_generation END,terminal_process_generation
-		FROM candidate WHERE CASE WHEN selected_account IS NOT NULL THEN selected_active ELSE all_active END ORDER BY team_id LIMIT 1`, account, session, team).Scan(&out.TeamID, &out.SessionID, &out.Role, &out.TargetKind, &out.TargetID, &out.MachineID, &out.OwnerAccount, &out.TeamGeneration, &out.MembershipGeneration, &out.BindingGeneration, &out.GrantGeneration, &out.ProcessGeneration)
+		 WHERE s.id=$2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL AND team_paid_entitled(b.team_id) AND ($3='' OR b.team_id=$3)
+		  AND CASE WHEN selected.account_id IS NOT NULL THEN selected.active ELSE all_grant.active END
+		) d WHERE d.role IN ('viewer','interactive') ORDER BY d.team_id LIMIT 1`, account, session, team).Scan(&out.TeamID, &out.SessionID, &out.Role, &out.TargetKind, &out.TargetID, &out.MachineID, &out.OwnerAccount, &out.TeamGeneration, &out.MembershipGeneration, &out.BindingGeneration, &out.GrantGeneration, &out.ProcessGeneration)
 	})
 	if terminalSessionNoRows(err) {
 		return out, ErrNotFound
