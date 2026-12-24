@@ -769,8 +769,12 @@ func (c *Coordinator) Stop() error {
 			for _, route := range draining {
 				causes = append(causes, route.close())
 			}
+			// The daemon is going: an open browser request ends now. Waiting for it held the next daemon, and with it
+			// every new private connection, back for the whole budget (5 s of the 7.5 s an update took them away).
+			now, cancelNow := context.WithCancel(shutdownCtx)
+			cancelNow()
 			for _, route := range webRoutes {
-				causes = append(causes, lifecycleCleanup(route.proxy.Stop(shutdownCtx)))
+				causes = append(causes, lifecycleCleanup(route.proxy.Stop(now)))
 			}
 			if server != nil {
 				server.Stop()
