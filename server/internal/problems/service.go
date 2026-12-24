@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -29,7 +30,7 @@ var (
 	ErrStale = errors.New("a newer report of this machine is already stored")
 )
 
-// Service is what the problems need. Counts and Managed may be nil.
+// Service is what the problems need. Counts, Managed and Tracker may be nil.
 type Service struct {
 	Store *db.DB
 	Audit *audit.Writer
@@ -40,6 +41,8 @@ type Service struct {
 	Counts func(context.Context) (map[string]int64, error)
 	// Managed are the machines Paperboat runs nodes on (controlplane ListStatusMachines).
 	Managed func(context.Context) ([]controlplane.StatusMachine, error)
+	// Tracker lists the error tracker's issues that match a search (operatorreporting.Service.Latest).
+	Tracker func(context.Context, string) ([]operatorreporting.Issue, error)
 	// ConsoleOrigin is looked at from outside when the console's machine goes silent.
 	ConsoleOrigin string
 	// StorageEndpoint is the file storage; empty when the server has none.

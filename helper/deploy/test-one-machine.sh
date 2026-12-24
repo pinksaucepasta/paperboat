@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # One machine, for real (tools/ci-job.sh helper, on a throwaway CI machine): this commit's pbh and core server (without
-# server/ee) are built, the settings file is put in place, and pbh apply sets the machine up with systemd and Docker, until
-# the server answers over HTTPS. Then a changed setting, a refused one, three updates from a signed release feed of its own (one that
-# fails, one whose pbh is killed halfway, both without losing data), and uninstall, which must leave nothing.
+# server/ee) are built and released to a stand-in for GitHub. The one install line fetches pbh from there, the settings file is put in
+# place, and pbh apply sets the machine up with systemd and Docker, until the server answers over HTTPS. Then a changed setting, a
+# refused one, two updates from a signed release feed (one that fails, one whose pbh is killed halfway, both without losing data), and
+# uninstall, which must leave nothing.
 set -euo pipefail
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d)
@@ -97,9 +98,72 @@ release() { # VERSION: signs it as the newest release
   "$work/tuf" add-selfhost -repository "$work/feed/tuf" -version "$1" -artifacts "$packages" -channel next
 }
 pbh_of "$v1" "$work/pbh"
-sudo install -D -m 0755 "$work/pbh" /usr/local/lib/paperboat-selfhost/pbh
-sudo install -m 0644 "$work/images.json" /usr/local/lib/paperboat-selfhost/images.json
-sudo install -m 0755 "$work/pbh" /usr/local/bin/pbh
+
+step "release it to a stand-in for GitHub"
+site=$work/site; mkdir "$site"
+case $(uname -m) in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
+tar -czf "$site/paperboat-selfhost-linux-$arch.tar.gz" -C "$work" pbh images.json
+# A throwaway key stands in for the release key: the installer is a copy that embeds its public half.
+ssh-keygen -q -t ed25519 -N '' -f "$work/signkey"
+sed "s|^allowed_signers=.*|allowed_signers='paperboat-release namespaces=\"paperboat-release\" $(cut -d' ' -f1,2 "$work/signkey.pub")'|" "$root/helper/deploy/install.sh" >"$site/selfhost"
+sh "$root/cli/tools/sign-release-assets.sh" "$site" "selfhost-$v1" "$work/signkey" "$site/selfhost"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=origin -addext subjectAltName=DNS:github.com,DNS:get.example.test -keyout "$work/origin.key" -out "$work/origin.crt" 2>/dev/null
+cat >"$work/origin.py" <<'ORIGIN'
+import http.server, ssl, sys
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args): super().__init__(*args, directory=sys.argv[1])
+    def translate_path(self, path): return super().translate_path("/" + path.rsplit("/", 1)[-1])
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 8443), Handler)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(sys.argv[2] + ".crt", sys.argv[2] + ".key")
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
+ORIGIN
+python3 -I "$work/origin.py" "$site" "$work/origin" >"$work/origin.log" 2>&1 &
+printf 'connect-to = "%s:443:127.0.0.1:8443"\n' github.com get.example.test >~/.curlrc
+printf 'cacert = "%s"\n' "$work/origin.crt" >>~/.curlrc
+export PB_REPO=example/paperboat PB_VERSION=$v1
+line='curl -fsSL https://get.example.test/selfhost | sh'
+for _ in $(seq 20); do curl -fsS -o /dev/null https://get.example.test/selfhost 2>/dev/null && break; sleep 0.5; done
+install_line() { # on a machine without a terminal
+  setsid sh -c "$line" </dev/null >"$work/line" 2>&1 || { cat "$work/line"; fail "the install line"; }
+  grep -q "sudo pbh setup" "$work/line" || fail "it does not say how setup starts: $(cat "$work/line")"
+}
+asked() { # TEXT: the line on a terminal shows TEXT; then Esc
+  python3 - "$line" "$1" <<'TERMINAL' >"$work/line" 2>&1 || { cat "$work/line"; fail "the install line does not ask '$1'"; }
+import fcntl, os, pty, select, struct, sys, termios, time
+line, want = sys.argv[1:]
+pid, terminal = pty.fork()
+if pid == 0: os.execvpe("sh", ["sh", "-c", line], {**os.environ, "TERM": "xterm"})
+fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
+shown, found, end = b"", False, time.monotonic() + 300
+while time.monotonic() < end:
+    if select.select([terminal], [], [], 1)[0]:
+        try: part = os.read(terminal, 65536)
+        except OSError: break
+        if not part: break
+        shown += part
+    if want.encode() in shown and not found:
+        found = True; time.sleep(1); os.write(terminal, b"\x1b")
+else: os.kill(pid, 9)
+os.waitpid(pid, 0)
+print(shown.decode(errors="replace"))
+sys.exit(0 if found and b"Nothing was changed" in shown else 1)
+TERMINAL
+}
+
+step "the install line on an empty machine asks what to set up"
+asked "What do you want to do?"
+[ -x /usr/local/bin/pbh ] && [ ! -e "$settings" ] && ! systemctl cat paperboat-selfhost >/dev/null 2>&1 || fail "a setup that was left changed more than pbh"
+
+step "the line again goes on with a setup that was not finished"
+sudo install -d -m 0755 /etc/paperboat
+echo "PAPERBOAT_PARTS=server,console" | sudo install -m 0600 /dev/stdin "$settings"
+asked "Which domain should Paperboat use?"
+sudo rm -r /etc/paperboat
+
+step "the line without a terminal"
+install_line
 
 step "a database"
 docker run -d --name pb-test-postgres -e POSTGRES_USER=paperboat -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=paperboat -p 127.0.0.1:55432:5432 postgres:17 >/dev/null
@@ -107,6 +171,13 @@ for _ in $(seq 60); do docker exec pb-test-postgres pg_isready -h 127.0.0.1 -U p
 
 step "the settings file"
 sudo install -d -m 0755 /etc/paperboat
+required='PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123456789abcdef0123456789abcdef
+PAPERBOAT_CERTIFICATES_DNS_TOKEN=not-a-token
+PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test
+PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=test
+PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=diagnostics
+PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=access
+PAPERBOAT_DIAGNOSTICS_SECRET_KEY=secret-key-value' # the server does not start without them
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
 # my Paperboat
 PAPERBOAT_PARTS=server
@@ -117,13 +188,7 @@ PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_DATABASE_DSN=postgres://paperboat:pw@127.0.0.1:55432/paperboat?sslmode=disable
-PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123456789abcdef0123456789abcdef
-PAPERBOAT_CERTIFICATES_DNS_TOKEN=not-a-token
-PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test
-PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=test
-PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=diagnostics
-PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=access
-PAPERBOAT_DIAGNOSTICS_SECRET_KEY=secret-key-value
+$required
 SETTINGS
 
 step "a refused registry login changes nothing"
@@ -151,6 +216,12 @@ pbh apply
 step "an image named by its tag is refused"
 if pbh apply --force --server-image "$image:2" 2>"$work/refused"; then fail "a tag was accepted"; fi
 grep -q sha256 "$work/refused" || fail "the refusal does not say what to give: $(cat "$work/refused")"
+
+step "the install line leaves a Paperboat that runs alone"
+began=$(systemctl show -p ActiveEnterTimestampMonotonic paperboat-selfhost)
+if sh -c "$line" >"$work/line" 2>&1; then fail "the install line went on: $(cat "$work/line")"; fi
+grep -q "sudo pbh update" "$work/line" || fail "it does not name the command for a newer version: $(cat "$work/line")"
+[ "$(systemctl show -p ActiveEnterTimestampMonotonic paperboat-selfhost)" = "$began" ] || fail "the install line restarted the service"
 
 step "a changed setting rolls out beside the serving server"
 echo "PAPERBOAT_MAIL_SITE_URL=https://site.example.test" | sudo tee -a "$settings" >/dev/null
@@ -284,8 +355,6 @@ done
 [ ! -e /var/lib/paperboat/backup ] || sudo test ! -e /var/lib/paperboat/backup/keys.json || fail "the backup keys are still there"
 
 # From here on pbh runs the database too, backs it up, takes it back in time, and brings it back on a machine that has nothing.
-settle() { sudo install -D -m 0755 "$work/pbh" /usr/local/lib/paperboat-selfhost/pbh; sudo install -m 0644 "$work/images.json" /usr/local/lib/paperboat-selfhost/images.json
-  sudo install -m 0755 "$work/pbh" /usr/local/bin/pbh; }
 sql() { sudo runuser -u postgres -- psql -X -Atq -v ON_ERROR_STOP=1 -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -d paperboat -c "$1"; }
 people() { sql "select string_agg(id, ',' order by id) from paperboat.users where id like 'test-%'"; }
 person() { sql "insert into paperboat.users(id, workos_subject, primary_email, status) values ('$1', 'sub_$1', '$1@example.test', 'active')"; }
@@ -294,7 +363,7 @@ printf 'PAPERBOAT_BACKUP_TO_TYPE=disk\nPAPERBOAT_BACKUP_TO_DIR=/srv/pb-backups\n
 
 step "the database on this machine, with backups"
 docker rm -f pb-test-postgres >/dev/null
-settle
+install_line
 sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
 PAPERBOAT_PARTS=server,database
@@ -306,6 +375,7 @@ PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_BACKUP_SCHEDULE=daily
 PAPERBOAT_BACKUP_ANY_SECOND=true
+$required
 $(sudo cat /root/place.env)
 SETTINGS
 echo registry-token | sudo install -m 0600 /dev/stdin /root/registry-token
@@ -331,7 +401,8 @@ sudo runuser -u postgres -- pgbackrest --stanza=paperboat --log-level-console=er
 made=$(sudo sha256sum "$state/server/data/session_keys")
 pbh uninstall --remove-data --confirm-remove-data
 sudo rm -f /root/registry-token
-settle
+install_line
+echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a /root/place.env >/dev/null # the new machine's
 sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key --tls internal
 answers || fail "the restored server does not answer"
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"

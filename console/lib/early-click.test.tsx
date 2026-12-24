@@ -22,15 +22,11 @@ function tag(html: string, label: string): string {
 
 const disabled = / disabled=""/
 
-test("Connect GitHub is in the server's HTML, disabled and busy until React attaches its handler", () => {
+test("Connect account is in the server's HTML, disabled and busy until React attaches its handler", () => {
   const client = new QueryClient()
   client.setQueryData(githubStatusQuery.queryKey, {
-    connected: false,
-    install_required: false,
-    reconnect_required: false,
+    accounts: [],
     config_repo_provisioned: false,
-    scopes: [],
-    missing_scopes: [],
   })
   // As on /config, where the server prefetched the status, so the real button is there from the first paint.
   const html = renderToString(
@@ -41,7 +37,7 @@ test("Connect GitHub is in the server's HTML, disabled and busy until React atta
     </QueryClientProvider>,
   )
   expect(html).toContain('data-github="disconnected"')
-  const button = tag(html, "Connect GitHub")
+  const button = tag(html, "Connect account")
   expect(button).toStartWith("<button")
   expect(button).toMatch(disabled)
   expect(button).toContain('aria-busy="true"')

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -191,7 +192,7 @@ func (m *fixedScoper) ScopeRepositoryToken(_ context.Context, userToken, owner, 
 
 func TestIssueUserRepositoryAccessWithoutScoperRefuses(t *testing.T) {
 	service := NewService(nil, nil, &FakeClient{}, config.Config{})
-	if _, err := service.IssueUserRepositoryAccess(context.Background(), "usr", "4242", "read"); !errors.Is(err, ErrRepositoryAccessUnavailable) {
+	if _, err := service.IssueUserRepositoryAccess(context.Background(), "usr", "1", "4242", "read"); !errors.Is(err, ErrRepositoryAccessUnavailable) {
 		t.Fatalf("err = %v, want ErrRepositoryAccessUnavailable (user token must never be leased)", err)
 	}
 }
@@ -217,7 +218,7 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	userID := "usr_gh_scoped_" + suffix
+	userID, account := "usr_gh_scoped_"+suffix, suffix
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id, workos_subject, primary_email, status) VALUES ($1, $2, $3, 'active')`,
 		userID, "workos_gh_scoped_"+suffix, "gh-scoped-"+suffix+"@example.com"); err != nil {
 		t.Fatal(err)
@@ -229,8 +230,8 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.github_oauth_tokens (user_id, token_ciphertext, scopes, provider_account_login, last_validated_at, created_at, updated_at)
-		 VALUES ($1, $2, ARRAY[]::text[], 'octo', now(), now(), now())`, userID, ciphertext); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.github_accounts (user_id, token_ciphertext, login, account_id)
+		 VALUES ($1, $2, 'octo', $3)`, userID, ciphertext, account); err != nil {
 		t.Fatal(err)
 	}
 	client := &FakeClient{Repos: map[string]Repo{"config": {ID: "4242", Owner: "octo", Name: "config", DefaultBranch: "main", CloneURL: "https://github.com/octo/config.git", Private: true}}}
@@ -238,7 +239,7 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 	scoper := &fixedScoper{token: "ghu_scoped"}
 	service.scoper = scoper
 	for _, permission := range []string{"read", "write"} {
-		access, err := service.IssueUserRepositoryAccess(ctx, userID, "4242", permission)
+		access, err := service.IssueUserRepositoryAccess(ctx, userID, account, "4242", permission)
 		if err != nil || access.Token != "ghu_scoped" || access.ExpiresAt.After(time.Now().Add(16*time.Minute)) {
 			t.Fatalf("%s: access = %q %v, %v", permission, access.Token, access.ExpiresAt, err)
 		}
@@ -248,25 +249,25 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 	}
 	// Narrowing fails: refused, no fallback to the full token.
 	service.scoper = &fixedScoper{err: ErrRepositoryAccessUnavailable}
-	if access, err := service.IssueUserRepositoryAccess(ctx, userID, "4242", "read"); err == nil || access.Token != "" {
+	if access, err := service.IssueUserRepositoryAccess(ctx, userID, account, "4242", "read"); err == nil || access.Token != "" {
 		t.Fatalf("failed narrowing: access=%q err=%v", access.Token, err)
 	}
 	// A scoper echoing the user token is refused.
 	service.scoper = &fixedScoper{token: "ghu_user_token"}
-	if access, err := service.IssueUserRepositoryAccess(ctx, userID, "4242", "read"); !errors.Is(err, ErrRepositoryAccessUnavailable) || access.Token != "" {
+	if access, err := service.IssueUserRepositoryAccess(ctx, userID, account, "4242", "read"); !errors.Is(err, ErrRepositoryAccessUnavailable) || access.Token != "" {
 		t.Fatalf("echoed user token: access=%q err=%v", access.Token, err)
 	}
 	// The repository is no longer visible to the owner: refused before narrowing.
 	service.scoper = scoper
-	if _, err := service.IssueUserRepositoryAccess(ctx, userID, "999", "read"); !errors.Is(err, ErrRepoNotFound) || len(scoper.calls) != 2 {
+	if _, err := service.IssueUserRepositoryAccess(ctx, userID, account, "999", "read"); !errors.Is(err, ErrRepoNotFound) || len(scoper.calls) != 2 {
 		t.Fatalf("hidden repo err = %v calls=%v", err, scoper.calls)
 	}
 	// P-09: that answer is final (reconnect or pick another repository); a failed narrowing is not.
-	if _, err := service.IssueUserRepositoryAccess(ctx, userID, "999", "read"); !errors.Is(err, ErrRepositoryUnreachable) {
+	if _, err := service.IssueUserRepositoryAccess(ctx, userID, account, "999", "read"); !errors.Is(err, ErrRepositoryUnreachable) {
 		t.Fatalf("hidden repo err = %v, want ErrRepositoryUnreachable", err)
 	}
 	service.scoper = &fixedScoper{err: fmt.Errorf("%w: github status 403: rate limited", ErrRepoNotFound)}
-	if _, err := service.IssueUserRepositoryAccess(ctx, userID, "4242", "read"); err == nil || errors.Is(err, ErrRepositoryUnreachable) {
+	if _, err := service.IssueUserRepositoryAccess(ctx, userID, account, "4242", "read"); err == nil || errors.Is(err, ErrRepositoryUnreachable) {
 		t.Fatalf("narrowing failure err = %v, want a retryable error", err)
 	}
 }
@@ -299,6 +300,10 @@ func TestOwnerReconnectWakesItsConfigMachines(t *testing.T) {
 		t.Fatal(err)
 	}
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	account, err := strconv.ParseInt(suffix, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
 	machines := map[string]string{}
 	for _, who := range []string{"owner", "other"} {
 		user, env, machine, repo := "usr_wake_"+who+suffix, "env_wake_"+who+suffix, "mch_wake_"+who+suffix, "cfgrepo_wake_"+who+suffix
@@ -309,7 +314,7 @@ func TestOwnerReconnectWakesItsConfigMachines(t *testing.T) {
 			{`INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, []any{user, "workos_" + user, user + "@example.test"}},
 			{`INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id) VALUES ($1,$2,$3)`, []any{env, "workspace_" + env, user}},
 			{`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,seat_state) VALUES ($1,$2,$3,'machine','linux','arm64','/workspace','occupied')`, []any{machine, user, env}},
-			{`INSERT INTO paperboat.control_config_repositories (id,owner_user_id,provider,external_ref,display_name) VALUES ($1,$2,'github',$1,'Config')`, []any{repo, user}},
+			{`INSERT INTO paperboat.control_config_repositories (id,owner_user_id,provider,external_ref,display_name,provider_account_id) VALUES ($1,$2,'github',$1,'Config',$3)`, []any{repo, user, suffix}},
 			{`INSERT INTO paperboat.control_config_assignments (id,environment_id,repository_id,machine_id) VALUES ($1,$2,$3,$4)`, []any{"cfgasn_wake_" + who + suffix, env, repo, machine}},
 		} {
 			if _, err := store.SQL().ExecContext(ctx, statement.query, statement.args...); err != nil {
@@ -332,7 +337,7 @@ func TestOwnerReconnectWakesItsConfigMachines(t *testing.T) {
 	cfg.GitHub.OAuthScopes = []string{"repo"}
 	cfg.GitHub.AppID = "1" // requireApp only checks the installation when an App is configured
 	// NotInstalled stops CompleteOAuth's own provisioning before storeRepo, so each step below covers one call site.
-	service := NewService(store, audit.NewWriter(store), &FakeClient{NotInstalled: true, User: GitHubUser{Login: "wake-" + suffix}}, cfg)
+	service := NewService(store, audit.NewWriter(store), &FakeClient{NotInstalled: true, User: GitHubUser{ID: account, Login: "wake-" + suffix}}, cfg)
 	for _, step := range []struct {
 		name string
 		run  func() error
@@ -342,7 +347,7 @@ func TestOwnerReconnectWakesItsConfigMachines(t *testing.T) {
 			return err
 		}},
 		{"storeRepo", func() error {
-			return service.storeRepo(ctx, owner, "wake-"+suffix, Repo{ID: "wake-repo-" + suffix, Owner: "wake-" + suffix, Name: "config", DefaultBranch: "main", Private: true})
+			return service.storeRepo(ctx, owner, account, "wake-"+suffix, Repo{ID: "wake-repo-" + suffix, Owner: "wake-" + suffix, Name: "config", DefaultBranch: "main", Private: true})
 		}},
 	} {
 		ownerBefore, otherBefore := generation(machines["owner"]), generation(machines["other"])

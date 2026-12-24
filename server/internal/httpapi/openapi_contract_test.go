@@ -862,6 +862,7 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/admin/billing/workspace-operations/{operation_id}/reconcile-checkout": {"post"},
 		"/v1/admin/billing/workspace-operations/{operation_id}/supersede-portal":   {"post"},
 		"/v1/github/status":                                                     {"get"},
+		"/v1/github/accounts/{account_id}":                                      {"delete"},
 		"/v1/github/repositories":                                               {"get"},
 		"/v1/github/oauth/start":                                                {"post"},
 		"/v1/github/oauth/callback":                                             {"get", "post"},

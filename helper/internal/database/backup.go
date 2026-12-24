@@ -376,8 +376,8 @@ func check(ctx context.Context, out io.Writer, release string, b Backups, step s
 // state is /var/lib/paperboat/backup/state.json. It holds no secrets, host or bucket names, or tool output.
 type state struct {
 	CheckedAt  string            `json:"checked_at"`
-	LastGoodAt string            `json:"last_good_at"`
-	FailedAt   string            `json:"failed_at"`
+	LastGoodAt string            `json:"last_good_at,omitempty"`
+	FailedAt   string            `json:"failed_at,omitempty"`
 	Message    string            `json:"message"`
 	Problems   map[string]string `json:"problems"`
 }
