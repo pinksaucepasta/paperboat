@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -87,7 +88,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
@@ -157,7 +157,6 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
-	serverNodes := newServerNodeEnroller(store, opts.Config) // as loaded: a new node's own build decides about plans
 	if opts.Edition.Parts == nil {
 		opts.Config, parts.Billing = opts.Config.WithoutPlans(), planlimits.Everything{}
 	}
@@ -461,39 +460,20 @@ func New(opts Options) (*App, error) {
 			CredentialCapability: "provider_user_repository",
 		}, nil
 	}))
-	configAssignmentService.SetRepositoryCatalog(controlplane.ConfigRepositoryCatalogPager{List: func(ctx context.Context, userID string) ([]controlplane.ConfigRepositoryCandidate, error) {
+	configAssignmentService.SetRepositoryCatalog(func(ctx context.Context, userID, cursor string, limit int) (controlplane.ConfigRepositoryCandidatePage, error) {
 		if githubService == nil {
-			return nil, controlplane.ErrAssignmentForbidden
+			return controlplane.ConfigRepositoryCandidatePage{}, controlplane.ErrAssignmentUnavailable
 		}
-		repositories, listErr := githubService.ListRepos(ctx, userID)
-		if listErr != nil {
-			return nil, listErr
-		}
-		items := make([]controlplane.ConfigRepositoryCandidate, 0, len(repositories))
-		for _, repository := range repositories {
-			if !repository.Private || repository.ID == "" || repository.Owner == "" || repository.Name == "" {
-				continue
-			}
-			items = append(items, controlplane.ConfigRepositoryCandidate{
-				Provider: "github", ExternalID: repository.ID,
-				DisplayName: repository.Owner + "/" + repository.Name, DefaultBranch: repository.DefaultBranch,
-			})
-		}
-		return items, nil
-	}, Page: func(ctx context.Context, userID, cursor string, limit int) ([]controlplane.ConfigRepositoryCandidate, string, error) {
-		if githubService == nil {
-			return nil, "", controlplane.ErrAssignmentUnavailable
-		}
-		repositories, next, err := githubService.RepositoryInventory(ctx, userID, cursor, limit, true)
+		listed, err := githubService.RepositoryInventory(ctx, userID, cursor, limit, true)
 		if err != nil {
-			return nil, "", err
+			return controlplane.ConfigRepositoryCandidatePage{}, err
 		}
-		items := make([]controlplane.ConfigRepositoryCandidate, 0, len(repositories))
-		for _, repository := range repositories {
-			items = append(items, controlplane.ConfigRepositoryCandidate{Provider: "github", ExternalID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name, DefaultBranch: repository.DefaultBranch})
+		page := controlplane.ConfigRepositoryCandidatePage{Items: make([]controlplane.ConfigRepositoryCandidate, 0, len(listed.Items)), NextCursor: listed.NextCursor, Failed: listed.Failed}
+		for _, repository := range listed.Items {
+			page.Items = append(page.Items, controlplane.ConfigRepositoryCandidate{Provider: "github", ExternalID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name, DefaultBranch: repository.DefaultBranch})
 		}
-		return items, next, nil
-	}})
+		return page, nil
+	})
 	configCredentialService := controlplane.NewConfigCredentialService(store, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.Secrets.EncryptionKey)
 	configCredentialService.SetWarningRevision(opts.Config.ConfigSync.WarningRevision)
 	configCredentialService.SetMode(opts.Config.ConfigSync.Mode)
@@ -504,8 +484,8 @@ func New(opts Options) (*App, error) {
 	configStatusService.SetAccountPolicy(opts.Config.ConfigSync)
 	configRepositoryAccessService := controlplane.NewConfigRepositoryAccessService(store, configLeaseService,
 		controlplane.ConfigRepositoryAccessIssuerFuncs{
-			Issue: func(ctx context.Context, userID, repositoryID, contentsPermission string) (controlplane.ScopedRepositoryCredential, error) {
-				issued, issueErr := githubService.IssueUserRepositoryAccess(ctx, userID, repositoryID, contentsPermission)
+			Issue: func(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (controlplane.ScopedRepositoryCredential, error) {
+				issued, issueErr := githubService.IssueUserRepositoryAccess(ctx, userID, providerAccountID, repositoryID, contentsPermission)
 				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
 					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
 				}
@@ -589,7 +569,7 @@ func New(opts Options) (*App, error) {
 	}
 	selfhostService.ControlURL = publicBaseURL
 	if opts.Config.Certificates.Enabled && opts.Config.Certificates.ManageEdgeWildcards && opts.Config.Certificates.DNSZoneID != "" {
-		publisher, err := newEdgeDNSReconciler(store, opts.Config, opts.Config.Certificates.DNSZoneID)
+		publisher, err := NewEdgeDNSReconciler(store, opts.Config, opts.Config.Certificates.DNSZoneID)
 		if err != nil {
 			return nil, err
 		}
@@ -849,7 +829,7 @@ func New(opts Options) (*App, error) {
 		EncryptionKey: opts.Config.Secrets.EncryptionKey, SessionKeys: opts.Config.Secrets.SessionKeys,
 		PickupThreshold: opts.Config.BreakGlass.PickupThreshold, PickupTimeout: opts.Config.BreakGlass.PickupTimeout,
 		OnlineWindow: opts.Config.BreakGlass.OnlineWindow, MintDrain: opts.Config.BreakGlass.MintDrain, Batch: opts.Config.BreakGlass.Batch,
-		Credentials: parts.Credentials,
+		Credentials: slices.Concat(parts.Credentials, breakglass.ThirdParty(opts.Config)),
 	})
 	if err != nil {
 		_ = store.Close()
@@ -886,8 +866,7 @@ func New(opts Options) (*App, error) {
 		NodeUpdatePolicies:       nodeFloorAPIs,
 		SupportReports:           supportService,
 		OperatorInfrastructure:   infrastructureService,
-		ServerNodes:              serverNodes,
-		Database:                 store,
+		Middleware:               parts.Middleware,
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
 		OperatorReporting:        operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken}),
 		Operator:                 operatorService,
@@ -1191,14 +1170,6 @@ func New(opts Options) (*App, error) {
 			return nil, dnsErr
 		}
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", dnsWorker, progress))
-	} else if opts.Config.RegionalDomain != "" && opts.Config.RegionalDNSZoneID != "" {
-		// Server nodes without the edge certificate runtime (a staging stack): only the regional name loop.
-		regionalWorker, regionalErr := newRegionalDNSWorker(store, opts.Config)
-		if regionalErr != nil {
-			_ = store.Close()
-			return nil, regionalErr
-		}
-		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", regionalWorker, progress))
 	}
 	if diagnosticUploadService != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_diagnostic_uploads", diagnosticUploadService.Worker(time.Minute), progress))
@@ -1225,7 +1196,7 @@ func New(opts Options) (*App, error) {
 		worker:               workers.NewLeaderSupervisor(workerLeader(store, telemetryMetrics, opts.Logger), serverWorkers...),
 		listeners:            processListeners,
 		certificateRuntime:   certificateRuntime,
-		serverNodes:          serverNodes,
+		serve:                parts.Serve,
 		telemetryMetrics:     telemetryMetrics,
 		telemetryHealth:      telemetryHealth,
 		telemetryHTTP:        telemetryHTTP,
@@ -1258,14 +1229,4 @@ func consoleBillingURL(origin string) string {
 		return ""
 	}
 	return strings.TrimRight(origin, "/") + "/billing"
-}
-
-// newServerNodeEnroller dials only public addresses, unless selfhost_allow_private_ingress (refused in production)
-// allows a staging stack's private and loopback addresses, as for self-host enrollment.
-func newServerNodeEnroller(store *db.DB, cfg config.Config) *servernodes.Enroller {
-	e := &servernodes.Enroller{DB: store, Config: cfg}
-	if cfg.SelfhostAllowPrivateIngress {
-		e.Dial = func(_ context.Context, address string) (string, error) { return address, nil }
-	}
-	return e
 }

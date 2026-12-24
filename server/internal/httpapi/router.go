@@ -34,7 +34,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/customernotices"
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
@@ -60,7 +59,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
@@ -98,9 +96,8 @@ type Options struct {
 	// NodeUpdatePolicies is the update floor of each node component: "pbh", "edge", "relay".
 	NodeUpdatePolicies     map[string]ClientUpdatePolicyAPI
 	OperatorInfrastructure *operatorinfra.Service
-	ServerNodes            *servernodes.Enroller
-	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
-	Database          *db.DB
+	// Middleware wraps the routes of the build's edition around them all (server/ee); nil in the core.
+	Middleware        func(http.Handler) http.Handler
 	OperatorAnalytics *posthogquery.Service
 	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
@@ -862,7 +859,9 @@ func NewRouter(opts Options) http.Handler {
 	tokenFailures := ratelimit.New(opts.Config.RateLimits.TokenFailuresPerMinute, opts.Config.RateLimits.TokenFailuresBurst, opts.Config.RateLimits.MaxClients)
 	handler = apiTokenAuth(opts.APITokens, tokenFailures, handler)
 	handler = workspaceQueryContext(handler)
-	handler = commitPosition(opts.Database, opts.Config.RegionalDomain != "", handler)
+	if opts.Middleware != nil {
+		handler = opts.Middleware(handler)
+	}
 	handler = secureHeaders(handler)
 	handler = compressResponses(handler)
 	handler = cors(opts.Config.HTTP.AllowedOrigins, handler)
@@ -1147,7 +1146,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 			mux.Handle("POST /v1/github/native-links/{link_id}/cancel", decision("cancel"))
 		}
 		mux.Handle("GET /v1/github/status", requireAuth(opts.Auth, githubStatus(opts.GitHub)))
-		mux.Handle("DELETE /v1/github/connection", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubDisconnect(opts.GitHub))))
+		mux.Handle("DELETE /v1/github/accounts/{account_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubDisconnect(opts.GitHub))))
 		mux.Handle("GET /v1/github/repositories", userAuth("machines:read", githubRepositories(opts.GitHub)))
 		mux.Handle("POST /v1/github/oauth/start", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubOAuthStart(opts.Auth, opts.GitHub))))
 		mux.Handle("GET /v1/github/oauth/callback", githubOAuthBrowserCallback(opts.GitHub))

@@ -699,7 +699,7 @@ func TestConfigRepositoryDiscoveryAndConnectionUseNativeCredential(t *testing.T)
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "token"}, nil)
-	candidates, err := client.ConfigRepositoryCandidates(context.Background())
+	candidates, _, err := client.ConfigRepositoryCandidates(context.Background())
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("discovery %v %v", candidates, err)
 	}

@@ -2,9 +2,12 @@ package servercmd
 
 import (
 	"bytes"
+	"io"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 )
@@ -30,6 +33,32 @@ func TestAdminOperatorSetupTokenIsTheRunningServers(t *testing.T) {
 	want, _ := (&operatorauth.Service{BootstrapEmail: "ops@example.test", SecretKey: "test-encryption-key-0123456789abcdef"}).SetupToken()
 	if strings.TrimSpace(out.String()) != want {
 		t.Fatalf("printed %q, the server wants %q", out.String(), want)
+	}
+}
+
+// enroll-node belongs to the edition with several servers: the core says so, the other runs it and lists it.
+func TestOnlyTheEditionWithSeveralServersEnrollsNodes(t *testing.T) {
+	err := run([]string{"paperboat-server", "enroll-node", "-region", "mumbai"}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "several server machines") {
+		t.Fatalf("core: enroll-node = %v", err)
+	}
+	var help bytes.Buffer
+	printUsage(&help)
+	if strings.Contains(help.String(), "enroll-node") {
+		t.Fatal("core lists enroll-node")
+	}
+	var got []string
+	edition = app.Edition{Commands: []app.Command{{Name: "enroll-node", Usage: "enroll-node -host H", Run: func(args []string, _, _ io.Writer) error {
+		got = args
+		return nil
+	}}}}
+	t.Cleanup(func() { edition = app.Edition{} })
+	if err := run([]string{"paperboat-server", "enroll-node", "-host", "h"}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil || !slices.Equal(got, []string{"-host", "h"}) {
+		t.Fatalf("edition: args %v, %v", got, err)
+	}
+	printUsage(&help)
+	if !strings.Contains(help.String(), "paperboat-server enroll-node -host H") {
+		t.Fatalf("help = %s", help.String())
 	}
 }
 

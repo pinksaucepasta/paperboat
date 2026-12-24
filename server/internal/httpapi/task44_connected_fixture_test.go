@@ -431,7 +431,11 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	if _, e := inbox.Consume(ctx, member.id, request.RequestID, request.ManifestDigest); e == nil {
 		t.Fatal("departed Inbox approval revived")
 	}
-	if _, e := configProvider.IssueUserRepositoryAccess(ctx, member.id, os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"), "read"); e != nil {
+	_, account, e := configProvider.ResolvePrivateRepository(ctx, member.id, os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"))
+	if e == nil {
+		_, e = configProvider.IssueUserRepositoryAccess(ctx, member.id, account, os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"), "read")
+	}
+	if e != nil {
 		t.Fatal("PB departure incorrectly removed independent provider access")
 	}
 	call(outsider, "GET", "/v1/teams/"+otherTeam, nil, &other, 200)

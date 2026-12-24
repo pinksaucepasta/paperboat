@@ -55,9 +55,8 @@ exit. With no time it restores to now and requires the live table count and migr
 on top of a copy the size of the live data directory.
 
 ## Alerts
-`deploy/backup_check.py` (deploy/README.md, "What our own hosts report") runs on the database host every 5 minutes and tells the status
-Worker about WAL archiving (archive-push failing or no WAL archived for 60 minutes), `pg_wal` growth and backup freshness. There is
-no per-unit failure check: a backup that fails shows as a stale newest backup.
+pbh reports each machine's backups to the server, which mails the operators. There is
+no per-unit failure check.
 
 Status by hand: `sudo -u postgres pgbackrest --stanza=paperboat info` (and `check`),
 `sudo -u postgres psql -c 'select * from pg_stat_archiver'`.
@@ -98,8 +97,8 @@ row) or until the next refresh replaces them (peer configurations, relay grants 
 the epoch). What was revoked or removed after the point (machines, members, keys, sessions) is back: do it again.
 
 ## Host checklist (once, on the operator's go)
-1. The backup checks (`deploy/backup_check.py`, Alerts above) are live and proven first, so the old units are not removed
-   while nothing watches the backups. Then, on the database host, remove what the earlier setup installed:
+1. The backup report (Alerts above) is live and proven first, so the old units are not removed while nothing watches the
+   backups. Then, on the database host, remove what the earlier setup installed:
 
         systemctl disable --now pgbackrest-full.timer pgbackrest-diff.timer pgbackrest-verify.timer paperboat-restore-test.timer
         rm -f /etc/systemd/system/pgbackrest-backup@.service /etc/systemd/system/pgbackrest-*.timer \

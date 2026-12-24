@@ -1,14 +1,14 @@
 ## pb update check
 
-Check the signed Paperboat release without installing it
+Check which version your server runs, without installing it
 
 ### Synopsis
 
-Check the signed Paperboat release without installing it
+Check which version your server runs, without installing it
 
-Check trusted signed release metadata for a newer compatible artifact without installing it. The result can report availability and trust errors separately from installed state.
+Ask your server which version of pb it runs and check it in the signed release metadata, without installing it. The result can report availability and trust errors separately from installed state.
 
-Updates use signed release metadata and preserve artifact authenticity and rollback protection. Check inspects an available release; status reports the installed updater state. A failed update should leave the known installation usable and report a recovery action.
+Updates use signed release metadata and preserve artifact authenticity and rollback protection. Check asks your server which version it runs; status reports the installed updater state. A failed update should leave the known installation usable and report a recovery action.
 
 JSON output is supported with --json.
 
@@ -34,5 +34,5 @@ pb update check [flags]
 
 ### SEE ALSO
 
-* [pb update](pb_update.md)	 - Update pb from the signed Paperboat release
+* [pb update](pb_update.md)	 - Update pb to the version your server runs
 

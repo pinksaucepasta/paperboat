@@ -553,38 +553,11 @@ Not covered yet: the browser terminal attach (needs a signed-in browser), a mach
 onto the relay (both canaries are on public cloud hosts and usually connect directly), macOS and Windows
 canaries.
 
-## What our own hosts report
+## How a deploy ended
 
-Every alert about Paperboat's own production is on one page: Problems in the admin panel, fed by the status Worker
-([status/README.md](../status/README.md) "Problems": its sources, the one table of rules and who gets a mail). Two reporters come from here:
-
-- **Edge and relay hosts** need nothing: pbh sends the use of a managed machine's disks, memory, CPU and open files with its
-  check-in every minute, from its enrolment on, and the server passes all of them to the Worker in one answer.
-- **The server, database and console host** each run `host_report.py` as the service `paperboat-host-report`: the same numbers every
-  minute, straight to the Worker, so a dead server or admin panel cannot hide them. The database host adds its backups every five minutes.
-
-Install it, and update it after a change to its files, from a checkout (it runs as the unprivileged user `pbmonitor`; the key can
-write that host's own row and nothing else):
-
-    deploy/host-report-install.sh root@<server host>   server  https://<status page host> ~/.config/paperboat-status/host-server.key
-    deploy/host-report-install.sh root@<database host> db      https://<status page host> ~/.config/paperboat-status/host-db.key
-    deploy/host-report-install.sh root@<console host>  console https://<status page host> ~/.config/paperboat-status/host-console.key
-
-Remove it: `systemctl disable --now paperboat-host-report`, then delete the unit, `/usr/local/lib/paperboat-host-report`,
-`/etc/paperboat-host-report` and, on the database host, `/etc/sudoers.d/pbmonitor` and the role.
-
-**Backup checks** (`backup_check.py`; every threshold is in its `LIMITS`): a failed backup, a dead Storage Box or an expired key must
-reach someone before `pg_wal` fills the disk and Postgres stops.
-
-| Check | Wrong when |
-|---|---|
-| `backup_archiver` | `pg_stat_archiver.last_failed_time` is newer than `last_archived_time` (or nothing was ever archived), `failed_count` grew by 3 since the last check (one healed blip stays quiet), or no WAL was archived for 60 min (`archive_timeout` forces a switch only after a write) |
-| `backup_wal` | `pg_wal` is above 20% of its filesystem |
-| `backup_fresh` | `pgbackrest info` reports a problem, the newest backup (full or diff) is older than 30 h (daily + 6 h), or the newest full is older than 8 days (weekly + 1 day) |
-
-On the database host the installer gives `pbmonitor` a same-named Postgres role that is only `pg_monitor`, and sudo for the one
-`pgbackrest info` command; no backup secret leaves the host. Not covered: a failed `verify` or monthly `restore-test` (cron; their output is in
-`/var/log/pgbackrest/paperboat-backup.log`). A failed backup shows as `backup_fresh` within 30 h.
+`host_report.py` posts the outcome of `release.py` and `gated-deploy.py` to the status Worker, signed with the `deploy` key
+([status/README.md](../status/README.md) "Problems"). The machines of our service and their backups are watched by the server
+itself, from what pbh reports on each of them.
 
 ## Server, edge and relay logs
 
