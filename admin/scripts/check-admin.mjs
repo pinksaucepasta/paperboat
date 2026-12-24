@@ -443,6 +443,7 @@ try {
     await shot("admin-maintenance-bar")
     await p.setViewportSize({ width: 390, height: 844 })
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the bar scrolls sideways on a phone")
+    await shot("admin-maintenance-phone")
     await p.setViewportSize({ width: 1440, height: 1000 })
     await bar.getByRole("link", { name: "Manage" }).click()
     await main().getByText("We are moving the database.").waitFor()
