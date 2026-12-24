@@ -34,10 +34,10 @@ export default function RegionPage() {
         <p className="py-12 text-center text-sm text-muted-foreground">This region doesn’t exist.</p>
       ) : (
         <>
-          <RecordHeader title={region?.display_name} facts={region ? [count(region.servers, "server", "servers"), count(region.machines, "machine", "machines"), `${formatBytes(region.bytes_month)} this month`] : []}>
+          <RecordHeader title={region?.display_name} facts={region ? [count(region.servers, "node", "nodes"), count(region.machines, "machine", "machines"), `${formatBytes(region.bytes_month)} this month`] : []}>
             {admin && region?.enabled && (
               <Button size="lg" onClick={() => setAdding(true)}>
-                Add server
+                Add node
               </Button>
             )}
             {region && <ActionMenu label="More" actions={[copyAction("region ID", id), ...(admin ? regionActions(region, () => router.replace("/regions")) : [])]} />}
@@ -45,22 +45,22 @@ export default function RegionPage() {
           <NeedsAttention
             items={[
               region?.enabled === false && { key: "off", title: "Turned off", detail: "Nobody is sent here. Turn it on in the menu above." },
-              region?.enabled === true && region.down > 0 && { key: "down", title: count(region.down, "server is not answering", "servers are not answering"), detail: region.down === region.servers ? "Nobody can use this region." : "The others carry on." },
+              region?.enabled === true && region.down > 0 && { key: "down", title: count(region.down, "node is not answering", "nodes are not answering"), detail: region.down === region.servers ? "Nobody can use this region." : "The others carry on." },
             ]}
           />
-          <Panel title="Servers">
+          <Panel title="Nodes">
             {failed ? (
-              <ErrorBlock what="the servers" error={failed.error!} retry={() => failed.refetch()} />
+              <ErrorBlock what="the nodes" error={failed.error!} retry={() => failed.refetch()} />
             ) : (
               <Table
                 items={servers}
                 placeholders={3}
                 rowKey={(s) => s.host}
-                empty="No servers yet."
+                empty="No nodes yet."
                 actions={admin ? serverActions : undefined}
                 columns={[
                   {
-                    header: "Server",
+                    header: "Node",
                     cell: (s) => {
                       const state = stateOf(s)
                       return <Name title={s.name} below={s.name === s.host ? undefined : s.host} wrong={state === "down" ? "down" : state === "out" || state === "emptying" ? "off" : undefined} />

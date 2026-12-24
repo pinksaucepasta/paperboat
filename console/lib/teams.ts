@@ -49,8 +49,9 @@ export const roleOrder: Record<string, number> = { owner: 0, admin: 1, billing: 
  * an admin manages only people without member management (not owners or admins) and never makes
  * an admin. Empty when the actor may not change the target's role.
  */
-export function assignableRoles(actor: string, target: string): string[] {
-  const all = teamLive.businessRoles ? ["admin", "billing", "auditor", "member"] : ["admin", "member"]
+export function assignableRoles(actor: string, target: string, sells = true): string[] {
+  // The billing role exists only where the server sells plans.
+  const all = !teamLive.businessRoles ? ["admin", "member"] : ["admin", ...(sells ? ["billing"] : []), "auditor", "member"]
   if (target === "owner") return []
   if (actor === "owner") return all
   if (actor === "admin" && teamLive.businessRoles && target !== "admin") return all.filter((role) => role !== "admin")

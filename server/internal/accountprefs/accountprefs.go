@@ -30,6 +30,8 @@ var (
 	// ErrInvalidName: a display name is empty, too long, or holds control characters.
 	ErrInvalidName = errors.New("display name is invalid")
 	ErrNotFound    = errors.New("account not found")
+	// ErrNoTransferMode: this server offers no choice of transfer mode (UseOwnRelays).
+	ErrNoTransferMode = errors.New("this server has no file transfer mode to choose")
 )
 
 type Preferences struct {
@@ -51,9 +53,15 @@ type Update struct {
 	TerminalTheme    *string `json:"terminal_theme"`
 }
 
-type Service struct{ db *db.DB }
+type Service struct {
+	db        *db.DB
+	ownRelays bool
+}
 
 func New(store *db.DB) *Service { return &Service{db: store} }
+
+// UseOwnRelays: every relay belongs to whoever runs the server, so transfers are always Unlimited.
+func (s *Service) UseOwnRelays() { s.ownRelays = true }
 
 func (s *Service) Get(ctx context.Context, accountID string) (Preferences, error) {
 	var out Preferences
@@ -61,10 +69,16 @@ func (s *Service) Get(ctx context.Context, accountID string) (Preferences, error
 	if errors.Is(err, sql.ErrNoRows) {
 		return Preferences{}, ErrNotFound
 	}
+	if s.ownRelays {
+		out.FileTransferMode = TransferModeUnlimited
+	}
 	return out, err
 }
 
 func (s *Service) Set(ctx context.Context, accountID string, update Update) (Preferences, error) {
+	if s.ownRelays && update.FileTransferMode != nil {
+		return Preferences{}, ErrNoTransferMode
+	}
 	if mode := update.FileTransferMode; mode != nil && *mode != TransferModeAutomatic && *mode != TransferModeUnlimited {
 		return Preferences{}, ErrInvalid
 	}

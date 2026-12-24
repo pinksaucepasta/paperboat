@@ -142,7 +142,7 @@ function useAddress(
     const taken = domains?.some((each) =>
       each.used_by.some((use) => use.hostname === hostname && use.certificate_state !== "not_applicable"),
     )
-    return { hostname, addressProblem: problem, addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : name ? "HTTPS is included." : undefined }
+    return { hostname, addressProblem: problem, addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : name ? "With HTTPS." : undefined }
   }
   if (!web) return {} // a port's address is its region's name and a number, with nothing to choose
   if (!ours && domains) return { addressProblem: "Your own edges need a domain of yours. Add one first." }

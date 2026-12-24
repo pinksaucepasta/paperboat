@@ -9,6 +9,7 @@
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { machineTicket } from "./machine-stub.mjs"
+import { selfhost, selfhostFeatures } from "./selfhost-stub.mjs"
 
 const spec = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
 const now = Date.now()
@@ -987,7 +988,7 @@ function answer(path, url, scenario, wrote) {
       return {
         ...answerFor(path),
         installer_base_url: "https://get.example.test",
-        features: ["billing", "team_sso", "team_scim", "audit_streams", "config_sync", "mail"],
+        features: ["billing", "team_sso", "team_scim", "audit_streams", "config_sync", "github", "mail"],
         local_access_base_domain: "boats.test", // as long as a real one, so a name fits a phone row as it does live
         preview_base_domain: "preview.example.test",
         tunnel_base_domain: "tunnel.example.test",
@@ -1771,11 +1772,22 @@ export const server = createServer((request, response) => {
     const url = new URL(request.url, "http://stub")
     const path = decodeURIComponent(url.pathname.replace(/^\/v1\//, ""))
     const scenario = request.headers.cookie?.match(/pb-dev-session=([a-z]+)/)?.[1] ?? "rows"
+    const selfhosted = request.headers.cookie?.includes("pb-stub=selfhost")
     const send = (status, body, headers = {}) => {
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
-      response.end(JSON.stringify(body))
+      // The billing role exists only where plans are sold.
+      const text = JSON.stringify(body)
+      response.end(selfhosted ? text.replaceAll('"role":"billing"', '"role":"auditor"') : text)
     }
     const wrote = request.method !== "GET"
+    if (selfhosted) {
+      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {})
+      if (own !== undefined) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: own }))
+      // What such a server does not sell it does not have.
+      if (path.startsWith("billing/")) return send(404, { error: { code: "not_on_this_server", message: "This server does not have this." } })
+      if (path === "client-configuration")
+        return send(200, complete(schemaOf(path), { data: { ...answer(path, url, scenario, wrote), features: selfhostFeatures } }))
+    }
     if (scenario === "slow" && !essential.test(path)) return
     if (scenario === "failing" && !essential.test(path))
       return send(503, {

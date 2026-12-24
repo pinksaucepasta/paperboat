@@ -1,0 +1,191 @@
+"use client"
+
+import { useState } from "react"
+import { ActionDialog } from "@/components/action-dialog"
+import { CommandBlock } from "@/components/command-block"
+import { Name, Table } from "@/components/data-table"
+import { ErrorBlock } from "@/components/error-block"
+import { OneLine } from "@/components/one-line"
+import { Facts, Panel } from "@/components/page"
+import { StatusDot } from "@/components/status-dot"
+import { Time } from "@/components/time"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { ApiError, operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
+import { formatBytes } from "@/lib/format"
+import { fullestDisk, partNames } from "@/lib/main-servers"
+
+type Machine = Schemas["MainServer"]
+type Part = Machine["parts"][number]
+type Servers = Data<"/v1/admin/main-servers">
+type Elsewhere = Servers["elsewhere"][number]
+
+const runs = (parts: Part[]) => parts.map((part) => partNames[part].toLowerCase()).join(", ")
+const elsewhereNames = { database: "Database", storage: "File storage" }
+
+/** Every machine that runs a part of this installation, as its pbh reports it. */
+export function InstallationMachines() {
+  const admin = useCan("admin")
+  const servers = useApiQuery<Servers>(["main-servers"], "/v1/admin/main-servers", 30_000)
+  const [opened, setOpened] = useState<string>()
+  const [adding, setAdding] = useState(false)
+  // A server without reports from its machines has no such list.
+  if (servers.error instanceof ApiError && servers.error.code === "not_on_this_server") return null
+  const machine = servers.data?.machines.find((each) => each.machine_id === opened)
+  return (
+    <Panel
+      title="Machines"
+      action={
+        admin && (
+          <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
+            Add machine
+          </Button>
+        )
+      }
+    >
+      {servers.isError && !servers.data ? (
+        <ErrorBlock what="the machines" error={servers.error} retry={() => servers.refetch()} />
+      ) : (
+        <Table
+          items={servers.data?.machines}
+          placeholders={2}
+          rowKey={(m) => m.machine_id}
+          empty="No machine has reported yet."
+          columns={[
+            {
+              header: "Machine",
+              cell: (m) => <Name onOpen={() => setOpened(m.machine_id)} title={m.name} wrong={m.silent || m.problems > 0 ? "down" : undefined} />,
+            },
+            { header: "Runs", className: "hidden truncate md:table-cell", cell: (m) => runs(m.parts) },
+            { header: "Version", className: "hidden w-32 sm:table-cell", cell: (m) => <span className="font-mono text-code">{m.version}</span> },
+            { header: "Disk", className: "w-20", cell: (m) => fullestDisk(m.disks) },
+            { header: "Last report", className: "w-32", cell: (m) => (m.last_report_at ? <Time iso={m.last_report_at} relative /> : "Never") },
+          ]}
+        />
+      )}
+      {servers.data && servers.data.elsewhere.length > 0 && <ElsewhereList items={servers.data.elsewhere} />}
+      {machine && <MachineDialog machine={machine} admin={admin} close={() => setOpened(undefined)} />}
+      {adding && <AddMachine open onOpenChange={setAdding} />}
+    </Panel>
+  )
+}
+
+/** A database or storage that pbh does not run: only what the server itself can see of it. */
+function ElsewhereList({ items }: { items: Elsewhere[] }) {
+  return (
+    <ul className="flex flex-col" data-elsewhere>
+      {items.map((each) => (
+        <li key={each.kind} className="flex min-h-12 items-center gap-3 border-b border-divider text-sm">
+          <StatusDot online={each.reachable} className={each.reachable ? undefined : "bg-destructive"} />
+          <span className="shrink-0 font-medium">{elsewhereNames[each.kind]} elsewhere</span>
+          <OneLine className="flex-1 text-muted-foreground">
+            {[
+              each.reachable ? "Reachable" : "Not reachable",
+              each.address,
+              each.answer_ms !== undefined && `${Math.round(each.answer_ms)} ms`,
+              each.version,
+              each.size_bytes !== undefined && formatBytes(each.size_bytes),
+              each.connections !== undefined && `${each.connections} connections`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+          </OneLine>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: boolean; close: () => void }) {
+  const [removing, setRemoving] = useState(false)
+  const used = (bytes: number, of: number) => `${formatBytes(bytes)} of ${formatBytes(of)}`
+  return (
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="wrap-anywhere">{m.name}</DialogTitle>
+        </DialogHeader>
+        <Facts
+          single
+          rows={[
+            ["Runs", runs(m.parts)],
+            ["Address", <span key="a" className="wrap-anywhere">{m.address}</span>],
+            ["Version", <span key="v" className="font-mono text-code">{m.version}</span>],
+            ["Last report", m.last_report_at ? <Time key="r" iso={m.last_report_at} relative /> : "Never"],
+            m.cpu_percent !== undefined && ["CPU", `${Math.round(m.cpu_percent)}%`],
+            m.memory_bytes !== undefined && ["Memory", used(m.memory_used_bytes ?? 0, m.memory_bytes)],
+            ...m.disks.map((disk) => [`Disk ${disk.path}`, used(disk.used_bytes, disk.bytes)] as [string, React.ReactNode]),
+            ...m.certificates.map((cert) => [`Certificate ${cert.name}`, <Time key={cert.name} iso={cert.expires_at} relative />] as [string, React.ReactNode]),
+            m.backup?.last_good_at !== undefined && ["Last backup", <Time key="b" iso={m.backup.last_good_at} relative />],
+            m.backup?.message !== undefined && ["Backup problem", <span key="m" className="wrap-anywhere text-destructive">{m.backup.message}</span>],
+            m.problems > 0 && ["Open problems", m.problems],
+          ]}
+        />
+        {admin && !m.parts.includes("server") && (
+          <Button variant="destructive" size="lg" className="self-start" onClick={() => setRemoving(true)}>
+            Remove machine
+          </Button>
+        )}
+        {removing && (
+          <ActionDialog
+            open
+            onOpenChange={setRemoving}
+            title={`Remove ${m.name}?`}
+            description="It stops being part of this installation."
+            target={m.machine_id}
+            destructive
+            confirmName={m.name}
+            submitLabel="Remove"
+            run={(h) => operatorAction("DELETE", `/v1/admin/main-servers/${encodeURIComponent(m.machine_id)}`, h)}
+            onDone={close}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+type Code = { command: string; expires_at: string }
+
+/** Choose what the machine runs, get the one line, run it there. */
+function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [parts, setParts] = useState<Part[]>([])
+  const [code, setCode] = useState<Code>()
+  if (code)
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="gap-4 sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Run this on the machine</DialogTitle>
+          </DialogHeader>
+          <CommandBlock command={code.command} wrap />
+          <p className="text-sm text-muted-foreground">
+            It works once, until <Time iso={code.expires_at} />.
+          </p>
+        </DialogContent>
+      </Dialog>
+    )
+  return (
+    <ActionDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Add a machine"
+      target="main-servers"
+      submitLabel="Make the line"
+      keepOpen
+      valid={parts.length > 0}
+      run={async (h) => setCode(await operatorAction<Code>("POST", "/v1/admin/main-servers/join-codes", h, { parts }))}
+    >
+      <fieldset className="flex flex-col gap-2 text-sm">
+        <legend className="mb-2 font-medium">What it runs</legend>
+        {(Object.keys(partNames) as Part[]).map((part) => (
+          <label key={part} className="flex items-center gap-2">
+            <Checkbox checked={parts.includes(part)} onCheckedChange={(on) => setParts(on === true ? [...parts, part] : parts.filter((each) => each !== part))} />
+            {partNames[part]}
+          </label>
+        ))}
+      </fieldset>
+    </ActionDialog>
+  )
+}

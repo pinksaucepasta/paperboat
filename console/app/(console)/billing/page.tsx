@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { sections } from "@/lib/sections"
+import { NeedsFeature } from "@/components/needs-feature"
 import { SectionPage } from "@/components/section-page"
 import { WithSession } from "@/components/with-session"
 import { queryKeys } from "@/lib/query-keys"
@@ -15,9 +16,11 @@ const reads = (workspace: string) => [
 export default function Page() {
   return (
     <WithSession reads={reads}>
-      <SectionPage id="billing">
-        <BillingPage />
-      </SectionPage>
+      <NeedsFeature name="billing">
+        <SectionPage id="billing">
+          <BillingPage />
+        </SectionPage>
+      </NeedsFeature>
     </WithSession>
   )
 }

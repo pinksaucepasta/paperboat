@@ -103,6 +103,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
@@ -879,6 +880,12 @@ func New(opts Options) (*App, error) {
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
 	}
+	accountPreferences := accountprefs.New(store)
+	// Where the relays are the owner's own, a file transfer is always Unlimited and there is nothing to choose.
+	if slices.Contains(parts.Features, serverfeature.OwnAccounts) {
+		accountPreferences.UseOwnRelays()
+		peerNetworkService.UseOwnRelays()
+	}
 	errorTracker := operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
 	if errorTracker != nil {
 		installationProblems.Tracker = errorTracker.Latest
@@ -943,7 +950,7 @@ func New(opts Options) (*App, error) {
 		APITokens:                apiTokens,
 		Recipes:                  recipeService,
 		AccountDeletion:          accountDeletion,
-		AccountPreferences:       accountprefs.New(store),
+		AccountPreferences:       accountPreferences,
 		Announcements:            announcements.New(store),
 		CustomerNotices:          customerNotices,
 		ControlDiagnostics:       controlDiagnostics,

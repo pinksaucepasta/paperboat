@@ -45,7 +45,8 @@ import { useMachineDomains } from "@/lib/machine-domains"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
-import { apiTokensPage, navigationGroups } from "@/lib/sections"
+import { useFeatures } from "@/lib/features"
+import { apiTokensPage, navigationGroups, served } from "@/lib/sections"
 import { exitId } from "@/lib/services"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
@@ -290,13 +291,14 @@ function Palette({
 
   // Everything below is already in this browser, so it answers before the search does.
   const has = (text: string) => matches(text, typed)
+  const features = useFeatures()
   const team = workspace?.kind === "team"
   const recents = readRecents(account, ws).filter((item) => Object.hasOwn(types, item.type) && (!typed || has(`${item.name} ${item.detail ?? ""}`)))
   const shownActions = actions.filter((action) => !typed || has(`${action.title} ${action.words ?? ""}`))
-  const shownPages = pages.filter((page) => !typed || has(page.title))
+  const shownPages = pages.filter((page) => served(page, features) && (!typed || has(page.title)))
   const shownSettings = typed
     ? settingsIndex
-        .filter((entry) => (!entry.team || team) && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
+        .filter((entry) => served(entry, features) && (!entry.team || team) && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
         .sort((a, b) => Number(has(b.title)) - Number(has(a.title)))
         .slice(0, 6)
     : []

@@ -8,7 +8,7 @@
 # A failed install restores the previous pbh, image configuration and service.
 #
 # Usage:
-#   curl -fsSL <installer address>/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  (the console's Add server gives this line)
+#   curl -fsSL <installer address>/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  (the console's Add node gives this line)
 #   curl -fsSL <installer address>/selfhost | sh -s -- --relay|--edge|--both [pbh install options]  (nodes Paperboat runs)
 #   curl -fsSL <installer address>/selfhost | sh      (a new machine, or one whose setup was not finished: asks what to set up;
 #                                                      an existing relay or edge is upgraded)
@@ -87,7 +87,7 @@ choose_setup() {
   elif [ "$unit_there" = true ]; then
     return 0
   elif $elevate test -f "$state/selfhost.json"; then
-    say "This machine kept the data of a server that was uninstalled. To use it again copy the install line from the Paperboat console: Network, your region, Add server. To start new, delete $state first."
+    say "This machine kept the data of a node that was uninstalled. To use it again copy the install line from the Paperboat console: Network, your region, Add node. To start new, delete $state first."
     exit 2
   fi
   setup=true

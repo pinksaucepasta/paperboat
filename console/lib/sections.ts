@@ -23,6 +23,8 @@ export type Section = {
   icon: Icon
   /** Sections whose content belongs to individual machines get a machine picker. */
   machineScoped: boolean
+  /** Listed only where the server has it (lib/features.ts). */
+  feature?: string
   /** Shown one machine at a time: the picker offers no "All machines". */
   oneMachine?: boolean
 }
@@ -42,7 +44,7 @@ export const sections = {
   recipes: { href: "/recipes", title: "Recipes", icon: ScrollIcon, machineScoped: false },
   agents: { href: "/settings/agents", title: "AI agents", icon: RobotIcon, machineScoped: false },
   team: { href: "/team", title: "Team", icon: UsersThreeIcon, machineScoped: false },
-  billing: { href: "/billing", title: "Billing", icon: CreditCardIcon, machineScoped: false },
+  billing: { href: "/billing", title: "Billing", icon: CreditCardIcon, machineScoped: false, feature: "billing" },
 } satisfies Record<string, Section>
 
 /**
@@ -56,6 +58,10 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
   { label: "Monitor", items: [sections.usage, sections.logs] },
   { label: "Workspace", items: [sections.team, sections.access, sections.agents, sections.billing] },
 ]
+
+/** Whether this server's list has what an entry needs. */
+export const served = (entry: { title: string; feature?: string; without?: string }, features: string[] | undefined) =>
+  (!entry.feature || (features?.includes(entry.feature) ?? false)) && !(entry.without && features?.includes(entry.without))
 
 /** API tokens are a tab of Access; ⌘K opens it by name like a page. */
 export const apiTokensPage = { href: "/access?tab=tokens", title: "API tokens", icon: LockKeyIcon } as const

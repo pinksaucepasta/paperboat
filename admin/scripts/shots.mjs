@@ -35,13 +35,22 @@ const pages = [
   ["teams", "/teams"], ["team", "/teams/team_200"], ["team-members", "/teams/team_200?tab=members"],
   ["errors", "/errors"], ["errors-tracker", "/errors?tab=tracker"], ["error", `/errors/${reference("err")}`], ["error-bundle", `/errors/${reference("bundle")}`], ["machines", "/machines"], ["machine", "/machines/host_303"],
   ["abuse", "/abuse"], ["abuse-report", "/abuse", async (p) => { await p.locator("tbody tr").first().click(); await p.getByRole("dialog").waitFor() }], ["abuse-blocked", "/abuse?tab=blocked"], ["abuse-block", "/abuse?tab=blocked", press("Block")],
-  ["regions", "/regions"], ["region", "/regions/eu"], ["region-menu", "/regions/eu", menu(0)], ["region-add-server", "/regions/eu", async (p) => { await press("Add server")(p); await p.getByLabel("City").fill("Oslo") }], ["region-remove-server", "/regions/eu", choose(1, "Remove server")],
+  ["regions", "/regions"], ["region", "/regions/eu"], ["region-menu", "/regions/eu", menu(0)], ["region-add-server", "/regions/eu", async (p) => { await press("Add node")(p); await p.getByLabel("City").fill("Oslo") }], ["region-remove-server", "/regions/eu", choose(1, "Remove node")],
   ["releases", "/releases"], ["announcements", "/announcements"], ["announcements-new", "/announcements", press("New announcement")],
   ["analytics", "/analytics"], ["analytics-console", "/analytics?tab=console"],
   ["audit", "/audit"], ["audit-event", "/audit", async (p) => { await p.locator("tbody tr").first().click(); await p.getByRole("dialog").waitFor() }],
   ["settings", "/settings"], ["settings-plans", "/settings?tab=plans"], ["settings-plan-pro", "/settings?tab=plans", async (p) => { await p.getByRole("button", { name: "Pro", exact: true }).click(); await p.getByRole("dialog").getByLabel("Tunnels", { exact: true }).fill("20"); await p.getByText("36 customers use more now.").waitFor() }], ["settings-plan-team", "/settings?tab=plans", async (p) => { await p.getByRole("button", { name: "Team", exact: true }).click(); await p.getByRole("dialog").waitFor() }], ["settings-me", "/settings?tab=me"],
   ["emergency-before", "/settings?tab=emergency", undefined, emergency({ ready: false, run: undefined })], ["emergency-start", "/settings?tab=emergency", undefined, emergency({ ready: true, run: undefined })],
   ["emergency-running", "/settings?tab=emergency", undefined, emergency({ ready: true, run: emergencyRun("pickup") })], ["emergency-after", "/settings?tab=emergency", undefined, emergency({ ready: true, run: emergencyRun("done") })],
+  // A server with its own accounts (scripts/selfhost-fixture.mts).
+  ...[
+    ["selfhost-overview", "/overview"], ["selfhost-users", "/users"], ["selfhost-invite", "/users", press("Invite person")], ["selfhost-teams-new", "/teams", press("Create team")],
+    ["selfhost-updates", "/releases"], ["selfhost-update-dialog", "/releases", press("Update to 2027.01.06")],
+    ["selfhost-servers", "/servers"], ["selfhost-server", "/servers", async (p) => { await p.getByRole("button", { name: "box-1" }).click(); await p.getByRole("dialog").waitFor() }], ["selfhost-server-add", "/servers", press("Add machine")],
+    ["selfhost-sign-in", "/settings?tab=sign-in"], ["selfhost-join-rules", "/settings?tab=sign-in", async (p) => { await p.getByRole("button", { name: "Change", exact: true }).first().click(); await p.getByRole("dialog").waitFor() }], ["selfhost-provider", "/settings?tab=sign-in", press("Add provider")],
+    ["selfhost-file", "/settings?tab=file"],
+  ].map(([name, path, act]) => [name, path, act, undefined, "admin-selfhost"]),
+  ["selfhost-login", "/login", undefined, undefined, "nobody-selfhost"], ["selfhost-link", "/link#token=fixture", undefined, undefined, "nobody-selfhost"],
 ]
 const looks = [
   ["desk-dark", { viewport: { width: 1440, height: 1000 }, colorScheme: "dark" }],
@@ -78,7 +87,7 @@ for (const [look, options] of looks) {
       before?.()
       await signIn(as ?? session)
       await page.goto(origin + path)
-      await page.locator("main main").waitFor()
+      await page.locator("main main, h1").first().waitFor()
       await page.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'), undefined, { timeout: 15000 }).catch(() => note("still loading"))
       try {
         await act?.(page)

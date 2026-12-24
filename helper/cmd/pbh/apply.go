@@ -244,10 +244,10 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	})
 }
 
-// consoleKey is what the server gets for a console on this machine: the key it trusts for the visitors' addresses, unless the
+// consoleKey is what the server gets for a console or admin panel on this machine: the key it trusts for the visitors' addresses, unless the
 // file names one, which the console then uses too. Only with write is anything stored.
 func consoleKey(dir string, c containers.ServerConfig, file *settings.File, write bool) (map[string]string, error) {
-	if c.Images.Console == "" {
+	if c.Images.Console == "" && c.Images.Admin == "" {
 		return map[string]string{}, nil
 	}
 	if key, err := file.Value(containers.ConsoleKeyName); err != nil || key != "" {

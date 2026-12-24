@@ -41,11 +41,11 @@ Add --debug to any command to also print its structured diagnostic records.
 // commandHelp is the paragraph printed above a command's flags by `pbh <command> --help`.
 var commandHelp = map[string]string{
 	"install": `Install a local Paperboat node (--relay, --edge or --both) as the paperboat-selfhost systemd service.
-To add a server to your workspace, copy the install line from the console (Network, your region, Add server):
-it carries --api and a join token, adds this server, and lets you choose in the console what it runs. Without
-them the server belongs to nobody yet, and a claim address and code are printed (pbh selfhost code prints a
+To add a node to your workspace, copy the install line from the console (Network, your region, Add node):
+it carries --api and a join token, adds this node, and lets you choose in the console what it runs. Without
+them the node belongs to nobody yet, and a claim address and code are printed (pbh selfhost code prints a
 new one). Re-running the same command upgrades in place and keeps data. A new install asks for its region on a terminal (or take
---region): the region is where users see this server; add more servers with the same region to spread
+--region): the region is where users see this node; add more nodes with the same region to spread
 load and replace machines without downtime. An upgrade keeps the stored region. Needs root (it re-runs itself with sudo) unless
 --no-service is given.
 Examples:

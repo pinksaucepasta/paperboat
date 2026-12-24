@@ -75,21 +75,21 @@ export function serverActions(server: Server): RowAction[] {
             icon: PauseIcon,
             destructive: true,
             dialog: (c: DialogControl) => (
-              <ActionDialog {...c} title={`Take ${name} out of service?`} description={`${machines > 0 ? `${count(machines, "machine moves", "machines move")} to other servers within 90 seconds. ` : ""}You can put it back.`} target={target} destructive reason submitLabel="Take out" run={(h) => onEach(nodes, h, "drain-move")} />
+              <ActionDialog {...c} title={`Take ${name} out of service?`} description={`${machines > 0 ? `${count(machines, "machine moves", "machines move")} to other nodes within 90 seconds. ` : ""}You can put it back.`} target={target} destructive reason submitLabel="Take out" run={(h) => onEach(nodes, h, "drain-move")} />
             ),
           },
         ]
       : []),
     {
       key: "remove",
-      label: "Remove server",
+      label: "Remove node",
       icon: TrashIcon,
       destructive: true,
       dialog: (c) => (
         <ActionDialog
           {...c}
           title={`Remove ${label}?`}
-          description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now: take it out of service first. ` : ""}It can’t come back; add it again as a new server. Uninstall it on the server afterwards.`}
+          description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now: take it out of service first. ` : ""}It can’t come back; add it again as a new node. Uninstall it on the machine afterwards.`}
           target={target}
           destructive
           reason

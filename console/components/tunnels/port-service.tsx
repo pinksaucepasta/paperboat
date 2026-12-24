@@ -2,8 +2,8 @@
 
 import { WarningIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
-import { billingQuery } from "@/lib/billing"
+import { ApiError, useWorkspace, type Machine } from "@/lib/api"
+import { useBilling } from "@/lib/billing"
 import { formatCount } from "@/lib/format"
 import { useQuery } from "@tanstack/react-query"
 import { ownRegionsQuery, tunnelAddress, type Tunnel, type TunnelRoute } from "@/lib/tunnels"
@@ -43,7 +43,7 @@ export const likelyProtocol = (port: number): Service => (scannedPorts[port] ? "
 
 /** How many TCP and UDP tunnels the workspace's plan allows when all are in use; undefined while one is left, or not known. */
 export function useFullPlan(service: Service) {
-  const limits = useApiQuery(billingQuery(useWorkspace())).data?.limits
+  const limits = useBilling(useWorkspace()).data?.limits
   if (service === "web" || !limits) return
   const { used, limit } = limits.raw_tunnels
   return limit !== null && used >= limit ? limit : undefined

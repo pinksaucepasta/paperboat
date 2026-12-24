@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 type clientConfigurationResponse struct {
@@ -31,6 +33,21 @@ type clientConfigurationResponse struct {
 	Features []string `json:"features"`
 	// PurchaseConsent is the wording and version a buyer accepts before any purchase (console and CLI show it).
 	PurchaseConsent *PurchaseConsent `json:"purchase_consent,omitempty"`
+	// UsageStatistics is the operator's own PostHog project (paperboat.env), published only by a server with its own
+	// accounts: its console sends usage statistics there and nowhere else. A capture key is made to be public.
+	UsageStatistics *usageStatistics `json:"usage_statistics,omitempty"`
+}
+
+type usageStatistics struct {
+	Host string `json:"host"`
+	Key  string `json:"key"`
+}
+
+func ownUsageStatistics(features []string, a config.Analytics) *usageStatistics {
+	if a.PostHogCaptureKey == "" || !slices.Contains(features, serverfeature.OwnAccounts) {
+		return nil
+	}
+	return &usageStatistics{Host: a.PostHogCaptureHost, Key: a.PostHogCaptureKey}
 }
 
 type PurchaseConsent struct {
@@ -67,6 +84,7 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
 		Features:              opts.Features,
 		PurchaseConsent:       opts.PurchaseConsent,
+		UsageStatistics:       ownUsageStatistics(opts.Features, cfg.Analytics),
 	}
 	configurationErr := cfg.ValidateClientDiscovery()
 	return func(w http.ResponseWriter, r *http.Request) {

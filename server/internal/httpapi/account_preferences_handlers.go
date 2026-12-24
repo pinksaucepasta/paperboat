@@ -39,6 +39,8 @@ func accountPreferencesPatch(service *accountprefs.Service) http.HandlerFunc {
 		}
 		prefs, err := service.Set(r.Context(), p.User.ID, update)
 		switch {
+		case errors.Is(err, accountprefs.ErrNoTransferMode):
+			writeError(w, r, http.StatusNotFound, "not_on_this_server", "This server does not have this.")
 		case errors.Is(err, accountprefs.ErrInvalidName):
 			writeError(w, r, http.StatusBadRequest, "invalid_display_name", "Name must be 1 to 64 characters, with no control characters.")
 		case errors.Is(err, accountprefs.ErrInvalid):

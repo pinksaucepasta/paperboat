@@ -92,7 +92,7 @@ function AuthenticatorDialog(control: DialogControl) {
       run={() => post("/v1/operator/mfa/replace/confirm", { code })}
       secrets={codesOf}
     >
-      <AuthenticatorCode enrollment={enrollment} />
+      <AuthenticatorCode secret={enrollment.secret} uri={enrollment.otpauth_uri} />
       <CodeField label="Code of the new one" value={code} onChange={setCode} />
     </ActionDialog>
   )

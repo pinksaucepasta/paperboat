@@ -357,7 +357,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	fs.Bool("both", false, "run a relay and an edge")
 	fs.String("endpoint-host", "", "public IP or DNS name (auto-detected when omitted)")
 	fs.String("name", "", "installation name")
-	fs.String("region", defaultRegion, "where users see this server; add more servers with the same region to spread load and replace machines without downtime (asked on a terminal when omitted)")
+	fs.String("region", defaultRegion, "where users see this node; add more nodes with the same region to spread load and replace machines without downtime (asked on a terminal when omitted)")
 	fs.String("failure-domain", "", "independent failure domain (defaults to endpoint host)")
 	fs.String("claim-listen", fmt.Sprintf("[::]:%d", edgeports.Claim), "local claim HTTPS listen address; its host is also where the relay and edge listen ([::] is IPv4 and IPv6, 0.0.0.0 IPv4 only)")
 	fs.String("preview-domain", "", "preview base domain")
@@ -531,7 +531,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		return nil
 	}
 	if joiner != nil {
-		return completeJoin(ctx, joiner.Add, *dir, "This server is added. The console shows it, and there you choose what it runs.", out)
+		return completeJoin(ctx, joiner.Add, *dir, "This node is added. The console shows it, and there you choose what it runs.", out)
 	}
 	fmt.Fprintln(out, "Paperboat self-host installed. No account or workspace is assigned yet.")
 	return run(ctx, []string{"selfhost", "code", "--state-dir", *dir}, out)

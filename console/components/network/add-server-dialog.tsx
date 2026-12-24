@@ -86,10 +86,10 @@ export function AddServerDialog({
             }}
           >
             <DialogHeader>
-              <DialogTitle>Add server to {region.name}</DialogTitle>
+              <DialogTitle>Add node to {region.name}</DialogTitle>
             </DialogHeader>
             <p className="text-muted-foreground">
-              A Linux server with a public IP address: Ubuntu 22.04 or newer, or Debian 12 or newer.
+              A Linux machine with a public IP address: Ubuntu 22.04 or newer, or Debian 12 or newer.
             </p>
             <ServerLabelFields
               name={name}
@@ -106,7 +106,7 @@ export function AddServerDialog({
             <PanelSection title="Ports it needs">
               {ports.data ? <PortTable ports={ports.data} /> : <Skeleton className="h-[25rem] w-full" />}
               <p className="text-muted-foreground">
-                The installer opens these in the server’s own firewall. If your cloud provider has one too (security
+                The installer opens these in the node’s own firewall. If your cloud provider has one too (security
                 group), allow them there, from any address. To open them yourself with ufw:
               </p>
               {ports.data ? <CommandBlock command={ufwLine(ports.data)} /> : <Skeleton className="h-11 w-full" />}
@@ -164,7 +164,7 @@ function Adding({
           </DialogTitle>
         </DialogHeader>
         <ServerRuns server={server} servers={servers} workspace={workspace} />
-        <ServerPortsSection manage server={server} />
+        <ServerPortsSection manage scope={scopeOf(workspace)} server={server} />
         <DialogFooter className={pinned}>
           <Button size="lg" onClick={onClose}>
             Done
@@ -190,7 +190,7 @@ function Adding({
           <div className="flex items-start gap-3 border-t border-divider pt-4" role="status">
             <CircleNotchIcon className="size-5 shrink-0 animate-spin text-muted-foreground" />
             <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="font-medium">{added ? "Added. Loading it…" : "Waiting for the server"}</p>
+              <p className="font-medium">{added ? "Added. Loading it…" : "Waiting for the node"}</p>
               <p className="text-muted-foreground" data-join-failure={progress?.failure ? "" : undefined}>
                 {progress?.failure || "This takes a few minutes. Then you choose here what it runs."}
               </p>
