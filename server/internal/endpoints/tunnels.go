@@ -16,10 +16,12 @@ AND NOT EXISTS(SELECT 1 FROM runtime_carrier_attachments a LEFT JOIN control_tun
  WHERE a.machine_id=$1 AND a.drain_until IS NULL AND a.expires_at>now() AND (NOT a.agent_capabilities @> ARRAY['endpoints','tunnel_endpoints']::text[]
  OR n.tunnel_endpoints_epoch IS DISTINCT FROM a.edge_process_epoch))`
 
-// UnlapsedTunnel is the SQL predicate (over tunnels t) that leaves out a temporary tunnel whose lease ended or ran out: the
+// UnlapsedTunnel is the SQL predicate (over tunnels t) that leaves out a temporary tunnel whose lease ran out: the
 // worker deletes that tunnel a little later, and nobody may open or count it meanwhile.
+// It goes with t.deleted_at IS NULL: a lease that ended deleted its tunnel in the same statement (EndTunnelLeasesV1), and those rows
+// are kept for 30 days, far more than the live ones.
 const UnlapsedTunnel = `NOT EXISTS(SELECT 1 FROM paperboat.tunnel_leases tl WHERE tl.tunnel_id=t.id
- AND (tl.end_reason IS NOT NULL OR tl.lease_deadline<=now()))`
+ AND tl.end_reason IS NULL AND tl.lease_deadline<=now())`
 
 // engineTunnel is the SQL predicate (over tunnels t) for a live tunnel the engine can serve now:
 // its routes are HTTP (any access; a restricted stream carries the edge's browser decision, which
