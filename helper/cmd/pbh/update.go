@@ -220,7 +220,8 @@ func defaultFeed() (releaseFeed, error) {
 // wantedVersion is the version `pbh update` goes to when none is named: the newest signed one on a server's own machine, and
 // the version its server runs on a node.
 func wantedVersion(ctx context.Context, feed releaseFeed, dir string) (string, error) {
-	if containers.ServerInstalled(dir) {
+	_, joined := containers.LoadMachine(dir)
+	if containers.ServerInstalled(dir) || errors.Is(joined, os.ErrNotExist) && pbhSetting(installation.PartsHere) != "" { // or a database alone, which has no server to ask
 		latest, err := selfupdate.Latest(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(dir, "update", "tuf"), runtime.GOARCH, feed.channel, feed.client)
 		if err != nil {
 			return "", withMessage("could not find the latest signed release; check this host's network and retry", err)
@@ -441,7 +442,7 @@ func stageFiles(files []stagedFile) (swap func() error, err error) {
 
 // installArgs is the command by which a new pbh takes an existing installation over.
 func installArgs(dir string) []string {
-	if _, err := containers.LoadMachine(dir); err == nil || containers.ServerInstalled(dir) { // it runs from the settings file
+	if _, err := containers.LoadMachine(dir); err == nil || containers.ServerInstalled(dir) || pbhSetting(installation.PartsHere) != "" { // it runs from the settings file
 		return []string{"apply", "--unattended"}
 	}
 	return []string{"install"}

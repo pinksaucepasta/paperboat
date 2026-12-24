@@ -74,6 +74,18 @@ func TestAJoinedMachineIsHeldToWhatItRuns(t *testing.T) {
 	if args := installArgs(dir); args[0] != "apply" {
 		t.Errorf("an update of a joined machine runs pbh %v, which refuses it", args)
 	}
+	before := settingsPath
+	settingsPath = filepath.Join(t.TempDir(), "paperboat.env")
+	t.Cleanup(func() { settingsPath = before })
+	if args := installArgs(t.TempDir()); args[0] != "install" {
+		t.Errorf("an update of a node runs pbh %v", args)
+	}
+	if err := os.WriteFile(settingsPath, []byte("PAPERBOAT_PARTS=database\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if args := installArgs(t.TempDir()); args[0] != "apply" {
+		t.Errorf("an update of a database alone runs pbh %v, which refuses it", args)
+	}
 
 	dir, page := t.TempDir(), newMainServer(t, `["console","watcher"]`)
 	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: page.url, ControlCA: page.ca}, "pbm_1", "a", "203.0.113.7", "1"); err != nil {

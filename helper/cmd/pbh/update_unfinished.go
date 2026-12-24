@@ -209,7 +209,10 @@ func restorePrevious(dir string) error {
 		}
 	}
 	err = errors.Join(err, exec.CommandContext(recovery, "systemctl", "daemon-reload").Run())
-	if err = errors.Join(err, exec.CommandContext(recovery, "systemctl", "restart", "paperboat-selfhost.service").Run()); err != nil {
+	if _, missing := os.Stat(serviceUnitFile); !errors.Is(missing, os.ErrNotExist) { // a database alone has no service
+		err = errors.Join(err, exec.CommandContext(recovery, "systemctl", "restart", "paperboat-selfhost.service").Run())
+	}
+	if err != nil {
 		return err
 	}
 	return forgetUpdate(dir)
