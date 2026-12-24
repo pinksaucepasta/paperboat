@@ -13,7 +13,7 @@ Usage: pbh <command> [flags]
 
 Commands:
   install         install or upgrade this server and its systemd service
-  setup           ask what to set up here, or show the settings to change them (also without a command)
+  setup           ask what to set up here, or show the settings to change (also plain pbh)
   apply           make this machine what /etc/paperboat/paperboat.env says (--check only checks)
   restore         bring Paperboat back from a backup, or take it back in time (--to)
   admin link      print a one-time link into the admin panel, for the first or a locked-out admin
