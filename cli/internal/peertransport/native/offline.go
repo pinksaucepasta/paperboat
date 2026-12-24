@@ -118,5 +118,10 @@ func (s *Session) OpenOffline(ctx context.Context, header streamauth.Header) (ne
 		_ = connection.Close()
 		return nil, err
 	}
+	if stream, ok := connection.(*streamConn); ok && s.base != nil {
+		// Nothing answers this stream before the application does, so it only moves later callers off a silent association.
+		watch, cancel := context.WithTimeout(s.owner.ctx, offlineWatch)
+		go func() { defer cancel(); s.replaceWhenSilent(watch, stream.received, func() {}) }()
+	}
 	return newLimitedConn(connection, header.MaximumBytes), nil
 }

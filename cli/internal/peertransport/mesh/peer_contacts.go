@@ -233,7 +233,9 @@ func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) er
 			startHold()
 			continue
 		case <-unanswered.C:
-			if !directAnswered {
+			if s.inUse(peer) {
+				unanswered.Reset(time.Second) // the process that has the installed addresses lived a moment ago
+			} else if !directAnswered {
 				s.lb.installHeld(peer)
 			}
 			continue

@@ -20,9 +20,9 @@ const newStreamSlower = 2 * time.Second
 // the newest one.
 const accessGone, accessGoneOlder = 60 * time.Second, 5 * time.Second
 
-// killedWorker is how long the next command may take after the worker that served its computer was killed. It is what it takes
-// today, 26 to 28 s here on 2026-12-24 (41 s before an old worker kept its computers), and not what it should: a few seconds.
-const killedWorker = 40 * time.Second
+// killedWorker is how long the next command may take after the worker that served its computer was killed: its
+// computer dials again once 3 s passed without a sign from it (28 s before, when it waited for the dead connection to end).
+const killedWorker = 10 * time.Second
 
 // TestE2EUpdateAccess updates a team's machine twice while a computer has an idle terminal and pb ssh to it, which keep the
 // first worker alive. After each update that computer's new streams, still served by the first worker, open as fast as before,

@@ -178,11 +178,12 @@ func (s *Session) Open(ctx context.Context) (net.Conn, error) {
 		_ = s.Close()
 		return nil, tailnet.ErrAdmission
 	}
+	received := s.received()
 	stream, err := s.quic.Connection.OpenStreamSync(ctx)
 	if err != nil {
 		return nil, s.streamError(err)
 	}
-	return &streamConn{Stream: stream, session: s, local: directAddr("local"), remote: directAddr(s.peerID)}, nil
+	return &streamConn{Stream: stream, received: received, session: s, local: directAddr("local"), remote: directAddr(s.peerID)}, nil
 }
 
 // ensureRouterLocked starts reading incoming streams.
@@ -474,6 +475,7 @@ func (a directAddr) String() string { return string(a) }
 
 type streamConn struct {
 	*quic.Stream
+	received      uint64 // the session's packets when the stream was asked for (replaceWhenSilent)
 	session       *Session
 	local, remote net.Addr
 	readBytes     atomic.Uint64
