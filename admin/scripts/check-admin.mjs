@@ -403,6 +403,43 @@ try {
     await shot("region-page")
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page scrolls sideways")
   })
+  await step("regions: a node’s panel shows its state as a dot beside the name, in words only when something is wrong", async () => {
+    const nodes = fixture.world("admin").nodes.filter((n) => ["relay_2", "edge_2"].includes(n.id))
+    const tip = () => p.locator('[data-slot="tooltip-content"]')
+    const header = () => dialog().locator('[data-slot="sheet-header"]')
+    const look = async (picture, server, name, word, said) => {
+      await open("/regions/eu")
+      await row(server).getByRole("button", { name }).click()
+      const dot = header().getByRole("button", { name: word, exact: true })
+      await dot.waitFor()
+      expect((await header().locator("p").count()) === (said ? 1 : 0), `${word}: ${await header().innerText()}`)
+      if (said) expect((await header().locator("p").innerText()) === said, await header().locator("p").innerText())
+      expect((await tip().count()) === 0, `${word}: the tooltip is open before anyone asked`)
+      await shot(picture)
+      await p.setViewportSize({ width: 360, height: 800 })
+      await dot.click()
+      await tip().getByText(word).waitFor()
+      await shot(`${picture}-360`)
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+    await look("state-ready", "eu-helsinki-2", "Helsinki 2", "Ready")
+    for (const node of nodes) node.in_rotation = false
+    await look("state-busy", "eu-helsinki-2", "Helsinki 2", "Busy, takes no new machines", "Busy, takes no new machines")
+    for (const node of nodes) delete node.in_rotation
+    await look("state-down", "eu-frankfurt-1", "Frankfurt 1", "Not answering", "Not answering")
+    // A finger, which no tooltip hovers for.
+    const phone = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true })
+    await phone.addCookies([{ name: "pb-operator-session", value: "admin", url: ORIGIN }, { name: "pb-admin-csrf", value: "csrf-fixture", url: ORIGIN }])
+    const touch = await phone.newPage()
+    try {
+      await touch.goto(`${ORIGIN}/regions/eu`)
+      await touch.getByRole("button", { name: "Helsinki 2" }).tap()
+      await touch.getByRole("button", { name: "Ready", exact: true }).tap()
+      await touch.locator('[data-slot="tooltip-content"]').getByText("Ready").waitFor()
+    } finally {
+      await phone.close()
+    }
+  })
   await step("regions: a warning no row says stays a sentence", async () => {
     await open("/regions/eu")
     await row("eu-frankfurt-1").getByRole("button", { name: "Frankfurt 1" }).click()

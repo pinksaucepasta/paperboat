@@ -102,9 +102,9 @@ export const updateSteps: Record<string, string> = {
   checking: "installing and checking health",
 }
 
-export type ServerStatus = { ok: boolean; warn?: boolean; label: string; detail?: string }
+export type ServerStatus = { ok: boolean; warn?: boolean; bad?: boolean; label: string; detail?: string }
 
-/** The one status a server shows. `warn` marks one that serves but needs a look; `detail` is the reason behind it. */
+/** The one status a server shows. `warn` marks one that serves but needs a look, `bad` one that does not; `detail` is the reason. */
 export function serverState(server: Server, now: number): ServerStatus {
   if (!server.paired) return { ok: false, label: "Not finished. Run its install line again, or remove it." }
   const update = server.update
@@ -129,7 +129,7 @@ export function serverState(server: Server, now: number): ServerStatus {
   const wanted = [server.tunnels, server.relay].filter((role) => role.on)
   if (!wanted.length) return { ok: false, label: "Turned off" }
   const ready = wanted.filter((role) => role.ready)
-  if (!ready.length) return { ok: false, label: "Not ready" }
+  if (!ready.length) return { ok: false, bad: true, label: "Not ready" }
   if (ready.length < wanted.length)
     return { ok: false, warn: true, label: server.tunnels.ready ? "Relay not ready" : "Tunnels not ready" }
   const closed = closedPorts(server.ports.rules).length

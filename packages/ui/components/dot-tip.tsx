@@ -1,0 +1,39 @@
+"use client"
+
+import { cn } from "cn"
+import { useState } from "react"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+
+/** A status dot that says its word on hover, focus and, as a tooltip alone does not, on a tap. */
+export function DotTip({
+  label,
+  trigger = <button type="button" />,
+  className,
+  dot,
+  children = label,
+}: {
+  label: string
+  trigger?: React.ReactElement
+  className?: string
+  dot: React.ReactNode
+  /** The tooltip, when it says more than the word. */
+  children?: React.ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger
+        render={trigger}
+        closeOnClick={false}
+        onClick={() => setOpen(true)}
+        aria-label={label}
+        className={cn("relative z-10 -m-1.5 inline-flex rounded-sm p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/30", className)}
+      >
+        {dot}
+      </TooltipTrigger>
+      <TooltipContent side="top" className="flex-col items-start gap-0.5">
+        {children}
+      </TooltipContent>
+    </Tooltip>
+  )
+}

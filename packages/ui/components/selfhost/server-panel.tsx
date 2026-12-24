@@ -10,6 +10,7 @@ import { PanelSection } from "@/components/panel-section"
 import { ServerPortsSection } from "@/components/selfhost/server-ports"
 import { ServerRuns } from "@/components/selfhost/server-runs"
 import { StatusDot } from "@/components/status-dot"
+import { DotTip } from "@/components/dot-tip"
 import { Button } from "@/components/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
@@ -42,15 +43,14 @@ export function ServerPanel({
   return (
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6 pt-5">
-        {/* The margin keeps a long name out from under the buttons. */}
-        <SheetTitle className={`truncate text-base ${actions ? "mr-18" : "mr-8"}`}>{server.name}</SheetTitle>
-        {/* Left of the sheet's close button: same top and size, 8 px apart. */}
+        {/* Left of the sheet's close button: same top and size, 8 px apart. First, so opening the panel focuses it. */}
         {actions && <div className="absolute top-4 right-14">{actions}</div>}
-        <p className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-          <StatusDot online={status.ok} warn={status.warn} />
-          {status.label}
-        </p>
-        {status.detail && <p className="text-sm text-muted-foreground">{status.detail}</p>}
+        {/* The margin keeps a long name out from under the buttons. */}
+        <div className={`flex min-w-0 items-center gap-2 text-base ${actions ? "mr-18" : "mr-8"}`}>
+          <SheetTitle className="truncate text-base">{server.name}</SheetTitle>
+          <DotTip label={status.label} dot={<StatusDot online={status.ok} warn={status.warn} bad={status.bad} letters="mixed" />} />
+        </div>
+        {!status.ok && <p className="text-sm text-muted-foreground">{status.detail ?? status.label}</p>}
       </SheetHeader>
       <div className="flex flex-col gap-8 overflow-y-auto p-6 text-sm">
         <PanelSection title="Address">

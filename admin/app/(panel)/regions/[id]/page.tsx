@@ -17,8 +17,8 @@ import { Sheet, SheetContent } from "@/components/sheet"
 import { useCan } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
-import { serverState } from "@/lib/selfhost"
-import { highest, serversOf, stateNames, stateOf, sum, updateOf, type Node, type Server } from "@/lib/servers"
+import { serverState, updating, type ServerStatus } from "@/lib/selfhost"
+import { highest, serversOf, stateNames, stateOf, sum, updateOf, type Node, type Server, type ServerState } from "@/lib/servers"
 import { useNow } from "@/lib/use-now"
 
 export default function RegionPage() {
@@ -125,6 +125,15 @@ export default function RegionPage() {
   )
 }
 
+/** The console's status, in the table's words for what only the nodes know. */
+function nodeStatus(state: ServerState, server: NonNullable<Server["server"]>, now: number): ServerStatus {
+  if (state === "out" || state === "emptying" || state === "busy") return { ok: false, warn: state !== "out", label: stateNames[state] }
+  const own = serverState(server, now)
+  if (state !== "down" || updating(server)) return own
+  // A part of it that does answer is named under the title.
+  return { ok: false, bad: true, label: stateNames.down, detail: own.detail ?? (own.ok || own.bad ? undefined : own.label) }
+}
+
 /** A node's panel: the console's, with the drain state, the admin's actions and Remove that asks why. */
 function NodePanel({ row, servers }: { row: Server; servers: NonNullable<ReturnType<typeof useSelfhostServers>["data"]> }) {
   const source = useSelfhost()
@@ -133,7 +142,7 @@ function NodePanel({ row, servers }: { row: Server; servers: NonNullable<ReturnT
   const server = row.server!
   const state = stateOf(row)
   // Taken out, being emptied or full is the nodes' own state; everything else is said as in the console.
-  const status = state === "out" || state === "emptying" || state === "busy" ? { ok: false, warn: state !== "out", label: stateNames[state] } : serverState(server, now)
+  const status = nodeStatus(state, server, now)
   const control: DialogControl = { open: removing, onOpenChange: setRemoving }
   return (
     <ServerPanel
