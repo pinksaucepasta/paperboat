@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
@@ -485,7 +486,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	defer cancel()
 	machines, err := client.ListMachines(ctx, nil)
 	if err != nil {
-		return nil, "", nil, apiFailure("Paperboat could not load your machines", err)
+		return nil, "", nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not load your machines", err))
 	}
 	domain := c.pinnedDomain()
 	if domain == "" {
@@ -547,6 +548,22 @@ func (c *Core) pinDomain(s *session, raw string) string {
 		return ""
 	}
 	return domain
+}
+
+// tooOld is the answer when the server has no endpoint for something the app cannot work without (sign-in, the list of
+// computers, opening a terminal), else nil. The rest of the app goes on, and each account is judged by its own server.
+func (c *Core) tooOld(err error) error {
+	var refused *api.APIError
+	if !errors.As(err, &refused) || refused.Code != serverfeature.MissingCode {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, 5*time.Second)
+	defer cancel()
+	server := c.issuer
+	if policy, err := api.FetchUpdatePolicy(ctx, c.issuer, c.http); err == nil && releaseindex.IsVersion(policy.ServerVersion) {
+		server += " (version " + policy.ServerVersion + ")"
+	}
+	return failure("server_too_old", "Update your server. It is missing something this app needs. Server: "+server+".", err)
 }
 
 // apiFailure turns a server or network error into a sentence for the screen. Server codes never reach the user; a

@@ -65,36 +65,12 @@ type tufAssetCustom struct {
 	ReleaseIndex releaseindex.Index `json:"release_index"`
 }
 
-// FetchVerifiedReleaseIndex fetches this machine's channel's fixed selector through TUF (verifiedIndex).
-// Unsigned discovery data cannot influence the selected target name.
-func FetchVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirectory string, httpClient *http.Client, now time.Time) (releaseindex.Index, error) {
-	return fetchVerifiedReleaseIndex(ctx, repositoryURL, stateDirectory, httpClient, now, runtime.GOOS, runtime.GOARCH)
-}
-
-// fetchVerifiedReleaseIndex is the runtime-independent form used by the
-// staged release contract. Production callers must use the exported wrapper,
-// which remains bound to the executing platform.
-func fetchVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirectory string, httpClient *http.Client, now time.Time, platform, architecture string) (releaseindex.Index, error) {
+func checkRepositoryRequest(repositoryURL, stateDirectory, platform, architecture string) error {
 	parsed, err := url.Parse(repositoryURL)
 	if !supportedReleasePlatform(platform, architecture) || err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Hostname() == "" || parsed.RawQuery != "" || parsed.Fragment != "" || !filepath.IsAbs(stateDirectory) || filepath.Clean(stateDirectory) != stateDirectory {
-		return releaseindex.Index{}, ErrArtifactTarget
+		return ErrArtifactTarget
 	}
-	if err := secureDirectory(stateDirectory); err != nil {
-		return releaseindex.Index{}, err
-	}
-	unlock, err := lockArtifactState(ctx, stateDirectory)
-	if err != nil {
-		return releaseindex.Index{}, err
-	}
-	defer unlock()
-	client, err := newArtifactVerifier(ctx, repositoryURL, stateDirectory, tufroot.TrustedRoot, httpClient, nil)
-	if err != nil {
-		return releaseindex.Index{}, err
-	}
-	if err := refreshArtifactVerifier(client, stateDirectory); err != nil {
-		return releaseindex.Index{}, err
-	}
-	return verifiedIndex(client, now, platform, architecture)
+	return nil
 }
 
 // verifiedIndex is this machine's release: the stable one, or for a machine routed to next (releaseindex.Channel)
@@ -137,70 +113,6 @@ func signedIndex(client *updater.Updater, now time.Time, channel, platform, arch
 		return releaseindex.Index{}, ErrArtifactMismatch
 	}
 	return custom.ReleaseIndex, nil
-}
-
-// FetchVerifiedReleaseComponent obtains one component named by an already
-// verified release index. Both the index and the TUF target metadata must agree
-// on the fixed component name, platform, architecture, length, and digest.
-// The caller receives only a local verified artifact path; it must still stage
-// the bytes into its own privileged release directory.
-func FetchVerifiedReleaseComponent(ctx context.Context, repositoryURL, stateDirectory string, index releaseindex.Index, component string, httpClient *http.Client, now time.Time) (string, error) {
-	return fetchVerifiedReleaseComponent(ctx, repositoryURL, stateDirectory, index, component, httpClient, now, runtime.GOOS, runtime.GOARCH)
-}
-
-// fetchVerifiedReleaseComponent lets the staged-release contract exercise
-// every supported native target from one isolated signed repository. It is
-// intentionally unexported so running software remains platform-bound.
-func fetchVerifiedReleaseComponent(ctx context.Context, repositoryURL, stateDirectory string, index releaseindex.Index, component string, httpClient *http.Client, now time.Time, platform, architecture string) (string, error) {
-	return fetchVerifiedReleaseComponentWithRoot(ctx, repositoryURL, stateDirectory, index, component, httpClient, now, tufroot.TrustedRoot, platform, architecture)
-}
-
-// fetchVerifiedReleaseComponentWithRoot is split from the production wrapper
-// so tests can exercise malformed signed metadata with an isolated test root.
-func fetchVerifiedReleaseComponentWithRoot(ctx context.Context, repositoryURL, stateDirectory string, index releaseindex.Index, component string, httpClient *http.Client, now time.Time, root []byte, platform, architecture string) (string, error) {
-	if !supportedReleasePlatform(platform, architecture) || index.Validate(now) != nil || index.Platform != platform || index.Architecture != architecture || !filepath.IsAbs(stateDirectory) || filepath.Clean(stateDirectory) != stateDirectory {
-		return "", ErrArtifactMismatch
-	}
-	if component != "pb" {
-		return "", ErrArtifactTarget
-	}
-	target, ok := index.Component("pb")
-	if !ok {
-		return "", ErrArtifactMismatch
-	}
-	if err := secureDirectory(stateDirectory); err != nil {
-		return "", err
-	}
-	parsed, err := url.Parse(repositoryURL)
-	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Hostname() == "" || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", ErrArtifactTarget
-	}
-	unlock, err := lockArtifactState(ctx, stateDirectory)
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	client, err := newArtifactVerifier(ctx, repositoryURL, stateDirectory, root, httpClient, nil)
-	if err != nil {
-		return "", err
-	}
-	if err := refreshArtifactVerifier(client, stateDirectory); err != nil {
-		return "", err
-	}
-	info, err := client.GetTargetInfo(target.TargetPath)
-	if err != nil || info == nil {
-		return "", ErrArtifactMismatch
-	}
-	digest, hasDigest := info.Hashes["sha256"]
-	if !hasDigest || info.Length != target.Length || hex.EncodeToString(digest) != target.SHA256 || info.Custom == nil {
-		return "", ErrArtifactMismatch
-	}
-	custom, ok := decodeTUFAssetCustom(*info.Custom)
-	if !ok || !validTUFAssetCustom(custom, index, target, info.Length, digest, hasDigest) {
-		return "", ErrArtifactMismatch
-	}
-	unlock()
-	return downloadVerifiedGitHubAsset(ctx, secureArtifactHTTPClient(httpClient, parsedOrigin(repositoryURL)), custom.URL, stateDirectory, target.AssetName, info.Length, digest)
 }
 
 func decodeTUFAssetCustom(raw json.RawMessage) (tufAssetCustom, bool) {

@@ -1,6 +1,7 @@
 package ee
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,5 +43,25 @@ func TestServingNeedsTheWorkOSCredentialsAndNotStripe(t *testing.T) {
 	}
 	if verifier := newSignIn(cfg); verifier.ClientID != "client_test" || verifier.APIKey != "sk_test_configured" {
 		t.Fatal("WorkOS code exchange is not configured with the client ID and API key")
+	}
+}
+
+// The image with server/ee names its own settings; the core image does not, so pbh refuses them there.
+func TestOnlyThisImageNamesTheHostedServicesSettings(t *testing.T) {
+	core, err := config.Names(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := config.Names(settings.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"PAPERBOAT_WORKOS_API_KEY", "PAPERBOAT_STRIPE_API_KEY"} {
+		if !slices.Contains(full.Secrets, name) || slices.Contains(append(core.Plain, core.Secrets...), name) {
+			t.Errorf("%s: core %v, with ee %v", name, slices.Contains(core.Secrets, name), slices.Contains(full.Secrets, name))
+		}
+	}
+	if !slices.Contains(full.Plain, "PAPERBOAT_BILLING_STRIPE_TAX") || len(full.Secrets) <= len(core.Secrets) || len(core.Secrets) == 0 {
+		t.Errorf("core %v, with ee %v", core, full)
 	}
 }

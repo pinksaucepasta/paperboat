@@ -14,12 +14,14 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signin"
@@ -65,12 +67,16 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runDBRoleDefaults(args[2:], stdout, stderr)
 	case "schema":
 		return runSchema(args[2:], stdout, stderr)
+	case "settings":
+		return runSettings(args[2:], stdout)
 	case "admin":
 		return runAdmin(args[2:], stdout, stderr)
 	case "maintenance":
 		return runMaintenance(args[2:], stdout, stderr)
 	case "enroll-node":
 		return runEnrollNode(args[2:], stdout, stderr)
+	case "recovery":
+		return runRecovery(args[2:], os.Stdin, stdout)
 	case "help", "-h", "--help":
 		printUsage(stdout)
 		return nil
@@ -79,7 +85,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
-const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path] | admin link [-email address] [-reset-second-factor] [-config path]"
+const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path] | admin link [-email address] [-reset-second-factor] [-config path] | admin machine-code -parts PARTS [-config path]"
 
 // runAdminWithdrawMintKey takes a mint signing key out of service on every running server (F21-08).
 func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
@@ -115,11 +121,14 @@ func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
 }
 
 func runAdmin(args []string, stdout, stderr io.Writer) error {
-	if len(args) > 0 && args[0] == "operator-setup-token" {
-		return runAdminOperatorSetupToken(args[1:], stdout, stderr)
+	if len(args) > 0 && args[0] == "machine-code" {
+		return runAdminMachineCode(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "link" {
 		return runAdminLink(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "operator-setup-token" {
+		return runAdminOperatorSetupToken(args[1:], stdout, stderr)
 	}
 	if len(args) < 2 {
 		return errors.New(adminUsage)
@@ -132,9 +141,40 @@ func runAdmin(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
+// runAdminMachineCode prints a code that adds a machine with these parts: pbh asks for one to add the server's own machine, before
+// there is an admin.
+func runAdminMachineCode(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("admin machine-code", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configPath := fs.String("config", "", "path to JSON config file")
+	parts := fs.String("parts", "", "the parts the machine runs, separated by commas")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
+		return err
+	}
+	store, err := db.Open(cfg.Database)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	machines := &installation.Machines{Store: store, Audit: audit.NewWriter(nil), Now: time.Now}
+	code, _, err := machines.CreateCode(context.Background(), "", strings.Split(*parts, ","))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, code)
+	return err
+}
+
 // runAdminLink prints a one-time link into the admin panel (`pbh admin link`): for the first admin while there is none,
 // otherwise a sign-in for an admin who is locked out. Whoever can run this has the server's machine, so it asks nothing.
 func runAdminLink(args []string, stdout, stderr io.Writer) error {
+	if edition.Parts != nil {
+		return errors.New("this server's admins are not accounts of its own; use admin operator-setup-token")
+	}
 	fs := flag.NewFlagSet("admin link", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	configPath := fs.String("config", "", "path to JSON config file")
@@ -165,14 +205,6 @@ func runAdminLink(args []string, stdout, stderr io.Writer) error {
 	var link string
 	var made signinlinks.Link
 	err = store.InTx(context.Background(), func(ctx context.Context, tx *db.Tx) error {
-		// The hosted service has operators apart from people, who have no such link.
-		var own bool
-		if err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM operator_accounts WHERE user_id IS NULL)`).Scan(&own); err != nil {
-			return err
-		}
-		if !own {
-			return errors.New("this server's admins are not accounts of its own; use admin operator-setup-token")
-		}
 		var err error
 		if link, made, err = signin.AdminLinkTx(ctx, tx, cfg.HTTP.AdminOrigin, address, *reset); err != nil {
 			return err
@@ -267,6 +299,23 @@ func runSchema(args []string, stdout, stderr io.Writer) error {
 		Image      int64   `json:"image"`
 		PostDeploy []int64 `json:"post_deploy"`
 	}{database, image, append([]int64{}, postDeploy...)})
+}
+
+// runSettings prints, as JSON, the names this build reads and which of them are secret. pbh asks the image before it changes
+// anything, so it needs no list of its own and refuses a name this server does not know. It reads no configuration.
+func runSettings(args []string, stdout io.Writer) error {
+	if len(args) != 0 {
+		return errors.New("settings does not accept arguments")
+	}
+	var extension config.Extension
+	if edition.Settings != nil {
+		extension = edition.Settings()
+	}
+	names, err := config.Names(extension)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(names)
 }
 
 // runDBRoleDefaults stores the session settings as defaults of the connecting role. Run it once as the application
@@ -370,10 +419,13 @@ Usage:
   paperboat-server migrate [--pre-deploy] [-config path]
   paperboat-server db-role-defaults [-config path]
   paperboat-server schema [-config path]
+  paperboat-server settings
   paperboat-server admin mint-key withdraw [flags]
   paperboat-server admin operator-setup-token [-config path]
   paperboat-server admin link [-email address] [-reset-second-factor] [-config path]
+  paperboat-server admin machine-code -parts PARTS [-config path]
   paperboat-server maintenance on|off|status [-text TEXT] [-until TIME] [-config path]
+  paperboat-server recovery save|show
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)
 }

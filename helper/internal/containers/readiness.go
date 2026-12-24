@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -93,6 +94,18 @@ type nodeClient struct {
 	http                                *http.Client
 }
 
+// NodeIDs are the ids of the edge and relay installed in dir; none when there is neither.
+func NodeIDs(dir string) []string {
+	var ids []string
+	for _, capability := range []string{"tunnel", "relay"} {
+		node, err := newNodeClient(capability, filepath.Join(dir, capability))
+		if err == nil && node.nodeID != "" && !slices.Contains(ids, node.nodeID) {
+			ids = append(ids, node.nodeID)
+		}
+	}
+	return ids
+}
+
 func newNodeClient(capability, dir string) (*nodeClient, error) {
 	args, _, err := selfhost.RuntimeArgs([]string{"run", "--state-dir", dir})
 	if err != nil {
@@ -154,9 +167,17 @@ func newNodeClient(capability, dir string) (*nodeClient, error) {
 
 // controlClient reaches the control plane, trusting the CA certificates in caPath too when it is set.
 func controlClient(caPath string, timeout time.Duration) (*http.Client, error) {
+	return controlClientDialing(caPath, timeout, nil)
+}
+
+// controlClientDialing is controlClient that connects with dial, when given, whatever the address says.
+func controlClientDialing(caPath string, timeout time.Duration, dial func(context.Context, string, string) (net.Conn, error)) (*http.Client, error) {
 	//paperboat:allow-source-policy default-http owner=helper-containers reason=owned-clone-bounded-timeout-no-redirect
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
+	if dial != nil {
+		transport.DialContext, transport.Proxy = dial, nil
+	}
 	if caPath != "" {
 		pem, err := os.ReadFile(caPath)
 		if err != nil {

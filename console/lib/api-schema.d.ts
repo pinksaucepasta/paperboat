@@ -9402,6 +9402,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/selfhost/installation/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh of a machine of the installation reports once a minute
+         * @description Signed with the key the machine joined with, in the Paperboat-Machine, Paperboat-Time and Paperboat-Signature headers; there is no other credential. A report signed no later than the stored one is refused (installation_report_stale). The answer holds the mail server and recipients only for a machine that runs the watcher.
+         */
+        post: operations["selfhost_installation_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/billing/workspaces/teams/{team_id}/addon": {
         parameters: {
             query?: never;
@@ -9822,7 +9842,7 @@ export interface paths {
         get?: never;
         /**
          * Change the password
-         * @description Error codes: wrong_credentials, password_common.
+         * @description Every other sign-in ends. Error codes: wrong_credentials, wrong_code, sign_in_locked, password_rules, password_common.
          */
         put: operations["put_v1_auth_password"];
         post?: never;
@@ -11038,6 +11058,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/selfhost/installation/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: add this machine to the installation
+         * @description Without a public key: what the code's machine runs, asked before anything is installed. With it: the machine is added; the request is signed with that key. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. Refusals are join_unknown, join_used, join_expired and part_runs_elsewhere. Rate limited per address.
+         */
+        post: operations["selfhost_installation_join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/installation/node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: have the node of this machine claimed for everyone
+         * @description The server connects to the machine at address with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.
+         */
+        post: operations["selfhost_installation_node"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/selfhost/join": {
         parameters: {
             query?: never;
@@ -11093,6 +11153,46 @@ export interface paths {
          */
         put: operations["admin_put_maintenance"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/installation/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: ask what this machine has to do for an update
+         * @description Every machine of the installation asks once a minute, and every few seconds while it works on a task. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.
+         */
+        post: operations["selfhost_installation_update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/installation/update/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: start the update of the whole installation
+         * @description Only from the machine that runs the server. The same run_id never starts a second update. Refusals are update_running, update_not_ready and needs_short_stop. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.
+         */
+        post: operations["selfhost_installation_update_start"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12264,6 +12364,13 @@ export interface components {
             issuer: string;
             /** Format: uri */
             installer_base_url: string;
+            /**
+             * Format: uri
+             * @description The address an install line gives the installer as PB_SERVER; absent on the server pb is built for.
+             */
+            installer_server_url?: string;
+            /** @description The release an install line gives the installer as PB_VERSION; absent when the installer takes the newest. */
+            installer_version?: string;
             /** Format: uri */
             console_url: string;
             /** Format: hostname */
@@ -13290,6 +13397,7 @@ export interface components {
             os_boot_id: string;
             /** Format: int64 */
             rollback_count: number;
+            /** @description Why a failed or undone update failed, or what a waiting (deferred) one waits for: waiting_ssh, waiting_tunnel, waiting_transfer, automatic_off, below_minimum, version_withdrawn or version_unknown. None: it waits for the computer's nightly window. */
             error_code?: string;
             /** Format: date-time */
             observed_at: string;
@@ -15346,6 +15454,8 @@ export interface components {
             minimum_version: string;
             /** @description Public nonsecret support reason, bounded to 256 UTF-8 bytes. */
             reason: string;
+            /** @description The version of pb this server names: its own. Absent when the server is no release. */
+            server_version?: string;
             /** Format: date-time */
             enforce_at?: string;
         };
@@ -17344,6 +17454,8 @@ export interface components {
         SelfhostInstallOptions: {
             /** Format: uri */
             installer_url: string;
+            /** @description The pbh release an install line gives the installer as PB_VERSION; absent when it takes the newest. */
+            version?: string;
             /** @description Domain under which Paperboat names global nodes: a node's endpoint host must be <region>-<label>.<node_domain>. */
             node_domain: string;
             /** @description pbh install arguments a Paperboat-run global node needs, in order. */
@@ -17743,7 +17855,7 @@ export interface components {
         };
         UpdateStep: {
             /** @enum {string} */
-            part: "prepare" | "server" | "region" | "console" | "admin";
+            part: "prepare" | "server" | "region" | "console" | "admin" | "machine";
             region?: string;
             name: string;
             /** @enum {string} */
@@ -41492,6 +41604,82 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    selfhost_installation_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: string;
+                    address?: string;
+                    nodes?: string[];
+                    cpu?: number;
+                    files?: number;
+                    memory_used_bytes: number;
+                    memory_bytes: number;
+                    disks?: {
+                        path: string;
+                        used_bytes: number;
+                        bytes: number;
+                    }[];
+                    certificates?: {
+                        name: string;
+                        /** Format: date-time */
+                        issued_at: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                    }[];
+                    backup?: {
+                        /** Format: date-time */
+                        checked_at: string;
+                        /** Format: date-time */
+                        last_good_at?: string;
+                        /** Format: date-time */
+                        failed_at?: string;
+                        message?: string;
+                        problems?: {
+                            [key: string]: string;
+                        };
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description What the machine needs to know, in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            watch?: {
+                                mail: {
+                                    host: string;
+                                    port: number;
+                                    username: string;
+                                    password: string;
+                                    idempotency_header?: string;
+                                    from: string;
+                                };
+                                to: string[];
+                            };
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     workspace_team_addon_change: {
         parameters: {
             query?: never;
@@ -42568,6 +42756,8 @@ export interface operations {
                     /** @description Left out by someone who has none yet. */
                     current_password?: string;
                     password: string;
+                    /** @description Six digits, or one recovery code: only for a first password while the second factor is on. */
+                    code?: string;
                 };
             };
         };
@@ -44018,6 +44208,7 @@ export interface operations {
             header: {
                 "Operator-Target": string;
                 "Operator-Reason": string;
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
                 problem_id: string;
@@ -45446,6 +45637,92 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    selfhost_installation_join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    public_key?: string;
+                    name?: string;
+                    address?: string;
+                    version?: string;
+                    region?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            machine_id?: string;
+                            parts: string[];
+                            node?: {
+                                region: string;
+                                endpoint_host: string;
+                                preview_domain: string;
+                                tunnel_domain: string;
+                                runtime_domain: string;
+                            };
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_installation_node: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    address: string;
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: Record<string, never>;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     selfhost_join: {
         parameters: {
             query?: never;
@@ -45615,6 +45892,107 @@ export interface operations {
             };
         };
     };
+    selfhost_installation_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: string;
+                    /** @description Only from the machine that runs the server. */
+                    server?: {
+                        channel?: string;
+                        available?: string;
+                        images_problem?: string;
+                        hold_seconds?: number;
+                        room?: {
+                            memory_needed?: number;
+                            memory_free?: number;
+                            disk_needed?: number;
+                            disk_free?: number;
+                        };
+                    };
+                    task?: {
+                        id: string;
+                        /** @enum {string} */
+                        state: "running" | "succeeded" | "rolled_back" | "failed";
+                        detail?: string;
+                        support_reference?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            task?: {
+                                id: string;
+                                /** @enum {string} */
+                                kind: "backup" | "update";
+                                version: string;
+                                short_stop?: boolean;
+                            };
+                            run?: components["schemas"]["UpdateRun"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_installation_update_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    run_id: string;
+                    version: string;
+                    short_stop?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["UpdateRun"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     get_v1_auth_agent_requests_request_id: {
         parameters: {
             query?: never;
@@ -45636,7 +46014,7 @@ export interface operations {
                         data: {
                             /** @description The agent's own word, not checked. */
                             client_name: string;
-                            /** @description Where the answer goes: scheme and host. */
+                            /** @description Where the answer goes: scheme and host, or the whole address of an app's own scheme without a host. */
                             redirect_address: string;
                             /** Format: date-time */
                             expires_at: string;

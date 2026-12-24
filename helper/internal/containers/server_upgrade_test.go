@@ -305,6 +305,7 @@ func TestServerServiceRestartAdoptsTheServingServer(t *testing.T) {
 // The probe device's header reaches the new server while it is healthy, else the serving one; everyone else is
 // placed 95/5 and kept by a cookie. Without an upgrade there is one upstream and no rule.
 func TestServerRouteSendsNextHeaderToTheNewServerAndSharesTheRest(t *testing.T) {
+	publishTestReleases(t) // so there are two sites
 	c := testServerConfig()
 	file := caddyfile(c, serverRoute{Serving: serverSlots["a"], Candidate: serverSlots["b"], Share: 5, Key: "k1"})
 	for _, want := range []string{

@@ -233,7 +233,10 @@ github.com/pinksaucepasta/paperboat/edge/tools/loadctl
 github.com/pinksaucepasta/paperboat/edge/tools/metric-schema
 github.com/pinksaucepasta/paperboat/helper/cmd/pbh
 github.com/pinksaucepasta/paperboat/helper/internal/containers
+github.com/pinksaucepasta/paperboat/helper/internal/database
+github.com/pinksaucepasta/paperboat/helper/internal/report
 github.com/pinksaucepasta/paperboat/helper/internal/selfupdate
+github.com/pinksaucepasta/paperboat/helper/internal/settings
 github.com/pinksaucepasta/paperboat/relay/cmd/paperboat-relay
 github.com/pinksaucepasta/paperboat/relay/derpquic
 github.com/pinksaucepasta/paperboat/relay/nodelifecycle
@@ -335,6 +338,7 @@ github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi
 github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore
 github.com/pinksaucepasta/paperboat/server/internal/previewv1
 github.com/pinksaucepasta/paperboat/server/internal/privateaccess
+github.com/pinksaucepasta/paperboat/server/internal/problems
 github.com/pinksaucepasta/paperboat/server/internal/publicationdns
 github.com/pinksaucepasta/paperboat/server/internal/publicdial
 github.com/pinksaucepasta/paperboat/server/internal/ratelimit
@@ -349,7 +353,6 @@ github.com/pinksaucepasta/paperboat/server/internal/secrets
 github.com/pinksaucepasta/paperboat/server/internal/selfhost
 github.com/pinksaucepasta/paperboat/server/internal/servercmd
 github.com/pinksaucepasta/paperboat/server/internal/servernodes
-github.com/pinksaucepasta/paperboat/server/internal/smtpmail
 github.com/pinksaucepasta/paperboat/server/internal/supportreport
 github.com/pinksaucepasta/paperboat/server/internal/teambucket
 github.com/pinksaucepasta/paperboat/server/internal/teaminbox
@@ -363,6 +366,7 @@ github.com/pinksaucepasta/paperboat/server/internal/tunnelcert
 github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch
 github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint
 github.com/pinksaucepasta/paperboat/server/internal/tunnelv1
+github.com/pinksaucepasta/paperboat/server/internal/updates
 github.com/pinksaucepasta/paperboat/server/internal/usermachines
 github.com/pinksaucepasta/paperboat/server/internal/workers
 github.com/pinksaucepasta/paperboat/server/internal/workspace
@@ -389,6 +393,7 @@ github.com/pinksaucepasta/paperboat/shared/connectorprotocol
 github.com/pinksaucepasta/paperboat/shared/devicetype
 github.com/pinksaucepasta/paperboat/shared/diagnosticlog
 github.com/pinksaucepasta/paperboat/shared/dnscap
+github.com/pinksaucepasta/paperboat/shared/dnsrecords
 github.com/pinksaucepasta/paperboat/shared/edgelimits
 github.com/pinksaucepasta/paperboat/shared/edgeports
 github.com/pinksaucepasta/paperboat/shared/envname
@@ -422,6 +427,7 @@ github.com/pinksaucepasta/paperboat/shared/peernetwork
 github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity
 github.com/pinksaucepasta/paperboat/shared/policy
 github.com/pinksaucepasta/paperboat/shared/previewdispatch
+github.com/pinksaucepasta/paperboat/shared/proxyprotocol
 github.com/pinksaucepasta/paperboat/shared/quicdial
 github.com/pinksaucepasta/paperboat/shared/quicend
 github.com/pinksaucepasta/paperboat/shared/quicprobe
@@ -440,9 +446,9 @@ github.com/pinksaucepasta/paperboat/shared/runtimeattachment
 github.com/pinksaucepasta/paperboat/shared/safego
 github.com/pinksaucepasta/paperboat/shared/schemagen
 github.com/pinksaucepasta/paperboat/shared/serverclock
-github.com/pinksaucepasta/paperboat/shared/serverenv
 github.com/pinksaucepasta/paperboat/shared/serverfeature
 github.com/pinksaucepasta/paperboat/shared/sessionname
+github.com/pinksaucepasta/paperboat/shared/smtpmail
 github.com/pinksaucepasta/paperboat/shared/sshnames
 github.com/pinksaucepasta/paperboat/shared/storedfiles
 github.com/pinksaucepasta/paperboat/shared/strictjson

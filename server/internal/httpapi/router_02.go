@@ -393,7 +393,7 @@ var signInRoutes = map[string]bool{
 	"GET /oauth2/authorize":                      true,
 	"POST /oauth2/token":                         true,
 	// Each join with a good token makes this server dial an address.
-	"POST /v1/selfhost/join": true,
+	"POST /v1/selfhost/join": true, "POST /v1/selfhost/installation/join": true, "POST /v1/selfhost/installation/node": true,
 }
 
 // failureLimitedRoutes exchange a secret (enrollment token, pairing verifier, join code) before

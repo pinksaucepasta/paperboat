@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -22,7 +23,7 @@ func TestProductionTUFRepository(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	root := t.TempDir()
-	index, err := FetchVerifiedReleaseIndex(ctx, repositoryURL, filepath.Join(root, "index"), nil, time.Now().UTC())
+	index, err := fetchVerifiedReleaseIndex(ctx, repositoryURL, filepath.Join(root, "index"), nil, time.Now().UTC(), runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +34,11 @@ func TestProductionTUFRepository(t *testing.T) {
 	if !ok {
 		t.Fatal("signed release index has no pb component")
 	}
-	pbPath, err := FetchVerifiedReleaseComponent(ctx, repositoryURL, filepath.Join(root, "component"), index, "pb", nil, time.Now().UTC())
+	found, err := FetchVerifiedVersion(ctx, repositoryURL, filepath.Join(root, "index"), version, true, nil, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pbPath, err := DownloadVerifiedVersion(ctx, repositoryURL, filepath.Join(root, "component"), found, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -561,6 +561,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	sshKnownHostsCommand.Flags().String("key", "", "")
 	root.AddCommand(sshKnownHostsCommand)
 	root.AddCommand(trayFeedCommand())
+	root.AddCommand(joinVersionCommand())
 
 	root.AddCommand(environmentsCobraCommand())
 	root.AddCommand(workspaceSwitchCommand())
