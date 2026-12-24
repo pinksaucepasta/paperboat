@@ -43,8 +43,16 @@ const activity = [
 ]
 const ends = [
   ["0 s", "You remove them", "In the console, or in your directory with SCIM."],
-  ["~3 s", "Their sessions end", "Machines hear about it at once. Open terminals and SSH sessions close, and their API tokens stop working."],
-  ["≤ 12 h", "Nothing is left over", "A machine that was offline catches up when it returns, and every network grant expires within 12 hours anyway."],
+  [
+    "~3 s",
+    "Their sessions end",
+    "Machines hear about it at once. Open terminals and SSH sessions close, and their API tokens stop working.",
+  ],
+  [
+    "≤ 12 h",
+    "Nothing is left over",
+    "A machine that was offline catches up when it returns, and every network grant expires within 12 hours anyway.",
+  ],
 ]
 ---
 
@@ -60,7 +68,9 @@ const ends = [
   related={["teams", "recipes", "env", "recordings"]}
   compare={["teleport", "tailscale", "netbird"]}
 >
-  <p slot="lede">Stop passing keys around. Give each person what they need on each machine, and take it back in one step.</p>
+  <p slot="lede">
+    Stop passing keys around. Give each person what they need on each machine, and take it back in one step.
+  </p>
 
   <div slot="visual" class="access">
     <div class="grid-card">
@@ -77,22 +87,18 @@ const ends = [
             </tr>
           </thead>
           <tbody>
-            {
-              people.map(([who, role, cells]) => (
-                <tr>
-                  <th scope="row">
-                    <span class="avatar">{who[0]}</span>
-                    <span class="who">
-                      {who}
-                      <small class="d-mono">{role}</small>
-                    </span>
-                  </th>
-                  {cells.map((cell) => (
-                    <td>{cell ? <span class="allow d-mono">{cell}</span> : <span class="none">no access</span>}</td>
-                  ))}
-                </tr>
-              ))
-            }
+            {people.map(([who, role, cells]) => <tr>
+              <th scope="row">
+                <span class="avatar">{who[0]}</span>
+                <span class="who">
+                  {who}
+                  <small class="d-mono">{role}</small>
+                </span>
+              </th>
+              {cells.map((cell) => <td>
+                {cell ? <span class="allow d-mono">{cell}</span> : <span class="none">no access</span>}
+              </td>)}
+            </tr>)}
           </tbody>
         </table>
       </div>
@@ -109,7 +115,9 @@ const ends = [
       </div>
       <div class="d-float toast">
         <span class="toast-icon" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
         </span>
         <div>
           <b>sam removed from acme</b>
@@ -126,12 +134,23 @@ const ends = [
     </div>
 
     <div class="rows">
-      <Row id="rules-title" title="Rules anyone can read" points={["Groups of people, tags of machines", "Joining a team grants nothing by itself", "Every action checked by the server and again by the machine"]}>
-        <p>Put people in groups and machines under tags, then allow each group what it needs. Roles decide who manages the team.</p>
+      <Row
+        id="rules-title"
+        title="Rules anyone can read"
+        points={[
+          "Groups of people, tags of machines",
+          "Joining a team grants nothing by itself",
+          "Every action checked by the server and again by the machine",
+        ]}
+      >
+        <p>
+          Put people in groups and machines under tags, then allow each group what it needs. Roles decide who manages
+          the team.
+        </p>
         <Fragment slot="stage">
           <div class="back d-float">
             <div class="bar d-mono light">policy.json</div>
-<pre class="policy">{"{"}
+            <pre class="policy">{"{"}
   <span class="key">"src"</span>:   ["group:ops"],
   <span class="key">"dst"</span>:   ["tag:prod"],
   <span class="key">"allow"</span>: ["terminal", "exec"]
@@ -153,8 +172,20 @@ const ends = [
         </Fragment>
       </Row>
 
-      <Row id="night-title" title="Fix it together at 2 a.m." flip points={["Share a live terminal with the team", "Watch first, then type in the same shell", "Recordings encrypted on the machine, kept in your own S3 bucket"]}>
-        <p>Share your terminal. A colleague watches, then types, in the same shell. Record it and replay every step in the morning.</p>
+      <Row
+        id="night-title"
+        title="Fix it together at 2 a.m."
+        flip
+        points={[
+          "Share a live terminal with the team",
+          "Watch first, then type in the same shell",
+          "Recordings encrypted on the machine, kept in your own S3 bucket",
+        ]}
+      >
+        <p>
+          Share your terminal. A colleague watches, then types, in the same shell. Record it and replay every step in
+          the morning.
+        </p>
         <Fragment slot="stage">
           <div class="solo">
             <div class="dark shared shared-term">
@@ -165,7 +196,7 @@ const ends = [
                   <i class="face a">r</i><i class="face b">a</i>
                 </span>
               </div>
-<pre>raj@prod-2:~$ systemctl status api
+              <pre>raj@prod-2:~$ systemctl status api
 <span class="err">● api.service failed</span>
 raj@prod-2:~$ journalctl -u api -n 2
 <span class="dim">disk full: /var/lib/api</span>
@@ -176,37 +207,65 @@ ana@prod-2:~$ du -sh /var/lib/api/cache<span class="caret"></span></pre>
         </Fragment>
       </Row>
 
-      <Row id="secrets-title" title="One place for team secrets" points={["Encrypted on your machine, ciphertext on our servers", "Deploy scripts get values only while they run", "Nobody pastes a key into chat again"]}>
+      <Row
+        id="secrets-title"
+        title="One place for team secrets"
+        points={[
+          "Encrypted on your machine, ciphertext on our servers",
+          "Deploy scripts get values only while they run",
+          "Nobody pastes a key into chat again",
+        ]}
+      >
         <p>The payment key lives in the team's ENV. Machines the rules allow receive it encrypted to their own key.</p>
         <Fragment slot="stage">
           <div class="back d-float">
             <div class="fhead"><b>Team ENV · acme</b><span>4 values</span></div>
             <ul class="kv">
-              <li><span><code>STRIPE_KEY</code></span><code class="sealed">encrypted</code></li>
-              <li><span><code>DATABASE_URL</code></span><code class="sealed">encrypted</code></li>
-              <li><span><code>SENTRY_DSN</code></span><code class="sealed">encrypted</code></li>
+              <li>
+                <span><code>STRIPE_KEY</code></span><code class="sealed">encrypted</code>
+              </li>
+              <li>
+                <span><code>DATABASE_URL</code></span><code class="sealed">encrypted</code>
+              </li>
+              <li>
+                <span><code>SENTRY_DSN</code></span><code class="sealed">encrypted</code>
+              </li>
               <li><span>Readable by</span><code>tag:prod, tag:ci</code></li>
             </ul>
           </div>
           <div class="front dark">
             <div class="bar d-mono">deploy@prod-2</div>
-<pre>$ pb env run -- ./deploy.sh
+            <pre>$ pb env run -- ./deploy.sh
 <span class="ok">✓</span> Deployed api v214</pre>
           </div>
         </Fragment>
       </Row>
 
-      <Row id="ssh-title" title="SSH with no keys to hand out" flip points={["A short-lived certificate for each session", "Valid for 12 hours, bound to the machine", "Revoked when the person leaves"]}>
-        <p>Plain <code>ssh</code>, <code>scp</code> and <code>rsync</code> work, with no keys to copy, rotate or forget on a laptop.</p>
+      <Row
+        id="ssh-title"
+        title="SSH with no keys to hand out"
+        flip
+        points={[
+          "A short-lived certificate for each session",
+          "Valid for 12 hours, bound to the machine",
+          "Revoked when the person leaves",
+        ]}
+      >
+        <p>
+          Plain <code>ssh</code>, <code>scp</code> and <code>rsync</code> work, with no keys to copy, rotate or forget
+          on a laptop.
+        </p>
         <Fragment slot="stage">
           <div class="back dark">
             <div class="bar d-mono">maya@laptop</div>
-<pre>$ pb ssh staging
+            <pre>$ pb ssh staging
 maya@staging:~$ git pull
 Already up to date.</pre>
           </div>
           <div class="front d-float">
-            <div class="fhead"><b>Certificate</b><span>maya <Icon name="arrow-right" class="link-arrow" /> staging</span></div>
+            <div class="fhead">
+              <b>Certificate</b><span>maya <Icon name="arrow-right" class="link-arrow" /> staging</span>
+            </div>
             <ul class="kv">
               <li><span>Valid for</span><code>12 hours</code></li>
               <li><span>Principal</span><code>pb:staging</code></li>
@@ -217,13 +276,21 @@ Already up to date.</pre>
         </Fragment>
       </Row>
 
-      <Row id="recipe-title" title="New machines and CI runners, ready at once" points={["Joins the team with its tags, secrets and config", "Runners that go away are removed by themselves", "One recipe for every runner"]}>
+      <Row
+        id="recipe-title"
+        title="New machines and CI runners, ready at once"
+        points={[
+          "Joins the team with its tags, secrets and config",
+          "Runners that go away are removed by themselves",
+          "One recipe for every runner",
+        ]}
+      >
         <p>One command in a setup script or a CI job joins the machine to the team, set up the way the recipe says.</p>
         <Fragment slot="stage">
           <div class="solo">
             <div class="dark">
               <div class="bar d-mono">ci-runner-12</div>
-<pre><span class="dim"># in your CI job</span>
+              <pre><span class="dim"># in your CI job</span>
 $ curl -fsSL {installerBase} \
     | PB_RECIPE=$TOKEN sh
 <span class="ok">✓</span> Paired as ci-runner-12 in acme
@@ -234,23 +301,31 @@ $ curl -fsSL {installerBase} \
         </Fragment>
       </Row>
 
-      <Row id="audit-title" title="Every action in the log" flip points={["Who, what, which machine, allowed or denied", "Never terminal or file contents", "Export it for your auditors"]}>
-        <p>See who did what on which machine, and whether it was allowed. Have it sent to your own server or S3 bucket, or export it as CSV.</p>
+      <Row
+        id="audit-title"
+        title="Every action in the log"
+        flip
+        points={[
+          "Who, what, which machine, allowed or denied",
+          "Never terminal or file contents",
+          "Export it for your auditors",
+        ]}
+      >
+        <p>
+          See who did what on which machine, and whether it was allowed. Have it sent to your own server or S3 bucket,
+          or export it as CSV.
+        </p>
         <Fragment slot="stage">
           <div class="solo">
             <div class="d-float">
               <div class="fhead"><b>Team activity</b><span>acme · last hour</span></div>
               <ul class="log d-mono">
-                {
-                  activity.map(([time, who, what, verdict]) => (
-                    <li>
-                      <span class="time">{time}</span>
-                      <span class="who wide">{who}</span>
-                      <span class="what">{what}</span>
-                      <span class={verdict === "denied" ? "bad" : "good"}>{verdict}</span>
-                    </li>
-                  ))
-                }
+                {activity.map(([time, who, what, verdict]) => <li>
+                  <span class="time">{time}</span>
+                  <span class="who wide">{who}</span>
+                  <span class="what">{what}</span>
+                  <span class={verdict === "denied" ? "bad" : "good"}>{verdict}</span>
+                </li>)}
               </ul>
             </div>
           </div>
@@ -262,20 +337,20 @@ $ curl -fsSL {installerBase} \
   <section class="wrap uc-block" aria-labelledby="leave-title">
     <div class="d-head">
       <h2 class="d-title" id="leave-title">When someone leaves.</h2>
-      <p>Sign-in through your company with single sign-on and directory sync, add-ons at any team size: {addonPrices}.</p>
+      <p>
+        Sign-in through your company with single sign-on and directory sync, add-ons at any team size: {addonPrices}.
+      </p>
     </div>
     <ol class="ends">
-      {
-        ends.map(([when, title, line]) => (
-          <li>
-            <span class="when d-mono">{when}</span>
-            <b>{title}</b>
-            <p>{line}</p>
-          </li>
-        ))
-      }
+      {ends.map(([when, title, line]) => <li>
+        <span class="when d-mono">{when}</span>
+        <b>{title}</b>
+        <p>{line}</p>
+      </li>)}
     </ol>
-    <a class="d-link sec-link" href="/security/">How access and revocation work <Icon name="arrow-right" class="link-arrow" /></a>
+    <a class="d-link sec-link" href="/security/"
+      >How access and revocation work <Icon name="arrow-right" class="link-arrow"
+    /></a>
   </section>
 </UseCase>
 

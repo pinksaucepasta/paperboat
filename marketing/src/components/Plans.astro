@@ -39,48 +39,41 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     <label for={`${id}-y`}>Yearly <span class="save">{yearlyOff}% off</span></label>
   </div>
   <div class="plans">
-    {
-      plans.map((plan, i) => (
-        <article class="plan">
-          <div class="plan-head">
-            <h3 class="name">{plan.name}</h3>
-            <p class="who">{forWhom[i]}</p>
-          </div>
-          <p class="price monthly">
-            <span class="amount">{plan.price}</span> <span class="per">{i === 0 ? "forever" : `${plan.unit ? "a seat " : ""}a month`}</span>
-          </p>
-          <p class="price yearly">
-            <span class="amount">{plan.yearly}</span> <span class="per">{i === 0 ? "forever" : `${plan.unit ? "a seat " : ""}a year`}</span>
-          </p>
-          <dl class="rows">
-            {rows.map(([label, value]) => (
-              <div>
-                <dt>
-                  {label}
-                  {label === "Hosted bandwidth" && (
-                    <span class="info">
-                      <button type="button" aria-label="About hosted bandwidth" aria-describedby={`${id}-tip-${i}`}>i</button>
-                      <span class="tip" role="tooltip" id={`${id}-tip-${i}`}>
-                        Traffic through our edges and relays. Direct traffic between your machines, and traffic through your own region, stay unlimited.
-                      </span>
-                    </span>
-                  )}
-                </dt>
-                <dd>{value(i)}</dd>
-              </div>
-            ))}
-          </dl>
-          <ul class="extras">
-            {extras[i].map((line) => (
-              <li>{line}</li>
-            ))}
-          </ul>
-          <a class="button button-primary" href={actions[i].href}>
-            {actions[i].label}
-          </a>
-        </article>
-      ))
-    }
+    {plans.map((plan, i) => <article class="plan">
+      <div class="plan-head">
+        <h3 class="name">{plan.name}</h3>
+        <p class="who">{forWhom[i]}</p>
+      </div>
+      <p class="price monthly">
+        <span class="amount">{plan.price}</span>
+        <span class="per">{i === 0 ? "forever" : `${plan.unit ? "a seat " : ""}a month`}</span>
+      </p>
+      <p class="price yearly">
+        <span class="amount">{plan.yearly}</span>
+        <span class="per">{i === 0 ? "forever" : `${plan.unit ? "a seat " : ""}a year`}</span>
+      </p>
+      <dl class="rows">
+        {rows.map(([label, value]) => <div>
+          <dt>
+            {label}
+            {label === "Hosted bandwidth" && <span class="info">
+              <button type="button" aria-label="About hosted bandwidth" aria-describedby={`${id}-tip-${i}`}>i</button>
+              <span class="tip" role="tooltip" id={`${id}-tip-${i}`}>
+                Traffic through our edges and relays. Direct traffic between your machines, and traffic through your own
+                region, stay unlimited.
+              </span>
+            </span>}
+          </dt>
+          <dd>{value(i)}</dd>
+        </div>)}
+      </dl>
+      <ul class="extras">
+        {extras[i].map((line) => <li>{line}</li>)}
+      </ul>
+      <a class="button button-primary" href={actions[i].href}>
+        {actions[i].label}
+      </a>
+    </article>)}
   </div>
 </div>
 

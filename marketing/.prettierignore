@@ -3,6 +3,3 @@ dist
 .astro
 # Notes and docs are wrapped by hand.
 *.md
-
-# prettier-plugin-astro adds visible spaces between inline elements.
-*.astro
