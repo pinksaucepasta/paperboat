@@ -415,8 +415,12 @@ function read(w: World, url: URL, session: string): unknown {
         summary: { edges: 0, relays: 0, servers: 0, attention: 1, throttled_workspaces: 3 },
         thresholds: { monthly_traffic_bytes: 20e12, traffic_warn_fraction: 0.8, edge_cpu_warn_percent: 50, relay_rss_warn_bytes: 2 ** 30, cpu_sustained_seconds: 300 },
         items: w.nodes.map((n) => ({
-          id: n.id, kind: n.roles.includes("relay") ? "relay" : "edge", cpu_percent: 9, cpu_sustained_percent: n.id === "edge_2" ? 63 : 8, rss_bytes: 214e6, connections: n.carriers, bytes_today: 4.1e9, bytes_month: n.bytes_month,
-          warnings: n.id === "edge_2" ? [{ code: "edge_cpu_high", severity: "warning", message: "Sustained CPU is 63% (warning at 50%)." }] : [],
+          id: n.id, kind: n.roles.includes("relay") ? "relay" : "edge", cpu_percent: 9, cpu_sustained_percent: n.id === "edge_2" ? 63 : 8, rss_bytes: 214e6, connections: n.carriers, bytes_today: 4.1e9, bytes_month: n.id === "relay_2" ? 21.4e12 : n.bytes_month,
+          warnings:
+            n.id === "edge_2" ? [{ code: "edge_cpu_high", severity: "warning", message: "Sustained CPU is 63% (warning at 50%)." }]
+            : n.id === "relay_2" ? [{ code: "traffic_allowance_exceeded", severity: "critical", message: "This month's traffic 21.4 TB is past the 20.0 TB allowance." }]
+            : n.id === "edge_3" ? [{ code: "heartbeat_stale", severity: "critical", message: "No heartbeat for 12 minutes." }]
+            : [],
         })),
       } satisfies S["OperatorCapacityPage"]
     case "regions":

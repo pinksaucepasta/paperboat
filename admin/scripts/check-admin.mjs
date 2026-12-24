@@ -403,16 +403,45 @@ try {
     await shot("region-page")
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page scrolls sideways")
   })
+  await step("regions: a warning no row says stays a sentence", async () => {
+    await open("/regions/eu")
+    await row("eu-frankfurt-1").getByRole("button", { name: "Frankfurt 1" }).click()
+    await dialog().getByText("No heartbeat for 12 minutes.").waitFor()
+  })
   await step("regions: a node’s panel asks before a job goes off, says the server’s refusal, and removes it", async () => {
     await open("/regions/eu")
     await row("eu-helsinki-2").getByRole("button", { name: "Helsinki 2" }).click()
     await dialog().getByRole("heading", { name: "Helsinki 2" }).waitFor()
-    await dialog().getByText("Sustained CPU is 63% (warning at 50%).").waitFor()
-    expect((await dialog().locator("[data-load]").count()) === 2 && (await dialog().getByText("Workspaces slowed down, on all nodes").isVisible()), "the panel does not say how loaded the node is")
+    // A value past its warning is marked on its own row; no sentence repeats it.
+    const marked = dialog().locator("[data-load]")
+    await marked.first().waitFor()
+    const value = (node, label) => dialog().locator(`[data-load="${node}"] > div`).filter({ hasText: label }).locator("dd")
+    expect((await marked.count()) === 2 && (await value("edge_2", "Processor").getByRole("img", { name: "Warning" }).count()) === 1, "the processor is not marked")
+    expect((await value("relay_2", "Traffic this month").getByRole("img", { name: "Critical" }).count()) === 1, "the traffic is not marked")
+    expect((await dialog().getByText(/Sustained CPU|past the|slowed down/).count()) === 0, "a sentence repeats a row, or speaks of other nodes")
     await shot("panel")
-    await p.setViewportSize({ width: 390, height: 844 })
-    expect(await dialog().evaluate((el) => el.scrollWidth <= el.clientWidth), "the panel scrolls sideways on a phone")
+    // The menu sits left of the close button, the same size and top, 8 px apart, and a long name stays out from under both.
+    const header = async (width) => {
+      await p.setViewportSize({ width, height: 844 })
+      await p.waitForTimeout(400)
+      const box = (locator) => locator.boundingBox()
+      const [title, menu, close] = [await box(dialog().getByRole("heading").first()), await box(dialog().getByRole("button", { name: "More" })), await box(dialog().getByRole("button", { name: "Close" }))]
+      const said = JSON.stringify({ width, title, menu, close })
+      expect(menu.y === close.y && menu.width === close.width && menu.height === close.height && Math.round(close.x - menu.x - menu.width) === 8, said)
+      expect(title.x + title.width <= menu.x, said)
+      expect(await dialog().evaluate((el) => el.scrollWidth <= el.clientWidth), `the panel scrolls sideways at ${width}`)
+    }
+    await header(1440)
+    const named = fixture.world("admin").servers.find((server) => server.id === "eu-helsinki-2")
+    named.name = "Helsinki 2, the second rack in the northern hall of the old telephone exchange"
+    await dialog().getByRole("heading", { name: /telephone exchange/ }).waitFor({ timeout: 15_000 })
+    await header(1440)
+    await shot("panel-long-name")
+    await header(360)
+    await shot("panel-360")
+    named.name = "Helsinki 2"
     await p.setViewportSize({ width: 1440, height: 1000 })
+    await dialog().getByRole("heading", { name: "Helsinki 2", exact: true }).waitFor({ timeout: 15_000 })
     const alert = p.getByRole("alertdialog")
     await dialog().getByRole("switch", { name: "Relay" }).click()
     await alert.getByText("The region’s other nodes take over.").waitFor()

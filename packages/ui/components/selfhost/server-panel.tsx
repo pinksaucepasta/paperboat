@@ -30,7 +30,7 @@ export function ServerPanel({
   server: Server
   servers: Server[]
   status: ServerStatus
-  /** The app's own actions, beside the status. */
+  /** The app's own actions, beside the close button. */
   actions?: React.ReactNode
   /** The app's own sections under what the server runs: how loaded it is. */
   load?: React.ReactNode
@@ -41,15 +41,15 @@ export function ServerPanel({
 }) {
   return (
     <>
-      <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
-        <SheetTitle className="truncate text-base">{server.name}</SheetTitle>
-        <div className="flex items-center justify-between gap-4 text-sm text-muted-foreground">
-          <p className="flex min-w-0 items-center gap-2">
-            <StatusDot online={status.ok} warn={status.warn} />
-            {status.label}
-          </p>
-          {actions}
-        </div>
+      <SheetHeader className="gap-1 border-b border-divider p-6 pt-5">
+        {/* The margin keeps a long name out from under the buttons. */}
+        <SheetTitle className={`truncate text-base ${actions ? "mr-18" : "mr-8"}`}>{server.name}</SheetTitle>
+        {/* Left of the sheet's close button: same top and size, 8 px apart. */}
+        {actions && <div className="absolute top-4 right-14">{actions}</div>}
+        <p className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+          <StatusDot online={status.ok} warn={status.warn} />
+          {status.label}
+        </p>
         {status.detail && <p className="text-sm text-muted-foreground">{status.detail}</p>}
       </SheetHeader>
       <div className="flex flex-col gap-8 overflow-y-auto p-6 text-sm">
