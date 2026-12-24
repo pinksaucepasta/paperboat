@@ -34,8 +34,8 @@ func TestPrepareStorageMakesKeysOnce(t *testing.T) {
 			t.Errorf("missing %s", want)
 		}
 	}
-	got := keys.ServerSettings("files.example.test")
-	if got["PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT"] != "https://files.example.test" || got["PAPERBOAT_DIAGNOSTICS_OBJECT_INTERNAL_ADDRESS"] != "127.0.0.1:3900" ||
+	got := keys.ServerSettings("s3.example.test")
+	if got["PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT"] != "https://s3.example.test" || got["PAPERBOAT_DIAGNOSTICS_OBJECT_INTERNAL_ADDRESS"] != "127.0.0.1:3900" ||
 		got["PAPERBOAT_DIAGNOSTICS_OBJECT_REGION"] != "garage" || got["PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE"] != "true" {
 		t.Error(got)
 	}

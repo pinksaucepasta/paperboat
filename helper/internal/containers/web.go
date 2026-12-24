@@ -57,7 +57,7 @@ func (c ServerConfig) ConsoleHost() string {
 func (c ServerConfig) AdminHost() string { return "admin." + c.Domain }
 
 // FilesHost is the name of the file storage pbh runs.
-func (c ServerConfig) FilesHost() string { return "files." + c.Domain }
+func (c ServerConfig) FilesHost() string { return "s3." + c.Domain }
 
 func webContainer(owner, role string, slot int) string {
 	return serverContainer(owner, role+"-"+string(rune('a'+slot)))
