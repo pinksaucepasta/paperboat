@@ -117,9 +117,10 @@ for s in "backup auto" verify restore-test check; do
 done
 healthy() {
   on a cat /var/lib/paperboat/backup/state.json >"$work/state"
-  for want in '"problems":{}' '"failed_at":""' '"last_good_at":"20'; do
+  for want in '"problems":{}' '"last_good_at":"20'; do
     grep -q "$want" "$work/state" || fail "$1: state is $(cat "$work/state")"
   done
+  ! grep -q failed_at "$work/state" || fail "$1: state is $(cat "$work/state")"
 }
 healthy "after the scheduled steps"
 
