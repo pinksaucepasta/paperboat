@@ -56,6 +56,64 @@ The last screen shows a one-time link into the admin panel, the addresses of the
 your provider's firewall must let in. If you set up backups, it also shows your **recovery key**, only this once. Store it
 somewhere else: nobody can restore a backup without it.
 
+## Set up without questions
+
+For scripts and AI agents: no step here asks anything. You need the same machine, domain, DNS key and open ports as
+[above](#what-you-need). Run it as root, or as a user whose `sudo` asks for no password.
+
+**1.** Install `pbh`, and Docker when it is missing. Without a terminal the command stops there; `setsid` takes the terminal away:
+
+```sh
+setsid -w sh -c 'curl -fsSL https://get.pprbt.dev/selfhost | sh' </dev/null
+```
+
+**2.** Write the DNS key and the settings, each in a file that only root can read. This is everything on one machine, without
+backups or a mail server:
+
+```sh
+sudo install -d -m 0755 /etc/paperboat
+sudo install -m 0600 /dev/stdin /etc/paperboat/dns-token <<'EOF'
+your Cloudflare API token
+EOF
+sudo install -m 0600 /dev/stdin /etc/paperboat/paperboat.env <<'EOF'
+PAPERBOAT_PARTS=server,console,admin,storage,database,node
+PAPERBOAT_DOMAIN=boat.example.com
+PAPERBOAT_OPERATOR_EMAIL=you@example.com
+PAPERBOAT_DNS_PROVIDER=cloudflare
+PAPERBOAT_DNS_API_TOKEN_FILE=/etc/paperboat/dns-token
+PAPERBOAT_BACKUP_SCHEDULE=none
+EOF
+```
+
+The token needs **Zone / DNS / Edit** and **Zone / Zone / Read**. The machine's public address is found by itself; to give
+another one, add `PAPERBOAT_ADDRESS`.
+
+**3.** Check the file. This downloads the images and reads your DNS records, but sets nothing up:
+
+```sh
+pbh apply --check
+```
+
+**4.** Set it up. This takes some minutes:
+
+```sh
+pbh apply
+```
+
+**5.** Get the first admin's link. It works once, for one hour, and a person has to open it, to choose the password and set up
+the second factor:
+
+```sh
+pbh admin link
+```
+
+Each command ends with exit code 0 when it worked. Otherwise its message says what to do; then run it again. Code 4 from
+`pbh apply` means that Paperboat runs, but a later step failed. One exception: when step 1 cannot download anything, it still ends
+with 0, and there is no `pbh` afterwards.
+
+The first `pbh apply` prints such a link too, and with backups turned on also the **recovery key**, only that once. Keep its output
+private and store the key somewhere else.
+
 ## First sign-in
 
 Open the link from the last screen. It works once, for one hour. Choose a password of 12 or more characters and set up the second factor in any authenticator app. The same
