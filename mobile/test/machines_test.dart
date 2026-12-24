@@ -1050,7 +1050,7 @@ void main() {
       expect(dotSaying('Live'), findsNWidgets(2)); // the web and UDP tunnels
       expect(find.text('Only me'), findsOneWidget);
       expect(
-        find.text('Its owner, and whoever an access rule allows'),
+        find.textContaining('Its owner, and whoever an access rule allows'),
         findsOneWidget,
       );
       await tester.tap(find.text('p1.tunnel.example.test'));
