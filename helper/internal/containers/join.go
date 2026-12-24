@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-// Joiner adds this machine to the workspace whose install line it was run with. The token is kept in memory only.
+// Joiner adds this machine with the install line it was run with. The token is kept in memory only.
 type Joiner struct {
 	url, token string
 	http       *http.Client
@@ -24,6 +24,12 @@ type Joiner struct {
 type JoinTarget struct {
 	Region string `json:"region"`
 	Name   string `json:"name"`
+	// Node is set for a node for everyone: its DNS name (empty: it uses its address) and the domains it serves.
+	Node *struct {
+		EndpointHost  string `json:"endpoint_host"`
+		TunnelDomain  string `json:"tunnel_domain"`
+		RuntimeDomain string `json:"runtime_domain"`
+	} `json:"node"`
 }
 
 // JoinRefused is the server's answer to a token or a machine it does not take; Message says what to do.

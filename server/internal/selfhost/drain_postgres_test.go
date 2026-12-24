@@ -111,7 +111,7 @@ func TestOwnerDrainMoveWakesMachines(t *testing.T) {
 	}
 	server := f.server(owner, "home-1", own.InstallationID)
 	off := false
-	if _, err := f.service.ChangeServer(ctx, owner, Scope{}, server, ServerChange{Tunnels: &off}); err != nil {
+	if _, err := f.service.ChangeServer(ctx, owner, Scope{}, server, ServerChange{Tunnels: &off}, false); err != nil {
 		t.Fatal(err)
 	}
 	if n := topics(); n != 1 {

@@ -3105,13 +3105,15 @@ type SelfhostJoinToken struct {
 	Region                string
 	Slug                  string
 	Name                  string
-	CreatedBy             string
+	CreatedBy             sql.NullString
 	CreatedAt             time.Time
 	ExpiresAt             time.Time
 	InstallationPublicKey []byte
 	ServerID              sql.NullString
 	UsedAt                sql.NullTime
 	Failure               string
+	OperatorID            sql.NullString
+	Ports                 []byte
 }
 
 type SelfhostNodeScope struct {
@@ -3183,9 +3185,19 @@ type SelfhostServerAccount struct {
 	CreatedAt   time.Time
 }
 
+type SelfhostServerScope struct {
+	ServerID    string
+	ScopeKind   string
+	ScopeID     string
+	RunsTunnels bool
+	RunsRelay   bool
+}
+
 type SelfhostShareCode struct {
 	CodeHash  []byte
 	ServerID  string
+	ScopeKind string
+	ScopeID   string
 	CreatedBy string
 	ExpiresAt time.Time
 }

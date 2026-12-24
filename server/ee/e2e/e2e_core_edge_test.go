@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
 // The edge half of TestE2ECore: a self-hosted installation (relay/selfhost, the supervisor pbh runs) with the real
@@ -47,7 +48,7 @@ func allocateE2EPorts(t *testing.T, host string, taken ...string) e2ePorts {
 			}
 		}
 	}
-	return e2ePorts{acme: next(), pebbleManagement: next(), listen: next(), tunnelTCP: next(), tunnelQUIC: next(), relayTCP: next(), relayQUIC: next()}
+	return e2ePorts{acme: next(), pebbleManagement: next(), listen: strconv.Itoa(edgeports.Claim), tunnelTCP: next(), tunnelQUIC: next(), relayTCP: next(), relayQUIC: next()}
 }
 
 // buildEdge builds the edge and relay binaries and the installation supervisor (relay/selfhost TestE2ESelfhostNode).
@@ -167,8 +168,8 @@ func (e *e2eCore) stopEdge() error {
 	}
 }
 
-// claimEdge enrolls the installation as the operator (Dashboard → Network → Add node) and waits until both of its
-// components report ready to the server.
+// claimEdge adds the installation as an admin does (admin panel, Regions, Add node): with the token of an install line, which pbh sends with
+// its address and code. It waits until both of its components report ready to the server.
 func (e *e2eCore) claimEdge() error {
 	var claim struct{ Code, Address string }
 	if err := waitFor(time.Minute, func() error {
@@ -180,8 +181,23 @@ func (e *e2eCore) claimEdge() error {
 	}); err != nil {
 		return err
 	}
-	body, _ := json.Marshal(map[string]string{"address": claim.Address, "code": claim.Code})
-	if _, err := e.operator(http.MethodPost, "/v1/admin/selfhost/enrollments", string(body), claim.Address); err != nil {
+	if _, err := e.operator(http.MethodPost, "/v1/admin/regions/e2e/create", `{"revision":0,"display_name":"E2E"}`, "e2e"); err != nil {
+		return err
+	}
+	raw, err := e.operator(http.MethodPost, "/v1/admin/selfhost/joins", `{"region":"e2e","id":"e2e-1","name":"e2e-edge"}`, "e2e")
+	if err != nil {
+		return err
+	}
+	var line struct{ Data struct{ Command string } }
+	if err := json.Unmarshal(raw, &line); err != nil {
+		return err
+	}
+	token := regexp.MustCompile(`PAPERBOAT_JOIN=(\S+)`).FindStringSubmatch(line.Data.Command)
+	if token == nil {
+		return errors.New("the install line carries no token")
+	}
+	body, _ := json.Marshal(map[string]string{"token": token[1], "address": claim.Address, "code": claim.Code})
+	if _, err := e.operator(http.MethodPost, "/v1/selfhost/join", string(body), ""); err != nil {
 		return err
 	}
 	return e.awaitEdgeReady()
@@ -189,29 +205,18 @@ func (e *e2eCore) claimEdge() error {
 
 func (e *e2eCore) awaitEdgeReady() error {
 	return waitFor(2*time.Minute, func() error {
-		raw, err := e.operator(http.MethodGet, "/v1/admin/selfhost/installations", "", "")
+		raw, err := e.operator(http.MethodGet, "/v1/admin/selfhost/servers", "", "")
 		if err != nil {
 			return err
 		}
 		var out struct {
-			Data struct {
-				Installations []struct {
-					Capability string
-					Ready      bool
-				}
-			}
+			Data []struct{ Tunnels, Relay struct{ Ready bool } }
 		}
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return err
 		}
-		ready := 0
-		for _, installation := range out.Data.Installations {
-			if installation.Ready {
-				ready++
-			}
-		}
-		if len(out.Data.Installations) != 2 || ready != 2 {
-			return fmt.Errorf("edge components: %s", lastBytes(string(raw), 400))
+		if len(out.Data) != 1 || !out.Data[0].Tunnels.Ready || !out.Data[0].Relay.Ready {
+			return fmt.Errorf("the edge's node: %s", lastBytes(string(raw), 400))
 		}
 		return nil
 	})

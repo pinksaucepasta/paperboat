@@ -421,6 +421,16 @@ func removeTx(ctx context.Context, tx *sql.Tx, id, actor string, authorizedScope
 	return revokeIneligible(ctx, tx, scope)
 }
 
+// lockAdmin keeps the admin who made the line of a node for everyone an admin until the node is stored, as lockTeamWrite does for a team.
+func lockAdmin(ctx context.Context, tx *sql.Tx, operator string) error {
+	var id string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM paperboat.operator_accounts WHERE id=$1 AND status='active' AND role='admin' FOR SHARE`, operator).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUnauthorized
+	}
+	return err
+}
+
 func lockTeamWrite(ctx context.Context, tx *sql.Tx, actor string, scope Scope) error {
 	if scope.Kind != "team" {
 		return nil

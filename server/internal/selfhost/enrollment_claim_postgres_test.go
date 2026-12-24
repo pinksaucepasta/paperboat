@@ -51,7 +51,7 @@ func newFakeClaimNode(t *testing.T, name string, components ...Component) *fakeC
 		t.Fatal(err)
 	}
 	template := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "fake-claim-node"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IPAddresses: []net.IP{net.ParseIP("93.184.216.35")}, DNSNames: []string{"nodenames-helsinki-1.nodes.example.test", "helsinki-1.nodes.example.test"}}
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IPAddresses: []net.IP{net.ParseIP("93.184.216.35"), net.ParseIP("93.184.216.37"), net.ParseIP("93.184.216.38")}, DNSNames: []string{"*.nodes.example.test"}}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &tlsKey.PublicKey, tlsKey)
 	if err != nil {
 		t.Fatal(err)

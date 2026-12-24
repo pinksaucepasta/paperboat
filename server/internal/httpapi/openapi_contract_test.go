@@ -35,30 +35,10 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 	}
 
 	// Routes are registered across many files (teams, inbox, policy, …), so scan every non-test source file.
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	extension, err := filepath.Glob("../../ee/routes/*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	files = append(files, extension...)
-	var lines []string
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		data, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines = append(lines, strings.Split(string(data), "\n")...)
-	}
 	registered := make(map[string]map[string]bool)
 	var prefixes [][2]string
-	for _, line := range lines {
-		match := registeredRoutePattern.FindStringSubmatch(line)
+	for _, line := range routerSource(t) {
+		match := registeredRoutePattern.FindStringSubmatch(line.text)
 		if match == nil {
 			continue
 		}
@@ -161,6 +141,9 @@ func TestEveryOpenAPIPathHasARoute(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, line := range routerSource(t) { // the routes that are registered under two prefixes
+		source.WriteString(line.text)
 	}
 	code := source.String()
 	for path, item := range doc.Paths {

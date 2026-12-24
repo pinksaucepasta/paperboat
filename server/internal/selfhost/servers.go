@@ -10,10 +10,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
-// A server is one machine a workspace added to one of its regions (selfhost_servers). It is always paired for both roles, each an
+// A server is one machine a workspace added to one of its regions, or an admin for everyone (scope global) (selfhost_servers). It is always paired for both roles, each an
 // installation with its own node; runs_tunnels and runs_relay say which of them pbh runs.
 
 var (
@@ -50,6 +51,8 @@ type Server struct {
 	UpdateRequired  string        `json:"update_required,omitempty"`
 	Update          *UpdateStatus `json:"update,omitempty"`
 	Ports           ServerPorts   `json:"ports"`
+	// NodeIDs are its nodes in the admin panel; only on a node for everyone.
+	NodeIDs []string `json:"node_ids,omitempty"`
 }
 
 // roleUntilSQL is when a drained node leaves service, NULL otherwise.
@@ -62,6 +65,7 @@ const serversSQL = `SELECT v.server_id,v.slug,v.name,v.region,v.address,v.create
  max(` + roleUntilSQL + `) FILTER (WHERE i.capability='tunnel'),max(` + roleUntilSQL + `) FILTER (WHERE i.capability='relay'),
  max(n.last_heartbeat_at),
  coalesce((array_agg(c.version ORDER BY n.last_heartbeat_at DESC NULLS LAST) FILTER (WHERE c.version<>''))[1],''),
+ CASE WHEN v.scope_kind='global' THEN to_jsonb(array_remove(array_agg(i.node_id ORDER BY i.capability DESC),NULL)) END,
  (SELECT to_jsonb(u) FROM paperboat.selfhost_update_requests u WHERE u.node_id=ANY(array_agg(i.node_id)) ORDER BY u.updated_at DESC LIMIT 1)
  FROM paperboat.selfhost_server_scopes a JOIN paperboat.selfhost_servers v ON v.server_id=a.server_id
  LEFT JOIN paperboat.selfhost_installations i ON i.server_id=v.server_id AND i.state='active'
@@ -71,8 +75,8 @@ const serversSQL = `SELECT v.server_id,v.slug,v.name,v.region,v.address,v.create
  GROUP BY v.server_id,a.runs_tunnels,a.runs_relay ORDER BY lower(v.name),v.server_id`
 
 // ListServers reads every server the scope has by name, whoever else has it too.
-func (s *Service) ListServers(ctx context.Context, actor string, scope Scope) ([]Server, error) {
-	scope, err := s.regionScope(ctx, actor, scope, false)
+func (s *Service) ListServers(ctx context.Context, actor string, scope Scope, operator bool) ([]Server, error) {
+	scope, err := s.nodeScope(ctx, actor, scope, false, operator)
 	if err != nil {
 		return nil, err
 	}
@@ -80,8 +84,8 @@ func (s *Service) ListServers(ctx context.Context, actor string, scope Scope) ([
 }
 
 // GetServer reads one server the scope has.
-func (s *Service) GetServer(ctx context.Context, actor string, scope Scope, id string) (Server, error) {
-	scope, err := s.serverScope(ctx, actor, scope, id, false)
+func (s *Service) GetServer(ctx context.Context, actor string, scope Scope, id string, operator bool) (Server, error) {
+	scope, err := s.serverScope(ctx, actor, scope, id, false, operator)
 	if err != nil {
 		return Server{}, err
 	}
@@ -108,12 +112,12 @@ func (s *Service) readServers(ctx context.Context, scope Scope, id string) (out 
 	out = []Server{}
 	for rows.Next() {
 		var v Server
-		var ports, update []byte
+		var ports, nodes, update []byte
 		var checked sql.NullTime
 		var checking, runsTunnels, runsRelay bool
 		var firewall string
 		if err = rows.Scan(&v.ServerID, &v.ID, &v.Name, &v.Region, &v.Address, &v.CreatedAt, &v.Tunnels.On, &v.Relay.On, &runsTunnels, &runsRelay, &ports, &firewall, &checked, &checking,
-			&v.Paired, &v.Tunnels.Ready, &v.Relay.Ready, &v.Tunnels.Until, &v.Relay.Until, &v.LastSeenAt, &v.Version, &update); err != nil {
+			&v.Paired, &v.Tunnels.Ready, &v.Relay.Ready, &v.Tunnels.Until, &v.Relay.Until, &v.LastSeenAt, &v.Version, &nodes, &update); err != nil {
 			return nil, err
 		}
 		seen := map[string]string{}
@@ -124,6 +128,11 @@ func (s *Service) readServers(ctx context.Context, scope Scope, id string) (out 
 		v.Ports.Checking = checking
 		if checked.Valid {
 			v.Ports.CheckedAt = &checked.Time
+		}
+		if len(nodes) != 0 {
+			if err = json.Unmarshal(nodes, &v.NodeIDs); err != nil {
+				return nil, err
+			}
 		}
 		if len(update) != 0 {
 			if err = json.Unmarshal(update, &v.Update); err != nil {
@@ -137,8 +146,8 @@ func (s *Service) readServers(ctx context.Context, scope Scope, id string) (out 
 
 // serverScope authorizes actor for scope, and scope for server id. Everyone who has a server may do the same with it. One that does not
 // exist and one the scope does not have answer alike.
-func (s *Service) serverScope(ctx context.Context, actor string, scope Scope, id string, write bool) (Scope, error) {
-	scope, err := s.regionScope(ctx, actor, scope, write)
+func (s *Service) serverScope(ctx context.Context, actor string, scope Scope, id string, write, operator bool) (Scope, error) {
+	scope, err := s.nodeScope(ctx, actor, scope, write, operator)
 	if err != nil {
 		return scope, err
 	}
@@ -174,14 +183,14 @@ func serverIDFree(ctx context.Context, tx *sql.Tx, scope Scope, slug, except str
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_server_scopes a JOIN paperboat.selfhost_servers v ON v.server_id=a.server_id
  WHERE a.scope_kind=$1 AND a.scope_id=$2 AND v.slug=$3 AND v.server_id<>$4)`, scope.Kind, scope.ID, slug, except).Scan(&taken)
 	if err == nil && taken {
-		err = &regionError{message: fmt.Sprintf("The ID %q is taken by another server. Choose another.", slug), base: ErrServerExists}
+		err = &regionError{message: fmt.Sprintf("The ID %q is taken by another node. Choose another.", slug), base: ErrServerExists}
 	}
 	return err
 }
 
 // ChangeServer renames a server or changes what it runs for scope.
-func (s *Service) ChangeServer(ctx context.Context, actor string, scope Scope, id string, change ServerChange) (Server, error) {
-	scope, err := s.serverScope(ctx, actor, scope, id, true)
+func (s *Service) ChangeServer(ctx context.Context, actor string, scope Scope, id string, change ServerChange, operator bool) (Server, error) {
+	scope, err := s.serverScope(ctx, actor, scope, id, true, operator)
 	if err != nil {
 		return Server{}, err
 	}
@@ -212,8 +221,10 @@ func (s *Service) ChangeServer(ctx context.Context, actor string, scope Scope, i
 			if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_servers SET slug=$2,name=$3 WHERE server_id=$1`, id, slug, name); err != nil {
 				return err
 			}
-			_, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET name=$2 WHERE server_id=$1`, id, name)
-			return err
+			if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET name=$2 WHERE server_id=$1`, id, name); err != nil || !operator {
+				return err
+			}
+			return audit.WriteSQLTx(ctx, tx, shareEvent("server.changed", id, name, actor, scope, audit.Changed(audit.Change{Field: "id", Before: now.ID, After: slug}, audit.Change{Field: "name", Before: now.Name, After: name})...))
 		})
 		if err != nil {
 			return Server{}, err
@@ -246,6 +257,11 @@ func (s *Service) setRoles(ctx context.Context, actor string, scope Scope, now S
 		return nil
 	}
 	return s.changeShare(ctx, actor, scope, now.ServerID, func(ctx context.Context, tx *db.Tx) ([]string, error) {
+		if scope.Kind == "global" {
+			if err := changeGlobalRoles(ctx, tx, now, changes); err != nil {
+				return nil, err
+			}
+		}
 		for _, update := range store {
 			if _, err := tx.Exec(ctx, update, now.ServerID, scope.Kind, scope.ID); err != nil {
 				return nil, err
@@ -258,12 +274,42 @@ func (s *Service) setRoles(ctx context.Context, actor string, scope Scope, now S
 	})
 }
 
+// changeGlobalRoles checks a change of what a node for everyone runs: its region's last serving edge stays on.
+func changeGlobalRoles(ctx context.Context, tx *db.Tx, of Server, changes []audit.Change) error {
+	for _, change := range changes {
+		var node string
+		err := tx.QueryRow(ctx, `SELECT node_id FROM paperboat.selfhost_installations WHERE server_id=$1 AND capability=$2 AND state='active'`, of.ServerID, change.Field).Scan(&node)
+		if errors.Is(err, sql.ErrNoRows) && of.Paired {
+			return &regionError{message: "This node was installed without that role. Remove it, then add it again.", base: ErrInvalid}
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrServerNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if change.Field == "tunnel" && change.After == false {
+			if err = nodedrain.RefuseLastServingEdge(ctx, tx, node); err != nil {
+				return err
+			}
+		}
+		// The panel's other buttons for this node were drawn before this change.
+		if _, err = tx.Exec(ctx, `UPDATE paperboat.control_tunnel_nodes SET operator_revision=operator_revision+1 WHERE id=$1`, node); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // RemoveServer takes a server out of scope. It goes on for the others who have it. With nobody left both roles stop, and the machine
-// stays paired and idle: only pbh uninstall on it ends that.
-func (s *Service) RemoveServer(ctx context.Context, actor string, scope Scope, id string) error {
-	scope, err := s.serverScope(ctx, actor, scope, id, true)
+// stays paired and idle: only pbh uninstall on it ends that. A node for everyone is nobody else's, and is removed itself.
+func (s *Service) RemoveServer(ctx context.Context, actor string, scope Scope, id string, operator bool) error {
+	scope, err := s.serverScope(ctx, actor, scope, id, true, operator)
 	if err != nil {
 		return err
+	}
+	if operator {
+		return s.removeGlobalServer(ctx, actor, scope, id)
 	}
 	return s.changeShare(ctx, actor, scope, id, func(ctx context.Context, tx *db.Tx) ([]string, error) {
 		var name string
@@ -290,12 +336,55 @@ func (s *Service) RemoveServer(ctx context.Context, actor string, scope Scope, i
 	})
 }
 
+func (s *Service) removeGlobalServer(ctx context.Context, actor string, scope Scope, id string) error {
+	return portTaken(s.withRegionTx(ctx, actor, scope, func(tx *sql.Tx) error {
+		if err := lockServerSQL(ctx, tx, id, scope); err != nil {
+			return err
+		}
+		var raw []byte
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(json_agg(id ORDER BY id),'[]') FROM paperboat.selfhost_installations WHERE server_id=$1 AND state='active'`, id).Scan(&raw); err != nil {
+			return err
+		}
+		var installations []string
+		if err := json.Unmarshal(raw, &installations); err != nil {
+			return err
+		}
+		if err := refuseLastServing(ctx, tx, id); err != nil {
+			return err
+		}
+		for _, installation := range installations {
+			if err := removeTx(ctx, tx, installation, actor, scope); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, id)
+		return err
+	}))
+}
+
+// refuseLastServing is nodedrain.RefuseLastServingEdge for a server that is about to go.
+func refuseLastServing(ctx context.Context, tx *sql.Tx, server string) error {
+	var node string
+	var last bool
+	err := tx.QueryRowContext(ctx, `SELECT node_id FROM paperboat.selfhost_installations WHERE server_id=$1 AND capability='tunnel' AND state='active'`, server).Scan(&node)
+	if err == nil {
+		err = tx.QueryRowContext(ctx, nodedrain.LastServingSQL, node).Scan(&last)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // no edge, or one that was never added completely
+	}
+	if err == nil && last {
+		err = nodedrain.ErrLastServingEdge
+	}
+	return err
+}
+
 // UpdateServer asks pbh on the server to update to target at its next check-in.
-func (s *Service) UpdateServer(ctx context.Context, actor string, scope Scope, id, target string) (Server, error) {
+func (s *Service) UpdateServer(ctx context.Context, actor string, scope Scope, id, target string, operator bool) (Server, error) {
 	if target == "" || len(target) > 64 {
 		return Server{}, ErrInvalid
 	}
-	scope, err := s.serverScope(ctx, actor, scope, id, true)
+	scope, err := s.serverScope(ctx, actor, scope, id, true, operator)
 	if err != nil {
 		return Server{}, err
 	}
@@ -321,8 +410,8 @@ type ServerRun struct {
 	CheckPorts bool `json:"check_ports"`
 }
 
-// serverRun reads what the server that node belongs to runs: a role that was turned off runs until its drain ends. nil: node is
-// Paperboat's own, which runs what it was installed with. The ports are checked once the roles are up, or after three minutes without.
+// serverRun reads what the server that node belongs to runs: a role that was turned off runs until its drain ends. nil: the node has
+// no server. The ports are checked once the roles are up, or after three minutes without.
 func (s *Service) serverRun(ctx context.Context, node string) (*ServerRun, error) {
 	var run ServerRun
 	err := s.database.SQL().QueryRowContext(ctx, `SELECT `+serverRunsTunnelsSQL+` OR coalesce(bool_or(i.capability='tunnel' AND n.drain_deadline>now()),false),

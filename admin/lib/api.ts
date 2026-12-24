@@ -71,7 +71,7 @@ export function useApiQuery<T>(key: QueryKey, path: string | null, refetchMs?: n
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string; support_reference?: string } }
 
 /** Send JSON through the relay (sign-in, MFA, operator actions); failures are ApiErrors with a reference. */
-export async function send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+export async function send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   let response: Response
   try {
     response = await fetch(`/api${path}`, {
@@ -103,7 +103,7 @@ export const post = <T>(path: string, body?: unknown) => send<T>("POST", path, b
 export type ActionHeaders = { target: string; reason?: string; note?: string; key: string }
 
 /** An operator write. The reason is percent-encoded, because a header holds only ASCII; the note travels in the body. */
-export const operatorAction = <T>(method: "POST" | "PUT" | "DELETE", path: string, h: ActionHeaders, body?: object) =>
+export const operatorAction = <T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, h: ActionHeaders, body?: object) =>
   send<T>(method, path, h.note ? { ...body, note: h.note } : body, {
     "operator-target": h.target,
     "idempotency-key": h.key,

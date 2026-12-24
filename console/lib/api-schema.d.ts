@@ -6202,7 +6202,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/selfhost/enrollments": {
+    "/v1/admin/selfhost/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the nodes for everyone
+         * @description Every server of the workspace by name, with what it runs and what the last port check saw.
+         */
+        get: operations["get_v1_admin_selfhost_servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/selfhost/servers/{serverID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one node for everyone
+         * @description An unknown server and one of another workspace answer alike.
+         */
+        get: operations["get_v1_admin_selfhost_servers_server_id"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove a node for everyone
+         * @description Removes the server and both its roles from the workspace at once. Refused with last_serving_edge when it would take away the last node that serves tunnels in a region that is turned on.
+         */
+        delete: operations["delete_v1_admin_selfhost_servers_server_id"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a node or switch what it runs
+         * @description Turning a role off moves its work to other servers first; the server stops it at until. pbh follows at its next check-in. Refused with last_serving_edge when it would take away the last node that serves tunnels in a region that is turned on.
+         */
+        patch: operations["patch_v1_admin_selfhost_servers_server_id"];
+        trace?: never;
+    };
+    "/v1/admin/selfhost/servers/{serverID}/update": {
         parameters: {
             query?: never;
             header?: never;
@@ -6212,17 +6260,37 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Operator-only: Enroll installed capabilities into an authorized personal or team scope
-         * @description Separate operator identity and staff role are required. Scope is forced global; ordinary account roles never authorize this route.
+         * Ask a node to update
+         * @description pbh on the server starts it at its next check-in.
          */
-        post: operations["post_v1_admin_selfhost_enrollments"];
+        post: operations["post_v1_admin_selfhost_servers_server_id_update"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/selfhost/installations": {
+    "/v1/admin/selfhost/servers/{serverID}/port-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the ports of a node from outside
+         * @description Connects to the server's public address on the ports of what it runs and stores what it saw; pbh does its part (the tunnel port range and the server's own firewall) within about a minute (ports.checking).
+         */
+        post: operations["post_v1_admin_selfhost_servers_server_id_port_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/selfhost/ports": {
         parameters: {
             query?: never;
             header?: never;
@@ -6230,10 +6298,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator-only: List our own relay and edge servers with observed readiness
-         * @description Separate operator identity and staff role are required. Never a customer's: theirs are under the account or the team; ordinary account roles never authorize this route. Stable ordering by name, capability, installation_id. Unknown or duplicate query parameters are rejected; workspace is not accepted. Filters precede paging.
+         * Read the ports a node needs
+         * @description The ports of a server that runs tunnels and a relay, before there is a server.
          */
-        get: operations["get_v1_admin_selfhost_installations"];
+        get: operations["get_v1_admin_selfhost_ports"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6242,7 +6310,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/selfhost/installations/{installationID}": {
+    "/v1/admin/selfhost/joins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the install line of a node for everyone
+         * @description The line installs pbh and adds the machine as a node of the region, for everyone. It carries a token for one node that is good for one hour; only its hash is stored, so the line cannot be read again. Whoever made it must still be an active admin when it is used.
+         */
+        post: operations["post_v1_admin_selfhost_joins"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/selfhost/joins/{joinID}": {
         parameters: {
             query?: never;
             header?: never;
@@ -6250,17 +6338,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read one currently authorized active installation
-         * @description Exact installation lookup; absent or currently invisible installations return404.
+         * Read how far adding a node is
+         * @description server_id is set once the node is added. While ports are closed the node stays out: failure says so and ports lists every port with its state.
          */
-        get: operations["get_v1_admin_selfhost_installation_id"];
+        get: operations["get_v1_admin_selfhost_joins_join_id"];
         put?: never;
         post?: never;
-        /**
-         * Operator-only: Retire an owned personal or team installation
-         * @description Separate operator identity and staff role are required. Scope is forced global; ordinary account roles never authorize this route.
-         */
-        delete: operations["delete_v1_admin_selfhost_installations_installation_id"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -9011,26 +9095,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/selfhost/installations/{installationID}/update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Ask a global node to update to the newest self-host release at its next check-in
-         * @description Separate operator identity and staff role are required. Scope is forced global; ordinary account roles never authorize this route.
-         */
-        post: operations["admin_post_selfhost_installation_update"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/selfhost/update/check": {
         parameters: {
             query?: never;
@@ -9119,43 +9183,6 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_transactional_mails_mail_id_redrive"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/selfhost/install-options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Install command parts and inbound firewall rules for a Paperboat-run node */
-        get: operations["get_admin_selfhost_install_options"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/selfhost/port-checks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Operator-only: Check that the control plane reaches a node's required inbound ports
-         * @description Same body as enrollments. Dials every required TCP/UDP port of the node's role on its public IPv4 and IPv6 addresses (the node must have been installed and be showing its claim code) and reports each result; it does not claim the node. POST /v1/admin/selfhost/enrollments runs the same check and refuses with 409 ports_unreachable.
-         */
-        post: operations["post_v1_admin_selfhost_port_checks"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14754,13 +14781,6 @@ export interface components {
             /** @description Team ID required for team. Account ID defaults to the signed-in actor. Global is operator-only. */
             id?: string;
         };
-        SelfhostEnrollment: {
-            /** @description Server IP/hostname with optional bootstrap port (default 7277); bracket IPv6 when supplying a port. */
-            address: string;
-            /** @description Expiring one-use certificate-pinned code from pbh selfhost code; generated locally without ownership scope. */
-            code: string;
-            scope?: components["schemas"]["SelfhostScope"];
-        };
         SelfhostRegion: {
             /** @description The region's slug: what servers, pbh install --region, workspace pairs and pools carry. It never changes. */
             id: string;
@@ -14782,11 +14802,6 @@ export interface components {
             /** @description Display name, 1 to 48 printable characters (surrounding spaces are trimmed). Unique within the scope without regard to case, counting each region without a stored name under its slug. */
             name: string;
             scope?: components["schemas"]["SelfhostScope"];
-        };
-        SelfhostInventoryEnvelope: {
-            data: {
-                installations: components["schemas"]["SelfhostInstallation"][];
-            };
         };
         SelfhostPlacement: {
             installation_id: string | null;
@@ -17004,42 +17019,6 @@ export interface components {
             mails: components["schemas"]["OperatorMailFailure"][];
             next_after?: string;
         };
-        SelfhostInboundRule: {
-            /** @enum {string} */
-            protocol: "tcp" | "udp";
-            /** @description A port or a low-high range. */
-            ports: string;
-        };
-        SelfhostInstallOptions: {
-            /** Format: uri */
-            installer_url: string;
-            /** @description The pbh release an install line gives the installer as PB_VERSION; absent when it takes the newest. */
-            version?: string;
-            /** @description Domain under which Paperboat names global nodes: a node's endpoint host must be <region>-<label>.<node_domain>. */
-            node_domain: string;
-            /** @description pbh install arguments a Paperboat-run global node needs, in order. */
-            server_flags: string[];
-            claim_port: number;
-            inbound: {
-                relay: components["schemas"]["SelfhostInboundRule"][];
-                edge: components["schemas"]["SelfhostInboundRule"][];
-                both: components["schemas"]["SelfhostInboundRule"][];
-            };
-        };
-        SelfhostPortCheck: {
-            /** @enum {string} */
-            protocol: "tcp" | "udp";
-            /** @description 0 for a whole address family: reachable true with a detail starting with none when the node has no usable public IPv6 address (optional, shown for information, the node then gets an A record only); detail says why. */
-            port: number;
-            /** @enum {string} */
-            family: "ipv4" | "ipv6";
-            reachable: boolean;
-            /** @description connected, refused, timeout, unreachable, ... or, on a port 0 row, why the node has no usable IPv6. */
-            detail: string;
-        };
-        SelfhostPortChecks: {
-            checks: components["schemas"]["SelfhostPortCheck"][];
-        };
         Flow: {
             id: string;
             /** Format: date-time */
@@ -17910,6 +17889,8 @@ export interface components {
             update_required?: string;
             update?: components["schemas"]["SelfhostUpdateStatus"];
             ports: components["schemas"]["SelfhostServerPorts"];
+            /** @description Its nodes, on a node for everyone only. */
+            node_ids?: string[];
         };
         SelfhostServerChange: {
             id?: string;
@@ -17927,6 +17908,7 @@ export interface components {
             failure?: string;
             /** @description The install line. Only in the answer that creates it. */
             command?: string;
+            ports?: components["schemas"]["SelfhostServerPorts"];
         };
         SelfhostJoinCreate: {
             region: string;
@@ -33068,63 +33050,9 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_admin_selfhost_enrollments: {
+    get_v1_admin_selfhost_servers: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact address for enrollment or installation ID for deletion. */
-                "Operator-Target": string;
-                /** @description Opaque audit reason reference. */
-                "Operator-Reason": string;
-                /** @description Stable key for retrying the exact mutation. */
-                "Idempotency-Key": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SelfhostEnrollment"];
-            };
-        };
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SelfhostInventoryEnvelope"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            410: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            502: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_v1_admin_selfhost_installations: {
-        parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
-                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
-                q?: string;
-                /** @description Only this region's installations, by its slug. */
-                region?: string;
-                capability?: "relay" | "tunnel";
-                enrollment_state?: "pending" | "enrolled";
-                /** @description Literal true or false; observed complete claim and live node readiness. */
-                ready?: boolean;
-                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
-                sort?: "name" | "newest";
-                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
-                cursor?: string;
-            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -33137,20 +33065,23 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"][];
+                    };
                 };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
-    get_v1_admin_selfhost_installation_id: {
+    get_v1_admin_selfhost_servers_server_id: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                installationID: string;
+                serverID: string;
             };
             cookie?: never;
         };
@@ -33163,7 +33094,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SelfhostInstallation"];
+                        data: components["schemas"]["SelfhostServer"];
                     };
                 };
             };
@@ -33171,40 +33102,252 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
-    delete_v1_admin_selfhost_installations_installation_id: {
+    delete_v1_admin_selfhost_servers_server_id: {
         parameters: {
             query?: never;
             header: {
-                /** @description Exact address for enrollment or installation ID for deletion. */
+                /** @description The region of a new node, otherwise the server ID. */
                 "Operator-Target": string;
-                /** @description Opaque audit reason reference. */
-                "Operator-Reason": string;
-                /** @description Stable key for retrying the exact mutation. */
                 "Idempotency-Key": string;
+                /** @description Why, in plain words, percent-encoded. */
+                "Operator-Reason": string;
             };
             path: {
-                installationID: string;
+                serverID: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Operation completed in a data envelope. */
+            /** @description Result in a data envelope. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: Record<string, never>;
+                    };
+                };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
-            410: components["responses"]["Error"];
             429: components["responses"]["Error"];
-            502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    patch_v1_admin_selfhost_servers_server_id: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The region of a new node, otherwise the server ID. */
+                "Operator-Target": string;
+                "Idempotency-Key": string;
+                /** @description Why, in plain words, percent-encoded. */
+                "Operator-Reason"?: string;
+            };
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfhostServerChange"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_selfhost_servers_server_id_update: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The region of a new node, otherwise the server ID. */
+                "Operator-Target": string;
+                "Idempotency-Key": string;
+                /** @description Why, in plain words, percent-encoded. */
+                "Operator-Reason"?: string;
+            };
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_selfhost_servers_server_id_port_check: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The region of a new node, otherwise the server ID. */
+                "Operator-Target": string;
+                "Idempotency-Key": string;
+                /** @description Why, in plain words, percent-encoded. */
+                "Operator-Reason"?: string;
+            };
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_selfhost_ports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServerPort"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_selfhost_joins: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The region of a new node, otherwise the server ID. */
+                "Operator-Target": string;
+                "Idempotency-Key": string;
+                /** @description Why, in plain words, percent-encoded. */
+                "Operator-Reason"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfhostJoinCreate"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostJoin"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_selfhost_joins_join_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                joinID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostJoin"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -40056,42 +40199,6 @@ export interface operations {
             };
         };
     };
-    admin_post_selfhost_installation_update: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Exact address for enrollment or installation ID for deletion. */
-                "Operator-Target": string;
-                /** @description Opaque audit reason reference. */
-                "Operator-Reason": string;
-                /** @description Stable key for retrying the exact mutation. */
-                "Idempotency-Key": string;
-            };
-            path: {
-                installationID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The update request in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SelfhostUpdateStatus"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     selfhost_update_check: {
         parameters: {
             query?: never;
@@ -40336,72 +40443,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-        };
-    };
-    get_admin_selfhost_install_options: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Installer URL, server flags and per-role inbound rules from server configuration. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SelfhostInstallOptions"];
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_admin_selfhost_port_checks: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Exact address for enrollment or installation ID for deletion. */
-                "Operator-Target": string;
-                /** @description Opaque audit reason reference. */
-                "Operator-Reason": string;
-                /** @description Stable key for retrying the exact mutation. */
-                "Idempotency-Key": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SelfhostEnrollment"];
-            };
-        };
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SelfhostPortChecks"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            410: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            502: components["responses"]["Error"];
-            503: components["responses"]["Error"];
         };
     };
     list_team_inbox_manifest_grants: {
@@ -44306,6 +44347,13 @@ export interface operations {
                         data: {
                             region?: string;
                             name?: string;
+                            /** @description What else a node for everyone is set up with; absent on a workspace's own server. */
+                            node?: {
+                                endpoint_host?: string;
+                                preview_domain?: string;
+                                tunnel_domain?: string;
+                                runtime_domain?: string;
+                            };
                         };
                     };
                 };

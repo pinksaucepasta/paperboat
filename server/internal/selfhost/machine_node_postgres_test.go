@@ -73,6 +73,15 @@ func TestAMachineHasOneNodeOnPostgres(t *testing.T) {
 	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT min(name) FROM paperboat.selfhost_installations WHERE installation_public_key=$1`, []byte(key)).Scan(&name); err != nil || name != "rack 1" {
 		t.Fatalf("the node is called %q: %v", name, err)
 	}
+	servers := func() (n int) {
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.selfhost_servers WHERE scope_kind='global' AND name='rack 1' AND region=$1 AND address=$2`, region, address).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if servers() != 1 {
+		t.Fatalf("the panel shows it %d times", servers())
+	}
 	second := newFakeClaimNode(t, "a second node", fakeRelay(region), fakeEdge(region))
 	if err := f.claimMachine(id, second); !refusedJoin(err) || f.activeNodes(second) != 0 || f.activeNodes(node) != 2 {
 		t.Fatalf("a second node: %v", err)
@@ -92,7 +101,7 @@ func TestAMachineHasOneNodeOnPostgres(t *testing.T) {
 	if err := f.service.RemoveMachine(t.Context(), operator, id); err != nil {
 		t.Fatal(err)
 	}
-	if f.activeNodes(node) != 0 {
+	if f.activeNodes(node) != 0 || servers() != 0 {
 		t.Fatal("the node outlived its machine")
 	}
 	if err := f.claimMachine(id, second); !errors.Is(err, ErrMachineNotFound) || f.activeNodes(second) != 0 {

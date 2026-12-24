@@ -78,6 +78,7 @@ PAPERBOAT_PARTS=server
 PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_OPERATOR_EMAIL=ops@$domain
+PAPERBOAT_ADDRESS=$(hostname -I | awk '{print $1}')
 PAPERBOAT_DATABASE_DSN_FILE=$work/secrets/db
 PAPERBOAT_WORKOS_CLIENT_ID=client_rehearsal
 PAPERBOAT_WORKOS_API_KEY_FILE=$work/secrets/workos
@@ -114,8 +115,34 @@ inside 'install -D -m 0755 /tmp/pbh /usr/local/lib/paperboat-selfhost/pbh && ins
 docker save rehearsal-relay:old rehearsal-relay:new rehearsal-edge:old rehearsal-edge:new | docker exec -i rh-india docker load >/dev/null
 [ "$(ssh rh-india "docker image inspect -f '{{.Id}}' rehearsal-relay:old rehearsal-relay:new rehearsal-edge:old rehearsal-edge:new")" = "$(printf '%s\n' "$relay_old" "$relay_new" "$edge_old" "$edge_new")" ] ||
   fail "India's Docker gives the loaded images other IDs"
-ssh rh-india "pbh install --both --endpoint-host $india_ip --relay-image $relay_old --edge-image $edge_old" > india-install.log 2>&1 ||
-  { tail -30 india-install.log; fail "pbh install --both on India"; }
+# A node is only installed with an install line. This stand-in server says where the line's node goes and then does not add it, which leaves
+# what the rehearsal needs: an installed node.
+line_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' rh-india)
+openssl req -x509 -newkey rsa:2048 -nodes -keyout line.key -out line.crt -days 2 -subj /CN=rehearsal -addext "subjectAltName=IP:$line_ip" 2>/dev/null
+cat > line.py <<'PY'
+import http.server, json, ssl, sys
+class Line(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        refused = "address" in asked
+        body = {"error": {"code": "join_refused", "message": "the stand-in adds nothing"}} if refused else {"data": {"region": "india", "name": "India"}}
+        self.send_response(409 if refused else 200)
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+server = http.server.ThreadingHTTPServer((sys.argv[1], 8444), Line)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain("line.crt", "line.key")
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
+PY
+python3 -I line.py "$line_ip" > line.log 2>&1 &
+line_server=$!
+docker cp line.crt rh-india:/tmp/line.crt
+inside '(umask 077; echo pbj_rehearsal > /tmp/line)'
+ssh rh-india "pbh install --api https://$line_ip:8444 --join-file /tmp/line --control-ca /tmp/line.crt --endpoint-host $india_ip --relay-image $relay_old --edge-image $edge_old" > india-install.log 2>&1 || true
+grep -q 'the stand-in adds nothing' india-install.log && ssh rh-india 'systemctl is-active --quiet paperboat-selfhost.service' ||
+  { tail -30 india-install.log line.log; fail "pbh install on India"; }
+kill "$line_server"
 # An unclaimed node runs no relay or edge container yet (the claim starts them): pbh's images.json is what it runs.
 india_read="python3 -c \"import json; d = json.load(open('/var/lib/paperboat-selfhost/images.json')); print('india-relay', d['relay']); print('india-edge', d['tunnel'])\""
 india_images() { ssh rh-india "$india_read"; }

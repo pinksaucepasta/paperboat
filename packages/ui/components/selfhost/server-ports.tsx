@@ -1,11 +1,11 @@
 "use client"
 
 import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { checkPorts, closedPorts, refreshNetwork, ufwLine, type scopeOf, type Server, type ServerPort } from "@/lib/network"
+import { useMutation } from "@tanstack/react-query"
+import { closedPorts, ufwLine, type Selfhost, type Server, type ServerPort, type ServerPorts } from "@/lib/selfhost"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
-import { PanelSection } from "@/components/services/panel-section"
+import { PanelSection } from "@/components/panel-section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -15,10 +15,10 @@ const uses: Record<ServerPort["use"], string> = {
   https: "Tunnels in a browser",
   http3: "Tunnels in a browser, faster",
   http: "Sends http:// to https://",
-  carrier: "Your computers’ tunnels",
+  carrier: "Tunnels from computers",
   tcp_tunnels: "TCP tunnels",
   udp_tunnels: "UDP tunnels",
-  relay: "Your computers’ relay",
+  relay: "Relay for computers",
   relay_address: "Finds direct connections",
   relay_web: "Relay, where only 443 gets out",
 }
@@ -57,7 +57,8 @@ export function PortTable({
       <tbody className="divide-y divide-divider border-b border-divider">
         {ports.map((port) => {
           // "optional" is said only where it matters: a port that is not open.
-          const use = `${uses[port.use]}${checked && port.optional && port.state !== "open" ? ", optional" : ""}`
+          const what = uses[port.use]
+          const use = `${what}${checked && port.optional && port.state !== "open" ? ", optional" : ""}`
           return (
             <tr key={portName(port)} className="[&>td]:py-1 [&>td]:pr-3 [&>td]:align-top" data-port={portName(port)}>
               <td>
@@ -96,16 +97,35 @@ export function PortTable({
   )
 }
 
-/** A server's ports as the last check from outside saw them, who has to open the closed ones, and Check again. */
-export function ServerPortsSection({ scope, server, manage }: { scope: ReturnType<typeof scopeOf>; server: Server; manage: boolean }) {
-  const queryClient = useQueryClient()
-  const { rules, checked_at, checking, firewall } = server.ports
-  const check = useMutation({
-    mutationFn: () => checkPorts(scope, server),
-    onSuccess: () => refreshNetwork(queryClient),
-  })
+/** Who has to open the closed ports, and the line that does it on the server itself. */
+export function ClosedPorts({ ports }: { ports: ServerPorts }) {
+  const { rules, firewall } = ports
   const closed = rules.filter((port) => port.state === "closed")
+  if (closed.length === 0) return null
   const names = listed(closed.map(portName))
+  const them = closed.length > 1 ? "them" : "it"
+  return (
+    <div className="flex flex-col gap-2" data-closed>
+      <p>
+        {firewall
+          ? `This node’s own firewall (${firewall}) blocks ${names}. Run this on the node:`
+          : `This node lets ${names} in, so your cloud provider’s firewall blocks ${them}. Allow ${them} there from any address (security group or firewall rules).`}
+      </p>
+      {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "sudo pbh install"} />}
+      {closedPorts(rules).length === 0 && (
+        <p className="text-muted-foreground">
+          Optional: the node works without {them}.
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** A server's ports as the last check from outside saw them, who has to open the closed ones, and Check again. */
+export function ServerPortsSection({ source, server }: { source: Selfhost; server: Server }) {
+  const { rules, checked_at, checking } = server.ports
+  const check = useMutation({ mutationFn: () => source.checkPorts(server), onSuccess: source.refresh })
+  const closed = rules.filter((port) => port.state === "closed")
   return (
     <PanelSection title="Ports">
       <div className="flex min-h-8 items-center justify-between gap-4">
@@ -121,7 +141,7 @@ export function ServerPortsSection({ scope, server, manage }: { scope: ReturnTyp
             "Not checked yet"
           )}
         </p>
-        <Button variant="secondary" size="lg" disabled={check.isPending || !manage} onClick={() => check.mutate()}>
+        <Button variant="secondary" size="lg" disabled={check.isPending || !source.manage} onClick={() => check.mutate()}>
           Check again
         </Button>
       </div>
@@ -130,21 +150,7 @@ export function ServerPortsSection({ scope, server, manage }: { scope: ReturnTyp
           <ErrorMessage error={check.error} />
         </p>
       )}
-      {closed.length > 0 && (
-        <div className="flex flex-col gap-2" data-closed>
-          <p>
-            {firewall
-              ? `This node’s own firewall (${firewall}) blocks ${names}. Run this on the node:`
-              : `This node lets ${names} in, so your cloud provider’s firewall blocks ${closed.length > 1 ? "them" : "it"}. Allow ${closed.length > 1 ? "them" : "it"} there from any address (security group or firewall rules).`}
-          </p>
-          {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "sudo pbh install"} />}
-          {closedPorts(rules).length === 0 && (
-            <p className="text-muted-foreground">
-              Optional: the server works without {closed.length > 1 ? "them" : "it"}.
-            </p>
-          )}
-        </div>
-      )}
+      <ClosedPorts ports={server.ports} />
       <PortTable ports={rules} checked checking={checking || check.isPending} />
     </PanelSection>
   )

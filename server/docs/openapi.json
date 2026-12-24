@@ -13561,32 +13561,6 @@
           }
         }
       },
-      "SelfhostEnrollment": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "address",
-          "code"
-        ],
-        "properties": {
-          "address": {
-            "type": "string",
-            "maxLength": 300,
-            "description": "Server IP/hostname with optional bootstrap port (default 7277); bracket IPv6 when supplying a port."
-          },
-          "code": {
-            "type": "string",
-            "writeOnly": true,
-            "description": "Expiring one-use certificate-pinned code from pbh selfhost code; generated locally without ownership scope.",
-            "minLength": 92,
-            "maxLength": 92,
-            "pattern": "^pbh1\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{43}$"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/SelfhostScope"
-          }
-        }
-      },
       "SelfhostRegion": {
         "type": "object",
         "additionalProperties": false,
@@ -13657,29 +13631,6 @@
           },
           "scope": {
             "$ref": "#/components/schemas/SelfhostScope"
-          }
-        }
-      },
-      "SelfhostInventoryEnvelope": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "type": "object",
-            "required": [
-              "installations"
-            ],
-            "properties": {
-              "installations": {
-                "type": "array",
-                "maxItems": 256,
-                "items": {
-                  "$ref": "#/components/schemas/SelfhostInstallation"
-                }
-              }
-            }
           }
         }
       },
@@ -21523,145 +21474,6 @@
           }
         }
       },
-      "SelfhostInboundRule": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "protocol",
-          "ports"
-        ],
-        "properties": {
-          "protocol": {
-            "type": "string",
-            "enum": [
-              "tcp",
-              "udp"
-            ]
-          },
-          "ports": {
-            "type": "string",
-            "description": "A port or a low-high range.",
-            "pattern": "^[0-9]+(-[0-9]+)?$"
-          }
-        }
-      },
-      "SelfhostInstallOptions": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "installer_url",
-          "node_domain",
-          "server_flags",
-          "claim_port",
-          "inbound"
-        ],
-        "properties": {
-          "installer_url": {
-            "type": "string",
-            "format": "uri"
-          },
-          "version": {
-            "type": "string",
-            "description": "The pbh release an install line gives the installer as PB_VERSION; absent when it takes the newest."
-          },
-          "node_domain": {
-            "type": "string",
-            "description": "Domain under which Paperboat names global nodes: a node's endpoint host must be <region>-<label>.<node_domain>."
-          },
-          "server_flags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "pbh install arguments a Paperboat-run global node needs, in order."
-          },
-          "claim_port": {
-            "type": "integer"
-          },
-          "inbound": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "relay",
-              "edge",
-              "both"
-            ],
-            "properties": {
-              "relay": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SelfhostInboundRule"
-                }
-              },
-              "edge": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SelfhostInboundRule"
-                }
-              },
-              "both": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SelfhostInboundRule"
-                }
-              }
-            }
-          }
-        }
-      },
-      "SelfhostPortCheck": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "protocol",
-          "port",
-          "family",
-          "reachable",
-          "detail"
-        ],
-        "properties": {
-          "protocol": {
-            "type": "string",
-            "enum": [
-              "tcp",
-              "udp"
-            ]
-          },
-          "port": {
-            "type": "integer",
-            "description": "0 for a whole address family: reachable true with a detail starting with none when the node has no usable public IPv6 address (optional, shown for information, the node then gets an A record only); detail says why."
-          },
-          "family": {
-            "type": "string",
-            "enum": [
-              "ipv4",
-              "ipv6"
-            ]
-          },
-          "reachable": {
-            "type": "boolean"
-          },
-          "detail": {
-            "type": "string",
-            "description": "connected, refused, timeout, unreachable, ... or, on a port 0 row, why the node has no usable IPv6."
-          }
-        }
-      },
-      "SelfhostPortChecks": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "checks"
-        ],
-        "properties": {
-          "checks": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SelfhostPortCheck"
-            }
-          }
-        }
-      },
       "Flow": {
         "type": "object",
         "additionalProperties": false,
@@ -24705,6 +24517,15 @@
           },
           "ports": {
             "$ref": "#/components/schemas/SelfhostServerPorts"
+          },
+          "node_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "maxItems": 2,
+            "description": "Its nodes, on a node for everyone only."
           }
         }
       },
@@ -24761,6 +24582,9 @@
           "command": {
             "type": "string",
             "description": "The install line. Only in the answer that creates it."
+          },
+          "ports": {
+            "$ref": "#/components/schemas/SelfhostServerPorts"
           }
         }
       },
@@ -53640,6 +53464,706 @@
         "description": "Removes the stored region. 409 region_in_use (the message says what to do) while any server of the scope is enrolled in it (remove it, or drain and remove it, first) or a workspace's pair names it (switch the pair's regions first). Serialized with enrollment, so a server cannot join while the region is removed. 404 region_not_found."
       }
     },
+    "/v1/admin/selfhost/servers": {
+      "get": {
+        "operationId": "get_v1_admin_selfhost_servers",
+        "summary": "List the nodes for everyone",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "maxItems": 256,
+                      "items": {
+                        "$ref": "#/components/schemas/SelfhostServer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Every server of the workspace by name, with what it runs and what the last port check saw.",
+        "x-operator-capability": "operations"
+      }
+    },
+    "/v1/admin/selfhost/servers/{serverID}": {
+      "get": {
+        "operationId": "get_v1_admin_selfhost_servers_server_id",
+        "summary": "Read one node for everyone",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "An unknown server and one of another workspace answer alike.",
+        "x-operator-capability": "operations"
+      },
+      "patch": {
+        "operationId": "patch_v1_admin_selfhost_servers_server_id",
+        "summary": "Rename a node or switch what it runs",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "description": "The region of a new node, otherwise the server ID."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "description": "Why, in plain words, percent-encoded."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Turning a role off moves its work to other servers first; the server stops it at until. pbh follows at its next check-in. Refused with last_serving_edge when it would take away the last node that serves tunnels in a region that is turned on.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfhostServerChange"
+              }
+            }
+          }
+        },
+        "x-operator-capability": "admin"
+      },
+      "delete": {
+        "operationId": "delete_v1_admin_selfhost_servers_server_id",
+        "summary": "Remove a node for everyone",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "description": "The region of a new node, otherwise the server ID."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "description": "Why, in plain words, percent-encoded."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Removes the server and both its roles from the workspace at once. Refused with last_serving_edge when it would take away the last node that serves tunnels in a region that is turned on.",
+        "x-operator-capability": "admin"
+      }
+    },
+    "/v1/admin/selfhost/servers/{serverID}/update": {
+      "post": {
+        "operationId": "post_v1_admin_selfhost_servers_server_id_update",
+        "summary": "Ask a node to update",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "description": "The region of a new node, otherwise the server ID."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "description": "Why, in plain words, percent-encoded."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "pbh on the server starts it at its next check-in.",
+        "x-operator-capability": "admin"
+      }
+    },
+    "/v1/admin/selfhost/servers/{serverID}/port-check": {
+      "post": {
+        "operationId": "post_v1_admin_selfhost_servers_server_id_port_check",
+        "summary": "Check the ports of a node from outside",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "description": "The region of a new node, otherwise the server ID."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "description": "Why, in plain words, percent-encoded."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Connects to the server's public address on the ports of what it runs and stores what it saw; pbh does its part (the tunnel port range and the server's own firewall) within about a minute (ports.checking).",
+        "x-operator-capability": "admin"
+      }
+    },
+    "/v1/admin/selfhost/ports": {
+      "get": {
+        "operationId": "get_v1_admin_selfhost_ports",
+        "summary": "Read the ports a node needs",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "$ref": "#/components/schemas/SelfhostServerPort"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "The ports of a server that runs tunnels and a relay, before there is a server.",
+        "parameters": [],
+        "x-operator-capability": "operations"
+      }
+    },
+    "/v1/admin/selfhost/joins": {
+      "post": {
+        "operationId": "post_v1_admin_selfhost_joins",
+        "summary": "Make the install line of a node for everyone",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "description": "The region of a new node, otherwise the server ID."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "description": "Why, in plain words, percent-encoded."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostJoin"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "The line installs pbh and adds the machine as a node of the region, for everyone. It carries a token for one node that is good for one hour; only its hash is stored, so the line cannot be read again. Whoever made it must still be an active admin when it is used.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfhostJoinCreate"
+              }
+            }
+          }
+        },
+        "x-operator-capability": "admin"
+      }
+    },
+    "/v1/admin/selfhost/joins/{joinID}": {
+      "get": {
+        "operationId": "get_v1_admin_selfhost_joins_join_id",
+        "summary": "Read how far adding a node is",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "joinID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostJoin"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "server_id is set once the node is added. While ports are closed the node stays out: failure says so and ports lists every port with its state.",
+        "x-operator-capability": "operations"
+      }
+    },
     "/v1/selfhost/placements/tunnel/{tunnelID}": {
       "get": {
         "operationId": "get_v1_selfhost_placements_tunnel_tunnel_id",
@@ -53788,364 +54312,6 @@
             }
           }
         }
-      }
-    },
-    "/v1/admin/selfhost/enrollments": {
-      "post": {
-        "operationId": "post_v1_admin_selfhost_enrollments",
-        "summary": "Operator-only: Enroll installed capabilities into an authorized personal or team scope",
-        "security": [
-          {
-            "operatorCookie": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 300
-            },
-            "description": "Exact address for enrollment or installation ID for deletion."
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            },
-            "description": "Opaque audit reason reference."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            },
-            "description": "Stable key for retrying the exact mutation."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Result in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SelfhostInventoryEnvelope"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "410": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Separate operator identity and staff role are required. Scope is forced global; ordinary account roles never authorize this route.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SelfhostEnrollment"
-              }
-            }
-          }
-        },
-        "x-operator-capability": "admin"
-      }
-    },
-    "/v1/admin/selfhost/installations": {
-      "get": {
-        "operationId": "get_v1_admin_selfhost_installations",
-        "summary": "Operator-only: List our own relay and edge servers with observed readiness",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Result in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SelfhostInventoryPageEnvelope"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 50
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "default": 0
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "description": "Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL."
-          },
-          {
-            "name": "region",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            },
-            "description": "Only this region's installations, by its slug."
-          },
-          {
-            "name": "capability",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "relay",
-                "tunnel"
-              ]
-            }
-          },
-          {
-            "name": "enrollment_state",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "pending",
-                "enrolled"
-              ]
-            }
-          },
-          {
-            "name": "ready",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            },
-            "description": "Literal true or false; observed complete claim and live node readiness."
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "name",
-                "newest"
-              ],
-              "default": "name"
-            },
-            "description": "name: by name, then capability and id. newest: the most recently created installation first."
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 512
-            },
-            "description": "Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset."
-          }
-        ],
-        "description": "Separate operator identity and staff role are required. Never a customer's: theirs are under the account or the team; ordinary account roles never authorize this route. Stable ordering by name, capability, installation_id. Unknown or duplicate query parameters are rejected; workspace is not accepted. Filters precede paging.",
-        "x-operator-capability": "operations"
-      }
-    },
-    "/v1/admin/selfhost/installations/{installationID}": {
-      "delete": {
-        "operationId": "delete_v1_admin_selfhost_installations_installation_id",
-        "summary": "Operator-only: Retire an owned personal or team installation",
-        "security": [
-          {
-            "operatorCookie": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 300
-            },
-            "description": "Exact address for enrollment or installation ID for deletion."
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            },
-            "description": "Opaque audit reason reference."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            },
-            "description": "Stable key for retrying the exact mutation."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Operation completed in a data envelope."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "410": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Separate operator identity and staff role are required. Scope is forced global; ordinary account roles never authorize this route.",
-        "x-operator-capability": "admin"
-      },
-      "get": {
-        "operationId": "get_v1_admin_selfhost_installation_id",
-        "summary": "Read one currently authorized active installation",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Result in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SelfhostInstallation"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "description": "Exact installation lookup; absent or currently invisible installations return404.",
-        "x-operator-capability": "operations"
       }
     },
     "/selfhost/address": {
@@ -55169,7 +55335,7 @@
         },
         "responses": {
           "204": {
-            "description": "Cancelled; a consumed grant\u2019s client session is revoked."
+            "description": "Cancelled; a consumed grant’s client session is revoked."
           },
           "400": {
             "description": "Invalid client or device code."
@@ -58477,7 +58643,7 @@
             }
           }
         },
-        "description": "Paid workspaces only. Integer quantity 1..product.max_quantity buys quantity \u00d7 unit_bytes (100 GB each). Extra bandwidth belongs to the allowance month it is bought in (a monthly plan: it ends with the plan renewal; unused bytes are gone then) and is consumed after the plan allowance. Checkout uses the exact quantity and verified unit price; only signed provider-confirmed paid events credit the workspace once. Requires Idempotency-Key and configured-origin return URLs. invalid_quantity rejects missing/zero/over-limit quantity."
+        "description": "Paid workspaces only. Integer quantity 1..product.max_quantity buys quantity × unit_bytes (100 GB each). Extra bandwidth belongs to the allowance month it is bought in (a monthly plan: it ends with the plan renewal; unused bytes are gone then) and is consumed after the plan allowance. Checkout uses the exact quantity and verified unit price; only signed provider-confirmed paid events credit the workspace once. Requires Idempotency-Key and configured-origin return URLs. invalid_quantity rejects missing/zero/over-limit quantity."
       }
     },
     "/v1/billing/workspaces/teams/{team_id}/topups": {
@@ -58557,7 +58723,7 @@
             }
           }
         },
-        "description": "Paid workspaces only. Integer quantity 1..product.max_quantity buys quantity \u00d7 unit_bytes (100 GB each). Extra bandwidth belongs to the allowance month it is bought in (a monthly plan: it ends with the plan renewal; unused bytes are gone then) and is consumed after the plan allowance. Checkout uses the exact quantity and verified unit price; only signed provider-confirmed paid events credit the workspace once. Requires Idempotency-Key and configured-origin return URLs. invalid_quantity rejects missing/zero/over-limit quantity."
+        "description": "Paid workspaces only. Integer quantity 1..product.max_quantity buys quantity × unit_bytes (100 GB each). Extra bandwidth belongs to the allowance month it is bought in (a monthly plan: it ends with the plan renewal; unused bytes are gone then) and is consumed after the plan allowance. Checkout uses the exact quantity and verified unit price; only signed provider-confirmed paid events credit the workspace once. Requires Idempotency-Key and configured-origin return URLs. invalid_quantity rejects missing/zero/over-limit quantity."
       }
     },
     "/v1/teams/{team_id}/invitations/{invitation_id}/resend": {
@@ -62118,7 +62284,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "The bearer is an API token (pbat_\u2026). The session ends when the token is revoked or expires; a scoped token's session is held to the scope."
+        "description": "The bearer is an API token (pbat_…). The session ends when the token is revoked or expires; a scoped token's session is held to the scope."
       }
     },
     "/v1/github/native-links/{link_id}/review": {
@@ -67949,96 +68115,6 @@
         }
       }
     },
-    "/v1/admin/selfhost/installations/{installationID}/update": {
-      "post": {
-        "operationId": "admin_post_selfhost_installation_update",
-        "summary": "Ask a global node to update to the newest self-host release at its next check-in",
-        "security": [
-          {
-            "operatorCookie": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 300
-            },
-            "description": "Exact address for enrollment or installation ID for deletion."
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            },
-            "description": "Opaque audit reason reference."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            },
-            "description": "Stable key for retrying the exact mutation."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The update request in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SelfhostUpdateStatus"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Separate operator identity and staff role are required. Scope is forced global; ordinary account roles never authorize this route.",
-        "x-operator-capability": "admin"
-      }
-    },
     "/v1/selfhost/update/check": {
       "post": {
         "operationId": "selfhost_update_check",
@@ -68756,149 +68832,6 @@
         "operationId": "post_v1_admin_transactional_mails_mail_id_redrive",
         "x-operator-capability": "operations",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result."
-      }
-    },
-    "/v1/admin/selfhost/install-options": {
-      "get": {
-        "operationId": "get_admin_selfhost_install_options",
-        "summary": "Install command parts and inbound firewall rules for a Paperboat-run node",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "responses": {
-          "200": {
-            "description": "Installer URL, server flags and per-role inbound rules from server configuration.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SelfhostInstallOptions"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/admin/selfhost/port-checks": {
-      "post": {
-        "operationId": "post_v1_admin_selfhost_port_checks",
-        "summary": "Operator-only: Check that the control plane reaches a node's required inbound ports",
-        "security": [
-          {
-            "operatorCookie": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 300
-            },
-            "description": "Exact address for enrollment or installation ID for deletion."
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            },
-            "description": "Opaque audit reason reference."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            },
-            "description": "Stable key for retrying the exact mutation."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Result in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SelfhostPortChecks"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "410": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Same body as enrollments. Dials every required TCP/UDP port of the node's role on its public IPv4 and IPv6 addresses (the node must have been installed and be showing its claim code) and reports each result; it does not claim the node. POST /v1/admin/selfhost/enrollments runs the same check and refuses with 409 ports_unreachable.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SelfhostEnrollment"
-              }
-            }
-          }
-        },
-        "x-operator-capability": "admin"
       }
     },
     "/v1/team-inbox/manifest-grants": {
@@ -76405,6 +76338,22 @@
                         },
                         "name": {
                           "type": "string"
+                        },
+                        "node": {
+                          "type": "object",
+                          "description": "What else a node for everyone is set up with; absent on a workspace's own server.",
+                          "properties": {
+                            "endpoint_host": {
+                              "type": "string"
+                            },
+                            "tunnel_domain": {
+                              "type": "string"
+                            },
+                            "runtime_domain": {
+                              "type": "string"
+                            }
+                          },
+                          "required": []
                         }
                       }
                     }
@@ -76683,7 +76632,7 @@
       "get": {
         "operationId": "get_v1_auth_agent_requests_request_id",
         "summary": "What an AI agent asks for",
-        "description": "The console's page /agents/authorize?request=\u2026 shows it. Error codes: agent_request_closed.",
+        "description": "The console's page /agents/authorize?request=… shows it. Error codes: agent_request_closed.",
         "security": [
           {
             "cookieSession": []
@@ -77020,7 +76969,7 @@
       "get": {
         "operationId": "get_oauth2_authorize",
         "summary": "Ask a person to let an AI agent connect",
-        "description": "Sends the browser to the console's page /agents/authorize?request=\u2026, or back to the agent with an error. PKCE with S256 is required. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.",
+        "description": "Sends the browser to the console's page /agents/authorize?request=…, or back to the agent with an error. PKCE with S256 is required. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.",
         "security": [],
         "parameters": [
           {

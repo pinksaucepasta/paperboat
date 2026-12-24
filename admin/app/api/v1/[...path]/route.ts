@@ -88,4 +88,4 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   return response
 }
 
-export { relay as GET, relay as POST, relay as PUT, relay as DELETE }
+export { relay as GET, relay as POST, relay as PUT, relay as PATCH, relay as DELETE }

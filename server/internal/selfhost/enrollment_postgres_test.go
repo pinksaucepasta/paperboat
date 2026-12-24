@@ -4,13 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -50,73 +46,7 @@ func TestPackagedHelperEnrollmentOnPostgres(t *testing.T) {
 	service.TrustDocuments = func(context.Context) ([]byte, []byte, error) {
 		return json.RawMessage(`{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"claim-test","x":"dGVzdA"}]}`), json.RawMessage(`{"version":1,"revocations":[]}`), nil
 	}
-	var helperLog *os.File // the latest helper's output
-	newHelper := func(extra ...string) (string, string) {
-		t.Helper()
-		dir := t.TempDir()
-		if err := os.Chmod(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-		listen, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		address := listen.Addr().String()
-		listen.Close()
-		command := exec.Command(binary, "install", "--no-service", "--state-dir", dir, "--endpoint-host", "93.184.216.35", "--claim-listen", address, "--both", "--relay-image", "example.test/relay@sha256:"+strings.Repeat("a", 64), "--edge-image", "example.test/edge@sha256:"+strings.Repeat("a", 64))
-		command.Args = append(command.Args, extra...)
-		if output, e := command.CombinedOutput(); e != nil {
-			t.Fatalf("initialize production helper: %v: %s", e, output)
-		}
-		command = exec.Command(binary, "selfhost", "code", "--state-dir", dir)
-		out, err := command.Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		var code string
-		for _, line := range strings.Split(string(out), "\n") {
-			if strings.HasPrefix(line, "Self-host code: ") {
-				code = strings.TrimPrefix(line, "Self-host code: ")
-			}
-		}
-		if code == "" {
-			t.Fatal("helper omitted code")
-		}
-		command = exec.Command(binary, "serve", "--state-dir", dir)
-		// Kept so a failed request to the helper can be attributed (2/30 flaked with only "request failed").
-		if helperLog, err = os.Create(filepath.Join(t.TempDir(), "helper.log")); err != nil {
-			t.Fatal(err)
-		}
-		command.Stdout, command.Stderr = helperLog, helperLog
-		if err = command.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			command.Process.Signal(os.Interrupt)
-			done := make(chan error, 1)
-			go func() { done <- command.Wait() }()
-			select {
-			case <-done:
-			case <-time.After(3 * time.Second):
-				command.Process.Kill()
-				<-done
-			}
-		})
-		deadline := time.Now().Add(3 * time.Second)
-		for {
-			c, e := net.DialTimeout("tcp", address, 50*time.Millisecond)
-			if e == nil {
-				c.Close()
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("helper claim listener unavailable")
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		return address, code
-	}
-	address, code := newHelper()
+	address, code, helperLog := startPackagedHelper(t, binary, "93.184.216.35", JoinTarget{Region: "own", Name: "Packaged"})
 	// The override confines this test's real network connection to its owned
 	// ephemeral listener; production still refuses private-address SSRF targets.
 	service.DialAddress = func(context.Context, string) (string, error) { return address, nil }
@@ -184,7 +114,7 @@ func TestPackagedHelperEnrollmentOnPostgres(t *testing.T) {
 	if _, err = service.Enroll(ctx, account, request, false); !errors.Is(err, ErrRevoked) {
 		var failure *requestNodeFailure
 		if errors.As(err, &failure) {
-			out, _ := os.ReadFile(helperLog.Name())
+			out, _ := os.ReadFile(helperLog)
 			t.Logf("status %d cause %v; helper output:\n%s", failure.status, failure.cause, out)
 		}
 		t.Fatalf("removed claim resumed: %v", err)
@@ -193,8 +123,8 @@ func TestPackagedHelperEnrollmentOnPostgres(t *testing.T) {
 	// (created on first use), and so one of the managed nodes the serving set, wildcard DNS and drains read.
 	region := "gr" + strings.ToLower(randomIdentity()[:8])
 	defer store.SQL().ExecContext(ctx, `DELETE FROM paperboat.operator_regions WHERE id=$1`, region)
-	// A global edge cannot start without the route domains, so pbh refuses its claim without them.
-	address, code = newHelper("--region", region, "--tunnel-domain", "tunnel.example.test", "--runtime-domain", "runtime.example.test", "--browser-access")
+	// A global edge cannot start without the route domains, which the install line's server names.
+	address, code, _ = startPackagedHelper(t, binary, "93.184.216.37", JoinTarget{Region: region, Name: "Packaged", Node: &GlobalNode{TunnelDomain: "tunnel.example.test", RuntimeDomain: "runtime.example.test"}})
 	service.DialAddress = func(context.Context, string) (string, error) { return address, nil }
 	managed, err := service.Enroll(ctx, account, EnrollRequest{Address: address, Code: code, Scope: Scope{Kind: "global"}}, true)
 	if err != nil || len(managed) != 2 {

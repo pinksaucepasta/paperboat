@@ -32,7 +32,7 @@ type EnrollRequest struct {
 	Address string       `json:"address"`
 	Code    string       `json:"code"`
 	Scope   Scope        `json:"scope"`
-	join    *joining     // the owner's server the machine becomes; nil for Paperboat's own nodes
+	join    *joining     // the install line it joins with
 	machine *machineNode // the machine of the installation whose node this is
 }
 type Component struct {
@@ -348,8 +348,9 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 		}
 	}
 	if j := in.join; j != nil {
-		// pbh installed what the token told it (JoinTarget): both roles, in the token's region.
-		if len(inspection.Components) != 2 || inspection.Components[0].Region != j.region || inspection.Components[1].Region != j.region {
+		// pbh installed what the token told it (JoinTarget): both roles, in the token's region, under the name of a node for everyone.
+		named := j.global() && s.Names != nil && inspection.EndpointHost != s.joinHost(j)
+		if named || len(inspection.Components) != 2 || inspection.Components[0].Region != j.region || inspection.Components[1].Region != j.region {
 			return nil, invalidRegion("This machine was installed for something else. Run `sudo pbh uninstall` on it, then the install line again.")
 		}
 	}
@@ -359,27 +360,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 	return &inspected{scope: scope, inspection: inspection, client: client, target: target, claimAddress: claimAddress, secret: secret, pin: pin, closeIdle: transport.CloseIdleConnections}, nil
 }
 
-// CheckPorts reports, without claiming the node, whether the control plane reaches every port a global node needs.
-func (s *Service) CheckPorts(ctx context.Context, actor string, in EnrollRequest, operator bool) ([]PortCheck, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	n, e := s.inspect(ctx, actor, in, operator)
-	if e != nil {
-		return nil, e
-	}
-	defer n.closeIdle()
-	if s.Names == nil || n.scope.Kind != "global" {
-		return nil, ErrInvalid
-	}
-	_, checks, e := s.nodeAddresses(ctx, n.scope, n.inspection, n.claimAddress, n.secret, n.pin)
-	var failed *PortCheckError
-	if errors.As(e, &failed) {
-		e = nil
-	}
-	return checks, e
-}
-
-func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, operator bool) (_ []Installation, returnErr error) {
+func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, operator bool) ([]Installation, error) {
 	// Inspect, port checks, publish, the nameservers serving the record (nodeServedTimeout) and the claim.
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -393,24 +374,10 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	if e != nil {
 		return nil, e
 	}
-	if addresses != nil && in.machine == nil {
-		if e = s.dropReplacement(ctx, inspection.EndpointHost, ""); e != nil { // abandoned attempts on this name
-			return nil, e
-		}
-	}
-	components, claimID, created, e := s.reserve(ctx, actor, scope, inspection, n.pin, in.join, in.machine, n.claimAddress, addresses)
+	components, claimID, e := s.reserve(ctx, actor, scope, inspection, n.pin, in.join, in.machine, n.claimAddress, addresses)
 	if e != nil {
 		return nil, e
 	}
-	defer func() {
-		if returnErr != nil {
-			if scope.Kind == "global" && s.Names != nil && created { // a reused row may be another request's
-				drop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				defer cancel()
-				returnErr = errors.Join(returnErr, s.dropReplacement(drop, inspection.EndpointHost, claimID))
-			}
-		}
-	}()
 	// The record is at the provider before the claim, so the node is never registered and given to machines without it.
 	// A failure here is retried with the same name.
 	if addresses != nil {
@@ -455,65 +422,67 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	}
 	return s.ListScoped(ctx, actor, scope, operator)
 }
-func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Inspection, pin []byte, join *joining, machine *machineNode, claimAddress string, addresses []string) (registered []RegisteredComponent, resultClaimID string, created bool, returnErr error) {
+func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Inspection, pin []byte, join *joining, machine *machineNode, claimAddress string, addresses []string) (registered []RegisteredComponent, resultClaimID string, returnErr error) {
 	tx, e := s.database.SQL().BeginTx(ctx, nil)
 	if e != nil {
-		return nil, "", false, e
+		return nil, "", e
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("reserve_enrollment", returnErr, tx.Rollback()) }()
 	key, _ := publicKey(i.InstallationKey)
 	if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, i.InstallationKey); e != nil {
-		return nil, "", false, e
+		return nil, "", e
 	}
 	if e = lockTeamWrite(ctx, tx, actor, scope); e != nil {
-		return nil, "", false, e
+		return nil, "", e
 	}
 	if e = lockScope(ctx, tx, scope); e != nil {
-		return nil, "", false, e
-	}
-	var holders []string
-	// A global node's name is its DNS name, checked under a lock on the name: a workspace's server holding it refuses
-	// the enrolment; a global node holding it is replaced once this one's claim verifies (supersede).
-	if scope.Kind == "global" && s.Names != nil {
-		if holders, e = nameHolders(ctx, tx, i.EndpointHost, key); e != nil {
-			return nil, "", false, e
-		}
-	} else if scope.Kind == "global" {
-		if e = addressFree(ctx, tx, i.EndpointHost, key); e != nil {
-			return nil, "", false, e
-		}
+		return nil, "", e
 	}
 	if machine != nil {
-		if e = s.bindMachine(ctx, tx, machine, key, holders); e != nil {
-			return nil, "", false, e
+		if e = s.bindMachine(ctx, tx, machine, key); e != nil {
+			return nil, "", e
 		}
 	}
-	if e = checkReserveRegions(ctx, tx, scope, i, join); e != nil {
-		return nil, "", false, e
+	if scope.Kind == "global" {
+		if join != nil {
+			if e = lockAdmin(ctx, tx, join.maker); e != nil {
+				return nil, "", e
+			}
+		}
+		if e = s.hostFree(ctx, tx, i.EndpointHost, key); e != nil {
+			return nil, "", e
+		}
+	}
+	if e = s.checkReserveRegions(ctx, tx, scope, i, join); e != nil {
+		return nil, "", e
 	}
 	var existing int
 	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE installation_public_key=$1`, []byte(key)).Scan(&existing); e != nil {
-		return nil, "", false, e
+		return nil, "", e
 	}
 	if existing != 0 && existing != len(i.Components) {
-		return nil, "", false, ErrUsed
+		return nil, "", ErrUsed
 	}
 	// Only a per-scope bound: a server-wide total would let one scope's installations refuse every other scope's.
 	var scoped int
 	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE state='active' AND scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID).Scan(&scoped); e != nil {
-		return nil, "", false, e
+		return nil, "", e
 	}
 	if existing == 0 && scoped+len(i.Components) > 256 {
-		return nil, "", false, ErrLimit
+		return nil, "", ErrLimit
 	}
 	name, server := i.Name, sql.NullString{}
 	if machine != nil {
 		name = machine.name
+		if server.String, e = addMachineServer(ctx, tx, machine, key, scope); e != nil {
+			return nil, "", e
+		}
+		server.Valid = true
 	}
 	if join != nil {
 		name = join.name
 		if server.String, e = join.reserveServer(ctx, tx, key, claimAddress, s.now()); e != nil {
-			return nil, "", false, e
+			return nil, "", e
 		}
 		server.Valid = true
 	}
@@ -526,41 +495,41 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 		e = tx.QueryRowContext(ctx, `SELECT id,node_id,runtime_ciphertext,state,scope_kind,scope_id,claim_id FROM paperboat.selfhost_installations WHERE installation_public_key=$1 AND capability=$2 FOR UPDATE`, []byte(key), c.Capability).Scan(&r.InstallationID, &r.NodeID, &ciphertext, &state, &kind, &id, &oldClaim)
 		if e == nil {
 			if state != "active" {
-				return nil, "", false, ErrRevoked
+				return nil, "", ErrRevoked
 			}
 			if kind != scope.Kind || id != scope.ID {
-				return nil, "", false, ErrUsed
+				return nil, "", ErrUsed
 			}
 			claimID = oldClaim
 			r.RuntimeCredential, e = secrets.Decrypt(s.key, ciphertext)
 			if e != nil {
-				return nil, "", false, e
+				return nil, "", e
 			}
 			if e = tx.QueryRowContext(ctx, `SELECT 1 FROM paperboat.control_tunnel_nodes WHERE id=$1 AND tls_spki_sha256=$2 AND endpoint_host=$3 AND endpoint_tcp_port=$4 AND endpoint_quic_port=$5`, r.NodeID, pin, i.EndpointHost, c.TCPPort, c.QUICPort).Scan(&r.NodeGeneration); e != nil {
-				return nil, "", false, ErrUsed
+				return nil, "", ErrUsed
 			}
 			// A moved server: its name points at the new address, and the ingress there has not been verified yet.
 			if moved, e := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET endpoint_addresses=$2 WHERE id=$1 AND endpoint_addresses IS DISTINCT FROM $2 AND cardinality($2::text[])>0`, r.InstallationID, addresses); e != nil {
-				return nil, "", false, e
+				return nil, "", e
 			} else if n, e := moved.RowsAffected(); e != nil {
-				return nil, "", false, e
+				return nil, "", e
 			} else if n > 0 {
 				if _, e = tx.ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4=NULL,public_ingress_ipv6=NULL,public_ingress_verified_at=NULL,public_ingress_failed_at=NULL WHERE id=$1`, r.NodeID); e != nil {
-					return nil, "", false, e
+					return nil, "", e
 				}
 			}
 			// The stored region is what the owner sees and what pairs name: a machine that now reports another one
 			// is added again (removed first), never silently kept in the old region.
 			var stored string
 			if e = tx.QueryRowContext(ctx, `SELECT coalesce(region,'') FROM paperboat.control_tunnel_nodes WHERE id=$1`, r.NodeID).Scan(&stored); e != nil {
-				return nil, "", false, e
+				return nil, "", e
 			}
 			if stored != c.Region {
-				return nil, "", false, invalidRegion("This machine is already added in region %s but now reports region %s: remove it from its region first, then add it again.", stored, c.Region)
+				return nil, "", invalidRegion("This machine is already added in region %s but now reports region %s: remove it from its region first, then add it again.", stored, c.Region)
 			}
 			if c.Capability == "tunnel" {
 				if e = tx.QueryRowContext(ctx, `SELECT key_id FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1 AND public_key=$2 AND revoked_at IS NULL LIMIT 1`, r.NodeID, mustPublicKey(c.UsagePublicKey)).Scan(&r.UsageKeyID); e != nil {
-					return nil, "", false, e
+					return nil, "", e
 				}
 			}
 			r.EdgePool = r.InstallationID
@@ -568,19 +537,19 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 			continue
 		}
 		if e != sql.ErrNoRows {
-			return nil, "", false, e
+			return nil, "", e
 		}
 		if existing != 0 {
 			// The key is already registered with other components (or in another scope): never add one beside them.
-			return nil, "", false, ErrUsed
+			return nil, "", ErrUsed
 		}
 		if !time.Unix(i.ExpiresAt, 0).After(s.now()) {
-			return nil, "", false, ErrExpired
+			return nil, "", ErrExpired
 		}
 		r = Registered{InstallationID: "installation_" + randomIdentity(), NodeID: "node_" + randomIdentity(), RuntimeCredential: randomToken(32), NodeGeneration: 1}
 		ciphertext, e = secrets.Encrypt(s.key, r.RuntimeCredential)
 		if e != nil {
-			return nil, "", false, e
+			return nil, "", e
 		}
 		roles, transports := `["relay"]`, `["derp_quic","derp_wss"]`
 		if c.Capability == "tunnel" {
@@ -589,80 +558,57 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 		now := s.now().UTC()
 		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids,tls_spki_sha256) VALUES($1,$2,'1.0',$3,$4,$5,$6,'registered',false,$7,$8,ARRAY(SELECT jsonb_array_elements_text($9::jsonb)),ARRAY(SELECT jsonb_array_elements_text($10::jsonb)),0,$11,$11,NULL,$12)`, r.NodeID, r.InstallationID, "", i.EndpointHost, c.TCPPort, c.QUICPort, c.Region, c.FailureDomain, roles, transports, now, pin)
 		if e != nil {
-			return nil, "", false, e
+			return nil, "", e
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,endpoint_addresses,server_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, r.InstallationID, r.NodeID, []byte(key), digest(r.RuntimeCredential), ciphertext, name, c.Capability, scope.Kind, scope.ID, claimID, addresses, server)
 		if e != nil {
-			return nil, "", false, e
+			return nil, "", e
 		}
 		if c.Capability == "tunnel" {
 			usage, _ := publicKey(c.UsagePublicKey)
 			r.UsageKeyID = "shu_" + r.NodeID
 			_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.control_usage_verification_keys(key_id,edge_node_id,public_key,not_before,expires_at) VALUES($1,$2,$3,$4,$5)`, r.UsageKeyID, r.NodeID, []byte(usage), now.Add(-time.Minute), now.Add(365*24*time.Hour))
 			if e != nil {
-				return nil, "", false, e
+				return nil, "", e
 			}
 		}
 		r.EdgePool = r.InstallationID
 		out = append(out, RegisteredComponent{c.Capability, r})
 	}
 	if e = tx.Commit(); e != nil {
-		return nil, "", false, e
+		return nil, "", e
 	}
-	return out, claimID, existing == 0, nil
+	return out, claimID, nil
 }
 
-// nameHolders returns the active global installations other than key's that hold host, under a lock on the name;
-// ErrNodeNameTaken when a workspace's own server holds it (an operator's enrolment never replaces one).
-func nameHolders(ctx context.Context, tx *sql.Tx, host string, key []byte) ([]string, error) {
-	if _, e := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('selfhost-node-name:'||$1,0))`, host); e != nil {
-		return nil, e
+// hostFree refuses a second node for everyone at host: a DNS name this server makes, or without those the address it is reached at. It runs
+// under the scope lock.
+func (s *Service) hostFree(ctx context.Context, tx *sql.Tx, host string, key []byte) error {
+	if s.Names == nil {
+		return addressFree(ctx, tx, host, key)
 	}
-	rows, e := tx.QueryContext(ctx, `SELECT x.id,x.scope_kind FROM paperboat.selfhost_installations x JOIN paperboat.control_tunnel_nodes n ON n.id=x.node_id
- WHERE x.state='active' AND n.endpoint_host=$1 AND x.installation_public_key<>$2 FOR UPDATE OF x`, host, []byte(key))
-	if e != nil {
-		return nil, e
+	var taken bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_installations x JOIN paperboat.control_tunnel_nodes n ON n.id=x.node_id
+ WHERE x.state='active' AND n.endpoint_host=$1 AND x.installation_public_key<>$2)`, host, key).Scan(&taken)
+	if err == nil && taken {
+		err = errMachineName
 	}
-	var ids []string
-	for rows.Next() {
-		var id, kind string
-		if e = rows.Scan(&id, &kind); e != nil {
-			break
-		}
-		if kind != "global" {
-			e = ErrNodeNameTaken
-			break
-		}
-		ids = append(ids, id)
-	}
-	return ids, errors.Join(e, rows.Err(), rows.Close())
+	return err
 }
 
-// completeClaim marks the claimed installations complete. A global node takes over its name here, in one transaction:
-// the global node it replaces (a reinstall under the same name) is removed only now, after the claim verified, so a
-// failed reinstall leaves the old node serving, and the name's records are updated in place, never withdrawn.
-// Prior art: headscale hscontrol/db/node.go:286-310 re-registers a node in place.
+// completeClaim marks the claimed installations complete.
 func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, claimID string, i Inspection, machine *machineNode) (returnErr error) {
 	tx, e := s.database.SQL().BeginTx(ctx, nil)
 	if e != nil {
 		return e
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("complete_claim", returnErr, tx.Rollback()) }()
-	var old []string
 	if scope.Kind == "global" {
 		if e = lockScope(ctx, tx, scope); e != nil {
 			return e
 		}
 		key, _ := publicKey(i.InstallationKey)
-		if s.Names != nil {
-			old, e = nameHolders(ctx, tx, i.EndpointHost, key)
-		} else {
-			e = addressFree(ctx, tx, i.EndpointHost, key)
-		}
-		if e == nil && machine != nil {
-			if len(old) > 0 {
-				return errMachineName
-			}
+		if e = s.hostFree(ctx, tx, i.EndpointHost, key); e == nil && machine != nil {
 			e = s.stillBound(ctx, tx, machine, key)
 		}
 		if e != nil {
@@ -678,15 +624,10 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 		return e
 	}
 	if n, e := done.RowsAffected(); e != nil || n == 0 {
-		return errors.Join(e, ErrNodeReplaced)
+		return errors.Join(e, ErrRevoked) // removed while it was being added
 	}
-	if _, e = tx.ExecContext(ctx, `UPDATE paperboat.selfhost_join_tokens SET used_at=$2 WHERE used_at IS NULL AND server_id=(SELECT server_id FROM paperboat.selfhost_installations WHERE claim_id=$1 LIMIT 1)`, claimID, s.now().UTC()); e != nil {
+	if _, e = tx.ExecContext(ctx, `UPDATE paperboat.selfhost_join_tokens SET used_at=$2,failure='',ports='{}' WHERE used_at IS NULL AND server_id=(SELECT server_id FROM paperboat.selfhost_installations WHERE claim_id=$1 LIMIT 1)`, claimID, s.now().UTC()); e != nil {
 		return e
-	}
-	for _, id := range old {
-		if e = removeTx(ctx, tx, id, actor, scope); e != nil {
-			return e
-		}
 	}
 	// One event for the server, whatever parts it has; a claim that is completed again writes none.
 	if first != "" {
@@ -695,19 +636,6 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 		}
 	}
 	return tx.Commit()
-}
-
-// dropReplacement deletes never-claimed installations of host while another node holds the name: those of a failed
-// enrolment (claimID), so the name stays with the node it was meant to replace and the same node can enrol again, or without
-// a claimID those left past the claim window (a server that stopped mid-enrolment). A completed claim matches nothing.
-func (s *Service) dropReplacement(ctx context.Context, host, claimID string) error {
-	_, e := s.database.SQL().ExecContext(ctx, `WITH dropped AS (DELETE FROM paperboat.selfhost_installations x USING paperboat.control_tunnel_nodes m
- WHERE m.id=x.node_id AND m.endpoint_host=$1 AND x.state='active' AND NOT x.claim_complete
- AND (x.claim_id=$2 OR $2='' AND x.created_at<now()-`+claimWindowSQL+`) AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations o
-  JOIN paperboat.control_tunnel_nodes n ON n.id=o.node_id WHERE o.state='active' AND n.endpoint_host=$1 AND o.installation_public_key<>x.installation_public_key)
- RETURNING x.node_id), keys AS (DELETE FROM paperboat.control_usage_verification_keys WHERE edge_node_id IN (SELECT node_id FROM dropped))
-DELETE FROM paperboat.control_tunnel_nodes WHERE id IN (SELECT node_id FROM dropped)`, host, claimID)
-	return e
 }
 
 // claimWindowSQL bounds an enrolment (Enroll's 45 s) with margin: an unclaimed installation older than it is abandoned.
@@ -728,33 +656,34 @@ func validComponent(c Component) bool {
 	return validRegion(c.Region) && validLabel(c.FailureDomain, 128)
 }
 
-// checkReserveRegions runs under the scope lock. A server that joins refuses when its region is gone. A component that would start a new implicit region refuses when its slug is
-// another region's display name, so two regions never share a name.
-func checkReserveRegions(ctx context.Context, tx *sql.Tx, scope Scope, i Inspection, join *joining) error {
+// checkReserveRegions runs under the scope lock. A server that joins refuses when its region is gone or turned off. A machine's node
+// starts its region. A component that would start a new implicit region refuses when its slug is another region's display name, so two
+// regions never share a name.
+func (s *Service) checkReserveRegions(ctx context.Context, tx *sql.Tx, scope Scope, i Inspection, join *joining) error {
+	if join != nil {
+		err := s.joinRegion(ctx, tx, scope, join.region)
+		if errors.Is(err, ErrRegionNotFound) {
+			err = errJoinRegion.forScope(scope.Kind)
+		}
+		return err
+	}
 	if scope.Kind == "global" {
-		// Paperboat's own node: its install region is an operator region (created enabled on first use), which puts it
-		// in that region's serving set, wildcard DNS and drains.
+		// The region of a node for everyone is an operator region (created enabled on first use), which puts it in that region's
+		// serving set, wildcard DNS and drains.
 		for _, c := range i.Components {
 			var enabled bool
 			if err := tx.QueryRowContext(ctx, `INSERT INTO paperboat.operator_regions(id,display_name) VALUES($1,$1) ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id RETURNING enabled`, c.Region).Scan(&enabled); err != nil {
 				var refused *pgconn.PgError
 				if errors.As(err, &refused) && refused.ConstraintName == "operator_regions_label" {
-					return invalidRegion("Region %s cannot be created: a tunnel or another region already has this name. Run pbh install --region with another region.", c.Region)
+					return invalidRegion("Region %s cannot be created: a tunnel or another region already has this name. Choose another ID.", c.Region)
 				}
 				return err
 			}
 			if !enabled {
-				return invalidRegion("Region %s is disabled: enable it in the admin panel, or run pbh install --region with another region.", c.Region)
+				return invalidRegion("Region %s is turned off. Turn it on in the admin panel under Regions.", c.Region)
 			}
 		}
 		return nil
-	}
-	if join != nil {
-		known, _, err := regionKnown(ctx, tx, scope, join.region)
-		if err == nil && !known {
-			err = errJoinRegion
-		}
-		return err
 	}
 	for _, c := range i.Components {
 		known, _, err := regionKnown(ctx, tx, scope, c.Region)

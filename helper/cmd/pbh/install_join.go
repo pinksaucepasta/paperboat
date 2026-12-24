@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
-// The install line of the console carries a join token (install.sh takes it from its environment, pbh from a file): the machine is added to the region the
+// The install line of the console, or of the admin panel for a node for everyone, carries a join token (install.sh takes it from its environment, pbh from a file): the machine is added to the region the
 // line was made for as soon as its service runs. The token is never stored and never printed.
 
 const joinPatience = 10 * time.Minute // for a firewall that is being opened; the token lives an hour
@@ -40,7 +40,7 @@ func joinLine(fs *flag.FlagSet) (api, token string, err error) {
 		return "", "", nil
 	}
 	if api == "" || path == "" {
-		return "", "", usage("--api and --join-file go together; copy the whole install line from the console")
+		return "", "", usage("--api and --join-file go together; copy the whole install line again")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -61,7 +61,7 @@ func joinerFromFlags(fs *flag.FlagSet) (*containers.Joiner, error) {
 	}
 	joiner, err := containers.NewJoiner(api, token, ca)
 	if err != nil {
-		return nil, withMessage("the install line is incomplete; copy it again from the console", err)
+		return nil, withMessage("the install line is incomplete; copy it again", err)
 	}
 	return joiner, nil
 }
@@ -78,35 +78,27 @@ func joinError(err error) error {
 	return nil
 }
 
-// prepareJoin asks where the server goes and sets that as the installation's region and name, with both roles: the console chooses
-// what runs. An earlier try with the same line keeps its identity, one that was meant for something else is dropped. A machine that is a
-// node already is added to the workspace of the line too, and upgraded.
-func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSet, dir string) error {
-	chosen := false
-	fs.Visit(func(f *flag.Flag) { chosen = chosen || f.Name == "relay" || f.Name == "edge" || f.Name == "both" })
-	if chosen {
-		return usage("this install line takes no --relay, --edge or --both: choose what the node runs in the console")
-	}
+// prepareJoin asks where the server goes. An earlier try with the same line keeps its identity, one that was meant for something else is
+// dropped. A machine that is a node already is added to the workspace of the line too, and upgraded.
+func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSet, dir string) (target containers.JoinTarget, err error) {
 	added, err := selfhost.RuntimeReady(dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return target, err
 	}
 	if added {
-		return joinError(joiner.AddHere(ctx, dir))
+		return target, joinError(joiner.AddHere(ctx, dir))
 	}
-	target, err := joiner.Target(ctx)
-	if err != nil {
-		return joinError(err)
+	if target, err = joiner.Target(ctx); err != nil {
+		return target, joinError(err)
 	}
-	for name, value := range map[string]string{"both": "true", "region": target.Region, "name": target.Name} {
-		if err := fs.Set(name, value); err != nil {
-			return err
-		}
+	c, existing, err := existingInstallConfig(dir, fs)
+	if err != nil && !existing {
+		return target, err // it could not be read, which says nothing about what it is for
 	}
-	if _, _, err := existingInstallConfig(dir, fs); err != nil {
-		return discardFreshInstall(dir)
+	if err != nil || existing && !installedFor(c, target) {
+		return target, discardFreshInstall(dir)
 	}
-	return nil
+	return target, nil
 }
 
 // completeJoin has Paperboat add this machine's node, which it does by connecting to it: add asks for that. It keeps trying while

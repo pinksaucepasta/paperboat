@@ -1,10 +1,10 @@
-// Browser check of Network > Regions with your own servers: the empty state, a new region (name and ID), its empty page, Add server
+// Browser check of Network > Regions with your own servers: the empty state, a new region (name and ID), its empty page, Add node
 // (name, ID, ports, install line, the live wait, a refused line, what it runs, its ports), the server list, a server's panel
 // (roles with the outage question, ports closed at the server or at the cloud provider, Check again, name and ID, Remove), Rename and
 // Remove region, and that Paperboat's own regions are never listed.
 // It runs the console from this checkout against a small stub control plane (no real server, nothing is sent or changed).
 // usage: node scripts/check-regions.mjs            PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
-// SHOTS=<folder> keeps a desktop and a phone picture of every screen. It starts `next dev` on a free port. Exits 1 when a step fails.
+// SHOTS=<folder> keeps pictures of every screen: desktop and phone, dark and light. It starts `next dev` on a free port. Exits 1 when a step fails.
 import { createServer } from "node:http"
 import { spawn } from "node:child_process"
 import { createServer as net } from "node:net"
@@ -158,23 +158,31 @@ try {
   const origin = `http://127.0.0.1:${port}`
   for (let i = 0; i < 120; i++) { if (await fetch(origin + "/auth/sign-in").then(() => true, () => false)) break; await new Promise((r) => setTimeout(r, 1000)) }
   browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin }).catch(() => {})
   page = await context.newPage()
   if (process.env.DEBUG) page.on("console", (message) => console.log(`[browser ${message.type()}]`, message.text().slice(0, 300)))
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   const slow = { timeout: 60_000 }
-  const desk = { width: 1280, height: 900 }
+  const desk = { width: 1440, height: 900 }
   const phone = { width: 390, height: 844 }
-  // Every screen: no sideways scrolling at phone width, and with SHOTS a picture of both sizes.
+  const picture = async (name) => {
+    if (!process.env.SHOTS) return
+    for (const colorScheme of ["dark", "light"]) {
+      await page.emulateMedia({ colorScheme })
+      await page.waitForTimeout(150)
+      await page.screenshot({ path: `${process.env.SHOTS}/${name}-${colorScheme}.png` })
+    }
+  }
+  // Every screen: no sideways scrolling at phone width, and with SHOTS pictures of both sizes, dark and light.
   const screen = async (name) => {
     await page.waitForTimeout(400) // the dialog's or panel's own movement
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-desk.png` })
+    await picture(`${name}-desk`)
     await page.setViewportSize(phone)
     await page.waitForTimeout(400)
     check(`${name}: nothing wider than a phone`, (await overflow()) <= 0 && (await page.locator("[role=dialog]").evaluateAll((all) => all.every((el) => el.scrollWidth <= el.clientWidth))), `${await overflow()}px`)
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-phone.png` })
+    await picture(`${name}-phone`)
     await page.setViewportSize(desk)
     await page.waitForTimeout(200)
   }
@@ -182,7 +190,7 @@ try {
   // 1. No regions.
   await page.goto(`${origin}/network/regions`, { timeout: 120_000 })
   await page.getByText("Run your own nodes in a region you name").waitFor(slow)
-  check("empty: create a region, then add a server to it", await page.getByText("Create a region, then add a server to it.").isVisible())
+  check("empty: a new machine or a code", await page.getByText("Add a node: a new machine, or the code of one that exists.").isVisible())
   await screen("1-no-regions")
 
   // 2. New region: the ID is suggested from the name and shown where it will stand.
@@ -218,7 +226,7 @@ try {
   check("empty region: no Edges and Relays", !/Add edge|Add relay|Edges|Relays/.test(await text(card)))
   await screen("3-empty-region")
 
-  // 4. Add server: name and ID, the ports, then one line.
+  // 4. Add node: name and ID, the ports, then one line.
   await card.getByRole("button", { name: "Add node" }).click()
   await dialog.getByRole("heading", { name: "Add node to Home lab" }).waitFor()
   await dialog.locator("[data-port]").first().waitFor(slow)
@@ -244,7 +252,7 @@ try {
   await screen("5-install-line")
 
   // 5. pbh tried and the port was closed: the dialog says so while it waits.
-  state.join = { ...state.join, failure: "TCP 7277 on 203.0.113.7 does not answer. Open it in the server’s firewall and at your cloud provider." }
+  state.join = { ...state.join, failure: "TCP 7277 on 203.0.113.7 does not answer. Open it in the node’s firewall and at your cloud provider." }
   await dialog.getByText(/TCP 7277 on 203.0.113.7 does not answer/).waitFor(slow)
   check("add server: a failed try is shown while it keeps waiting", await dialog.getByText("Waiting for the node").isVisible())
   await screen("6-port-closed-while-waiting")

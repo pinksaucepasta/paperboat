@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
+	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 )
 
 // drainFixture adds a managed edge node in a new region and gives it one machine holding a live carrier.
@@ -158,15 +159,38 @@ func TestOperatorDrainRefusesARegionsLastServingEdge(t *testing.T) {
 	}
 	serve(node.ID)
 	for _, action := range []string{"drain", "drain-move", "retire"} {
-		if _, err := s.MutateNode(ctx, admin, action+"-last-"+node.ID, NodeMutation{Action: action, NodeID: node.ID, Revision: node.Revision, Reason: "case:test"}); !errors.Is(err, ErrLastServingEdge) {
+		if _, err := s.MutateNode(ctx, admin, action+"-last-"+node.ID, NodeMutation{Action: action, NodeID: node.ID, Revision: node.Revision, Reason: "case:test"}); !errors.Is(err, nodedrain.ErrLastServingEdge) {
 			t.Fatalf("%s of the last serving edge: %v", action, err)
 		}
 	}
 	second := node.ID + "_b"
 	addManagedNode(t, store, "operator-infrastructure-test-key-32-bytes", second, node.RegionID, "managed:"+node.RegionID, "zone-b", "edge-b.example.test", []string{"edge"}, []string{"http3"})
 	serve(second)
-	if _, err := s.MutateNode(ctx, admin, "drain-with-replacement-"+node.ID, NodeMutation{Action: "drain", NodeID: node.ID, Revision: node.Revision, Reason: "case:test"}); err != nil {
+	drained, err := s.MutateNode(ctx, admin, "drain-with-replacement-"+node.ID, NodeMutation{Action: "drain", NodeID: node.ID, Revision: node.Revision, Reason: "case:test"})
+	if err != nil {
 		t.Fatalf("drain with another serving edge in the region: %v", err)
+	}
+	// A role that is switched off comes back with its switch, not by putting its node back.
+	server := "srv_" + node.ID
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address,runs_tunnels) VALUES($1,'global','global','off-'||left(md5($1),8),'off',$2,'203.0.113.7',false)`, server, node.RegionID)
+	t.Cleanup(func() { exec(`DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, server) })
+	exec(`UPDATE paperboat.selfhost_installations SET server_id=$2 WHERE node_id=$1`, node.ID, server)
+	resume := func(key string) error {
+		_, err := s.MutateNode(ctx, admin, key+node.ID, NodeMutation{Action: "resume", NodeID: node.ID, Revision: drained.Node.Revision, Reason: "case:test"})
+		return err
+	}
+	if err = resume("resume-off-"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a switched-off role was put back: %v", err)
+	}
+	exec(`UPDATE paperboat.selfhost_servers SET runs_tunnels=true WHERE server_id=$1`, server)
+	if err = resume("resume-on-"); err != nil {
+		t.Fatalf("put back: %v", err)
 	}
 }
 

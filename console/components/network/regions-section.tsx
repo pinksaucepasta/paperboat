@@ -7,9 +7,10 @@ import { managesWorkspace, useApiQuery, type Workspace } from "@/lib/api"
 import { regionsQuery, regionState, regionStateLabel, scopeOf, serversQuery, type Region } from "@/lib/network"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
-import { AddServerDialog } from "@/components/network/add-server-dialog"
+import { AddServerDialog } from "@/components/selfhost/add-dialog"
 import { AddNode } from "@/components/network/node-sharing"
 import { NewRegionDialog } from "@/components/network/region-dialogs"
+import { useSelfhost } from "@/components/network/selfhost"
 import { StatusDot } from "@/components/status-dot"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
@@ -27,6 +28,7 @@ const count = (servers: number) => (servers === 1 ? "1 node" : `${servers} nodes
 export function RegionsSection({ workspace }: { workspace: Workspace | undefined }) {
   const scope = scopeOf(workspace)
   const team = workspace?.kind === "team"
+  const source = useSelfhost(workspace)
   const [creating, setCreating] = useShellState("network/regions-section.tsx:creating", false)
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
   const lastRows = useLastCount(`network/regions:${workspace?.id ?? ""}`, regions.data?.length)
@@ -134,7 +136,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
           close={() => setAdding(false)}
         />
       )}
-      {machine && workspace && servers.data && <AddServerDialog workspace={workspace} region={machine} servers={servers.data} onClose={() => setMachine(undefined)} />}
+      {machine && servers.data && <AddServerDialog source={source} region={machine} servers={servers.data} onClose={() => setMachine(undefined)} />}
     </section>
   )
 }

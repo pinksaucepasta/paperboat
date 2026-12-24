@@ -549,6 +549,7 @@ func New(opts Options) (*App, error) {
 		selfhostService.AllowPrivateIngress()
 	}
 	selfhostService.ControlURL = publicBaseURL
+	selfhostService.Global = selfhost.GlobalNode{TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain}
 	if opts.Config.Certificates.Enabled && opts.Config.Certificates.ManageEdgeWildcards && opts.Config.UsesDNS() {
 		publisher, err := NewEdgeDNSReconciler(store, opts.Config)
 		if err != nil {

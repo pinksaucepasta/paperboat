@@ -298,7 +298,7 @@ DNS record per domain on every edge, and a rule for which domain a new name gets
 
 Support, Sentry and abuse dispositions; backup and maintenance writes; selfhost verify-ingress and pools as an operator;
 usage-key and mint-key lists (the panel asks for ids today); release-authority approve/reject and staged rollout; SSH CA
-list and revoke; a server API to pre-mint or cancel a `pbh` enrolment code (today `pbh selfhost code` mints it on the
+list and revoke; a server API to pre-mint or cancel a `pbh` enrolment code (today only an install line does on the
 node, 15 min). Launch-day operator needs (operator management and MFA reset, session revoke, plan grants, server-node
 resume) are being built before launch.
 

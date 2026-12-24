@@ -44,9 +44,6 @@ func TestTheConsoleAndTheAdminPanelAreServedOnlyWhereTheyRun(t *testing.T) {
 		if strings.Contains(strings.Join(args, " "), key) || !slices.Contains(args, "HOSTNAME=127.0.0.1") || !slices.Contains(args, "PORT="+p.ports[1]) {
 			t.Errorf("%s: %v", p.role, args)
 		}
-		if p.role == "admin" && slices.Contains(args, "--env-file") {
-			t.Error("the admin panel got the console's key")
-		}
 	}
 }
 

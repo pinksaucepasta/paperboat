@@ -199,7 +199,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		if isTerminal(os.Stdin) {
 			return setupCommand(ctx, nil, out)
 		}
-		return usage("without a terminal, name a command: pbh install, pbh apply, pbh admin link, pbh selfhost code, pbh status, pbh doctor, pbh logs or pbh restart [" + partWords + "], or pbh uninstall (pbh help lists every command)")
+		return usage("without a terminal, name a command: pbh install, pbh apply, pbh admin link, pbh status, pbh doctor, pbh logs or pbh restart [" + partWords + "], or pbh uninstall (pbh help lists every command)")
 	}
 	switch args[0] {
 	case "check-host":
@@ -254,27 +254,6 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return adminCommand(ctx, args[1:], out)
 	case "maintenance":
 		return maintenanceCommand(ctx, args[1:], out)
-	case "selfhost":
-		if len(args) < 2 || args[1] != "code" {
-			return usage("use pbh selfhost code")
-		}
-		fs := flag.NewFlagSet("selfhost code", flag.ContinueOnError)
-		dir := fs.String("state-dir", defaultState, "installation state directory")
-		if done, err := parseFlags(fs, args[2:], out); done {
-			return err
-		}
-		if fs.NArg() != 0 {
-			return usage("unexpected arguments")
-		}
-		if os.Geteuid() != 0 && *dir == defaultState {
-			return elevated(ctx, args, out)
-		}
-		code, address, expires, err := selfhost.CreateCode(*dir)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Claim address: %s\nSelf-host code: %s\nExpires: %s\nPaste the address and code into the admin panel, Enrol a node.\n", address, code, expires.UTC().Format(time.RFC3339))
-		return nil
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 		dir := fs.String("state-dir", defaultState, "installation state directory")
@@ -352,17 +331,8 @@ func notWithdrawn(ctx context.Context, out io.Writer) error {
 
 func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	fs.Bool("relay", false, "run a relay (the default)")
-	fs.Bool("edge", false, "run an edge for tunnels")
-	fs.Bool("both", false, "run a relay and an edge")
-	fs.String("endpoint-host", "", "public IP or DNS name (auto-detected when omitted)")
-	fs.String("name", "", "installation name")
-	fs.String("region", defaultRegion, "where users see this node; add more nodes with the same region to spread load and replace machines without downtime (asked on a terminal when omitted)")
-	fs.String("failure-domain", "", "independent failure domain (defaults to endpoint host)")
+	fs.String("endpoint-host", "", "this machine's public IP address (detected when omitted)")
 	fs.String("claim-listen", fmt.Sprintf("[::]:%d", edgeports.Claim), "local claim HTTPS listen address; its host is also where the relay and edge listen ([::] is IPv4 and IPv6, 0.0.0.0 IPv4 only)")
-	fs.String("tunnel-domain", "", "durable tunnel base domain")
-	fs.String("runtime-domain", "", "runtime base domain")
-	fs.Bool("browser-access", true, "let browsers sign in to private tunnels through the console (on by default for a new install; turn off with --browser-access=false; an existing install keeps its setting)")
 	fs.String("control-ca", "", "CA certificate file for a private control plane (default: public roots)")
 	addSentryFlags(fs)
 	addJoinFlags(fs)
@@ -375,9 +345,6 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	}
 	if fs.NArg() != 0 {
 		return usage("unexpected install arguments")
-	}
-	if _, err := selectedMode(fs); err != nil {
-		return err
 	}
 	if err := containers.CheckHost(); err != nil {
 		return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
@@ -425,26 +392,24 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
+	var target containers.JoinTarget
 	if joiner != nil {
-		if err := prepareJoin(ctx, joiner, fs, *dir); err != nil {
+		if target, err = prepareJoin(ctx, joiner, fs, *dir); err != nil {
 			return err
 		}
-	}
-	enable, err := selectedMode(fs)
-	if err != nil {
-		return err
 	}
 	c, existing, err := existingInstallConfig(*dir, fs)
 	if err != nil {
 		return err
 	}
-	if existing {
-		enable = installationMode(c)
+	if !existing && joiner == nil {
+		return commandError("nothing is installed here yet. Add this machine with an install line: in the console under Network, your region, Add node, or in the admin panel under Regions, the region, Add node. For a Paperboat of your own run pbh setup")
 	}
-	region := ""
-	if !existing {
-		if region, err = installRegion(fs, os.Stdin, out, isTerminal(os.Stdin)); err != nil {
-			return err
+	selected := []string{"relay", "tunnel"}
+	if existing {
+		selected = nil
+		for _, component := range c.Components {
+			selected = append(selected, component.Capability)
 		}
 	}
 	// A first install that fails before its runtime starts leaves no state
@@ -458,7 +423,6 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 			}
 		}
 	}()
-	selected := strings.Split(strings.ReplaceAll(enable, "both", "relay,tunnel"), ",")
 	for _, capability := range selected {
 		if _, err := images.Image(capability); err != nil {
 			return fmt.Errorf("%w: %w", commandError("configure the selected runtime image; use the release installer"), err)
@@ -479,15 +443,12 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		}
 	}
 	if !existing {
-		c, err = freshInstallConfig(ctx, fs, enable, region)
+		c, err = freshInstallConfig(ctx, fs, target)
 		if err != nil {
 			return err
 		}
 		if err := checkClaimListen(c.Listen); err != nil {
 			return err
-		}
-		if notice := browserAccessNotice(c); notice != "" {
-			fmt.Fprintln(out, notice)
 		}
 		if c, err = stageInstallFiles(*dir, fs, c); err != nil {
 			return err
@@ -522,18 +483,22 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		return err
 	}
 	if ready && joiner != nil {
-		fmt.Fprintln(out, "This server is added. The console shows it, and there you choose what it runs.")
+		fmt.Fprintln(out, "This node is added. The console shows it, and there you choose what it runs.")
 		return nil
 	}
 	if ready {
 		fmt.Fprintln(out, "Paperboat self-host service installed; existing ownership and runtime configuration preserved.")
 		return nil
 	}
-	if joiner != nil {
-		return completeJoin(ctx, joiner.Add, *dir, "This node is added. The console shows it, and there you choose what it runs.", out)
+	if joiner == nil {
+		fmt.Fprintln(out, "The service is installed, but this machine is not added to Paperboat yet: run its install line again.")
+		return nil
 	}
-	fmt.Fprintln(out, "Paperboat self-host installed. No account or workspace is assigned yet.")
-	return run(ctx, []string{"selfhost", "code", "--state-dir", *dir}, out)
+	done := "This node is added. The console shows it, and there you choose what it runs."
+	if target.Node != nil {
+		done = "This node is added. The admin panel shows it under Regions, and there you choose what it runs."
+	}
+	return completeJoin(ctx, joiner.Add, *dir, done, out)
 }
 
 // serve runs the installation. A claim address already in use is reported by
@@ -643,29 +608,36 @@ func serveNode(ctx context.Context, dir string, out io.Writer, observe func(cont
 	return err
 }
 
-func publicAddress(ctx context.Context) (string, error) {
+// publicAddress asks for the address this machine is seen at over network: tcp, or tcp4 for IPv4 only.
+func publicAddress(ctx context.Context, network string) (string, error) {
 	addressURL := pbhSetting(installation.AddressURL)
 	if addressURL == "" {
 		addressURL = defaultAddressURL
 	}
 	if addressURL == "" {
-		return "", commandError("public address detection is not configured; use --endpoint-host DNS-or-IP")
+		return "", commandError("public address detection is not configured; use --endpoint-host IP")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addressURL, nil)
 	if err != nil {
 		return "", err
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
+	//paperboat:allow-source-policy default-http owner=pbh reason=owned-clone-bounded-timeout
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	defer transport.CloseIdleConnections()
+	transport.DialContext = func(ctx context.Context, _, address string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, address)
+	}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", commandError("could not detect public address; rerun with --endpoint-host DNS-or-IP"), err)
+		return "", fmt.Errorf("%w: %w", commandError("could not detect public address; rerun with --endpoint-host IP"), err)
 	}
 	defer resp.Body.Close()
 	var v struct {
 		Address string `json:"address"`
 	}
 	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&v) != nil || net.ParseIP(v.Address) == nil {
-		return "", commandError("could not detect public address; rerun with --endpoint-host DNS-or-IP")
+		return "", commandError("could not detect public address; rerun with --endpoint-host IP")
 	}
 	return v.Address, nil
 }

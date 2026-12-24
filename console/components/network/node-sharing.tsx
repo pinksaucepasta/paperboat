@@ -2,11 +2,11 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { refreshNetwork, type Region, type scopeOf, type Server } from "@/lib/network"
+import { refreshNetwork, type Region, type scopeOf } from "@/lib/network"
 import { acceptShareCode, createShareCode, inspectShareCode, type ShareOffer } from "@/lib/node-sharing"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
-import { PanelSection } from "@/components/services/panel-section"
+import { PanelSection } from "@/components/panel-section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -22,7 +22,7 @@ const Failed = ({ error }: { error: Error | null }) =>
   )
 
 /** In a node's panel: a one-use code that adds it to another account. */
-export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>; server: Server }) {
+export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>; server: { server_id: string } }) {
   const share = useMutation({ mutationFn: () => createShareCode(scope, server.server_id) })
   return (
     <PanelSection title="Accounts">

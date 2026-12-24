@@ -1,62 +1,16 @@
 "use client"
 
-import { closedPorts, updating, type Server } from "@/lib/network"
+import type { Server } from "@/lib/network"
+import { serverState } from "@/lib/selfhost"
 import { useNow } from "@/lib/use-now"
 import { ListHead, ListRow, ListTable } from "@/components/list-table"
 import { StatusDot } from "@/components/status-dot"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 
-const updateSteps: Record<string, string> = {
-  requested: "waiting for the node to check in",
-  downloading: "downloading",
-  verifying: "verifying the signed release",
-  swapping: "keeping the current version",
-  checking: "installing and checking health",
-}
-
 /** What a server runs, in words. */
 const runsLabel = ({ tunnels, relay }: Server) =>
   tunnels.on && relay.on ? "Tunnels and relay" : tunnels.on ? "Tunnels" : relay.on ? "Relay" : "Nothing"
-
-/** The one status a server shows. `warn` marks one that serves but needs a look; `detail` is the reason behind it. */
-export function serverState(
-  server: Server,
-  now: number,
-): { ok: boolean; warn?: boolean; label: string; detail?: string } {
-  if (!server.paired) return { ok: false, label: "Not finished. Run its install line again, or remove it." }
-  const update = server.update
-  if (update && updating(server))
-    return {
-      ok: false,
-      warn: true,
-      label: `Updating to ${update.target_version}: ${updateSteps[update.state] ?? update.state}`,
-    }
-  // A failed update stays shown for a day, with the reason and its support reference.
-  if (update && update.state !== "succeeded" && now - Date.parse(update.updated_at) < 86_400_000)
-    return {
-      ok: false,
-      warn: true,
-      label: update.state === "rolled_back" ? "Update rolled back" : "Update failed",
-      detail: `${update.detail ?? ""}${update.support_reference ? ` Support reference ${update.support_reference}.` : ""}`,
-    }
-  if (server.update_required) return { ok: false, warn: true, label: "Update required", detail: server.update_required }
-  if (server.tunnels.until ?? server.relay.until)
-    return {
-      ok: false,
-      warn: true,
-      label: server.tunnels.until ? "Moving its tunnels away" : "Moving its relayed connections away",
-    }
-  const wanted = [server.tunnels, server.relay].filter((role) => role.on)
-  if (!wanted.length) return { ok: false, label: "Turned off" }
-  const ready = wanted.filter((role) => role.ready)
-  if (!ready.length) return { ok: false, label: "Not ready" }
-  if (ready.length < wanted.length)
-    return { ok: false, warn: true, label: server.tunnels.ready ? "Relay not ready" : "Tunnels not ready" }
-  const closed = closedPorts(server.ports.rules).length
-  if (closed) return { ok: false, warn: true, label: closed === 1 ? "1 port is closed" : `${closed} ports are closed` }
-  return { ok: true, label: "Ready" }
-}
 
 /** The servers of a region. A row opens the server. */
 export function ServerTable({
