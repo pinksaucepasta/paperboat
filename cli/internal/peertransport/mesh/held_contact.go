@@ -19,8 +19,9 @@ import (
 // the packets of the session with the old worker to one that has no keys for it. So new addresses wait here until the peer
 // answers as another process (its start id) or a dial stays without any answer.
 
-// heldContactWait is how long a dial goes unanswered before it uses the addresses held back.
-const heldContactWait = time.Second
+// heldContactWait is how long a dial goes unanswered before it uses the addresses held back. With a relay the peer answers as
+// another process long before; without one this computer's own network may just be coming back, and the old worker is alive.
+const heldContactWait = 3 * time.Second
 
 // restartedContactWait is how long after a peer restarted new addresses are taken as the restarted process's own.
 const restartedContactWait = time.Minute

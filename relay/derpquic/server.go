@@ -123,6 +123,7 @@ type peerConn struct {
 	tokenGeneration uint64
 	ended           peerEnd // for the failure line: see peer_end.go
 	sent            bool    // it sent an authorized packet (guarded by Server.mu; dupset.go)
+	start           [8]byte // the start id of the process it is a connection of, once it sent it (the same)
 	// sessions are the peers that belong to it, by route key (guarded by Server.mu; dupset.go).
 	sessions map[key.NodePublic]peerSession
 }
@@ -592,6 +593,7 @@ func (s *Server) route(p *peerConn, msg packet) {
 	allowed := func(q *peerConn) bool {
 		return s.authorizedLocked(p, q, now) || msg.control && p != nil && q != nil && s.registeredLocked(p) && s.registeredLocked(q) && controlAdmitted(p.grant, q.grant)
 	}
+	s.knowProcessLocked(p, msg)
 	if s.strangerLocked(p, dst, msg) {
 		s.drop(DroppedNotHolder)
 		return

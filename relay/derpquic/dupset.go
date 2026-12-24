@@ -166,8 +166,8 @@ const (
 	askedLife = 30 * time.Second
 	// silentWait is answerWait for the peer's question who is there, which it asks before every dial, repeated within 0.7 s:
 	// a machine back from a crash must not lose its first dial to the dead process's connection. It counts only when nothing
-	// at all came from the member's QUIC connection since, no acknowledgment either, or when the dial before got no answer
-	// too; one that is merely slow gets questionWait.
+	// at all came from the member's QUIC connection since, no acknowledgment either (silent), or when the dial before got no
+	// answer too; one that is merely slow gets questionWait.
 	silentWait   = 250 * time.Millisecond
 	questionWait = 2 * time.Second
 	// questionLife is when a question belongs to the next dial.
@@ -250,26 +250,31 @@ func (s *Server) strangerLocked(p *peerConn, peer key.NodePublic, msg packet) bo
 
 // noteSentLocked records from an authorized send of p that peer is p's.
 func (s *Server) noteSentLocked(p *peerConn, peer key.NodePublic, msg packet) {
+	holder := s.holderLocked(p, peer)
+	var session, held peerSession
+	left := false // the peer has left p for a newer connection's worker
+	if holder != nil {
+		held = holder.sessions[peer]
+		session.peerStart = held.peerStart
+		if holder != p {
+			members := s.dups[routeKey(p.key, p.namespace)].members
+			left = slices.Index(members, p) < slices.Index(members, holder)
+		}
+	}
 	switch {
-	case wireGuardInitiation(msg), wireGuardResponse(msg), startQuestion(msg), startAnswer(msg):
-	case wireGuardData(msg):
-		if _, own := p.sessions[peer]; own {
+	case startQuestion(msg), startAnswer(msg):
+	case wireGuardInitiation(msg), wireGuardResponse(msg):
+		// It goes on trying to reach the peer it lost. While the holder owes an answer itself, whoever gives one has the peer.
+		if left && held.asked.IsZero() && held.questioned.IsZero() {
 			return
 		}
-		// A session older than this relay's notes, or the same worker on a new connection. From an older connection than the
-		// holder's it is a worker the peer has left.
-		if holder := s.holderLocked(p, peer); holder != nil {
-			members := s.dups[routeKey(p.key, p.namespace)].members
-			if slices.Index(members, p) < slices.Index(members, holder) {
-				return
-			}
+	case wireGuardData(msg):
+		// From a newer connection: a session older than this relay's notes, or the same worker on a new connection.
+		if left || holder == p {
+			return
 		}
 	default:
 		return
-	}
-	var session peerSession
-	if holder := s.holderLocked(p, peer); holder != nil {
-		session.peerStart = holder.sessions[peer].peerStart
 	}
 	s.takeLocked(p, peer, session)
 }
@@ -281,6 +286,41 @@ func (p *peerConn) received() uint64 {
 		return 0
 	}
 	return p.conn.ConnectionStats().PacketsReceived
+}
+
+// silent reports whether nothing came from p's connection since it had received heard packets, waited ago. On a long route
+// that takes three round trips to say: a lost packet is sent again after more than one.
+func (p *peerConn) silent(heard uint64, waited time.Duration) bool {
+	if p.conn == nil {
+		return false
+	}
+	stats := p.conn.ConnectionStats()
+	return stats.PacketsReceived == heard && waited >= 3*stats.SmoothedRTT
+}
+
+// knowProcessLocked learns from msg, which p sends, which process p is a connection of. A process that made a new
+// connection takes its peers along: the one before can have broken unnoticed and stays registered for up to 45 s then.
+func (s *Server) knowProcessLocked(p *peerConn, msg packet) {
+	if p == nil || !startQuestion(msg) && !startAnswer(msg) {
+		return
+	}
+	start := [8]byte(msg.data[len(msg.data)-8:])
+	d := s.dups[routeKey(p.key, p.namespace)]
+	if start == p.start || start == [8]byte{} {
+		return
+	}
+	p.start = start
+	if d == nil {
+		return
+	}
+	for _, before := range d.members[:max(0, slices.Index(d.members, p))] {
+		if before.start != start {
+			continue
+		}
+		for peer, session := range before.sessions {
+			s.takeLocked(p, peer, peerSession{peerStart: session.peerStart})
+		}
+	}
 }
 
 // memberForLocked is the member of route, which has several, that a packet from the peer of route src goes to: its holder,
@@ -321,7 +361,7 @@ func (s *Server) memberForLocked(d *dupSet, route, src key.NodePublic, msg packe
 		waited = now.Sub(session.questioned)
 		if waited >= questionLife {
 			session.questioned, session.heard, session.passed, session.again = now, q.received(), 0, waited < askedLife
-		} else if silent := session.again || q.conn != nil && q.received() == session.heard; waited >= questionWait || waited >= silentWait && silent {
+		} else if waited >= questionWait || waited >= silentWait && (session.again || q.silent(session.heard, waited)) {
 			// To the others in turn, the newest first; the one that answers takes the peer (noteSentLocked).
 			session.passed++
 			others := slices.DeleteFunc(slices.Clone(d.members), func(o *peerConn) bool { return o == q || !allowed(o) })

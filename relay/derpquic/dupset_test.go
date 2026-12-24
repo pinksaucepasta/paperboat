@@ -459,6 +459,7 @@ func TestAPeersQuestionGoesToTheWorkerThatHasIt(t *testing.T) {
 	to(data, 23*time.Second, p[2])
 	stranger(p[0], true)
 	s.noteSentLocked(p[0], peer, data) // the worker the peer left goes on sending
+	s.noteSentLocked(p[0], peer, packet{data: append([]byte{1, 0, 0, 0}, make([]byte, 144)...)})
 	to(data, 24*time.Second, p[2])
 
 	s.takeLocked(p[0], peer, peerSession{})
@@ -484,6 +485,38 @@ func TestAPeersQuestionGoesToTheWorkerThatHasIt(t *testing.T) {
 }
 
 var wireGuardResponsePacket = packet{data: append([]byte{2, 0, 0, 0}, make([]byte, 88)...)}
+
+// A machine changed networks: its old connection is dead but registered. The new one, as soon as it says whose it is, has all
+// the peers of that process, asked for or not, and none of another worker's.
+func TestAProcessTakesItsPeersToItsNewConnection(t *testing.T) {
+	k, peer, idle, others, now := key.NewNode().Public(), key.NewNode().Public(), key.NewNode().Public(), key.NewNode().Public(), time.Now()
+	data := packet{data: append([]byte{4, 0, 0, 0}, make([]byte, 60)...)}
+	claim := func(start string) packet {
+		return control("meow\x02" + strings.Repeat("\x00", 8) + strings.Repeat(start, 8))
+	}
+	s := bareServer()
+	p := conns(s, k, 2)
+	for i, start := range []string{"a", "b"} {
+		s.knowProcessLocked(p[i], claim(start))
+	}
+	s.noteSentLocked(p[0], peer, claim("a"))
+	s.noteSentLocked(p[0], idle, claim("a"))
+	s.noteSentLocked(p[1], others, claim("b"))
+	again := &peerConn{key: k}
+	s.registerLocked(k, again)
+	if !s.strangerLocked(again, peer, claim("a")) {
+		t.Fatal("a connection of an unknown process may answer for the holder")
+	}
+	s.knowProcessLocked(again, claim("a"))
+	if s.strangerLocked(again, peer, claim("a")) {
+		t.Fatal("the process's new connection may not answer")
+	}
+	for from, want := range map[key.NodePublic]*peerConn{peer: again, idle: again, others: p[1]} {
+		if got := s.memberForLocked(s.dups[k], k, from, data, now, func(*peerConn) bool { return true }); got != want {
+			t.Fatal("a peer is not with the connection of its own worker")
+		}
+	}
+}
 
 // An older worker shows its grant again beside a newer one, a further part of it or a fresh one: refused, its connection
 // and every stream on it ended. A revocation still ends it, and nobody gets in with its generation.
