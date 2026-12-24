@@ -28,7 +28,7 @@ func TestHeldAnnouncesLeaseAndRuntimeHostnamesWithAttachedCarriers(t *testing.T)
 	defer leaseClient.Close()
 	defer leaseServer.Close()
 	runtimeRoute := RuntimeRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: runtimeIdentity, Server: runtimeServer, ExpiresAt: time.Now().Add(time.Minute)}
-	leaseRoute := RuntimeRoute{RouteID: "tunnel_01", Hostname: "app.runtime.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: leaseServer}
+	leaseRoute := RuntimeRoute{RouteID: "tunnel_01", Hostname: "app.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Server: leaseServer}
 	for _, r := range []RuntimeRoute{runtimeRoute, leaseRoute} {
 		if err := registry.Attach(r); err != nil {
 			t.Fatal(err)
@@ -56,42 +56,6 @@ func TestHeldAnnouncesLeaseAndRuntimeHostnamesWithAttachedCarriers(t *testing.T)
 	}
 	if (*RuntimeRouteMatcher)(nil).Held() != nil || (*CompositeRouteMatcher)(nil).Held() != nil || (*DataCarrierRouteRegistry)(nil).HeldHosts(nil) != nil {
 		t.Fatal("nil owners must hold nothing")
-	}
-}
-
-// A temporary tunnel alias the server admitted on a route is held like the route's own name: announced while the route's carrier
-// is attached and live, never for a route with no carrier here, a name the wire cannot carry, or an unadmitted name.
-func TestHeldEmitsLeaseAliases(t *testing.T) {
-	admitted := map[string]string{"alias.account.example.test": "tunnel_01", "alias-two.account.example.test": "tunnel_01", "orphan.account.example.test": "tunnel_02", "bad alias.example.test": "tunnel_01"}
-	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{
-		BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1",
-		HostRoute: func(host string) string { return admitted[host] },
-		AliasHosts: func() []string { // its own name is not announced twice; case is folded
-			return []string{"app.runtime.example.test", "unadmitted.account.example.test", "Alias-Two.account.example.test", "alias.account.example.test", "orphan.account.example.test", "bad alias.example.test"}
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.Close()
-	server, client := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(2, 2))
-	defer client.Close()
-	defer server.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "tunnel_01", Hostname: "app.runtime.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"alias-two.account.example.test", "alias.account.example.test", "app.runtime.example.test"}
-	held := NewRuntimeRouteMatcher(registry).Held()
-	slices.Sort(held)
-	if !slices.Equal(held, want) {
-		t.Fatalf("held %v, want %v", held, want)
-	}
-	if err := server.Close(); err != nil {
-		t.Fatal(err)
-	}
-	<-server.Done()
-	if held := registry.HeldHosts(); len(held) != 0 {
-		t.Fatalf("aliases of a closed carrier are still announced: %v", held)
 	}
 }
 

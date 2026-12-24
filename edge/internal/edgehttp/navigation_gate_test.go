@@ -81,7 +81,7 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: authority},
 		NavigationGated: func(h string) bool { return h == host }},
-		"127.0.0.1:1", durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.EOF }), canonical)
+		"127.0.0.1:1", canonical)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: authority},
 		NavigationGated: func(h string) bool { return h == host }},
-		"127.0.0.1:1", durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.EOF }), canonical)
+		"127.0.0.1:1", canonical)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -134,7 +134,7 @@ func TestBrandedPageNamesTheAnsweringNode(t *testing.T) {
 	}
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", nil, nil, nil)
+	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", nil, nil)
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	shared.SetForwarding(ForwardHooks{Forwarder: noHolder{}})
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}

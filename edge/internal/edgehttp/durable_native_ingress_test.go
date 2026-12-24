@@ -45,7 +45,7 @@ func testPrivateDurableGrantReachesTLSHTTPIngress(t *testing.T, afterExpiry bool
 	accessorServer, accessorClient := testEdgeLeaseCarrierPair(t, accessorIdentity)
 	request := edgePrivateAccessRequest(now)
 	request.AccountID, request.MachineID, request.CarrierSessionID = identity.AccountID, accessorIdentity.HostID, identity.SessionID
-	request.ResourceID, request.RouteID, request.OperationID = id("tunnel"), id("route"), id("operation")
+	request.ResourceID, request.RouteID = id("tunnel"), id("route")
 	request.SessionID, request.IdempotencyKey, request.RequestID, request.CorrelationID = id("session"), id("operation"), id("request"), id("correlation")
 	request.ResourceKind, request.ResourceID, request.ConnectorID, request.Audience = "tunnel", identity.TunnelID, identity.ConnectorID, "paperboat-tunnel-http"
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation

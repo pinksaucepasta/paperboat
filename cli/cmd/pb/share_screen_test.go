@@ -158,9 +158,12 @@ func TestChangingWhoCanOpenATemporaryKeepsItsLink(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			asked = r.Method + " " + r.URL.Path + " " + body.AccessMode
 			lease := temporaryCommandLease("tunnel_old", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
-			lease["access_mode"] = body.AccessMode
+			lease["access_mode"] = "private" // as saved, until the PATCH
+			if body.AccessMode != "" {
+				lease["access_mode"] = body.AccessMode
+			}
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("ETag", `"ptv1:tunnel:cHJldmlld19vbGQ:2"`)
+			w.Header().Set("ETag", `"ptv1:tunnel:dHVubmVsX29sZA:1"`)
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": lease})
 		}))
 		link := shareLink{temporary: true, id: "tunnel_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: here}

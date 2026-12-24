@@ -43,7 +43,7 @@ func TestTLSListenerTwoOriginsCertificatesAndRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err = registry.Attach(carrier); err != nil {
+	if err = registry.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
 	authority := &tlsAuthorityFixture{}
@@ -305,7 +305,7 @@ func TestTLSPassthroughStreamsAreForwardedWithoutALimit(t *testing.T) {
 	authority.set(d)
 
 	gate := gatedListener{Listener: probe, open: make(chan struct{})}
-	manager := newSharedTLSListener(gate, authority, registry, func(string) bool { return false }, "", nil, nil, nil)
+	manager := newSharedTLSListener(gate, authority, registry, func(string) bool { return false }, "", nil, nil)
 	defer manager.Close()
 	forwarded := make(chan struct{}, 4)
 	manager.forward = func(ctx context.Context, conn net.Conn, _ connectorprotocol.IngressDecision, _ func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error)) error {
@@ -379,7 +379,7 @@ func TestSharedTLSCloseLetsAnAcceptedConnectionFinishItsDispatch(t *testing.T) {
 	defer registry.Close()
 	https := func(string) bool { return true }
 	authority := &slowSnapshotAuthority{entered: make(chan struct{}, 1), release: make(chan struct{})}
-	manager := newSharedTLSListener(probe, authority, registry, https, "", https, nil, nil)
+	manager := newSharedTLSListener(probe, authority, registry, https, "", https, nil)
 	accepted := make(chan net.Conn, 1)
 	go func() {
 		if conn, err := manager.Accept(); err == nil {

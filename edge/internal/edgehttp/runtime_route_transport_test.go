@@ -37,11 +37,11 @@ func TestRuntimeRouteRegistryFencesReplacementGeneration(t *testing.T) {
 	defer clientTwo.Close()
 	defer serverTwo.Close()
 
-	routeOne := RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverOne}
+	routeOne := RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverOne}
 	if err := registry.Attach(routeOne); err != nil {
 		t.Fatal(err)
 	}
-	routeTwo := RuntimeRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, AccessMode: "public", EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 1, Server: serverTwo}
+	routeTwo := RuntimeRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, AttachmentGeneration: 1, EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 1, Server: serverTwo}
 	if err := registry.Attach(routeTwo); err != nil {
 		t.Fatalf("replacement attach: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestRuntimeRouteRegistryFencesReplacementGeneration(t *testing.T) {
 	olderProcessServer, olderProcessClient := testEdgeLeaseCarrierPair(t, olderProcessIdentity)
 	defer olderProcessClient.Close()
 	defer olderProcessServer.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, AccessMode: "public", EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 2, Server: olderProcessServer}); !errors.Is(err, ErrRuntimeRouteRegistryStale) {
+	if err := registry.Attach(RuntimeRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, AttachmentGeneration: 1, EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 2, Server: olderProcessServer}); !errors.Is(err, ErrRuntimeRouteRegistryStale) {
 		t.Fatalf("older process with newer config error = %v", err)
 	}
 	otherAccountIdentity := identityTwo
@@ -85,14 +85,14 @@ func TestRuntimeRouteRegistryFencesReplacementGeneration(t *testing.T) {
 	otherAccountServer, otherAccountClient := testEdgeLeaseCarrierPair(t, otherAccountIdentity)
 	defer otherAccountClient.Close()
 	defer otherAccountServer.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, AccessMode: "public", EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 2, Server: otherAccountServer}); !errors.Is(err, ErrRuntimeRouteRegistryStale) {
+	if err := registry.Attach(RuntimeRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, AttachmentGeneration: 1, EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 2, Server: otherAccountServer}); !errors.Is(err, ErrRuntimeRouteRegistryStale) {
 		t.Fatalf("cross-account replacement error = %v", err)
 	}
 
 	conflictServer, conflictClient := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(3, 3))
 	defer conflictClient.Close()
 	defer conflictServer.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "tunnel_02", Hostname: routeOne.Hostname, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 1, Server: conflictServer}); !errors.Is(err, ErrRuntimeRouteRegistryConflict) {
+	if err := registry.Attach(RuntimeRoute{RouteID: "tunnel_02", Hostname: routeOne.Hostname, Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 1, Server: conflictServer}); !errors.Is(err, ErrRuntimeRouteRegistryConflict) {
 		t.Fatalf("host conflict error = %v, want %v", err, ErrRuntimeRouteRegistryConflict)
 	}
 }
@@ -107,7 +107,7 @@ func TestRuntimeRouteMatcherFencesReplacementAndPolicyOwnership(t *testing.T) {
 	serverOne, clientOne := testEdgeLeaseCarrierPair(t, identityOne)
 	defer clientOne.Close()
 	defer serverOne.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverOne}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverOne}); err != nil {
 		t.Fatal(err)
 	}
 	matcher := NewRuntimeRouteMatcher(registry)
@@ -121,7 +121,7 @@ func TestRuntimeRouteMatcherFencesReplacementAndPolicyOwnership(t *testing.T) {
 	serverTwo, clientTwo := testEdgeLeaseCarrierPair(t, identityTwo)
 	defer clientTwo.Close()
 	defer serverTwo.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverTwo}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverTwo}); err != nil {
 		t.Fatal(err)
 	}
 	// The same machine's newer carrier takes new requests; the old one's open stream drains instead of being cut
@@ -175,27 +175,8 @@ func TestRuntimeRouteRegistryRejectsNonDNSHostname(t *testing.T) {
 	server, client := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(1, 1))
 	defer client.Close()
 	defer server.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "bad_name.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); !errors.Is(err, ErrRuntimeRouteRegistryInvalid) {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "bad_name.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); !errors.Is(err, ErrRuntimeRouteRegistryInvalid) {
 		t.Fatalf("hostname error=%v", err)
-	}
-}
-
-func TestRuntimeRouteRegistryAcceptsPrivateAdmissionWithoutPublicDowngrade(t *testing.T) {
-	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, client := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(1, 1))
-	defer server.Close()
-	defer client.Close()
-	private := RuntimeRoute{
-		RouteID: "tunnel_private", Hostname: "private.tunnels.example.test", Kind: "tunnel_http_wss", AccessMode: "private", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server,
-	}
-	if err := registry.Attach(private); err != nil {
-		t.Fatalf("private route error = %v", err)
-	}
-	if registry.Len() != 1 || registry.Snapshot()[0].AccessMode != "private" {
-		t.Fatalf("private route was not preserved: %+v", registry.Snapshot())
 	}
 }
 
@@ -210,10 +191,10 @@ func TestRuntimeRouteRegistryProjectsOnlyAuthenticatedReadyRoutes(t *testing.T) 
 	}
 	server, client := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(1, 1))
 	defer client.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
-	if kind, state, reason, found := registry.RouteState("app.tunnels.example.test"); !found || kind != runtimewire.TunnelRouteKind || state != "ready" || reason != "" {
+	if kind, state, reason, found := registry.RouteState("app.tunnels.example.test"); !found || kind != runtimewire.RouteKind || state != "ready" || reason != "" {
 		t.Fatalf("ready route state = %q %q %q %v", kind, state, reason, found)
 	}
 	if err := server.Close(); err != nil {
@@ -224,55 +205,18 @@ func TestRuntimeRouteRegistryProjectsOnlyAuthenticatedReadyRoutes(t *testing.T) 
 	}
 }
 
-// A self-hosted edge publishes a temporary tunnel under the account's own domain while its carrier attached under the platform
-// name: the host the server admitted on that route is served, any other unknown host is not.
-func TestRuntimeRouteRegistryServesTheHostAdmittedOnARoute(t *testing.T) {
-	admitted := map[string]string{"app.account.example.test": "leased_01"}
-	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1", HostRoute: func(host string) string { return admitted[host] }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.Close()
-	server, client := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(1, 1))
-	defer client.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "p1.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
-		t.Fatal(err)
-	}
-	got, ok := registry.Lookup("app.account.example.test")
-	if !ok || got.RouteID != "leased_01" || got.Hostname != "app.account.example.test" {
-		t.Fatalf("admitted host route = %+v %v", got, ok)
-	}
-	if _, ok := registry.Lookup("other.account.example.test"); ok {
-		t.Fatal("a host the server did not admit was served")
-	}
-	admitted["app.account.example.test"] = "tunnel_missing"
-	if _, ok := registry.Lookup("app.account.example.test"); ok {
-		t.Fatal("a host admitted on a route with no carrier was served")
-	}
-}
-
-func TestRuntimeRouteTransportRejectsPrivatePublicRequest(t *testing.T) {
-	identity := testEdgeLeaseIdentity(1, 1)
-	server, client := testEdgeLeaseCarrierPair(t, identity)
-	defer client.Close()
-	defer server.Close()
-	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.Close()
-	now := time.Now().UTC()
-	if err := registry.Attach(RuntimeRoute{RouteID: "route_private", Hostname: "private.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "private", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, TunnelID: "tunnel_private", AttachmentGeneration: 1, ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Endpoint: "https://private.tunnels.example.test", ExpiresAt: now.Add(time.Minute), MachineIdentityPublicKey: "machine-public", MachineIdentityThumbprint: "machine-thumbprint"}); err != nil {
-		t.Fatal(err)
-	}
-	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry})
+func TestCarrierTransportRejectsPrivatePublicRequest(t *testing.T) {
+	server, _ := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(1, 1))
+	carriers, _, rule := temporaryTunnel(t, server, "private.tunnels.example.test", "private")
+	transport, err := NewDataCarrierRouteTransport(DataCarrierRouteTransportConfig{Registry: carriers})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := httptest.NewRequest(http.MethodGet, "https://private.tunnels.example.test/", nil)
+	request = request.WithContext(context.WithValue(request.Context(), routeMatchContextKey{}, route.RouteMatch{Rule: rule, Host: rule.Hostname}))
 	request.Header.Set("Cookie", "paperboat_session=must-not-authorize")
 	request.Header.Set("X-Paperboat-Access-Authorization", "must-not-authorize")
-	if _, err := transport.RoundTrip(request); !errors.Is(err, ErrRuntimeRouteTransport) {
+	if _, err := transport.RoundTrip(request); !errors.Is(err, ErrDataCarrierRouteInvalid) {
 		t.Fatalf("private public request error = %v", err)
 	}
 }
@@ -287,7 +231,7 @@ func TestRuntimeRouteTransportStreamsHTTPAndTrailers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -351,142 +295,6 @@ func TestRuntimeRouteTransportStreamsHTTPAndTrailers(t *testing.T) {
 	}
 }
 
-func TestRuntimeRouteTransportRetriesAfterStaleResponseHeaderTimeout(t *testing.T) {
-	for _, duringOpen := range []bool{false, true} {
-		name := "response_headers"
-		if duringOpen {
-			name = "stream_open"
-		}
-		t.Run(name, func(t *testing.T) { testLeaseRouteReplacementRetry(t, duringOpen) })
-	}
-}
-
-func testLeaseRouteReplacementRetry(t *testing.T, duringOpen bool) {
-	t.Helper()
-	oldAccepted := make(chan struct{})
-	oldClosed := make(chan struct{})
-	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{
-		BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.Close()
-	identityOne := testEdgeLeaseIdentity(1, 1)
-	var authorize datacarrier.Authorizer
-	if duringOpen {
-		authorize = datacarrier.AuthorizerFunc(func(ctx context.Context, _ datacarrier.Identity, _ datacarrier.StreamOpen) error {
-			close(oldAccepted)
-			<-ctx.Done()
-			return ctx.Err()
-		})
-	}
-	serverOne, clientOne := testEdgeLeaseCarrierPair(t, identityOne, authorize)
-	identityTwo := testEdgeLeaseIdentity(2, 2)
-	serverTwo, clientTwo := testEdgeLeaseCarrierPair(t, identityTwo)
-	route := RuntimeRoute{
-		RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public",
-		EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverOne,
-	}
-	if err := registry.Attach(route); err != nil {
-		t.Fatal(err)
-	}
-	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{
-		Registry: registry, StreamOpenTimeout: 100 * time.Millisecond, ResponseHeaderTimeout: 100 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if duringOpen {
-		close(oldClosed)
-	} else {
-		go func() {
-			stream, _, acceptErr := clientOne.AcceptStream(context.Background())
-			if acceptErr != nil {
-				close(oldClosed)
-				return
-			}
-			close(oldAccepted)
-			_, _ = io.Copy(io.Discard, stream)
-			_ = stream.Close()
-			close(oldClosed)
-		}()
-	}
-
-	newServed := make(chan error, 1)
-	go func() {
-		stream, _, acceptErr := clientTwo.AcceptStream(context.Background())
-		if acceptErr != nil {
-			newServed <- acceptErr
-			return
-		}
-		newServed <- serveTestHTTPStream(context.Background(), stream,
-			http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-				if request.Method != http.MethodGet || request.Host != "app.tunnels.example.test" || request.URL.Path != "/" {
-					t.Error("retry did not deliver the exact request to the replacement")
-					http.Error(writer, "invalid retry", http.StatusBadGateway)
-					return
-				}
-				writer.WriteHeader(http.StatusOK)
-				_, _ = io.WriteString(writer, "healthy")
-			}), 4096, time.Second)
-	}()
-
-	result := make(chan struct {
-		response *http.Response
-		err      error
-	}, 1)
-	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/", nil)
-	request.Host = "app.tunnels.example.test"
-	go func() {
-		response, roundTripErr := (retryLeaseTransport{next: transport}).RoundTrip(request)
-		result <- struct {
-			response *http.Response
-			err      error
-		}{response, roundTripErr}
-	}()
-
-	select {
-	case <-oldAccepted:
-	case <-time.After(time.Second):
-		t.Fatal("stale carrier stream was not opened")
-	}
-	if err := registry.Attach(RuntimeRoute{
-		RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public",
-		EdgeProcessEpoch: "edge_epoch_1", Revision: 2, Server: serverTwo,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	select {
-	case got := <-result:
-		if got.err != nil {
-			t.Fatalf("retrying stale response headers: %v", got.err)
-		}
-		body, readErr := io.ReadAll(got.response.Body)
-		closeErr := got.response.Body.Close()
-		if readErr != nil || closeErr != nil || got.response.StatusCode != http.StatusOK || string(body) != "healthy" {
-			t.Fatalf("retried response status=%d body=%q read=%v close=%v", got.response.StatusCode, body, readErr, closeErr)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("stale response-header timeout did not retry the replacement route")
-	}
-	select {
-	case err := <-newServed:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("replacement carrier did not serve the retried request")
-	}
-	select {
-	case <-oldClosed:
-	case <-time.After(time.Second):
-		t.Fatal("stale response-header timeout did not close the old stream")
-	}
-}
-
 func TestRuntimeRouteTransportCancellationClosesStream(t *testing.T) {
 	identity := testEdgeLeaseIdentity(1, 1)
 	server, client := testEdgeLeaseCarrierPair(t, identity)
@@ -497,7 +305,7 @@ func TestRuntimeRouteTransportCancellationClosesStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -555,7 +363,7 @@ func TestRuntimeRouteTransportReturnsEarlyResponseDuringStreamingUpload(t *testi
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -670,7 +478,7 @@ func TestLeaseResponseOutlivesAdmissionTTLUntilRouteRevoked(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	route := RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, ExpiresAt: time.Now().Add(50 * time.Millisecond)}
+	route := RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, ExpiresAt: time.Now().Add(50 * time.Millisecond)}
 	if err := registry.Attach(route); err != nil {
 		t.Fatal(err)
 	}
@@ -755,7 +563,7 @@ func TestRuntimeRouteTransportHeaderTimeoutStartsAfterUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	const uploadChunks, chunkSize = 8, 1024
@@ -823,7 +631,7 @@ func TestRuntimeRouteTransportBodyOutlivesTheHeaderBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: 30 * time.Second, ResponseHeaderTimeout: headerBudget})
@@ -877,7 +685,7 @@ func TestRuntimeRouteTransportPreservesUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -929,7 +737,7 @@ func TestRuntimeRouteTransportPreservesUpgrade(t *testing.T) {
 }
 
 // The same upgrade through the production proxy chain: ReverseProxy over the
-// retrying tunnel transport must hand the client a 101 and bridge frames.
+// runtime transport must hand the client a 101 and bridge frames.
 func TestLeaseProxyChainBridgesWebSocketUpgrade(t *testing.T) {
 	identity := testEdgeLeaseIdentity(1, 1)
 	server, client := testEdgeLeaseCarrierPair(t, identity)
@@ -940,7 +748,7 @@ func TestLeaseProxyChainBridgesWebSocketUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -973,7 +781,7 @@ func TestLeaseProxyChainBridgesWebSocketUpgrade(t *testing.T) {
 	}()
 	var observed error
 	producer, _, _ := newTestRequestTelemetry(t)
-	proxy := &httputil.ReverseProxy{Transport: producer.RoundTripper(retryLeaseTransport{next: transport}), FlushInterval: -1, Rewrite: func(request *httputil.ProxyRequest) {
+	proxy := &httputil.ReverseProxy{Transport: producer.RoundTripper(transport), FlushInterval: -1, Rewrite: func(request *httputil.ProxyRequest) {
 		request.Out.URL.Scheme = "http"
 		request.Out.URL.Host = request.In.Host
 	}}
@@ -1027,7 +835,7 @@ func TestRuntimeRouteTransportSkipsInterimContinueAndReturnsTheFinalResponse(t *
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "leased_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, AttachmentGeneration: 1, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})

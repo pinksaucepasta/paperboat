@@ -387,34 +387,6 @@ func TestLiveViewEndsWhenItsTemporaryBecameATunnel(t *testing.T) {
 	}
 }
 
-func walkCommands(command *cobra.Command, visit func(*cobra.Command)) {
-	visit(command)
-	for _, child := range command.Commands() {
-		walkCommands(child, visit)
-	}
-}
-
-// One setting has one name: a link's lifetime is --ttl, and a temporary link is `pb tunnel <port>`.
-func TestNoCommandHasEphemeralOrDuration(t *testing.T) {
-	root := newRootCommand()
-	walkCommands(root, func(command *cobra.Command) {
-		for _, name := range []string{"ephemeral", "duration"} {
-			if command.Flags().Lookup(name) != nil || command.PersistentFlags().Lookup(name) != nil {
-				t.Errorf("%s has --%s", command.CommandPath(), name)
-			}
-		}
-		for _, text := range []string{command.Long, command.Example, command.Use} {
-			if strings.Contains(text, "--ephemeral") || strings.Contains(text, "--duration") || strings.Contains(text, "pb tunnel stop") {
-				t.Errorf("%s still mentions a removed name", command.CommandPath())
-			}
-		}
-	})
-	if command, _, err := root.Find([]string{"tunnel", "stop"}); err == nil && command.Name() == "stop" {
-		t.Fatal("pb tunnel stop exists")
-	}
-}
-
-// pb tunnel <port> and pb tunnel create list the settings both have first, in one order and with one sentence each.
 func TestTemporaryAndTunnelShareTheirSettings(t *testing.T) {
 	shared := []string{"public", "private", "team", "allow", "ttl", "domain", "host-header"}
 	usage := func(command *cobra.Command) (names, texts []string) {

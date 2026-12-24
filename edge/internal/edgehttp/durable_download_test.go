@@ -46,7 +46,7 @@ func TestDurableTunnelCarriesALargeDownloadToASlowClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	const total = 24 << 20
-	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 16 << 10, MaxBodyBytes: 64 << 20, Routes: routes}, "127.0.0.1:1", nil, transport)
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 16 << 10, MaxBodyBytes: 64 << 20, Routes: routes}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}

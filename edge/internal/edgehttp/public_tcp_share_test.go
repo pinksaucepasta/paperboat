@@ -260,7 +260,7 @@ func TestPublicTCPCurrentDecisionPrefersAttachedCarrier(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer routes.Close()
-			if err := routes.Attach(carrier); err != nil {
+			if err := routes.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 				t.Fatal(err)
 			}
 			authority := &publicTCPAuthorityFixture{}

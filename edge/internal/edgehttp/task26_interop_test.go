@@ -18,10 +18,9 @@ import (
 	"testing"
 	"time"
 
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
-
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
+	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -167,19 +166,14 @@ func TestTask26CrossRepositoryRestrictedBrowserHTTP2(t *testing.T) {
 	}
 	defer server.Close()
 	waitFile(d.ReadyPath)
-	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
+	carriers, routes, _ := temporaryTunnel(t, server, "app.tunnels.example.test", "team", func(rule *route.RouteRule) {
+		rule.ID, rule.RouteID, rule.Target, rule.Node, rule.EdgeProcessEpoch = "route_browser", "route_browser", "route_browser", "edge_01", "epoch_0001"
+	})
+	transport, err := NewDataCarrierRouteTransport(DataCarrierRouteTransportConfig{Registry: carriers, StreamOpenTimeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer registry.Close()
-	if err = registry.Attach(RuntimeRoute{RouteID: "route_browser", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, Revision: 1, Server: server, TunnelID: "tunnel_browser", AccessMode: "team", EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
-		t.Fatal(err)
-	}
-	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: 2 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: browser}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewRuntimeRouteMatcher(registry)), RequestID: func() string { return "task26-request" }}, "127.0.0.1:1", transport, nil)
+	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: browser}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RequestID: func() string { return "task26-request" }}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}
