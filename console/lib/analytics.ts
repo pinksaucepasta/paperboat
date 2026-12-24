@@ -3,7 +3,7 @@
 import { useCallback } from "react"
 import { meQuery, useApiQuery } from "@/lib/api"
 import { isAnalyticsOff } from "@/lib/privacy"
-import { serverReporting } from "@/lib/reporting"
+import { serverReporting, type ServerReporting } from "@/lib/reporting"
 
 /**
  * Product analytics (PostHog), explicit events only: no autocapture, no session replay, no cookies, no SDK.
@@ -27,8 +27,7 @@ function allowed() {
 }
 
 /** The project events go to: the owner's on a server of their own, ours (the build's) on the hosted service. */
-async function project() {
-  const server = await serverReporting()
+export function projectOf(server: ServerReporting | null) {
   if (!server) return undefined
   if (server.features.includes("own_accounts")) return server.usage_statistics
   return apiKey && host ? { key: apiKey, host } : undefined
@@ -104,8 +103,9 @@ export const setRoute = (route: string) => (currentRoute = route)
 
 function send(account: string, event: string, properties: Properties) {
   if (!allowed()) return
-  void project()
-    .then((to) => {
+  void serverReporting()
+    .then((server) => {
+      const to = projectOf(server)
       if (!to) return
       return fetch(new URL("/i/v0/e/", to.host), {
         method: "POST",

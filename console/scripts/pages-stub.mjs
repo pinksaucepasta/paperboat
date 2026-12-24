@@ -1750,12 +1750,15 @@ export const server = createServer((request, response) => {
     const url = new URL(request.url, "http://stub")
     const path = decodeURIComponent(url.pathname.replace(/^\/v1\//, ""))
     const scenario = request.headers.cookie?.match(/pb-dev-session=([a-z]+)/)?.[1] ?? "rows"
+    const selfhosted = request.headers.cookie?.includes("pb-stub=selfhost")
     const send = (status, body, headers = {}) => {
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
-      response.end(JSON.stringify(body))
+      // The billing role exists only where plans are sold.
+      const text = JSON.stringify(body)
+      response.end(selfhosted ? text.replaceAll('"role":"billing"', '"role":"auditor"') : text)
     }
     const wrote = request.method !== "GET"
-    if (request.headers.cookie?.includes("pb-stub=selfhost")) {
+    if (selfhosted) {
       const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {})
       if (own !== undefined) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: own }))
       // What such a server does not sell it does not have.

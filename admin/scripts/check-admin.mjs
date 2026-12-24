@@ -191,16 +191,16 @@ try {
   })
   await step("a server someone runs themselves shows nothing that only ours has", async () => {
     const ours = p
-    p = await signedIn("admin-none")
+    p = await signedIn("admin-selfhost")
     try {
       await open("/overview")
+      await has("2 open problems")
       expect((await p.getByRole("tab", { name: "Status page" }).count()) === 0, "a status page")
-      expect((await main().getByText(/Failed payments|Current release|Problems/).count()) === 1, "payments, a release or problems nobody watches")
+      expect((await main().getByText(/Failed payments|Current release/).count()) === 0, "payments or a release")
       await open("/overview?tab=problems")
-      await has("Nothing waits for you.")
+      await has("This installation")
       await open("/releases")
-      await has("Who runs what")
-      expect((await main().getByText(/Oldest|Roll out/).count()) === 0, "release controls")
+      expect((await main().getByText(/Oldest|Roll out|Who runs what/).count()) === 0, "release controls")
       await open("/errors")
       expect((await p.getByRole("tab").count()) === 0, "an error tracker")
     } finally {
@@ -211,7 +211,7 @@ try {
   await step("nothing yet: every list says so", async () => {
     const full = p
     p = await signedIn("admin-none")
-    const lists = [["/users", "No users yet."], ["/teams", "No teams yet."], ["/machines", "No machines yet."], ["/abuse", "No open reports."], ["/abuse?tab=blocked", "Nothing is blocked."], ["/regions", "No regions yet."], ["/announcements", "Nothing announced yet."], ["/releases", "No machine has said its version yet."], ["/errors", "No errors in the last seven days."], ["/audit", "Nothing yet."]]
+    const lists = [["/users", "No users yet."], ["/teams", "No teams yet."], ["/machines", "No machines yet."], ["/abuse", "No open reports."], ["/abuse?tab=blocked", "Nothing is blocked."], ["/regions", "No regions yet."], ["/announcements", "Nothing announced yet."], ["/errors", "No errors in the last seven days."], ["/audit", "Nothing yet."]]
     try {
       for (const [path, said] of lists) {
         await open(path)

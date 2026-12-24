@@ -16,11 +16,11 @@ const reads = (workspace: string) => [
 export default function Page() {
   return (
     <WithSession reads={reads}>
-      <SectionPage id="billing">
-        <NeedsFeature name="billing">
+      <NeedsFeature name="billing">
+        <SectionPage id="billing">
           <BillingPage />
-        </NeedsFeature>
-      </SectionPage>
+        </SectionPage>
+      </NeedsFeature>
     </WithSession>
   )
 }

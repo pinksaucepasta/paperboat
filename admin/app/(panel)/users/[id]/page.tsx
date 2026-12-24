@@ -41,7 +41,7 @@ export default function UserPage() {
   const user = useApiQuery<User>(["account", id], `/v1/admin/accounts/${encodeURIComponent(id)}`)
   const entitlements = useApiQuery<Data<"/v1/admin/billing/workspaces/{workspace_id}/entitlements">>(
     ["entitlements", id],
-    admin && user.data && user.data.status !== "deleted" ? `/v1/admin/billing/workspaces/${encodeURIComponent(`personal:${id}`)}/entitlements` : null,
+    sells && admin && user.data && user.data.status !== "deleted" ? `/v1/admin/billing/workspaces/${encodeURIComponent(`personal:${id}`)}/entitlements` : null,
   )
   const shown = tabs.filter((tab) => admin || !adminTabs.includes(tab))
   const [tab, setTab] = useTab(shown)
@@ -58,7 +58,7 @@ export default function UserPage() {
       ) : (
         <>
           <RecordHeader title={title} facts={u ? [u.primary_email, sells && planName(u.plan), <>Joined <Time key="j" iso={u.created_at} relative /></>, <>Last seen <Time key="s" iso={u.last_seen_at} relative /></>] : []}>
-            {admin && billing && u?.status === "active" && (
+            {sells && admin && billing && u?.status === "active" && (
               <Button size="lg" onClick={() => setDialog("give")}>
                 Give plan or allowance
               </Button>
@@ -69,9 +69,13 @@ export default function UserPage() {
           <Tabbed label="User" value={tab} onChange={setTab} tabs={shown.map((t) => ({ id: t, title: titles[t], ...(t === "machines" && { count: u?.machines }) }))}>
             {tab === "overview" && (
               <>
-                {admin && u?.status !== "deleted" && <Usage query={entitlements} />}
-                <Plan record={u} />
-                <Allowances entitlements={entitlements.data} plan={u?.billing && { billing: u.billing, name }} />
+                {sells && (
+                  <>
+                    {admin && u?.status !== "deleted" && <Usage query={entitlements} />}
+                    <Plan record={u} />
+                    <Allowances entitlements={entitlements.data} plan={u?.billing && { billing: u.billing, name }} />
+                  </>
+                )}
                 {u && u.teams.length > 0 && <Teams teams={u.teams} />}
                 {admin && u && u.status !== "deleted" && (
                   <DangerZone>

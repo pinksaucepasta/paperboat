@@ -46,7 +46,8 @@ const dialogs = [
     "personal",
     async (page) => {
       await button(page, /^Recordings/).or(page.getByRole("tab", { name: /^Recordings/ })).first().click()
-      await button(page, /^Actions for /).click()
+      // The first row is still recording and cannot be shared.
+      await page.getByRole("button", { name: /^Actions for / }).filter({ visible: true }).nth(1).click()
       await page.getByRole("menuitem", { name: "Share…" }).click()
     },
   ],
