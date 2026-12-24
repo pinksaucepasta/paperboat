@@ -4439,7 +4439,7 @@ export interface paths {
         put?: never;
         /**
          * Team create
-         * @description Reserve a Team identifier and create Stripe Checkout for purchased seats. No Team, owner membership or billing workspace exists until authoritative successful payment. The owner consumes one purchased seat. Retry the identical operation; no success-page fulfillment.
+         * @description Reserve a Team identifier and create Stripe Checkout for purchased seats. No Team, owner membership or billing workspace exists until authoritative successful payment. The owner consumes one purchased seat. Retry the identical operation; no success-page fulfillment. A server with its own accounts sells nothing: it takes operation_id, team_id and name only and makes the team at once (201). Error codes there: team_creation_admins_only, team_reserved.
          */
         post: operations["team_create"];
         delete?: never;
@@ -9763,7 +9763,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a password
-         * @description Error codes: wrong_credentials, sign_in_locked, address_not_allowed, password_sign_in_off.
+         * @description A wrong password, an unknown address and an account that is locked after five wrong tries get the same answer. A sign-in that a provider callback left with email_belongs_to_account is completed by it. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off.
          */
         post: operations["post_v1_auth_password_sign_in"];
         delete?: never;
@@ -9783,7 +9783,7 @@ export interface paths {
         put?: never;
         /**
          * Make an account
-         * @description An address that already has an account gets the same answer as a new one, and a mail. Error codes: registrations_off, not_on_registration_list, password_common, address_not_allowed.
+         * @description With a mail server an address that already has an account gets the same answer as a new one, and a mail; the account is made when the mailed link is used. Without one the account is made at once. Error codes: registrations_off, not_on_registration_list, password_rules, password_common, name_required, address_not_allowed, password_sign_in_off, account_exists.
          */
         post: operations["post_v1_auth_password_sign_up"];
         delete?: never;
@@ -9863,7 +9863,7 @@ export interface paths {
         put?: never;
         /**
          * Use a one-time link: first admin, new password, invitation, confirmed address
-         * @description It works once. A new password ends every sign-in of that person. Error codes: link_invalid, link_expired, password_common.
+         * @description It works once. A new password ends every sign-in of that person. Error codes: link_invalid, link_expired, wrong_credentials, name_required, password_rules, password_common, address_not_allowed, password_sign_in_off.
          */
         post: operations["post_v1_auth_links_use"];
         delete?: never;
@@ -9903,7 +9903,7 @@ export interface paths {
         put?: never;
         /**
          * Start setting up a second factor
-         * @description Error codes: second_factor_on.
+         * @description For somebody signed in, and for a sign-in at second_factor_setup, whose cookie and CSRF token count here. Error codes: second_factor_on.
          */
         post: operations["post_v1_auth_second_factor_setup"];
         delete?: never;
@@ -9923,7 +9923,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm the second factor
-         * @description Error codes: wrong_code, sign_in_locked.
+         * @description A sign-in at second_factor_setup is complete with it. Error codes: wrong_code, sign_in_locked, second_factor_off.
          */
         post: operations["post_v1_auth_second_factor_setup_confirm"];
         delete?: never;
@@ -9983,7 +9983,7 @@ export interface paths {
         put?: never;
         /**
          * Start a sign-in with a provider
-         * @description Error codes: address_not_allowed.
+         * @description It sets a cookie that binds the way back to this browser. connect needs a session and its CSRF token. Error codes: address_not_allowed, provider_unreachable.
          */
         post: operations["post_v1_auth_providers_provider_id_start"];
         delete?: never;
@@ -10003,7 +10003,7 @@ export interface paths {
         put?: never;
         /**
          * Finish a sign-in with a provider
-         * @description email_belongs_to_account: sign in with the password once, then the provider is connected. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, registrations_off, not_on_registration_list, address_not_allowed.
+         * @description email_belongs_to_account: sign in with the password once, then the provider is connected. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, registrations_off, not_on_registration_list, address_not_allowed. email_belongs_to_account sets a cookie; send the password sign-in from the same browser. provider_in_use: another person here has that account. forbidden: this person has no role in the admin panel.
          */
         post: operations["post_v1_auth_providers_provider_id_callback"];
         delete?: never;
@@ -11093,6 +11093,166 @@ export interface paths {
          */
         put: operations["admin_put_maintenance"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/agent-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an AI agent asks for
+         * @description The console's page /agents/authorize?request=… shows it. Error codes: agent_request_closed.
+         */
+        get: operations["get_v1_auth_agent_requests_request_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/agent-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let an AI agent connect
+         * @description Once. Error codes: agent_request_closed, address_not_allowed.
+         */
+        post: operations["post_v1_auth_agent_requests_request_id_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/agent-requests/{request_id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refuse an AI agent
+         * @description Once. Error codes: agent_request_closed.
+         */
+        post: operations["post_v1_auth_agent_requests_request_id_deny"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/.well-known/oauth-authorization-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where AI agents get their tokens
+         * @description RFC 8414. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
+         */
+        get: operations["get_oauth_authorization_server"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register an AI agent
+         * @description RFC 7591, without a client secret. A person decides later whether it may connect. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
+         */
+        post: operations["post_oauth2_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ask a person to let an AI agent connect
+         * @description Sends the browser to the console's page /agents/authorize?request=…, or back to the agent with an error. PKCE with S256 is required. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
+         */
+        get: operations["get_oauth2_authorize"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tokens for an AI agent
+         * @description authorization_code with its PKCE verifier, or refresh_token. Each code and refresh token works once; one that comes again ends the connection. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
+         */
+        post: operations["post_oauth2_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End an AI agent's connection
+         * @description RFC 7009: an unknown token is no error. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
+         */
+        post: operations["post_oauth2_revoke"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13750,15 +13910,17 @@ export interface components {
         TeamCreateRequest: {
             operation_id: string;
             team_id: string;
-            seats: number;
+            seats?: number;
             /** @enum {string} */
-            interval: "month" | "year";
+            interval?: "month" | "year";
             /** Format: uri */
-            success_url: string;
+            success_url?: string;
             /** Format: uri */
-            cancel_url: string;
+            cancel_url?: string;
             /** @description Version of the no-refund consent the buyer accepted; the current one is purchase_consent.version in client configuration. Other values return 400 terms_consent_required. */
-            terms_version: string;
+            terms_version?: string;
+            /** @description Only on a server with its own accounts. */
+            name?: string;
         };
         TeamMutationRequest: {
             operation_id: string;
@@ -13802,6 +13964,11 @@ export interface components {
             email?: string;
             /** @description The recipient already had this pending invitation; it was refreshed and re-sent. */
             resent?: boolean;
+            /**
+             * Format: uri
+             * @description On a server without mail: the link to send by hand. Shown once.
+             */
+            url?: string;
         };
         TeamGrantRequest: {
             operation_id: string;
@@ -17468,7 +17635,7 @@ export interface components {
         };
         SignInStep: {
             /**
-             * @description What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one.
+             * @description What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one. A sign-in that opened the admin panel goes on at /v1/operator/mfa.
              * @enum {string}
              */
             state: "signed_in" | "second_factor" | "second_factor_setup" | "confirm_email";
@@ -17477,11 +17644,13 @@ export interface components {
                 team_id: string;
                 name: string;
             };
+            /** @description Only when the admin panel was opened (a link for an admin, or a provider with the purpose admin_panel): the CSRF token of that session, as after signing in there. */
+            csrf_token?: string;
         };
-        /** @description What a one-time link is for. */
+        /** @description What a one-time link is for. first_admin and admin open the admin panel and lead to its address. A password is optional for admin: it sets a new one. */
         SignInLink: {
             /** @enum {string} */
-            kind: "first_admin" | "reset" | "invitation" | "confirm_email";
+            kind: "first_admin" | "admin" | "reset" | "invitation" | "confirm_email";
             /** Format: date-time */
             expires_at: string;
             email?: string;
@@ -17553,6 +17722,11 @@ export interface components {
              * @description To enter at the provider.
              */
             callback_url: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider too, for signing in to the admin panel.
+             */
+            admin_callback_url: string;
         };
         SignInProviderInput: {
             name: string;
@@ -28444,6 +28618,19 @@ export interface operations {
                         data: {
                             /** Format: uri */
                             url: string;
+                        };
+                    };
+                };
+            };
+            /** @description The team is there (a server with its own accounts). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            team_id: string;
                         };
                     };
                 };
@@ -45424,6 +45611,319 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_auth_agent_requests_request_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description The agent's own word, not checked. */
+                            client_name: string;
+                            /** @description Where the answer goes: scheme and host. */
+                            redirect_address: string;
+                            /** Format: date-time */
+                            expires_at: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_agent_requests_request_id_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description The agent's address with the answer; open it. */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_agent_requests_request_id_deny: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description The agent's address with the answer; open it. */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_oauth_authorization_server: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    post_oauth2_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    client_name?: string;
+                    redirect_uris: string[];
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        client_id: string;
+                        client_name?: string;
+                        redirect_uris?: string[];
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description An OAuth error. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
+                };
+            };
+            /** @description An OAuth error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
+                };
+            };
+        };
+    };
+    get_oauth2_authorize: {
+        parameters: {
+            query: {
+                client_id: string;
+                redirect_uri: string;
+                response_type: string;
+                code_challenge: string;
+                code_challenge_method: string;
+                state?: string;
+                resource?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description To the console or back to the agent. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_oauth2_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    grant_type: string;
+                    client_id: string;
+                    code?: string;
+                    redirect_uri?: string;
+                    code_verifier?: string;
+                    refresh_token?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        access_token: string;
+                        token_type: string;
+                        expires_in: number;
+                        refresh_token: string;
+                    };
+                };
+            };
+            /** @description An OAuth error. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
+                };
+            };
+            /** @description An OAuth error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
+                };
+            };
+        };
+    };
+    post_oauth2_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An OAuth error. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
+                };
+            };
+            /** @description An OAuth error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
                 };
             };
         };
