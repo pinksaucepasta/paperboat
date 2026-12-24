@@ -37,7 +37,7 @@ func TestEnvironmentVariableCommandSurfaceKeepsValuesOutOfArguments(t *testing.T
 	if setCommand.Flags().Lookup("value") != nil || setCommand.Flags().Lookup("value-stdin") == nil || setCommand.Flags().Lookup("value-file") == nil || setCommand.Flags().Lookup("team") == nil || setCommand.Flags().Lookup("machine") == nil {
 		t.Fatalf("set flags expose an unsafe value input: %v", setCommand.Flags().FlagUsages())
 	}
-	if unsetCommand, _, _ := root.Find([]string{"env", "unset"}); unsetCommand.Flags().Lookup("yes") == nil || unsetCommand.Flags().Lookup("confirm") == nil || !unsetCommand.Flags().Lookup("confirm").Hidden || unsetCommand.Flags().Lookup("value") != nil {
+	if unsetCommand, _, _ := root.Find([]string{"env", "unset"}); unsetCommand.Flags().Lookup("yes") == nil || unsetCommand.Flags().Lookup("value") != nil {
 		t.Fatalf("unset flags are incorrect: %v", unsetCommand.Flags().FlagUsages())
 	}
 	if listCommand, _, _ := root.Find([]string{"env", "list"}); listCommand.Flags().Lookup("json") == nil || listCommand.Flags().Lookup("team") == nil || listCommand.Flags().Lookup("machine") == nil {

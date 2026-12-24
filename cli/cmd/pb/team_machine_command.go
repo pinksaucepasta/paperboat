@@ -34,7 +34,7 @@ func teamMachineCommand() *cobra.Command {
 }
 
 // confirmTeamMachine asks before a change of ownership; removal cannot be undone, so it asks for the machine's name.
-func confirmTeamMachine(c *cobra.Command, client *api.Client, action, team, machine string) error {
+func confirmTeamMachine(c *cobra.Command, action, team, machine string) error {
 	switch action {
 	case "transfer-to-team":
 		return confirmMutation(c, "", "Make "+team+" the owner of machine "+machine+"?")
@@ -42,6 +42,10 @@ func confirmTeamMachine(c *cobra.Command, client *api.Client, action, team, mach
 		return confirmMutation(c, "", "Return machine "+machine+" from "+team+" to the account that enrolled it?")
 	}
 	return confirmPermanent(c, "Remove machine "+machine+" from "+team+"? Its enrollment is revoked.", func() (string, error) {
+		client, err := backendForCommand(c)
+		if err != nil {
+			return "", err
+		}
 		bindings, err := client.ListTeamMachines(c.Context(), team)
 		for _, binding := range bindings {
 			if binding.MachineID == machine {
@@ -58,16 +62,16 @@ func teamMachineActionCommand(action string) *cobra.Command {
 		if !validTeamCLIIdentifier(args[0]) || !validTeamCLIIdentifier(args[1]) {
 			return localArgumentError("team and machine must be valid identifiers")
 		}
-		client, err := backendForCommand(c)
-		if err != nil {
-			return err
-		}
 		confirmation := ""
 		if hasConfirmation(action) {
-			if err := confirmTeamMachine(c, client, action, args[0], args[1]); err != nil {
+			if err := confirmTeamMachine(c, action, args[0], args[1]); err != nil {
 				return err
 			}
 			confirmation = args[1]
+		}
+		client, err := backendForCommand(c)
+		if err != nil {
+			return err
 		}
 		generation, err := currentTeamGeneration(c, client, args[0])
 		if err != nil {

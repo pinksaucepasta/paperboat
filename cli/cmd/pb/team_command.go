@@ -296,11 +296,11 @@ func teamInviteCommand() *cobra.Command {
 		}
 		switch {
 		case !sendsMail:
-			_, err = fmt.Fprintf(out, "This server sends no email. Send them this link yourself: %s\nThey sign in with that address and accept there, or run: pb team accept %s\n", link, invite.InvitationID)
+			_, err = fmt.Fprintf(out, "This server sends no email. Send them this link yourself: %s\nThey sign in with that address, verify it and accept there, or run: pb team accept %s\n", link, invite.InvitationID)
 		case link != "":
-			_, err = fmt.Fprintf(out, "They sign in with that address and accept here: %s\n", link)
+			_, err = fmt.Fprintf(out, "They sign in with that address, verify it and accept here: %s\n", link)
 		default:
-			_, err = fmt.Fprintf(out, "They sign in with that address and run: pb team accept %s\n", invite.InvitationID)
+			_, err = fmt.Fprintf(out, "They sign in with that address, verify it and run: pb team accept %s\n", invite.InvitationID)
 		}
 		return err
 	}}
@@ -410,15 +410,16 @@ func teamMutationCommand(action string) *cobra.Command {
 		} else if action == "remove" || action == "transfer" {
 			in.AccountID = args[1]
 		}
-		client, err := backendForCommand(c)
-		if err != nil {
-			return err
-		}
 		if action == "delete" {
+			// Asked before anything is sent; the name is looked up only when a person is there to type it.
 			if err := confirmPermanent(c, "Delete the team "+args[0]+"?", teamName(c, args[0])); err != nil {
 				return err
 			}
 			in.Confirmation = args[0]
+		}
+		client, err := backendForCommand(c)
+		if err != nil {
+			return err
 		}
 		if in.ExpectedGeneration, err = currentTeamGeneration(c, client, args[0]); err != nil {
 			return err

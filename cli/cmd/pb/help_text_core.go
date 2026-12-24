@@ -24,6 +24,9 @@ access of its own. agent-skill off removes it and keeps it away. A copy you chan
   pb config set telemetry off
   pb config set agent-skill off
   pb config set server https://api.example.test --json`},
+	"pb config unset": {Example: `
+  pb config unset route
+  pb config unset telemetry --json`},
 	"pb config sync": {Example: `
   pb config sync path
   pb config sync validate

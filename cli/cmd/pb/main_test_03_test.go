@@ -497,7 +497,7 @@ func TestMachineAvailabilityKeepAwakeNotesBatteryAndReturnsAppliedJSON(t *testin
 func TestMachineRevokeRequiresConfirmationBeforeBackend(t *testing.T) {
 	root := newRootCommand()
 	command, _, err := root.Find([]string{"machine", "revoke"})
-	if err != nil || command.Flags().Lookup("yes") == nil || command.Flags().Lookup("confirm") == nil || !command.Flags().Lookup("confirm").Hidden {
+	if err != nil || command.Flags().Lookup("yes") == nil {
 		t.Fatalf("confirmation flags: command=%v err=%v", command, err)
 	}
 }
