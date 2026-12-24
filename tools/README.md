@@ -67,7 +67,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 | `verify-main-protection.py` | checks the rule on GitHub | **unreferenced** |
 | `release-version.sh` | release version format check | `release.yml` |
 | `console-prod.sh` | production console deploy (build: the `console-build` action of `release.yml` on a GitHub runner); `PB_CONSOLE_COMMIT` builds a given commit | the release script (`release.sh`, outside the repo), manual; `deploy/console-host/`, `deploy/paperboat-console.service` mention it |
-| `console-sourcemaps.sh` | uploads the console build's browser source maps to GlitchTip under its commit, then removes them from the build (token file `PB_GLITCHTIP_TOKEN_FILE`, default `~/.config/glitchtip/token`) | `console-prod.sh` |
+| `console-sourcemaps.sh` | uploads the console build's browser source maps to GlitchTip under its commit, then removes them from the build (token file `PB_GLITCHTIP_TOKEN_FILE`, default `~/.config/glitchtip/token`). With `PB_SOURCEMAP_KEEP=<dir>` it uploads nothing and keeps scripts and maps in `<dir>`: the image builds do this, and the release run stores them as `paperboat-sourcemaps-console` and `-admin`; `console-sourcemaps.sh <dir> . <commit>` uploads them later | `console-prod.sh`, `console/Dockerfile`, `admin/Dockerfile` |
 
 ## Device qualification (manual, on test machines)
 

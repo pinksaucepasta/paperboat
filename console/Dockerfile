@@ -38,10 +38,17 @@ COPY packages packages
 COPY console console
 COPY server/docs/openapi.json server/docs/
 COPY --from=wasm /src/console/public console/public
+COPY tools/console-sourcemaps.sh tools/
 WORKDIR /src/console
+# The source maps leave the build here and never reach the image: the release keeps them (stage sourcemaps) for our error tracker.
 RUN printf '%s\n' "${PAPERBOAT_COMMIT}" | grep -Eq '^[0-9a-f]{40}$' \
-  && SENTRY_RELEASE="${PAPERBOAT_COMMIT}" NEXT_TELEMETRY_DISABLED=1 bun node_modules/next/dist/bin/next build \
-  && rm -rf .next/cache && mkdir .next/cache
+  && PB_CONSOLE_SOURCE_MAPS=1 SENTRY_RELEASE="${PAPERBOAT_COMMIT}" NEXT_TELEMETRY_DISABLED=1 bun node_modules/next/dist/bin/next build \
+  && rm -rf .next/cache && mkdir .next/cache \
+  && PB_SOURCEMAP_KEEP=/sourcemaps sh ../tools/console-sourcemaps.sh . .next "${PAPERBOAT_COMMIT}" \
+  && find .next -name '*.map' -delete
+
+FROM scratch AS sourcemaps
+COPY --from=build /sourcemaps /
 
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS runtime
 ARG PAPERBOAT_VERSION

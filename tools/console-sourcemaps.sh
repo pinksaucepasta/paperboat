@@ -5,6 +5,8 @@
 # Usage: tools/console-sourcemaps.sh <build dir> <dist dir name> <release>
 # Environment: PB_SOURCEMAP_PROJECT (default console), PAPERBOAT_SENTRY_DSN (the app's DSN: its host is the GlitchTip to upload to; PB_GLITCHTIP_URL
 # overrides it), PB_GLITCHTIP_TOKEN_FILE (default ~/.config/glitchtip/token), SENTRY_CLI (another sentry-cli, for tests).
+# PB_SOURCEMAP_KEEP=<dir>: upload nothing, give the build its debug ids and put its scripts and maps into <dir>, to be uploaded later with
+#   console-sourcemaps.sh <dir> . <release> (the image builds, console/Dockerfile and admin/Dockerfile). Here a failure is one.
 # A skipped or failed upload warns and exits 0. Only a map that cannot be removed fails, so none is ever published.
 set -eu
 [ $# = 3 ] || { echo "usage: console-sourcemaps.sh <build dir> <dist dir name> <release>" >&2; exit 2; }
@@ -18,6 +20,15 @@ warn() {
   echo "console-sourcemaps: WARNING: $*; the deploy continues and stack traces of $release stay minified" >&2
 }
 
+# The image builds run in bun's image, which has no curl. What came is checked against the digest either way.
+download() {
+  if command -v curl >/dev/null; then
+    curl -fsSL --retry 3 --max-time 180 -o "$2" "$1"
+  else
+    URL=$1 FILE=$2 bun -e 'await Bun.write(process.env.FILE, await fetch(process.env.URL, { signal: AbortSignal.timeout(180000) }))'
+  fi
+}
+
 # The pinned release binary, checked against its published digest before every use: it is handed the upload token.
 sentry_cli() {
   [ -z "${SENTRY_CLI:-}" ] || { echo "$SENTRY_CLI"; return 0; }
@@ -29,16 +40,39 @@ sentry_cli() {
   bin=${XDG_CACHE_HOME:-$HOME/.cache}/paperboat/sentry-cli-$version
   if ! echo "$sum  $bin" | sha256sum -c - >/dev/null 2>&1; then
     mkdir -p "${bin%/*}" &&
-      curl -fsSL --max-time 180 -o "$bin.part" \
-        "https://github.com/getsentry/sentry-cli/releases/download/$version/sentry-cli-Linux-$(uname -m)" &&
+      download "https://github.com/getsentry/sentry-cli/releases/download/$version/sentry-cli-Linux-$(uname -m)" "$bin.part" &&
       echo "$sum  $bin.part" | sha256sum -c - >/dev/null &&
       chmod 755 "$bin.part" && mv "$bin.part" "$bin" || return 1
   fi
   echo "$bin"
 }
 
+has_maps() { [ -n "$(find "$static" "$server" -name '*.js.map' 2>/dev/null | head -n 1)" ]; }
+
+# inject gives each script and its map one debug id; GlitchTip matches an event's frames to the uploaded map by it, so the
+# browser and the server bundles need no url prefix. A script that has one keeps it. It rewrites the scripts in place, so it
+# works on copies that replace the build only when all finished: a half-written script must never reach the host.
+inject() {
+  for d in static server; do
+    [ -d "$build/$dist/$d" ] || continue
+    { rm -rf "$build/$d.inject" && cp -a "$build/$dist/$d" "$build/$d.inject" &&
+        SENTRY_DISABLE_UPDATE_CHECK=1 timeout 300 "$cli" sourcemaps inject "$build/$d.inject" >/dev/null; } ||
+      { rm -rf "$build/static.inject" "$build/server.inject"; return 1; }
+  done
+  for d in static server; do
+    [ ! -d "$build/$d.inject" ] || { rm -rf "$build/$dist/$d" && mv "$build/$d.inject" "$build/$dist/$d"; }
+  done
+}
+
+keep() {
+  has_maps || { echo "console-sourcemaps: the build has no source maps" >&2; return 1; }
+  cli=$(sentry_cli) || { echo "console-sourcemaps: sentry-cli $version could not be installed" >&2; return 1; }
+  inject || { echo "console-sourcemaps: sentry-cli could not inject debug ids" >&2; return 1; }
+  mkdir -p "$1" && cp -a "$static" "$server" "$1/"
+}
+
 upload() {
-  [ -n "$(find "$static" "$server" -name '*.js.map' 2>/dev/null | head -n 1)" ] || { warn "the build has no source maps"; return 0; }
+  has_maps || { warn "the build has no source maps"; return 0; }
   url=${PB_GLITCHTIP_URL:-$(printf %s "${PAPERBOAT_SENTRY_DSN:-}" | sed -n 's#^https://[^@/]*@\([^/]*\)/.*#https://\1#p')}
   case $url in
     '') warn "no GlitchTip address (set PAPERBOAT_SENTRY_DSN in the console's env, or PB_GLITCHTIP_URL)"; return 0 ;;
@@ -51,18 +85,7 @@ upload() {
     *) warn "$file is open to other users (chmod 600 it)"; return 0 ;;
   esac
   cli=$(sentry_cli) || { warn "sentry-cli $version could not be installed"; return 0; }
-  # inject gives each script and its map one debug id; GlitchTip matches an event's frames to the uploaded map by it, so the
-  # browser and the server bundles need no url prefix. It rewrites the scripts in place, so it works on copies that replace
-  # the build only when all finished: a half-written script must never reach the host.
-  for d in static server; do
-    [ -d "$build/$dist/$d" ] || continue
-    { rm -rf "$build/$d.inject" && cp -a "$build/$dist/$d" "$build/$d.inject" &&
-        SENTRY_DISABLE_UPDATE_CHECK=1 timeout 300 "$cli" sourcemaps inject "$build/$d.inject" >/dev/null; } ||
-      { rm -rf "$build/static.inject" "$build/server.inject"; warn "sentry-cli could not inject debug ids"; return 0; }
-  done
-  for d in static server; do
-    [ ! -d "$build/$d.inject" ] || { rm -rf "$build/$dist/$d" && mv "$build/$d.inject" "$build/$dist/$d"; }
-  done
+  inject || { warn "sentry-cli could not inject debug ids"; return 0; }
   # '~' is Sentry's "any origin", not a home directory.
   # shellcheck disable=SC2088
   SENTRY_DISABLE_UPDATE_CHECK=1 SENTRY_URL=$url SENTRY_ORG=paperboat SENTRY_PROJECT=$project SENTRY_AUTH_TOKEN=$token \
@@ -74,7 +97,7 @@ upload() {
   echo "console-sourcemaps: uploaded the source maps of $release"
 }
 
-upload
+if [ -n "${PB_SOURCEMAP_KEEP:-}" ]; then keep "$PB_SOURCEMAP_KEEP"; else upload; fi
 
 served=$static
 [ ! -d "$server" ] || served="$served $server"
