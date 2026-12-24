@@ -820,7 +820,8 @@ try {
     await dialog().waitFor({ state: "detached" })
     await button("Invite person")
     await dialog().getByRole("heading", { name: "Invite" }).waitFor()
-    await p.unroute(files)
+    // The Problems tab lists what is watched only where the status service is ours.
+    p = await signedIn("admin")
     await open("/overview")
     let gone = true
     await p.route(files, (route) => (gone ? route.abort() : route.continue()))
@@ -828,7 +829,6 @@ try {
     await p.getByRole("tab", { name: "Problems" }).click()
     await main().getByText("What is watched").first().waitFor()
     expect(!gone, "the page was not loaded again")
-    await p.unroute(files)
   })
   await step("no page threw, and none asked another origin", async () => expect(noise.length === 0, noise.slice(0, 3).join(" | ")))
 } catch (error) {
