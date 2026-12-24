@@ -7,6 +7,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
@@ -16,6 +18,8 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 		writeErrorDetails(w, r, http.StatusRequestEntityTooLarge, "file_transfer_limit_exceeded", limit.Error(), map[string]any{"max_batch_files": limit.MaxBatchFiles})
 	case errors.Is(err, teaminbox.ErrInvalid):
 		writeError(w, r, http.StatusBadRequest, "invalid_team_inbox_request", "The Team Inbox request is invalid.")
+	case expectedHTTPErrorOnly(err, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(err, auth.ErrOutsideTokenScope):
 		writeError(w, r, http.StatusForbidden, "outside_token_scope", "The API token does not allow this file transfer.")
 	case errors.Is(err, teaminbox.ErrForbidden):

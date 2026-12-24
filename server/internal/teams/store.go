@@ -395,15 +395,21 @@ func replay(ctx context.Context, tx *db.Tx, account, op, kind string, request, o
 	}
 	return true, hash[:], nil
 }
+
+// receipt is t without whom and what it holds.
+func receipt(t Team) Team {
+	t.Members = []Member{}
+	t.Grants = []Grant{}
+	t.Machines = []MachineBinding{}
+	t.MachineGrants = []MachineGrant{}
+	t.TerminalSessionGrants = []TerminalSessionGrant{}
+	return t
+}
+
 func save(ctx context.Context, tx *db.Tx, account, op string, digest []byte, out any) error {
 	// Store a bounded receipt; retries read current authorized membership/grants.
 	if t, ok := out.(Team); ok {
-		t.Members = []Member{}
-		t.Grants = []Grant{}
-		t.Machines = []MachineBinding{}
-		t.MachineGrants = []MachineGrant{}
-		t.TerminalSessionGrants = []TerminalSessionGrant{}
-		out = t
+		out = receipt(t)
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {

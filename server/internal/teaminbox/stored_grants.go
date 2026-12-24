@@ -150,7 +150,7 @@ func (s *Service) PutManifestGrants(ctx context.Context, sender, id string, in [
 }
 
 // ManifestGrants is GET /v1/team-inbox/manifest-grants: the caller's own grants for the listed requests it is still a
-// party to. Other accounts' grants and unknown ids are absent.
+// party to. Other accounts' grants, unknown ids and requests whose team's SSO sign-in is due are absent.
 func (s *Service) ManifestGrants(ctx context.Context, account string, ids []string) ([]ManifestGrant, error) {
 	if !safeID.MatchString(account) || len(ids) < 1 || len(ids) > MaxManifestGrantLookup {
 		return nil, ErrInvalid
@@ -165,7 +165,7 @@ func (s *Service) ManifestGrants(ctx context.Context, account string, ids []stri
 		out = out[:0]
 		rows, err := tx.Query(ctx, `SELECT g.request_id,g.sealed,r.stored_metadata FROM paperboat.team_inbox_manifest_grants g
  JOIN paperboat.team_inbox_requests r USING(request_id)
- WHERE g.account_id=$1 AND g.request_id=ANY($2) AND (r.sender_account=$1 OR r.recipient_account=$1)
+ WHERE g.account_id=$1 AND g.request_id=ANY($2) AND (r.sender_account=$1 OR r.recipient_account=$1) AND NOT `+recipientSSODue+`
  AND r.stored_prefix IS NOT NULL AND r.stored_metadata IS NOT NULL ORDER BY g.request_id`, account, ids)
 		if err != nil {
 			return err

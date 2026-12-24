@@ -70,7 +70,7 @@ never sees SAML metadata or provider credentials.
 **Require SSO.** When turned on, members reach the team (console, API, CLI, API tokens, new
 connections) only after an SSO sign-in within the team's **SSO session length** (default 7 days,
 1–30). Without one, requests get `403 team_sso_required`; the member signs in again with their
-work email. While Require SSO is on, invitations go only to addresses in verified domains. Before
+work email. Files a teammate sent wait in their Team Inbox until then; leaving the team is always possible. While Require SSO is on, invitations go only to addresses in verified domains. Before
 turning it on, Paperboat lists the members who would lose access until they sign in through SSO; you
 confirm that list.
 
