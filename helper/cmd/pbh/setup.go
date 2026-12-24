@@ -645,6 +645,9 @@ func (a asker) tryStorage(ctx context.Context, file *settings.File) error {
 	if file.Get(installation.HTTPSProxy) != "" {
 		return nil // pgBackRest cannot use a proxy, the server can: a good storage would be refused
 	}
+	if !databaseIn(file) {
+		return nil // it would install PostgreSQL on a machine that is to have none; the admin panel checks the storage too
+	}
 	b, err := database.ParseBackups(func(name string) (string, error) {
 		switch field, ours := strings.CutPrefix(name, installation.BackupToPrefix); {
 		case name == installation.BackupSchedule:

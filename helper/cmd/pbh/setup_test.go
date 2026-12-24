@@ -254,9 +254,9 @@ func TestOwnStorageIsTried(t *testing.T) {
 		return [][2]string{{"What is the S3", "https://s3.example.com/"}, {"Which region", "eu"}, {"What is the bucket", bucket}, {"What is the access", "hidden-id"},
 			{"What is the secret", "hidden-secret"}, {"Does your storage", "yes"}}
 	}
-	file, _ := settings.Parse("PAPERBOAT_PARTS=server,storage\n")
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\n")
 	a := &answers{t: t, refusePlace: 1, given: append(append([][2]string{{"Where should files", "elsewhere"}}, s3("wrong")...), s3("boat")...)}
-	if err := a.asker().storage(t.Context(), file); err != nil || len(a.given) != 0 || file.Get("PAPERBOAT_STORAGE_BUCKET") != "boat" || file.Get("PAPERBOAT_PARTS") != "server" {
+	if err := a.asker().storage(t.Context(), file); err != nil || len(a.given) != 0 || file.Get("PAPERBOAT_STORAGE_BUCKET") != "boat" || file.Get("PAPERBOAT_PARTS") != "server,database" {
 		t.Fatal(err, a.given)
 	}
 	if len(a.places) != 2 || a.places[0] == a.places[1] || !strings.Contains(a.places[1], "boat") {
@@ -265,9 +265,11 @@ func TestOwnStorageIsTried(t *testing.T) {
 	if strings.Contains(file.Text(), "BACKUP") {
 		t.Error("the check left a backup place in the file")
 	}
-	a = &answers{t: t, refusePlace: 1, given: s3("boat")} // behind a proxy it cannot be tried
-	file, _ = settings.Parse("PAPERBOAT_PARTS=server\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\n")
-	if err := a.asker().storage(t.Context(), file); err != nil || len(a.places) != 0 {
-		t.Fatal(err, a.places)
+	for _, untried := range []string{"PAPERBOAT_PARTS=server,database\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\n", "PAPERBOAT_PARTS=server\n"} {
+		a = &answers{t: t, refusePlace: 1, given: s3("boat")}
+		file, _ = settings.Parse(untried)
+		if err := a.asker().storage(t.Context(), file); err != nil || len(a.places) != 0 {
+			t.Fatal(untried, err, a.places)
+		}
 	}
 }
