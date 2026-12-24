@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
@@ -119,5 +120,102 @@ func TestViewCountsAllowedViewersOnPostgres(t *testing.T) {
 	}
 	if n, ok := count(); !ok || n != 0 {
 		t.Fatalf("only its owner = %d %v", n, ok)
+	}
+}
+
+// A tunnel that serves no website any more says so: only it has a list of people.
+func TestViewProtocolsAreTheActiveRoutesOnPostgres(t *testing.T) {
+	f := newTRK07PostgresFixture(t)
+	ctx := context.Background()
+	account, tunnel := f.accounts[0], "tun_protocols_"+f.suffix
+	f.createTunnel(t, account, "mch_trk07_primary_"+f.suffix, tunnel, "protocols")
+	for state, want := range map[string][]string{"active": {"http"}, "disabled": nil} {
+		if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_routes SET desired_state=$2 WHERE tunnel_id=$1`, tunnel, state); err != nil {
+			t.Fatal(err)
+		}
+		if facts, err := f.repository.ViewFacts(ctx, []string{account}, []string{tunnel}); err != nil || !slices.Equal(facts.Targets[tunnel].Protocols, want) {
+			t.Errorf("%s: protocols = %v, %v", state, facts.Targets[tunnel].Protocols, err)
+		}
+	}
+}
+
+// A change of who can open a tunnel waits for the one before it and is then refused by its version: it never ends a list,
+// or records that it did, on a version it did not read.
+func TestStaleAccessChangeLeavesTheListOnPostgres(t *testing.T) {
+	f := newTRK07PostgresFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	manager, _ := f.addAccount(t, "manager")
+	tunnel := "tun_stale_" + f.suffix
+	t.Cleanup(func() { // it names the manager, whose account goes before the owner's
+		_, _ = f.database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, tunnel)
+	})
+	f.createTunnel(t, account, host, tunnel, "stale")
+	if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnels SET access_mode='private' WHERE id=$1`, tunnel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,allowed_emails,generation,updated_by_account)
+ VALUES('tunnel',$1,$2,'specific_emails','{guest@partner.test}',4,$2)`, tunnel, account); err != nil {
+		t.Fatal(err)
+	}
+	var generation int64
+	if err := f.database.SQL().QueryRowContext(ctx, `SELECT generation FROM paperboat.tunnels WHERE id=$1`, tunnel).Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	patch := func(key string, generation int64) error {
+		mode := AccessPrivate
+		_, err := f.repository.Patch(ctx, PatchRecord{OperationID: "op_" + key + f.suffix, AuditEventID: "aud_" + key + f.suffix, TunnelID: tunnel, AccountID: account, AccessMode: &mode,
+			ExpectedGeneration: generation, IdempotencyKey: key + f.suffix, RequestHash: sha256.Sum256([]byte(key)), ActorID: manager, AuditActorID: manager, ActorType: "user",
+			RequestID: "req_" + key + f.suffix, CorrelationID: "corr_" + key + f.suffix, Now: f.now})
+		return err
+	}
+	state := func() (got string) {
+		t.Helper()
+		if err := f.database.SQL().QueryRowContext(ctx, `SELECT audience||' '||generation||' '||updated_by_account||' '||(SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='tunnel.access_changed')
+ FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, tunnel).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	first, err := f.database.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = first.Rollback() }()
+	var holder int
+	if err := first.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.ExecContext(ctx, `UPDATE paperboat.tunnels SET generation=generation+1 WHERE id=$1`, tunnel); err != nil {
+		t.Fatal(err)
+	}
+	stale := make(chan error, 1)
+	go func() { stale <- patch("stale", generation) }()
+	for waiting := false; !waiting; {
+		if err := f.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))`, holder).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-stale:
+			t.Fatalf("the change did not wait for the one before it: %v", err)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if err := first.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-stale; !errors.Is(err, ErrGenerationConflict) {
+		t.Fatalf("a stale change = %v, want ErrGenerationConflict", err)
+	}
+	if got, want := state(), "specific_emails 4 "+account+" 0"; got != want {
+		t.Fatalf("after a stale change: %q, want %q", got, want)
+	}
+	// The change that holds is recorded as its maker's, not as the owner's.
+	if err := patch("current", generation+1); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := state(), "owner 5 "+manager+" 1"; got != want {
+		t.Fatalf("after the change: %q, want %q", got, want)
 	}
 }

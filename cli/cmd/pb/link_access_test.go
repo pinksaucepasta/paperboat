@@ -59,26 +59,41 @@ func TestChangingWhoCanOpenALink(t *testing.T) {
 
 func TestWhoCanOpenALinkIsSaidPlainly(t *testing.T) {
 	for want, access := range map[string]linkAccess{
-		"anyone with the link":                  {AccessMode: "public"},
-		"only you":                              {AccessMode: "private"},
-		"teammates you grant access":            {AccessMode: "team"},
-		"open it: only you":                     {AccessMode: "public", SignIn: true},
-		"you, a@example.test, after signing in": {AccessMode: "public", SignIn: true, People: []string{"a@example.test"}, policy: listed("a@example.test")},
-		"you, a@example.test, after":            {AccessMode: "private", People: []string{"a@example.test"}, policy: listed("a@example.test")},
-		"you, b@example.test, after ":           {AccessMode: "public", People: []string{"b@example.test"}, policy: listed("b@example.test")},
+		"anyone with the link":                                  {AccessMode: "public"},
+		"only you":                                              {AccessMode: "private"},
+		"teammates you grant access":                            {AccessMode: "team"},
+		"open it: only you":                                     {AccessMode: "public", SignIn: true},
+		"you, a@example.test, after signing in":                 {AccessMode: "public", SignIn: true, People: []string{"a@example.test"}, policy: listed("a@example.test")},
+		"you, a@example.test, after":                            {AccessMode: "private", People: []string{"a@example.test"}, policy: listed("a@example.test")},
+		"open it: its owner, and whoever an access rule allows": {AccessMode: "private", Rules: true},
+		"you, b@example.test, after ":                           {AccessMode: "public", People: []string{"b@example.test"}, policy: listed("b@example.test")},
 	} {
 		if got := access.text(); !strings.Contains(got, want) {
 			t.Errorf("%+v: %q, want %q", access, got, want)
 		}
 	}
 	for want, line := range map[string]string{
-		"pb tunnel access tunnel_1 --allow": whoCanOpenLine("tunnel_1", "public", "signin_required_free"),
-		"anyone with the link":              whoCanOpenLine("tunnel_1", "public", "public"),
-		"only you":                          whoCanOpenLine("web", "private", "private"),
+		"pb tunnel access tunnel_1 --allow": whoCanOpenLine("tunnel_1", "public", "signin_required_free", false),
+		"anyone with the link":              whoCanOpenLine("tunnel_1", "public", "public", false),
+		"only you":                          whoCanOpenLine("web", "private", "private", false),
+		"open it: its owner, and whoever an access rule allows": whoCanOpenLine("web", "private", "private", true),
 	} {
 		if !strings.Contains(line, want) {
 			t.Errorf("%q does not say %q", line, want)
 		}
+	}
+}
+
+// A team's private tunnel is open to whoever an access rule allows until it has a list, also an empty one.
+func TestASavedListEndsWhatAccessRulesAllow(t *testing.T) {
+	access := linkAccess{AccessMode: "private", Rules: true}
+	access.setPolicy(api.ViewerPolicy{})
+	if got := access.text(); got != "Who can open it: "+openToRules {
+		t.Errorf("without a list: %q", got)
+	}
+	access.setPolicy(api.ViewerPolicy{Configured: true, Audience: "owner"})
+	if got := access.text(); got != "Who can open it: only you" {
+		t.Errorf("with a list that ended: %q", got)
 	}
 }
 

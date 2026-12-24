@@ -12319,6 +12319,8 @@ export interface components {
             address_change?: components["schemas"]["AddressChange"];
             /** @description How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it. */
             allowed_viewers?: number;
+            /** @description True for a private tunnel of a team, or on a team's machine, that has no list: its owner opens it, and whoever an access rule of the team allows. Absent otherwise: then only its owner opens a private tunnel that lets in nobody by its list. */
+            open_to_access_rules?: boolean;
             /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
             attached_team_ids?: string[];
             /**

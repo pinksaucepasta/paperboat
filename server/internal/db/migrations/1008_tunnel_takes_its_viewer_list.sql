@@ -1,6 +1,6 @@
--- +paperboat post-deploy
 -- +goose Up
--- The list of people goes with its tunnel (533 did it with each route).
+-- User decision 2026-12-24: people are chosen for a tunnel, never for a hostname (1008 to 1012). The list goes with its
+-- tunnel; 533 did it with each route.
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843);
 -- +goose StatementBegin

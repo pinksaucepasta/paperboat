@@ -64,6 +64,8 @@ type ViewFacts struct {
 	Targets      map[string]RouteTarget
 	// AllowedViewers is how many entries the viewer list of each limited tunnel holds.
 	AllowedViewers map[string]int
+	// AccessRules is the private tunnels without a list that a team governs: its access rules let teammates in too.
+	AccessRules map[string]bool
 	// Leases is the lease of each temporary tunnel, LeaseDomains its custom hostnames.
 	Leases       map[string]leaseFacts
 	LeaseDomains map[string][]DomainView
@@ -531,6 +533,10 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 			}
 		}
 
+		// Locked before anything is decided from it, as a save of its list of people does; the teams' lock came first.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM tunnels WHERE id=$1 AND account_id=$2 FOR UPDATE`, input.TunnelID, input.AccountID); err != nil {
+			return translate(err)
+		}
 		current, err := queries.GetTunnel(ctx, dbsqlc.GetTunnelParams{ID: input.TunnelID, AccountID: input.AccountID})
 		if err != nil {
 			return translate(err)
@@ -606,7 +612,7 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 			}
 		}
 		if listEnds {
-			if err := endViewerListTx(ctx, tx, current.ID, *input.AccessMode, input.AccountID, now); err != nil {
+			if err := endViewerListTx(ctx, tx, current.ID, *input.AccessMode, input.ActorID, now); err != nil {
 				return err
 			}
 		}

@@ -389,6 +389,28 @@ func TestAccessSet(t *testing.T) {
 	}
 }
 
+// Who can open a private link is its owner alone, unless a team's access rules let others in and no list was saved.
+func TestAccessGetSaysWhomAPrivateLinkLetsIn(t *testing.T) {
+	ended := row{"configured": true, "audience": "owner", "generation": 8}
+	for _, c := range []struct {
+		rules  bool
+		policy row
+		who    string
+	}{{false, row{}, "only the owner"}, {true, row{}, "the owner, and whoever an access rule allows"}, {true, ended, "only the owner"}} {
+		f := linkAPI("private", c.policy)
+		list := f.answers["GET /tunnels"]
+		f.answers["GET /tunnels"] = func(r Request) (any, error) {
+			page, err := list(r)
+			page.(row)["items"].([]row)[0]["open_to_access_rules"] = c.rules
+			return page, err
+		}
+		out, err := run(t, f, "access_get", `{"link":"web"}`)
+		if err != nil || !strings.Contains(fmt.Sprint(out), c.who) {
+			t.Errorf("access rules %v, list %v: %v, %v; want %q", c.rules, c.policy, out, err, c.who)
+		}
+	}
+}
+
 // A name an agent gives never reaches another route.
 func TestReferencesStayInTheirRoute(t *testing.T) {
 	for _, bad := range []string{"", "..", "a/b", `a\b`, " a", "a\n"} {

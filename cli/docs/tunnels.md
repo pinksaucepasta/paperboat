@@ -95,7 +95,7 @@ pb tunnel create api --port 8080 --allow ana@example.com --allow '*@company.com'
   `company.com`, not at `dev.company.com`. A bare `*` or a domain without a dot is refused, and
   a list holds up to 100 entries. Quote `*` so your shell does not expand it.
 - `--allow` implies `--private`, so the address is never public. The resource is created
-  private and the list is saved next. If saving fails, only you can open it: `pb tunnel <port>` ends
+  private and the list is saved next. If saving fails, nobody is let in by the list: `pb tunnel <port>` ends
   the tunnel, and `pb tunnel create` keeps the tunnel and tells you how to retry.
 - On a team's tunnel (or one on a team machine), a listed person also needs the
   team's access to it. The list only narrows.

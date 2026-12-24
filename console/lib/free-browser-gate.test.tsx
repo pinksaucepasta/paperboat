@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { AudienceChoice, audienceOf, audiences, isGated, modeFor, upgradeHref, whoOpens } from "@/components/tunnels/free-browser-gate"
+import { AudienceChoice, audienceOf, audiences, isGated, modeFor, upgradeHref, whoCanOpen, whoOpens } from "@/components/tunnels/free-browser-gate"
 import { tunnelWords } from "@/components/tunnels/tunnel-status"
 import type { Tunnel } from "@/lib/tunnels"
 
@@ -24,6 +24,19 @@ test("a link says who opens it: its list counts, and a TCP or UDP one is anyone'
   expect(link({ allowed_viewers: 2 })).toBe("People I choose")
   expect(link({ target: { scheme: "udp", address: "localhost:1" } })).toBe("Anyone with the address")
   expect(link({ access_mode: "private", target: { scheme: "tcp", address: "localhost:1" } })).toBe("Only me")
+})
+
+test("a team's private link without a list says that access rules let others in", () => {
+  const link = (over: object) => ({ kind: "tunnel", access_mode: "private", ...over }) as Tunnel
+  const rules = "Its owner, and whoever an access rule allows"
+  expect(whoOpens(link({ open_to_access_rules: true })).label).toBe(rules)
+  expect(whoCanOpen(link({ open_to_access_rules: true }))).toBe("Its owner can open it, and whoever an access rule allows.")
+  // With a list, also one that lets nobody else in, the server leaves the mark out.
+  expect(whoOpens(link({ allowed_viewers: 0 })).label).toBe("Only me")
+  expect(whoCanOpen(link({}))).toBe("Only you can open it, until you add people on its page.")
+  const choice = renderToStaticMarkup(<AudienceChoice name="t" value="me" label={rules} gated={false} onChange={() => {}} />)
+  expect(choice).toContain(rules)
+  expect(choice).not.toContain("Only me")
 })
 
 test("a tunnel's page names the region that is down; the list, with less room, says that it is", () => {

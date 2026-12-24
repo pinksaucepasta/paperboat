@@ -345,7 +345,7 @@ func patchLink(ctx context.Context, command *cobra.Command, link *shareLink, pat
 	background.SetContext(ctx)
 	out, err := patchTunnel(&background, link.id, patch)
 	if err == nil {
-		link.access, link.effective = out.Tunnel.AccessMode, out.Tunnel.EffectiveAccess
+		link.access, link.effective, link.rules = out.Tunnel.AccessMode, out.Tunnel.EffectiveAccess, out.Tunnel.OpenToAccessRules
 	}
 	return err
 }

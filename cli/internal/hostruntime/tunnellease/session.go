@@ -87,6 +87,8 @@ type Lease struct {
 	// plan), from the create response. Transport-only like the fields above: never on the hostd wire.
 	EffectiveAccess string `json:"-"`
 	UpgradeURL      string `json:"-"`
+	// OpenToAccessRules is the server's read of a private tunnel a team governs; transport-only too.
+	OpenToAccessRules bool `json:"-"`
 }
 
 // LeaseRequest contains only create-time owner and target information. The

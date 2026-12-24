@@ -415,13 +415,14 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 //
 // AttachedTeams is the teams the owner attached each tunnel to. Targets is each tunnel's first route's origin, with
 // what all its routes are.
-// AllowedViewers is how many people the list of each tunnel that has one lets in.
+// AllowedViewers is how many people the list of each tunnel that has one lets in. AccessRules is the private tunnels that
+// have none and whose team's access rules let teammates in: a web route's, since a private TCP one only its owner's machines reach.
 //
 // EntryRegions is the region of each tunnel with public TCP or UDP ports.
 //
 // Leases is the lease of each temporary tunnel.
 func (r *SQLRepository) ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error) {
-	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, Targets: map[string]RouteTarget{}, AllowedViewers: map[string]int{}, EntryRegions: map[string]EntryRegion{}, Leases: map[string]leaseFacts{}}
+	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, Targets: map[string]RouteTarget{}, AllowedViewers: map[string]int{}, AccessRules: map[string]bool{}, EntryRegions: map[string]EntryRegion{}, Leases: map[string]leaseFacts{}}
 	if len(tunnelIDs) == 0 {
 		return facts, nil
 	}
@@ -455,11 +456,18 @@ SELECT * FROM (SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,'target',r.origin_ad
 UNION ALL
 SELECT DISTINCT r.tunnel_id,'protocol',CASE r.protocol WHEN 'private_tcp' THEN 'tcp' ELSE r.protocol END,'',NULL::timestamptz,0
 FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
-WHERE t.account_id=ANY($1::text[]) AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
+WHERE t.account_id=ANY($1::text[]) AND r.tunnel_id=ANY($2::text[]) AND r.desired_state='active' AND r.deleted_at IS NULL
 UNION ALL
-SELECT p.resource_id,'viewers','','',NULL::timestamptz,CASE p.audience WHEN 'owner' THEN 0 WHEN 'specific_emails' THEN cardinality(p.allowed_emails) ELSE 1 END
+SELECT p.resource_id,'viewers','','',NULL::timestamptz,CASE p.audience WHEN 'specific_emails' THEN cardinality(p.allowed_emails) WHEN 'team' THEN 1 WHEN 'email_domain' THEN 1 ELSE 0 END
 FROM paperboat.browser_viewer_policies p JOIN paperboat.tunnels t ON t.id=p.resource_id AND t.account_id=ANY($1::text[])
-WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<>'public'
+WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND (t.access_mode='private' OR t.access_mode='public' AND p.audience<>'public')
+UNION ALL
+-- Who opens these browseraccess decides: applyPrincipal, with the team of the tunnel or of its machine.
+SELECT t.id,'rules','','',NULL::timestamptz,0 FROM paperboat.tunnels t
+WHERE t.account_id=ANY($1::text[]) AND t.id=ANY($2::text[]) AND t.access_mode='private'
+ AND (t.owner_team_id IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.user_machines m WHERE m.id=t.created_by_host_id AND m.owner_team_id IS NOT NULL))
+ AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http' AND r.desired_state='active' AND r.deleted_at IS NULL)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.browser_viewer_policies p WHERE p.resource_kind='tunnel' AND p.resource_id=t.id AND p.owner_account_id=t.account_id)
 UNION ALL
 SELECT l.tunnel_id,'lease','',jsonb_build_object('owner_session_id',l.owner_session_id,'owner_session_kind',l.owner_session_kind,'deadline',l.lease_deadline,
   'last_renewed_at',l.last_renewed_at,'end_reason',l.end_reason,'host_header',r.host_override,
@@ -496,6 +504,10 @@ WHERE t.account_id=ANY($1::text[]) AND t.id=ANY($2::text[])`, accountIDs, tunnel
 		}
 		if change.State == "viewers" {
 			facts.AllowedViewers[id] = routes
+			continue
+		}
+		if change.State == "rules" {
+			facts.AccessRules[id] = true
 			continue
 		}
 		if change.State == "gated" {

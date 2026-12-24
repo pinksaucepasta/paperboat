@@ -169,7 +169,7 @@ func TestTunnelCreateAllowSavesTheListOfItsPrivateTunnel(t *testing.T) {
 	}
 }
 
-func TestTunnelCreateAllowFailureSaysOnlyTheOwnerCanOpenIt(t *testing.T) {
+func TestTunnelCreateAllowFailureSaysTheListWasNotSaved(t *testing.T) {
 	server := &allowTunnelServer{t: t, putStatus: []int{http.StatusConflict}, putCode: "native_access_widening_denied"}
 	_, err := runAllowTunnelCreate(t, server)
 	var partial *TunnelCreateChangedError
@@ -179,7 +179,7 @@ func TestTunnelCreateAllowFailureSaysOnlyTheOwnerCanOpenIt(t *testing.T) {
 	if slices.Index(server.requests, "PUT /v1/browser-access/policies/tunnel/tun_1") < 0 || strings.Count(strings.Join(server.requests, "\n"), "PUT ") != 1 {
 		t.Fatalf("a final refusal was retried or never sent: %v", server.requests)
 	}
-	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "only you can open it") || !strings.Contains(message, "tun_1") {
+	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "created private, but saving its --allow list failed") || !strings.Contains(message, "tun_1") {
 		t.Fatalf("message = %q", message)
 	}
 }

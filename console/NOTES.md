@@ -317,7 +317,8 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   (`default_hostname` of `GET /v1/regions/own`). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
   ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on a phone) instead of a form.
 - **"Only me"** covers a private link and a Free workspace's public one, which is closed to everyone else too (`linkAudience`).
-  Choosing it always asks for `private`, so the link stays closed after an upgrade.
+  Choosing it always asks for `private`, so the link stays closed after an upgrade. A team's private link without a list
+  is not that: "Its owner, and whoever an access rule allows" (`open_to_access_rules`).
 - **Temporary tunnels are created from the console**: `POST /v1/tunnels` with a `lease` whose owner is `foreground`
   (a fresh `console_<random>` session ID); the machine finds it in its tunnel list and serves it, and the
   dialog polls `GET /v1/tunnels/{id}` until `lease.state` is `ready`. `local_lease` sessions are only for the CLI's own

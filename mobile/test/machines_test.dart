@@ -1027,6 +1027,7 @@ void main() {
             url: 'https://api.tunnel.example.test',
             state: 'active',
             status: 'origin_unreachable',
+            access: 'rules',
           ),
           const TunnelLink(
             id: 't2',
@@ -1048,6 +1049,10 @@ void main() {
       expect(find.text('localhost:3000'), findsOneWidget);
       expect(dotSaying('Live'), findsNWidgets(2)); // the web and UDP tunnels
       expect(find.text('Only me'), findsOneWidget);
+      expect(
+        find.text('Its owner, and whoever an access rule allows'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('p1.tunnel.example.test'));
       await settle(tester);
       expect(

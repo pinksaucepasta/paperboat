@@ -95,7 +95,7 @@ func LeaseFromAPI(value api.TunnelLease) Lease {
 		Target: LeaseTarget{Scheme: value.Target.Scheme, Address: value.Target.Address, HostHeader: value.Target.HostHeader}, AccessMode: value.AccessMode,
 		Endpoint: value.Endpoint, EndpointState: value.EndpointState, DomainCount: len(value.Domains), LeaseDeadline: value.LeaseDeadline,
 		UserDeadline: value.UserDeadline, State: value.State, CreatedAt: value.CreatedAt,
-		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL, Generation: value.Generation,
+		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL, OpenToAccessRules: value.OpenToAccessRules, Generation: value.Generation,
 	}
 }
 
@@ -107,7 +107,7 @@ func LeaseToAPI(value Lease) api.TunnelLease {
 		Target: value.Target.wire(), AccessMode: value.AccessMode,
 		Endpoint: value.Endpoint, EndpointState: value.EndpointState, LeaseDeadline: value.LeaseDeadline,
 		UserDeadline: value.UserDeadline, State: value.State, CreatedAt: value.CreatedAt,
-		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL,
+		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL, OpenToAccessRules: value.OpenToAccessRules,
 		Generation: value.Generation,
 	}
 }

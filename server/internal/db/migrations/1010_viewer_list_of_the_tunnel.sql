@@ -1,8 +1,9 @@
--- +paperboat post-deploy
 -- contract-after: 533
 -- +goose Up
--- User decision 2026-12-24: people are chosen for a tunnel, never for a hostname. One row for each tunnel: every web route
--- reads it, so a route made later never lets in more people than the tunnel says. A TCP, UDP or TLS route has no list.
+-- Every web route reads its tunnel's list, so a route made later never lets in more people than the tunnel says. A TCP,
+-- UDP or TLS route has no list, and a team's tunnel follows none: its members' grants say who opens it.
+-- Without route_id the server before this one can neither read nor save a list: from here on it lets no visitor in by one,
+-- and nothing it does can reach the rows 1011 changes.
 SET LOCAL lock_timeout = '5s';
 CREATE OR REPLACE VIEW paperboat.current_tunnel_route_viewer_policy AS
   SELECT
@@ -18,7 +19,8 @@ CREATE OR REPLACE VIEW paperboat.current_tunnel_route_viewer_policy AS
     ON p.resource_kind = 'tunnel'
    AND p.resource_id = t.id
    AND p.owner_account_id = t.account_id
-   AND r.protocol = 'http';
+   AND r.protocol = 'http'
+   AND t.access_mode <> 'team';
 
 -- +goose StatementBegin
 -- 612's rule, on the tunnel's list.
@@ -33,15 +35,15 @@ BEGIN
  RETURN EXISTS(SELECT 1 FROM browser_viewer_policies v
   WHERE v.resource_kind=wanted_kind AND v.resource_id=wanted_id AND v.owner_account_id=wanted_account
    AND v.audience<>'public'
-   AND EXISTS(SELECT 1 FROM tunnel_routes r WHERE r.id=wanted_route AND r.tunnel_id=wanted_id AND r.protocol='http')
+   AND EXISTS(SELECT 1 FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
+    WHERE r.id=wanted_route AND r.tunnel_id=wanted_id AND r.protocol='http' AND t.access_mode<>'team')
    AND NOT (v.audience='owner' AND workspace_navigation_gated(wanted_kind,wanted_id,wanted_account,wanted_team)));
 END
 $function$;
 -- +goose StatementEnd
 
--- The old key and the index on route_id go with the column.
+-- The old key and the index on route_id go with the column; 1012 adds the new key once there is one row for each tunnel.
 ALTER TABLE paperboat.browser_viewer_policies DROP COLUMN route_id;
-ALTER TABLE paperboat.browser_viewer_policies ADD CONSTRAINT browser_viewer_policies_pkey PRIMARY KEY (resource_kind, resource_id);
 
 -- +goose Down
 -- Forward only (zero users).

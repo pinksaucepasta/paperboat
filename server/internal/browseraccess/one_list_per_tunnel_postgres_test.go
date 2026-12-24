@@ -166,3 +166,58 @@ func TestChoosingPublicEndsTheListOfEveryHostnamePostgres(t *testing.T) {
 		f.takesNoSignIn(host, ErrNotAuthorized)
 	}
 }
+
+// A private tunnel says whom it lets in: only its owner, or, where a team governs it and no list was ever saved, also
+// whoever an access rule of the team allows. What the view says is what a sign-in gets.
+func TestPrivateTunnelSaysWhomItLetsInPostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	repository, err := tunnelv1.NewRepository(f.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	says := func(what, id string, rules bool, listed int) {
+		t.Helper()
+		facts, err := repository.ViewFacts(f.ctx, []string{f.owner}, []string{id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, ok := facts.AllowedViewers[id]
+		if !ok {
+			n = -1
+		}
+		if facts.AccessRules[id] != rules || n != listed {
+			t.Errorf("%s: access rules %v, %d listed; want %v, %d", what, facts.AccessRules[id], n, rules, listed)
+		}
+	}
+	team := f.paidTeam("says", f.domain, f.other)
+	own, _, ownHost := f.tunnel("own", "private")
+	f.bind(team, "tunnel", own, f.domain)
+	says("a personal tunnel", own, false, -1)
+	f.admits(ownHost, map[string]bool{f.owner: true, f.domain: false})
+
+	id, route, host := f.tunnelOwned("teams", "private", team)
+	f.bind(team, "tunnel", id, f.domain)
+	says("a team's tunnel without a list", id, true, -1)
+	f.admits(host, map[string]bool{f.domain: true, f.other: false, f.listed: false})
+	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "*@company.test"); err != nil {
+		t.Fatal(err)
+	}
+	says("a team's tunnel with a list", id, false, 1)
+	if _, err := f.set("tunnel", id, AudienceOwner, 1); err != nil {
+		t.Fatal(err)
+	}
+	says("a team's tunnel whose list ended", id, false, 0)
+	f.admits(host, map[string]bool{f.owner: true, f.domain: false, f.other: false})
+
+	f.exec(`DELETE FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, id)
+	f.exec(`UPDATE paperboat.tunnels SET access_mode='team' WHERE id=$1`, id)
+	says("a tunnel open to the team", id, false, -1)
+	f.exec(`UPDATE paperboat.tunnels SET access_mode='private' WHERE id=$1`, id)
+	f.exec(`UPDATE paperboat.tunnel_routes SET desired_state='disabled' WHERE id=$1`, route)
+	says("a tunnel without a web route", id, false, -1)
+
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, team)
+	defer f.exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
+	says("a tunnel of a team's machine", own, true, -1)
+	f.admits(ownHost, map[string]bool{f.domain: true, f.other: false})
+}

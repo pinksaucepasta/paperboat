@@ -27,6 +27,7 @@ type accessInput struct {
 type linkAccess struct {
 	id, mode string
 	signIn   bool
+	rules    bool // private, and a team's access rules let others in while it has no list
 	web      bool // only a tunnel that serves HTTP has a list of people
 	tunnel   row
 	policy   struct {
@@ -60,6 +61,8 @@ func (a linkAccess) show() row {
 		out["who"] = "teammates with access"
 	case len(people) > 0:
 		out["who"] = "the owner and the people listed, after signing in"
+	case a.rules && !a.policy.Configured:
+		out["who"] = "the owner, and whoever an access rule allows"
 	case a.mode == "private" || a.signIn || a.limited():
 		out["who"] = "only the owner"
 	default:
@@ -78,7 +81,8 @@ func (c *Caller) access(ctx context.Context, in linkInput) (linkAccess, error) {
 		return linkAccess{}, err
 	}
 	protocols, _ := tunnel["protocols"].([]any)
-	a := linkAccess{id: text(tunnel, "id"), mode: text(tunnel, "access_mode"), signIn: text(tunnel, "effective_access") == signInFree,
+	rules, _ := tunnel["open_to_access_rules"].(bool)
+	a := linkAccess{rules: rules, id: text(tunnel, "id"), mode: text(tunnel, "access_mode"), signIn: text(tunnel, "effective_access") == signInFree,
 		web: slices.Contains(protocols, any("http")), tunnel: tunnel}
 	return a, c.readPolicy(ctx, &a)
 }

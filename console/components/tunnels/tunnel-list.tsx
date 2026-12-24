@@ -300,7 +300,9 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
               )}
               {(open || address) && linkAudience(link) !== "anyone" && (
                 <Badge variant="outline" className="font-normal text-muted-foreground trim-cap min-[1400px]:hidden">
-                  {whoOpens(link).label}
+                  <span className="max-w-36 truncate-x" title={whoOpens(link).label}>
+                    {whoOpens(link).label}
+                  </span>
                 </Badge>
               )}
             </span>

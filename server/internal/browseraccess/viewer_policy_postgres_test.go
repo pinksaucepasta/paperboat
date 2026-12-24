@@ -308,17 +308,12 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.tunnels WHERE id=$1`, nativeTeamTunnel)
 	})
-	if _, err = svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: nativeTeamTunnel, Audience: AudienceOwner, ExpectedGeneration: 0}); err != nil {
-		t.Fatalf("native-team owner policy = %v", err)
+	if _, err = svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: nativeTeamTunnel, Audience: AudienceOwner, ExpectedGeneration: 0}); !errors.Is(err, ErrPolicyWidening) {
+		t.Fatalf("native-team owner policy = %v, want ErrPolicyWidening", err)
 	}
 	var effectiveMode string
-	if err = store.SQL().QueryRowContext(ctx, `SELECT effective_access_mode FROM paperboat.current_tunnel_route_viewer_policy WHERE route_id=$1`, nativeTeamRoute).Scan(&effectiveMode); err != nil || effectiveMode != "private" {
-		t.Fatalf("native-team owner edge mode = %q, %v; want private", effectiveMode, err)
-	}
-	nativeTeamOwnerToken := issueBrowserToken(t, svc, ctx, owner, sessionIDs[owner], nativeTeamHost, "/", now)
-	nativeTeamOwnerAuth, err := svc.Authorize(ctx, AuthorizeRequest{Token: nativeTeamOwnerToken, Host: nativeTeamHost, ResourceKind: "tunnel", ResourceID: nativeTeamTunnel, RouteID: nativeTeamRoute})
-	if err != nil || nativeTeamOwnerAuth.AccessMode != "private" || nativeTeamOwnerAuth.TeamID != "" {
-		t.Fatalf("native-team route owner browser authorization = %#v, %v", nativeTeamOwnerAuth, err)
+	if err = store.SQL().QueryRowContext(ctx, `SELECT effective_access_mode FROM paperboat.current_tunnel_route_viewer_policy WHERE route_id=$1`, nativeTeamRoute).Scan(&effectiveMode); err != nil || effectiveMode != "team" {
+		t.Fatalf("native-team edge mode = %q, %v; want team", effectiveMode, err)
 	}
 }
 

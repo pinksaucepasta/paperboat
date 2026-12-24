@@ -90,7 +90,7 @@ authorized resource manager and `expected_generation` (use `0` for the first sav
 browser session with CSRF protection or a `pb` sign-in with the
 `tunnels:write` scope (reads: `tunnels:read`). API tokens are refused.
 Audiences are `owner`, `team`, `specific_emails`, `email_domain`, or `public`; owners
-always retain access. An `allowed_emails` entry of `specific_emails` is an exact address or
+always retain access. A tunnel with `access_mode` `team` takes none: its members' grants say who opens it. An `allowed_emails` entry of `specific_emails` is an exact address or
 `*@domain`, which admits every address at exactly that domain (never a subdomain). The
 domain has at least two labels, a bare `*` is refused, and a list holds 1 to 100 entries.
 Team viewers must be current direct members of the selected team. Email and domain viewers

@@ -68,10 +68,15 @@ func chosenAccess(command *cobra.Command, allowed []string) string {
 	return ""
 }
 
+// openToRules is who can open a private tunnel that a team governs and that has no list of its own.
+const openToRules = "its owner, and whoever an access rule allows"
+
 // whoCanOpenLine says who can open a link that has just been made.
-func whoCanOpenLine(id, mode, effective string) string {
+func whoCanOpenLine(id, mode, effective string, rules bool) string {
 	who := "anyone with the link"
 	switch {
+	case rules:
+		who = openToRules
 	case effective == tunnelv1.EffectiveAccessSignInFree:
 		who = "only you. Add people with `pb tunnel access " + id + " --allow EMAIL`"
 	case mode == "private":
@@ -88,6 +93,7 @@ type linkAccess struct {
 	AccessMode string   `json:"access_mode"`
 	SignIn     bool     `json:"browser_sign_in_required"` // a public link on Free
 	People     []string `json:"people"`
+	Rules      bool     `json:"open_to_access_rules,omitempty"` // private, and a team's access rules let others in too
 	policy     api.ViewerPolicy
 	web        bool // only a tunnel that serves HTTP has a list of people
 }
@@ -104,6 +110,8 @@ func (a linkAccess) text() string {
 	switch {
 	case a.AccessMode == "team":
 		return "Who can open it: teammates you grant access"
+	case a.Rules:
+		return "Who can open it: " + openToRules
 	case a.AccessMode == "private" || len(a.People) > 0 || a.limited() || a.SignIn:
 		return "Who can open it: " + who
 	}
@@ -206,6 +214,7 @@ func readLinkAccess(command *cobra.Command, selector string) (linkAccess, error)
 	}
 	out.ID, out.AccessMode = tunnel.ID, tunnel.AccessMode
 	out.SignIn = tunnel.EffectiveAccess == tunnelv1.EffectiveAccessSignInFree
+	out.Rules = tunnel.OpenToAccessRules
 	out.web = slices.Contains(tunnel.Protocols, "http")
 	return out, out.readPeople(ctx, client)
 }
@@ -224,6 +233,7 @@ func (a *linkAccess) readPeople(ctx context.Context, client *api.Client) error {
 
 func (a *linkAccess) setPolicy(policy api.ViewerPolicy) {
 	a.policy, a.People = policy, []string{}
+	a.Rules = a.Rules && !policy.Configured // a saved list, also an empty one, is all who get in
 	switch {
 	case !policy.Configured:
 	case policy.Audience == api.ViewerAudienceSpecificEmails:

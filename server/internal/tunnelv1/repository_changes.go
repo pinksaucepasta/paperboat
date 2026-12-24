@@ -45,30 +45,26 @@ func updateTunnelFields(ctx context.Context, tx *db.Tx, input PatchRecord, now t
 	return tunnel, translate(err)
 }
 
-// viewerListEndsTx locks the tunnel and reports whether choosing this access mode, even the one it has, ends a saved list
-// of people: the mode alone then says who can open it.
+// viewerListEndsTx reports whether choosing this access mode, even the one it has, ends a saved list of people: the mode
+// alone then says who can open it. The caller holds the tunnel's lock.
 func viewerListEndsTx(ctx context.Context, tx *db.Tx, tunnelID, mode string) (ends bool, err error) {
-	if _, err = tx.Exec(ctx, `SELECT 1 FROM tunnels WHERE id=$1 FOR UPDATE`, tunnelID); err != nil { // as a save of the list does
-		return false, translate(err)
-	}
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM browser_viewer_policies WHERE resource_kind='tunnel' AND resource_id=$1
- AND audience IS DISTINCT FROM CASE $2::text WHEN 'private' THEN 'owner' WHEN 'public' THEN 'public' END)`, tunnelID, mode).Scan(&ends)
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM browser_viewer_policies WHERE resource_kind='tunnel' AND resource_id=$1 AND audience<>$2)`,
+		tunnelID, endedAudience(mode)).Scan(&ends)
 	return ends, translate(err)
 }
 
-// endViewerListTx ends it. The row stays at its next generation, so a list read before cannot be saved over the choice. A
-// team tunnel keeps none: any row would shut the team out.
-func endViewerListTx(ctx context.Context, tx *db.Tx, tunnelID, mode, account string, now time.Time) error {
-	if mode == AccessTeam {
-		_, err := tx.Exec(ctx, `DELETE FROM browser_viewer_policies WHERE resource_kind='tunnel' AND resource_id=$1`, tunnelID)
-		return translate(err)
-	}
-	audience := "owner"
+// endedAudience is what the row of an ended list says. A team's tunnel reads no row, so there it waits for the owner only.
+func endedAudience(mode string) string {
 	if mode == AccessPublic {
-		audience = "public"
+		return "public"
 	}
+	return "owner"
+}
+
+// endViewerListTx ends it. The row stays, at its next generation, so a list read before cannot be saved over the choice.
+func endViewerListTx(ctx context.Context, tx *db.Tx, tunnelID, mode, actor string, now time.Time) error {
 	_, err := tx.Exec(ctx, `UPDATE browser_viewer_policies SET audience=$2,team_id=NULL,allowed_emails='{}',email_domain=NULL,
- generation=generation+1,updated_by_account=$3,updated_at=$4 WHERE resource_kind='tunnel' AND resource_id=$1`, tunnelID, audience, account, now)
+ generation=generation+1,updated_by_account=$3,updated_at=$4 WHERE resource_kind='tunnel' AND resource_id=$1`, tunnelID, endedAudience(mode), actor, now)
 	return translate(err)
 }
 

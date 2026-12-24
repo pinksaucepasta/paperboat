@@ -4757,6 +4757,10 @@
             "minimum": 0,
             "description": "How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it."
           },
+          "open_to_access_rules": {
+            "type": "boolean",
+            "description": "True for a private tunnel of a team, or on a team's machine, that has no list: its owner opens it, and whoever an access rule of the team allows. Absent otherwise: then only its owner opens a private tunnel that lets in nobody by its list."
+          },
           "attached_team_ids": {
             "type": "array",
             "items": {

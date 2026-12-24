@@ -22,7 +22,7 @@ func (g gatedTunnelRepository) ViewFacts(_ context.Context, _, ids []string) (Vi
 	for _, id := range ids {
 		out[id] = g.gated[id]
 	}
-	return ViewFacts{NavigationGated: out}, nil
+	return ViewFacts{NavigationGated: out, AccessRules: map[string]bool{"tun_priv": true}}, nil
 }
 
 // A public tunnel the plan test gates reads as signin_required_free with the Billing page, on read and list; any
@@ -52,8 +52,8 @@ func TestTunnelViewsCarryTheEffectiveAccess(t *testing.T) {
 	}
 	want := map[string]string{"tun_free": "signin_required_free", "tun_pro": "public", "tun_priv": "private"}
 	for _, item := range page.Items {
-		if item.EffectiveAccess != want[item.ID] || (item.UpgradeURL != "") != (item.ID == "tun_free") {
-			t.Fatalf("%s = %q %q", item.ID, item.EffectiveAccess, item.UpgradeURL)
+		if item.EffectiveAccess != want[item.ID] || (item.UpgradeURL != "") != (item.ID == "tun_free") || item.OpenToAccessRules != (item.ID == "tun_priv") {
+			t.Fatalf("%s = %q %q, open to access rules %v", item.ID, item.EffectiveAccess, item.UpgradeURL, item.OpenToAccessRules)
 		}
 	}
 }

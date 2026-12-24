@@ -27,6 +27,9 @@ export const audiences: Record<Audience, { label: string; detail?: string }> = {
   team: { label: "My team", detail: "Members sign in." },
 }
 
+/** A private link that a team governs and nobody was listed on: its access rules let teammates in (`open_to_access_rules`). */
+const openToRules = { label: "Its owner, and whoever an access rule allows" }
+
 /** Nobody signs in to a TCP or UDP address. A private TCP tunnel, made with pb, has none: only its owner's machines reach it. */
 const portAudiences = {
   public: { label: "Anyone with the address", detail: "Nobody signs in." },
@@ -58,17 +61,19 @@ export const linkAudience = (link: Tunnel): Audience => {
 export function whoOpens(link: Tunnel): { label: string; detail?: string } {
   if (isPort(link))
     return portAudiences[link.access_mode === "public" ? "public" : "private"]
-  return audiences[linkAudience(link)]
+  return link.open_to_access_rules ? openToRules : audiences[linkAudience(link)]
 }
 
 /** Who can open a link that has just been made, said plainly. */
 export const whoCanOpen = (link: Tunnel) =>
-  ({
-    me: "Only you can open it, until you add people on its page.",
-    people: "Only you and the people you added can open it.",
-    anyone: "Anyone with the link can open it.",
-    team: "Team members you give access can open it.",
-  })[linkAudience(link)]
+  link.open_to_access_rules
+    ? "Its owner can open it, and whoever an access rule allows."
+    : {
+        me: "Only you can open it, until you add people on its page.",
+        people: "Only you and the people you added can open it.",
+        anyone: "Anyone with the link can open it.",
+        team: "Team members you give access can open it.",
+      }[linkAudience(link)]
 
 /** True when the selected workspace's plan gates browser page loads (billing browser_sign_in_required). */
 export function useBrowserGated(): boolean {
@@ -81,6 +86,7 @@ export function useBrowserGated(): boolean {
 export function AudienceChoice({
   name,
   value,
+  label,
   gated,
   onChange,
   disabled,
@@ -91,6 +97,8 @@ export function AudienceChoice({
   /** Names this menu among those on a page: an open menu survives the static shell → server page swap. */
   name: string
   value: Audience
+  /** Who can open it now, where the chosen answer's own words would not be true. */
+  label?: string
   /** A public link signs browsers in first (the Free plan on a Paperboat edge). */
   gated: boolean
   onChange: (value: Audience) => void
@@ -112,10 +120,11 @@ export function AudienceChoice({
       name={`audience:${name}`}
       title="Who can open it"
       field={field}
+      label={label}
       value={value}
       disabled={disabled}
       onChange={(next) => onChange(next as Audience)}
-      options={offered.map((each) => ({ value: each, ...audiences[each] }))}
+      options={offered.map((each) => ({ value: each, ...audiences[each], ...(label && each === value && { label }) }))}
       last={
         gated && (
           <DropdownMenuItem render={<Link href={upgradeHref(upgradeUrl)} />} className="gap-3 pr-2">

@@ -314,16 +314,24 @@ func TestStalePublicPolicyOnPrivateTunnelAdmitsOnlyTheOwnerPostgres(t *testing.T
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.domain: false})
 }
 
-// A private resource with a list that is later made a team one keeps a stored list that no longer applies. It admits
-// the owner and nobody on the list.
-func TestStaleAllowListOnTeamTunnelAdmitsOnlyTheOwnerPostgres(t *testing.T) {
+// A team tunnel follows no list, whatever row it still has: the team's grants open it, and nobody on the list does.
+func TestTeamTunnelFollowsNoListPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
-	id, _, host := f.tunnel("toteam", "private")
+	team := f.paidTeam("toteam", f.other)
+	id, route, host := f.tunnel("toteam", "private")
+	f.bind(team, "tunnel", id, f.other)
 	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatal(err)
 	}
+	f.admits(host, map[string]bool{f.listed: true, f.domain: true, f.other: false})
 	f.exec(`UPDATE paperboat.tunnels SET access_mode='team' WHERE id=$1`, id)
-	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.domain: false})
+	f.admits(host, map[string]bool{f.other: true, f.listed: false, f.domain: false})
+	f.want("what the edge reads", "team true", `SELECT v.effective_access_mode||' '||(v.viewer_policy_generation=t.access_generation)::text FROM paperboat.current_tunnel_route_viewer_policy v JOIN paperboat.tunnels t ON t.id=$2 WHERE v.route_id=$1`, route, id)
+	f.want("a limit on a public link", "false", `SELECT paperboat.public_link_limited('tunnel',$1,$2,$3,NULL)::text`, id, route, f.owner)
+	// "Only its owner" is what private means: a row that a team tunnel ignores is never saved as if it held.
+	if _, err := f.set("tunnel", id, AudienceOwner, 1); !errors.Is(err, ErrPolicyWidening) {
+		t.Fatalf("a list on a team tunnel = %v, want ErrPolicyWidening", err)
+	}
 }
 
 // On a Team's private temporary tunnel the list narrows the Team's own rules; it never adds someone they would refuse.

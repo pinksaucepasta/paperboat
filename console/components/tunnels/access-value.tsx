@@ -88,6 +88,7 @@ export function AccessValue({ link }: { link: Tunnel }) {
             <AudienceChoice
               name="tunnel"
               value={audience}
+              label={audience === current ? whoOpens(link).label : undefined}
               gated={gated}
               onChange={choose}
               disabled={save.isPending}

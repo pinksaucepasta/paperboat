@@ -317,16 +317,14 @@ func ensurePolicyEdgeMode(kind, nativeMode, audience string, gated bool) error {
 
 // audienceWithinNativeMode reports whether a viewer policy audience may be configured on, and admit viewers to, a
 // resource of this native access mode. A public HTTP tunnel route takes every audience. A private resource takes its owner, or a
-// list of the people who may sign in; it is never made public or opened to a team. A team resource takes only its
-// owner: nothing intersects a browser selector with its team grants.
+// list of the people who may sign in; it is never made public or opened to a team. A team resource takes none: its
+// members' grants say who opens it, and "only its owner" is what private means.
 func audienceWithinNativeMode(nativeMode, audience string) bool {
 	switch nativeMode {
 	case "public":
 		return true
 	case "private":
 		return audience == AudienceOwner || audience == AudienceSpecificEmails || audience == AudienceEmailDomain
-	case "team":
-		return audience == AudienceOwner
 	default:
 		return false
 	}
@@ -348,10 +346,11 @@ func privateGoverningTeam(ctx context.Context, tx *db.Tx, a authority) (string, 
 	return *team, nil
 }
 
-// readViewerPolicy reads the tunnel's list. A route names the one a visitor is at: only a web route follows the list.
+// readViewerPolicy reads the tunnel's list. A route names the one a visitor is at: only a web route follows the list, and
+// none while the tunnel is a team's (the view current_tunnel_route_viewer_policy says the same).
 func readViewerPolicy(ctx context.Context, tx *db.Tx, out *ViewerPolicy, route string) error {
 	err := tx.QueryRow(ctx, `SELECT audience,COALESCE(team_id,''),allowed_emails,COALESCE(email_domain,''),generation,updated_at FROM browser_viewer_policies WHERE resource_kind=$1 AND resource_id=$2 AND owner_account_id=$3
- AND ($4='' OR EXISTS(SELECT 1 FROM tunnel_routes r WHERE r.id=$4 AND r.tunnel_id=$2 AND r.protocol='http'))`, out.ResourceKind, out.ResourceID, out.OwnerAccountID, route).Scan(&out.Audience, &out.TeamID, &out.AllowedEmails, &out.EmailDomain, &out.Generation, &out.UpdatedAt)
+ AND ($4='' OR EXISTS(SELECT 1 FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id WHERE r.id=$4 AND r.tunnel_id=$2 AND r.protocol='http' AND t.access_mode<>'team'))`, out.ResourceKind, out.ResourceID, out.OwnerAccountID, route).Scan(&out.Audience, &out.TeamID, &out.AllowedEmails, &out.EmailDomain, &out.Generation, &out.UpdatedAt)
 	if err == pgx.ErrNoRows {
 		out.Configured = false
 		out.Generation = 0
@@ -398,7 +397,7 @@ func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account stri
 		if a.nativeMode == "" {
 			a.nativeMode = a.mode
 		}
-		// A resource made private or team after a wider policy was saved keeps a stored audience that no longer
+		// A resource made private after a wider policy was saved keeps a stored audience that no longer
 		// applies. It admits nobody but the owner.
 		if a.nativeMode != "public" && !audienceWithinNativeMode(a.nativeMode, p.Audience) {
 			p.Audience, p.AllowedEmails, p.EmailDomain, p.TeamID = AudienceOwner, nil, "", ""

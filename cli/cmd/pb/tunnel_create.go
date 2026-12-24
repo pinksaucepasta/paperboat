@@ -48,7 +48,7 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	} else if result.Route != nil && result.Tunnel.AccessMode == "public" && result.Route.Protocol != "http" {
 		fmt.Fprintln(&output, "Who can open it: anyone with the address, without pb")
 	} else {
-		fmt.Fprintln(&output, whoCanOpenLine(result.Tunnel.Name, result.Tunnel.AccessMode, result.Tunnel.EffectiveAccess))
+		fmt.Fprintln(&output, whoCanOpenLine(result.Tunnel.Name, result.Tunnel.AccessMode, result.Tunnel.EffectiveAccess, result.Tunnel.OpenToAccessRules))
 	}
 	if result.Pending {
 		fmt.Fprintln(&output, "Serving is pending until the tunnel has a hostname under a verified domain")

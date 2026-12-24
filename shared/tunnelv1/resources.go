@@ -41,6 +41,9 @@ type Tunnel struct {
 	// AllowedViewers is how many people and email domains its lists let in besides its owner; absent while no list
 	// limits it.
 	AllowedViewers *int `json:"allowed_viewers,omitempty"`
+	// OpenToAccessRules is a private tunnel of a team, or on a team's machine, without a list: its owner opens it, and
+	// whoever an access rule of the team allows. Without it a private tunnel nobody is listed on is its owner's alone.
+	OpenToAccessRules bool `json:"open_to_access_rules,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
 	// Region is where visitors of its public TCP and UDP ports come in; absent for a tunnel without any.
