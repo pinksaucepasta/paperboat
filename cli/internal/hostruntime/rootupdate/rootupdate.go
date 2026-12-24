@@ -131,6 +131,10 @@ type Deps struct {
 	// Windows service); an install is refused before anything changes. nil: Restart always can.
 	RestartBlocked func(context.Context) error
 
+	// Belongs reports whether this computer is registered with a server, signed in or not. An error (the host child does not
+	// answer) is not a no: Join refuses then.
+	Belongs func(context.Context) (bool, error)
+
 	// Test seams.
 	NewSource func(machineID string) (Source, error)
 	// Validate checks the staged file's executable format for platform and architecture (default binarytarget.Validate).
@@ -749,8 +753,8 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 		}
 	}
 	abortDrain, err := DrainForSwap(ctx, u.deps.Gate, from, to, digest, func(note string) { u.deps.Log.Info(note) })
-	if err != nil && next.overdue {
-		u.deps.Log.Warn("the server no longer accepts this version; updating without waiting for open work", "reason", err)
+	if next.overdue && ctx.Err() == nil && errors.Is(err, ErrGateDrainTimeout) {
+		u.deps.Log.Warn("the server no longer accepts this version; updating without waiting longer for open transfers", "reason", err)
 		err = nil
 	}
 	if err != nil {

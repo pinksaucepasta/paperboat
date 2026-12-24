@@ -169,7 +169,11 @@ func (g *standaloneUpdateGate) HandleUpdateGate(ctx context.Context, request hos
 			}
 			drainCtx, cancel := context.WithTimeout(ctx, time.Duration(request.TimeoutMillis)*time.Millisecond)
 			err := g.config.BeginUpdate(drainCtx, request.TransactionID)
+			timedOut := ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded)
 			cancel()
+			if timedOut {
+				return hostdproto.UpdateGateResponse{}, errors.Join(hostdproto.ErrUpdateGateDrainTimeout, err)
+			}
 			if err != nil {
 				return hostdproto.UpdateGateResponse{}, err
 			}
