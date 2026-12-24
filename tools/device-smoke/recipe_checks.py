@@ -819,7 +819,7 @@ def check_install(check, platform):
 SETUP_SCRIPT = r'''
 set -u
 command -v curl >/dev/null 2>&1 || { echo "RESULT missing=curl"; exit 0; }
-server=$("$P" config show --json 2>/dev/null | sed -n 's/.*"server_url" *: *"\([^"]*\)".*/\1/p' | head -n 1)
+server=$("$P" config show --json 2>/dev/null | sed -n 's/.*"server" *: *"\([^"]*\)".*/\1/p' | head -n 1)
 profile=$(ls -t "$HOME/.config/paperboat/credentials/profiles/"*.json 2>/dev/null | head -n 1)
 ref=$(sed -n 's/.*"access_secret_ref" *: *"\([^"]*\)".*/\1/p' "$profile" 2>/dev/null | head -n 1)
 secret="$HOME/.config/paperboat/credentials/secrets/$ref.secret"

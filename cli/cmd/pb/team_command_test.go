@@ -683,11 +683,7 @@ func TestTeamInviteWithoutMailGivesTheLink(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/v1/client-configuration" {
-			_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","console_url":"https://console.example.test","features":[]}}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"data":{"invitation_id":"invitation_1","team_id":"team_1","email":"new.member@example.test","role":"member","expires_at":"2026-12-04T00:00:00Z","generation":4,"resent":true}}`))
+		_, _ = w.Write([]byte(`{"data":{"invitation_id":"invitation_1","team_id":"team_1","email":"new.member@example.test","role":"member","expires_at":"2026-12-04T00:00:00Z","generation":4,"resent":true,"url":"https://console.example.test/link#token=once"}}`))
 	}))
 	defer server.Close()
 	dir := t.TempDir()
@@ -695,7 +691,7 @@ func TestTeamInviteWithoutMailGivesTheLink(t *testing.T) {
 	writeTestProfile(t, dir, configPath, server.URL)
 	var output bytes.Buffer
 	args := []string{"team", "invite", "team_1", "new.member@example.test", "--generation", "3", "--server", server.URL, "--config", configPath}
-	if code := run(t.Context(), args, &output, &output); code != 0 || !strings.Contains(output.String(), "sends no email") || !strings.Contains(output.String(), "https://console.example.test/team?invitation=invitation_1\n") || strings.Contains(output.String(), "re-sent") {
+	if code := run(t.Context(), args, &output, &output); code != 0 || !strings.Contains(output.String(), "sends no email") || !strings.Contains(output.String(), "https://console.example.test/link#token=once\n") || strings.Contains(output.String(), "re-sent") {
 		t.Fatalf("exit=%d output=%s", code, output.String())
 	}
 }

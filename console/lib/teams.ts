@@ -144,9 +144,6 @@ export function createTeam(teamId: string) {
   })
 }
 
-/** Where an invited person accepts; what to send them when the server sends no mail. */
-export const teamPageLink = () => `${window.location.origin}/team`
-
 /**
  * Creating a team is paying first (NOTES.md "Teams"): the server returns Checkout for the seats,
  * and the team exists once payment succeeds. Used when `billingLive.paidTeamCreate` is on.
@@ -194,9 +191,9 @@ export async function cancelInvitation(team: TeamSummary, invitation: string) {
   })
 }
 
-/** Sends the email again and gives the invitation a fresh 30 days; the server allows one a minute. */
+/** Sends the email again, or makes a new link where mail is off, and gives the invitation a fresh 30 days; the server allows one mail a minute. */
 export function resendInvitation(team: TeamSummary, invitation: string) {
-  return api<TeamInvitation>(`${teamPath(team.team_id)}/invitations/${encodeURIComponent(invitation)}/resend`, {
+  return api<Data<"/v1/teams/{team_id}/invitations/{invitation_id}/resend", "post">>(`${teamPath(team.team_id)}/invitations/${encodeURIComponent(invitation)}/resend`, {
     method: "POST",
     headers: json,
     body: JSON.stringify({ operation_id: idempotencyKey() }),

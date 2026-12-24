@@ -566,7 +566,7 @@ func TestMachinesCapabilityIsForSupportBillingAndOperationsStaff(t *testing.T) {
 }
 
 func TestAnalyticsRoutesAreAdminOnlyAndSayWhenNotConfigured(t *testing.T) {
-	for _, route := range []string{"GET /v1/admin/analytics/status", "GET /v1/admin/analytics/site", "GET /v1/admin/analytics/console"} {
+	for _, route := range []string{"GET /v1/admin/analytics/site", "GET /v1/admin/analytics/console"} {
 		if operatorPolicies[route].capability != "admin" {
 			t.Errorf("%s must be admin only", route)
 		}
@@ -577,7 +577,6 @@ func TestAnalyticsRoutesAreAdminOnlyAndSayWhenNotConfigured(t *testing.T) {
 		code    int
 		body    string
 	}{
-		{analyticsStatus(nil), "/x", 200, `"configured":false`},
 		{analyticsRead(nil, siteRead), "/x", 503, `analytics_not_configured`},
 		{analyticsRead(nil, consoleRead), "/x", 503, `analytics_not_configured`},
 		{analyticsRead(nil, siteRead), "/x?days=nope", 400, `invalid_request`},

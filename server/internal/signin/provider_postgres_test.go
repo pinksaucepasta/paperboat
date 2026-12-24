@@ -372,6 +372,45 @@ func TestTheLastAdminWhoCanSignInStays(t *testing.T) {
 	}
 }
 
+func TestPasswordsGoOffOnlyForAnAdminWithAProvider(t *testing.T) {
+	s, ctx := testService(t)
+	mine, admin := s.admin(t, ctx)
+	f := newIssuer(t)
+	p := s.provider(t, ctx, f, false, false)
+	count := func() int {
+		t.Helper()
+		out, err := s.Settings(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.PasswordOnly
+	}
+	connect := func(userID string) {
+		t.Helper()
+		if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.user_identities(user_id,provider,provider_subject,email) VALUES($1,$2,$1,'')`, userID, "oidc:"+p.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := count()
+	other, _ := s.account(t, ctx)
+	if n := count(); n != before+1 {
+		t.Fatalf("%d after %d: somebody with a password only", n, before)
+	}
+	connect(other)
+	if n := count(); n != before {
+		t.Fatalf("%d, not %d: they have a provider now", n, before)
+	}
+	off := signinrules.Default()
+	off.Password = false
+	if _, err := s.SaveRules(ctx, admin, off, false); err != ErrConnectFirst {
+		t.Fatalf("another person's provider is not the admin's: %v", err)
+	}
+	connect(mine)
+	if out, err := s.SaveRules(ctx, admin, off, false); err != nil || out.Rules.Password || out.PasswordOnly != before-1 {
+		t.Fatalf("with a provider of their own: %+v %v", out, err)
+	}
+}
+
 func TestAnAdminInvitesIntoATeam(t *testing.T) {
 	s, ctx := testService(t)
 	admin, operator := s.admin(t, ctx)

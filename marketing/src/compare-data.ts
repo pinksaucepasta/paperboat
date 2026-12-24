@@ -258,7 +258,7 @@ export const paperboat = {
     machine_approval: ["Yes, on Team"],
     access_rules: ["Yes, a policy file with groups, tags and deny rules"],
     api_tokens: ["Yes, scoped API tokens that expire"],
-    selfhost: ["Your own region: tunnels and relay"],
+    selfhost: ["All of it, or only your own region"],
     outage: ["Open sessions and direct traffic continue"],
     updates: ["Yes, terminals reconnect to the same shell"],
     automation: ["Yes, --json and exit codes, scoped tokens"],

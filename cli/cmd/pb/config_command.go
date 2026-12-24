@@ -150,32 +150,34 @@ func configPath(c *command.Context) error {
 	return nil
 }
 
+// configShow prints every key of pb config set under its set name; the other lines say where they are set.
 func configShow(c *command.Context) error {
 	d, err := buildDeps(c)
 	if err != nil {
 		return err
 	}
 	sshPort, sshPortSet := configuredSSHTargetPort()
+	telemetry := cmp.Or(d.cfg.Diagnostics.Telemetry, "default")
 	if c.Bool("json") {
-		shown := map[string]any{"path": d.cfg.Path(), "server_url": d.cfg.ServerURL, "auth_file_fallback": d.cfg.Auth.AllowFileFallback, "file_paste": d.cfg.FilePaste, "status_bar": d.cfg.StatusBar, "agent_skill": cmp.Or(d.cfg.AgentSkill, "on"), "route": cmp.Or(d.cfg.Route, "default")}
+		shown := map[string]any{"path": d.cfg.Path(), "server": d.cfg.ServerURL, "auth_file_fallback": d.cfg.Auth.AllowFileFallback, "file_paste": d.cfg.FilePaste, "status_bar": d.cfg.StatusBar, "telemetry": telemetry, "agent-skill": cmp.Or(d.cfg.AgentSkill, "on"), "route": cmp.Or(d.cfg.Route, "default")}
 		if sshPortSet {
-			shown["ssh_target_port"] = sshPort
+			shown["ssh-target-port"] = sshPort
 		}
 		return json.NewEncoder(c.Writer).Encode(shown)
 	}
-	fmt.Fprintf(c.Writer, "server_url: %s\n", orNone(d.cfg.ServerURL))
+	fmt.Fprintf(c.Writer, "server: %s\n", orNone(d.cfg.ServerURL))
 	if sshPortSet {
-		fmt.Fprintf(c.Writer, "ssh_target_port: %d\n", sshPort)
+		fmt.Fprintf(c.Writer, "ssh-target-port: %d\n", sshPort)
 	}
-	fmt.Fprintf(c.Writer, "auth.file_fallback: %t\n", d.cfg.Auth.AllowFileFallback)
-	fmt.Fprintf(c.Writer, "file_paste.max_queued_input_bytes: %d\n", d.cfg.FilePaste.MaxQueuedInputBytes)
-	fmt.Fprintf(c.Writer, "status_bar.mode: %s\n", d.cfg.StatusBar.Mode)
-	fmt.Fprintf(c.Writer, "status_bar.fullscreen: %s\n", d.cfg.StatusBar.Fullscreen)
-	fmt.Fprintf(c.Writer, "status_bar.theme: %s\n", d.cfg.StatusBar.Theme)
-	own, _ := namesHere(c.Context).Own()
-	fmt.Fprintf(c.Writer, "local_access.domain: %s\n", orNone(cmp.Or(own, localAccessDomain(c.Context))))
-	fmt.Fprintf(c.Writer, "telemetry: %s\n", orNone(d.cfg.Diagnostics.Telemetry))
-	fmt.Fprintf(c.Writer, "agent_skill: %s\n", cmp.Or(d.cfg.AgentSkill, "on"))
+	fmt.Fprintf(c.Writer, "telemetry: %s\n", telemetry)
+	fmt.Fprintf(c.Writer, "agent-skill: %s\n", cmp.Or(d.cfg.AgentSkill, "on"))
 	fmt.Fprintf(c.Writer, "route: %s\n", cmp.Or(d.cfg.Route, "default"))
+	fmt.Fprintf(c.Writer, "auth.file_fallback: %t (set in the pb config menu)\n", d.cfg.Auth.AllowFileFallback)
+	fmt.Fprintf(c.Writer, "file_paste.max_queued_input_bytes: %d (set in the config file)\n", d.cfg.FilePaste.MaxQueuedInputBytes)
+	fmt.Fprintf(c.Writer, "status_bar.mode: %s (set with pb config status-bar set)\n", d.cfg.StatusBar.Mode)
+	fmt.Fprintf(c.Writer, "status_bar.fullscreen: %s (set with pb config status-bar set)\n", d.cfg.StatusBar.Fullscreen)
+	fmt.Fprintf(c.Writer, "status_bar.theme: %s (set with pb config status-bar set)\n", d.cfg.StatusBar.Theme)
+	own, _ := namesHere(c.Context).Own()
+	fmt.Fprintf(c.Writer, "local_access.domain: %s (set with pb domain add --for private)\n", orNone(cmp.Or(own, localAccessDomain(c.Context))))
 	return nil
 }

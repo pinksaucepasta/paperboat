@@ -303,13 +303,14 @@ func teamInviteCommand() *cobra.Command {
 			return json.NewEncoder(c.OutOrStdout()).Encode(invite)
 		}
 		// The invitation stands either way, so a failed look-up only costs the link.
-		link, sendsMail := "", true
-		if configuration, configErr := client.ClientConfiguration(c.Context()); configErr == nil && configuration.ConsoleURL != "" {
-			link = strings.TrimRight(configuration.ConsoleURL, "/") + "/team?invitation=" + url.QueryEscape(invite.InvitationID)
-			sendsMail = slices.Contains(configuration.Features, serverfeature.Mail)
+		link := ""
+		if invite.URL == "" {
+			if configuration, configErr := client.ClientConfiguration(c.Context()); configErr == nil && configuration.ConsoleURL != "" {
+				link = strings.TrimRight(configuration.ConsoleURL, "/") + "/team?invitation=" + url.QueryEscape(invite.InvitationID)
+			}
 		}
 		out, expires := c.OutOrStdout(), invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00")
-		if invite.Resent && sendsMail {
+		if invite.Resent && invite.URL == "" {
 			_, err = fmt.Fprintf(out, "Invitation re-sent to %s; invitation %s now expires %s.\n", email, invite.InvitationID, expires)
 		} else {
 			_, err = fmt.Fprintf(out, "Invited %s to %s as member; invitation %s expires %s.\n", invite.Email, invite.TeamID, invite.InvitationID, expires)
@@ -318,8 +319,8 @@ func teamInviteCommand() *cobra.Command {
 			return err
 		}
 		switch {
-		case !sendsMail:
-			_, err = fmt.Fprintf(out, "This server sends no email. Send them this link yourself: %s\nThey sign in with that address, verify it and accept there, or run: pb team accept %s\n", link, invite.InvitationID)
+		case invite.URL != "":
+			_, err = fmt.Fprintf(out, "This server sends no email. Send them this link yourself: %s\n", invite.URL)
 		case link != "":
 			_, err = fmt.Fprintf(out, "They sign in with that address, verify it and accept here: %s\n", link)
 		default:

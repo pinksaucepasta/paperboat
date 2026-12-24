@@ -1010,7 +1010,7 @@ func TestAppResponseHeadersRespectPublicApps(t *testing.T) {
 	}
 	gated := app()
 	appResponseHeaders(gated, true, false)
-	if gated.Get("X-Frame-Options") != "DENY" || gated.Get("Referrer-Policy") != "strict-origin-when-cross-origin" || len(gated.Values("X-Frame-Options")) != 1 {
+	if gated.Get("X-Frame-Options") != "DENY" || gated.Get("Referrer-Policy") != "strict-origin" || len(gated.Values("X-Frame-Options")) != 1 {
 		t.Fatalf("gated headers = %v", gated)
 	}
 	bare := http.Header{}

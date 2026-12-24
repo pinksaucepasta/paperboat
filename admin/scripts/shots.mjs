@@ -25,6 +25,13 @@ const press = (name) => async (p) => {
   await p.getByRole("button", { name, exact: true }).first().click()
   await p.getByRole("dialog").waitFor()
 }
+const toCode = async (p) => {
+  await p.getByLabel("Email").fill("root@example.test")
+  await p.getByRole("button", { name: "Continue", exact: true }).click()
+  await p.getByLabel("Password").fill("correct horse battery")
+  await p.getByRole("button", { name: "Continue", exact: true }).click()
+  await p.getByLabel("6-digit code").waitFor()
+}
 const emergency = (change) => () => Object.assign(fixture.world("admin").emergency, change)
 
 /** Name, path, what to do before the picture, what the fixture must be in first, and who looks when it is not the admin. */
@@ -48,9 +55,11 @@ const pages = [
     ["selfhost-updates", "/releases"], ["selfhost-update-dialog", "/releases", press("Update to 2027.01.06")],
     ["selfhost-servers", "/servers"], ["selfhost-server", "/servers", async (p) => { await p.getByRole("button", { name: "box-1" }).click(); await p.getByRole("dialog").waitFor() }], ["selfhost-server-add", "/servers", press("Add machine")],
     ["selfhost-sign-in", "/settings?tab=sign-in"], ["selfhost-join-rules", "/settings?tab=sign-in", async (p) => { await p.getByRole("button", { name: "Change", exact: true }).first().click(); await p.getByRole("dialog").waitFor() }], ["selfhost-provider", "/settings?tab=sign-in", press("Add provider")],
+    ["selfhost-passwords-off", "/settings?tab=sign-in", async (p) => { await p.getByRole("button", { name: "Change", exact: true }).nth(1).click(); await p.getByRole("dialog").getByRole("button", { name: /^Password: / }).click(); await p.getByRole("menuitemradio", { name: "Off", exact: true }).click(); await p.getByRole("link", { name: "Show them" }).waitFor() }],
     ["selfhost-file", "/settings?tab=file"],
   ].map(([name, path, act]) => [name, path, act, undefined, "admin-selfhost"]),
-  ["selfhost-login", "/login", undefined, undefined, "nobody-selfhost"], ["selfhost-link", "/link#token=fixture", undefined, undefined, "nobody-selfhost"],
+  ["selfhost-login", "/login", undefined, undefined, "nobody-selfhost"], ["admin-login-code", "/login", toCode, undefined, "nobody"],
+  ["admin-login-recovery", "/login", async (p) => { await toCode(p); await p.getByRole("button", { name: "Use a recovery code" }).click(); await p.getByLabel("Recovery code").waitFor() }, undefined, "nobody"], ["selfhost-link", "/link#token=fixture", undefined, undefined, "nobody-selfhost"],
 ]
 const looks = [
   ["desk-dark", { viewport: { width: 1440, height: 1000 }, colorScheme: "dark" }],
@@ -85,6 +94,7 @@ for (const [look, options] of looks) {
       name = `${prefix}${title}-${look}`
       if (!name.includes(wanted) || (prefix && (act || as || path.split("/").length > 2 || title.startsWith("emergency")))) continue
       before?.()
+      fixture.pending.clear() // a picture of the login leaves its sign-in half done
       await signIn(as ?? session)
       await page.goto(origin + path)
       await page.locator("main main, h1").first().waitFor()

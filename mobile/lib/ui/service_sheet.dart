@@ -9,7 +9,6 @@ import '../state/errors.dart';
 import '../theme/space.dart';
 import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
-import '../widgets/nav_row.dart';
 import 'format.dart';
 import 'machine_info.dart';
 import 'open_url.dart';
@@ -249,113 +248,152 @@ List<Widget> _details(
       CopyRow(label: 'Phone IP', value: p.phoneIp!, marks: [phone]),
     if (p.ports.isNotEmpty) DetailField('Ports', p.ports.split(',').join(', ')),
     if (mac.isNotEmpty) DetailField('Network card', mac),
-    if (p.open && host != null)
-      NavRow(
-        icon: Icons.public,
-        title: 'Open in browser',
-        external: true,
-        onTap: () => openUrl(
-          context,
-          p.isApp
-              // As the browser sheet: https once this phone's certificate is installed.
-              ? browserUrl(
-                  host,
-                  certInstalled: AppScope.read(context).cert.installed,
-                )
-              : 'https://$host',
-        ),
-      ),
-    if (p.wakeId != null) ..._wake(context, model, p),
+    if (p.wakeId != null || (p.open && host != null))
+      _Actions(model: model, item: p),
   ];
 }
 
-/// The Wake row with the one line that applies; the reasons only under it, after a try that failed.
-List<Widget> _wake(BuildContext context, ServicesModel model, Published p) {
-  final theme = Theme.of(context);
-  final muted = theme.textTheme.bodyMedium?.copyWith(
-    color: theme.colorScheme.onSurfaceVariant,
-  );
-  final m = model.machine;
-  final status = model.wake[p.wakeId];
-  final waking = model.asking.contains(p.wakeId) || status?.state == 'waiting';
-  final noMac = status != null && status.mac.isEmpty;
-  // Not read yet, or the read failed: then a tap reads again.
-  final unread = status == null;
-  final enabled =
-      m.online && !waking && !noMac && (!unread || model.failed != null);
-  final line = !m.online
-      ? '${m.alias} is offline.'
-      : unread
-      ? model.failed
-      : noMac
-      ? model._noMac(p)
-      : waking
-      ? 'Checking, up to 2 minutes'
-      : status.state == 'on'
-      ? '${p.name} is on.'
-      : 'Needs Wake-on-LAN on in the device, usually over a cable.';
-  final off = enabled
-      ? null
-      : theme.colorScheme.onSurface.withValues(alpha: 0.38);
-  final refused = model.refused[p.wakeId];
-  final failed = m.online && !waking ? status?.state : null;
-  return [
-    NavRow(
-      icon: Icons.power_settings_new,
-      title: 'Wake',
-      subtitle: line,
-      iconColor: off,
-      titleColor: off,
-      opens: false,
-      onTap: !enabled
-          ? null
-          : unread
-          ? model.read
-          : () => model.press(p),
-    ),
-    if (refused != null || failed == 'no_answer' || failed == 'not_sent')
-      Padding(
-        padding: const EdgeInsets.fromLTRB(
-          Space.x4,
-          Space.x2,
-          Space.x4,
-          Space.x2,
+/// The end of the sheet: the buttons, side by side, and under them one line on Wake, or why the last try failed.
+class _Actions extends StatelessWidget {
+  const _Actions({required this.model, required this.item});
+
+  final ServicesModel model;
+  final Published item;
+
+  @override
+  Widget build(BuildContext context) {
+    final host = item.open ? item.host : null;
+    final id = item.wakeId;
+    final m = model.machine;
+    final status = model.wake[id];
+    final waking = model.asking.contains(id) || status?.state == 'waiting';
+    final noMac = status != null && status.mac.isEmpty;
+    // Not read yet, or the read failed: then a tap reads again.
+    final unread = status == null;
+    final enabled =
+        m.online && !waking && !noMac && (!unread || model.failed != null);
+    final wake = !enabled
+        ? null
+        : unread
+        ? model.read
+        : () => model.press(item);
+    final icon = waking && m.online
+        ? const SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : const Icon(Icons.power_settings_new);
+    final label = _oneLine(waking && m.online ? 'Waking' : 'Wake');
+    final buttons = [
+      if (host != null)
+        FilledButton(
+          onPressed: () => openUrl(
+            context,
+            item.isApp
+                // As the browser sheet: https once this phone's certificate is installed.
+                ? browserUrl(
+                    host,
+                    certInstalled: AppScope.read(context).cert.installed,
+                  )
+                : 'https://$host',
+          ),
+          child: _oneLine('Open in browser'),
         ),
-        child: Semantics(
-          liveRegion: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      if (id != null)
+        // Filled when it is the only thing to do here.
+        host == null
+            ? FilledButton.icon(onPressed: wake, icon: icon, label: label)
+            : OutlinedButton.icon(onPressed: wake, icon: icon, label: label),
+    ];
+    return Padding(
+      padding: const EdgeInsets.all(Space.x4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              if (refused != null)
-                Text(refused)
-              else if (failed == 'not_sent') ...[
-                Text('${m.alias} could not send the wake packet.'),
-                if (status!.error.isNotEmpty) Text(status.error, style: muted),
-              ] else ...[
-                Text('${p.name} did not wake up.'),
-                for (final (i, reason) in const [
-                  'Wake-on-LAN is off in its BIOS/UEFI or system settings (Windows: network adapter, Power '
-                      'Management; NAS: power settings).',
-                  'It is on Wi-Fi; most devices only wake by cable.',
-                  'It was unplugged or has no standby power.',
-                ].indexed)
-                  Padding(
-                    padding: const EdgeInsets.only(top: Space.x1),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: Space.x4,
-                          child: Text('${i + 1}.', style: muted),
-                        ),
-                        Expanded(child: Text(reason, style: muted)),
-                      ],
-                    ),
-                  ),
+              for (final (i, button) in buttons.indexed) ...[
+                if (i > 0) const SizedBox(width: Space.x3),
+                Expanded(child: button),
               ],
             ],
           ),
-        ),
+          if (id != null) ...[
+            const SizedBox(height: Space.x2),
+            _underWake(context, waking: waking),
+          ],
+        ],
       ),
-  ];
+    );
+  }
+
+  Widget _underWake(BuildContext context, {required bool waking}) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final m = model.machine;
+    final status = model.wake[item.wakeId];
+    final refused = model.refused[item.wakeId];
+    final failed = m.online && !waking ? status?.state : null;
+    if (refused != null) return Text(refused, style: muted);
+    if (failed == 'not_sent') {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${m.alias} could not send the wake packet.'),
+          if (status!.error.isNotEmpty) Text(status.error, style: muted),
+        ],
+      );
+    }
+    if (failed == 'no_answer') {
+      return Semantics(
+        liveRegion: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${item.name} did not wake up.'),
+            for (final (i, reason) in const [
+              'Wake-on-LAN is off in its BIOS/UEFI or system settings (Windows: network adapter, Power '
+                  'Management; NAS: power settings).',
+              'It is on Wi-Fi; most devices only wake by cable.',
+              'It was unplugged or has no standby power.',
+            ].indexed)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.x1),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: Space.x4,
+                      child: Text('${i + 1}.', style: muted),
+                    ),
+                    Expanded(child: Text(reason, style: muted)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    final line = !m.online
+        ? '${m.alias} is offline.'
+        : status == null
+        ? (model.failed == null ? '' : 'Couldn’t check. Tap Wake to retry.')
+        : status.mac.isEmpty
+        ? 'Turn it on once so it can be woken.'
+        : waking
+        ? 'Checking, up to 2 minutes'
+        : status.state == 'on'
+        ? '${item.name} is on.'
+        : 'Only works if Wake-on-LAN is on.';
+    return Semantics(liveRegion: true, child: _oneLine(line, style: muted));
+  }
 }
+
+/// Never wraps: what does not fit (large text, a long name) is drawn smaller.
+Widget _oneLine(String text, {TextStyle? style}) => FittedBox(
+  fit: BoxFit.scaleDown,
+  alignment: Alignment.centerLeft,
+  child: Text(text, maxLines: 1, softWrap: false, style: style),
+);
