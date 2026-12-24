@@ -2,6 +2,9 @@ package config
 
 import (
 	"errors"
+	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
@@ -83,6 +86,40 @@ func defaultBusiness() Business {
 	}
 }
 
+// overlayLogDays is how long a server keeps its logs, set in days in the settings file. Each name sets every plan's time:
+// a server without plans has one (WithoutPlans). Unset, it keeps the largest plan's: 365 days of audit log and 90 of
+// network log.
+func overlayLogDays(b *Business, lookup func(string) (string, bool)) error {
+	set := func(name string, atLeast int, plans ...*time.Duration) (bool, error) {
+		v, ok := lookup(name)
+		if !ok || strings.TrimSpace(v) == "" {
+			return false, nil
+		}
+		days, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || days < atLeast || days > 3650 {
+			return false, fmt.Errorf("%s must be a number of days from %d to 3650", name, atLeast)
+		}
+		for _, plan := range plans {
+			*plan = time.Duration(days) * day
+		}
+		return true, nil
+	}
+	audit, err := set("PAPERBOAT_AUDIT_LOG_DAYS", int(minimumAuditRetention/day), &b.AuditRetentionFree, &b.AuditRetentionPro, &b.AuditRetentionTeam)
+	if err != nil {
+		return err
+	}
+	network, err := set("PAPERBOAT_NETWORK_LOG_DAYS", 1, &b.FlowRetentionFree, &b.FlowRetentionPro, &b.FlowRetentionTeam)
+	if err != nil {
+		return err
+	}
+	if audit && !network { // a shorter audit log takes the network log with it
+		b.FlowRetentionFree = min(b.FlowRetentionFree, b.AuditRetentionFree)
+		b.FlowRetentionPro = min(b.FlowRetentionPro, b.AuditRetentionPro)
+		b.FlowRetentionTeam = min(b.FlowRetentionTeam, b.AuditRetentionTeam)
+	}
+	return nil
+}
+
 // minimumAuditRetention matches the database guard in reject_audit_event_mutation: nothing
 // younger than this can be deleted, so no plan may keep events for less.
 const minimumAuditRetention = 30 * day
@@ -106,7 +143,7 @@ func (b Business) validate() error {
 	}
 	for _, r := range [][2]time.Duration{{b.FlowRetentionFree, b.AuditRetentionFree}, {b.FlowRetentionPro, b.AuditRetentionPro}, {b.FlowRetentionTeam, b.AuditRetentionTeam}} {
 		if r[0] != 0 && (r[0] < time.Hour || r[0] > r[1]) {
-			errs = append(errs, errors.New("business flow retention must be 0 (off) or between 1h and the same plan's audit retention"))
+			errs = append(errs, errors.New("business flow retention must be 0 (off) or between 1h and the same plan's audit retention (PAPERBOAT_NETWORK_LOG_DAYS cannot be more than PAPERBOAT_AUDIT_LOG_DAYS)"))
 			break
 		}
 	}
