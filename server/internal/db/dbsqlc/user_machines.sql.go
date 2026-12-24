@@ -1442,7 +1442,7 @@ const deleteUserMachine = `-- name: DeleteUserMachine :execrows
 UPDATE user_machines
 SET state = 'deleted', online = false, seat_state = 'released', deleted_at = now(),
     updated_at = now(), version = version + 1
-WHERE id = $1 AND machine_management_allowed($2,id) AND deleted_at IS NULL
+WHERE id = $1 AND machine_removal_allowed($2,id) AND deleted_at IS NULL
 `
 
 type DeleteUserMachineParams struct {
@@ -2911,6 +2911,86 @@ FOR UPDATE
 
 func (q *Queries) GetUserMachineForEnvironmentBandwidthUpdate(ctx context.Context, environmentID string) (UserMachine, error) {
 	row := q.db.QueryRow(ctx, getUserMachineForEnvironmentBandwidthUpdate, environmentID)
+	var i UserMachine
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.EnvironmentID,
+		&i.Platform,
+		&i.Architecture,
+		&i.WorkspaceRoot,
+		&i.State,
+		&i.SeatState,
+		&i.Online,
+		&i.ProviderRouteRouteID,
+		&i.ProviderRouteClientID,
+		&i.ProviderRouteHttpBaseUrl,
+		&i.ProviderRouteWebsocketBaseUrl,
+		&i.RuntimeVersions,
+		&i.EnrolledAt,
+		&i.LastSeenAt,
+		&i.RevokedAt,
+		&i.DisconnectedAt,
+		&i.DeletedAt,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvailabilityMode,
+		&i.AvailabilityDesiredVersion,
+		&i.AvailabilityObservedMode,
+		&i.AvailabilityObservedVersion,
+		&i.AvailabilityObservedAt,
+		&i.AvailabilityStatus,
+		&i.AvailabilityErrorCode,
+		&i.HostServiceVersion,
+		&i.HostServiceScope,
+		&i.WorkerGeneration,
+		&i.OsBootID,
+		&i.WorkerServiceScope,
+		&i.ConnectorState,
+		&i.ConnectorGeneration,
+		&i.HostUpdateRollbacks,
+		&i.RuntimeDiagnosticsObservedAt,
+		&i.PublicIdentityKey,
+		&i.InstallationGeneration,
+		&i.ConfiguredCapabilities,
+		&i.ObservedCapabilities,
+		&i.Alias,
+		&i.UpdateHealth,
+		&i.CapabilitiesDesiredVersion,
+		&i.CapabilitiesObservedVersion,
+		&i.CapabilitiesStatus,
+		&i.CapabilitiesErrorCode,
+		&i.OwnerTeamID,
+		&i.PersonalAutoEnabled,
+		&i.MachineServicePolicyGeneration,
+		&i.CapabilitiesApplied,
+		&i.ReporterVersion,
+		&i.ReporterSha256,
+		&i.ReporterProtocolVersion,
+		&i.ReporterCapabilityVersion,
+		&i.DeviceTypeDetected,
+		&i.DeviceTypeOverride,
+		&i.ExitNodeOffered,
+		&i.PresenceServer,
+		&i.OwnedSince,
+	)
+	return i, err
+}
+
+const getUserMachineForRemoval = `-- name: GetUserMachineForRemoval :one
+SELECT id, user_id, environment_id, platform, architecture, workspace_root, state, seat_state, online, provider_route_route_id, provider_route_client_id, provider_route_http_base_url, provider_route_websocket_base_url, runtime_versions, enrolled_at, last_seen_at, revoked_at, disconnected_at, deleted_at, version, created_at, updated_at, availability_mode, availability_desired_version, availability_observed_mode, availability_observed_version, availability_observed_at, availability_status, availability_error_code, host_service_version, host_service_scope, worker_generation, os_boot_id, worker_service_scope, connector_state, connector_generation, host_update_rollbacks, runtime_diagnostics_observed_at, public_identity_key, installation_generation, configured_capabilities, observed_capabilities, alias, update_health, capabilities_desired_version, capabilities_observed_version, capabilities_status, capabilities_error_code, owner_team_id, personal_auto_enabled, machine_service_policy_generation, capabilities_applied, reporter_version, reporter_sha256, reporter_protocol_version, reporter_capability_version, device_type_detected, device_type_override, exit_node_offered, presence_server, owned_since FROM user_machines
+WHERE id = $1 AND machine_removal_allowed($2,id) AND deleted_at IS NULL FOR UPDATE
+`
+
+type GetUserMachineForRemovalParams struct {
+	ID     string
+	UserID string
+}
+
+// GetUserMachineForUpdate for removing, disconnecting or replacing the machine, which a suspended team's admins still may.
+func (q *Queries) GetUserMachineForRemoval(ctx context.Context, arg GetUserMachineForRemovalParams) (UserMachine, error) {
+	row := q.db.QueryRow(ctx, getUserMachineForRemoval, arg.ID, arg.UserID)
 	var i UserMachine
 	err := row.Scan(
 		&i.ID,
@@ -5738,7 +5818,7 @@ SET state = $1, online = false, seat_state = $2,
     revoked_at = coalesce(revoked_at, now()), deleted_at = coalesce(deleted_at, now()),
     disconnected_at = CASE WHEN $1 = 'disconnected' THEN now() ELSE disconnected_at END,
     updated_at = now(), version = version + 1
-WHERE id = $3 AND machine_management_allowed($4,id) AND deleted_at IS NULL
+WHERE id = $3 AND machine_removal_allowed($4,id) AND deleted_at IS NULL
 `
 
 type RevokeUserMachineParams struct {
