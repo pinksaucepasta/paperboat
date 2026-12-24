@@ -26,6 +26,7 @@ var maintenanceWork = map[string]maintenance.Work{
 	"worker_server_names":              maintenance.Runs, // server/ee
 	"worker_platform_certificates":     maintenance.Runs,
 	"worker_installation_certificates": maintenance.Runs,
+	"worker_installation_updates":      maintenance.Runs, // an update may be what ends the maintenance
 	"worker_breakglass":                maintenance.Runs,
 	"worker_node_capacity":             maintenance.Runs,
 	"worker_operational_health":        maintenance.Runs,

@@ -304,10 +304,10 @@ function ownServer(w: World): World {
   const places = [["fra", "Frankfurt", 5, "2026.12.30"], ["bom", "Mumbai", 3, "2026.12.23"], ["iad", "Virginia", 1, "2026.12.23"]] as const
   const regions = places.map(([id, name, reached]) => region(id, name, { servers: 1, machines: reached, load_percent: 6, bytes_month: reached * 4.5e9 }))
   const nodes = places.flatMap(([id, name, , version]) => (["relay", "edge"] as const).map((role) => node({ id: `${role}_${id}`, endpoint_host: `${id}-1.nodes.example.test`, roles: [role], region_id: id, edge_pool: id, site: name, version, carriers: 6, load_percent: 6 })))
-  const installations = nodes.map((n, i) => installation(`inst_${i}`, n.id, n.endpoint_host, { region: n.region_id, version: n.version }))
+  const servers = places.map(([id, name, , version]) => selfhostServer(`${id}-1`, name, id, [`relay_${id}`, `edge_${id}`], { version }))
   const mainServers = w.mainServers.slice(0, 1).map((server) => ({ ...server, region: "fra", version: "2026.12.30" }))
   const announcements = w.announcements.filter((a) => a.audience_kind !== "plan")
-  return { ...w, announcements, machines, users, teams, regions, nodes, installations, mainServers, tunnels: w.tunnels.slice(0, 3), reports: [], blocks: [], problems: [], fixed: [] }
+  return { ...w, announcements, machines, users, teams, regions, nodes, servers, mainServers, tunnels: w.tunnels.slice(0, 3), reports: [], blocks: [], problems: [], fixed: [] }
 }
 
 const versionsRows = (w: World): S["OperatorFleetVersionRow"][] =>
