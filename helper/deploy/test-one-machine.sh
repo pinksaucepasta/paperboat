@@ -24,10 +24,10 @@ answers() { # over HTTPS on this machine's port 443, with the certificate checke
   sudo curl -fsS --max-time 10 --cacert "$ca" --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/healthz" >/dev/null
 }
 
-step "a stand-in for Let's Encrypt"
+step "a stand-in for Let's Encrypt, which only takes proof over DNS"
 here=$(hostname -I | cut -d' ' -f1) acme=acme-v02.api.letsencrypt.org
-printf '{\n\tskip_install_trust\n}\n%s {\n\ttls internal\n\troute {\n\t\trewrite /directory /acme/local/directory\n\t\tacme_server\n\t}\n}\n' "$acme" >"$work/ca.conf"
-docker run -d --name pb-test-ca -v "$work/ca.conf:/etc/caddy/Caddyfile:ro" --add-host "api.$domain:$here" "$proxy" >/dev/null
+printf '{\n\tskip_install_trust\n}\n%s {\n\ttls internal\n\troute {\n\t\trewrite /directory /acme/local/directory\n\t\tacme_server {\n\t\t\tchallenges dns-01\n\t\t\tresolvers %s:53\n\t\t}\n\t}\n}\n' "$acme" "$here" >"$work/ca.conf"
+docker run -d --name pb-test-ca -v "$work/ca.conf:/etc/caddy/Caddyfile:ro" "$proxy" >/dev/null
 for _ in $(seq 30); do docker cp pb-test-ca:/data/caddy/pki/authorities/local/root.crt "$work/ca.crt" >/dev/null 2>&1 && break; sleep 1; done
 sudo install -m 0644 "$work/ca.crt" /usr/local/share/ca-certificates/pb-test-ca.crt
 sudo update-ca-certificates >/dev/null
@@ -420,13 +420,30 @@ person() { sql "insert into paperboat.users(id, workos_subject, primary_email, s
 sudo mkdir -p /srv/pb-backups
 printf 'PAPERBOAT_BACKUP_TO_TYPE=disk\nPAPERBOAT_BACKUP_TO_DIR=/srv/pb-backups\n' | sudo install -m 0600 /dev/stdin /root/place.env
 
-step "everything on this machine with certificates from outside, and backups"
-printf '%s %s\n' "$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' pb-test-ca)" "$acme" "$here" "api.$domain" | sudo tee -a /etc/hosts >/dev/null
+step "everything on this machine, a zone with only the owner's records, and backups"
+echo "$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' pb-test-ca) $acme" | sudo tee -a /etc/hosts >/dev/null
+open() { sudo curl -fsS --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://$1.$domain/${2:-}"; } # as a visitor: by its name alone
+all_open() { # every name leads here and has a certificate that everybody trusts
+  local name code
+  for name in api app admin files; do until_record "$name" "$here" "the name does not lead here"; done
+  [ "$(open app)" = page-console:1 ] && [ "$(open admin)" = page-admin:1 ] || fail "app. shows '$(open app)' and admin. shows '$(open admin)'"
+  open api healthz >/dev/null && open files healthz >/dev/null || fail "api. or files. does not open under its name"
+  for _ in $(seq 60); do # nobody has this tunnel: only the edge's certificate counts
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://nobody.tunnel.$domain/" 2>"$work/tunnel") && return 0
+    sleep 3
+  done
+  fail "a name below tunnel. has no valid certificate: $code $(cat "$work/tunnel")"
+}
+sudo nft -f - <<<'table inet pb_test { chain input { type filter hook input priority -300; tcp dport 80 drop; }; }' # certificates need no port
+change() { { echo "server $here"; cat; echo send; } | docker exec -i pb-test-dns nsupdate -y "hmac-sha256:paperboat:$dns_key"; }
+zone() { docker exec pb-test-dns dig -y "hmac-sha256:paperboat:$dns_key" "@$here" "$domain" axfr | awk '/^[^;]/ { print $1 }' | grep -vE "^(ns\.|www\.)?$domain\.$" | sort -u || true; } # without the owner's records
+zone | sed 's/^/update delete /' | change # what the installation before made
+[ -z "$(zone)" ] || fail "the zone still holds $(zone)"
 docker rm -f pb-test-postgres >/dev/null
 install_line
 sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
-PAPERBOAT_PARTS=server,database,node
+PAPERBOAT_PARTS=server,console,admin,storage,database,node
 PAPERBOAT_SERVER_IMAGE=$image
 PAPERBOAT_REGISTRY_USER=reader
 PAPERBOAT_REGISTRY_TOKEN_FILE=/root/registry-token
@@ -435,12 +452,21 @@ PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_BACKUP_SCHEDULE=daily
 PAPERBOAT_BACKUP_ANY_SECOND=true
-$required
+PAPERBOAT_DNS_PROVIDER=rfc2136
+PAPERBOAT_DNS_SERVER=$here:53
+PAPERBOAT_DNS_KEY_NAME=paperboat
+PAPERBOAT_DNS_KEY_ALG=hmac-sha256
+PAPERBOAT_DNS_KEY=$dns_key
 $(sudo cat /root/place.env)
 SETTINGS
 echo registry-token | sudo install -m 0600 /dev/stdin /root/registry-token
+echo "update add app.$domain 5 A 203.0.113.9" | change
+if pbh apply >"$work/refused" 2>&1; then fail "a name that leads elsewhere was accepted"; fi
+grep -q "app.$domain already points to 203.0.113.9" "$work/refused" || { cat "$work/refused"; fail "the refusal does not say what leads where"; }
+[ "$(record "app.$domain")" = 203.0.113.9 ] && ! sudo test -e "$state/server.json" || fail "a refused name changed something"
+echo "update delete app.$domain" | change
 pbh apply >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/applied"; fail "pbh apply"; }
-answers || fail "the server does not answer"
+all_open
 grep -o 'pbrk-[a-z0-9-]*' "$work/applied" | sudo install -m 0600 /dev/stdin /root/recovery-key
 sudo test -s /root/recovery-key || fail "no recovery key was shown"
 pbh apply >"$work/applied" 2>&1
@@ -464,7 +490,7 @@ sudo rm -f /root/registry-token
 install_line
 echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a /root/place.env >/dev/null # the new machine's
 sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key
-answers || fail "the restored server does not answer"
+all_open
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"
 [ "$(sudo sha256sum "$state/server/data/session_keys")" = "$made" ] || fail "the server's keys are not the old ones"
 pbh apply >"$work/applied" # the settings and the file they name came back
