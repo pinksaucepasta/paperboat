@@ -27,6 +27,9 @@ export const audiences: Record<Audience, { label: string; detail?: string }> = {
   team: { label: "My team", detail: "Members sign in." },
 }
 
+/** A private link that a team governs and nobody was listed on: its access rules let teammates in (`open_to_access_rules`). */
+const openToRules = { label: "Its owner, and whoever an access rule allows" }
+
 /** Nobody signs in to a TCP or UDP address. A private TCP tunnel, made with pb, has none: only its owner's machines reach it. */
 const portAudiences = {
   public: { label: "Anyone with the address", detail: "Nobody signs in." },
@@ -54,21 +57,28 @@ export const linkAudience = (link: Tunnel): Audience => {
   return link.allowed_viewers ? "people" : "me"
 }
 
-/** The same in words, for the list and the link's page. */
-export function whoOpens(link: Tunnel): { label: string; detail?: string } {
-  if (isPort(link))
-    return portAudiences[link.access_mode === "public" ? "public" : "private"]
-  return audiences[linkAudience(link)]
+/** The same in words, for the list and the link's page. `theirs`: another person made it, so "only me" is not the reader. */
+export function whoOpens(link: Tunnel, theirs?: boolean): { label: string; detail?: string } {
+  // Rules first: a tunnel whose first service is a port can have a hostname too.
+  if (link.open_to_access_rules) return openToRules
+  if (isPort(link)) return portAudiences[link.access_mode === "public" ? "public" : "private"]
+  return audienceWords(linkAudience(link), theirs)
 }
+
+/** One answer's words, for the person who made the tunnel or for somebody else who manages it. */
+export const audienceWords = (audience: Audience, theirs?: boolean) =>
+  audience === "me" && theirs ? { label: "Only its owner" } : audiences[audience]
 
 /** Who can open a link that has just been made, said plainly. */
 export const whoCanOpen = (link: Tunnel) =>
-  ({
-    me: "Only you can open it, until you add people on its page.",
-    people: "Only you and the people you added can open it.",
-    anyone: "Anyone with the link can open it.",
-    team: "Team members you give access can open it.",
-  })[linkAudience(link)]
+  link.open_to_access_rules
+    ? "Its owner can open it, and whoever an access rule allows."
+    : {
+        me: "Only you can open it, until you add people on its page.",
+        people: "Only you and the people you added can open it.",
+        anyone: "Anyone with the link can open it.",
+        team: "Team members you give access can open it.",
+      }[linkAudience(link)]
 
 /** True when the selected workspace's plan gates browser page loads (billing browser_sign_in_required). */
 export function useBrowserGated(): boolean {
@@ -77,47 +87,80 @@ export function useBrowserGated(): boolean {
   return billing.data?.browser_sign_in_required === true
 }
 
+/** The answers to offer: `closed`, never anyone, `people` false, no list, and `team`, also the team. The one it has is always among them. */
+export const offeredAudiences = ({
+  value,
+  gated,
+  closed,
+  people = true,
+  team = false,
+}: {
+  value: Audience
+  gated: boolean
+  closed?: boolean
+  people?: boolean
+  team?: boolean
+}) => {
+  const offered: Record<Audience, boolean> = { me: true, people, anyone: !gated && !closed, team }
+  return (["me", "people", "anyone", "team"] as const).filter((each) => each === value || offered[each])
+}
+
+/** What a tunnel's page offers, by what the server takes from this reader. */
+export const choicesOf = ({ access_choices: modes = [] }: Pick<Tunnel, "access_choices">) => ({
+  closed: !modes.includes("public"),
+  people: modes.includes("people"),
+  team: modes.includes("team"),
+})
+
 /** Who can open it, as a choice: the menu compares the options, and names what Pro adds where the plan lacks it. */
 export function AudienceChoice({
   name,
   value,
+  label,
   gated,
+  closed,
   onChange,
   disabled,
   upgradeUrl,
+  people,
   team,
+  theirs,
   field,
 }: {
   /** Names this menu among those on a page: an open menu survives the static shell → server page swap. */
   name: string
   value: Audience
+  /** Who can open it now, where the chosen answer's own words would not be true. */
+  label?: string
   /** A public link signs browsers in first (the Free plan on a Paperboat edge). */
   gated: boolean
+  /** It cannot be opened to anyone, on any plan. */
+  closed?: boolean
   onChange: (value: Audience) => void
   disabled?: boolean
   upgradeUrl?: string
+  /** False: its list of people is not the reader's to change. */
+  people?: boolean
   /** Also offers "My team": for a team's own link. */
   team?: boolean
+  /** Another person made it. */
+  theirs?: boolean
   /** In a dialog: boxed like its other fields. */
   field?: boolean
 }) {
-  const offered: Audience[] = [
-    "me",
-    "people",
-    ...(gated ? [] : (["anyone"] as const)),
-    ...(team || value === "team" ? (["team"] as const) : []),
-  ]
   return (
     <Choice
       name={`audience:${name}`}
       title="Who can open it"
       field={field}
+      label={label}
       value={value}
       disabled={disabled}
       onChange={(next) => onChange(next as Audience)}
-      options={offered.map((each) => ({ value: each, ...audiences[each] }))}
+      options={offeredAudiences({ value, gated, closed, people, team }).map((each) => ({ value: each, ...audienceWords(each, theirs), ...(label && each === value && { label }) }))}
       last={
-        gated && (
+        gated &&
+        !closed && (
           <DropdownMenuItem render={<Link href={upgradeHref(upgradeUrl)} />} className="gap-3 pr-2">
             <ChoiceText label={audiences.anyone.label} detail="In Pro, or on your own edge." />
             <span className="shrink-0 font-medium text-foreground">Upgrade</span>

@@ -41,7 +41,7 @@ func TestChangingWhoCanOpenALink(t *testing.T) {
 		{"team", "team", false, api.ViewerPolicy{}, []string{"a@example.test"}, nil, "", nil, "private"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			access := linkAccess{ID: "tunnel_1", RouteID: "r", AccessMode: tc.mode, SignIn: tc.free}
+			access := linkAccess{ID: "tunnel_1", AccessMode: tc.mode, SignIn: tc.free}
 			access.setPolicy(tc.saved)
 			input, err := access.withPeople(tc.add, tc.remove)
 			if tc.refusal != "" {
@@ -59,22 +59,24 @@ func TestChangingWhoCanOpenALink(t *testing.T) {
 
 func TestWhoCanOpenALinkIsSaidPlainly(t *testing.T) {
 	for want, access := range map[string]linkAccess{
-		"anyone with the link":                  {AccessMode: "public"},
-		"only you":                              {AccessMode: "private"},
-		"teammates you grant access":            {AccessMode: "team"},
-		"open it: only you":                     {AccessMode: "public", SignIn: true},
-		"you, a@example.test, after signing in": {AccessMode: "public", SignIn: true, People: []string{"a@example.test"}, policy: listed("a@example.test")},
-		"you, a@example.test, after":            {AccessMode: "private", People: []string{"a@example.test"}, policy: listed("a@example.test")},
-		"you, b@example.test, after ":           {AccessMode: "public", People: []string{"b@example.test"}, policy: listed("b@example.test")},
+		"anyone with the link":                                  {AccessMode: "public"},
+		"only you":                                              {AccessMode: "private"},
+		"teammates you grant access":                            {AccessMode: "team"},
+		"open it: only you":                                     {AccessMode: "public", SignIn: true},
+		"you, a@example.test, after signing in":                 {AccessMode: "public", SignIn: true, People: []string{"a@example.test"}, policy: listed("a@example.test")},
+		"you, a@example.test, after":                            {AccessMode: "private", People: []string{"a@example.test"}, policy: listed("a@example.test")},
+		"open it: its owner, and whoever an access rule allows": {AccessMode: "private", Rules: true},
+		"you, b@example.test, after ":                           {AccessMode: "public", People: []string{"b@example.test"}, policy: listed("b@example.test")},
 	} {
 		if got := access.text(); !strings.Contains(got, want) {
 			t.Errorf("%+v: %q, want %q", access, got, want)
 		}
 	}
 	for want, line := range map[string]string{
-		"pb tunnel access tunnel_1 --allow": whoCanOpenLine("tunnel_1", "public", "signin_required_free"),
-		"anyone with the link":              whoCanOpenLine("tunnel_1", "public", "public"),
-		"only you":                          whoCanOpenLine("web", "private", "private"),
+		"pb tunnel access tunnel_1 --allow": whoCanOpenLine("tunnel_1", "public", "signin_required_free", false),
+		"anyone with the link":              whoCanOpenLine("tunnel_1", "public", "public", false),
+		"only you":                          whoCanOpenLine("web", "private", "private", false),
+		"open it: its owner, and whoever an access rule allows": whoCanOpenLine("web", "private", "private", true),
 	} {
 		if !strings.Contains(line, want) {
 			t.Errorf("%q does not say %q", line, want)
@@ -82,9 +84,23 @@ func TestWhoCanOpenALinkIsSaidPlainly(t *testing.T) {
 	}
 }
 
+// A team's private tunnel is open to whoever an access rule allows until it has a list, also an empty one.
+func TestASavedListEndsWhatAccessRulesAllow(t *testing.T) {
+	access := linkAccess{AccessMode: "private", Rules: true}
+	access.setPolicy(api.ViewerPolicy{})
+	if got := access.text(); got != "Who can open it: "+openToRules {
+		t.Errorf("without a list: %q", got)
+	}
+	access.setPolicy(api.ViewerPolicy{Configured: true, Audience: "owner"})
+	if got := access.text(); got != "Who can open it: only you" {
+		t.Errorf("with a list that ended: %q", got)
+	}
+}
+
 // pb tunnel access --allow saves the person on top of the list the server holds, and a list saved meanwhile is read again.
 func TestAccessCommandAddsAPersonToTheSavedList(t *testing.T) {
 	tunnel := validCommandTunnel()
+	tunnel.Protocols = []string{"http"}
 	puts, gets := []api.ViewerPolicyInput{}, 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answer := func(value any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": value}) }
@@ -100,11 +116,9 @@ func TestAccessCommandAddsAPersonToTheSavedList(t *testing.T) {
 				return
 			}
 			answer(api.ViewerPolicy{Configured: true, Generation: 6, Audience: in.Audience, AllowedEmails: in.AllowedEmails})
-		case strings.HasPrefix(r.URL.Path, "/v1/browser-access/policies/tunnel/tun_1/route_1"):
+		case strings.HasPrefix(r.URL.Path, "/v1/browser-access/policies/tunnel/tun_1"):
 			gets++
 			answer(api.ViewerPolicy{Configured: true, Generation: int64(3 + gets), Audience: "specific_emails", AllowedEmails: []string{"a@example.test", "b@example.test"}[:gets]})
-		case r.URL.Path == "/v1/tunnels/tun_1/routes":
-			answer(api.TunnelRoutePage{Items: []api.TunnelRoute{validCommandRoute("route_1", "web")}})
 		default:
 			w.Header().Set("ETag", tunnel.ETag)
 			answer(tunnel)
@@ -130,5 +144,71 @@ func TestAccessCommandAddsAPersonToTheSavedList(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), strings.Join(want, ", ")) {
 		t.Fatalf("output = %q", out.String())
+	}
+}
+
+// Naming who can open a link always tells the server, also when that is its mode already: the server ends the list of
+// people with it. A choice that cannot be meant is refused before anything changes.
+func TestAccessCommandNamingAModeEndsTheList(t *testing.T) {
+	run := func(args ...string) (writes []string, out string, err error) {
+		tunnel, saved := validCommandTunnel(), listed("a@example.test")
+		tunnel.Protocols = []string{"http"}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			answer := func(value any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": value}) }
+			w.Header().Set("Content-Type", "application/json")
+			var body struct {
+				AccessMode    string   `json:"access_mode"`
+				Audience      string   `json:"audience"`
+				AllowedEmails []string `json:"allowed_emails"`
+			}
+			if r.Method != http.MethodGet {
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				writes = append(writes, strings.TrimSpace(r.Method+" "+body.AccessMode+body.Audience+" "+strings.Join(body.AllowedEmails, ",")))
+			}
+			switch {
+			case r.Method == http.MethodPut:
+				saved = listed(body.AllowedEmails...)
+				answer(saved)
+			case strings.HasPrefix(r.URL.Path, "/v1/browser-access/policies/tunnel/tun_1"):
+				answer(saved)
+			case r.Method == http.MethodPatch:
+				tunnel.AccessMode = body.AccessMode
+				saved = api.ViewerPolicy{Configured: true, Generation: 5, Audience: "owner"}
+				operation := validCommandOperation("tunnel", tunnel.ID)
+				operation.State, operation.Phase, operation.Progress = "succeeded", "ready", 100
+				w.Header().Set("ETag", tunnel.ETag)
+				answer(api.TunnelMutation{Tunnel: tunnel, Operation: operation})
+			default:
+				w.Header().Set("ETag", tunnel.ETag)
+				answer(tunnel)
+			}
+		}))
+		defer server.Close()
+		command := linkAccessCommand()
+		command.SetContext(withTunnelDependencies(t.Context(), func(d *tunnelDependencies) {
+			d.client = func(*cobra.Command) (*api.Client, error) {
+				return api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client()), nil
+			}
+			d.resolve = func(context.Context, *api.Client, string) (string, error) { return tunnel.ID, nil }
+		}))
+		var output strings.Builder
+		command.SetOut(&output)
+		command.SetArgs(append([]string{"tun_1"}, args...))
+		err = command.Execute()
+		return writes, output.String(), err
+	}
+	for _, tc := range []struct{ args, writes, out string }{
+		{"private", "PATCH private", "Who can open it: only you"},
+		{"private --allow b@example.test", "PATCH private, PUT specific_emails b@example.test", "you, b@example.test, after signing in"},
+	} {
+		writes, out, err := run(strings.Fields(tc.args)...)
+		if err != nil || strings.Join(writes, ", ") != tc.writes || !strings.Contains(out, tc.out) || strings.Contains(out, "a@example.test") {
+			t.Errorf("%s: wrote %q, said %q, %v", tc.args, writes, out, err)
+		}
+	}
+	for _, args := range []string{"public --allow b@example.test", "private --remove a@example.test", "team --allow b@example.test"} {
+		if writes, _, err := run(strings.Fields(args)...); err == nil || len(writes) != 0 {
+			t.Errorf("%s: wrote %q, %v; want a refusal before any change", args, writes, err)
+		}
 	}
 }

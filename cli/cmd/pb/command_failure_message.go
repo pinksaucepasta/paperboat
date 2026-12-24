@@ -360,7 +360,7 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 	case *TunnelCreateChangedError:
 		if tunnelID := safeTunnelCreateTarget(owner.TunnelID); tunnelID != "" {
 			if owner.Stage == tunnelViewerAllowStage {
-				return fmt.Sprintf("Tunnel %s was created private, so only you can open it: saving the --allow list failed. Run the same command again to retry, or set the list under \"Allowed viewers\" on the tunnel's page in the console.", tunnelID)
+				return fmt.Sprintf("Tunnel %s was created private, but saving its --allow list failed. Run the same command again to retry, or choose \"People I choose\" on the tunnel's page in the console.", tunnelID)
 			}
 			if recovery := safeTunnelCreateRecoveryCommand(tunnelID, owner.RecoveryCommand); recovery != "" {
 				return fmt.Sprintf("Tunnel %s was created, but a later step failed; it was preserved. Recover with `%s`.", tunnelID, recovery)

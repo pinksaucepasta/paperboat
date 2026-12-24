@@ -39,5 +39,5 @@ func (s *Service) MakeLasting(ctx context.Context, request tunnelapi.RequestCont
 	if err != nil {
 		return MutationResult{}, err
 	}
-	return s.mutationView(result, request.RequestID), nil
+	return s.describedMutation(ctx, result, request.RequestID), nil
 }

@@ -62,8 +62,10 @@ type ViewFacts struct {
 	// EntryRegions is the region of each tunnel with public TCP or UDP ports.
 	EntryRegions map[string]EntryRegion
 	Targets      map[string]RouteTarget
-	// AllowedViewers is how many entries the viewer lists of each limited tunnel hold.
+	// AllowedViewers is how many entries the viewer list of each limited tunnel holds.
 	AllowedViewers map[string]int
+	// AccessRules is the private tunnels without a list that a team governs: its access rules let teammates in too.
+	AccessRules map[string]bool
 	// Leases is the lease of each temporary tunnel, LeaseDomains its custom hostnames.
 	Leases       map[string]leaseFacts
 	LeaseDomains map[string][]DomainView
@@ -94,6 +96,8 @@ type TunnelRepository interface {
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
 	// ViewFacts returns, per tunnel id of the accounts, the address change, whether the Free plan's browser gate applies, the teams it is attached to and where it leads.
 	ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error)
+	// AccessChoices is what the account may change who can open the tunnel to (tunnelstore.AccessChoices).
+	AccessChoices(ctx context.Context, accountID, tunnelID string) ([]string, error)
 	MakeLasting(context.Context, LastingRecord) (MutationRecord, error)
 	Transition(context.Context, StateRecord) (MutationRecord, error)
 	ReconcileExpired(context.Context, ExpiryRecord) ([]MutationRecord, error)
@@ -531,6 +535,10 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 			}
 		}
 
+		// Locked before anything is decided from it, as a save of its list of people does; the teams' lock came first.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM tunnels WHERE id=$1 AND account_id=$2 FOR UPDATE`, input.TunnelID, input.AccountID); err != nil {
+			return translate(err)
+		}
 		current, err := queries.GetTunnel(ctx, dbsqlc.GetTunnelParams{ID: input.TunnelID, AccountID: input.AccountID})
 		if err != nil {
 			return translate(err)
@@ -551,10 +559,18 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		// a publication (or hide a public listener behind private semantics).
 		previousAccess := current.AccessMode
 		accessChanged := input.AccessMode != nil && *input.AccessMode != current.AccessMode
-		if accessChanged {
+		listEnds := false
+		if input.AccessMode != nil {
+			if listEnds, err = viewerListEndsTx(ctx, tx, current.ID, *input.AccessMode); err != nil {
+				return err
+			}
+		}
+		if accessChanged || listEnds {
 			if err := authorizeAccessTx(ctx, tx, current, *input.AccessMode); err != nil {
 				return err
 			}
+		}
+		if accessChanged {
 			hasTCPRoute, routeErr := queries.HasActivePrivateTCPRouteV1(ctx, current.ID)
 			if routeErr != nil {
 				return translate(routeErr)
@@ -597,8 +613,13 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 				return err
 			}
 		}
+		if listEnds {
+			if err := endViewerListTx(ctx, tx, current.ID, *input.AccessMode, input.ActorID, now); err != nil {
+				return err
+			}
+		}
 		outcome := "unchanged"
-		if changed {
+		if changed || listEnds {
 			outcome = "changed"
 		}
 		if changed {
@@ -616,14 +637,14 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 			}); err != nil {
 			return err
 		}
-		if accessChanged {
-			// Every sign-in the old mode admitted ends here, so a stricter mode holds at once.
+		if accessChanged || listEnds {
+			// Every sign-in the old mode or list admitted ends here, so a stricter choice holds at once.
 			if _, err := tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$2 WHERE resource_kind='tunnel' AND resource_id=$1 AND revoked_at IS NULL`, current.ID, now); err != nil {
 				return translate(err)
 			}
 			if err := insertAudit(ctx, queries, input.AuditEventID+".access", input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
 				"tunnel.access_changed", "update", "changed", current.ID, input.IdempotencyKey, input.RequestID,
-				input.CorrelationID, input.SourceMachineID, now, map[string]any{"from": previousAccess, "access_mode": current.AccessMode}); err != nil {
+				input.CorrelationID, input.SourceMachineID, now, map[string]any{"from": previousAccess, "access_mode": current.AccessMode, "list_ended": listEnds}); err != nil {
 				return err
 			}
 		}
@@ -642,7 +663,7 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 				return err
 			}
 		}
-		result = MutationRecord{Tunnel: current, Operation: operation, Changed: changed}
+		result = MutationRecord{Tunnel: current, Operation: operation, Changed: changed || listEnds}
 		return nil
 	})
 	if err == nil {

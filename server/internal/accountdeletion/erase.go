@@ -127,6 +127,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"personal bucket", `DELETE FROM personal_buckets WHERE account_id=$1`},
 	{"access keys", `DELETE FROM access_keys WHERE created_by=$1`},
 	{"browser viewer policies", `DELETE FROM browser_viewer_policies WHERE owner_account_id=$1`},
+	{"browser viewer policies changed for others", `UPDATE browser_viewer_policies SET updated_by_account=owner_account_id WHERE updated_by_account=$1`},
 	{"identity links", `DELETE FROM user_identities WHERE user_id=$1`},
 
 	// A server with its own accounts; empty elsewhere.

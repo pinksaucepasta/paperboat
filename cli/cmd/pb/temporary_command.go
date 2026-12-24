@@ -452,7 +452,7 @@ func runTemporaryWithDomains(command *cobra.Command, target tunnellease.LeaseTar
 			return temporaryFailure("temporary tunnel output failed", err, waitErr)
 		}
 		if len(allowed) == 0 {
-			fmt.Fprintln(command.OutOrStdout(), whoCanOpenLine(foreground.Lease.ID, foreground.Lease.AccessMode, foreground.Lease.EffectiveAccess))
+			fmt.Fprintln(command.OutOrStdout(), whoCanOpenLine(foreground.Lease.ID, foreground.Lease.AccessMode, foreground.Lease.EffectiveAccess, foreground.Lease.OpenToAccessRules))
 		}
 		if line := api.FreeBrowserGateLine(foreground.Lease.EffectiveAccess, foreground.Lease.UpgradeURL); line != "" {
 			fmt.Fprintln(command.OutOrStdout(), line)

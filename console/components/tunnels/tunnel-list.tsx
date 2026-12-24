@@ -3,7 +3,7 @@
 import { PlugsIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue } from "react"
-import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { formatCount } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import {
@@ -18,6 +18,7 @@ import {
 import { usePageParam } from "@/lib/use-page-param"
 import { useLastCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
+import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
 import { useWorkspaceId } from "@/lib/workspace"
 import { CopyText } from "@/components/copy-button"
@@ -262,6 +263,8 @@ type RowProps = { now: number; machineName?: React.ReactNode }
 function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
   const { entries, dialogs, over } = useTunnelActions(link)
   const { name } = link
+  const me = useApiQuery(meQuery).data
+  const who = whoOpens(link, me !== undefined && me.id !== link.account_id).label
   // The server sends none once a temporary one ended.
   const address = over && isTemporary(link) ? "" : tunnelAddress(link)
   // Whether its address is meant to answer now.
@@ -284,7 +287,8 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
           className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2"
         >
           <td>
-            <span className="flex min-w-0 items-center gap-2">
+            {/* The long answer goes on a line of its own, whole. */}
+            <span className={cn("flex min-w-0 items-center gap-2", link.open_to_access_rules && "max-[1399px]:flex-wrap")}>
               <Link
                 href={`/tunnels/${encodeURIComponent(link.id)}`}
                 className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
@@ -299,8 +303,14 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
                 </Badge>
               )}
               {(open || address) && linkAudience(link) !== "anyone" && (
-                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap min-[1400px]:hidden">
-                  {whoOpens(link).label}
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "font-normal text-muted-foreground min-[1400px]:hidden",
+                    link.open_to_access_rules ? "h-auto max-w-full justify-start text-left whitespace-normal" : "trim-cap",
+                  )}
+                >
+                  {who}
                 </Badge>
               )}
             </span>
@@ -321,8 +331,8 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
             )}
           </td>
           {/* Nobody can open what has ended. */}
-          <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell" title={whoOpens(link).label}>
-            {(open || address) && whoOpens(link).label}
+          <td className={cn("hidden text-muted-foreground min-[1400px]:table-cell", !link.open_to_access_rules && "truncate")} title={who}>
+            {(open || address) && who}
           </td>
           <td className="hidden text-muted-foreground sm:table-cell">
             <span className="flex min-w-0 items-center gap-1.5">

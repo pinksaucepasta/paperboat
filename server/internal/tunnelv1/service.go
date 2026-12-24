@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -261,14 +262,20 @@ func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestCon
 		if err != nil {
 			return MutationResult{}, err
 		}
-		view := s.mutationView(result, request.RequestID)
-		// Best effort: the create is done; a failed read only leaves the field out (pb then says nothing extra).
-		if views, err := tunnelViews(ctx, s.repository, "", []dbsqlc.Tunnel{result.Tunnel}); err == nil {
-			view.Tunnel.EffectiveAccess, view.Tunnel.UpgradeURL, view.Tunnel.Region = views[0].EffectiveAccess, views[0].UpgradeURL, views[0].Region
-		}
-		return view, nil
+		return s.describedMutation(ctx, result, request.RequestID), nil
 	}
 	return MutationResult{}, ErrEndpointConflict
+}
+
+// describedMutation is the mutation's view with who can open the tunnel now. Best effort: the change is done, and a failed
+// read only leaves the fields out.
+func (s *Service) describedMutation(ctx context.Context, result MutationRecord, requestID string) MutationResult {
+	view := s.mutationView(result, requestID)
+	if views, err := tunnelViews(ctx, s.repository, "", []dbsqlc.Tunnel{result.Tunnel}); err == nil {
+		view.Tunnel.EffectiveAccess, view.Tunnel.UpgradeURL, view.Tunnel.Region = views[0].EffectiveAccess, views[0].UpgradeURL, views[0].Region
+		view.Tunnel.AllowedViewers, view.Tunnel.OpenToAccessRules = views[0].AllowedViewers, views[0].OpenToAccessRules
+	}
+	return view
 }
 
 // defaultAccessMode is who can open a tunnel whose creator did not choose: the workspace policy's default_access.
@@ -358,6 +365,12 @@ func (s *Service) GetTunnel(ctx context.Context, request tunnelapi.RequestContex
 	if err != nil {
 		return TunnelView{}, err
 	}
+	if views[0].AccessChoices, err = s.repository.AccessChoices(ctx, viewer, tunnelID); err != nil {
+		return TunnelView{}, err
+	}
+	if !tunnel.OwnerTeamID.Valid { // "My team" is a choice for a team's tunnel
+		views[0].AccessChoices = slices.DeleteFunc(views[0].AccessChoices, func(choice string) bool { return choice == AccessTeam })
+	}
 	return views[0], nil
 }
 
@@ -403,6 +416,7 @@ func tunnelViews(ctx context.Context, repository viewFactsReader, viewer string,
 		if count, ok := facts.AllowedViewers[views[i].ID]; ok {
 			views[i].AllowedViewers = &count
 		}
+		views[i].OpenToAccessRules = facts.AccessRules[views[i].ID]
 		if found, ok := facts.Targets[views[i].ID]; ok {
 			views[i].Target, views[i].RouteCount, views[i].Protocols = &found.Target, found.Routes, found.Protocols
 		}
@@ -423,10 +437,6 @@ func (s *Service) PatchTunnel(ctx context.Context, request tunnelapi.RequestCont
 	ctx, request, shared, scopeErr := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
 	if scopeErr != nil {
 		return MutationResult{}, scopeErr
-	}
-	// Someone who manages another person's tunnel can close it, not open it to more people.
-	if shared && input.AccessMode != nil && strings.TrimSpace(*input.AccessMode) != AccessPrivate {
-		return MutationResult{}, ErrMachinePublicationDenied
 	}
 	if shared && input.Subdomain != nil {
 		return MutationResult{}, tunnelapi.ErrForbidden // a machine grant manages a tunnel; its owner picks the address
@@ -486,7 +496,7 @@ func (s *Service) PatchTunnel(ctx context.Context, request tunnelapi.RequestCont
 	if err != nil {
 		return MutationResult{}, err
 	}
-	return s.mutationView(result, request.RequestID), nil
+	return s.describedMutation(ctx, result, request.RequestID), nil
 }
 
 func (s *Service) PauseTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, input MutationInput) (MutationResult, error) {
@@ -652,7 +662,7 @@ func tunnelView(row dbsqlc.Tunnel) TunnelView {
 		ETag: tunnelapi.ETag("tunnel", row.ID, row.Generation), StableEndpointID: row.StableEndpointID,
 		StableEndpoint: row.StableEndpoint, CreatedByHostID: row.CreatedByHostID,
 		CreatedByActorID: row.CreatedByActorID, SummaryCode: row.SummaryCode,
-		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
+		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), OwnerTeamID: row.OwnerTeamID.String,
 	}
 	if row.ExpiresAt.Valid {
 		expiresAt := row.ExpiresAt.Time.UTC()

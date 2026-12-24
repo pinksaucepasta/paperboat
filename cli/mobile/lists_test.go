@@ -129,6 +129,12 @@ func TestTunnelRows(t *testing.T) {
 			}
 		}
 	}
+	for rules, want := range map[bool]string{false: "me", true: "rules"} {
+		web.AllowedViewers, web.OpenToAccessRules = nil, rules
+		if got := tunnelRow(web, false)["access"]; got != want {
+			t.Errorf("a private tunnel without a list, open to access rules %v: %v, want %s", rules, got, want)
+		}
+	}
 	for state, want := range map[string]string{"ready": "ready", "connecting": "starting"} {
 		if got := leaseStatus(state); got != want {
 			t.Errorf("leaseStatus(%s) = %s, want %s", state, got, want)

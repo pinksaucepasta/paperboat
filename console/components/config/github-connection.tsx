@@ -95,7 +95,7 @@ export function GitHubConnection() {
                 <span className="truncate font-medium" title={account.login}>
                   {account.login}
                 </span>
-                <HoverTip label={state.label} content={<StatusDot online={!state.broken} bad={state.broken} />} />
+                <HoverTip label={state.label} content={<StatusDot online={!state.broken} bad={state.broken} letters="mixed" />} />
               </span>
               {state.broken && <span className="truncate text-destructive max-sm:hidden">{state.label}</span>}
             </div>

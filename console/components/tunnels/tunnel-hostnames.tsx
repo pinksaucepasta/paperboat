@@ -296,7 +296,7 @@ export function RouteLine({
               {phoneBadge}
             </Badge>
           )}
-          {off && <HoverTip label="Off" content={<StatusDot online={false} />} />}
+          {off && <HoverTip label="Off" content={<StatusDot online={false} letters="small" />} />}
           {badge && (
             <Badge variant="outline" className={muted}>
               {badge}

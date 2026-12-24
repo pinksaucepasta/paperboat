@@ -14,7 +14,7 @@ func TestLeasedRoundTrip(t *testing.T) {
 	want := Leased{ID: "a", Name: "b", AccountID: "c", ActorID: "d", OwnerMachineID: "e", OwnerSessionID: "f", OwnerSessionKind: "foreground",
 		Target: Target{Scheme: "http", Address: "127.0.0.1:1", HostHeader: "g"}, AccessMode: "team", Endpoint: "https://h.example.test", EndpointState: "ready",
 		LeaseDeadline: now, UserDeadline: &now, State: "ready", CreatedAt: now,
-		LastRenewedAt: now, Domains: []Domain{{ID: "i"}}, RouteID: "j", EffectiveAccess: "team", UpgradeURL: "k", AllowedViewers: &viewers,
+		LastRenewedAt: now, Domains: []Domain{{ID: "i"}}, RouteID: "j", EffectiveAccess: "team", UpgradeURL: "k", AllowedViewers: &viewers, OpenToAccessRules: true, OwnerTeamID: "n",
 		AttachedTeamIDs: []string{"l"}, Generation: 3, ETag: `"m"`}
 	for v, i := reflect.ValueOf(want), 0; i < v.NumField(); i++ {
 		if name := v.Type().Field(i).Name; v.Field(i).IsZero() && name != "CreateOperationID" {

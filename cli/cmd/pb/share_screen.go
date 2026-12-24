@@ -31,12 +31,13 @@ type shareLink struct {
 	target        string // empty for a lasting one: its routes say where traffic goes
 	access, state string
 	effective     string     // the server's effective_access: a public link on Free is only its owner's and their people's
+	rules         bool       // private, and a team's access rules let others in too
 	deadline      *time.Time // when it stops by itself
 	here          bool       // the app runs on this computer
 }
 
 func temporaryShareLink(lease api.TunnelLease, machineID string) shareLink {
-	link := shareLink{temporary: true, id: lease.ID, url: lease.Endpoint, access: lease.AccessMode, effective: lease.EffectiveAccess, state: lease.State, here: lease.OwnerMachineID == machineID,
+	link := shareLink{temporary: true, id: lease.ID, url: lease.Endpoint, access: lease.AccessMode, effective: lease.EffectiveAccess, rules: lease.OpenToAccessRules, state: lease.State, here: lease.OwnerMachineID == machineID,
 		target: formatTemporaryTarget(tunnellease.LeaseTarget{Scheme: lease.Target.Scheme, Address: lease.Target.Address, HostHeader: lease.Target.HostHeader})}
 	if lease.UserDeadline != nil && time.Until(*lease.UserDeadline) < temporaryUntilStoppedTTL-24*time.Hour {
 		link.deadline = lease.UserDeadline
@@ -52,7 +53,7 @@ func shareLinkOf(tunnel api.Tunnel, machineID string) shareLink {
 }
 
 func tunnelShareLink(tunnel api.Tunnel) shareLink {
-	return shareLink{id: tunnel.ID, name: tunnel.Name, url: tunnel.StableEndpoint, access: tunnel.AccessMode, effective: tunnel.EffectiveAccess, state: tunnel.DesiredState, deadline: tunnel.ExpiresAt}
+	return shareLink{id: tunnel.ID, name: tunnel.Name, url: tunnel.StableEndpoint, access: tunnel.AccessMode, effective: tunnel.EffectiveAccess, rules: tunnel.OpenToAccessRules, state: tunnel.DesiredState, deadline: tunnel.ExpiresAt}
 }
 
 // accessLabel says who can open a link, in the words used on every screen.
@@ -68,10 +69,13 @@ func accessLabel(mode string) string {
 	return mode
 }
 
-// who says who can open this link; a public one on Free is its owner's.
+// who says who can open this link; a public one on Free is its owner's, and a team's rules open a private one of it.
 func (l shareLink) who() string {
 	if l.effective == tunnelv1.EffectiveAccessSignInFree {
 		return "Only me"
+	}
+	if l.rules {
+		return strings.ToUpper(openToRules[:1]) + openToRules[1:]
 	}
 	return accessLabel(l.access)
 }

@@ -172,6 +172,9 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		VALUES('personal',$1,'',1,1,$2,'\x01',$3,'team_workspace')`, u.ID, "sha256:"+hex.EncodeToString(digest("teamdoc_"+u.ID)), digest("teamwriter_"+u.ID))
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'other','linux','amd64','/workspace','online','occupied',true,1)`, "m2_"+u.ID, u.ID)
 	f.exec(`INSERT INTO personal_buckets(account_id,endpoint,region,bucket,access_key_id,secret,checked_at) VALUES($1,'https://s3.example.test','test-region','own-bucket','test-access','\x00',now())`, u.ID)
+	// They manage a teammate's tunnel, and changed who can open it last.
+	f.seedPersonal(other)
+	f.exec(`INSERT INTO browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,allowed_emails,generation,updated_by_account) VALUES('tunnel',$1,$2,'specific_emails','{guest@partner.test}',1,$3)`, "tun_"+other.ID, other.ID, u.ID)
 	ownedAlone := f.seedTeam(u, "Solo team")
 	inOther := f.seedTeam(other, "Other team", u.ID)
 	f.exec(`INSERT INTO transactional_mail_outbox(mail_id,payload,state) VALUES($1,jsonb_build_object('to',jsonb_build_array($2::text)),'failed')`, "mail_"+u.ID, u.PrimaryEmail)
@@ -206,6 +209,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"single-member team deleted":       {`SELECT count(*) FROM teams WHERE team_id=$1 AND deleted_at IS NULL`, 0},
 		"membership of other team removed": {`SELECT count(*) FROM team_members WHERE team_id=$1 AND account_id=$2 AND active`, 0},
 		"subscription kept for invoices":   {`SELECT count(*) FROM billing_workspaces WHERE user_id=$1 AND provider_subscription_id IS NOT NULL`, 1},
+		"changes to others' lists":         {`SELECT count(*) FROM browser_viewer_policies WHERE updated_by_account=$1`, 0},
 		"audit actor cleared":              {`SELECT count(*) FROM audit_events WHERE actor_user_id=$1 OR account_id=$1`, 0},
 	}
 	for name, c := range checks {
@@ -220,6 +224,9 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		if n != c.want {
 			t.Errorf("%s: %d rows, want %d", name, n, c.want)
 		}
+	}
+	if n := f.count(`SELECT count(*) FROM browser_viewer_policies WHERE resource_id=$1 AND updated_by_account=owner_account_id AND allowed_emails='{guest@partner.test}'`, "tun_"+other.ID); n != 1 {
+		t.Error("the teammate's list is gone or changed")
 	}
 	if got := f.count(`SELECT count(*) FROM audit_events WHERE actor_type='deleted_user' AND actor_email IS NULL AND actor_user_id IS NULL`); got == 0 {
 		t.Error("the anonymized audit event is missing")

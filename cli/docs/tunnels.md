@@ -95,13 +95,15 @@ pb tunnel create api --port 8080 --allow ana@example.com --allow '*@company.com'
   `company.com`, not at `dev.company.com`. A bare `*` or a domain without a dot is refused, and
   a list holds up to 100 entries. Quote `*` so your shell does not expand it.
 - `--allow` implies `--private`, so the address is never public. The resource is created
-  private and the list is saved next. If saving fails, only you can open it: `pb tunnel <port>` ends
+  private and the list is saved next. If saving fails, nobody is let in by the list: `pb tunnel <port>` ends
   the tunnel, and `pb tunnel create` keeps the tunnel and tells you how to retry.
 - On a team's tunnel (or one on a team machine), a listed person also needs the
   team's access to it. The list only narrows.
 - The list covers browser access. `pb access` from a machine stays with your own account.
-- Change the list later under **Allowed viewers** on the tunnel's page in the
-  console. Saving signs everyone out, so removed people lose access.
+- The list is the tunnel's: it holds for every hostname and path of it, also one you add later.
+- Change the list later with `pb tunnel access`, or under **People I choose** on the tunnel's page in the
+  console. Saving signs everyone out, so removed people lose access. Naming `private`, `team` or `public` ends
+  the access of everyone on it.
 - `--allow` cannot be used with `--team` or for a TCP tunnel.
 
 ## Let a script or a webhook in

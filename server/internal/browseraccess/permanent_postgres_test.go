@@ -43,6 +43,9 @@ func (f *privatePolicyFixture) makeLastingIn(ctx context.Context, actor, id, nam
 	if err == nil && result.Tunnel.ID != id {
 		f.t.Fatalf("made lasting as %q, want the same tunnel %q", result.Tunnel.ID, id)
 	}
+	if err == nil && f.policies(id) > 0 && result.Tunnel.AllowedViewers == nil {
+		f.t.Errorf("made lasting, %q does not say that a list limits it", id)
+	}
 	return err
 }
 
@@ -80,7 +83,7 @@ func TestMakeLastingPostgres(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+f.suffix, f.owner, name)
 	f.exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,certificate_reference,certificate_expires_at,caa_state,conflict_state,workspace_domain_id)
 VALUES($1,$2,$3,$4,$5,'exact','dns:test','edge.example.test','managed','ready','reference',now()+interval '60 days','ready','clear',$6)`, domain, f.owner, id, route, name, "wsd_"+f.suffix)
-	if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
+	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
 		t.Fatal(err)
 	}
 	guest, err := f.signIn(f.listed, host)
@@ -121,7 +124,7 @@ VALUES($1,$2,$3,$4,$5,'exact','dns:test','edge.example.test','managed','ready','
 	}
 	f.want("tunnel", label+" https://"+host+" private active <nil>", `SELECT name||' '||stable_endpoint||' '||access_mode||' '||desired_state||' '||coalesce(expires_at::text,'<nil>') FROM paperboat.tunnels WHERE id=$1`, id)
 	f.want("its one route", "1 http 127.0.0.1:3000 false app.test", `SELECT count(*) OVER ()||' '||origin_scheme||' '||origin_address||' '||preserve_host||' '||host_override FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, id)
-	f.want("people", "specific_emails 1", `SELECT audience||' '||generation FROM paperboat.browser_viewer_policies WHERE resource_kind='tunnel' AND resource_id=$1 AND route_id=$2`, id, route)
+	f.want("people", "specific_emails 1", `SELECT audience||' '||generation FROM paperboat.browser_viewer_policies WHERE resource_kind='tunnel' AND resource_id=$1`, id)
 	f.want("IP rules", "{192.0.2.0/24}", `SELECT allow_cidrs::text FROM paperboat.access_ip_rules WHERE resource_kind='tunnel' AND resource_id=$1`, id)
 	f.want("domain", domain+" ready reference", `SELECT id||' '||certificate_state||' '||certificate_reference FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND deleted_at IS NULL`, id)
 	f.want("listed as a lasting tunnel", id, `SELECT paperboat.listed_tunnel_ids($1,false,NULL,$2,'','lasting','','',NULL,NULL,1)`, f.owner, id)
@@ -149,7 +152,7 @@ func TestChangingAMadeLastingTunnelsPeopleOrAccessEndsSignInsPostgres(t *testing
 	for _, name := range []string{"access", "people"} {
 		id, host := f.leased(name, "private", "")
 		route := leasedRoute(id)
-		if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
+		if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
 			t.Fatal(err)
 		}
 		guest, err := f.signIn(f.listed, host)
@@ -161,7 +164,7 @@ func TestChangingAMadeLastingTunnelsPeopleOrAccessEndsSignInsPostgres(t *testing
 		}
 		if name == "access" {
 			f.exec(`UPDATE paperboat.tunnels SET access_mode='team' WHERE id=$1`, id)
-		} else if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 1, "someone-else@partner.test"); err != nil {
+		} else if _, err := f.set("tunnel", id, AudienceSpecificEmails, 1, "someone-else@partner.test"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.svc.Authorize(f.ctx, AuthorizeRequest{Token: guest, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: route}); err == nil {
@@ -188,7 +191,7 @@ func TestFirstPolicyEndsEarlierSignInsPostgres(t *testing.T) {
 	if err := open(); err != nil {
 		t.Fatalf("the owner's sign-in on the lasting tunnel: %v", err)
 	}
-	if _, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
+	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
 		t.Fatal(err)
 	}
 	if open() == nil {

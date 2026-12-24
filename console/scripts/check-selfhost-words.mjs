@@ -130,6 +130,22 @@ const reports = async (stub, sent) => {
   await page.context().close()
   return text
 }
+// "From recipes" has one column more than "Machines": every machine's name still shows whole.
+try {
+  const page = await open("/?tab=recipes", "personal")
+  for (const width of [1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 1000 })
+    const names = page.locator("#machines-table tbody td:first-child a").filter({ visible: true })
+    await names.first().waitFor()
+    const cut = await names.evaluateAll((links) =>
+      links.map((link) => link.firstElementChild ?? link).filter((name) => name.clientWidth < 1 || name.scrollWidth > name.clientWidth + 1).map((name) => name.textContent),
+    )
+    if (cut.length) fail(`recipe machine names at ${width}`, cut.join(", "))
+  }
+  await page.context().close()
+} catch (error) {
+  fail("recipe machine names", `did not open: ${error.message.split("\n")[0]}`)
+}
 await reports("selfhost")
 const reached = new Set()
 const hosted = await reports("", (url) => reached.add(new URL(url).hostname))

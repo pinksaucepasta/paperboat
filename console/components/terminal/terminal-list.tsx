@@ -484,7 +484,7 @@ function Row({
             </a>
           ) : (
             // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-            <span className="truncate-x min-w-0 font-medium text-muted-foreground trim-cap">{name}</span>
+            <span className="truncate-x min-w-0 font-medium text-muted-foreground">{name}</span>
           )}
           {open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
           {/* Someone else's terminal; your own need no label. */}

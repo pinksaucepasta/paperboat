@@ -147,8 +147,8 @@ func (f *privatePolicyFixture) tunnelOwned(name, mode, team string) (id, route, 
 	return id, route, host
 }
 
-func (f *privatePolicyFixture) set(kind, id, route, audience string, generation int64, entries ...string) (ViewerPolicy, error) {
-	return f.svc.SetViewerPolicy(f.ctx, SetViewerPolicyRequest{ActorAccountID: f.owner, ResourceKind: kind, ResourceID: id, RouteID: route, Audience: audience, AllowedEmails: entries, ExpectedGeneration: generation})
+func (f *privatePolicyFixture) set(kind, id, audience string, generation int64, entries ...string) (ViewerPolicy, error) {
+	return f.svc.SetViewerPolicy(f.ctx, SetViewerPolicyRequest{ActorAccountID: f.owner, ResourceKind: kind, ResourceID: id, Audience: audience, AllowedEmails: entries, ExpectedGeneration: generation})
 }
 
 func (f *privatePolicyFixture) signIn(user, host string) (string, error) {
@@ -187,16 +187,16 @@ func TestPrivateTemporaryTunnelAllowListPostgres(t *testing.T) {
 	id, host := f.leased("list", "private", "")
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.domain: false})
 
-	if _, err := f.set("tunnel", id, leasedRoute(id), AudiencePublic, 0); !errors.Is(err, ErrPolicyWidening) {
+	if _, err := f.set("tunnel", id, AudiencePublic, 0); !errors.Is(err, ErrPolicyWidening) {
 		t.Fatalf("a private tunnel made public = %v, want ErrPolicyWidening", err)
 	}
-	if _, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "*"); !errors.Is(err, ErrInvalid) {
+	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "*"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a bare wildcard = %v, want ErrInvalid", err)
 	}
 	if f.policies(id) != 0 {
 		t.Fatal("a refused policy was saved")
 	}
-	policy, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test")
+	policy, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test")
 	if err != nil || !policy.Configured || policy.Generation != 1 || policy.NativeAccessMode != "private" {
 		t.Fatalf("private allow list = %#v, %v", policy, err)
 	}
@@ -221,7 +221,7 @@ func TestPrivateTemporaryTunnelAllowListPostgres(t *testing.T) {
 	if _, err = f.svc.CreateAccessKey(f.ctx, f.domain, "tunnel", id, "viewer"); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("a listed viewer's access key = %v, want ErrNotAuthorized", err)
 	}
-	if _, err = f.set("tunnel", id, leasedRoute(id), AudienceOwner, 1); err != nil {
+	if _, err = f.set("tunnel", id, AudienceOwner, 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = authorize(); !errors.Is(err, ErrNotAuthorized) {
@@ -248,7 +248,7 @@ func TestPrivateTemporaryTunnelSignInBeforeReadinessPostgres(t *testing.T) {
 	id, host := f.leased("early", "private", "")
 	f.exec(`UPDATE paperboat.tunnels SET summary_code='pending' WHERE id=$1`, id)
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false})
-	if _, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
+	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
 		t.Fatalf("saving a list of viewers before readiness = %v", err)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: true})
@@ -258,7 +258,7 @@ func TestTeamAndLazyTemporaryTunnelsTakeNoAllowListPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	f.pro()
 	team, _ := f.leased("team", "team", "")
-	if _, err := f.set("tunnel", team, leasedRoute(team), AudienceSpecificEmails, 0, "*@company.test"); !errors.Is(err, ErrPolicyWidening) {
+	if _, err := f.set("tunnel", team, AudienceSpecificEmails, 0, "*@company.test"); !errors.Is(err, ErrPolicyWidening) {
 		t.Fatalf("team allow list = %v, want ErrPolicyWidening", err)
 	}
 	// A private access name's browser path never reads a viewer policy, so none can be saved for it.
@@ -269,7 +269,7 @@ func TestTeamAndLazyTemporaryTunnelsTakeNoAllowListPostgres(t *testing.T) {
 	})
 	// As lazy activation publishes it: a lease at the policy's own name.
 	lazy, _ := f.leasedAt("lazy", "private", "", "lazy_runtime", host)
-	if _, err := f.set("tunnel", lazy, leasedRoute(lazy), AudienceSpecificEmails, 0, "*@company.test"); !errors.Is(err, ErrNotAuthorized) {
+	if _, err := f.set("tunnel", lazy, AudienceSpecificEmails, 0, "*@company.test"); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("private access allow list = %v, want ErrNotAuthorized", err)
 	}
 }
@@ -277,7 +277,7 @@ func TestTeamAndLazyTemporaryTunnelsTakeNoAllowListPostgres(t *testing.T) {
 func TestPrivateTunnelAllowListPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	id, route, host := f.tunnel("private", "private")
-	if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
+	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatalf("private tunnel allow list = %v", err)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.subdomain: false, f.other: false, f.unverified: false})
@@ -285,15 +285,19 @@ func TestPrivateTunnelAllowListPostgres(t *testing.T) {
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT effective_access_mode FROM paperboat.current_tunnel_route_viewer_policy WHERE route_id=$1`, route).Scan(&mode); err != nil || mode != "private" {
 		t.Fatalf("edge mode of a listed private tunnel = %q, %v", mode, err)
 	}
-	if _, err := f.set("tunnel", id, route, AudiencePublic, 1); !errors.Is(err, ErrPolicyWidening) {
+	if _, err := f.set("tunnel", id, AudiencePublic, 1); !errors.Is(err, ErrPolicyWidening) {
 		t.Fatalf("a private tunnel made public = %v, want ErrPolicyWidening", err)
 	}
-	// Deleting the route deletes its policy.
+	// One route deleted leaves the list to the tunnel's other routes; the tunnel takes it along.
 	f.exec(`DELETE FROM paperboat.browser_access_sessions WHERE resource_id=$1`, id)
 	f.exec(`DELETE FROM paperboat.browser_access_transactions WHERE resource_id=$1`, id)
 	f.exec(`DELETE FROM paperboat.tunnel_routes WHERE id=$1`, route)
+	if f.policies(id) != 1 {
+		t.Fatal("the tunnel's list went with one route")
+	}
+	f.exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, id)
 	if f.policies(id) != 0 {
-		t.Fatal("the policy outlived its route")
+		t.Fatal("the policy outlived its tunnel")
 	}
 }
 
@@ -302,24 +306,32 @@ func TestPrivateTunnelAllowListPostgres(t *testing.T) {
 func TestStalePublicPolicyOnPrivateTunnelAdmitsOnlyTheOwnerPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	f.pro()
-	id, route, host := f.tunnel("stale", "public")
-	if _, err := f.set("tunnel", id, route, AudiencePublic, 0); err != nil {
+	id, _, host := f.tunnel("stale", "public")
+	if _, err := f.set("tunnel", id, AudiencePublic, 0); err != nil {
 		t.Fatal(err)
 	}
 	f.exec(`UPDATE paperboat.tunnels SET access_mode='private' WHERE id=$1`, id)
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.domain: false})
 }
 
-// A private resource with a list that is later made a team one keeps a stored list that no longer applies. It admits
-// the owner and nobody on the list.
-func TestStaleAllowListOnTeamTunnelAdmitsOnlyTheOwnerPostgres(t *testing.T) {
+// A team tunnel follows no list, whatever row it still has: the team's grants open it, and nobody on the list does.
+func TestTeamTunnelFollowsNoListPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
+	team := f.paidTeam("toteam", f.other)
 	id, route, host := f.tunnel("toteam", "private")
-	if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
+	f.bind(team, "tunnel", id, f.other)
+	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatal(err)
 	}
+	f.admits(host, map[string]bool{f.listed: true, f.domain: true, f.other: false})
 	f.exec(`UPDATE paperboat.tunnels SET access_mode='team' WHERE id=$1`, id)
-	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.domain: false})
+	f.admits(host, map[string]bool{f.other: true, f.listed: false, f.domain: false})
+	f.want("what the edge reads", "team true", `SELECT v.effective_access_mode||' '||(v.viewer_policy_generation=t.access_generation)::text FROM paperboat.current_tunnel_route_viewer_policy v JOIN paperboat.tunnels t ON t.id=$2 WHERE v.route_id=$1`, route, id)
+	f.want("a limit on a public link", "false", `SELECT paperboat.public_link_limited('tunnel',$1,$2,$3,NULL)::text`, id, route, f.owner)
+	// "Only its owner" is what private means: a row that a team tunnel ignores is never saved as if it held.
+	if _, err := f.set("tunnel", id, AudienceOwner, 1); !errors.Is(err, ErrPolicyWidening) {
+		t.Fatalf("a list on a team tunnel = %v, want ErrPolicyWidening", err)
+	}
 }
 
 // On a Team's private temporary tunnel the list narrows the Team's own rules; it never adds someone they would refuse.
@@ -341,7 +353,7 @@ func TestTeamPrivateAllowListOnlyNarrowsPostgres(t *testing.T) {
 	}
 	f.admits(host, map[string]bool{f.domain: true, f.other: true, f.listed: false})
 	// guest@partner.test is listed but is not in the Team; other@partner.test is in the Team but not listed.
-	if _, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
+	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatal(err)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.domain: true, f.other: false, f.listed: false})
@@ -351,14 +363,14 @@ func TestTeamPrivateAllowListOnlyNarrowsPostgres(t *testing.T) {
 // the edge all along, which asks everyone for a sign-in or an access key while there is a list (user decision 2026-12-23).
 func (f *privatePolicyFixture) listThenPublic(id, route, host string) {
 	f.t.Helper()
-	if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
+	if _, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		f.t.Fatalf("allow list on a public tunnel = %v", err)
 	}
 	if mode := f.edgeMode(route); mode != "public" {
 		f.t.Fatalf("edge mode of a listed public tunnel = %q, want public (the edge gates it)", mode)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.subdomain: false, f.other: false, f.unverified: false})
-	if _, err := f.set("tunnel", id, route, AudiencePublic, 1); err != nil {
+	if _, err := f.set("tunnel", id, AudiencePublic, 1); err != nil {
 		f.t.Fatalf("clearing the list back to public = %v", err)
 	}
 	if mode := f.edgeMode(route); mode != "public" {
@@ -392,11 +404,11 @@ func TestFreeAccountSetsAllowListsPostgres(t *testing.T) {
 		t.Fatalf("the free account has %d plans, %v", plans, err)
 	}
 	leased, leasedHost := f.leased("free", "private", "")
-	if _, err := f.set("tunnel", leased, leasedRoute(leased), AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
+	if _, err := f.set("tunnel", leased, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatalf("allow list on a free private temporary tunnel = %v", err)
 	}
-	private, privateRoute, privateHost := f.tunnel("freeprivate", "private")
-	if _, err := f.set("tunnel", private, privateRoute, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
+	private, _, privateHost := f.tunnel("freeprivate", "private")
+	if _, err := f.set("tunnel", private, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatalf("allow list on a free private tunnel = %v", err)
 	}
 	for _, host := range []string{leasedHost, privateHost} {
@@ -405,14 +417,14 @@ func TestFreeAccountSetsAllowListsPostgres(t *testing.T) {
 	// A free public tunnel takes a list too, and it cannot be
 	// set back to "public": on the free plan browser visitors must sign in.
 	public, publicRoute, publicHost := f.tunnel("freepublic", "public")
-	if _, err := f.set("tunnel", public, publicRoute, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
+	if _, err := f.set("tunnel", public, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatalf("allow list on a free public tunnel = %v", err)
 	}
 	if mode := f.edgeMode(publicRoute); mode != "public" {
 		t.Fatalf("edge mode of a listed free public tunnel = %q, want public (the edge gates it)", mode)
 	}
 	f.admits(publicHost, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.other: false})
-	if _, err := f.set("tunnel", public, publicRoute, AudiencePublic, 1); !errors.Is(err, ErrPlanBrowserPublic) {
+	if _, err := f.set("tunnel", public, AudiencePublic, 1); !errors.Is(err, ErrPlanBrowserPublic) {
 		t.Fatalf("free public audience = %v, want ErrPlanBrowserPublic", err)
 	}
 }

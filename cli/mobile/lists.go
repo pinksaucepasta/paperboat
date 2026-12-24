@@ -200,7 +200,7 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 		name, status, port = "", leaseStatus(t.Lease.State), false
 	}
 	row := map[string]any{"id": t.ID, "name": name, "url": address, "target": target, "state": t.DesiredState, "status": status, "machineId": t.CreatedByHostID,
-		"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, port)}
+		"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port)}
 	if ended {
 		row["state"], row["url"] = "ended", ""
 	}
@@ -220,7 +220,7 @@ func leaseStatus(state string) string {
 }
 
 // whoOpens is who can open it, as the console tells them apart (console free-browser-gate.tsx, linkAudience).
-func whoOpens(mode, effective string, allowed *int, port bool) string {
+func whoOpens(mode, effective string, allowed *int, rules, port bool) string {
 	people := allowed != nil && *allowed > 0
 	switch {
 	case mode == "team":
@@ -231,6 +231,8 @@ func whoOpens(mode, effective string, allowed *int, port bool) string {
 		return "anyone"
 	case people:
 		return "people"
+	case rules:
+		return "rules"
 	}
 	return "me"
 }

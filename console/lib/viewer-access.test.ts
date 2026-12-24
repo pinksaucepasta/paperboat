@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test"
 import {
-  isLimitedPublicRoute,
   isViewerEntry,
   savedViewers,
   viewerListProblem,
@@ -11,7 +10,6 @@ import {
 
 const policy = (over: Partial<ViewerPolicyView>): ViewerPolicyView => ({
   configured: true,
-  native_access_mode: "private",
   ...over,
 })
 
@@ -60,13 +58,6 @@ describe("viewer policy", () => {
   test("never saves a public audience from a list", () => {
     expect(viewerMutation([])).toEqual({ audience: "owner" })
     expect(viewerMutation(["*@x.com"])).toEqual({ audience: "specific_emails", allowed_emails: ["*@x.com"] })
-  })
-  test("shows a public route only while a policy limits it", () => {
-    const open = { native_access_mode: "public" as const }
-    expect(isLimitedPublicRoute(policy({ ...open, audience: "specific_emails" }))).toBe(true)
-    expect(isLimitedPublicRoute(policy({ ...open, audience: "public" }))).toBe(false)
-    expect(isLimitedPublicRoute(policy({ ...open, configured: false }))).toBe(false)
-    expect(isLimitedPublicRoute(policy({ audience: "owner" }))).toBe(false)
   })
 })
 

@@ -57,7 +57,7 @@ func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user s
 	exec(`INSERT INTO paperboat.team_directory_group_roles(team_id,group_id,role) VALUES($1,$2,'member')`, team, "grp-"+safe)
 	// The session insert seeds a default 'owner' policy row via trigger; adopt it.
 	exec(`UPDATE paperboat.terminal_browser_access_policies SET audience='team', team_id=$2 WHERE terminal_session_id=$1`, session, team)
-	exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,team_id,allowed_emails,generation,updated_by_account) VALUES('tunnel',$1,$2,$3,'team',$4,'{}',1,$3)`, tunnel, route, user, team)
+	exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,team_id,allowed_emails,generation,updated_by_account) VALUES('tunnel',$1,$2,'team',$3,'{}',1,$2)`, tunnel, user, team)
 	exec(`INSERT INTO paperboat.audit_stream_destinations(team_id,kind,url,secrets,cursor_sequence) VALUES($1,'https','https://example.test/hook',decode('00','hex'),0)`, team)
 	exec(`INSERT INTO paperboat.team_buckets(team_id,endpoint,region,bucket,access_key_id,secret,checked_at) VALUES($1,'https://bucket.example.test','test-region',$2,'test-access',decode('00','hex'),now())`, team, "bkt-"+safe)
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:test')`, team)

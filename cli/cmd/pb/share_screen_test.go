@@ -114,6 +114,12 @@ func TestShareFormShowsTheWorkspaceDefault(t *testing.T) {
 	if who := (shareLink{access: "public", effective: tunnelv1.EffectiveAccessSignInFree}).who(); who != "Only me" {
 		t.Fatalf("a public link on Free: %q", who)
 	}
+	for rules, want := range map[bool]string{false: "Only me", true: "Its owner, and whoever an access rule allows"} {
+		tunnel := api.Tunnel{AccessMode: "private", EffectiveAccess: "private", OpenToAccessRules: rules}
+		if who := tunnelShareLink(tunnel).who(); who != want {
+			t.Errorf("a private link, open to access rules %v: %q, want %q", rules, who, want)
+		}
+	}
 }
 
 func TestShareFormRefusesBadValues(t *testing.T) {

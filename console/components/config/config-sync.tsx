@@ -307,7 +307,7 @@ function MachineTable(props: {
                   </Link>
                     <HoverTip
                       label={state.label}
-                      content={<StatusDot online={state.ok} warn={state.attention} bad={state.danger} />}
+                      content={<StatusDot online={state.ok} warn={state.attention} bad={state.danger} letters="small" />}
                     />
                   </span>
                 </td>

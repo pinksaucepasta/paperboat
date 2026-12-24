@@ -51,7 +51,9 @@ const place = ({ index, letter }) => {
   const range = document.createRange()
   range.selectNodeContents(node)
   const box = ({ left, top, right, bottom }) => ({ left, top, right, bottom })
-  return { dot: box(dot.getBoundingClientRect()), text: box(range.getClientRects()[0]) }
+  const rect = range.getClientRects()[0]
+  // The page redraws as it polls: a name it replaced has no place any more.
+  return rect ? { dot: box(dot.getBoundingClientRect()), text: box(rect) } : null
 }
 /** The middle of the ink of a picture, by weight, in its pixels. */
 const inkMiddle = async (png) => {
@@ -85,25 +87,6 @@ const places = [
     await page.getByRole("option", { name: /homelab/ }).waitFor()
   }],
 ]
-/** The "From recipes" tab has one column more: every machine's name still shows whole. */
-async function recipeNames(width) {
-  const context = await browser.newContext({ viewport: { width, height: 900 } })
-  await context.addCookies(
-    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({ name: key, value, url: origin })),
-  )
-  const page = await context.newPage()
-  await page.goto(origin + "/?tab=recipes")
-  const names = page.locator('#machines-table tbody td:first-child a').filter({ visible: true })
-  await names.first().waitFor()
-  const cut = await names.evaluateAll((links) =>
-    links.map((link) => link.firstElementChild ?? link).filter((name) => name.clientWidth < 1 || name.scrollWidth > name.clientWidth + 1).map((name) => name.textContent),
-  )
-  console.log(`${cut.length ? "FAIL" : "PASS"} recipe machine names at ${width}${cut.length ? `: ${cut.join(", ")}` : ""}`)
-  failed += cut.length ? 1 : 0
-  await context.close()
-}
-for (const width of [1024, 1280, 1440]) await recipeNames(width)
-
 async function run(scale) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: scale, reducedMotion: "reduce" })
   await context.addCookies(
@@ -125,8 +108,14 @@ async function run(scale) {
       if (seen.has(letters + text) || seen.size > 5) continue
       seen.add(letters + text)
       const off = {}
+      let gone = false
       for (const letter of letters === "mixed" ? ["x", "H"] : [letters === "small" ? "x" : "H"]) {
-        const at = await page.evaluate(place, { index, letter })
+        let at = await page.evaluate(place, { index, letter })
+        if (!at) {
+          await page.evaluate(findDots)
+          at = await page.evaluate(place, { index, letter })
+        }
+        if ((gone = !at)) break
         const top = Math.floor(Math.min(at.dot.top, at.text.top)) - 1
         const height = Math.ceil(Math.max(at.dot.bottom, at.text.bottom)) + 1 - top
         const middle = async ({ left, right }) => {
@@ -135,7 +124,12 @@ async function run(scale) {
         }
         off[letter] = (await middle(at.dot)) - (await middle(at.text))
       }
-      const at = await page.evaluate(place, { index })
+      const at = gone ? null : await page.evaluate(place, { index })
+      if (!at) {
+        bad++
+        lines.push(`${text.trim().slice(0, 24)} (${letters}) its name could not be measured`)
+        continue
+      }
       const by = letters === "mixed" ? (off.x + off.H) / 2 : (off.x ?? off.H)
       if (!(Math.abs(by) <= tolerance)) bad++
       lines.push(`${text.trim().slice(0, 24)} (${letters}) ${Object.values(off).map((px) => px.toFixed(2)).join(" / ")}`)

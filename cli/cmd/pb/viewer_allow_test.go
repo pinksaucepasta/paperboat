@@ -95,7 +95,7 @@ func (s *allowTunnelServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	tunnel := validCommandTunnel()
 	tunnel.Generation, tunnel.ETag, tunnel.AccessMode = 1, `"tunnel:tun_1:1"`, "private"
 	answer := func(data any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": data}) }
-	const policy = "/v1/browser-access/policies/tunnel/tun_1/route_1"
+	const policy = "/v1/browser-access/policies/tunnel/tun_1"
 	switch r.Method + " " + r.URL.Path {
 	case "POST /v1/tunnels":
 		var body api.TunnelCreateInput
@@ -148,11 +148,11 @@ func runAllowTunnelCreateWith(t *testing.T, deps tunnelDependencies) (string, er
 	return output.String(), err
 }
 
-func TestTunnelCreateAllowSavesTheListOnItsPrivateRoute(t *testing.T) {
+func TestTunnelCreateAllowSavesTheListOfItsPrivateTunnel(t *testing.T) {
 	pause := viewerAllowSavePause
 	viewerAllowSavePause = time.Millisecond
 	t.Cleanup(func() { viewerAllowSavePause = pause })
-	// The first save answers not_found (the route is not listed yet) and the second 202 (edges still converging).
+	// The first save answers not_found (the tunnel is not listed yet) and the second 202 (edges still converging).
 	server := &allowTunnelServer{t: t, putStatus: []int{http.StatusNotFound, http.StatusAccepted}, putCode: "not_found"}
 	output, err := runAllowTunnelCreate(t, server)
 	if err != nil {
@@ -169,17 +169,17 @@ func TestTunnelCreateAllowSavesTheListOnItsPrivateRoute(t *testing.T) {
 	}
 }
 
-func TestTunnelCreateAllowFailureSaysOnlyTheOwnerCanOpenIt(t *testing.T) {
+func TestTunnelCreateAllowFailureSaysTheListWasNotSaved(t *testing.T) {
 	server := &allowTunnelServer{t: t, putStatus: []int{http.StatusConflict}, putCode: "native_access_widening_denied"}
 	_, err := runAllowTunnelCreate(t, server)
 	var partial *TunnelCreateChangedError
 	if !errors.As(err, &partial) || partial.Stage != tunnelViewerAllowStage || partial.TunnelID != "tun_1" {
 		t.Fatalf("error = %#v", err)
 	}
-	if slices.Index(server.requests, "PUT /v1/browser-access/policies/tunnel/tun_1/route_1") < 0 || strings.Count(strings.Join(server.requests, "\n"), "PUT ") != 1 {
+	if slices.Index(server.requests, "PUT /v1/browser-access/policies/tunnel/tun_1") < 0 || strings.Count(strings.Join(server.requests, "\n"), "PUT ") != 1 {
 		t.Fatalf("a final refusal was retried or never sent: %v", server.requests)
 	}
-	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "only you can open it") || !strings.Contains(message, "tun_1") {
+	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "created private, but saving its --allow list failed") || !strings.Contains(message, "tun_1") {
 		t.Fatalf("message = %q", message)
 	}
 }
@@ -204,7 +204,7 @@ func allowTemporaryRun(t *testing.T, refuse bool) (requests []string, stderr, st
 	var mu sync.Mutex
 	var ownerSessionID string
 	saved := api.ViewerPolicy{}
-	const policy = "/v1/browser-access/policies/tunnel/prv_cli_1/rte_prv_cli_1_default"
+	const policy = "/v1/browser-access/policies/tunnel/prv_cli_1"
 	lease := func(state string) leaseDocument {
 		value := temporaryCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "local_lease", "http", "127.0.0.1:3000", state)
 		value["access_mode"] = "private"
@@ -292,7 +292,7 @@ func TestTemporaryAllowPublishesAPrivateTemporaryWithItsList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(requests, "PUT /v1/browser-access/policies/tunnel/prv_cli_1/rte_prv_cli_1_default") {
+	if !slices.Contains(requests, "PUT /v1/browser-access/policies/tunnel/prv_cli_1") {
 		t.Fatalf("requests = %v", requests)
 	}
 	if !strings.Contains(stderr, "you and *@company.test") || !strings.Contains(stdout, "Tunnel ready") {

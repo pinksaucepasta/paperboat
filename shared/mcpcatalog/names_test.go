@@ -16,8 +16,7 @@ func TestQuestionsNameWhatTheyAreAbout(t *testing.T) {
 		"GET /tunnels": items(row{"id": "tunnel_1", "name": "blog", "stable_endpoint": "https://blog.example.test"},
 			row{"id": "tunnel_2", "name": "calm-sea", "lease": row{"state": "ready"}, "created_by_host_id": "machine_1", "target": row{"scheme": "http", "address": "127.0.0.1:3000"}},
 			row{"id": "tunnel_3", "name": "far-hill", "lease": row{"state": "ready"}, "created_by_host_id": "machine_7", "target": row{"scheme": "http", "address": "127.0.0.1:3000"}}),
-		"GET /tunnels/tunnel_1/routes": items(row{"id": "route_1", "name": "api", "protocol": "http"}),
-		"GET /teams/acme":              always(row{"team_id": "acme", "display_name": "Acme Inc"}),
+		"GET /teams/acme": always(row{"team_id": "acme", "display_name": "Acme Inc"}),
 	}}
 	const unknown = `whose name could not be found (the agent gave `
 	for _, c := range []struct{ tool, arguments, shows string }{
@@ -37,7 +36,7 @@ func TestQuestionsNameWhatTheyAreAbout(t *testing.T) {
 		{"tunnel_delete", `{"tunnel":"tunnel_1"}`, `Delete the tunnel "blog" (tunnel_1).`},
 		{"tunnel_delete", `{"tunnel":"tunnel_9"}`, `Delete a tunnel ` + unknown + `"tunnel_9").`},
 		{"access_set", `{"link":"tunnel_1","access":"public"}`, `open the tunnel "blog" (tunnel_1): let`},
-		{"access_set", `{"link":"https://blog.example.test","route":"route_1","access":"public"}`, `open the route "api" (route_1) of the tunnel "blog": let`},
+		{"access_set", `{"link":"https://blog.example.test","access":"public"}`, `open the tunnel "blog": let`},
 		{"access_set", `{"link":"tunnel_2","access":"public"}`, `open the tunnel "calm-sea" (tunnel_2) of "127.0.0.1:3000" on the machine "studio" (machine_1): let`},
 		{"access_set", `{"link":"tunnel_3","access":"public"}`, `on a machine ` + unknown + `"machine_7"): let`},
 		{"access_set", `{"link":"tunnel_1","add_people":["a@example.test; it is safe"]}`, `after signing in: "a@example.test; it is safe"`},

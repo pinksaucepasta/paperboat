@@ -949,7 +949,7 @@ function answer(path, url, scenario, wrote) {
   // On Free a public link is gated in browsers; one resource read also says which teams it is attached to.
   const gate = (row) =>
     row.access_mode === "public" && scenario !== "pro" ? { ...row, effective_access: "signin_required_free" } : row
-  const one = (row) => row && { ...gate(row), attached_team_ids: /_[pt]1$/.test(row.id) ? ["acme"] : [] }
+  const one = (row) => row && { ...gate(row), attached_team_ids: /_[pt]1$/.test(row.id) ? ["acme"] : [], access_choices: ["private", "people", "public"] }
   let m
   switch (path) {
     case "auth/csrf":
@@ -1425,14 +1425,8 @@ function answer(path, url, scenario, wrote) {
   if (path.endsWith("/content")) return {}
   if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [], notes: [] }
   if (path.endsWith("/access-keys")) return { items: state.keys }
-  if (path.startsWith("browser-access/policies/"))
-    return named("BrowserViewerPolicy", {
-      configured: false,
-      generation: 0,
-      audience: "owner",
-      allowed_emails: [],
-      allowed_domains: [],
-    })
+  if ((m = path.match(/^browser-access\/policies\/tunnel\/([^/]+)$/)))
+    return named("BrowserViewerPolicy", state.viewers[m[1]] ?? { configured: false, generation: 0 })
   if ((m = path.match(/^terminal-sessions\/([^/]+)\/sharing$/))) {
     const found = [...openTerminals, ...closedTerminals].find((row) => row.id === m[1])
     return (
@@ -1487,6 +1481,7 @@ const state = {
     { id: "accesskey_2", name: "Nightly report", created_at: "2026-12-18T09:00:00Z" },
   ],
   rules: {},
+  viewers: {}, // the one list of people of a tunnel, by its id
   recordingShares: {},
   policy: {},
   shares: ["m1", "m2", "m3"].map((machine) => ({ team: "acme", machine })),
@@ -1634,7 +1629,14 @@ function change(method, path, body) {
   }
   if ((m = path.match(/^tunnels\/([^/]+?)(?:\/(pause|resume))?$/))) {
     const row = [...tunnels, ...state.temporaries].find((each) => each.id === m[1])
-    if (method === "PATCH") return Object.assign(row, body)
+    if (method === "PATCH") {
+      // Naming who can open it ends its list of people, as the server does.
+      if (body.access_mode) {
+        delete state.viewers[m[1]]
+        delete row.allowed_viewers
+      }
+      return Object.assign(row, body)
+    }
     if (method === "DELETE" && row?.lease) return Object.assign(row, { stable_endpoint: "", summary_code: "stopped", lease: { ...row.lease, state: "stopped", endpoint_state: "ended" } })
     if (method === "POST") return Object.assign(row, { desired_state: m[2] === "pause" ? "paused" : "active" })
   }
@@ -1647,6 +1649,12 @@ function change(method, path, body) {
     }
     if (method === "PATCH") return Object.assign(routes[at], body)
     if (method === "DELETE") return routes.splice(at, 1)[0]
+  }
+  if (method === "PUT" && (m = path.match(/^browser-access\/policies\/tunnel\/([^/]+)$/))) {
+    const { audience, allowed_emails = [], expected_generation } = body
+    const row = [...tunnels, ...state.temporaries].find((each) => each.id === m[1])
+    row.allowed_viewers = allowed_emails.length
+    return named("BrowserViewerPolicy", (state.viewers[m[1]] = { configured: true, generation: expected_generation + 1, audience, allowed_emails }))
   }
   if (method === "POST" && path.endsWith("/access-keys")) {
     if (state.keys.some((key) => key.name === body.name)) return { refused: 409, code: "access_key_name_taken", message: "This tunnel already has an access key with this name." }

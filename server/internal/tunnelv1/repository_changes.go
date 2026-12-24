@@ -45,6 +45,29 @@ func updateTunnelFields(ctx context.Context, tx *db.Tx, input PatchRecord, now t
 	return tunnel, translate(err)
 }
 
+// viewerListEndsTx reports whether choosing this access mode, even the one it has, ends a saved list of people: the mode
+// alone then says who can open it. The caller holds the tunnel's lock.
+func viewerListEndsTx(ctx context.Context, tx *db.Tx, tunnelID, mode string) (ends bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM browser_viewer_policies WHERE resource_kind='tunnel' AND resource_id=$1 AND audience<>$2)`,
+		tunnelID, endedAudience(mode)).Scan(&ends)
+	return ends, translate(err)
+}
+
+// endedAudience is what the row of an ended list says. A team's tunnel reads no row, so there it waits for the owner only.
+func endedAudience(mode string) string {
+	if mode == AccessPublic {
+		return "public"
+	}
+	return "owner"
+}
+
+// endViewerListTx ends it. The row stays, at its next generation, so a list read before cannot be saved over the choice.
+func endViewerListTx(ctx context.Context, tx *db.Tx, tunnelID, mode, actor string, now time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE browser_viewer_policies SET audience=$2,team_id=NULL,allowed_emails='{}',email_domain=NULL,
+ generation=generation+1,updated_by_account=$3,updated_at=$4 WHERE resource_kind='tunnel' AND resource_id=$1`, tunnelID, endedAudience(mode), actor, now)
+	return translate(err)
+}
+
 func patchChanges(current dbsqlc.Tunnel, input PatchRecord) bool {
 	if input.Name != nil && current.Name != *input.Name {
 		return true

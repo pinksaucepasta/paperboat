@@ -748,7 +748,7 @@ function Delivery({ invitation }: { invitation: TeamInvitation }) {
     <>
       <HoverTip
         label={deliveryLabels[state]}
-        content={<StatusDot online={state === "sent"} warn={state === "queued"} bad={state === "failed"} />}
+        content={<StatusDot online={state === "sent"} warn={state === "queued"} bad={state === "failed"} letters="small" />}
       >
         {deliveryLabels[state]}
         {state === "sent" && at && <Time iso={at} relative />}

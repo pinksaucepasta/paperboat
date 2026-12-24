@@ -116,6 +116,10 @@ func (f *fakeTunnelRepository) SettleAddressMoves(context.Context, AddressSettle
 	return nil
 }
 
+func (f *fakeTunnelRepository) AccessChoices(context.Context, string, string) ([]string, error) {
+	return []string{AccessPrivate, AccessTeam, AccessPublic}, nil
+}
+
 func (f *fakeTunnelRepository) MakeLasting(context.Context, LastingRecord) (MutationRecord, error) {
 	return MutationRecord{}, errors.New("not used")
 }

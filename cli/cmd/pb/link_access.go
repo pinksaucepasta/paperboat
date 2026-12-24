@@ -68,10 +68,15 @@ func chosenAccess(command *cobra.Command, allowed []string) string {
 	return ""
 }
 
+// openToRules is who can open a private tunnel that a team governs and that has no list of its own.
+const openToRules = "its owner, and whoever an access rule allows"
+
 // whoCanOpenLine says who can open a link that has just been made.
-func whoCanOpenLine(id, mode, effective string) string {
+func whoCanOpenLine(id, mode, effective string, rules bool) string {
 	who := "anyone with the link"
 	switch {
+	case rules:
+		who = openToRules
 	case effective == tunnelv1.EffectiveAccessSignInFree:
 		who = "only you. Add people with `pb tunnel access " + id + " --allow EMAIL`"
 	case mode == "private":
@@ -87,9 +92,10 @@ type linkAccess struct {
 	ID         string   `json:"id"`
 	AccessMode string   `json:"access_mode"`
 	SignIn     bool     `json:"browser_sign_in_required"` // a public link on Free
-	RouteID    string   `json:"route_id,omitempty"`
 	People     []string `json:"people"`
+	Rules      bool     `json:"open_to_access_rules,omitempty"` // private, and a team's access rules let others in too
 	policy     api.ViewerPolicy
+	web        bool // only a tunnel that serves HTTP has a list of people
 }
 
 func (a linkAccess) limited() bool {
@@ -104,6 +110,8 @@ func (a linkAccess) text() string {
 	switch {
 	case a.AccessMode == "team":
 		return "Who can open it: teammates you grant access"
+	case a.Rules:
+		return "Who can open it: " + openToRules
 	case a.AccessMode == "private" || len(a.People) > 0 || a.limited() || a.SignIn:
 		return "Who can open it: " + who
 	}
@@ -121,7 +129,6 @@ func linkAccessCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			route, _ := command.Flags().GetString("route")
 			mode := ""
 			if len(args) == 2 {
 				mode = args[1]
@@ -129,17 +136,21 @@ func linkAccessCommand() *cobra.Command {
 			if mode == "team" && len(add)+len(remove) > 0 {
 				return localArgumentError("a team link takes grants, not emails: leave --allow and --remove out")
 			}
-			access, err := readLinkAccess(command, args[0], route)
+			if mode == "public" && len(add) > 0 {
+				return localArgumentError("anyone can open a public link: leave --allow out, or leave public out to limit it to a list")
+			}
+			if mode != "" && len(remove) > 0 {
+				return localArgumentError("naming who can open it ends the access of everyone on the list: leave --remove out")
+			}
+			access, err := readLinkAccess(command, args[0])
 			if err != nil {
 				return err
 			}
-			if mode != "" && mode != access.AccessMode {
-				if access, err = changeLinkMode(command, access, mode); err != nil {
-					return err
-				}
+			if len(add)+len(remove) > 0 && !access.web {
+				return localArgumentError("only a web tunnel has a list of people")
 			}
-			if mode == "public" && len(add)+len(remove) == 0 && access.limited() && !access.SignIn {
-				if access, err = openToEveryone(command, access); err != nil {
+			if mode != "" { // also when it has that mode: the server ends its list of people with it
+				if access, err = changeLinkMode(command, access, mode); err != nil {
 					return err
 				}
 			}
@@ -152,7 +163,6 @@ func linkAccessCommand() *cobra.Command {
 		}}
 	command.Flags().StringSlice(viewerAllowFlag, nil, "also let these people in, after signing in: email addresses or *@domain (comma-separated or repeatable)")
 	command.Flags().StringSlice("remove", nil, "take these people off the list (comma-separated or repeatable)")
-	command.Flags().String("route", "", "route ID or name whose people to change (needed when the tunnel has several HTTP routes)")
 	command.Flags().Bool("json", false, "print who can open it as JSON")
 	return command
 }
@@ -186,9 +196,8 @@ func accessListFlag(command *cobra.Command, name string) ([]string, error) {
 	return list, nil
 }
 
-// readLinkAccess finds the link, its browser route and the people on that route's list. A tunnel with several HTTP
-// routes has a list per route, so one must be named before its people are shown or changed.
-func readLinkAccess(command *cobra.Command, selector, routeSelector string) (linkAccess, error) {
+// readLinkAccess finds the link and the people on its list.
+func readLinkAccess(command *cobra.Command, selector string) (linkAccess, error) {
 	client, err := tunnelDependenciesOf(command.Context()).client(command)
 	if err != nil {
 		return linkAccess{}, err
@@ -205,46 +214,16 @@ func readLinkAccess(command *cobra.Command, selector, routeSelector string) (lin
 	}
 	out.ID, out.AccessMode = tunnel.ID, tunnel.AccessMode
 	out.SignIn = tunnel.EffectiveAccess == tunnelv1.EffectiveAccessSignInFree
-	if out.RouteID, err = browserRoute(ctx, client, id, routeSelector); err != nil {
-		return out, err
-	}
+	out.Rules = tunnel.OpenToAccessRules
+	out.web = slices.Contains(tunnel.Protocols, "http")
 	return out, out.readPeople(ctx, client)
 }
 
-// browserRoute is the HTTP route whose people are meant: the named one, or the only one. "" is a tunnel with none, or
-// with several and none named.
-func browserRoute(ctx context.Context, client *api.Client, tunnel, selector string) (string, error) {
-	if selector != "" {
-		route, err := resolveTunnelRoute(ctx, client, tunnel, selector)
-		if err == nil && route.Protocol != "http" {
-			err = localArgumentError("only an HTTP route has a list of people")
-		}
-		return route.ID, err
-	}
-	page, err := retryTunnelRead(ctx, func() (api.TunnelRoutePage, error) {
-		return client.ListTunnelRoutesV1(ctx, tunnel, "", 200)
-	})
-	if err != nil {
-		return "", err
-	}
-	found := ""
-	for _, route := range page.Items {
-		if route.Protocol != "http" {
-			continue
-		}
-		if found != "" {
-			return "", nil
-		}
-		found = route.ID
-	}
-	return found, nil
-}
-
 func (a *linkAccess) readPeople(ctx context.Context, client *api.Client) error {
-	if a.RouteID == "" || a.AccessMode == "team" {
+	if !a.web || a.AccessMode == "team" {
 		return nil
 	}
-	policy, err := client.GetViewerPolicy(ctx, a.ID, a.RouteID)
+	policy, err := client.GetViewerPolicy(ctx, a.ID)
 	if err != nil {
 		return err
 	}
@@ -254,6 +233,7 @@ func (a *linkAccess) readPeople(ctx context.Context, client *api.Client) error {
 
 func (a *linkAccess) setPolicy(policy api.ViewerPolicy) {
 	a.policy, a.People = policy, []string{}
+	a.Rules = a.Rules && !policy.Configured // a saved list, also an empty one, is all who get in
 	switch {
 	case !policy.Configured:
 	case policy.Audience == api.ViewerAudienceSpecificEmails:
@@ -263,43 +243,27 @@ func (a *linkAccess) setPolicy(policy api.ViewerPolicy) {
 	}
 }
 
-// changeLinkMode changes the access mode in place: the address stays, and people a stricter mode shuts out are signed
-// out at once.
+// changeLinkMode changes the access mode in place: the address stays, the list of people ends and they are signed out at
+// once.
 func changeLinkMode(command *cobra.Command, access linkAccess, mode string) (linkAccess, error) {
 	if _, err := patchTunnel(command, access.ID, api.TunnelPatchInput{AccessMode: &mode}); err != nil {
 		return access, err
 	}
-	return readLinkAccess(command, access.ID, access.RouteID)
+	return readLinkAccess(command, access.ID)
 }
 
-// openToEveryone takes the list off a public link, so anyone with it can open it in a browser again.
-func openToEveryone(command *cobra.Command, access linkAccess) (linkAccess, error) {
-	client, err := tunnelDependenciesOf(command.Context()).client(command)
-	if err != nil {
-		return access, err
-	}
-	saved, err := client.SetViewerPolicy(command.Context(), access.ID, access.RouteID, api.ViewerPolicyInput{Audience: api.ViewerAudiencePublic, ExpectedGeneration: access.policy.Generation})
-	if err == nil {
-		access.setPolicy(saved)
-	}
-	return access, err
-}
-
-// changeLinkPeople adds and removes people on the route's list, on top of what is saved now.
+// changeLinkPeople adds and removes people on the link's list, on top of what is saved now.
 func changeLinkPeople(command *cobra.Command, access linkAccess, add, remove []string) (linkAccess, error) {
 	client, err := tunnelDependenciesOf(command.Context()).client(command)
 	if err != nil {
 		return access, err
-	}
-	if access.RouteID == "" {
-		return access, localArgumentError("name one HTTP route with --route: each has its own people (`pb tunnel route list " + access.ID + "`)")
 	}
 	for attempt := 0; ; attempt++ {
 		input, err := access.withPeople(add, remove)
 		if err != nil {
 			return access, err
 		}
-		saved, err := client.SetViewerPolicy(command.Context(), access.ID, access.RouteID, input)
+		saved, err := client.SetViewerPolicy(command.Context(), access.ID, input)
 		if err == nil {
 			access.setPolicy(saved)
 			return access, nil

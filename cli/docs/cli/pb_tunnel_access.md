@@ -5,12 +5,12 @@ Show or change who can open this tunnel
 ### Synopsis
 
 Without anything else, show who can open this tunnel. Name public (anyone with the link), private
-(only you and the people you add) or team (teammates you grant access) to change it. The address stays
-the same, and people a stricter choice shuts out are signed out at once.
+(only you) or team (teammates you grant access) to change it. The address stays the same, and everyone
+on the list of people loses access at once.
 
 --allow and --remove add and take off people by email address or *@domain; they sign in with that
 email. On a private tunnel they are the only ones who get in besides you. On a public one the list limits it
-to you and them. A tunnel with several HTTP routes has a list per route: name one with --route.
+to you and them. The list holds for every hostname and path of the tunnel.
 
 JSON output is supported with --json.
 
@@ -34,7 +34,6 @@ pb tunnel access <tunnel> [public|private|team] [flags]
   -h, --help             help for access
       --json             print who can open it as JSON
       --remove strings   take these people off the list (comma-separated or repeatable)
-      --route string     route ID or name whose people to change (needed when the tunnel has several HTTP routes)
 ```
 
 ### Options inherited from parent commands

@@ -63,7 +63,7 @@ func (h *BrowserAccessHandlers) ViewerPolicyGet(w http.ResponseWriter, r *http.R
 		writeError(w, r, http.StatusUnauthorized, "authentication_required", "Sign in to view this access policy.")
 		return
 	}
-	policy, err := h.Access.GetViewerPolicy(r.Context(), actor, r.PathValue("resource_kind"), r.PathValue("resource_id"), r.PathValue("route_id"))
+	policy, err := h.Access.GetViewerPolicy(r.Context(), actor, r.PathValue("resource_kind"), r.PathValue("resource_id"))
 	if err != nil {
 		browserViewerPolicyError(w, r, err)
 		return
@@ -96,8 +96,8 @@ func (h *BrowserAccessHandlers) ViewerPolicyPut(w http.ResponseWriter, r *http.R
 	}
 	policy, err := h.Access.SetViewerPolicy(r.Context(), browseraccess.SetViewerPolicyRequest{
 		ActorAccountID: actor, ResourceKind: r.PathValue("resource_kind"),
-		ResourceID: r.PathValue("resource_id"), RouteID: r.PathValue("route_id"),
-		Audience: body.Audience, TeamID: body.TeamID, AllowedEmails: body.AllowedEmails,
+		ResourceID: r.PathValue("resource_id"),
+		Audience:   body.Audience, TeamID: body.TeamID, AllowedEmails: body.AllowedEmails,
 		EmailDomain: body.EmailDomain, ExpectedGeneration: body.ExpectedGeneration,
 	})
 	if err != nil {

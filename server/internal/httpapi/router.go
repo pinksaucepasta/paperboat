@@ -1005,7 +1005,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		return requireAuth(opts.Auth, next)
 	}
 	if opts.BrowserAccess != nil {
-		viewerPolicyPath := "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"
+		viewerPolicyPath := "/v1/browser-access/policies/{resource_kind}/{resource_id}"
 		mux.Handle("GET "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "read", http.HandlerFunc(opts.BrowserAccess.ViewerPolicyGet)))
 		mux.Handle("PUT "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "write", requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.ViewerPolicyPut))))
 		registerAccessKeyRoutes(mux, opts)

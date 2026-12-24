@@ -48,7 +48,7 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	} else if result.Route != nil && result.Tunnel.AccessMode == "public" && result.Route.Protocol != "http" {
 		fmt.Fprintln(&output, "Who can open it: anyone with the address, without pb")
 	} else {
-		fmt.Fprintln(&output, whoCanOpenLine(result.Tunnel.Name, result.Tunnel.AccessMode, result.Tunnel.EffectiveAccess))
+		fmt.Fprintln(&output, whoCanOpenLine(result.Tunnel.Name, result.Tunnel.AccessMode, result.Tunnel.EffectiveAccess, result.Tunnel.OpenToAccessRules))
 	}
 	if result.Pending {
 		fmt.Fprintln(&output, "Serving is pending until the tunnel has a hostname under a verified domain")
@@ -418,7 +418,7 @@ func tunnelCreateCommand() *cobra.Command {
 				return api.ErrUnsafeTunnelResponse
 			}
 			if len(allowed) > 0 {
-				if err := saveViewerAllowList(ctx, client, out.Tunnel.ID, routes.Items[0].ID, allowed); err != nil {
+				if err := saveViewerAllowList(ctx, client, out.Tunnel.ID, allowed); err != nil {
 					return &TunnelCreateChangedError{TunnelID: out.Tunnel.ID, Stage: tunnelViewerAllowStage, Outcome: "failed", RecoveryCommand: "pb tunnel show " + out.Tunnel.ID, Cause: err}
 				}
 			}

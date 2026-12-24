@@ -62,7 +62,7 @@ func (n Names) session(in sessionInput) string {
 	return called("terminal session", in.Session, text(session, "id"), text(session, "name"), err) + where
 }
 
-// link names a tunnel, or one route of it. A temporary one was named by nobody: what it shows and where that runs say which
+// link names a tunnel. A temporary one was named by nobody: what it shows and where that runs say which
 // one it is.
 func (n Names) link(in linkInput) string {
 	tunnel, err := n.c.tunnel(n.ctx, in.Link)
@@ -73,18 +73,5 @@ func (n Names) link(in linkInput) string {
 	if tunnel["lease"] != nil {
 		out += " of " + strconv.Quote(text(sub(tunnel, "target"), "address")) + " on " + n.Machine(text(tunnel, "created_by_host_id"))
 	}
-	if in.Route != "" {
-		out = n.route(text(tunnel, "id"), in.Route) + " of " + out
-	}
 	return out
-}
-
-func (n Names) route(tunnel, ref string) string {
-	routes, err := n.c.routes(n.ctx, tunnel)
-	for _, r := range routes {
-		if text(r, "id") == ref || text(r, "name") == ref {
-			return called("route", ref, text(r, "id"), text(r, "name"), err)
-		}
-	}
-	return called("route", ref, "", "", err)
 }
