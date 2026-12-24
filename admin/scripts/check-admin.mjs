@@ -407,6 +407,11 @@ try {
     await shot("switch-off-last")
     await alert.getByRole("button", { name: "Turn off" }).click()
     await alert.getByText("Add another node there first, or turn the region off.").waitFor()
+    for (const width of [390, 1440]) {
+      await p.setViewportSize({ width, height: 1000 })
+      await p.waitForTimeout(300)
+      expect(await alert.evaluate((el) => el.scrollWidth <= el.clientWidth), `the refusal spills out of the question at ${width}`)
+    }
     await shot("switch-off-refused")
     await alert.getByRole("button", { name: "Cancel" }).click()
     await alert.waitFor({ state: "detached" })
