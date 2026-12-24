@@ -214,7 +214,7 @@ function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => 
             >
               {domain.hostname}
             </button>
-            {status.tone === "ok" && <HoverTip label={status.label} className="ml-2 align-middle" content={<StatusDot online />} />}
+            {status.tone === "ok" && <HoverTip label={status.label} className="ml-2 align-middle" content={<StatusDot online letters="small" />} />}
           </td>
           <td className="hidden sm:table-cell">
             <Access kind={domain.purpose === "private" ? "Private" : "Public"} />
@@ -283,7 +283,7 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
       <SheetHeader className="gap-1 border-b border-divider p-6">
         <SheetTitle className="flex items-center gap-2 font-mono text-base">
           {domain.hostname}
-          {status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online />} />}
+          {status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online letters="small" />} />}
         </SheetTitle>
         {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
       </SheetHeader>

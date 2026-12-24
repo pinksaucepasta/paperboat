@@ -134,7 +134,7 @@ function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
             label={
               <span className="flex items-center gap-2">
                 {domain.domain}
-                {ready(domain.state) && <HoverTip label="Verified" content={<StatusDot online />} />}
+                {ready(domain.state) && <HoverTip label="Verified" content={<StatusDot online letters="small" />} />}
               </span>
             }
           >

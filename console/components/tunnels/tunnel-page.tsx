@@ -294,7 +294,7 @@ function TemporaryHostnames({ tunnel, over }: { tunnel: Tunnel; over: boolean })
           ) : (
             <span className="flex min-w-0 items-center gap-2">
               <LinkAddress href={`https://${domain.hostname}`} className="text-code" />
-              {domain.state === "ready" && <HoverTip label="Ready" content={<StatusDot online />} />}
+              {domain.state === "ready" && <HoverTip label="Ready" content={<StatusDot online letters="small" />} />}
             </span>
           )}
           <span className="flex shrink-0 items-center gap-3 text-muted-foreground">
