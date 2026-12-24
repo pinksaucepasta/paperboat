@@ -216,3 +216,28 @@ func TestJudgeExisting(t *testing.T) {
 		}
 	}
 }
+
+func TestUninstallKeepsDataOfARestore(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "paperboat")
+	replaced, unfinished := data+".replaced-20261224T010000Z", data+".before-restore"
+	for _, dir := range []string{data, replaced, unfinished} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := refuseUnfinishedRestore(data); err == nil || err.Error() != "finish or undo the restore first" {
+		t.Fatal("an unfinished restore must stop uninstall:", err)
+	}
+	if err := os.Remove(unfinished); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseUnfinishedRestore(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeReplaced(data); err != nil {
+		t.Fatal(err)
+	}
+	if exists(replaced) || !exists(data) {
+		t.Fatal("only the replaced copies go")
+	}
+}
