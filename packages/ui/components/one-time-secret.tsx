@@ -79,7 +79,7 @@ function Value({ label, value, copyLabel = "Copy", file }: Secret) {
   }
   return (
     <div className="flex flex-col gap-3 rounded-lg bg-muted p-4">
-      {label && <span className="text-sm font-medium wrap-anywhere">{label}</span>}
+      {label && <span className="truncate text-sm font-medium" title={label}>{label}</span>}
       <code className="font-mono text-sm break-all whitespace-pre-wrap select-all" data-secret>
         {value}
       </code>

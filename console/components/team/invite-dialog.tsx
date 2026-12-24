@@ -98,7 +98,9 @@ export function InvitationLinks({ made, onDone }: { made: Outcome[]; onDone: () 
         <ul className="flex min-w-0 flex-col gap-3 text-sm">
           {links.map(({ email, url }) => (
             <li key={email} className="min-w-0">
-              <span className="font-medium wrap-anywhere">{email}</span>
+              <span className="block truncate font-medium" title={email}>
+                {email}
+              </span>
               <CopyRow value={url!} className="-mx-2.5 w-[calc(100%+1.25rem)] font-mono text-code" />
             </li>
           ))}
@@ -125,7 +127,9 @@ function Outcomes({ outcomes }: { outcomes: Outcome[] }) {
             <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
           )}
           <span className="min-w-0">
-            {email}
+            <span className="block truncate" title={email}>
+              {email}
+            </span>
             {error && (
               <span className="block text-muted-foreground">
                 <ErrorMessage error={error} />

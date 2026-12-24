@@ -421,14 +421,16 @@ function Person({ email, name, you }: { email?: string; name?: string; you?: boo
       </Avatar>
       <div className="flex min-w-0 flex-col">
         <span className="flex items-center gap-2 font-medium">
-          <span className="truncate">{label}</span>
+          <span className="truncate" title={label}>
+            {label}
+          </span>
           {you && (
             <Badge variant="secondary" className="trim-cap">
               You
             </Badge>
           )}
         </span>
-        {name && email && <span className="truncate text-xs text-muted-foreground">{email}</span>}
+        {name && email && <span className="truncate text-xs text-muted-foreground" title={email}>{email}</span>}
       </div>
     </div>
   )
