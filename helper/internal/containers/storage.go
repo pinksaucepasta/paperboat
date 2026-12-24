@@ -132,7 +132,7 @@ func StartStorage(ctx context.Context, dir string) error {
 	if err != nil {
 		return fmt.Errorf("read the file storage's keys: %w", err)
 	}
-	if err := EnsureImage(ctx, storageImage); err != nil {
+	if err := EnsureImage(ctx, storageImage, nil); err != nil {
 		return err
 	}
 	owner := installationOwner(dir)
