@@ -1361,7 +1361,6 @@ config_provider_revoke
 config_provider_revoke_failed
 config_repo_branch
 config_repo_name
-config_repo_provisioned
 config_repository
 config_revision_conflict
 config_secret_retention
@@ -2549,6 +2548,7 @@ factory
 fail
 fail-closed
 failed
+failed_accounts
 failed_at
 failed_count
 failed_records
@@ -2843,6 +2843,8 @@ gid
 git
 git_for_windows
 github
+github_account_not_found
+github_accounts
 github_app_not_installed
 github_app_private_key
 github_client_id
@@ -2858,6 +2860,7 @@ github_link_used
 github_not_connected
 github_oauth_failed
 github_oauth_tokens
+github_reconnect_required
 github_required
 github_scope_denied
 github_unavailable
@@ -3338,7 +3341,6 @@ install_commit
 install_pending_daemon
 install_readiness
 install_recovery
-install_required
 install_root
 install_running
 install_runtime
@@ -4399,7 +4401,6 @@ mismatched
 missing
 missing_label
 missing_refresh_token
-missing_scopes
 mixed_targets
 mkdir
 mkwinres
@@ -6178,7 +6179,6 @@ reconciliation_version
 reconnect
 reconnect_github
 reconnect_machine
-reconnect_required
 reconnect_transport
 record
 record_accounts
@@ -7766,7 +7766,6 @@ surrounding
 suspended
 sustained_improvement
 switch
-switch_account
 switched
 switching
 symbolic

@@ -1139,13 +1139,21 @@ function answer(path, url, scenario, wrote) {
           default_branch: "main",
           private: true,
         })),
+        failed_accounts: [],
         next_cursor: "",
       }
     case "github/status":
-      return named(
-        "GitHubStatus",
-        empty ? { connected: false, missing_scopes: [] } : { connected: true, login: "ana-kovac", missing_scopes: [] },
-      )
+      return named("GitHubStatus", {
+        accounts: (empty ? [] : ["ana-kovac"]).map((login, i) =>
+          named("GitHubAccount", {
+            id: String(i + 1),
+            login,
+            missing_scopes: [],
+            install_required: false,
+            reconnect_required: false,
+          }),
+        ),
+      })
     case "team-inbox/requests":
       return paged([], url, "requests")
     case "team-invitations":

@@ -50,8 +50,8 @@ type Client interface {
 	CreateRepo(context.Context, string, RepoCreateInput) (Repo, error)
 	GetFile(context.Context, string, string, string, string, string) (File, error)
 	PutFile(context.Context, string, string, string, PutFileInput) error
-	// AppInstalled reports whether this GitHub App is installed on the account with this login.
-	AppInstalled(ctx context.Context, token, login string) (bool, error)
+	// AppInstalled reports whether this GitHub App is installed on the account, and the account's login if GitHub names it.
+	AppInstalled(ctx context.Context, token string, accountID int64) (installed bool, login string, err error)
 }
 
 type OAuthRefreshInput struct {
@@ -68,6 +68,7 @@ type OAuthExchangeInput struct {
 }
 
 type GitHubUser struct {
+	ID    int64
 	Login string
 }
 
@@ -98,36 +99,6 @@ type PutFileInput struct {
 type File struct {
 	Path string
 	SHA  string
-}
-
-type Status struct {
-	Connected bool `json:"connected"`
-	// Login and AvatarURL name the connected GitHub account (absent when not connected).
-	Login                 string    `json:"login,omitempty"`
-	AvatarURL             string    `json:"avatar_url,omitempty"`
-	Scopes                []string  `json:"scopes"`
-	MissingScopes         []string  `json:"missing_scopes"`
-	LastValidatedAt       time.Time `json:"last_validated_at,omitempty"`
-	ConfigRepoProvisioned bool      `json:"config_repo_provisioned"`
-	ConfigRepoOwner       string    `json:"config_repo_owner,omitempty"`
-	ConfigRepoName        string    `json:"config_repo_name,omitempty"`
-	ConfigRepoBranch      string    `json:"config_repo_branch,omitempty"`
-	// InstallRequired: connected, but the GitHub App is not installed on this account, so nothing can be
-	// listed or created there. Connecting again installs it.
-	InstallRequired bool `json:"install_required"`
-	// ReconnectRequired: connected, but GitHub refuses the stored credential (the account was suspended or deleted, or
-	// the grant was revoked on GitHub), so nothing syncs through it. Connecting again, as any account, replaces it.
-	ReconnectRequired bool `json:"reconnect_required"`
-}
-
-func (s Status) normalized() Status {
-	if s.Scopes == nil {
-		s.Scopes = []string{}
-	}
-	if s.MissingScopes == nil {
-		s.MissingScopes = []string{}
-	}
-	return s
 }
 
 type ConfigRepo struct {
@@ -176,12 +147,12 @@ func (s *Service) DefaultCallbackURL() string {
 }
 
 func (s *Service) OAuthAuthorizeURL(state, redirectURI string) (string, error) {
-	return s.oauthAuthorizeURL(state, redirectURI, false)
+	return s.oauthAuthorizeURL(state, redirectURI, "", false)
 }
 
-// oauthAuthorizeURL with selectAccount asks GitHub for its account picker (prompt=select_account), so a person signed
-// in to several GitHub accounts, or switching away from a dead one, chooses which account to connect.
-func (s *Service) oauthAuthorizeURL(state, redirectURI string, selectAccount bool) (string, error) {
+// oauthAuthorizeURL suggests an account to GitHub by its login. With selectAccount it asks for GitHub's account picker
+// (prompt=select_account), so a person signed in to several GitHub accounts chooses which one to connect.
+func (s *Service) oauthAuthorizeURL(state, redirectURI, login string, selectAccount bool) (string, error) {
 	if strings.TrimSpace(s.cfg.Secrets.GitHubClientID) == "" {
 		return "", ErrClientNotConfigured
 	}
@@ -199,6 +170,9 @@ func (s *Service) oauthAuthorizeURL(state, redirectURI string, selectAccount boo
 	if scopes := s.requiredOAuthScopes(); len(scopes) > 0 {
 		q.Set("scope", strings.Join(scopes, " "))
 	}
+	if login != "" {
+		q.Set("login", login)
+	}
 	if selectAccount {
 		q.Set("prompt", "select_account")
 	}
@@ -206,202 +180,31 @@ func (s *Service) oauthAuthorizeURL(state, redirectURI string, selectAccount boo
 	return u.String(), nil
 }
 
-// ConnectURL is where "Connect GitHub" sends the person: GitHub's authorization or, once connected without the
-// App on their account, the App's installation page (which authorizes in the same step and returns the state).
-// switchAccount ("Switch account", or reconnecting a connection GitHub refuses) always authorizes with GitHub's
-// account picker: the App installation page would act for the account already linked.
-func (s *Service) ConnectURL(ctx context.Context, userID, state, redirectURI string, switchAccount bool) (string, error) {
-	if switchAccount {
-		return s.oauthAuthorizeURL(state, redirectURI, true)
-	}
-	status, err := s.Status(ctx, userID)
-	if err != nil {
-		// A broken token is repaired by authorizing again, so only a known missing installation changes the page.
-		supportreport.ObserveFromContext(ctx, "paperboat-server", "provider_github", "provider_call", "github_connection_unavailable", err)
-	}
-	if !status.InstallRequired {
-		return s.OAuthAuthorizeURL(state, redirectURI)
-	}
-	u, err := url.Parse(s.cfg.GitHub.OAuthAuthorizeURL)
-	if err != nil {
-		return "", err
-	}
-	u.Path = "/apps/" + s.cfg.GitHub.AppSlug + "/installations/new"
-	u.RawQuery = url.Values{"state": {state}}.Encode()
-	return u.String(), nil
-}
-
-// requireApp refuses, with AppNotInstalledError, when a GitHub App is configured and missing from the account.
-func (s *Service) requireApp(ctx context.Context, token, login string) error {
-	if strings.TrimSpace(s.cfg.GitHub.AppID) == "" {
-		return nil
-	}
-	installed, err := s.client.AppInstalled(ctx, token, login)
-	if err != nil || installed {
-		return err
-	}
-	return AppNotInstalledError{ConnectAt: s.ConsoleOrigin() + "/config"}
-}
-
-func (s *Service) CompleteOAuth(ctx context.Context, userID, code, redirectURI string) (Status, error) {
-	return s.completeOAuth(ctx, userID, code, redirectURI, nil)
-}
-
-func (s *Service) completeOAuth(ctx context.Context, userID, code, redirectURI string, guard func(context.Context, *db.Tx) error) (Status, error) {
-	if s.client == nil {
-		return Status{}, ErrClientNotConfigured
-	}
-	token, err := s.client.ExchangeOAuthCode(ctx, OAuthExchangeInput{
-		Code:         code,
-		RedirectURI:  redirectURI,
-		ClientID:     s.cfg.Secrets.GitHubClientID,
-		ClientSecret: s.cfg.Secrets.GitHubClientSecret,
-	})
-	if err != nil {
-		return Status{}, err
-	}
-	missing := missingScopes(token.Scopes, s.requiredOAuthScopes())
-	if len(missing) > 0 {
-		return Status{Connected: false, Scopes: token.Scopes, MissingScopes: missing}.normalized(), ErrMissingScopes
-	}
-	ghUser, err := s.client.CurrentUser(ctx, token.AccessToken)
-	if err != nil {
-		return Status{}, err
-	}
-	accessCiphertext, err := secrets.Encrypt(s.cfg.Secrets.EncryptionKey, token.AccessToken)
-	if err != nil {
-		return Status{}, err
-	}
-	var refreshCiphertext []byte
-	if token.RefreshToken != "" {
-		refreshCiphertext, err = secrets.Encrypt(s.cfg.Secrets.EncryptionKey, token.RefreshToken)
-		if err != nil {
-			return Status{}, err
-		}
-	}
-	var expiresAt sql.NullTime
-	if !token.ExpiresAt.IsZero() {
-		expiresAt = sql.NullTime{Time: token.ExpiresAt, Valid: true}
-	}
-	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if guard != nil {
-			if err := guard(ctx, tx); err != nil {
-				return err
-			}
-		}
-		q := tx.Queries()
-		linkedUserID, err := q.LinkGitHubIdentity(ctx, dbsqlc.LinkGitHubIdentityParams{UserID: userID, ProviderSubject: ghUser.Login})
-		if err != nil {
-			return err
-		}
-		if linkedUserID != userID {
-			return ErrIdentityLinkedToAnotherUser
-		}
-		err = q.UpsertGitHubOAuthToken(ctx, dbsqlc.UpsertGitHubOAuthTokenParams{UserID: userID, TokenCiphertext: accessCiphertext, RefreshTokenCiphertext: refreshCiphertext, Scopes: token.Scopes, ExpiresAt: expiresAt, ProviderAccountLogin: ghUser.Login})
-		if err != nil {
-			return err
-		}
-		var refreshExpiresAt sql.NullTime
-		if !token.RefreshExpiresAt.IsZero() {
-			refreshExpiresAt = sql.NullTime{Time: token.RefreshExpiresAt, Valid: true}
-		}
-		if _, err := tx.Exec(ctx, `UPDATE paperboat.github_oauth_tokens SET refresh_expires_at=$2 WHERE user_id=$1`, userID, refreshExpiresAt); err != nil {
-			return err
-		}
-		if err := publishOwnerConfigMachines(ctx, tx, userID); err != nil {
-			return err
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{
-			ActorUserID: userID, ActorType: audit.ActorUser, EventType: "github.connected",
-			ResourceType: "user", ResourceID: userID, IdempotencyKey: "github.connected:" + userID + ":" + ghUser.Login,
-			Metadata: map[string]any{"provider": "github", "scopes": token.Scopes},
-		})
-	})
-	if err != nil {
-		return Status{}, err
-	}
-	// Provision the private config repository as part of connecting GitHub so
-	// setup completes in a single step and the user never has to trigger it
-	// separately. This is best-effort: a transient GitHub failure must not fail
-	// the connection (it can be retried), so the error is intentionally not
-	// propagated — the returned Status reflects whether provisioning succeeded
-	// (config_repo_provisioned), and the dashboard keeps a manual retry path for
-	// the rare failure case.
-	_, provisionErr := s.ProvisionConfigRepo(ctx, userID, "github.config_repo.connect:"+userID)
-	status, statusErr := s.Status(ctx, userID)
-	if statusErr != nil {
-		if provisionErr != nil {
-			statusErr = errors.Join(statusErr, provisionErr)
-		}
-		return Status{}, statusErr
-	}
-	// A missing installation is the next step of connecting (Status.InstallRequired), not a fault.
-	if provisionErr != nil && !errors.Is(provisionErr, ErrAppNotInstalled) {
-		supportreport.ObserveFromContext(ctx, "paperboat-server", "provider_github", "provider_call", "github_connection_unavailable", provisionErr)
-	}
-	return status, nil
-}
-
-func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
-	var status Status
-	token, _, _, err := s.githubTokenWithExpiry(ctx, userID)
-	if errors.Is(err, ErrNotConnected) {
-		return status.normalized(), nil
-	} else if err != nil && !errors.Is(err, ErrMissingScopes) {
-		return Status{}, err
-	}
-	connection, err := s.db.Queries().GetGitHubConnectionReadiness(ctx, userID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return status.normalized(), nil
-	}
-	if err != nil {
-		return Status{}, err
-	}
-	if _, err := secrets.Decrypt(s.cfg.Secrets.EncryptionKey, connection.TokenCiphertext); errors.Is(err, secrets.ErrDecrypt) {
-		return status.normalized(), nil
-	} else if err != nil {
-		return Status{}, err
-	}
-	status.Connected = true
-	if err := s.db.SQL().QueryRowContext(ctx, `SELECT provider_account_login FROM paperboat.github_oauth_tokens WHERE user_id=$1 AND revoked_at IS NULL ORDER BY updated_at DESC LIMIT 1`, userID).Scan(&status.Login); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return Status{}, err
-	}
-	status.AvatarURL = s.avatarURL(status.Login)
-	status.Scopes = connection.Scopes
-	status.LastValidatedAt = connection.LastValidatedAt.Time
-	status.MissingScopes = missingScopes(connection.Scopes, s.requiredOAuthScopes())
-	if err := s.requireApp(ctx, token, status.Login); errors.Is(err, ErrAppNotInstalled) {
-		status.InstallRequired = true
-	} else if credentialRefused(err) {
-		status.ReconnectRequired = true
-	} else if err != nil {
-		// GitHub being unreachable must not hide the connection; listing repositories reports it.
-		supportreport.ObserveFromContext(ctx, "paperboat-server", "provider_github", "provider_call", "github_connection_unavailable", err)
-	}
-	repo, err := s.db.Queries().GetGitHubConfigRepoStatus(ctx, userID)
-	if err == nil {
-		status.ConfigRepoOwner, status.ConfigRepoName, status.ConfigRepoBranch = repo.Owner.String, repo.Name, repo.DefaultBranch.String
-		status.ConfigRepoProvisioned = true
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return Status{}, err
-	}
-	return status.normalized(), nil
-}
-
+// ProvisionConfigRepo makes the person's private config repository on the GitHub account they connected first.
 func (s *Service) ProvisionConfigRepo(ctx context.Context, userID, idempotencyKey string) (ConfigRepo, error) {
 	if strings.TrimSpace(idempotencyKey) == "" {
 		return ConfigRepo{}, ErrIdempotencyKeyRequired
 	}
-	accessToken, owner, err := s.githubToken(ctx, userID)
+	accounts, err := s.db.Queries().ListGitHubAccounts(ctx, userID)
 	if err != nil {
 		return ConfigRepo{}, err
 	}
+	if len(accounts) == 0 {
+		return ConfigRepo{}, ErrNotConnected
+	}
+	accountID := accounts[0].AccountID
+	credential, err := s.accountToken(ctx, userID, accountID)
+	if err != nil {
+		return ConfigRepo{}, err
+	}
+	accessToken := credential.token
 	if s.client == nil {
 		return ConfigRepo{}, errors.New("github client is not configured")
 	}
 	repoName := s.cfg.GitHub.ConfigRepoName
 	branch := s.cfg.GitHub.ConfigRepoBranch
-	if err := s.requireApp(ctx, accessToken, owner); err != nil {
+	owner, err := s.requireApp(ctx, userID, accountID, credential)
+	if err != nil {
 		return ConfigRepo{}, err
 	}
 	if err := s.recordAttempt(ctx, userID, idempotencyKey, "started", owner, repoName, ""); err != nil {
@@ -441,7 +244,7 @@ func (s *Service) ProvisionConfigRepo(ctx context.Context, userID, idempotencyKe
 		}
 		return ConfigRepo{}, err
 	}
-	if err := s.storeRepo(ctx, userID, idempotencyKey, repo); err != nil {
+	if err := s.storeRepo(ctx, userID, accountID, idempotencyKey, repo); err != nil {
 		return ConfigRepo{}, err
 	}
 	return ConfigRepo(repo), nil
@@ -452,44 +255,13 @@ func githubOutcomeUncertain(err error) bool {
 	return !errors.As(err, &apiErr) || apiErr.StatusCode >= http.StatusInternalServerError
 }
 
-// ListRepos returns the repositories the connected GitHub account can access,
-// most-recently-updated first, for selection during project creation.
-func (s *Service) ListRepos(ctx context.Context, userID string) ([]Repo, error) {
-	token, _, err := s.githubToken(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	return s.client.ListRepos(ctx, token)
-}
-
-// ResolvePrivateRepository resolves an immutable provider repository ID through
-// the user's current authorization. Coordinates supplied by callers are never
-// trusted, and public or no-longer-accessible repositories are rejected.
-func (s *Service) ResolvePrivateRepository(ctx context.Context, userID, externalRepositoryID string) (Repo, string, error) {
-	externalRepositoryID = strings.TrimSpace(externalRepositoryID)
-	if externalRepositoryID == "" {
-		return Repo{}, "", ErrRepoNotFound
-	}
-	token, accountLogin, err := s.githubToken(ctx, userID)
-	if err != nil {
-		return Repo{}, "", err
-	}
-	repository, err := s.repositoryByID(ctx, token, externalRepositoryID)
-	if err != nil {
-		return Repo{}, "", err
-	}
-	if !repository.Private || repository.CloneURL == "" || repository.DefaultBranch == "" {
-		return Repo{}, "", ErrRepoNotPrivate
-	}
-	return repository, accountLogin, nil
-}
-
 // IssueUserRepositoryAccess issues a machine credential for one config
-// repository: the owner's user token narrowed (POST /applications/{client_id}/
+// repository: the owner's user token, of the GitHub account the repository was
+// connected through, narrowed (POST /applications/{client_id}/
 // token/scoped) to that repository and contents at the asked level (read for
 // fetch, write for publish). The user token itself never leaves the server; if
 // narrowing fails the request is refused, never answered with the full token.
-func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, repositoryID, contentsPermission string) (RepositoryAccess, error) {
+func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (RepositoryAccess, error) {
 	if contentsPermission != "read" && contentsPermission != "write" {
 		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
 	}
@@ -501,8 +273,13 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, reposit
 	if scoper == nil {
 		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
 	}
+	accountID, parseErr := strconv.ParseInt(providerAccountID, 10, 64)
+	if parseErr != nil {
+		return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, ErrNotConnected)
+	}
 	// Refreshes an expiring user token first.
-	token, _, providerExpiry, err := s.githubTokenWithExpiry(ctx, userID)
+	credential, err := s.accountToken(ctx, userID, accountID)
+	token, providerExpiry := credential.token, credential.expiresAt
 	if err != nil {
 		// No stored connection, a refresh GitHub refused, or a token missing required scopes: only reconnecting helps.
 		if errors.Is(err, ErrNotConnected) || errors.Is(err, ErrMissingScopes) {
@@ -540,41 +317,6 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, reposit
 		expiresAt = providerExpiry
 	}
 	return RepositoryAccess{Token: scoped, ExpiresAt: expiresAt}, nil
-}
-
-func (s *Service) githubToken(ctx context.Context, userID string) (string, string, error) {
-	token, login, _, err := s.githubTokenWithExpiry(ctx, userID)
-	return token, login, err
-}
-
-func (s *Service) githubTokenWithExpiry(ctx context.Context, userID string) (string, string, time.Time, error) {
-	row, err := s.db.Queries().GetGitHubToken(ctx, userID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", time.Time{}, ErrNotConnected
-	}
-	if err != nil {
-		return "", "", time.Time{}, err
-	}
-	if missing := missingScopes(row.Scopes, s.requiredOAuthScopes()); len(missing) > 0 {
-		return "", "", time.Time{}, ErrMissingScopes
-	}
-	if row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(s.now().UTC().Add(time.Minute)) {
-		return s.refreshGitHubToken(ctx, userID)
-	}
-	token, err := secrets.Decrypt(s.cfg.Secrets.EncryptionKey, row.TokenCiphertext)
-	if errors.Is(err, secrets.ErrDecrypt) {
-		// The stored token was encrypted under an encryption key that is no
-		// longer configured, so it can't be used. This is a broken credential,
-		// not a provider outage — surface it as "not connected" so callers
-		// prompt the user to reconnect GitHub, which re-encrypts the token under
-		// the current key.
-		return "", "", time.Time{}, ErrNotConnected
-	}
-	expiresAt := time.Time{}
-	if row.ExpiresAt.Valid {
-		expiresAt = row.ExpiresAt.Time.UTC()
-	}
-	return token, row.ProviderAccountLogin, expiresAt, err
 }
 
 // GitHub App user access tokens are authorized by the App's configured
@@ -633,17 +375,17 @@ func githubProvisioningErrorSummary(ctx context.Context, err error) string {
 	return strings.Join(parts, " ")
 }
 
-func (s *Service) storeRepo(ctx context.Context, userID, idempotencyKey string, repo Repo) error {
+func (s *Service) storeRepo(ctx context.Context, userID string, accountID int64, idempotencyKey string, repo Repo) error {
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		q := tx.Queries()
-		repositoryID, err := q.UpsertGitHubConfigRepository(ctx, dbsqlc.UpsertGitHubConfigRepositoryParams{ID: newID("repository"), UserID: userID, ProviderRepoID: repo.ID, Owner: sql.NullString{String: repo.Owner, Valid: true}, DisplayName: repo.Owner + "/" + repo.Name, DefaultBranch: sql.NullString{String: repo.DefaultBranch, Valid: true}, CloneUrl: sql.NullString{String: repo.CloneURL, Valid: true}, AuthorizationRef: sql.NullString{String: "github-user:" + userID, Valid: true}})
+		repositoryID, err := q.UpsertGitHubConfigRepository(ctx, dbsqlc.UpsertGitHubConfigRepositoryParams{ID: newID("repository"), UserID: userID, ProviderRepoID: repo.ID, AccountID: accountText(accountID), DisplayName: repo.Owner + "/" + repo.Name, DefaultBranch: sql.NullString{String: repo.DefaultBranch, Valid: true}, CloneUrl: sql.NullString{String: repo.CloneURL, Valid: true}, AuthorizationRef: sql.NullString{String: "github-user:" + userID, Valid: true}})
 		if err != nil {
 			return err
 		}
 		if err := q.MarkGitHubProvisioningSucceeded(ctx, dbsqlc.MarkGitHubProvisioningSucceededParams{UserID: userID, IdempotencyKey: idempotencyKey}); err != nil {
 			return err
 		}
-		if err := publishOwnerConfigMachines(ctx, tx, userID); err != nil {
+		if err := publishAccountConfigMachines(ctx, tx, userID, accountID); err != nil {
 			return err
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{
@@ -655,13 +397,13 @@ func (s *Service) storeRepo(ctx context.Context, userID, idempotencyKey string, 
 	})
 }
 
-// publishOwnerConfigMachines moves the config topic of every machine whose live assignment syncs with a repository
-// userID connected. A machine told repository_unreachable waits for that topic (parked supervisor, held engine) and
+// publishAccountConfigMachines moves the config topic of every machine whose live assignment syncs with a repository
+// userID connected through this GitHub account. A machine told repository_unreachable waits for that topic (parked supervisor, held engine) and
 // "Reconnect GitHub" is what it was told to do: without this it found out only at its next fallback, up to 30 min.
-func publishOwnerConfigMachines(ctx context.Context, tx *db.Tx, userID string) error {
+func publishAccountConfigMachines(ctx context.Context, tx *db.Tx, userID string, accountID int64) error {
 	rows, err := tx.Query(ctx, `SELECT DISTINCT a.machine_id FROM paperboat.control_config_assignments a
   JOIN paperboat.control_config_repositories r ON r.id = a.repository_id OR r.id = a.push_repository_id
-  WHERE r.owner_user_id = $1 AND a.revoked_at IS NULL`, userID)
+  WHERE r.owner_user_id = $1 AND r.provider = 'github' AND r.provider_account_id = $2 AND a.revoked_at IS NULL`, userID, accountText(accountID))
 	if err != nil {
 		return err
 	}
@@ -736,7 +478,7 @@ func (c HTTPClient) CurrentUser(ctx context.Context, token string) (GitHubUser, 
 	if err != nil {
 		return GitHubUser{}, normalizeGitHubOAuthError(err)
 	}
-	return GitHubUser{Login: user.GetLogin()}, nil
+	return GitHubUser{ID: user.GetID(), Login: user.GetLogin()}, nil
 }
 
 func (c HTTPClient) GetRepo(ctx context.Context, token, owner, name string) (Repo, error) {
@@ -778,21 +520,21 @@ func (c HTTPClient) ListRepos(ctx context.Context, token string) ([]Repo, error)
 
 // AppInstalled looks for the account among the App's installations a user token can see
 // (GET /user/installations lists only the token's App). A suspended installation grants nothing.
-func (c HTTPClient) AppInstalled(ctx context.Context, token, login string) (bool, error) {
+func (c HTTPClient) AppInstalled(ctx context.Context, token string, accountID int64) (bool, string, error) {
 	client, err := c.sdkClient(token)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	options := &gh.ListOptions{Page: 1, PerPage: 100}
 	// Bounded: the account's own installation is among the first thousand.
 	for range 10 {
 		items, response, err := client.Apps.ListUserInstallations(ctx, options)
 		if err != nil {
-			return false, normalizeGitHubError(err)
+			return false, "", normalizeGitHubError(err)
 		}
 		for _, item := range items {
-			if item.SuspendedAt == nil && strings.EqualFold(item.GetAccount().GetLogin(), login) {
-				return true, nil
+			if account := item.GetAccount(); account.GetID() == accountID {
+				return item.SuspendedAt == nil, account.GetLogin(), nil
 			}
 		}
 		if response == nil || response.NextPage == 0 {
@@ -800,7 +542,7 @@ func (c HTTPClient) AppInstalled(ctx context.Context, token, login string) (bool
 		}
 		options.Page = response.NextPage
 	}
-	return false, nil
+	return false, "", nil
 }
 
 func (c HTTPClient) CreateRepo(ctx context.Context, token string, input RepoCreateInput) (Repo, error) {
@@ -995,11 +737,11 @@ func (c HTTPClient) httpClient() *http.Client {
 	return serverdiagnostics.DefaultProviderClient("github")
 }
 
-func (f *FakeClient) AppInstalled(context.Context, string, string) (bool, error) {
+func (f *FakeClient) AppInstalled(context.Context, string, int64) (bool, string, error) {
 	if f.InstalledErr != nil {
-		return false, f.InstalledErr
+		return false, "", f.InstalledErr
 	}
-	return !f.NotInstalled, nil
+	return !f.NotInstalled, f.User.Login, nil
 }
 
 func (f *FakeClient) ExchangeOAuthCode(_ context.Context, input OAuthExchangeInput) (OAuthToken, error) {
@@ -1020,10 +762,14 @@ func (f *FakeClient) RefreshOAuthToken(context.Context, OAuthRefreshInput) (OAut
 }
 
 func (f *FakeClient) CurrentUser(context.Context, string) (GitHubUser, error) {
-	if f.User.Login != "" {
-		return f.User, nil
+	user := f.User
+	if user.ID == 0 {
+		user.ID = 1001
 	}
-	return GitHubUser{Login: "paperboat-test-user"}, nil
+	if user.Login == "" {
+		user.Login = "paperboat-test-user"
+	}
+	return user, nil
 }
 
 func (f *FakeClient) GetRepo(_ context.Context, _, owner, name string) (Repo, error) {
@@ -1124,10 +870,6 @@ type AppNotInstalledError struct{ ConnectAt string }
 func (AppNotInstalledError) Error() string { return ErrAppNotInstalled.Error() }
 func (AppNotInstalledError) Unwrap() error { return ErrAppNotInstalled }
 
-// ErrConnectionInUse means the GitHub connection cannot be removed while an active config
-// repository syncs through it.
-var ErrConnectionInUse = errors.New("GitHub connection is used by the config repository")
-
 // avatarURL is the account's public avatar on the configured GitHub web host.
 func (s *Service) avatarURL(login string) string {
 	if login == "" {
@@ -1138,26 +880,6 @@ func (s *Service) avatarURL(login string) string {
 		return ""
 	}
 	return authorize.Scheme + "://" + authorize.Host + "/" + url.PathEscape(login) + ".png"
-}
-
-// Disconnect revokes the stored GitHub token (Paperboat stops acting on GitHub for the user).
-// The grant itself stays listed in the user's GitHub settings until they remove it there.
-func (s *Service) Disconnect(ctx context.Context, userID string) (Status, error) {
-	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		var inUse bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.control_config_repositories WHERE owner_user_id=$1 AND provider='github' AND provisioned_at IS NOT NULL AND state='active')`, userID).Scan(&inUse); err != nil {
-			return err
-		}
-		if inUse {
-			return ErrConnectionInUse
-		}
-		_, err := tx.Exec(ctx, `UPDATE paperboat.github_oauth_tokens SET revoked_at=now(),updated_at=now(),version=version+1 WHERE user_id=$1 AND revoked_at IS NULL`, userID)
-		return err
-	})
-	if err != nil {
-		return Status{}, err
-	}
-	return s.Status(ctx, userID)
 }
 
 type FakeClient struct {

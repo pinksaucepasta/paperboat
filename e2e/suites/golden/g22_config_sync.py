@@ -89,7 +89,7 @@ def mask_worker(t, machine):
                  'the config sync lifecycle smoke passes every F11-01..04 check: repositories over local, HTTP and SSH, '
                  'credentials, both-way sync, review then approve, conflicts resolved both ways, force, unassign, team '
                  'default refusal',
-                 'console Config sync: GitHub shows not connected, Connect GitHub asks GitHub for a fresh state, GitHub '
+                 'console Config sync: GitHub shows not connected, Connect account asks GitHub for a fresh state, GitHub '
                  'accepts the app, and a forged /github/connect link or /github/callback code is refused with nothing '
                  'connected'],
         timeout=3600, needs=['account', 'devices:1', 'browser', 'team'],

@@ -5,7 +5,6 @@ mock.module("server-only", () => ({}))
 process.env.PAPERBOAT_SERVER_URL = "http://control.example.test"
 process.env.WORKOS_REDIRECT_URI = "http://console.example.test/auth/callback"
 const { finishConnect, githubCallbackQuery } = await import("@/lib/github")
-const { sampleFor } = await import("@/lib/api-sample")
 const { POST } = await import("@/app/api/v1/[...path]/route")
 
 const realFetch = globalThis.fetch
@@ -13,12 +12,38 @@ afterEach(() => {
   globalThis.fetch = realFetch
 })
 
-/** The callback answers `refusal` (the one-time code is spent); the status says whether GitHub is connected. */
-function server(connected: boolean, refusal = { status: 401, code: "github_oauth_failed" }, reconnectRequired = false) {
+const tab = new Map<string, string>()
+globalThis.sessionStorage = {
+  getItem: (key: string) => tab.get(key) ?? null,
+  setItem: (key: string, value: string) => void tab.set(key, value),
+} as unknown as Storage
+
+/**
+ * This tab left for GitHub a minute ago. The callback answers `refusal` (the one-time code is spent); `accounts` are
+ * connected, each validated so many seconds ago.
+ */
+function server(
+  accounts: { login: string; seconds: number; broken?: boolean }[],
+  refusal = { status: 401, code: "github_oauth_failed" },
+) {
+  tab.set("pb-github-connect", String(Date.now() - 60_000))
   const posts: string[] = []
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     if (String(input).endsWith("/github/status"))
-      return Response.json({ data: sampleFor("GET /v1/github/status", { connected, install_required: false, reconnect_required: reconnectRequired }) })
+      return Response.json({
+        data: {
+          accounts: accounts.map(({ login, seconds, broken = false }, i) => ({
+            id: String(i + 1),
+            login,
+            scopes: [],
+            missing_scopes: [],
+            last_validated_at: new Date(Date.now() - seconds * 1000).toISOString(),
+            install_required: false,
+            reconnect_required: broken,
+          })),
+          config_repo_provisioned: false,
+        },
+      })
     posts.push(`${init?.method} ${input}`)
     return Response.json({ error: { code: refusal.code, message: "refused" } }, { status: refusal.status })
   }) as typeof fetch
@@ -31,36 +56,40 @@ describe("finishing a GitHub connect", () => {
     { status: 403, code: "oauth_state_failed" },
     { status: 503, code: "unavailable" },
   ])("a repeated callback ($code) for a completed connect is a success", async (refusal) => {
-    server(true, refusal)
-    expect(await finishConnect("spent", "state")).toMatchObject({ connected: true })
+    server([{ login: "earlier", seconds: 9000 }, { login: "new", seconds: 5 }], refusal)
+    expect(await finishConnect("spent", "state")).toMatchObject({ connected_account_id: "2" })
   })
 
   test("a failed connect that left nothing connected stays an error", async () => {
-    server(false)
+    server([])
     expect(finishConnect("spent", "state")).rejects.toMatchObject({ code: "github_oauth_failed" })
   })
 
-  // Reconnecting a connection GitHub refuses: it still reads "connected", so the failed reconnect must stay an error.
+  test("a further account that failed is not covered up by the one connected before", async () => {
+    server([{ login: "earlier", seconds: 9000 }], { status: 503, code: "provider_unavailable" })
+    expect(finishConnect("code", "state")).rejects.toMatchObject({ code: "provider_unavailable" })
+  })
+
   test("a failed reconnect of a refused connection stays an error", async () => {
-    server(true, { status: 401, code: "github_oauth_failed" }, true)
+    server([{ login: "refused", seconds: 5, broken: true }])
     expect(finishConnect("code", "state")).rejects.toMatchObject({ code: "github_oauth_failed" })
   })
 
   test("a refusal of this GitHub account is shown even with another connection", async () => {
-    server(true, { status: 409, code: "github_identity_conflict" })
+    server([{ login: "new", seconds: 5 }], { status: 409, code: "github_identity_conflict" })
     expect(finishConnect("code", "state")).rejects.toMatchObject({ code: "github_identity_conflict" })
   })
 
   // `pb` waits for the answer, so a decline is sent; an earlier connection does not turn it into a success.
   test("a declined connect is reported and stays an error", async () => {
-    const posts = server(true, { status: 410, code: "github_link_expired" })
+    const posts = server([{ login: "earlier", seconds: 9000 }], { status: 410, code: "github_link_expired" })
     expect(finishConnect("", "state")).rejects.toMatchObject({ code: "github_link_expired" })
     await Bun.sleep(0)
     expect(posts.length).toBe(1)
   })
 
   test("the one-time code is never sent again by itself", async () => {
-    const posts = server(false)
+    const posts = server([])
     const client = new QueryClient()
     client.mount()
     const watch = () => new QueryObserver(client, githubCallbackQuery("spent", "state")).subscribe(() => {})

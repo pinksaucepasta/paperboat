@@ -115,8 +115,9 @@ func configRepositoryCandidates(service *controlplane.ConfigAssignmentService) h
 			writeError(w, r, 400, "invalid_inventory_query", "Use cursor and limit between 1 and 100.")
 			return
 		}
-		items, next, err := service.RepositoryCandidateInventory(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), query.Limit)
-		if writeGitHubAppNotInstalled(w, r, err) {
+		page, err := service.RepositoryCandidateInventory(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), query.Limit)
+		if errors.Is(err, pbgithub.ErrNotConnected) {
+			writeError(w, r, http.StatusConflict, "github_required", "Connect GitHub before listing repositories.")
 			return
 		}
 		if err != nil {
@@ -126,7 +127,7 @@ func configRepositoryCandidates(service *controlplane.ConfigAssignmentService) h
 			writeError(w, r, http.StatusBadRequest, "repository_candidates_unavailable", "Repository candidates are unavailable.")
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items, "next_cursor": next}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: page})
 	}
 }
 
