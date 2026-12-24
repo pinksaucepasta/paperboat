@@ -4639,6 +4639,7 @@ node_name
 node_not_edge
 node_not_verified
 node_observation_stale
+node_prefix
 nodeauth
 nodedrain
 nodelifecycle
