@@ -62,7 +62,7 @@ try {
 
     state.own.ready = true
     await goto("/network/domains")
-    log(`${name}: the list says Private and Ready`, (await seen(own)) && /Ready/.test(await body()), await body())
+    log(`${name}: the list says Private and Ready`, (await seen(own)) && (await page.locator('[aria-label="Ready"]').count()) > 0, await body())
     await shot("list")
     await page.getByRole("button", { name: own, exact: true }).click()
     await panel.waitFor()

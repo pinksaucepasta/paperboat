@@ -491,10 +491,7 @@ function ExitRow({
                 <OpenRow name={machine.alias} onOpen={onOpen} />
                 <MachineDot machine={machine} />
               </span>
-              <span className="max-w-full truncate text-xs text-muted-foreground">
-                <span className="lg:hidden">{typeLabels.exit}</span>
-                <span className="max-lg:hidden">{machine.online ? "Online" : "Offline"}</span>
-              </span>
+              <span className="max-w-full truncate text-xs text-muted-foreground lg:hidden">{typeLabels.exit}</span>
             </div>
           </td>
           <TypeCell type="exit" />

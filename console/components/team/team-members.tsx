@@ -1,5 +1,7 @@
 "use client"
 
+import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
 import { CaretDownIcon, CopyIcon, CrownSimpleIcon, DotsThreeVerticalIcon, SignOutIcon, UserMinusIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -668,7 +670,6 @@ function InvitationsTable({
       <ListTable>
         <colgroup>
           <col />
-          <col className="hidden w-40 lg:table-column" />
           <col className="hidden w-28 sm:table-column" />
           <col className="hidden w-28 md:table-column" />
           <col className="hidden w-28 md:table-column" />
@@ -676,7 +677,6 @@ function InvitationsTable({
         </colgroup>
         <ListHead>
             <th>Email</th>
-            <th className="hidden lg:table-cell">Delivery</th>
             <th className="hidden sm:table-cell">Role</th>
             <th className="hidden md:table-cell">Invited by</th>
             <th className="hidden md:table-cell">Expires</th>
@@ -693,13 +693,8 @@ function InvitationsTable({
                 <td>
                   <div className="flex min-w-0 items-center gap-2">
                     <Person email={invitation.email} />
-                    {teamLive.mail && invitation.delivery_state === "failed" && (
-                      <WarningCircleIcon className="size-4 shrink-0 text-destructive lg:hidden" role="img" aria-label={deliveryLabels.failed} />
-                    )}
+                    {teamLive.mail && <Delivery invitation={invitation} />}
                   </div>
-                </td>
-                <td className="hidden text-muted-foreground lg:table-cell">
-                  {teamLive.mail && <Delivery invitation={invitation} />}
                 </td>
                 <td className="hidden text-muted-foreground sm:table-cell">
                   {roleLabels[invitation.role] ?? invitation.role}
@@ -745,24 +740,21 @@ const deliveryLabels = {
   unconfigured: "Not emailed",
 } as const
 
-/** Whether the invitation email went out, under the address (Resend via the server's outbox). */
+/** Whether the invitation email went out: a dot behind the address (Resend via the server's outbox). */
 function Delivery({ invitation }: { invitation: TeamInvitation }) {
-  if (!invitation.delivery_state) return null
+  const { delivery_state: state, last_sent_at: at } = invitation
+  if (!state) return null
   return (
-    <span
-      className={cn(
-        "block truncate",
-        invitation.delivery_state === "failed" ? "text-destructive" : "text-muted-foreground",
-      )}
-    >
-      {deliveryLabels[invitation.delivery_state]}
-      {invitation.delivery_state === "sent" && invitation.last_sent_at && (
-        <>
-          {" "}
-          <Time iso={invitation.last_sent_at} relative />
-        </>
-      )}
-    </span>
+    <>
+      <HoverTip
+        label={deliveryLabels[state]}
+        content={<StatusDot online={state === "sent"} warn={state === "queued"} bad={state === "failed"} />}
+      >
+        {deliveryLabels[state]}
+        {state === "sent" && at && <Time iso={at} relative />}
+      </HoverTip>
+      {state === "failed" && <span className="shrink-0 text-destructive max-lg:hidden">{deliveryLabels.failed}</span>}
+    </>
   )
 }
 

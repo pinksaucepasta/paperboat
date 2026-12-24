@@ -1,5 +1,7 @@
 "use client"
 
+import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
 import { ArrowSquareOutIcon, CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -127,8 +129,16 @@ function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
       <EmailDomainsAbout />
       {domains.length ? (
         domains.map((domain) => (
-          <Row key={domain.domain} label={domain.domain}>
-            <State ok={ready(domain.state)}>{domainStates[domain.state] ?? "Not verified"}</State>
+          <Row
+            key={domain.domain}
+            label={
+              <span className="flex items-center gap-2">
+                {domain.domain}
+                {ready(domain.state) && <HoverTip label="Verified" content={<StatusDot online />} />}
+              </span>
+            }
+          >
+            {!ready(domain.state) && <State ok={false}>{domainStates[domain.state] ?? "Not verified"}</State>}
           </Row>
         ))
       ) : (
@@ -212,11 +222,17 @@ function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIde
     >
       <Row label="Identity provider">
         {sso.connections.length ? (
-          <State ok={connected}>
-            {sso.connections
-              .map((connection) => providerName(connection.type) + (connection.state === "active" ? "" : " (not active)"))
-              .join(", ")}
-          </State>
+          <span className="flex flex-wrap items-center gap-x-3">
+            {sso.connections.map((connection, index) => (
+              <span key={index} className="flex items-center gap-2">
+                {providerName(connection.type)}
+                <HoverTip
+                  label={connection.state === "active" ? "Active" : "Not active"}
+                  content={<StatusDot online={connection.state === "active"} />}
+                />
+              </span>
+            ))}
+          </span>
         ) : (
           <span className="text-muted-foreground">Not set up</span>
         )}
@@ -392,10 +408,14 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
       ) : (
         <>
           <Row label="Directory">
-            <State ok={!directory.error && ready(directory.directory.state)}>
-              {providerName(directory.directory.type)} · {directory.users}{" "}
-              {directory.users === 1 ? "person" : "people"}
-            </State>
+            <span className="flex items-center gap-2">
+              {providerName(directory.directory.type)}
+              <HoverTip
+                label={!directory.error && ready(directory.directory.state) ? "Connected" : "Not connected"}
+                content={<StatusDot online={!directory.error && ready(directory.directory.state)} warn />}
+              />
+              · {directory.users} {directory.users === 1 ? "person" : "people"}
+            </span>
           </Row>
           <Row label="Last sync">{directory.synced_at ? time.dateTime(directory.synced_at) : "Not yet"}</Row>
           {directory.error && <p className="border-b border-divider py-3 text-sm text-destructive">{directory.error}</p>}

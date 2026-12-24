@@ -1,5 +1,6 @@
 "use client"
 
+import { HoverTip } from "@/components/hover-tip"
 import { isTemporary, type TemporaryTunnel, type Tunnel } from "@/lib/tunnels"
 import { formatRelative } from "@/lib/format"
 import { StatusDot } from "@/components/status-dot"
@@ -66,20 +67,20 @@ export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string }
   }
 }
 
-function Status({ healthy, label }: { healthy: boolean; label: string }) {
-  return (
-    <span className="flex items-center gap-2">
-      <StatusDot online={healthy} />
-      {label}
-    </span>
-  )
+/** States the dot says by itself; the others say what is wrong, so their words are written out too. */
+const quiet = new Set(["Live", "Connecting", "Starting", "Paused", "Ended", "Not ready"])
+
+const stateOf = (tunnel: Tunnel, over: boolean) => (over ? { healthy: false, label: "Ended" } : tunnelState(tunnel))
+
+/** The dot behind a tunnel's name. */
+export function TunnelDot({ tunnel, over }: { tunnel: Tunnel; over: boolean }) {
+  const { healthy, label } = stateOf(tunnel, over)
+  return <HoverTip label={label} content={<StatusDot online={healthy} warn={label !== "Paused" && label !== "Ended"} letters="small" />} />
 }
 
-/** `named` where there is room for which region is down. */
-export const TunnelStatus = ({ tunnel, named }: { tunnel: Tunnel; named?: boolean }) => {
-  const { healthy, label } = tunnelState(tunnel)
-  const region = named && tunnel.desired_state !== "paused" && tunnel.summary_code === "region_down" && tunnel.region?.name
-  return <Status healthy={healthy} label={region ? `The region ${region} is down` : label} />
+/** The words the dot can't say, or none. `named` where there is room for which region is down. */
+export function tunnelWords(tunnel: Tunnel, over: boolean, named?: boolean) {
+  const { label } = stateOf(tunnel, over)
+  if (quiet.has(label)) return undefined
+  return named && tunnel.summary_code === "region_down" && tunnel.region?.name ? `The region ${tunnel.region.name} is down` : label
 }
-/** The status of a tunnel that is over. */
-export const EndedStatus = () => <Status healthy={false} label="Ended" />

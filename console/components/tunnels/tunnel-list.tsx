@@ -21,7 +21,6 @@ import { useLastCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
 import { useShellState } from "@/lib/use-shell-state"
 import { useWorkspaceId } from "@/lib/workspace"
-import { StatusDot } from "@/components/status-dot"
 import { CopyText } from "@/components/copy-button"
 import { ListPager } from "@/components/list-pager"
 import { useListScope, useMachineAlias } from "@/components/list-scope"
@@ -34,7 +33,7 @@ import { TableRowsSkeleton } from "@/components/skeletons"
 import { linkAudience, whoOpens } from "@/components/tunnels/free-browser-gate"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
-import { EndedStatus, endsLabel, TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
+import { endsLabel, TunnelDot, tunnelWords } from "@/components/tunnels/tunnel-status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -271,10 +270,9 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
   // The type is beside it: no tcp:// here.
   const target = link.target ? originLabel(link.target).replace(/^(tcp|udp):\/\//, "") : "No routes"
   const moreRoutes = (link.route_count ?? 0) - 1
-  const status = over ? <EndedStatus /> : <TunnelStatus tunnel={link} />
+  const words = tunnelWords(link, over)
   const ends = endsLabel(link, now)
   const type = typeOf(link)
-  const healthy = !over && tunnelState(link).healthy
   const forwards = moreRoutes > 0 ? `${target} +${moreRoutes}` : target
   return (
     <RowMenus
@@ -288,16 +286,13 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
         >
           <td>
             <span className="flex min-w-0 items-center gap-2">
-              {/* A phone has no Status column: the dot stands for it. */}
-              <span className="sm:hidden" role="img" aria-label={over ? "Ended" : tunnelState(link).label}>
-                <StatusDot online={healthy} />
-              </span>
               <Link
                 href={`/tunnels/${encodeURIComponent(link.id)}`}
                 className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
               >
                 {name}
               </Link>
+              <TunnelDot tunnel={link} over={over} />
               {/* What the hidden columns say, as short as a narrow window needs. */}
               {type !== "Web" && (
                 <Badge variant="outline" className="font-normal text-muted-foreground trim-cap xl:hidden">
@@ -332,8 +327,9 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
           </td>
           <td className="hidden text-muted-foreground sm:table-cell">
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0">{status}</span>
-              {ends && <span className="truncate" title={ends}>· {ends}</span>}
+              {words && <span className="truncate" title={words}>{words}</span>}
+              {words && ends && <span aria-hidden>·</span>}
+              {ends && <span className="truncate" title={ends}>{ends}</span>}
             </span>
           </td>
           <td className="text-right">{actions}</td>

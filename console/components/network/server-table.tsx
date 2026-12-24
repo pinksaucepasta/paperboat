@@ -1,5 +1,6 @@
 "use client"
 
+import { HoverTip } from "@/components/hover-tip"
 import type { Server } from "@/lib/network"
 import { serverState } from "@/lib/selfhost"
 import { useNow } from "@/lib/use-now"
@@ -56,23 +57,28 @@ export function ServerTable({
             return (
               <ListRow key={server.server_id} data-server={server.id}>
                 <td>
-                  <button
-                    type="button"
-                    onClick={() => onOpen?.(server)}
-                    className="block w-full min-w-0 text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
-                  >
-                    <span className="block w-full truncate font-medium">{server.name}</span>
-                  </button>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpen?.(server)}
+                      className="min-w-0 truncate text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                    >
+                      {server.name}
+                    </button>
+                    <span data-server-status={state.label}>
+                      <HoverTip label={state.label} content={<StatusDot online={state.ok} warn={state.warn} bad={state.bad} />} />
+                    </span>
+                  </span>
                 </td>
                 <td className="hidden truncate font-mono text-code text-muted-foreground xl:table-cell">{server.id}</td>
                 <td className="hidden truncate text-muted-foreground sm:table-cell">{runsLabel(server)}</td>
                 <td>
-                  <span className="flex items-center gap-2 text-muted-foreground">
-                    <StatusDot online={state.ok} warn={state.warn} />
-                    <span className="line-clamp-2" data-server-status>
+                  {/* Words only for what the dot can't say: a step, a failure, what to do. */}
+                  {!["Ready", "Turned off", "Not ready"].includes(state.label) && (
+                    <span className="line-clamp-1 text-muted-foreground" title={state.label}>
                       {state.label}
                     </span>
-                  </span>
+                  )}
                 </td>
                 <td className="hidden truncate text-muted-foreground lg:table-cell">
                   {server.last_seen_at && <Time iso={server.last_seen_at} relative />}

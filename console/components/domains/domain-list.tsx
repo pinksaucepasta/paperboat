@@ -1,5 +1,7 @@
 "use client"
 
+import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
 import { CheckCircleIcon, CircleNotchIcon, PlusIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -212,13 +214,14 @@ function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => 
             >
               {domain.hostname}
             </button>
+            {status.tone === "ok" && <HoverTip label={status.label} className="ml-2 align-middle" content={<StatusDot online />} />}
           </td>
           <td className="hidden sm:table-cell">
             <Access kind={domain.purpose === "private" ? "Private" : "Public"} />
           </td>
           <td className="hidden truncate text-muted-foreground md:table-cell">{usedBy(domain)}</td>
           <td>
-            <State tone={status.tone} label={status.label} />
+            {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
           </td>
           <td className="text-right">{actions}</td>
         </ListRow>
@@ -278,8 +281,11 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
   return (
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6">
-        <SheetTitle className="font-mono text-base">{domain.hostname}</SheetTitle>
-        <State tone={status.tone} label={status.label} />
+        <SheetTitle className="flex items-center gap-2 font-mono text-base">
+          {domain.hostname}
+          {status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online />} />}
+        </SheetTitle>
+        {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
       </SheetHeader>
       <div className="flex flex-col gap-8 overflow-y-auto p-6">
         <PanelSection
