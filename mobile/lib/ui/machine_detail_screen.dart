@@ -197,6 +197,12 @@ class _Title extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final m = machine;
+    final status = machineStatus(m, DateTime.now());
+    // The dot says a bare Connected or Offline; the word is in Details.
+    final line = [
+      if (status != 'Connected' && status != 'Offline') status,
+      if (m.platform.isNotEmpty) platformName(m.platform),
+    ].join(' · ');
     return Row(
       children: [
         DeviceIcon(m.deviceType, color: cs.onSurfaceVariant),
@@ -205,31 +211,19 @@ class _Title extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              DotName(
                 m.alias,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.titleMedium,
+                state: status,
+                on: m.online,
+                letters: DotLetters.small,
               ),
-              Row(
-                children: [
-                  StatusDot(on: m.online),
-                  const SizedBox(width: Space.x2),
-                  Expanded(
-                    child: Text(
-                      [
-                        machineStatus(m, DateTime.now()),
-                        if (m.platform.isNotEmpty) platformName(m.platform),
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              if (line.isNotEmpty)
+                Text(
+                  line,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
             ],
           ),
         ),

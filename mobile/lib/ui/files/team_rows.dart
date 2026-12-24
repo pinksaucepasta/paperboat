@@ -4,6 +4,7 @@ import '../../core/files_models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
 import '../../theme/space.dart';
+import '../../widgets/status_dot.dart';
 import '../../widgets/copy.dart';
 import '../format.dart';
 import 'file_icon.dart';
@@ -148,6 +149,8 @@ class ServerTransferRow extends StatelessWidget {
       ServerTransferState.failed =>
         'Failed. Send the file again from ${t.sourceName}.',
     };
+    // The dot says these two in full; a longer state says why.
+    final plain = state == 'Sending' || state == 'Paused';
     return Container(
       constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.symmetric(
@@ -163,24 +166,29 @@ class ServerTransferRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  DotName(
                     t.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleMedium,
+                    state: state,
+                    on: t.state == ServerTransferState.sending,
+                    color: t.state == ServerTransferState.failed
+                        ? cs.error
+                        : !plain && t.state == ServerTransferState.paused
+                        ? cs.warning
+                        : null,
                   ),
                   Text(
                     'To ${t.destinationName} · $sizes',
                     style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  Text(
-                    state,
-                    style: text.bodySmall?.copyWith(
-                      color: t.state == ServerTransferState.failed
-                          ? cs.error
-                          : cs.onSurfaceVariant,
+                  if (!plain)
+                    Text(
+                      state,
+                      style: text.bodySmall?.copyWith(
+                        color: t.state == ServerTransferState.failed
+                            ? cs.error
+                            : cs.onSurfaceVariant,
+                      ),
                     ),
-                  ),
                   if (t.state == ServerTransferState.sending) ...[
                     const SizedBox(height: Space.x2),
                     LinearProgressIndicator(value: t.progress),
