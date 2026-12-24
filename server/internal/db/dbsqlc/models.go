@@ -3939,6 +3939,7 @@ type TunnelDomain struct {
 	CertificateRetryAt            sql.NullTime
 	CertificateFailureAttempts    int32
 	WorkspaceDomainID             sql.NullString
+	HomeRouteID                   sql.NullString
 }
 
 type TunnelLease struct {

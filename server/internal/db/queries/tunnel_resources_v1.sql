@@ -110,7 +110,7 @@ SELECT (EXISTS (
     AND rtrim(COALESCE(r.path_prefix, ''), '/') = rtrim(COALESCE(sqlc.narg(path_prefix)::text, ''), '/')
     AND (n.taken = n.wanted OR EXISTS (
       SELECT 1 FROM tunnel_domains d WHERE d.tunnel_id = r.tunnel_id AND d.deleted_at IS NULL
-        AND (d.route_id = r.id AND d.hostname = n.wanted OR d.route_id = sqlc.arg(exclude_id) AND d.hostname = n.taken)))
+        AND (d.route_id = r.id AND d.hostname = n.wanted OR sqlc.arg(exclude_id) IN (d.route_id, d.home_route_id) AND d.hostname = n.taken)))
 ))::boolean AS has_conflict;
 
 -- name: LockTunnelPublicListenerAllocatorV1 :exec
