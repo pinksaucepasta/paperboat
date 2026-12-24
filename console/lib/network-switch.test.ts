@@ -60,19 +60,19 @@ test("a refusal that names nothing stops nothing and is shown as it is", async (
   await expect(switchEdgesStoppingLive("personal", choice)).rejects.toMatchObject({ code: "previews_running" })
 })
 
-test("the pair is saved as regions, and a server is changed by its own ID", async () => {
+test("the pair is saved as regions, and a node is changed by its own ID, in its workspace", async () => {
   const sent: string[] = []
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://console.test")
-    sent.push(`${init?.method} ${url.pathname.replace("/api/v1/", "")} ${init?.body ?? ""}`)
+    sent.push(`${init?.method} ${url.pathname.replace("/api/v1/", "")}${url.search} ${init?.body ?? ""}`)
     if (url.pathname.includes("selfhost/servers")) return json(200, { data: sampleFor("GET /v1/selfhost/servers/{serverID}") })
     return json(200, { data: { kind: "self_hosted", primary: region("r1"), fallback: region("r2") } })
   }) as typeof fetch
   await switchEdgesStoppingLive("personal", choice)
-  await changeServer({ server_id: "srv/1" } as Server, { tunnels: false })
+  await changeServer({ kind: "team", id: "acme" }, { server_id: "srv/1" } as Server, { tunnels: false })
   expect(sent).toEqual([
     'PUT edges/pair {"kind":"self_hosted","primary_region":"r1","fallback_region":"r2"}',
-    'PATCH selfhost/servers/srv%2F1 {"tunnels":false}',
+    'PATCH selfhost/servers/srv%2F1?scope_kind=team&scope_id=acme {"tunnels":false}',
   ])
 })
 
