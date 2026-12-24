@@ -767,7 +767,7 @@ jobs:
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_MOBILE_UPLOAD_TOKEN }}
           DSN: ${{ vars.SENTRY_DSN_MOBILE }}
-        run: mobile/tool/upload-symbols.sh '${{ steps.build.outputs.proguard-uuid }}'
+        run: mobile/tool/upload-symbols.sh mobile/build/crash
 
   android-sign:
     if: github.event_name == 'push'
