@@ -143,6 +143,7 @@ func (s *State) apply(r *row, file *File, fileRead bool) {
 	switch {
 	case is && !was:
 		s.stop()
+		s.fileEnded = false // an end nobody stored yet is none any more
 		s.logger.Warn("maintenance is on: every request is refused and background work stops", "by_file", s.file != nil)
 	case was && !is:
 		s.serving, s.stop = context.WithCancel(context.Background())
