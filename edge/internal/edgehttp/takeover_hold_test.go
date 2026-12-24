@@ -137,7 +137,7 @@ func TestSharedTLSHoldEndsWhenTheClientLeaves(t *testing.T) {
 // The HTTP-layer hold is bounded too: past the per-host bound a request is answered 404 at once, and the held ones
 // are served when their route attaches.
 func TestHTTPRouteHoldIsBounded(t *testing.T) {
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RouteGrace: func() time.Duration { return 2 * time.Second }}, http.NotFoundHandler())
 	if err != nil {

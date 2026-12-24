@@ -291,7 +291,7 @@ func TestTask27CrossRepositoryLazyActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer carriers.Close()
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	defer routes.Close()
 	transport, err := NewDataCarrierRouteTransport(DataCarrierRouteTransportConfig{Registry: carriers, StreamOpenTimeout: 3 * time.Second})
 	if err != nil {

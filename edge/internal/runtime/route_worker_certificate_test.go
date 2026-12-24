@@ -78,7 +78,7 @@ func TestRouteWorkerStartsWithoutACertificateThatIsOnItsWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, certificates := route.NewRegistry(""), &workerCertificateSource{}
+	registry, certificates := route.NewRegistry(), &workerCertificateSource{}
 	worker := &RouteWorker{
 		Registry: registry, Observer: &appendRouteObserver{}, State: node.New("edge_1"), Certificates: certificates,
 		Ready:  func(context.Context, []route.RouteRule) error { return nil },
@@ -136,7 +136,7 @@ func TestAnEdgeIsReadyWhileItsOnlyTunnelWaits(t *testing.T) {
 			source := &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{assignment}, Complete: true, Canonical: true}}
 			observer := &appendRouteObserver{}
 			worker := &RouteWorker{
-				Registry: route.NewRegistry(""), Observer: observer, State: state, Certificates: &workerCertificateSource{},
+				Registry: route.NewRegistry(), Observer: observer, State: state, Certificates: &workerCertificateSource{},
 				Ready: func(context.Context, []route.RouteRule) error { return nil }, Carrier: &workerCarrierProbe{}, PublicTCP: binder, Source: source,
 				NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", DurableAdmissions: durable, Pulse: make(chan time.Time), DrainTimeout: time.Second,
 			}

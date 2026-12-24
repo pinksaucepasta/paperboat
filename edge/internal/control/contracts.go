@@ -113,17 +113,16 @@ type RouteSource interface {
 
 // RouteSnapshot is the complete control-plane route response. Complete is a
 // safety fence: a failed or truncated response must never be interpreted as
-// an empty desired set. Canonical distinguishes tunnel assignments from the
-// legacy helper/tunnel feed, including a successful empty canonical set in
-// deterministic tests and future server responses.
+// an empty desired set. Canonical says that the answer is for this edge process,
+// also when it has no routes.
 type RouteSnapshot struct {
 	Routes    []RouteAssignment
 	Complete  bool
 	Canonical bool
 }
 
-// RouteSnapshotSource is optional so legacy fakes and retained helper routes
-// can continue to use RouteSource. Production HTTP clients implement this
+// RouteSnapshotSource is optional so a fake can be a RouteSource only.
+// Production HTTP clients implement this
 // interface and require the edge process epoch for canonical assignments.
 type RouteSnapshotSource interface {
 	DesiredRouteSnapshot(context.Context, string, string) (RouteSnapshot, error)

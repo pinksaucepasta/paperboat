@@ -500,10 +500,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 		routes = append(routes, assignment)
 	}
 	// A successful complete response with an explicit process epoch is the
-	// canonical desired set, even when the server includes retained legacy
-	// rows in the same document. The worker filters those rows into its
-	// independent legacy registry. Legacy callers omit the epoch and retain
-	// their old empty behavior.
+	// canonical desired set, also when it is empty.
 	if complete && processEpoch != "" {
 		canonical = true
 	}

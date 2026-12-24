@@ -383,7 +383,7 @@ func TestSharedTLSRestrictedDurableCarrierAuthority(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { raw.Close() })
-			rules := route.NewRegistry("runtime.example.test")
+			rules := route.NewRegistry()
 			defer rules.Close()
 			rule := replicaRule()
 			rule.Hostname, rule.PathPrefix, rule.MatchType = host, "/application", route.MatchExact

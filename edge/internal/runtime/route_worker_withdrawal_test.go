@@ -28,7 +28,7 @@ func testRouteWorkerWithdrawsGroup(t *testing.T, published bool) {
 	bad := durableWorkerAssignment(public, thumb, "route_bad", "assignment_bad", route.TunnelHTTPSWSS)
 	bad.TunnelID, bad.ConnectorID, bad.ConnectorSessionID = "tunnel_bad", "connector_bad", "session_bad"
 	bad.PublicHost, bad.MatchHostname = "bad.example.test", "bad.example.test"
-	registry := route.NewRegistry("")
+	registry := route.NewRegistry()
 	admissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)

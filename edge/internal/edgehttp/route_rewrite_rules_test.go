@@ -24,7 +24,7 @@ func TestTunnelRouteRulesRedirectRewriteAndHeadersAtTheEdge(t *testing.T) {
 		PathRewrite:     &tunnelrouterules.PathRewrite{From: "/api", To: "/v1"},
 		Redirects:       []tunnelrouterules.Redirect{{From: "/old", Code: 308, To: "/new"}},
 	}
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	rule := route.RouteRule{
 		ID: "route_rules_01", Revision: 1, Kind: route.TunnelHTTPSWSS, MatchType: route.MatchManagedExact, Hostname: host, PathPrefix: "/", Target: "route_rules_01",
 		Protocol: "http", OriginScheme: "http", AccessMode: "public", AccountID: "account_01", HostID: "host_01", TunnelID: "tunnel_01", ConnectorID: "connector_01",

@@ -85,7 +85,7 @@ func TestOneBadRouteOrConflictCostsOnlyTheRoutesConcerned(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				registry := route.NewRegistry("")
+				registry := route.NewRegistry()
 				admissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
 				if err != nil {
 					t.Fatal(err)
@@ -192,7 +192,7 @@ func TestARouteLeftOutKeepsItsPathClosed(t *testing.T) {
 	members := other
 	members.AccessMode, members.ViewerPolicyGeneration, members.AssignmentGeneration = "private", 2, 2
 
-	registry := route.NewRegistry("")
+	registry := route.NewRegistry()
 	admissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
@@ -242,7 +242,7 @@ func TestARetryTakesAnObservedStateThatChanged(t *testing.T) {
 	publicKey, thumbprint := durableWorkerIdentity(t)
 	row := durableWorkerAssignmentForTunnel(publicKey, thumbprint, "app")
 	row.ObservedState = "pending"
-	registry := route.NewRegistry("")
+	registry := route.NewRegistry()
 	admissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)

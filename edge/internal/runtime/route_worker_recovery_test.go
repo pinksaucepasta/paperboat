@@ -16,10 +16,9 @@ import (
 )
 
 type recoveryRouteSource struct {
-	mu          sync.Mutex
-	assignments []control.RouteAssignment
-	err         error
-	calls       chan struct{}
+	mu    sync.Mutex
+	err   error
+	calls chan struct{}
 }
 
 func (s *recoveryRouteSource) DesiredRoutes(context.Context, string) ([]control.RouteAssignment, error) {
@@ -31,7 +30,7 @@ func (s *recoveryRouteSource) DesiredRoutes(context.Context, string) ([]control.
 		default:
 		}
 	}
-	return append([]control.RouteAssignment(nil), s.assignments...), s.err
+	return nil, s.err
 }
 
 type recoveryAccessorSource struct {
@@ -64,7 +63,7 @@ func TestRouteWorkerTransientInitialControlOutageStartsAndRetries(t *testing.T) 
 	state.MarkReady()
 	pulse := make(chan time.Time, 1)
 	source := &recoveryRouteSource{err: control.ErrControlUnavailable, calls: make(chan struct{}, 4)}
-	worker := &RouteWorker{Registry: route.NewRegistry("example.test"), Source: source, State: state, NodeID: "edge", Pulse: pulse}
+	worker := &RouteWorker{Registry: route.NewRegistry(), Source: source, State: state, NodeID: "edge", Pulse: pulse}
 	if err := worker.Start(context.Background()); err != nil {
 		t.Fatalf("start on transient outage = %v", err)
 	}
@@ -106,50 +105,47 @@ func TestRouteWorkerTransientInitialControlOutageStartsAndRetries(t *testing.T) 
 }
 
 func TestRouteWorkerPrivateOutageDoesNotBlockPublicProgressOrEraseLKG(t *testing.T) {
-	public := route.Attachment{ID: "public_route", Revision: 1, Environment: "env", Node: "edge", Generation: 1, Kind: route.HelperHTTPSWSS, Host: "public.example.test", Target: "127.0.0.1:8080"}
-	registry := route.NewRegistry("example.test")
-	if _, err := registry.Attach(public); err != nil {
-		t.Fatal(err)
-	}
+	registry := route.NewRegistry()
 	publicKey, thumbprint := durableWorkerIdentity(t)
 	existing := datacarrier.DurableAdmission{
 		Identity:   datacarrier.Identity{AccountID: "account_1", HostID: "host_1", TunnelID: "tunnel_1", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, Generation: 1},
-		EdgeNodeID: "edge", EdgeProcessEpoch: "edge_epoch", AssignmentID: "assignment_1", RouteID: "route_1", AssignmentGeneration: 1, RouteGeneration: 1,
+		EdgeNodeID: "edge_1", EdgeProcessEpoch: "edge_epoch_1", AssignmentID: "assignment_1", RouteID: "route_1", AssignmentGeneration: 1, RouteGeneration: 1,
 		ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", MachineIdentityPublicKey: publicKey, MachineIdentityThumbprint: thumbprint, State: "active",
 	}
-	accessorAdmissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge", ProcessEpoch: "edge_epoch"})
+	accessorAdmissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := accessorAdmissions.Replace([]datacarrier.DurableAdmission{existing}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	source := &recoveryRouteSource{assignments: []control.RouteAssignment{{RouteID: public.ID, Revision: public.Revision, Environment: public.Environment, Generation: public.Generation, NodeID: public.Node, Kind: string(public.Kind), PublicHost: public.Host, TargetHost: "127.0.0.1", TargetPort: 8080}}, calls: make(chan struct{}, 4)}
+	public := durableWorkerAssignmentForTunnel(publicKey, thumbprint, "public")
+	admissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{public}, Complete: true, Canonical: true}}
 	accessorSource := &recoveryAccessorSource{err: control.ErrControlUnavailable, calls: make(chan struct{}, 4)}
-	state := node.New("edge")
+	state := node.New("edge_1")
 	state.MarkReady()
 	pulse := make(chan time.Time, 1)
-	worker := &RouteWorker{Registry: registry, Source: source, State: state, NodeID: "edge", ProcessEpoch: "edge_epoch", AccessorSource: accessorSource, AccessorAdmissions: accessorAdmissions, Pulse: pulse}
+	worker := &RouteWorker{Registry: registry, Source: source, State: state, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", AccessorSource: accessorSource, AccessorAdmissions: accessorAdmissions, Pulse: pulse,
+		Observer: &appendRouteObserver{}, Carrier: &workerCarrierProbe{}, DurableAdmissions: admissions, Ready: func(context.Context, []route.RouteRule) error { return nil }, DrainTimeout: time.Second}
 	if err := worker.Start(context.Background()); err != nil {
 		t.Fatalf("start with private outage = %v", err)
 	}
-	if _, err := registry.Match(public.Host, "/"); err != nil {
+	if _, err := registry.Match(public.PublicHost, "/"); err != nil {
 		t.Fatalf("public route was not reconciled: %v", err)
 	}
-	admissions := accessorAdmissions.Snapshot()
-	if len(admissions) != 1 || admissions[0] != existing {
-		t.Fatalf("private LKG changed: %+v", admissions)
+	held := accessorAdmissions.Snapshot()
+	if len(held) != 1 || held[0] != existing {
+		t.Fatalf("private LKG changed: %+v", held)
 	}
 	if !errors.Is(worker.LastError(), control.ErrControlUnavailable) {
 		t.Fatalf("degraded error = %v", worker.LastError())
 	}
 	if !state.Snapshot().Ready {
 		t.Fatalf("private outage withdrew ready state: %+v", state.Snapshot())
-	}
-	select {
-	case <-source.calls:
-	default:
-		t.Fatal("initial route reconcile was not observed")
 	}
 	select {
 	case <-accessorSource.calls:

@@ -4758,7 +4758,6 @@ observation_generation
 observation_limit
 observation_seq
 observation_unavailable
-observe
 observe_remote
 observed_at
 observed_capabilities

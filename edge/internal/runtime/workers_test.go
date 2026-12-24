@@ -22,12 +22,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
-type routeSourceFunc func(context.Context, string) ([]control.RouteAssignment, error)
-
-func (f routeSourceFunc) DesiredRoutes(ctx context.Context, nodeID string) ([]control.RouteAssignment, error) {
-	return f(ctx, nodeID)
-}
-
 func testNodeRegistration(t *testing.T, nodeID, epoch string) control.NodeRegistration {
 	t.Helper()
 	trust, err := newTestProcessCarrierServerTrust(nodeID, epoch, "edge.example.test", time.Now().UTC(), time.Hour)
@@ -350,59 +344,12 @@ func TestWorkersStopWhenPulseCloses(t *testing.T) {
 	}
 }
 
-func TestRouteWorkerReplacesAuthoritativeSnapshotAtomically(t *testing.T) {
-	registry := route.NewRegistry("example.test")
-	state := node.New("edge")
-	state.MarkReady()
-	fake := testedge.New()
-	if err := fake.SetRoute(control.RouteAssignment{RouteID: "route", Revision: 2, Environment: "env", Generation: 1, NodeID: "edge", Kind: "runtime_https_wss", PublicHost: "app.example.test", TargetHost: "127.0.0.1", TargetPort: 8080}); err != nil {
-		t.Fatal(err)
-	}
-	pulse := make(chan time.Time, 1)
-	observer := &routeObserver{}
-	worker := &RouteWorker{Registry: registry, Source: fake, Observer: observer, State: state, NodeID: "edge", Pulse: pulse}
-	if err := worker.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if attachment, ok := registry.Get("route"); !ok || attachment.Revision != 2 {
-		t.Fatalf("attachment = %+v, present=%v", attachment, ok)
-	}
-	if observer.nodeID != "edge" || len(observer.observations) != 1 || observer.observations[0].RouteRevision != 2 || observer.observations[0].ConnectorGeneration != 1 {
-		t.Fatalf("observations = %#v", observer.observations)
-	}
-	close(pulse)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if err := worker.Shutdown(ctx); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestRouteWorkerRejectsForeignNodeSnapshot(t *testing.T) {
-	registry := route.NewRegistry("example.test")
-	state := node.New("edge")
-	state.MarkReady()
-	current := route.Attachment{ID: "route", Revision: 1, Environment: "env", Node: "edge", Generation: 1, Host: "app.example.test", Target: "127.0.0.1:8080", Kind: route.HelperHTTPSWSS}
-	if _, err := registry.Attach(current); err != nil {
-		t.Fatal(err)
-	}
-	worker := &RouteWorker{Registry: registry, Source: routeSourceFunc(func(context.Context, string) ([]control.RouteAssignment, error) {
-		return []control.RouteAssignment{{RouteID: "replacement", Revision: 2, Environment: "env", Generation: 2, NodeID: "other", Kind: "runtime_https_wss", PublicHost: "other.example.test", TargetHost: "127.0.0.1", TargetPort: 8081}}, nil
-	}), State: state, NodeID: "edge", Pulse: make(chan time.Time, 1)}
-	if err := worker.Start(context.Background()); err == nil {
-		t.Fatal("foreign snapshot accepted")
-	}
-	if got, ok := registry.Get(current.ID); !ok || got != current {
-		t.Fatalf("registry mutated: %+v, present=%v", got, ok)
-	}
-}
-
 func TestRouteWorkerExposesAndClearsRefreshError(t *testing.T) {
 	state := node.New("edge")
 	state.MarkReady()
 	source := &toggledRouteSource{err: errors.New("control unavailable"), called: make(chan struct{}, 4)}
 	pulse := make(chan time.Time, 1)
-	worker := &RouteWorker{Registry: route.NewRegistry("example.test"), Source: source, State: state, NodeID: "edge", Pulse: pulse}
+	worker := &RouteWorker{Registry: route.NewRegistry(), Source: source, State: state, NodeID: "edge", Pulse: pulse}
 	if err := worker.Start(context.Background()); err == nil {
 		t.Fatal("initial unavailable source accepted")
 	}

@@ -64,7 +64,7 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 	rule.EdgeFailureDomain, rule.AssignmentID, rule.AssignmentGeneration = "region_01", "assignment_01", 1
 	paid := rule
 	paid.ID, paid.RouteID, paid.Hostname, paid.Target = "route_paid", "route_paid", "paid.customer.test", "route_paid"
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule, paid}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 	rule.Protocol, rule.OriginScheme, rule.HostID, rule.ObservedState = "http", "http", decision.Binding.HostID, "ready"
 	rule.ConfigContentHash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	rule.EdgeFailureDomain, rule.AssignmentID, rule.AssignmentGeneration = "region_01", "assignment_01", 1
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}

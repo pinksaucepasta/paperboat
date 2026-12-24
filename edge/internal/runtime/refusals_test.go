@@ -58,7 +58,7 @@ func TestOneBadPrivateConnectionCostsOnlyItself(t *testing.T) {
 	}
 	source := &recoveryAccessorSource{}
 	reporter, faults := recordFaults(t)
-	worker := &RouteWorker{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", AccessorSource: source, AccessorAdmissions: admissions, Reporter: reporter, State: node.New("edge_1"), Registry: route.NewRegistry("")}
+	worker := &RouteWorker{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", AccessorSource: source, AccessorAdmissions: admissions, Reporter: reporter, State: node.New("edge_1"), Registry: route.NewRegistry()}
 	for _, step := range []struct {
 		name   string
 		list   []control.PrivateAccessCarrierAdmission
@@ -193,7 +193,7 @@ func TestOneBadTunnelConnectionCostsOnlyItself(t *testing.T) {
 	source := &workerSnapshotSource{}
 	reporter, faults := recordFaults(t)
 	worker := &RouteWorker{
-		Registry: route.NewRegistry(""), Source: source, Observer: &appendRouteObserver{}, State: node.New("edge_1"), Reporter: reporter,
+		Registry: route.NewRegistry(), Source: source, Observer: &appendRouteObserver{}, State: node.New("edge_1"), Reporter: reporter,
 		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", Carrier: &workerCarrierProbe{}, DurableAdmissions: admissions,
 		Ready: func(context.Context, []route.RouteRule) error { return nil }, Pulse: make(chan time.Time), DrainTimeout: time.Second,
 	}

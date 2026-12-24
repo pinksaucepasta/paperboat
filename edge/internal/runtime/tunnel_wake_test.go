@@ -72,7 +72,7 @@ func TestTunnelChangeWakesRouteWorker(t *testing.T) {
 			}
 		}}
 	routes := &countingRouteSource{}
-	registry := route.NewRegistry("")
+	registry := route.NewRegistry()
 	t.Cleanup(func() { _ = registry.Close() })
 	state := node.New("edge_1")
 	state.MarkReady()

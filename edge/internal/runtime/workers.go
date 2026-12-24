@@ -13,7 +13,6 @@ import (
 	"reflect"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -440,11 +439,8 @@ type RouteWorker struct {
 	// Quiet, when set, reports a process that is not the reporting one (control.HTTPClient.Silent): its reconcile
 	// failures are not reported.
 	Quiet func() bool
-	// Registry owns the canonical durable HTTP generation. Legacy helper and
-	// retained temporary tunnel assignments use LegacyRegistry so a successful empty
-	// canonical snapshot cannot erase their independent ownership.
+	// Registry owns the canonical durable HTTP generation.
 	Registry                   *route.Registry
-	LegacyRegistry             *route.Registry
 	Source                     control.RouteSource
 	Observer                   control.RouteObserver
 	InvalidateIngressAuthority func()
@@ -971,7 +967,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 			published[assignment.AssignmentID] = true
 		}
 		for _, assignment := range desired {
-			if isCanonicalAssignment(assignment) && assignment.State == "draining" && !published[assignment.AssignmentID] {
+			if assignment.State == "draining" && !published[assignment.AssignmentID] {
 				w.canonicalPendingDetached = mergeCanonicalAssignments(w.canonicalPendingDetached, []control.RouteAssignment{assignment})
 			}
 		}
@@ -1176,46 +1172,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 			}
 		}
 	}
-
-	// A process-fenced canonical snapshot may contain the retained legacy
-	// control_routes projection as well. Keep that projection in its own
-	// registry and report its observations independently; canonical activation
-	// above must never replace or erase it. For a legacy-only response, desired
-	// is unchanged and this remains the original atomic replacement path.
-	legacyDesired := desired
-	if canonical {
-		legacyDesired = make([]control.RouteAssignment, 0, len(desired))
-		for _, assignment := range desired {
-			if !isCanonicalAssignment(assignment) {
-				legacyDesired = append(legacyDesired, assignment)
-			}
-		}
-	}
-	legacyRegistry := w.LegacyRegistry
-	if legacyRegistry == nil {
-		legacyRegistry = w.Registry
-	}
-	attachments := make([]route.Attachment, 0, len(legacyDesired))
-	for _, assignment := range legacyDesired {
-		if assignment.NodeID != w.NodeID {
-			return route.ErrInvalid
-		}
-		attachments = append(attachments, route.Attachment{ID: assignment.RouteID, Revision: assignment.Revision, Environment: assignment.Environment, Node: assignment.NodeID, Generation: assignment.Generation, Kind: route.Kind(assignment.Kind), Host: assignment.PublicHost, Target: net.JoinHostPort(assignment.TargetHost, strconv.Itoa(int(assignment.TargetPort))), State: assignment.RouteState, Reason: assignment.RouteReason})
-	}
-	if err := legacyRegistry.Replace(attachments); err != nil {
-		return err
-	}
-	if w.Observer == nil {
-		return nil
-	}
-	if len(legacyDesired) == 0 {
-		return nil
-	}
-	observations := make([]control.RouteObservation, 0, len(legacyDesired))
-	for _, assignment := range legacyDesired {
-		observations = append(observations, control.RouteObservation{RouteID: assignment.RouteID, RouteRevision: int64(assignment.Revision), EdgeNodeID: assignment.NodeID, ConnectorGeneration: int64(assignment.Generation)})
-	}
-	return w.Observer.ObserveRoutes(ctx, w.NodeID, observations)
+	return nil
 }
 
 // selectCanonicalAssignments returns the rows of desired this edge can act on and, of those, the serving set. A row that
@@ -1225,12 +1182,6 @@ func selectCanonicalAssignments(desired []control.RouteAssignment, nodeID, proce
 	selected := make(map[string]control.RouteAssignment)
 	contradicting := make(map[string]bool)
 	for _, assignment := range desired {
-		if !isCanonicalAssignment(assignment) {
-			// The control endpoint may return legacy helper rows alongside
-			// canonical durable assignments. They belong to the legacy owner.
-			usable = append(usable, assignment)
-			continue
-		}
 		if validateCanonicalAssignment(assignment, nodeID, processEpoch) != nil || !withdrawnAssignment(assignment) && !matcherTakes(assignment) {
 			refused = append(refused, assignment)
 			continue
@@ -1259,7 +1210,7 @@ func selectCanonicalAssignments(desired []control.RouteAssignment, nodeID, proce
 		policies[key] = assignment
 	}
 	usable = slices.DeleteFunc(usable, func(a control.RouteAssignment) bool {
-		out := isCanonicalAssignment(a) && !withdrawnAssignment(a) && contradicting[canonicalPolicyRouteKey(a)]
+		out := !withdrawnAssignment(a) && contradicting[canonicalPolicyRouteKey(a)]
 		if out {
 			refused = append(refused, a)
 		}

@@ -74,7 +74,7 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 	}
 	source := &trk35IntegrationRouteSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{assignment}, Complete: true, Canonical: true}}
 	observer := &trk35IntegrationRouteObserver{}
-	canonical, err := route.NewRegistryWithOptions("", route.GenerationRegistryOptions{})
+	canonical, err := route.NewRegistryWithOptions(route.GenerationRegistryOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

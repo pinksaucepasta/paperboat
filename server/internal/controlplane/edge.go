@@ -199,59 +199,40 @@ func (s *EdgeService) ObserveRoutes(ctx context.Context, nodeID string, observat
 				return err
 			}
 		}
-		// Legacy routes have one observation per route ID. Canonical route
-		// replacement deliberately reports the new and old assignment for the
-		// same route in one batch, so its idempotency key is the immutable
-		// assignment ID instead.
-		observedLegacy := make(map[string]struct{}, len(observations))
+		// A replacement reports the new and the old assignment of one route in one batch, so the key is the assignment ID.
 		observedCanonical := make(map[string]struct{}, len(observations))
 		for _, observation := range observations {
-			if observation.RouteID == "" || observation.RouteRevision < 1 || observation.EdgeNodeID != nodeID || observation.ConnectorGeneration < 1 {
+			if observation.RouteID == "" || observation.RouteRevision < 1 || observation.EdgeNodeID != nodeID || observation.ConnectorGeneration < 1 || observation.ConfigGeneration < 1 {
 				return invalidUsage("edge.go:231")
 			}
-			if observation.ConfigGeneration > 0 {
-				if observation.AssignmentID == "" || observation.AssignmentGeneration < 1 || observation.EdgeProcessEpoch == "" || observation.ConnectorID == "" || observation.HostID == "" || observation.ConnectorSessionID == "" || observation.ConnectorProcessGeneration < 1 || !validEdgeAccessMode(observation.AccessMode) || observation.ViewerPolicyGeneration < 1 {
-					return invalidUsage("edge.go:235")
-				}
-				if _, err := parseTunnelEdgeConfigHash(observation.ConfigContentHash); err != nil {
-					return invalidUsage("edge.go:239")
-				}
-				if _, duplicate := observedCanonical[observation.AssignmentID]; duplicate {
-					return invalidUsage("edge.go:242")
-				}
-				observedCanonical[observation.AssignmentID] = struct{}{}
-				state, err := canonicalObservedState(observation)
-				if err != nil {
-					return err
-				}
-				if endpoints.IsTunnelAssignmentID(observation.AssignmentID) {
-					if err := observeEngineTunnelRoute(ctx, tx, nodeID, observation, state == "ready", now); err != nil {
-						return err
-					}
-					continue
-				}
-				// Only tunnels on the endpoint engine are observed through assignments.
-				return invalidUsage("edge.go:engine_only")
+			if observation.AssignmentID == "" || observation.AssignmentGeneration < 1 || observation.EdgeProcessEpoch == "" || observation.ConnectorID == "" || observation.HostID == "" || observation.ConnectorSessionID == "" || observation.ConnectorProcessGeneration < 1 || !validEdgeAccessMode(observation.AccessMode) || observation.ViewerPolicyGeneration < 1 {
+				return invalidUsage("edge.go:235")
 			}
-			if _, duplicate := observedLegacy[observation.RouteID]; duplicate {
-				return invalidUsage("edge.go:315")
+			if _, err := parseTunnelEdgeConfigHash(observation.ConfigContentHash); err != nil {
+				return invalidUsage("edge.go:239")
 			}
-			observedLegacy[observation.RouteID] = struct{}{}
-			if _, err := tx.Queries().ApplyControlRouteObservation(ctx, dbsqlc.ApplyControlRouteObservationParams{ID: observation.RouteID, RouteRevision: observation.RouteRevision, EdgeNodeID: sql.NullString{String: observation.EdgeNodeID, Valid: true}, ConnectorGeneration: sql.NullInt64{Int64: observation.ConnectorGeneration, Valid: true}, Now: now}); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return ErrAssignmentConflict
-				}
+			if _, duplicate := observedCanonical[observation.AssignmentID]; duplicate {
+				return invalidUsage("edge.go:242")
+			}
+			observedCanonical[observation.AssignmentID] = struct{}{}
+			state, err := canonicalObservedState(observation)
+			if err != nil {
 				return err
 			}
+			if endpoints.IsTunnelAssignmentID(observation.AssignmentID) {
+				if err := observeEngineTunnelRoute(ctx, tx, nodeID, observation, state == "ready", now); err != nil {
+					return err
+				}
+				continue
+			}
+			// Only tunnels on the endpoint engine are observed through assignments.
+			return invalidUsage("edge.go:engine_only")
 		}
 		detaching, err := tx.Queries().ListDetachingControlRoutesForNode(ctx, sql.NullString{String: nodeID, Valid: true})
 		if err != nil {
 			return err
 		}
 		for _, route := range detaching {
-			if _, present := observedLegacy[route.ID]; present {
-				continue
-			}
 			if _, err := tx.Queries().FinalizeDetachedControlRoute(ctx, dbsqlc.FinalizeDetachedControlRouteParams{ID: route.ID, DesiredRevision: route.DesiredRevision, EdgeNodeID: sql.NullString{String: nodeID, Valid: true}, Now: now}); err != nil {
 				return err
 			}
@@ -593,10 +574,6 @@ func (s *EdgeService) Heartbeat(ctx context.Context, r edgeNodeObservation) (*in
 	return nil, nil
 }
 
-func (s *EdgeService) Routes(ctx context.Context, nodeID string) ([]dbsqlc.ListControlRoutesForNodeRow, error) {
-	return s.store.Queries().ListControlRoutesForNode(ctx, sql.NullString{String: nodeID, Valid: nodeID != ""})
-}
-
 func (s *EdgeService) Usage(ctx context.Context, r edgeUsageRequest) (UsageReceipt, error) {
 	if err := s.verifyUsage(ctx, r); err != nil {
 		return UsageReceipt{}, err
@@ -887,14 +864,6 @@ func (s *EdgeService) handleRoutes(w http.ResponseWriter, r *http.Request) {
 			writeEdgeJSON(w, http.StatusOK, map[string]any{"complete": true, "changed_route_ids": changed, "changed_cursor": changedCursor, "routes": items})
 			return
 		}
-		legacyRows, err := s.Routes(r.Context(), input.NodeID)
-		if err != nil {
-			writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
-			return
-		}
-		for _, row := range legacyRows {
-			items = append(items, legacyEdgeRouteJSON(row))
-		}
 		encoded, err := json.Marshal(items)
 		if err != nil {
 			writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
@@ -918,38 +887,8 @@ func (s *EdgeService) handleRoutes(w http.ResponseWriter, r *http.Request) {
 		writeEdgeJSON(w, http.StatusOK, body)
 		return
 	}
-	rows, err := s.Routes(r.Context(), input.NodeID)
-	if err != nil {
-		writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
-		return
-	}
-	// Callers without a process epoch are the legacy control projection. The
-	// process-fenced canonical route snapshot above is authoritative for current
-	// edge runtimes and deliberately carries an explicit completion marker.
-	items := make([]map[string]any, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, legacyEdgeRouteJSON(row))
-	}
-	writeEdgeJSON(w, http.StatusOK, map[string]any{"routes": items})
-}
-
-func legacyEdgeRouteJSON(row dbsqlc.ListControlRoutesForNodeRow) map[string]any {
-	return map[string]any{
-		"route_id":             row.RouteID,
-		"route_revision":       row.RouteRevision,
-		"environment_id":       row.EnvironmentID,
-		"connector_id":         row.ConnectorID,
-		"connector_generation": row.ConnectorGeneration,
-		"edge_node_id":         row.EdgeNodeID.String,
-		"kind":                 row.Kind,
-		"public_host":          row.PublicHost,
-		"route_state":          row.RouteState,
-		"route_reason":         row.RouteReason,
-		"target": map[string]any{
-			"host": row.TargetHost,
-			"port": row.TargetPort,
-		},
-	}
+	// Without a process epoch an edge only asks whether it is known, before it has one: routes go to a process.
+	writeEdgeJSON(w, http.StatusOK, map[string]any{"routes": []any{}})
 }
 
 func (s *EdgeService) handleUsage(w http.ResponseWriter, r *http.Request) {

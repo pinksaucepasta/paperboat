@@ -113,7 +113,7 @@ func heldForRule(t *testing.T, rule route.RouteRule) ([]string, error) {
 	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(rule, 3, rule.AssignmentID, "region_01", time.Millisecond, 2)); err != nil {
 		t.Fatal(err)
 	}
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	applyErr := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0)
 	return registry.HeldHosts(routes), applyErr
 }

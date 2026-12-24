@@ -21,7 +21,7 @@ func newTestGenerationRegistry(tb testing.TB) *GenerationRegistry {
 }
 
 func matcherRule(id, host, matchType, pathPrefix string, priority int) RouteRule {
-	rule := RouteRule{ID: id, Kind: HelperHTTPSWSS, MatchType: matchType, Hostname: host, PathPrefix: pathPrefix, Priority: priority, Target: "127.0.0.1:8080", OriginScheme: "http", ObservedState: "ready"}
+	rule := RouteRule{ID: id, Kind: TunnelHTTPSWSS, MatchType: matchType, Hostname: host, PathPrefix: pathPrefix, Priority: priority, Target: "127.0.0.1:8080", OriginScheme: "http", ObservedState: "ready"}
 	if matchType == MatchOneLabelWildcard {
 		rule.Hostname = ""
 		rule.WildcardSuffix = host
