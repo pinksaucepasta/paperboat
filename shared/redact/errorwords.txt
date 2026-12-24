@@ -1403,7 +1403,6 @@ configured
 configured_capabilities
 configuring
 confirm
-confirm-remove-data
 confirm_abused_service
 confirm_email
 confirm_interactive_access
@@ -2552,7 +2551,6 @@ factory
 fail
 fail-closed
 failed
-failed_at
 failed_count
 failed_records
 failed_retryable

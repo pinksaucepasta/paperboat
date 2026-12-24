@@ -65,7 +65,7 @@ func restoreCommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return goBack(ctx, defaultState, file, at, *yes, out)
 	case !errors.Is(err, os.ErrNotExist):
-		return commandError(settingsPath + " is there already. A restore needs a machine without a Paperboat: move that file away, or run pbh uninstall --remove-data --confirm-remove-data")
+		return commandError(settingsPath + " is there already. A restore needs a machine without a Paperboat: move that file away, or run pbh uninstall --remove-data")
 	}
 	r := restore{dir: defaultState, tls: *tls, at: at, ask: terminalAsker(ctx, out), out: out}
 	if *from != "" {
@@ -630,7 +630,7 @@ func undoRestore(ctx context.Context, dir string, out io.Writer) error {
 		return withMessage("the database could not be returned: "+err.Error(), err)
 	}
 	if fresh {
-		fmt.Fprintln(out, "The restored database is gone from this machine; the backups are as they were. To try again run pbh uninstall --remove-data --confirm-remove-data, then the install line.")
+		fmt.Fprintln(out, "The restored database is gone from this machine; the backups are as they were. To try again run pbh uninstall --remove-data, then the install line.")
 		return nil
 	}
 	fmt.Fprintln(out, "The database from before the restore is back.")

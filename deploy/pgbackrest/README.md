@@ -63,7 +63,7 @@ Status by hand: `sudo -u postgres pgbackrest --stanza=paperboat info` (and `chec
 `sudo -u postgres psql -c 'select * from pg_stat_archiver'`.
 
 ## Restore
-**The restore point.** `pbh update --server-image` prints `Restore point (UTC, before the first migration): <time>` before
+**The restore point.** `pbh apply --server-image` prints `Restore point (UTC, before the first migration): <time>` before
 its first migration, and `deploy/release.py`'s restore advice repeats it as `paperboat-backup restore '<YYYY-MM-DD HH:MM:SS>'`.
 Any other second in the window works the same way; `latest` restores to the end of the archived WAL.
 
