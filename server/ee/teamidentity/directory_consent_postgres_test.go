@@ -100,4 +100,46 @@ func TestDirectoryAddsOnlyVerifiedDomainsAndPeopleCanLeavePostgres(t *testing.T)
 	if !member(carol) {
 		t.Fatal("a person the directory listed anew was not added")
 	}
+
+	// People leave one by one: somebody whose removal has to wait does not keep the others in the team.
+	gail := "con_gail_" + x
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,email_verified) VALUES($1,$1,'gail@'||$2,'active',true)`, gail, domain)
+	fake.state.Users = []DirectoryUser{everyone[0], {ID: "du_gail", Email: "gail@" + domain, Active: true}}
+	sync()
+	busy, err := store.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = busy.Rollback() }()
+	if _, err = busy.ExecContext(ctx, `SELECT 1 FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2 AND active FOR UPDATE`, team, gail); err != nil {
+		t.Fatal(err)
+	}
+	fake.state.Users = nil
+	done := make(chan error, 1)
+	go func() { done <- s.Reconcile(ctx, team) }()
+	for deadline := time.Now().Add(10 * time.Second); member(carol); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("one removal that waits keeps everybody in the team")
+		}
+	}
+	if !member(gail) {
+		t.Fatal("the person whose membership is locked is already gone")
+	}
+	_ = busy.Rollback()
+	if err = <-done; err != nil || member(gail) {
+		t.Fatalf("after the wait: member %v, err %v", member(gail), err)
+	}
+	due := func() (dirty bool) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT dirty FROM paperboat.team_identity_state WHERE team_id=$1`, team).Scan(&dirty); err != nil {
+			t.Fatal(err)
+		}
+		return dirty
+	}
+	if !due() {
+		t.Fatal("no sync checks that everybody who left is gone")
+	}
+	if sync(); due() {
+		t.Fatal("the team stays due with nobody left to remove")
+	}
 }

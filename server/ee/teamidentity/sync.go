@@ -211,14 +211,58 @@ func (s *Service) Reconcile(ctx context.Context, team string) error {
 		s.syncFailed(ctx, team, err)
 		return err
 	}
+	var departed []departure
+	var syncedAt time.Time
+	if err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		if err = teams.LockFor(ctx, tx, team); err != nil {
+			return err
+		}
+		if err = writeState(ctx, tx, team, state); err != nil {
+			return err
+		}
+		if departed, err = s.applyDirectoryTx(ctx, tx, team, state); err != nil || len(departed) == 0 {
+			return err
+		}
+		// The team stays due until a sync finds nobody left to remove.
+		return tx.QueryRow(ctx, `UPDATE team_identity_state SET dirty=true WHERE team_id=$1 RETURNING synced_at`, team).Scan(&syncedAt)
+	}); err != nil {
+		return err
+	}
+	var errs []error
+	for _, d := range departed {
+		if err := s.removeDeparted(ctx, team, d, syncedAt); err != nil {
+			errs = append(errs, fmt.Errorf("remove %s: %w", d.account, err))
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// departure is a member whose directory user is gone from the directory.
+type departure struct{ account, directoryUser string }
+
+// removeDeparted removes one person in a transaction of their own: a removal locks what the person's machines keep
+// writing, so removing a whole department at once would lose to one of them on every try. A newer sync decides itself.
+func (s *Service) removeDeparted(ctx context.Context, team string, d departure, syncedAt time.Time) error {
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := teams.LockFor(ctx, tx, team); err != nil {
 			return err
 		}
-		if err := writeState(ctx, tx, team, state); err != nil {
+		var due bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members m JOIN team_identity_state s ON s.team_id=m.team_id
+ WHERE m.team_id=$1 AND m.account_id=$2 AND m.active AND m.directory_user_id=$3 AND s.synced_at=$4)`, team, d.account, d.directoryUser, syncedAt).Scan(&due); err != nil || !due {
 			return err
 		}
-		return s.applyDirectoryTx(ctx, tx, team, state)
+		if err := teams.DeprovisionMemberTx(ctx, tx, team, d.account); err != nil {
+			return err
+		}
+		// Who is out of the directory starts afresh when it lists them again.
+		if _, err := tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL WHERE team_id=$1 AND account_id=$2 AND NOT active`, team, d.account); err != nil {
+			return err
+		}
+		return teams.AdvanceTx(ctx, tx, team)
 	})
 }
 
@@ -350,25 +394,27 @@ func (s *Service) readGroupRoles(ctx context.Context, team string) (map[string]s
 }
 
 // applyDirectoryTx makes the team's directory-managed members equal to the directory. It adds people by itself only
-// where the team proved the email's domain is its own; anyone else gets an invitation to accept.
-func (s *Service) applyDirectoryTx(ctx context.Context, tx *db.Tx, team string, state OrganizationState) error {
+// where the team proved the email's domain is its own; anyone else gets an invitation to accept. It returns the members
+// who are gone from the directory, for removeDeparted.
+func (s *Service) applyDirectoryTx(ctx context.Context, tx *db.Tx, team string, state OrganizationState) ([]departure, error) {
 	if state.Directory == nil {
-		return teams.UnlinkDirectoryTx(ctx, tx, team)
+		return nil, teams.UnlinkDirectoryTx(ctx, tx, team)
 	}
+	var owner string
 	var mappedOnly bool
-	if err := tx.QueryRow(ctx, `SELECT directory_mapped_only FROM teams WHERE team_id=$1`, team).Scan(&mappedOnly); err != nil {
-		return err
+	if err := tx.QueryRow(ctx, `SELECT owner_account,directory_mapped_only FROM teams WHERE team_id=$1`, team).Scan(&owner, &mappedOnly); err != nil {
+		return nil, err
 	}
 	roles := map[string]string{}
 	rows, err := tx.Query(ctx, `SELECT group_id,role FROM team_directory_group_roles WHERE team_id=$1`, team)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for rows.Next() {
 		var id, role string
 		if err := rows.Scan(&id, &role); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		roles[id] = role
 	}
@@ -389,7 +435,7 @@ func (s *Service) applyDirectoryTx(ctx context.Context, tx *db.Tx, team string, 
  FROM (SELECT $2::text AS id,coalesce((SELECT m.account_id FROM team_members m WHERE m.team_id=$1 AND m.active AND m.directory_user_id=$2),
  (SELECT u.id FROM users u WHERE u.primary_email=$3 AND u.status='active' AND u.email_verified ORDER BY u.created_at LIMIT 1),'') AS account) person`, team, u.ID, u.Email).Scan(&account, &member, &verified, &out)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !member && out {
 			continue
@@ -397,53 +443,61 @@ func (s *Service) applyDirectoryTx(ctx context.Context, tx *db.Tx, team string, 
 		if !member && (account == "" || !verified) {
 			held, err := teams.HoldDirectoryInvitationTx(ctx, tx, team, u.Email, u.Groups[0], u.ID, s.invitationLifetime)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			changed = changed || held
 			continue
 		}
 		did, err := teams.ProvisionMemberTx(ctx, tx, team, account, u.Groups[0], u.ID, "")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if did { // an invitation held until now is settled by the membership
 			if _, err := tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$3,accepted_at=now() WHERE team_id=$1 AND directory_user_id=$2 AND accepted_at IS NULL AND cancelled_at IS NULL`, team, u.ID, account); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		changed = changed || did
 	}
 	if err = teams.CancelDirectoryInvitationsTx(ctx, tx, team, ids); err != nil {
-		return err
+		return nil, err
 	}
-	gone, err := tx.Query(ctx, `SELECT account_id FROM team_members WHERE team_id=$1 AND active AND directory_user_id IS NOT NULL AND NOT (directory_user_id = ANY($2))`, team, ids)
+	gone, err := tx.Query(ctx, `SELECT account_id,directory_user_id FROM team_members WHERE team_id=$1 AND active AND directory_user_id IS NOT NULL AND NOT (directory_user_id = ANY($2)) ORDER BY account_id`, team, ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var departed []string
+	var departed []departure
+	ownerGone := false
 	for gone.Next() {
-		var account string
-		if err := gone.Scan(&account); err != nil {
+		var d departure
+		if err := gone.Scan(&d.account, &d.directoryUser); err != nil {
 			gone.Close()
-			return err
+			return nil, err
 		}
-		departed = append(departed, account)
+		if d.account == owner {
+			ownerGone = true
+			continue
+		}
+		departed = append(departed, d)
 	}
 	gone.Close()
-	for _, account := range departed {
-		if err := teams.DeprovisionMemberTx(ctx, tx, team, account); err != nil {
-			return err
+	if err := gone.Err(); err != nil {
+		return nil, err
+	}
+	if ownerGone { // kept and audited
+		if err := teams.DeprovisionMemberTx(ctx, tx, team, owner); err != nil {
+			return nil, err
 		}
 		changed = true
 	}
 	// Who is out of the directory starts afresh when it lists them again.
 	if _, err := tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL WHERE team_id=$1 AND NOT active AND directory_user_id IS NOT NULL AND NOT (directory_user_id = ANY($2))`, team, ids); err != nil {
-		return err
+		return nil, err
 	}
 	if changed {
-		return teams.AdvanceTx(ctx, tx, team)
+		return departed, teams.AdvanceTx(ctx, tx, team)
 	}
-	return nil
+	return departed, nil
 }
 
 // processJIT adds people who signed in through a team's SSO (JIT on, verified domain) as members.
