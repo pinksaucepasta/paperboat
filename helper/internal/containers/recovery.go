@@ -6,16 +6,57 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
+
+// maxKeptBytes bounds one file the server made itself: a key, a key ring.
+const maxKeptBytes = 1 << 20
+
+// KeptFiles are the files a restore needs beside the settings and the database, by path: the keys the server, its console and the
+// file storage made for themselves.
+func KeptFiles(dir string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	keep := func(path string) error {
+		data, err := readPrivateFile(path, maxKeptBytes)
+		if err == nil {
+			files[path] = data
+		}
+		return err
+	}
+	err := filepath.WalkDir(serverDataDir(dir), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		// Not what pbh writes anew, a file that is being written, or maintenance, which a restored server does not start in.
+		name := entry.Name()
+		if !entry.Type().IsRegular() || name == installation.ShownSettingsFile || name == "maintenance.json" || strings.HasPrefix(name, ".") {
+			return nil
+		}
+		return keep(path)
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range []string{webEnvFile(dir), storageKeysFile(dir)} {
+		if err := keep(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return files, nil
+}
 
 // DatabaseAccess is how a one-off command of the server's image reaches the database: owner-only files, never values.
 type DatabaseAccess struct {
 	Image   string
 	DSNFile string
-	CAFile  string // "" unless the DSN names one; it is mounted at the same path
+	Files   []string // the certificate files the DSN names; they are mounted at the same paths
 }
 
 // SaveRecovery stores the locked keys and settings in the installation's database, wherever that runs.
@@ -40,8 +81,8 @@ func Recovery(ctx context.Context, a DatabaseAccess) ([]byte, error) {
 func (a DatabaseAccess) args(verb string) []string {
 	args := []string{"run", "--rm", "--interactive", "--network", "host", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only", "--mount", bindMount(a.DSNFile, true), "--env", "PAPERBOAT_DATABASE_DSN_FILE=" + a.DSNFile}
-	if a.CAFile != "" {
-		args = append(args, "--mount", bindMount(a.CAFile, true))
+	for _, file := range a.Files {
+		args = append(args, "--mount", bindMount(file, true))
 	}
 	return append(args, a.Image, "/usr/local/bin/paperboat-server", "recovery", verb)
 }

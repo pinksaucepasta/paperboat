@@ -37,7 +37,7 @@ func TestBackgroundWorkStopsUnlessItIsListed(t *testing.T) {
 		}
 	}
 	slices.Sort(runs)
-	if want := strings.Fields("worker_breakglass worker_edge_dns worker_machine_events worker_maintenance worker_mint_withdrawals worker_node_capacity worker_operational_health worker_peer_policy worker_platform_certificates"); !slices.Equal(runs, want) {
+	if want := strings.Fields("worker_breakglass worker_edge_dns worker_machine_events worker_maintenance worker_mint_withdrawals worker_node_capacity worker_operational_health worker_peer_policy worker_platform_certificates worker_server_names"); !slices.Equal(runs, want) {
 		t.Errorf("work that goes on during maintenance = %v, want %v", runs, want)
 	}
 	source, err := os.ReadFile("app.go")
@@ -49,7 +49,7 @@ func TestBackgroundWorkStopsUnlessItIsListed(t *testing.T) {
 		t.Fatal("the workers are not gated")
 	}
 	for _, added := range regexp.MustCompile(`append\(serverWorkers, (\S+)`).FindAllStringSubmatch(list, -1) {
-		if !strings.HasPrefix(added[1], "observedWorker(") && !strings.HasPrefix(added[1], "progress.Gate(") {
+		if !strings.HasPrefix(added[1], "observed") && !strings.HasPrefix(added[1], "progress.Gate(") {
 			t.Errorf("a worker outside the gate: %s", added[0])
 		}
 	}

@@ -41,6 +41,9 @@ const (
 	BackupAnySecond = "PAPERBOAT_BACKUP_ANY_SECOND" // true also sends every change
 	BackupKeepDays  = "PAPERBOAT_BACKUP_KEEP_DAYS"
 
+	// DatabaseClients are the addresses of the server machines a database alone on its machine lets in, separated by commas.
+	DatabaseClients = "PAPERBOAT_DATABASE_CLIENTS"
+
 	HTTPProxy  = "PAPERBOAT_HTTP_PROXY"
 	HTTPSProxy = "PAPERBOAT_HTTPS_PROXY"
 	NoProxy    = "PAPERBOAT_NO_PROXY"
@@ -65,7 +68,7 @@ const (
 var settings = map[string]bool{
 	PartsHere: true, ServerAddress: true, Address: true, DNSProvider: true,
 	ServerImage: true, RegistryUser: true, RegistryToken: true, ReleaseChannel: true,
-	BackupSchedule: true, BackupAnySecond: true, BackupKeepDays: true,
+	BackupSchedule: true, BackupAnySecond: true, BackupKeepDays: true, DatabaseClients: true,
 	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,
 	LogMaxSize: true, LogKeepFree: true, UpgradeHold: true, UpgradeSteps: true, AddressURL: true, Debug: true,
 }

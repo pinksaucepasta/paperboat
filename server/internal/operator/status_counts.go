@@ -9,7 +9,7 @@ import (
 )
 
 // StatusCounts is work stuck on the server that nobody else would notice, for the operators' problems page
-// (status/lib/problems.ts names each key), and "ports:<region>": how many percent of a region's public port numbers are taken,
+// (server/internal/problems names each key), and "ports:<region>": how many percent of a region's public port numbers are taken,
 // once that is 65 or more (a problem from 70, over below 65). The numbers on self-hosted edges are their owners' matter.
 func (s *Service) StatusCounts(ctx context.Context) (map[string]int64, error) {
 	var operations, mail, billing, traffic int64

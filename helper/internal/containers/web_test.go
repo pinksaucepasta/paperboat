@@ -49,3 +49,10 @@ func TestTheConsoleAndTheAdminPanelAreServedOnlyWhereTheyRun(t *testing.T) {
 		}
 	}
 }
+
+func TestTheFileStorageHasItsOwnName(t *testing.T) {
+	c := ServerConfig{Domain: "boat.example.test", Storage: true}
+	if sites := webSites(c, t.TempDir(), nil); !strings.Contains(sites, "files.boat.example.test {") || !strings.Contains(sites, "reverse_proxy "+storageS3) || !slices.Contains(c.Hosts(), c.FilesHost()) {
+		t.Errorf("%q", sites)
+	}
+}

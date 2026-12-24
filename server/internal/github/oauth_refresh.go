@@ -18,13 +18,14 @@ var ErrOAuthRefreshUnavailable = errors.New("GitHub token renewal is unavailable
 
 // A provider refresh rotates a single-use credential. Never execute it inside
 // an automatically retried transaction. The row lock serializes refresh with
-// other refreshes, reconnects and revocations across server instances.
-func (s *Service) refreshGitHubToken(ctx context.Context, userID string) (string, string, time.Time, error) {
+// other refreshes, reconnects and disconnects of the same account across server
+// instances; the person's other accounts are not touched.
+func (s *Service) refreshAccountToken(ctx context.Context, userID string, accountID int64) (accountCredential, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	tx, err := s.db.SQL().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
-		return "", "", time.Time{}, ErrOAuthRefreshUnavailable
+		return accountCredential{}, ErrOAuthRefreshUnavailable
 	}
 	defer tx.Rollback()
 	var accessCipher, refreshCipher []byte
@@ -34,73 +35,66 @@ func (s *Service) refreshGitHubToken(ctx context.Context, userID string) (string
 	// Scan PostgreSQL arrays through pgx's connection-backed driver via JSON,
 	// rather than relying on database/sql's array conversion.
 	var scopesJSON []byte
-	err = tx.QueryRowContext(ctx, `SELECT token_ciphertext, refresh_token_ciphertext, provider_account_login, array_to_json(scopes), expires_at, refresh_expires_at FROM paperboat.github_oauth_tokens WHERE user_id=$1 AND revoked_at IS NULL FOR UPDATE`, userID).Scan(&accessCipher, &refreshCipher, &login, &scopesJSON, &expiry, &refreshExpiry)
+	err = tx.QueryRowContext(ctx, `SELECT token_ciphertext, refresh_token_ciphertext, login, array_to_json(scopes), expires_at, refresh_expires_at FROM paperboat.github_accounts WHERE user_id=$1 AND account_id=$2 FOR UPDATE`, userID, accountID).Scan(&accessCipher, &refreshCipher, &login, &scopesJSON, &expiry, &refreshExpiry)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", time.Time{}, ErrNotConnected
+		return accountCredential{}, ErrNotConnected
 	}
 	if err != nil || json.Unmarshal(scopesJSON, &scopes) != nil {
-		return "", "", time.Time{}, ErrOAuthRefreshUnavailable
+		return accountCredential{}, ErrOAuthRefreshUnavailable
 	}
 	if len(missingScopes(scopes, s.requiredOAuthScopes())) > 0 {
-		return "", "", time.Time{}, ErrMissingScopes
+		return accountCredential{}, ErrMissingScopes
 	}
 	if !expiry.Valid || expiry.Time.After(s.now().UTC().Add(time.Minute)) {
 		token, err := secrets.Decrypt(s.cfg.Secrets.EncryptionKey, accessCipher)
 		if err != nil {
-			return "", "", time.Time{}, ErrNotConnected
+			return accountCredential{}, ErrNotConnected
 		}
-		return token, login, expiry.Time, nil
+		return accountCredential{token: token, login: login, expiresAt: expiry.Time}, nil
 	}
 	if refreshExpiry.Valid && !refreshExpiry.Time.After(s.now().UTC()) {
-		return "", "", time.Time{}, ErrNotConnected
+		return accountCredential{}, ErrNotConnected
 	}
 	refresh, err := secrets.Decrypt(s.cfg.Secrets.EncryptionKey, refreshCipher)
 	if err != nil || refresh == "" {
-		return "", "", time.Time{}, ErrNotConnected
+		return accountCredential{}, ErrNotConnected
 	}
 	token, err := s.client.RefreshOAuthToken(ctx, OAuthRefreshInput{RefreshToken: refresh, ClientID: s.cfg.Secrets.GitHubClientID, ClientSecret: s.cfg.Secrets.GitHubClientSecret})
 	if errors.Is(err, ErrNotConnected) {
 		// A definitively invalid refresh token must not be sent again on every
 		// background poll. Keep the expired access record for truthful status.
-		if _, updateErr := tx.ExecContext(ctx, `UPDATE paperboat.github_oauth_tokens SET refresh_token_ciphertext=NULL, updated_at=now(), version=version+1 WHERE user_id=$1 AND revoked_at IS NULL`, userID); updateErr != nil {
-			return "", "", time.Time{}, ErrOAuthRefreshUnavailable
+		if _, updateErr := tx.ExecContext(ctx, `UPDATE paperboat.github_accounts SET refresh_token_ciphertext=NULL, updated_at=now() WHERE user_id=$1 AND account_id=$2`, userID, accountID); updateErr != nil {
+			return accountCredential{}, ErrOAuthRefreshUnavailable
 		}
 		if tx.Commit() != nil {
-			return "", "", time.Time{}, ErrOAuthRefreshUnavailable
+			return accountCredential{}, ErrOAuthRefreshUnavailable
 		}
-		return "", "", time.Time{}, ErrNotConnected
+		return accountCredential{}, ErrNotConnected
 	}
 	if err != nil {
-		return "", "", time.Time{}, ErrOAuthRefreshUnavailable
+		return accountCredential{}, ErrOAuthRefreshUnavailable
 	}
 	if token.AccessToken == "" || token.RefreshToken == "" || !token.ExpiresAt.After(s.now().UTC().Add(time.Minute)) || len(missingScopes(token.Scopes, s.requiredOAuthScopes())) > 0 {
-		return "", "", time.Time{}, ErrOAuthRefreshUnavailable
+		return accountCredential{}, ErrOAuthRefreshUnavailable
 	}
 	accessCipher, err = secrets.Encrypt(s.cfg.Secrets.EncryptionKey, token.AccessToken)
 	if err != nil {
-		return "", "", time.Time{}, ErrOAuthRefreshUnavailable
+		return accountCredential{}, ErrOAuthRefreshUnavailable
 	}
 	refreshCipher, err = secrets.Encrypt(s.cfg.Secrets.EncryptionKey, token.RefreshToken)
 	if err != nil {
-		return "", "", time.Time{}, ErrOAuthRefreshUnavailable
+		return accountCredential{}, ErrOAuthRefreshUnavailable
 	}
-	if token.Scopes == nil {
-		token.Scopes = []string{}
-	}
-	var nextRefreshExpiry sql.NullTime
-	if !token.RefreshExpiresAt.IsZero() {
-		nextRefreshExpiry = sql.NullTime{Time: token.RefreshExpiresAt, Valid: true}
-	}
-	scopeBytes, _ := json.Marshal(token.Scopes)
+	scopeBytes, _ := json.Marshal(nonNil(token.Scopes))
 	// The locked row cannot be replaced or revoked until this transaction ends.
-	_, err = tx.ExecContext(ctx, `UPDATE paperboat.github_oauth_tokens SET token_ciphertext=$2,refresh_token_ciphertext=$3,expires_at=$4,refresh_expires_at=$6,scopes=ARRAY(SELECT jsonb_array_elements_text($5::jsonb)),updated_at=now(),version=version+1 WHERE user_id=$1 AND revoked_at IS NULL`, userID, accessCipher, refreshCipher, token.ExpiresAt, string(scopeBytes), nextRefreshExpiry)
+	_, err = tx.ExecContext(ctx, `UPDATE paperboat.github_accounts SET token_ciphertext=$2,refresh_token_ciphertext=$3,expires_at=$4,refresh_expires_at=$6,scopes=ARRAY(SELECT jsonb_array_elements_text($5::jsonb)),updated_at=now() WHERE user_id=$1 AND account_id=$7`, userID, accessCipher, refreshCipher, token.ExpiresAt, string(scopeBytes), nullTime(token.RefreshExpiresAt), accountID)
 	if err != nil {
-		return "", "", time.Time{}, ErrOAuthRefreshUnavailable
+		return accountCredential{}, ErrOAuthRefreshUnavailable
 	}
 	if err = tx.Commit(); err != nil {
-		return "", "", time.Time{}, ErrOAuthRefreshUnavailable
+		return accountCredential{}, ErrOAuthRefreshUnavailable
 	}
-	return token.AccessToken, login, token.ExpiresAt, nil
+	return accountCredential{token: token.AccessToken, login: login, expiresAt: token.ExpiresAt}, nil
 }
 
 func (c HTTPClient) RefreshOAuthToken(ctx context.Context, input OAuthRefreshInput) (OAuthToken, error) {

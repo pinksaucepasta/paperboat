@@ -268,7 +268,7 @@ export const repositoryCandidatesQuery = (cursor: string) =>
     queryKey: ["config-sync", "candidates", cursor] as const,
     queryFn: ({ signal }) =>
       api<Data<"/v1/config-repositories/candidates">>(
-        `config-repositories/candidates?${new URLSearchParams({ workspace: "personal", limit: "20", ...(cursor && { cursor }) })}`,
+        `config-repositories/candidates?${new URLSearchParams({ workspace: "personal", limit: "100", ...(cursor && { cursor }) })}`,
         { signal },
       ),
   })

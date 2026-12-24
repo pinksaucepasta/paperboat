@@ -1,6 +1,7 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -36,14 +37,32 @@ func LoadMachineKeys() (MachineKeys, error) {
 	return m, nil
 }
 
-// SaveMachineKeys stores the keys of a new installation. Other keys are never replaced: the backups made so far need them.
-func SaveMachineKeys(m MachineKeys) error {
+// checkMachineKeys refuses to replace other keys: the backups made so far need them.
+func checkMachineKeys(m MachineKeys) error {
 	now, err := LoadMachineKeys()
-	if err == nil && now.BackupPassphrase == m.BackupPassphrase {
+	if errors.Is(err, os.ErrNotExist) || err == nil && now.BackupPassphrase == m.BackupPassphrase {
 		return nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return errors.New("this machine already has other backup keys in " + machineKeysPath)
+	return errors.Join(errors.New("this machine already has other backup keys in "+machineKeysPath), err)
+}
+
+// ForgetMachineKeys removes them, on a machine whose installation is removed.
+func ForgetMachineKeys() error {
+	err := removeFiles(machineKeysPath)
+	_ = os.Remove(stateDir) // stays when something else is in it
+	return err
+}
+
+// Unfinished is an error while a restore waits for Accept or Undo.
+func Unfinished() error { return refuseUnfinishedRestore(dataDir) }
+
+// UnfinishedOnNew reports whether that restore began on a machine that had no Paperboat yet.
+func UnfinishedOnNew() bool { return exists(dataDir + ".before-restore/paperboat-was-empty") }
+
+// SaveMachineKeys stores the keys of a new installation. Other keys are never replaced.
+func SaveMachineKeys(m MachineKeys) error {
+	if err := checkMachineKeys(m); err != nil {
+		return err
 	}
 	data, err := json.Marshal(m)
 	if err != nil {
@@ -83,10 +102,6 @@ func Points(ctx context.Context, out io.Writer, b Backups, key RecoveryKey) ([]P
 func points(ctx context.Context, out io.Writer) ([]Point, error) {
 	text, err := runScript(ctx, out, "", "", "info")
 	if err != nil {
-		var failed *scriptError
-		if errors.As(err, &failed) && strings.Contains(failed.output, "CryptoError") {
-			return nil, ErrWrongKey
-		}
 		return nil, fmt.Errorf("read the list of backups: %w", err)
 	}
 	return parsePoints([]byte(text))
@@ -110,6 +125,13 @@ func parsePoints(info []byte) ([]Point, error) {
 			} `json:"timestamp"`
 		} `json:"backup"`
 	}
+	// With a wrong key pgBackRest quotes the unreadable file in its message, control characters and all, which is not JSON.
+	info = bytes.Map(func(r rune) rune {
+		if r < ' ' {
+			return ' '
+		}
+		return r
+	}, info)
 	if err := json.Unmarshal(info, &stanzas); err != nil {
 		return nil, fmt.Errorf("read the list of backups: %w", err)
 	}
@@ -132,7 +154,8 @@ func parsePoints(info []byte) ([]Point, error) {
 	if len(list) == 0 {
 		for _, stanza := range stanzas {
 			for _, repo := range stanza.Repo {
-				if strings.Contains(repo.Status.Message, "CryptoError") {
+				// Deciphered with a wrong key, the file mostly fails at its end (Crypto), sometimes only when it is read (Format).
+				if strings.HasPrefix(repo.Status.Message, "[CryptoError]") || strings.HasPrefix(repo.Status.Message, "[FormatError]") {
 					return nil, ErrWrongKey
 				}
 				// 1: no such stanza, 2: no backup in it. Anything else is a place that could not be read.
@@ -236,17 +259,23 @@ func scriptTime(at time.Time) string {
 // kept for a week.
 func (r *Restored) Accept(ctx context.Context, out io.Writer) error {
 	if r.keys != nil {
-		if err := SaveMachineKeys(*r.keys); err != nil {
+		if err := checkMachineKeys(*r.keys); err != nil {
 			return err
 		}
 	}
 	if _, err := runScript(ctx, out, "", "", "restore-accept"); err != nil {
+		// It may have failed after the point of no return: then the next backup needs these keys.
+		if r.keys != nil && Unfinished() == nil {
+			err = errors.Join(err, SaveMachineKeys(*r.keys))
+		}
 		return err
 	}
-	if r.keys == nil {
-		if _, err := runScript(ctx, out, "", "", "backup", "full"); err != nil {
-			return fmt.Errorf("the restore is done, but the first backup after it failed: %w", err)
-		}
+	if r.keys != nil {
+		// Only now: a restore that is given up leaves no keys, which would stand in the way of another one.
+		return SaveMachineKeys(*r.keys)
+	}
+	if _, err := runScript(ctx, out, "", "", "backup", "full"); err != nil {
+		return fmt.Errorf("the restore is done, but the first backup after it failed: %w", err)
 	}
 	return nil
 }

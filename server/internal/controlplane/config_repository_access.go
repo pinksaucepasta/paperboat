@@ -36,13 +36,14 @@ type ScopedRepositoryCredential struct {
 }
 
 type ConfigRepositoryAccessIssuer interface {
-	IssueRepositoryAccess(context.Context, string, string, string) (ScopedRepositoryCredential, error)
+	// IssueRepositoryAccess uses the person's provider account the repository was connected through.
+	IssueRepositoryAccess(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (ScopedRepositoryCredential, error)
 	// IssueTeamRepositoryAccess reads one repository through an installation of the provider's App.
 	IssueTeamRepositoryAccess(ctx context.Context, installationID int64, repositoryID string) (ScopedRepositoryCredential, error)
 }
 
 type ConfigRepositoryAccessIssuerFuncs struct {
-	Issue     func(context.Context, string, string, string) (ScopedRepositoryCredential, error)
+	Issue     func(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (ScopedRepositoryCredential, error)
 	IssueTeam func(context.Context, int64, string) (ScopedRepositoryCredential, error)
 }
 
@@ -50,8 +51,8 @@ func (f ConfigRepositoryAccessIssuerFuncs) IssueTeamRepositoryAccess(ctx context
 	return f.IssueTeam(ctx, installationID, repositoryID)
 }
 
-func (f ConfigRepositoryAccessIssuerFuncs) IssueRepositoryAccess(ctx context.Context, userID, repositoryID, contentsPermission string) (ScopedRepositoryCredential, error) {
-	return f.Issue(ctx, userID, repositoryID, contentsPermission)
+func (f ConfigRepositoryAccessIssuerFuncs) IssueRepositoryAccess(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (ScopedRepositoryCredential, error) {
+	return f.Issue(ctx, userID, providerAccountID, repositoryID, contentsPermission)
 }
 
 type ConfigRepositoryAccess = configsync.RepositoryAccess
@@ -214,7 +215,7 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 		if ConfigRepositoryTeam(repository) != "" {
 			issued, issueErr = s.issueTeam(ctx, repository)
 		} else {
-			issued, issueErr = s.issuer.IssueRepositoryAccess(ctx, repository.OwnerUserID, repository.ExternalRepositoryID.String, contentsPermission)
+			issued, issueErr = s.issuer.IssueRepositoryAccess(ctx, repository.OwnerUserID, repository.ProviderAccountID.String, repository.ExternalRepositoryID.String, contentsPermission)
 		}
 		if issueErr != nil {
 			if errors.Is(issueErr, ErrConfigRepositoryUnreachable) {

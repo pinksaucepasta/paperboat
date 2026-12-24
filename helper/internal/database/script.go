@@ -25,10 +25,7 @@ const scriptPath = "/usr/local/sbin/paperboat-backup"
 var errRestartNeeded = errors.New("PostgreSQL needs a restart")
 
 // scriptError is a failed step of the script: the last line it printed says why, in words.
-type scriptError struct {
-	step, line string
-	output     string // all it printed at the end, to recognise a cause; never shown
-}
+type scriptError struct{ step, line string }
 
 func (e *scriptError) Error() string { return e.step + ": " + e.line }
 
@@ -84,7 +81,7 @@ func runScript(ctx context.Context, out io.Writer, stdin, release string, args .
 		if line == "" {
 			line = err.Error()
 		}
-		return "", &scriptError{step: "paperboat-backup " + args[0], line: line, output: text}
+		return "", &scriptError{step: "paperboat-backup " + args[0], line: line}
 	}
 	return stdout.String(), nil
 }

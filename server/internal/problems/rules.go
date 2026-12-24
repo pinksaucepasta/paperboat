@@ -1,9 +1,7 @@
 // Package problems finds what is wrong with this installation, tells the operators by mail and keeps the list the admin
 // panel shows.
 //
-// This file is the rules of status/lib/problems.ts for a server's own machines: pure functions, no I/O. The two are held
-// equal by shared/testdata/problem-rules.json, which both test suites read: every limit, every rule with its level and
-// waiting time, and the cases they must answer alike. Change a rule there, and in both files.
+// This file is the rules: pure functions, no I/O. testdata/rules.json holds the cases they answer.
 package problems
 
 import (
@@ -33,7 +31,7 @@ type Rule struct {
 	After time.Duration
 }
 
-// Rules is the one table of alerts. The last four are a server's own and have no twin in the status Worker.
+// Rules is the one table of alerts.
 var Rules = map[string]Rule{
 	"region_down":        {Now, 0},
 	"machine_down":       {Now, 0},
@@ -49,6 +47,9 @@ var Rules = map[string]Rule{
 	"memory_high":        {Later, 10 * time.Minute},
 	"cpu_high":           {Later, 10 * time.Minute},
 	"queue":              {Later, 10 * time.Minute},
+	"error_often":        {Today, 0},
+	"error_new":          {Later, 0},
+	"error_back":         {Later, 0},
 
 	"certificate_expiring": {Today, 0},
 	"certificate_expired":  {Now, 0},
@@ -69,7 +70,7 @@ const (
 
 // How long a source may be quiet.
 const (
-	silentMachine = 3 * time.Minute
+	SilentMachine = 3 * time.Minute
 	silentBackup  = 20 * time.Minute
 )
 
@@ -145,6 +146,8 @@ type World struct {
 	Updates  []Update
 	// Storage is nil when this server has no file storage to check.
 	Storage *bool // answers
+	// Errors is what the error tracker said; nil when this server has none.
+	Errors *ErrorLook
 	// Open are the open problems and their level, for the recovery margin.
 	Open map[string]Level
 	// Disks is percent per day for each "machine:mount", for "full in about N days".
@@ -305,7 +308,7 @@ func machineFindings(w World) []Finding {
 	}
 	var out []Finding
 	for _, m := range w.Machines {
-		if w.Now.Sub(m.Seen) <= silentMachine {
+		if w.Now.Sub(m.Seen) <= SilentMachine {
 			out = append(out, usageFindings(w, m)...)
 			out = append(out, certificateFindings(w, m)...)
 			out = append(out, backupFindings(w, m)...)
@@ -417,7 +420,7 @@ func Findings(w World) []Finding {
 	if w.Storage != nil && !*w.Storage {
 		out = append(out, finding("storage_down", "storage", "storage", "File storage does not answer", "Storage. The server cannot reach it.", time.Time{}))
 	}
-	return out
+	return append(out, errorFindings(w)...)
 }
 
 // Mailed says what mail a problem has been in.
@@ -444,12 +447,18 @@ type Step struct{ Insert, Update, End, Drop []Problem }
 
 // held reports whether a source that went quiet keeps its problem: it says nothing about it until it reports again.
 func held(p Problem, w World) bool {
+	if strings.HasPrefix(p.Key, "silent:") {
+		return false
+	}
+	if p.Source == "errors" {
+		return w.Errors != nil && w.Now.Sub(w.Errors.Seen) > silentErrors
+	}
 	id, ok := strings.CutPrefix(p.Source, "machine:")
-	if !ok || strings.HasPrefix(p.Key, "silent:") {
+	if !ok {
 		return false
 	}
 	i := slices.IndexFunc(w.Machines, func(m Machine) bool { return m.ID == id })
-	return i >= 0 && w.Now.Sub(w.Machines[i].Seen) > silentMachine
+	return i >= 0 && w.Now.Sub(w.Machines[i].Seen) > SilentMachine
 }
 
 // Advance compares the open problems with what is found now. A finding that has not lasted long enough is kept but not

@@ -81,15 +81,16 @@ func server(t *testing.T, dsn, stdin string, args ...string) string {
 	return string(out)
 }
 
-// contents is every row of the database, without the counters a restore raises on purpose (issuer_epoch in backup.sh).
+// contents is every row of the database, without the counters a restore raises on purpose (issuer_epoch in backup.sh)
+// and the unlogged tables, which PostgreSQL leaves out of every backup (the server fills them again: db.ReserveProofNonce).
 func contents(t *testing.T, ctx context.Context) string {
 	t.Helper()
 	port := must[int](t)(clusterPort())
-	dump := must[string](t)(run(ctx, command{user: "postgres", env: []string{"PGPORT=" + strconv.Itoa(port)}}, pgBin+"/pg_dump", "--data-only", "--inserts", "-d", dbName))
+	dump := must[string](t)(run(ctx, command{user: "postgres", env: []string{"PGPORT=" + strconv.Itoa(port)}}, pgBin+"/pg_dump", "--data-only", "--inserts", "--no-unlogged-table-data", "-d", dbName))
 	var keep []string
 	for _, line := range strings.Split(dump, "\n") {
-		if strings.HasPrefix(line, `\`) || strings.Contains(line, "peer_network_virtual_address_seq") {
-			continue // pg_dump's own random marks, and the raised counter
+		if strings.HasPrefix(line, `\`) || strings.HasPrefix(line, "-- Dumped") || strings.Contains(line, "peer_network_virtual_address_seq") {
+			continue // pg_dump's own marks and version, and the raised counter
 		}
 		keep = append(keep, line)
 	}
@@ -178,8 +179,14 @@ func TestMachineRestores(t *testing.T) {
 
 	// Given up once: the empty database is back, and the backups are as they were.
 	r := must[*Restored](t)(Restore(ctx, os.Stderr, b, key, time.Time{}))
+	if err := SetBackups(ctx, os.Stderr, Backups{}, MachineKeys{}, testRelease); err == nil {
+		t.Error("backups were turned off in an unfinished restore")
+	}
 	if err := r.Undo(ctx, os.Stderr); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := LoadMachineKeys(); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a restore that was given up left its keys: %v", err)
 	}
 	if n := must[string](t)(psql(ctx, port, dbName, "select count(*) from pg_namespace where nspname = 'paperboat';")); n != "0" {
 		t.Fatal("undo left the restored database")
