@@ -53,7 +53,6 @@ var Rules = map[string]Rule{
 	"certificate_expiring": {Today, 0},
 	"certificate_expired":  {Now, 0},
 	"storage_down":         {Now, 3 * time.Minute},
-	"reports_refused":      {Later, 0},
 }
 
 // Percent full, and the points it must fall below its line before the problem is over.
