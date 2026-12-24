@@ -30,6 +30,7 @@ type Stats struct {
 	// BytesForwarded is the payload bytes of every forwarded packet.
 	BytesForwarded uint64
 	Connections    int
+	SharedKeys     int // keys with several connections (dupset.go)
 	Draining       bool
 	// DeniedBy and DroppedBy split Denied and Dropped by reason (RefusalReasonNames, DropReasonNames).
 	DeniedBy  [refusalReasons]uint64
@@ -63,7 +64,7 @@ type Server struct {
 	accepted, denied, forwarded, dropped, bytesForwarded atomic.Uint64
 	deniedBy                                             [refusalReasons]atomic.Uint64
 	droppedBy                                            [packetDropReasons]atomic.Uint64
-	lastRefusalLog                                       atomic.Int64
+	lastRefusalLog, lastSharedLog, lastDroppedLog        atomic.Int64
 	mesh                                                 *Mesh // nil: this relay is not linked to others (SetMesh)
 	// preGrant bounds one source address's connections that have not authenticated yet. It bounds an address,
 	// never the node: a peer that opens connections and stays silent holds at most its share while others
@@ -122,9 +123,7 @@ type peerConn struct {
 	tokenGeneration uint64
 	ended           peerEnd // for the failure line: see peer_end.go
 	sent            bool    // it sent an authorized packet (guarded by Server.mu; dupset.go)
-	// ping asks a WebSocket's other end for a sign of life and pongs counts them (received; dupset.go); nil on QUIC.
-	ping  func(context.Context) error
-	pongs atomic.Uint64
+	start           [8]byte // the start id of the process it is a connection of, once it sent it (the same)
 	// sessions are the peers that belong to it, by route key (guarded by Server.mu; dupset.go).
 	sessions map[key.NodePublic]peerSession
 }
@@ -432,7 +431,7 @@ func (s *Server) reject(p *peerConn, err error) {
 		e = ErrAdmission
 	}
 	// A refusal is never silent: one bounded line per second names its typed code.
-	if now := time.Now().UnixNano(); now-s.lastRefusalLog.Load() >= int64(time.Second) && s.lastRefusalLog.CompareAndSwap(s.lastRefusalLog.Load(), now) {
+	if oncePerSecond(&s.lastRefusalLog) {
 		attrs := []slog.Attr{slog.Uint64("code", e.Code), slog.String("reason", err.Error()), slog.Uint64("refused_total", s.denied.Load())}
 		var subject *grantAdmissionError
 		if errors.As(err, &subject) {
@@ -443,11 +442,19 @@ func (s *Server) reject(p *peerConn, err error) {
 	p.end(e.Code, e.Message)
 }
 
+func oncePerSecond(last *atomic.Int64) bool {
+	now, previous := time.Now().UnixNano(), last.Load()
+	return now-previous >= int64(time.Second) && last.CompareAndSwap(previous, now)
+}
+
 // fenceSweepEvery is how often an admission sweeps the expired grant fences.
 const fenceSweepEvery = time.Second
 
 func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	k, _ := ParseKey(g.WireGuardPublicKey)
+	var members int
+	var dropped *peerConn
+	defer func() { s.logShared(g, members, dropped != nil) }() // after the lock
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// An endpoint with more peers than one grant names sends one grant per chunk of peers, all of the
@@ -523,8 +530,11 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	p.grant = g
 	// A renewal keeps the connection's place: only a send makes a member active (Tailscale registers once per connection).
 	if !renewal {
-		if dropped := s.registerLocked(routeKey(k, p.namespace), p); dropped != nil {
+		if dropped = s.registerLocked(routeKey(k, p.namespace), p); dropped != nil {
 			dropped.end(0, "relay: too many connections for this key")
+		}
+		if d := s.dups[routeKey(k, p.namespace)]; d != nil {
+			members = len(d.members)
 		}
 	}
 	// A merged part only adds peers to the admitted grant: its fence stays. Comparing the whole authority costs every peer the endpoint names, on every part.
@@ -582,6 +592,10 @@ func (s *Server) route(p *peerConn, msg packet) {
 	now, dst := time.Now(), routeKey(msg.peer, p.namespace)
 	allowed := func(q *peerConn) bool {
 		return s.authorizedLocked(p, q, now) || msg.control && p != nil && q != nil && s.registeredLocked(p) && s.registeredLocked(q) && controlAdmitted(p.grant, q.grant)
+	}
+	s.knowProcessLocked(p, msg)
+	if p != nil && dst == routeKey(p.key, p.namespace) {
+		return // to itself: it only said which process it is
 	}
 	if s.strangerLocked(p, dst, msg) {
 		s.drop(DroppedNotHolder)
@@ -920,7 +934,7 @@ func (s *Server) closeDrained() {
 func (s *Server) Snapshot() Stats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	stats := Stats{Accepted: s.accepted.Load(), Denied: s.denied.Load(), Forwarded: s.forwarded.Load(), Dropped: s.dropped.Load(), BytesForwarded: s.bytesForwarded.Load(), Connections: len(s.connections) + len(s.wssConnections), Draining: s.draining}
+	stats := Stats{Accepted: s.accepted.Load(), Denied: s.denied.Load(), Forwarded: s.forwarded.Load(), Dropped: s.dropped.Load(), BytesForwarded: s.bytesForwarded.Load(), Connections: len(s.connections) + len(s.wssConnections), SharedKeys: len(s.dups), Draining: s.draining}
 	for i := range s.deniedBy {
 		stats.DeniedBy[i] = s.deniedBy[i].Load()
 	}

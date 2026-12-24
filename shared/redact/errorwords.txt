@@ -4799,6 +4799,8 @@ old_close
 old_connection
 old_read_join
 old_set_id
+old_version
+old_worker_generation
 older
 older_recordings_readable
 oldest
@@ -5186,6 +5188,7 @@ paperboat_relay_packets_total_snapshot
 paperboat_relay_refusals_total
 paperboat_relay_refusals_total_snapshot
 paperboat_relay_sessions
+paperboat_relay_shared_keys
 paperboat_release_base_url
 paperboat_release_directory
 paperboat_release_source_commit

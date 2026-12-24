@@ -179,13 +179,11 @@ func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) er
 	s.peerReadyMu.Unlock()
 	relay := make(chan error, 1)
 	// The handshake outlives the dial (bounded), but not the Server: Close cancels it.
-	closing := s.closingContext()
-	if closing.Err() != nil {
+	if !s.startBackground() {
 		return net.ErrClosed
 	}
-	meowCtx, stopMeow := context.WithTimeout(closing, backgroundMeow)
+	meowCtx, stopMeow := context.WithTimeout(s.closingContext(), backgroundMeow)
 	left := make(chan struct{})
-	s.background.Add(1)
 	go func() {
 		defer s.background.Done()
 		defer stopMeow()

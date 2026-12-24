@@ -19,8 +19,9 @@ import (
 // the packets of the session with the old worker to one that has no keys for it. So new addresses wait here until the peer
 // answers as another process (its start id) or a dial stays without any answer.
 
-// heldContactWait is how long a dial goes unanswered before it uses the addresses held back.
-const heldContactWait = time.Second
+// heldContactWait is how long a dial goes unanswered before it uses the addresses held back. With a relay the peer answers as
+// another process long before; without one this computer's own network may just be coming back, and the old worker is alive.
+const heldContactWait = 3 * time.Second
 
 // restartedContactWait is how long after a peer restarted new addresses are taken as the restarted process's own.
 const restartedContactWait = time.Minute
@@ -95,25 +96,22 @@ func (b *locoBackend) installHeldLocked(peer key.NodePublic) {
 // ClaimSessions tells the relay of region, on a connection just made, which peers have their session with this process: it
 // answers a question nobody asked, which only the relay reads (relay/derpquic/dupset.go). The relay sends a peer to the newest
 // worker otherwise, and a session on a direct route shows it nothing else. Again a little later: a peer may be reconnecting too.
+// The one to itself says which process this is: the peers of its connection before, idle ones too, come along.
 func (s *Server) ClaimSessions(region tailcfg.DERPRegionID) {
-	if s.lb == nil {
+	if s.lb == nil || !s.startBackground() {
 		return
 	}
-	closing := s.closingContext()
-	if closing.Err() != nil {
-		return
-	}
-	s.background.Add(1)
 	defer s.background.Done()
-	mc := s.lb.sys.MagicSock.Get()
+	mc, claim := s.lb.sys.MagicSock.Get(), EncodeMeowed([meowNonceLen]byte{}, s.startID)
 	for _, wait := range []time.Duration{0, 5 * time.Second, 25 * time.Second} {
 		select {
-		case <-closing.Done():
+		case <-s.closingContext().Done():
 			return
 		case <-time.After(wait):
 		}
+		_ = mc.SendDERPPacketToRegion(s.Key.Public(), region, claim)
 		for _, peer := range s.lb.establishedPeers() {
-			_, _ = mc.SendDERPPacketTo(peer, region, EncodeMeowed([meowNonceLen]byte{}, s.startID))
+			_, _ = mc.SendDERPPacketTo(peer, region, claim)
 		}
 	}
 }

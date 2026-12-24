@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -141,7 +142,9 @@ func (s *Service) RecordUpdateObservation(ctx context.Context, environmentID, us
 	}
 	// Lock the installation before reading its observation, which may not exist yet.
 	// Every reporter for this machine sees the previous report and the current generation.
-	return s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	var replaced *dbsqlc.UserMachineUpdateObservation
+	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		replaced = nil // of an attempt that is repeated
 		var generation int64
 		err := tx.QueryRow(ctx, `SELECT installation_generation FROM user_machines
 WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL FOR NO KEY UPDATE`, userMachineID, environmentID).Scan(&generation)
@@ -198,12 +201,21 @@ WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL FOR NO KEY UPDATE`, use
 			WorkerGeneration: int64(observation.WorkerGeneration), OsBootID: observation.OSBootID,
 			RollbackCount: int64(observation.RollbackCount), ObservedAt: observation.ObservedAt.UTC(), PayloadHash: payloadHash,
 		})
+		if current.WorkerGeneration != int64(observation.WorkerGeneration) || current.CurrentVersion != observation.CurrentVersion {
+			replaced = &current
+		}
 		// Only what the machine list shows of an update moves its topic: the periodic rewrite of the same state does not.
 		if err != nil || current.State == observation.State && current.CurrentVersion == observation.CurrentVersion && current.TargetVersion.String == observation.TargetVersion && current.ErrorCode.String == observation.ErrorCode {
 			return err
 		}
 		return machineevents.PublishMachineUpdate(ctx, tx, userMachineID)
 	})
+	if err == nil && replaced != nil {
+		slog.InfoContext(ctx, "machine worker replaced", "machine_id", userMachineID,
+			"old_worker_generation", replaced.WorkerGeneration, "worker_generation", observation.WorkerGeneration,
+			"old_version", replaced.CurrentVersion, "version", observation.CurrentVersion)
+	}
+	return err
 }
 
 func (s *Service) GetUpdateObservation(ctx context.Context, userID, userMachineID string) (UpdateObservation, error) {

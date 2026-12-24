@@ -2,10 +2,10 @@ package derpquic
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=keyed-peer-connection-registry
 	"tailscale.com/types/key"
 )
@@ -72,6 +72,18 @@ func (s *Server) registerLocked(route key.NodePublic, p *peerConn) (dropped *pee
 		s.unregisterLocked(dropped)
 	}
 	return dropped
+}
+
+// logShared tells of one more connection for a key that has members of them now, and of one ended by the cap: a line per
+// second each, so a storm of reconnects does not fill the log.
+func (s *Server) logShared(g Grant, members int, dropped bool) {
+	attrs := []slog.Attr{slog.Int("connections", members), slog.Uint64("generation", g.Generation), slog.String("account_id", g.AccountID), slog.String("endpoint_id", g.EndpointID)}
+	if members > 1 && oncePerSecond(&s.lastSharedLog) {
+		slog.LogAttrs(context.Background(), slog.LevelInfo, "relay key has several connections", attrs...)
+	}
+	if dropped && oncePerSecond(&s.lastDroppedLog) {
+		slog.LogAttrs(context.Background(), slog.LevelInfo, "relay connection dropped, too many for its key", attrs...)
+	}
 }
 
 // noteSendLocked records an authorized send of p and makes p, a member of a route with several connections, the
@@ -154,10 +166,11 @@ const (
 	askedLife = 30 * time.Second
 	// silentWait is answerWait for the peer's question who is there, which it asks before every dial, repeated within 0.7 s:
 	// a machine back from a crash must not lose its first dial to the dead process's connection. It counts only when nothing
-	// at all came from the member's connection since, no acknowledgment either; one that is merely slow gets questionWait.
+	// at all came from the member's QUIC connection since, no acknowledgment either (silent), or when the dial before got no
+	// answer too; one that is merely slow gets questionWait.
 	silentWait   = 250 * time.Millisecond
 	questionWait = 2 * time.Second
-	// questionLife is when an unanswered question says nothing about the next dial's.
+	// questionLife is when a question belongs to the next dial.
 	questionLife = 5 * time.Second
 	// maxPeerSessions bounds a connection's notes; an account has at most 10,000 machines.
 	maxPeerSessions = 1 << 14
@@ -169,6 +182,7 @@ type peerSession struct {
 	questioned time.Time // the same for the peer's question who is there
 	heard      uint64    // the packets the member's connection had received by then
 	passed     int       // how many of its repeats went to other members since
+	again      bool      // the dial before, at most askedLife earlier, got no answer to it
 	peerStart  [8]byte   // which process of the peer asked last; zero when unknown
 }
 
@@ -225,63 +239,90 @@ func (s *Server) takeLocked(p *peerConn, peer key.NodePublic, session peerSessio
 	p.sessions[peer] = session
 }
 
+// claim is a start answer to no question (its nonce is zero): what a process says to the relay on a new connection.
+func claim(m packet) bool { return startAnswer(m) && [8]byte(m.data[5:13]) == [8]byte{} }
+
 // strangerLocked reports whether msg, from p, would lead peer away from the other worker it belongs to.
 func (s *Server) strangerLocked(p *peerConn, peer key.NodePublic, msg packet) bool {
 	if p == nil || !startAnswer(msg) && !discovery(msg) {
 		return false
 	}
 	holder := s.holderLocked(p, peer)
-	return holder != nil && holder != p && holder.sessions[peer].passed == 0
+	return holder != nil && holder != p && (holder.sessions[peer].passed == 0 || claim(msg))
 }
 
 // noteSentLocked records from an authorized send of p that peer is p's.
 func (s *Server) noteSentLocked(p *peerConn, peer key.NodePublic, msg packet) {
+	holder := s.holderLocked(p, peer)
+	var session peerSession
+	left := false // the peer has left p for a newer connection's worker; p goes on trying to reach it
+	if holder != nil {
+		session.peerStart = holder.sessions[peer].peerStart
+		if holder != p {
+			members := s.dups[routeKey(p.key, p.namespace)].members
+			left = slices.Index(members, p) < slices.Index(members, holder)
+		}
+	}
 	switch {
-	case wireGuardInitiation(msg), wireGuardResponse(msg), startQuestion(msg), startAnswer(msg):
-	case wireGuardData(msg):
-		if _, own := p.sessions[peer]; own {
+	case startQuestion(msg), startAnswer(msg):
+	case wireGuardInitiation(msg), wireGuardResponse(msg):
+		if left {
 			return
 		}
-		// A session older than this relay's notes, or the same worker on a new connection. From an older connection than the
-		// holder's it is a worker the peer has left.
-		if holder := s.holderLocked(p, peer); holder != nil {
-			members := s.dups[routeKey(p.key, p.namespace)].members
-			if slices.Index(members, p) < slices.Index(members, holder) {
-				return
-			}
+	case wireGuardData(msg):
+		// From a newer connection: a session older than this relay's notes, or the same worker on a new connection.
+		if left || holder == p {
+			return
 		}
 	default:
 		return
 	}
-	var session peerSession
-	if holder := s.holderLocked(p, peer); holder != nil {
-		session.peerStart = holder.sessions[peer].peerStart
-	}
 	s.takeLocked(p, peer, session)
 }
 
-// received grows with everything that comes from p's connection. QUIC acknowledges by itself what it is sent; a WebSocket
-// has to be asked (probe).
+// received grows with everything that comes from p's connection: QUIC acknowledges by itself what it is sent. A WebSocket
+// says nothing of the kind.
 func (p *peerConn) received() uint64 {
 	if p.conn == nil {
-		return p.ended.bytesIn.Load() + p.pongs.Load()
+		return 0
 	}
 	return p.conn.ConnectionStats().PacketsReceived
 }
 
-func (p *peerConn) probe() {
-	if p.ping == nil {
+// silent reports whether nothing came from p's connection since it had received heard packets, waited ago. On a long route
+// that takes three round trips to say: a lost packet is sent again after more than one.
+func (p *peerConn) silent(heard uint64, waited time.Duration) bool {
+	if p.conn == nil {
+		return false
+	}
+	stats := p.conn.ConnectionStats()
+	return stats.PacketsReceived == heard && waited >= 3*stats.SmoothedRTT
+}
+
+// knowProcessLocked learns from msg, which p sends, which process p is a connection of: its first message
+// on a connection says so (the CLI's ClaimSessions). A process that made a new connection takes its peers along: the one
+// before can have broken unnoticed and stays registered for up to 45 s then.
+func (s *Server) knowProcessLocked(p *peerConn, msg packet) {
+	if p == nil || !startQuestion(msg) && !startAnswer(msg) {
 		return
 	}
-	go func() {
-		defer safego.Report()
-		// Not shorter than the 5 s any other write to it gets: one cut off by its context closes the connection.
-		ctx, cancel := context.WithTimeout(p.context(), 10*time.Second)
-		defer cancel()
-		if p.ping(ctx) == nil {
-			p.pongs.Add(1)
+	start := [8]byte(msg.data[len(msg.data)-8:])
+	d := s.dups[routeKey(p.key, p.namespace)]
+	if start == p.start || start == [8]byte{} {
+		return
+	}
+	p.start = start
+	if d == nil {
+		return
+	}
+	for _, before := range d.members[:max(0, slices.Index(d.members, p))] {
+		if before.start != start {
+			continue
 		}
-	}()
+		for peer, session := range before.sessions {
+			s.takeLocked(p, peer, peerSession{peerStart: session.peerStart})
+		}
+	}
 }
 
 // memberForLocked is the member of route, which has several, that a packet from the peer of route src goes to: its holder,
@@ -309,7 +350,6 @@ func (s *Server) memberForLocked(d *dupSet, route, src key.NodePublic, msg packe
 		case !allowed(q):
 		case question:
 			s.takeLocked(q, src, peerSession{questioned: now, heard: q.received(), peerStart: peerStart})
-			q.probe()
 		case wireGuardInitiation(msg):
 			s.takeLocked(q, src, peerSession{asked: now})
 		}
@@ -322,9 +362,8 @@ func (s *Server) memberForLocked(d *dupSet, route, src key.NodePublic, msg packe
 		session.peerStart = peerStart
 		waited = now.Sub(session.questioned)
 		if waited >= questionLife {
-			session.questioned, session.heard, session.passed = now, q.received(), 0
-			q.probe()
-		} else if waited >= questionWait || waited >= silentWait && q.received() == session.heard {
+			session.questioned, session.heard, session.passed, session.again = now, q.received(), 0, waited < askedLife
+		} else if waited >= questionWait || waited >= silentWait && (session.again || q.silent(session.heard, waited)) {
 			// To the others in turn, the newest first; the one that answers takes the peer (noteSentLocked).
 			session.passed++
 			others := slices.DeleteFunc(slices.Clone(d.members), func(o *peerConn) bool { return o == q || !allowed(o) })
