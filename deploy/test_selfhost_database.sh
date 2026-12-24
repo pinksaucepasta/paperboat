@@ -90,7 +90,7 @@ ssh-keygen -q -t ed25519 -N '' -f "$work/id"
 docker cp "$work/id.pub" "$id-sftp:/home/repo/.ssh/authorized_keys"
 on sftp chown repo:repo /home/repo/.ssh/authorized_keys
 for c in a c; do docker cp "$work/id" "$id-$c:/root/id"; done
-sftp=$(address sftp)
+sftp=$id-sftp # by name: the address may change when the container is started again
 hostkey=$(it a host-key "IT_HOST=$sftp" IT_PORT=22)
 P=PAPERBOAT_BACKUP_TO_
 sftp_place() { # STEP MACHINE [NAME=value ...]
@@ -124,7 +124,7 @@ healthy() {
 healthy "after the scheduled steps"
 
 step "changes dropped while the place is away make a new full backup, once"
-on a sed -i 's/^\[global\]$/[global]\narchive-push-queue-max=1MiB/' /etc/pgbackrest/pgbackrest.conf
+on a sed -i 's/^archive-push-queue-max=.*/archive-push-queue-max=1MiB/' /etc/pgbackrest/pgbackrest.conf
 docker stop -t 1 "$id-sftp" >/dev/null
 tries=0
 until on a grep -q 'dropped WAL file' /var/log/pgbackrest/paperboat-archive-push-async.log 2>/dev/null; do
@@ -139,7 +139,7 @@ on sftp /usr/sbin/sshd
 full=$(backups)
 on a pbh database check >"$work/out" 2>&1 || { cat "$work/out" >&2; fail "check after a drop"; }
 grep -q 'making a new full backup' "$work/out" || fail "no full backup after dropped changes: $(cat "$work/out")"
-[ "$(backups)" -gt "$full" ] || fail "the full backup is missing"
+[ "$(backups)" -gt "$full" ] || fail "the full backup is missing: $(cat "$work/out")"
 full=$(backups)
 on a pbh database check >"$work/out" 2>&1
 [ "$(backups)" = "$full" ] || fail "a second full backup for the same drop"
