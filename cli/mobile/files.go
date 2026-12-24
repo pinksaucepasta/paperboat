@@ -117,9 +117,10 @@ var (
 	prepareSendLease = func(ctx context.Context, s *session, info resolver.ConnectInfo, operationID string) (tunnel.DirectTransferStreamOpener, error) {
 		return s.tunnel.PrepareNativeFileTransfer(ctx, info, operationID)
 	}
-	sendBatch = func(ctx context.Context, native *filetransfer.NativeClient, batchID, sessionID string, sources []filetransfer.Source) error {
-		_, err := native.SendBatch(ctx, batchID, sessionID, sources)
-		return err
+	// The paths are where the machine published the files, in the order of sources.
+	sendBatch = func(ctx context.Context, native *filetransfer.NativeClient, batchID, sessionID string, sources []filetransfer.Source) ([]string, error) {
+		batch, err := native.SendBatch(ctx, batchID, sessionID, sources)
+		return batch.Paths, err
 	}
 )
 
@@ -130,9 +131,10 @@ type transfer struct {
 	id, machineID, name string
 	batchID, requestID  string
 	operationID         string
-	appID               string // the phone it is for; machineID is empty then
-	holder              string // the machine that holds a phone's files, kept between attempts once it has bytes
-	note                string // what the "done" event says: where a closed phone's files wait (mu)
+	appID               string   // the phone it is for; machineID is empty then
+	holder              string   // the machine that holds a phone's files, kept between attempts once it has bytes
+	note                string   // what the "done" event says: where a closed phone's files wait (mu)
+	paths               []string // where a machine put the sent files, on the "done" event (mu)
 	// incoming: a download from a machine's Inbox (files_remote.go) of fileID, not a send.
 	incoming bool
 	fileID   string
@@ -339,7 +341,7 @@ func (c *Core) forgetTransfer(t *transfer) {
 
 func (c *Core) transferEvent(t *transfer, state string, sent int64, message string) {
 	t.mu.Lock()
-	size, saved := t.size, t.saved
+	size, saved, paths := t.size, t.saved, t.paths
 	t.mu.Unlock()
 	fields := map[string]any{"transferId": t.id, "machineId": t.machineID, "name": t.name, "sent": sent, "size": size, "state": state}
 	if t.incoming && state == "done" && saved != "" {
@@ -347,6 +349,9 @@ func (c *Core) transferEvent(t *transfer, state string, sent int64, message stri
 	}
 	if message != "" {
 		fields["message"] = message
+	}
+	if state == "done" && len(paths) > 0 {
+		fields["paths"] = paths
 	}
 	if t.incoming {
 		fields["incoming"] = true
@@ -636,7 +641,13 @@ func (c *Core) upload(ctx context.Context, s *session, t *transfer, to sendTarge
 	native.Waiting = func(message string) { c.transferEvent(t, "waiting", t.committed(), message) }
 	c.transferEvent(t, "sending", t.committed(), "")
 	for attempt := 1; ; attempt++ {
-		err = sendBatch(sendCtx, native, t.batchID, to.sessionID, t.sources)
+		var paths []string
+		paths, err = sendBatch(sendCtx, native, t.batchID, to.sessionID, t.sources)
+		if err == nil && to.sessionID == "" { // a phone's files are held, not published
+			t.mu.Lock()
+			t.paths = paths
+			t.mu.Unlock()
+		}
 		var resume *filetransfer.ResumeRequiredError
 		if err == nil || sendCtx.Err() != nil || !errors.As(err, &resume) || attempt == sendAttempts {
 			break
