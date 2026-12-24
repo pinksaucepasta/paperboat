@@ -24,20 +24,18 @@ def main():
             invoke(pb, 'team', 'create', team, '--json')
             created = True
         invoke(pb, 'switch', team, raw=True)
-        for command in ('machine', 'environments'):
-            args = ('machine', 'list', '--all', '--json') if command == 'machine' else ('environments', '--json')
-            if invoke(pb, *args)['machines']:
-                raise RuntimeError(command + ' leaked personal machines into the empty team')
+        if invoke(pb, 'machine', 'list', '--all', '--json')['machines']:
+            raise RuntimeError('machine list leaked personal machines into the empty team')
         if invoke(pb, 'status', '--json')['machines']:
             raise RuntimeError('local status leaked personal machines into the empty team')
         invoke(pb, 'switch', 'personal', raw=True)
         actual = invoke(pb, 'machine', 'list', '--all', '--json')['machines']
         if {machine['id'] for machine in actual} != expected:
-            raise RuntimeError('auth switch did not restore personal inventory')
+            raise RuntimeError('switch did not restore personal inventory')
         if registration() != enrolled:
             raise RuntimeError('workspace switching changed the machine enrollment')
         print(json.dumps({'check': 'workspace-switch', 'status': 'PASS',
-                          'commands': ['switch', 'auth switch', 'machine list', 'environments', 'status'],
+                          'commands': ['switch', 'machine list', 'status'],
                           'personal_count': len(expected), 'empty_team_isolated': True,
                           'enrollment_preserved': True}))
     finally:

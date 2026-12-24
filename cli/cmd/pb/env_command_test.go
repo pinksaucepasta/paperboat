@@ -302,11 +302,11 @@ func TestENVRecipientRecoveryAdviceRequiresUnmixedCause(t *testing.T) {
 		t.Fatalf("mixed lock and I/O failure received misleading recovery: %q", mixedLock)
 	}
 	pureAuth := (&envHostRefreshFailure{cause: &api.APIError{Status: 401}}).Error()
-	if !strings.Contains(pureAuth, "pb auth login") {
+	if !strings.Contains(pureAuth, "pb login") {
 		t.Fatalf("pure authorization rejection lost recovery: %q", pureAuth)
 	}
 	mixedAuth := (&envHostRefreshFailure{cause: errors.Join(&api.APIError{Status: 401}, operational)}).Error()
-	if strings.Contains(mixedAuth, "pb auth login") || !strings.Contains(mixedAuth, "pb env resume") {
+	if strings.Contains(mixedAuth, "pb login") || !strings.Contains(mixedAuth, "pb env resume") {
 		t.Fatalf("mixed authorization and I/O failure received misleading recovery: %q", mixedAuth)
 	}
 
@@ -324,7 +324,7 @@ func TestENVRecoveryCauseInspectionRejectsCyclicAndOversizedTrees(t *testing.T) 
 		t.Fatal("cyclic cause was accepted as an ordinary ENV state")
 	}
 	cycleMessage := (&envHostRefreshFailure{cause: cycle}).Error()
-	if !strings.Contains(cycleMessage, "pb env resume") || strings.Contains(cycleMessage, "pb auth login") {
+	if !strings.Contains(cycleMessage, "pb env resume") || strings.Contains(cycleMessage, "pb login") {
 		t.Fatalf("cyclic cause did not receive bounded generic recovery: %q", cycleMessage)
 	}
 	causes := make([]error, 17)

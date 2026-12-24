@@ -253,9 +253,9 @@ def expected_release():
 
 
 def cli_approval(m, state, prefix):
-    """F2-02: `pb auth login --reauth` prints a link; the console's approval page approves it and the command succeeds."""
+    """F2-02: `pb login --reauth` prints a link; the console's approval page approves it and the command succeeds."""
     f = fx()
-    m.at(prefix, 'rm -f login.out login.rc; (timeout 900 %s auth login --reauth --no-browser --json >login.out 2>&1; echo $? >login.rc) >/dev/null 2>&1 &' % f.PB)
+    m.at(prefix, 'rm -f login.out login.rc; (timeout 900 %s login --reauth --no-browser --json >login.out 2>&1; echo $? >login.rc) >/dev/null 2>&1 &' % f.PB)
     url, deadline = '', time.monotonic() + 90
     while not url and time.monotonic() < deadline:
         text = m.at(prefix, 'cat login.out 2>/dev/null; true', check=False).stdout
@@ -264,7 +264,7 @@ def cli_approval(m, state, prefix):
         if not url:
             time.sleep(3)
     if not url:
-        return [step('cli-approval', False, 'pb auth login --reauth printed no approval link: ' + ' '.join(text.split())[-200:])]
+        return [step('cli-approval', False, 'pb login --reauth printed no approval link: ' + ' '.join(text.split())[-200:])]
     approved = console_rows.script(m, 'cli-approval', 'approve_cli_login.mjs', url, state=state, timeout=300)
     results = [step('cli-approval-page', approved[1] == 0, 'the console approval page approves the printed link%s'
                     % ('' if not approved[1] else ': ' + ' '.join(approved[2].split())[-200:]))]
@@ -274,7 +274,7 @@ def cli_approval(m, state, prefix):
         time.sleep(3)
     status = m.at(prefix, '%s auth status --json' % f.PB, check=False).stdout
     results.append(step('cli-approval-done', code == '0' and '"signed_in": true' in status.replace('":true', '": true'),
-                        'the waiting pb auth login exits 0 and the machine is signed in (exit %s)' % (code or 'still waiting')))
+                        'the waiting pb login exits 0 and the machine is signed in (exit %s)' % (code or 'still waiting')))
     return results
 
 

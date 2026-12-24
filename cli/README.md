@@ -32,7 +32,7 @@ pb ls                        # list your machines
 pb login                     # sign in / add this computer through browser approval
 pb machine add               # print Linux/macOS and Windows install commands
 pb auth status               # show the active account for the configured server
-pb auth logout               # revoke and remove this installation's session
+pb logout               # revoke and remove this installation's session
 pb doctor                    # find out what is wrong and repair it
 pb Studio -- git status      # execute an exact argv vector on a machine
 pb exec Studio --cwd /src -- make test

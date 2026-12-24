@@ -89,7 +89,7 @@ grant cannot be consumed exactly once.
 1. Revoke the machine's client session from the dashboard immediately.
 2. Verify the Paperboat token family, endpoint certificate, runtime sessions, and tunnel access
    are revoked within the configured bound.
-3. Run `pb auth logout` on the machine if recovered so queued local cleanup completes.
+3. Run `pb logout` on the machine if recovered so queued local cleanup completes.
 4. Review metadata-only access events; rotate unrelated account credentials only if evidence warrants it.
 
 ## File-transfer cleanup failure

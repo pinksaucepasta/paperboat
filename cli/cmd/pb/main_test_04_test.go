@@ -302,7 +302,7 @@ func TestPrivateTransportLifecycleIsIntegratedIntoPublicWorkflows(t *testing.T) 
 			t.Fatalf("find %q command=%v err=%v", path, entry, err)
 		}
 	}
-	login, _, _ := root.Find([]string{"auth", "login"})
+	login, _, _ := root.Find([]string{"login"})
 	if login.Flags().Lookup("recovery-key") != nil {
 		t.Fatal("login must not expose a recovery workflow")
 	}

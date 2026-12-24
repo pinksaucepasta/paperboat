@@ -565,7 +565,6 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	root.AddCommand(trayFeedCommand())
 	root.AddCommand(joinVersionCommand())
 
-	root.AddCommand(environmentsCobraCommand())
 	root.AddCommand(workspaceSwitchCommand())
 	root.AddCommand(environmentVariablesCobraCommand())
 	root.AddCommand(teamCobraCommand())

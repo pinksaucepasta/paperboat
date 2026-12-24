@@ -215,7 +215,7 @@ def run(t):
         for machine, account in ((peer, owner), (holder, owner), (teammate, member)):
             common.sign_in(t, machine, account)
         # policy_token.py leaves the holder signed in with a revoked token: sign it out so nothing stale stays on the host
-        t.cleanup(lambda: holder.pb('auth', 'logout', timeout=60), 'sign the token holder out')
+        t.cleanup(lambda: holder.pb('logout', timeout=60), 'sign the token holder out')
         from e2e.fixtures import teams
         team = teams.create_with_member(t, owner, member)
     subject = t.machine(owner, 'subject')  # last: on macOS and Windows it is that machine
@@ -314,7 +314,7 @@ def run(t):
         pac_check(t, subject)
 
     if t.broken('owner-logged-out'):
-        subject.pb('auth', 'logout', timeout=60)
+        subject.pb('logout', timeout=60)
     for group, script, items in ((policy, 'policy_cli.py', POLICY), (tags, 'machine_tags.py', TAGS)):
         for name, title in items:
             with t.step(f'F18 {title}', independent=True):

@@ -216,7 +216,7 @@ func TestPreparePreferencesBypassDoesNotReadInvalidPreferences(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"version":1,"bogus":true}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, invocation := range [][]string{{"login", "--no-browser"}, {"auth", "login", "--no-browser"}} {
+	for _, invocation := range [][]string{{"login", "--no-browser"}, {"login", "--no-browser"}} {
 		args := append([]string{"--config", configPath}, invocation...)
 		if got, _, err := preparePreferences(newRootCommand(), args, context.Background()); err != nil || !reflect.DeepEqual(got, args) {
 			t.Fatalf("sign-in recovery args=%q got=%q err=%v", args, got, err)
