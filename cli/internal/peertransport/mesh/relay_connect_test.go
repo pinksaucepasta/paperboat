@@ -288,13 +288,13 @@ func TestRestartedClientsPathIsForgottenOnItsPing(t *testing.T) {
 		t.Fatal("fixture: peer not admitted")
 	}
 	first, second := [meowNonceLen]byte{1}, [meowNonceLen]byte{2}
-	if s.recordPeerStart(peer, first) {
+	if restarted, _ := s.recordPeerStart(peer, first); restarted {
 		t.Fatal("the first start id reported a restart")
 	}
-	if s.recordPeerStart(peer, first) {
+	if restarted, _ := s.recordPeerStart(peer, first); restarted {
 		t.Fatal("a repeated start id reported a restart")
 	}
-	if !s.recordPeerStart(peer, second) {
+	if restarted, _ := s.recordPeerStart(peer, second); !restarted {
 		t.Fatal("a changed start id did not report a restart")
 	}
 	s.lb.forgetPeerPath(peer)

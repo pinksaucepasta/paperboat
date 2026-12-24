@@ -2,12 +2,18 @@ package mesh
 
 import (
 	"context"
+	"net"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
+	"tailscale.com/tstest/integration"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
 	"tailscale.com/types/key"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
+	"tailscale.com/types/logger"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
 	"tailscale.com/wgengine/filter"
 )
@@ -133,4 +139,68 @@ func TestAnotherWorkersAnswerDoesNotTakeASessionInUse(t *testing.T) {
 	}
 	time.Sleep(SessionHeld)
 	answeredBy(dial(next.startID), "next", 3*time.Second)
+}
+
+// The other worker asks too, when its machine dials this one. Its question was noted as a restart: the addresses held back
+// were installed, and the worker that has the session counted as the other one from then on. Over a real relay: while a flow
+// is in use the question is answered and changes nothing, after that it moves the machine.
+func TestAnotherWorkersQuestionDoesNotTakeASessionInUse(t *testing.T) {
+	region := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
+	clientKey, hostKey := key.NewNode(), key.NewNode()
+	clientAddr, hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::78"), netip.MustParseAddr("fd7a:115c:a1e0::79")
+	host, old := hostKey.Public(), [meowNonceLen]byte{1}
+	client := startEchoEngine(t, region, clientKey, clientAddr, host, hostAddr, logger.Discard)
+	next := startEchoEngine(t, region, hostKey, hostAddr, clientKey.Public(), clientAddr, logger.Discard)
+	oldAt := []netip.AddrPort{netip.MustParseAddrPort("192.0.2.30:1")}
+	nextAt := []netip.AddrPort{netip.MustParseAddrPort("192.0.2.30:2")}
+	contact := func(at []netip.AddrPort) {
+		t.Helper()
+		if err := client.SetPeerContacts(map[key.NodePublic]PeerContact{host: {Disco: next.lb.discoPublic(), Endpoints: at}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	contact(oldAt)
+	client.recordPeerStart(host, old)
+	client.lb.peerAnsweredAs(host, old)
+	contact(nextAt) // held back: the old worker answers
+
+	// ask sends the new worker's question and returns once the client answered it.
+	ask := func() {
+		t.Helper()
+		next.peerReadyMu.Lock()
+		delete(next.peerReady, clientKey.Public())
+		next.peerReadyMu.Unlock()
+		ctx, cancel := context.WithTimeout(t.Context(), SessionHeld-time.Second)
+		defer cancel()
+		if err := next.prepareAuthorizedPeer(ctx, clientKey.Public(), client.lb.discoPublic()); err != nil {
+			t.Fatalf("the question got no answer: %v", err)
+		}
+	}
+	knows := func(start [meowNonceLen]byte, at []netip.AddrPort) {
+		t.Helper()
+		client.peerReadyMu.Lock()
+		gotStart := client.peerStarts[host]
+		client.peerReadyMu.Unlock()
+		client.lb.mu.Lock()
+		gotAt := client.lb.contacts[host].Endpoints
+		client.lb.mu.Unlock()
+		if gotStart != start || !slices.Equal(gotAt, at) {
+			t.Fatalf("the client has process %x at %v, want %x at %v", gotStart, gotAt, start, at)
+		}
+	}
+
+	conn, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.1:0")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow := client.trackFlow(host, conn)
+	flow.note(nil) // it received something just now
+	ask()
+	knows(old, oldAt)
+
+	if err := flow.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ask()
+	knows(next.startID, nextAt)
 }
