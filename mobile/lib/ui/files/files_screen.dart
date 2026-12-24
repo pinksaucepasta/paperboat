@@ -194,10 +194,10 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
           if (files.inbox.length > _searchAbove || files.inboxQuery.isNotEmpty)
             _InboxSearch(files: files, shown: shown.length),
           if (shown.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(Space.x6),
+            Padding(
+              padding: const EdgeInsets.all(Space.x6),
               child: Text(
-                'No files match this search',
+                'No files match “${files.inboxQuery}”',
                 textAlign: TextAlign.center,
               ),
             ),
@@ -220,7 +220,7 @@ class _InboxSearch extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      SearchField(hint: 'Search received files', onChanged: files.searchInbox),
+      SearchField(hint: 'Search files', onChanged: files.searchInbox),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.x4),
         child: Text(
@@ -547,10 +547,7 @@ class _InboxRow extends StatelessWidget {
             itemBuilder: (context) => const [
               PopupMenuItem(value: _InboxAction.open, child: Text('Open')),
               PopupMenuItem(value: _InboxAction.share, child: Text('Share')),
-              PopupMenuItem(
-                value: _InboxAction.delete,
-                child: Text('Delete file'),
-              ),
+              PopupMenuItem(value: _InboxAction.delete, child: Text('Delete')),
             ],
           ),
           child: Row(

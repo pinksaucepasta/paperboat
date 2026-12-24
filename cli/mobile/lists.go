@@ -204,7 +204,7 @@ func tunnelRow(p api.Publication, ended bool) map[string]any {
 		endsAt = t.ExpiresAt
 	} else {
 		l := p.Preview
-		row = map[string]any{"id": l.ID, "name": "", "url": publicURL(l.Endpoint), "target": l.Target.Address, "state": "active", "status": previewStatus(l.State), "machineId": l.OwnerMachineID,
+		row = map[string]any{"id": l.ID, "name": "", "url": publicURL(l.Endpoint), "target": l.Target.Address, "state": "active", "status": previewStatus(l.State, l.EdgeState), "machineId": l.OwnerMachineID,
 			"access": whoOpens(l.AccessMode, l.EffectiveAccess, l.AllowedViewers, false)}
 		endsAt = l.UserDeadline
 	}
@@ -217,15 +217,18 @@ func tunnelRow(p api.Publication, ended bool) map[string]any {
 	return row
 }
 
-// previewStatus is a temporary tunnel's state in the summary codes tunnels have.
-func previewStatus(state string) string {
+// previewStatus is a temporary tunnel's state as the console tells them apart (tunnel-status.tsx, previewState).
+func previewStatus(state, edge string) string {
 	switch state {
-	case "allocating", "connecting":
-		return "connecting"
-	case "origin_unavailable":
-		return "origin_unreachable"
+	case "ready":
+		if edge == "down" || edge == "degraded" {
+			return "edge_trouble"
+		}
+		return state
+	case "owner_disconnected", "origin_unavailable", "expired":
+		return state
 	}
-	return state
+	return "starting"
 }
 
 // whoOpens is who can open it, as the console tells them apart (console free-browser-gate.tsx, linkAudience).

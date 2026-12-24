@@ -96,7 +96,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
     return [
       if (headed) 'Your machines',
       ...mine,
-      if (headed) 'Shared machines',
+      if (headed) 'Shared with you',
       ...shared,
     ];
   }

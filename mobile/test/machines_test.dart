@@ -31,7 +31,7 @@ void main() {
     // One line under a name: the address, or when an offline machine was last seen. The IP is in Details.
     expect(find.text('100.127.0.5'), findsNothing);
     expect(find.text('laptop'), findsOneWidget);
-    expect(find.text('Last seen 3 h ago'), findsOneWidget);
+    expect(find.text('Last seen 3 hours ago'), findsOneWidget);
     // The status and the system are no words on the row: a dot after the name and an icon for the device type.
     expect(find.text('Connected'), findsNothing);
     expect(find.text('Linux'), findsNothing);
@@ -219,7 +219,7 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('Connected')), findsNWidgets(2));
       expect(find.bySemanticsLabel(RegExp('Offline')), findsOneWidget);
       expect(find.byTooltip('Connected'), findsNWidgets(2));
-      expect(find.byTooltip('Last seen 3 h ago'), findsOneWidget);
+      expect(find.byTooltip('Last seen 3 hours ago'), findsOneWidget);
       handle.dispose();
     },
   );
@@ -371,8 +371,8 @@ void main() {
     await pumpApp(tester, core);
     double top(String t) => tester.getTopLeft(find.text(t)).dy;
     expect(top('alpha'), lessThan(top('Zed')));
-    expect(top('Zed'), lessThan(top('Shared machines')));
-    expect(top('Shared machines'), lessThan(top('build')));
+    expect(top('Zed'), lessThan(top('Shared with you')));
+    expect(top('Shared with you'), lessThan(top('build')));
     expect(find.text('Your machines'), findsOneWidget);
   });
 
@@ -1093,7 +1093,7 @@ void main() {
       final core = FakeCore();
       await openDetails(tester, core);
       await tab(tester, 'Tunnels');
-      expect(find.text('This machine has no tunnels.'), findsOneWidget);
+      expect(find.text('No tunnels yet'), findsOneWidget);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Ended'));
       await settle(tester);
       expect(find.text('No ended tunnels'), findsOneWidget);

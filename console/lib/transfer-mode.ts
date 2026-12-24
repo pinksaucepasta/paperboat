@@ -24,10 +24,12 @@ export const transferModes: Record<TransferMode, { label: string; detail: string
   },
 }
 
-/** Why a transfer is paused (pause_reason), in plain words. */
-export const pauseReasons: Record<string, string> = {
-  no_eligible_path: "These machines can’t connect directly and you have no relay of your own.",
-  destination_offline: "The receiving machine is offline.",
+/** Why a transfer is paused (pause_reason), in the app's words too (mobile/lib/ui/files/team_rows.dart). */
+export function pauseText(reason: string | undefined, to: string): string {
+  if (reason === "destination_offline") return `${to} is offline. It continues when it is back.`
+  if (reason === "no_eligible_path")
+    return "Waiting for a direct connection or your relay. These machines can’t connect directly and you have no relay of your own."
+  return "Paused"
 }
 
 export type Preferences = Schemas["AccountPreferences"]

@@ -24,8 +24,8 @@ class ServicesList extends StatelessWidget {
     if (services.isEmpty && machine.udpAddresses.isEmpty) {
       return const EmptyState(
         icon: Icons.lan_outlined,
-        title: 'Nothing published',
-        detail: 'Publish a host or subnet on this machine’s network from the console or pb.',
+        title: 'No services yet',
+        detail: 'Publish a device or network near this machine from the console or pb.',
       );
     }
     return ListView(
@@ -45,7 +45,7 @@ class ServicesList extends StatelessWidget {
             if (s.hosts.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: Space.x4),
-                child: Text('No hosts found yet.'),
+                child: Text('No devices found yet.'),
               ),
             for (final h in s.hosts) _HostRow(service: h),
           ] else
@@ -62,7 +62,7 @@ class ServicesList extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await core.wakeService(s.id);
-      showMessageOn(messenger, 'Asked ${machine.alias} to wake ${s.name}');
+      showMessageOn(messenger, '${machine.alias} is waking ${s.name}');
     } catch (e) {
       showMessageOn(messenger, errorText(e));
     }

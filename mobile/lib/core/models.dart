@@ -173,6 +173,7 @@ class Machine {
     this.terminalBlocked = Blocked.none,
     this.filesBlocked = Blocked.none,
     this.shared = false,
+    this.teamOwned = false,
     this.services = const [],
     this.udpPorts = const [],
     this.lanServices = const [],
@@ -204,6 +205,7 @@ class Machine {
     terminalBlocked: Blocked.parse(j['terminalBlocked']),
     filesBlocked: Blocked.parse(j['filesBlocked']),
     shared: j['shared'] == true,
+    teamOwned: j['teamOwned'] == true,
     services: [
       for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
     ],
@@ -262,6 +264,9 @@ class Machine {
   final Blocked terminalBlocked;
   final Blocked filesBlocked;
   final bool shared;
+
+  /// A team owns it: the workspace's team.
+  final bool teamOwned;
 
   /// Published ports, by port.
   final List<MachineService> services;

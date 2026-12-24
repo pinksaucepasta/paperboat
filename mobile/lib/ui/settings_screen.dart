@@ -107,7 +107,7 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'Text size, theme, bell, volume keys and extra keys',
                 onTap: () => _push(context, const TerminalSettingsScreen()),
               ),
-              const SectionHeader('Files'),
+              const SectionHeader('File transfers'),
               const _SaveFolderRow(),
               if (models.files.transferMode != null)
                 RadioGroup<TransferMode>(

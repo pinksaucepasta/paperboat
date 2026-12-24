@@ -42,6 +42,10 @@ StateText tunnelState(String state, String status) => switch (state) {
     'region_down' => ('Region is down', Tone.warn),
     'address_pending' => ('Checking the server’s address', Tone.idle),
     'owner_disconnected' => ('Machine disconnected', Tone.warn),
+    // A temporary tunnel's own states.
+    'starting' => ('Starting', Tone.idle),
+    'origin_unavailable' => ('App not responding', Tone.warn),
+    'edge_trouble' => ('Edge trouble', Tone.warn),
     'custom_domain_required' => ('Needs a domain', Tone.warn),
     'expired' || 'tunnel_expired' => ('Ended', Tone.idle),
     _ => ('Not ready', Tone.warn),
@@ -167,7 +171,7 @@ class TunnelsList extends StatelessWidget {
           ? 'No ended tunnels'
           : machine == null
           ? 'No tunnels yet. Create one from a computer or the console.'
-          : 'This machine has no tunnels.',
+          : 'No tunnels yet',
       kept: (filter) =>
           core.keptTunnels(machineId: machine?.id, ended: filter == 'ended'),
       fetch: (q, filter, next) => core.tunnelsList(

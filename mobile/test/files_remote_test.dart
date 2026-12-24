@@ -342,7 +342,7 @@ void main() {
 
     await pickAction(tester, 'backup.tar', 'Share link…');
     await tester.tap(find.text('Only me'));
-    await tester.tap(find.text('8 hours'));
+    await tester.tap(find.text('In 8 hours'));
     await tester.tap(find.text('Create link'));
     await settle(tester);
     expect(core.calls, contains('machines.inboxShare m1 f1 private 8'));
@@ -386,7 +386,7 @@ void main() {
       final now = DateTime.utc(2026, 12, 21, 12);
       expect(
         expiryText(now.add(const Duration(hours: 3)), now),
-        'expires in 3 h',
+        'expires in 3 hours',
       );
       expect(
         expiryText(now.add(const Duration(hours: 30)), now),

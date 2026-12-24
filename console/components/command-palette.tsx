@@ -29,7 +29,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
-import { toast } from "sonner"
 import { setWorkspace } from "@/lib/workspace"
 import { useDebounced } from "@/hooks/use-debounced"
 import {
@@ -41,7 +40,7 @@ import {
   workspacesQuery,
   type Machine,
 } from "@/lib/api"
-import { copyText, copyWithToast } from "@/lib/clipboard"
+import { copyWithToast } from "@/lib/clipboard"
 import { phoneAddress } from "@/lib/machine-addresses"
 import { useMachineDomains } from "@/lib/machine-domains"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
@@ -113,7 +112,7 @@ const pages = [
 type Mode = "all" | "terminal" | "scan" | "exit" | "copy" | "workspace"
 const placeholders: Record<Mode, string> = {
   all: "Search or run a command",
-  terminal: "Open a terminal on…",
+  terminal: "New terminal on…",
   scan: "Scan the network of…",
   exit: "Exit node on…",
   copy: "Copy the address of…",
@@ -236,10 +235,7 @@ function Palette({
   const domain = useMachineDomains().at(-1)
   const copy = (item: Copyable) => {
     onClose()
-    if (item.label) return void copyWithToast(item.address ?? "", item.label)
-    void copyText(item.address ?? "").then((done) =>
-      done ? toast.success(`Copied ${item.address}`) : toast.error("Couldn’t copy", { description: item.address }),
-    )
+    void copyWithToast(item.address ?? "", item.label ?? "Address")
   }
   const start = (next: Dialog, draft?: PublishDraft) => {
     onClose()

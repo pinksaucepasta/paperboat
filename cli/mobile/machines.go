@@ -410,6 +410,7 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),
 		"filesBlocked":    blocked(m, m.Capabilities.FileReceive, "files"),
 		"canManage":       m.CanManage,
+		"teamOwned":       m.OwnerTeamID != "",
 		"deviceType":      m.DeviceType, "deviceTypeDetected": m.DeviceTypeDetected, "deviceTypeOverride": m.DeviceTypeOverride,
 	}
 	if addr, ok := deviceAddress(m.AssignedIP); ok {

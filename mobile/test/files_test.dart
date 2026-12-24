@@ -50,7 +50,7 @@ void main() {
     await openFiles(tester);
     expect(find.text('report.pdf'), findsOneWidget);
     expect(
-      find.text('1.5 KB · 5 min ago · from nas · only in Paperboat'),
+      find.text('1.5 KB · 5 minutes ago · from nas · only in Paperboat'),
       findsOneWidget,
     );
 
@@ -72,7 +72,7 @@ void main() {
     await openFiles(tester);
     expect(find.text('13 files'), findsOneWidget);
     await tester.enterText(
-      find.widgetWithText(TextField, 'Search received files'),
+      find.widgetWithText(TextField, 'Search files'),
       'report',
     );
     await settle(tester);
@@ -80,11 +80,11 @@ void main() {
     expect(find.text('log-0.txt'), findsNothing);
     expect(find.text('Showing 1 of 13 files'), findsOneWidget);
     await tester.enterText(
-      find.widgetWithText(TextField, 'Search received files'),
+      find.widgetWithText(TextField, 'Search files'),
       'zzz',
     );
     await settle(tester);
-    expect(find.text('No files match this search'), findsOneWidget);
+    expect(find.text('No files match “zzz”'), findsOneWidget);
   });
 
   testWidgets(
@@ -103,7 +103,7 @@ void main() {
       await tester.tap(find.byTooltip('Actions for photo.jpg'));
       await settle(tester);
       expect(find.text('Save to phone'), findsNothing);
-      await tester.tap(find.text('Delete file'));
+      await tester.tap(find.text('Delete'));
       await settle(tester);
       expect(
         find.text('Deleted photo.jpg from Downloads/Paperboat'),
@@ -180,7 +180,7 @@ void main() {
       await settle(tester);
       expect(find.text('nas'), findsOneWidget);
       expect(find.text('Pixel'), findsOneWidget);
-      expect(find.text('Closed · last seen 2 h ago'), findsOneWidget);
+      expect(find.text('Last seen 2 hours ago'), findsOneWidget);
       for (final (name, open) in [('Pixel', true), ('Tablet', false)]) {
         final dot = find.descendant(
           of: find.ancestor(of: find.text(name), matching: find.byType(Row)),
@@ -252,7 +252,7 @@ void main() {
     expect(find.text('Send photo.jpg to'), findsOneWidget);
     expect(find.text('nas'), findsOneWidget);
     expect(find.text('laptop'), findsOneWidget);
-    expect(find.text('Last seen 3 h ago'), findsOneWidget);
+    expect(find.text('Last seen 3 hours ago'), findsOneWidget);
 
     await tester.tap(find.text('nas'));
     await settle(tester);
@@ -284,7 +284,7 @@ void main() {
 
     core.emit(TransferEvent(transfer(TransferPhase.cancelled)));
     await settle(tester);
-    expect(find.text('To nas · Cancelled'), findsOneWidget);
+    expect(find.text('To nas · Canceled'), findsOneWidget);
     await tester.tap(find.byTooltip('Retry transfer'));
     await settle(tester);
     expect(core.calls, contains('files.retry t1'));
@@ -359,7 +359,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Actions for report.pdf'));
     await settle(tester);
-    await tester.tap(find.text('Delete file'));
+    await tester.tap(find.text('Delete'));
     await settle(tester);
     expect(find.text('Deleted report.pdf'), findsOneWidget);
     expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
@@ -381,7 +381,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Actions for report.pdf'));
     await settle(tester);
-    await tester.tap(find.text('Delete file'));
+    await tester.tap(find.text('Delete'));
     await settle(tester);
     await tester.pump(const Duration(seconds: 6));
     await settle(tester);

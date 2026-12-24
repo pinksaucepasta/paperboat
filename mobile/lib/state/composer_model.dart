@@ -215,7 +215,7 @@ class ComposerModel extends ChangeNotifier {
           d
             ..transferId = null
             ..wantsEnter = null
-            ..error = t.message ?? 'The upload was cancelled.';
+            ..error = t.message ?? 'The upload was canceled.';
         case _:
           d.error = null;
       }

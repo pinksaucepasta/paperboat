@@ -21,12 +21,12 @@ Future<void> showMachineDetails(BuildContext context, Machine machine) {
     listenable: Listenable.merge([models.machines, models.vpn]),
     details: (sheet) {
       final m = models.machines.byId(machine.id) ?? machine;
-      return [_Title(m.alias), ..._details(sheet, m, models.vpn.state)];
+      final team = models.workspace.current?.name;
+      return _details(sheet, m, models.vpn.state, team);
     },
   );
 }
 
-/// The name heads the list and not the sheet, whose title is fixed: a rename shows at once.
 Future<void> _showDetails(
   BuildContext context, {
   required Listenable listenable,
@@ -50,14 +50,27 @@ String machineOs(Machine m) => [
   if ((m.phone?.osVersion ?? '').isNotEmpty) m.phone!.osVersion,
 ].join(' ');
 
-List<Widget> _details(BuildContext context, Machine m, VpnState vpn) {
+List<Widget> _details(
+  BuildContext context,
+  Machine m,
+  VpnState vpn,
+  String? team,
+) {
   final vpnOn = vpn.phase == VpnPhase.on;
   final now = DateTime.now();
   final os = machineOs(m);
   final phone = phoneMark(vpnOn: vpnOn);
   return [
+    _Field('Name', m.alias),
     _Field('Status', machineStatus(m, now), dot: m.online),
-    _Field('Owner', m.shared ? 'Shared with you' : 'You'),
+    _Field(
+      'Owner',
+      m.teamOwned
+          ? team ?? 'Your team'
+          : m.shared
+          ? 'Shared with you'
+          : 'You',
+    ),
     if (m.dnsName != null)
       CopyRow(
         label: 'Address',
@@ -79,8 +92,13 @@ List<Widget> _details(BuildContext context, Machine m, VpnState vpn) {
     if ((m.phone?.model ?? '').isNotEmpty) _Field('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),
     if (m.workspaceRoot != null)
-      CopyRow(label: 'Workspace', value: m.workspaceRoot!),
+      CopyRow(label: 'Folder', value: m.workspaceRoot!),
     if (m.enrolledAt != null) _Field('Added', relativeTime(m.enrolledAt!, now)),
+    if (m.online || m.lastSeenAt != null)
+      _Field(
+        'Last seen',
+        m.online ? 'Connected' : relativeTime(m.lastSeenAt!, now),
+      ),
     if (m.tags.isNotEmpty) _Field('Tags', m.tags.join(', ')),
     CopyRow(label: 'Machine ID', value: m.id),
     if (m.publicIdentityKey != null)
@@ -100,21 +118,6 @@ List<Widget> _details(BuildContext context, Machine m, VpnState vpn) {
         ),
     ],
   ];
-}
-
-class _Title extends StatelessWidget {
-  const _Title(this.name);
-
-  final String name;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x2),
-    child: Semantics(
-      header: true,
-      child: Text(name, style: Theme.of(context).textTheme.titleMedium),
-    ),
-  );
 }
 
 class _Field extends StatelessWidget {
