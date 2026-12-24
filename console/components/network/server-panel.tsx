@@ -14,6 +14,7 @@ import {
   type Server,
 } from "@/lib/network"
 import { useNow } from "@/lib/use-now"
+import { CommandBlock } from "@/components/command-block"
 import { CopyRow } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
@@ -23,6 +24,7 @@ import { ServerRuns, useOutage } from "@/components/network/server-runs"
 import { serverState } from "@/components/network/server-table"
 import { PanelSection } from "@/components/services/panel-section"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -37,7 +39,7 @@ export function ServerPanel({
   server: Server
   servers: Server[]
   workspace: Workspace | undefined
-  onRemoved: () => void
+  onRemoved: (name: string) => void
 }) {
   const queryClient = useQueryClient()
   const manage = managesWorkspace(workspace)
@@ -78,7 +80,7 @@ export function ServerPanel({
         open={removing}
         onOpenChange={setRemoving}
         title={`Remove ${server.name}?`}
-        description={`${lost ? `${lost} ` : ""}It stops at once. To delete Paperboat from it, run “sudo pbh uninstall --remove-data --confirm-remove-data” there.`}
+        description={`${lost ? `${lost} ` : ""}It stops at once.`}
         action="Remove server"
         pending="Removing…"
         confirmName={server.name}
@@ -86,12 +88,24 @@ export function ServerPanel({
           mutationFn: () => removeServer(server),
           onSuccess: async () => {
             await refreshNetwork(queryClient)
-            toast.success(`${server.name} removed`)
-            onRemoved()
+            onRemoved(server.name)
           },
         }}
       />
     </>
+  )
+}
+
+/** After Remove: what deletes Paperboat from the server itself, kept on screen until closed. */
+export function RemovedServerDialog({ name, onClose }: { name: string; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="gap-4 sm:max-w-md">
+        <DialogTitle>{name} removed</DialogTitle>
+        <p className="text-sm text-muted-foreground">To delete Paperboat from it, run this on the server:</p>
+        <CommandBlock command="sudo pbh uninstall --remove-data" />
+      </DialogContent>
+    </Dialog>
   )
 }
 

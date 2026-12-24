@@ -7,7 +7,7 @@ import { regionsQuery, regionState, regionStateLabel, scopeOf, serversQuery, typ
 import { useShellState } from "@/lib/use-shell-state"
 import { AddServerDialog } from "@/components/network/add-server-dialog"
 import { RemoveRegionAction, RenameRegionDialog } from "@/components/network/region-dialogs"
-import { ServerPanel } from "@/components/network/server-panel"
+import { RemovedServerDialog, ServerPanel } from "@/components/network/server-panel"
 import { ServerTable } from "@/components/network/server-table"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
@@ -27,6 +27,7 @@ export function RegionPage({ id }: { id?: string }) {
   const manage = managesWorkspace(workspace)
   const [dialog, setDialog] = useShellState<"rename" | "remove" | "add" | undefined>("network/region-page.tsx:dialog")
   const [open, setOpen] = useShellState("network/region-page.tsx:server", "")
+  const [removed, setRemoved] = useShellState("network/region-page.tsx:removed", "")
   const enabled = Boolean(workspace) && id !== undefined
   const regions = useApiQuery({ ...regionsQuery(scope), enabled })
   const all = useApiQuery({ ...serversQuery(scope), enabled })
@@ -134,11 +135,15 @@ export function RegionPage({ id }: { id?: string }) {
               server={selected}
               servers={all.data ?? []}
               workspace={workspace}
-              onRemoved={() => setOpen("")}
+              onRemoved={(name) => {
+                setOpen("")
+                setRemoved(name)
+              }}
             />
           )}
         </SheetContent>
       </Sheet>
+      {removed && <RemovedServerDialog name={removed} onClose={() => setRemoved("")} />}
       {region && dialog === "rename" && (
         <RenameRegionDialog scope={scope} region={region} onClose={() => setDialog(undefined)} />
       )}
