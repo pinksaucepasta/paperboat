@@ -364,7 +364,7 @@ func printServerDone(out io.Writer, in serverInstall) {
 	}
 	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\n", c.APIHost(), c.Email)
 	if !in.databaseHere {
-		fmt.Fprintln(out, "Have the database backed up where it runs: pbh does not do it. Your keys and settings are stored in it, locked.")
+		fmt.Fprintln(out, "Have the database backed up where it runs: pbh does not do it.")
 	}
 	if c.TLS == containers.TLSInternal {
 		// Only the CA certificate (public) is printed or copied, never the proxy's key.

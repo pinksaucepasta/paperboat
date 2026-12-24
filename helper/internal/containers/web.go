@@ -47,6 +47,9 @@ func (c ServerConfig) webParts(dir string) []webPart {
 func (c ServerConfig) ConsoleHost() string { return "app." + c.Domain }
 func (c ServerConfig) AdminHost() string   { return "admin." + c.Domain }
 
+// FilesHost is the name of the file storage pbh runs.
+func (c ServerConfig) FilesHost() string { return "files." + c.Domain }
+
 func webContainer(owner, role string, slot int) string {
 	return serverContainer(owner, role+"-"+string(rune('a'+slot)))
 }
@@ -192,11 +195,15 @@ func (c ServerConfig) ProbePath(host string) string {
 	return "/healthz"
 }
 
-// webSites are the pages' sites in the proxy's configuration.
+// webSites are the sites of the pages and the file storage in the proxy's configuration.
 func webSites(c ServerConfig, dir string, web map[string]string) string {
 	var out strings.Builder
 	for _, p := range c.webParts(dir) {
 		fmt.Fprintf(&out, "%s {\n\treverse_proxy %s {\n\t\tstream_close_delay 10m\n\t}\n}\n", p.host, web[p.role])
+	}
+	if c.Storage {
+		// The name is part of what a request is signed with, and Caddy keeps it. /healthz is no file: a path starts with the bucket.
+		fmt.Fprintf(&out, "%s {\n\trespond /healthz 200\n\treverse_proxy %s\n}\n", c.FilesHost(), storageS3)
 	}
 	return out.String()
 }

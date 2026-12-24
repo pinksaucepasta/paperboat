@@ -195,4 +195,62 @@ for path in "$state" "$settings" /usr/local/lib/paperboat-selfhost /usr/local/bi
   sudo test ! -e "$path" || fail "$path is still there"
 done
 [ -z "$(docker ps -aqf name=paperboat-pbh-)$(docker volume ls -qf name=paperboat-pbh-)" ] || fail "containers or volumes are still there"
+[ ! -e /var/lib/paperboat/backup ] || sudo test ! -e /var/lib/paperboat/backup/keys.json || fail "the backup keys are still there"
+
+# From here on pbh runs the database too, backs it up, takes it back in time, and brings it back on a machine that has nothing.
+settle() { sudo install -D -m 0755 "$work/pbh" /usr/local/lib/paperboat-selfhost/pbh; sudo install -m 0644 "$work/images.json" /usr/local/lib/paperboat-selfhost/images.json
+  sudo install -m 0755 "$work/pbh" /usr/local/bin/pbh; }
+sql() { sudo runuser -u postgres -- psql -X -Atq -v ON_ERROR_STOP=1 -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -d paperboat -c "$1"; }
+people() { sql "select string_agg(id, ',' order by id) from paperboat.users where id like 'test-%'"; }
+person() { sql "insert into paperboat.users(id, workos_subject, primary_email, status) values ('$1', 'sub_$1', '$1@example.test', 'active')"; }
+sudo mkdir -p /srv/pb-backups
+printf 'PAPERBOAT_BACKUP_TO_TYPE=disk\nPAPERBOAT_BACKUP_TO_DIR=/srv/pb-backups\n' | sudo install -m 0600 /dev/stdin /root/place.env
+
+step "the database on this machine, with backups"
+docker rm -f pb-test-postgres >/dev/null
+settle
+sudo install -d -m 0755 /etc/paperboat
+sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
+PAPERBOAT_PARTS=server,database
+PAPERBOAT_SERVER_IMAGE=$image
+PAPERBOAT_REGISTRY_USER=reader
+PAPERBOAT_REGISTRY_TOKEN_FILE=/root/registry-token
+PAPERBOAT_DOMAIN=$domain
+PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
+PAPERBOAT_OPERATOR_EMAIL=ops@example.test
+PAPERBOAT_BACKUP_SCHEDULE=daily
+PAPERBOAT_BACKUP_ANY_SECOND=true
+$(sudo cat /root/place.env)
+SETTINGS
+echo registry-token | sudo install -m 0600 /dev/stdin /root/registry-token
+pbh apply --tls internal >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/applied"; fail "pbh apply"; }
+answers || fail "the server does not answer"
+grep -o 'pbrk-[a-z0-9-]*' "$work/applied" | sudo install -m 0600 /dev/stdin /root/recovery-key
+sudo test -s /root/recovery-key || fail "no recovery key was shown"
+pbh apply >"$work/applied" 2>&1
+! grep -q pbrk- "$work/applied" || fail "the recovery key is shown again"
+
+step "back in time"
+person test-early
+sleep 2; moment=$(date '+%F %T'); sleep 2
+person test-late
+sudo pbh restore --to "$moment" --yes
+answers || fail "the server does not answer after going back"
+[ "$(people)" = test-early ] || fail "after going back there are: $(people)"
+
+step "a new machine"
+person test-after
+sql 'select pg_switch_wal()' >/dev/null
+sudo runuser -u postgres -- pgbackrest --stanza=paperboat --log-level-console=error check
+made=$(sudo sha256sum "$state/server/data/session_keys")
+pbh uninstall --remove-data --confirm-remove-data
+sudo rm -f /root/registry-token
+settle
+sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key --tls internal
+answers || fail "the restored server does not answer"
+[ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"
+[ "$(sudo sha256sum "$state/server/data/session_keys")" = "$made" ] || fail "the server's keys are not the old ones"
+pbh apply # the settings and the file they name came back
+pbh uninstall --remove-data --confirm-remove-data
+sudo test ! -e "$state" || fail "$state is still there"
 echo "one machine: PASS"

@@ -123,7 +123,8 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		{"Which company", "ENTER"}, {"Cloudflare: API", "hidden-wrong"}, {"Cloudflare: Second", ""}, // refused by the company: asked again
 		{"Which company", "ENTER"}, {"Cloudflare: API", "hidden-key"}, {"Cloudflare: Second", ""},
 		{"Your e-mail", "you@example.com"},
-		{"Where should", "some"}, {"The database on", "no"}, {"The watcher", "no"}, {"The console", "yes"}, {"The admin", "yes"}, {"Tunnels", "no"},
+		{"Where should", "some"}, {"The database on", "no"}, {"The file storage", "no"}, {"The watcher", "no"}, {"The console", "yes"}, {"The admin", "yes"}, {"Tunnels", "no"},
+		{"Address of your S3", "s3.example.com"}, {"Region of", "eu"}, {"Name of the bucket", "boat"}, {"Access key", "hidden-id"}, {"Secret access", "hidden-secret"}, {"Does it want", "ENTER"},
 		{"How is your database", "nonsense"}, {"How is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
 		{"Do you have a mail", "no"},
 		{"This is what", "parts"}, {"Where should", "all"}, // the database comes here too, so its backups are asked
@@ -139,7 +140,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		t.Errorf("left %v, tried %d keys, last at %q", a.given, a.tested, a.company)
 	}
 	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com",
-		"PAPERBOAT_PARTS": "database,server,console,admin,node,watcher", "PAPERBOAT_DATABASE_DSN": "", "PAPERBOAT_SMTP_HOST": "",
+		"PAPERBOAT_PARTS": "database,storage,server,console,admin,node,watcher", "PAPERBOAT_STORAGE_ENDPOINT": "", "PAPERBOAT_DATABASE_DSN": "", "PAPERBOAT_SMTP_HOST": "",
 		"PAPERBOAT_BACKUP_SCHEDULE": "daily", "PAPERBOAT_BACKUP_ANY_SECOND": "true", "PAPERBOAT_BACKUP_KEEP_DAYS": "28", "PAPERBOAT_BACKUP_TO_DIR": "/mnt/nas"} {
 		if got := file.Get(name); got != want {
 			t.Errorf("%s is %q, not %q", name, got, want)
@@ -157,7 +158,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 }
 
 func TestSetupStopsAtADomainNobodyServes(t *testing.T) {
-	file, _ := settings.Parse("")
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server")
 	a := &answers{t: t, given: [][2]string{{"Which domain", "boat.nowhere.test"}}}
 	if _, err := a.asker().setup(t.Context(), file); err == nil || !strings.Contains(err.Error(), "boat.nowhere.test") {
 		t.Fatal(err)

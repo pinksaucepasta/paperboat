@@ -435,10 +435,28 @@ func (r *restore) start(ctx context.Context, bundle database.Bundle, file *setti
 	if err := bundle.Write(filepath.Dir(settingsPath), r.dir); err != nil {
 		return withMessage(err.Error(), err)
 	}
+	if err := r.waitForFiles(file); err != nil {
+		return err
+	}
 	if err := takeRelease(ctx, r.dir, bundle.Release, r.out); err != nil {
 		return withMessage("version "+bundle.Release+", which made this backup, could not be installed: "+err.Error(), err)
 	}
 	return runApply(ctx, r.out, append([]string{"--restoring"}, r.flags()...)...)
+}
+
+// waitForFiles gives the owner the chance to put the old storage folder back before anything uses the new one.
+func (r *restore) waitForFiles(file *settings.File) error {
+	if !storageIn(file) {
+		return nil
+	}
+	folder := containers.StorageFolder(r.dir)
+	if !r.interactive {
+		fmt.Fprintf(r.out, "The files are not in the backup. If you kept the old machine's folder, stop Paperboat and put it at %s.\n", folder)
+		return nil
+	}
+	_, err := r.ask.choose("Do you have the old machine's files?", "Copy its folder "+folder+" to the same place here now, then go on. Without it, recordings and other files show as missing.", "go",
+		[]selector.Item{{ID: "go", Title: "Go on"}})
+	return err
 }
 
 // newAddress: the old machine's address is wrong here.

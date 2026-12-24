@@ -122,7 +122,7 @@ func (a asker) place(ctx context.Context, file *settings.File, try func(context.
 			return err
 		}
 		for _, field := range fieldsOf(kind) {
-			if err := a.placeField(file, field); err != nil {
+			if err := a.field(file, installation.BackupToPrefix, field, ""); err != nil {
 				return err
 			}
 		}
@@ -146,8 +146,9 @@ func (a asker) place(ctx context.Context, file *settings.File, try func(context.
 	}
 }
 
-func (a asker) placeField(file *settings.File, field database.PlaceField) error {
-	name := installation.BackupToPrefix + field.Name
+// field asks for one setting; about stands below the question when there is something to say.
+func (a asker) field(file *settings.File, prefix string, field database.PlaceField, about string) error {
+	name := prefix + field.Name
 	title := strings.TrimSuffix(field.Help, ".")
 	good := func(v string) error {
 		if field.Needed && strings.TrimSpace(v) == "" {
@@ -174,8 +175,7 @@ func (a asker) placeField(file *settings.File, field database.PlaceField) error 
 			now = ""
 		}
 		for {
-			about := ""
-			if now != "" {
+			if now != "" && about == "" {
 				about = "Leave it empty to keep the present one."
 			}
 			answer, err := a.secret(title, about)
@@ -190,8 +190,7 @@ func (a asker) placeField(file *settings.File, field database.PlaceField) error 
 			}
 		}
 	}
-	about := ""
-	if !field.Needed {
+	if !field.Needed && about == "" {
 		about = "Leave it empty if you do not need it."
 	}
 	answer, err := a.text(title, about, file.Get(name), good)

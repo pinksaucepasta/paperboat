@@ -146,6 +146,9 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 		defer cancel()
 		result = errors.Join(result, stopServerContainers(cleanup, s.owner, true))
 	}()
+	if c.Storage {
+		go s.keepStorage(ctx)
+	}
 	if kept, err := s.takeBack(ctx); err != nil {
 		return err
 	} else if kept {

@@ -333,7 +333,7 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 func runnable(parts []installation.Part, server bool) error {
 	can := []installation.Part{installation.Node, installation.Watcher, installation.Database}
 	if server {
-		can = append(can, installation.Server, installation.Console, installation.Admin)
+		can = append(can, installation.Storage, installation.Server, installation.Console, installation.Admin)
 	}
 	for _, part := range parts {
 		if !slices.Contains(can, part) {

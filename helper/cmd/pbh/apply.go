@@ -145,6 +145,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 	}
 	c.BehindEdge = slices.Contains(here, installation.Node)
+	c.Storage = slices.Contains(here, installation.Storage)
 	c.Domain, c.Email = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL")
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
@@ -193,6 +194,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	} else if certificates, err = databaseElsewhere(ctx, *dir, file, !*noService && (!*check || existing), extra); err != nil {
 		return err
 	}
+	if err := addStorage(*dir, c, file, *check, extra); err != nil {
+		return err
+	}
 	env, err := serverSettings(file, extra, containers.ServerSecretsDir(*dir), known)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
@@ -202,6 +206,12 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		return checkSettings(ctx, *dir, c, env, out)
 	}
 	return withSettings(ctx, *dir, file, func() error {
+		if c.Storage && !*noService {
+			fmt.Fprintln(out, "Starting the file storage.")
+			if err := containers.StartStorage(ctx, *dir); err != nil {
+				return withMessage("the file storage did not start: "+err.Error()+" (pbh logs storage)", err)
+			}
+		}
 		if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
 			upgrade: upgrade, restoring: *restoring, databaseHere: databaseIn(file), schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
 			return err
@@ -277,6 +287,39 @@ func addDNS(file *settings.File, extra map[string]string) error {
 		return err
 	}
 	extra["PAPERBOAT_CERTIFICATES_DNS_PROVIDER"], extra["PAPERBOAT_CERTIFICATES_DNS_SETTINGS"] = name, string(key)
+	return nil
+}
+
+// addStorage gives the server the place of its files: the storage pbh runs here, or the owner's own S3.
+func addStorage(dir string, c containers.ServerConfig, file *settings.File, check bool, extra map[string]string) error {
+	for _, s := range file.All() {
+		name := strings.TrimSuffix(s.Name, "_FILE")
+		if !strings.HasPrefix(name, installation.StorageToS3Prefix) {
+			continue
+		}
+		if !containers.KnownStorageSetting(name) {
+			return commandError(fmt.Sprintf("%s: line %d: there is no setting %s", settingsPath, s.Line, s.Name))
+		}
+		if c.Storage {
+			return commandError(fmt.Sprintf("%s: %s names the file storage on this machine and %s another one: take one of them out", settingsPath, installation.PartsHere, s.Name))
+		}
+	}
+	if !c.Storage {
+		own, err := containers.OwnStorage(file.Value)
+		if err != nil {
+			return commandError(settingsPath + ": " + err.Error())
+		}
+		maps.Copy(extra, own)
+		return nil
+	}
+	if _, err := os.Stat(containers.StorageFolder(dir)); check && err != nil {
+		return nil // it is made when it is set up
+	}
+	keys, err := containers.PrepareStorage(dir)
+	if err != nil {
+		return err
+	}
+	maps.Copy(extra, keys.ServerSettings(c.FilesHost()))
 	return nil
 }
 
