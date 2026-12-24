@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
+	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 )
 
 // drainFixture adds a managed edge node in a new region and gives it one machine holding a live carrier.
