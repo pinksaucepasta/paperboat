@@ -29,7 +29,7 @@ func TestRenewalMessageSaysUntilWhenItWorks(t *testing.T) {
 
 func TestLostVerificationMessageNamesTheRecord(t *testing.T) {
 	link := "https://console.example.test/network/domains?workspace=personal#domains"
-	m := lostMessage(testMail, "owner@example.test", "dev.example.com", "_acme-challenge.dev.example.com", "dev.example.com.0123.challenges.example.test", link, false)
+	m := lostMessage(mailtest.Policy, "owner@example.test", "dev.example.com", "_acme-challenge.dev.example.com", "dev.example.com.0123.challenges.example.test", link, false)
 	mailtest.Check(t, "lost", m, link, "_acme-challenge.dev.example.com", "dev.example.com.0123.challenges.example.test", "are not served until it is back")
 }
 
@@ -59,6 +59,8 @@ func TestALostVerificationRecordIsMailedOncePerLossOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A verified domain left behind would be due for a certificate in the next test's pass.
+	t.Cleanup(func() { exec(`UPDATE paperboat.workspace_domains SET ownership_state='failed' WHERE id=$1`, view.ID) })
 	record, down := "", false
 	worker, err := NewWorker(database, cfg, WorkerConfig{Mail: testMail, Lookup: func(_ context.Context, name string, qtype uint16) ([]string, error) {
 		if name != "_acme-challenge."+hostname || qtype != dns.TypeCNAME {
