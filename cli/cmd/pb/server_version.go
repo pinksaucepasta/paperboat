@@ -278,7 +278,7 @@ func finishUpdate(command *cobra.Command, op adminapi.Op, response adminapi.Resp
 	if json.Unmarshal(response.Result, &outcome) != nil || outcome.Result != "restarting" || json.Unmarshal(response.Result, &result) != nil {
 		return printUpdateResult(command, op, response)
 	}
-	end, _ := updateStep(command, "Updating Paperboat from "+outcome.From+" to "+outcome.To+"...", "Connections come back in a few seconds. Terminals keep running.")
+	end, _ := updateStep(command, "Updating Paperboat from "+outcome.From+" to "+outcome.To+"...", "Connections come back in a few seconds. Terminals, tunnels and private access to this computer keep running.")
 	confirmed, err := waitStarted(command.Context(), outcome.To, outcome.At)
 	end(err == nil)
 	if err == nil && !confirmed {

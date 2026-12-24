@@ -121,6 +121,7 @@ func (s *syncBuffer) menuCount(t *testing.T) int {
 
 // feedFake is every outside effect of the feed, recorded.
 type feedFake struct {
+	cuts         string
 	mu           sync.Mutex
 	version      string // what paperboatd reports as its version
 	loginUser    string
@@ -232,6 +233,7 @@ func (f *feedFake) pbRuns() [][]string {
 
 func (f *feedFake) deps() trayFeedDeps {
 	return trayFeedDeps{
+		cuts:  func(context.Context) string { return f.cuts },
 		admin: f.admin,
 		terminal: func(argv []string) error {
 			f.mu.Lock()
@@ -463,6 +465,20 @@ func TestTrayFeedUpdateRunsUpdateNowAndShowsUpdatingWhileItRuns(t *testing.T) {
 	}
 	if d := fake.deadline(adminapi.OpUpdateNow); d <= trayActionTimeout || d > trayUpdateTimeout {
 		t.Fatalf("update-now deadline %v, want the update bound %v", d, trayUpdateTimeout)
+	}
+}
+
+// An update that ends connections from this computer says so first; the second click goes ahead.
+func TestTrayFeedUpdateSaysWhatItEndsFirst(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	fake.cuts = "This ends 1 pb ssh connection from this computer."
+	f.do(t.Context(), tray.ActionUpdate)
+	if note := oneNotification(t, out); note.Title != "Update now?" || note.Body != "This ends 1 pb ssh connection from this computer. Choose Update again to go ahead." || len(fake.ops()) != 0 {
+		t.Fatalf("notification %+v, operations %v", note, fake.ops())
+	}
+	f.do(t.Context(), tray.ActionUpdate)
+	if got := fake.ops(); !slices.Contains(got, adminapi.OpUpdateNow) {
+		t.Fatalf("the second click did not update: %v", got)
 	}
 }
 

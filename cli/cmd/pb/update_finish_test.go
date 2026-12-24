@@ -92,7 +92,7 @@ func TestUpdateStopsWaitingDuringTheCheckWhenThePersonLeaves(t *testing.T) {
 
 	err := finishUpdate(command, adminapi.OpUpdateNow, adminapi.Response{Result: json.RawMessage(`{"result":"restarting","from":"1","to":"2","at":"2026-12-24T09:59:00Z"}`)})
 
-	want := "Updating Paperboat from 1 to 2... Connections come back in a few seconds. Terminals keep running.\n" +
+	want := "Updating Paperboat from 1 to 2... Connections come back in a few seconds. Terminals, tunnels and private access to this computer keep running.\n" +
 		"Everything works again. Checking the new version for a minute... You can close this. If it fails, Paperboat goes back to 1 by itself.\n"
 	if err != nil || progress.String() != want || !strings.Contains(out.String(), "its check goes on") {
 		t.Fatalf("err=%v progress=%q out=%q", err, progress.String(), out.String())

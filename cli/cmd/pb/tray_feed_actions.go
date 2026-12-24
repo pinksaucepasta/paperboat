@@ -86,6 +86,25 @@ func trayFailureTitle(id string) string {
 	return "Paperboat couldn't do that"
 }
 
+// trayCutsAgreed is how long a second click on Update counts as the answer to what the first one said.
+const trayCutsAgreed = 2 * time.Minute
+
+// askedAboutCuts answers a click on Update that would end connections with what it ends (updateCuts, as `pb update` asks);
+// a second click within trayCutsAgreed goes ahead.
+func (f *trayFeed) askedAboutCuts(ctx context.Context) bool {
+	text := f.deps.cuts(ctx)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	agreed := f.deps.now().Sub(f.cutsTold) < trayCutsAgreed
+	f.cutsTold = time.Time{}
+	if text == "" || agreed {
+		return false
+	}
+	f.cutsTold = f.deps.now()
+	f.notify("Update now?", text+" Choose Update again to go ahead.", "")
+	return true
+}
+
 func (f *trayFeed) act(ctx context.Context, id, target string) error {
 	switch id {
 	case tray.ActionConnect, tray.ActionDisconnect:
@@ -95,6 +114,9 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		}
 		return f.admin(ctx, adminapi.Request{Op: op}, trayActionTimeout)
 	case tray.ActionUpdate:
+		if f.askedAboutCuts(ctx) {
+			return nil
+		}
 		f.update(func(s *tray.State) { s.Updating = true })
 		defer f.update(func(s *tray.State) { s.Updating = false })
 		return f.admin(ctx, adminapi.Request{Op: adminapi.OpUpdateNow}, trayUpdateTimeout)
