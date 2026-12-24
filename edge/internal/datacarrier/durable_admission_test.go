@@ -8,7 +8,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -209,6 +211,56 @@ func TestDurableAdmissionFenceIsPerAssignment(t *testing.T) {
 		t.Fatalf("older replay of the same assignment: %v, want conflict", err)
 	} else if !strings.Contains(err.Error(), "assignment assignment_connector of route route_1 is at generation 6, held 7") {
 		t.Fatalf("the conflict does not name the assignment and both generations: %v", err)
+	}
+}
+
+// An admission the registry cannot take costs only its own route: the others are installed, one no longer listed ends, and
+// what is held of the bad one's assignment stays.
+func TestOneBadDurableAdmissionCostsOnlyItself(t *testing.T) {
+	key := func(seed byte) (string, string) {
+		public := ed25519.PublicKey(slices.Repeat([]byte{seed}, ed25519.PublicKeySize))
+		thumbprint, err := connectorprotocol.IdentityThumbprint(public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base64.RawURLEncoding.EncodeToString(public), thumbprint
+	}
+	of := func(host, route string, generation uint64) DurableAdmission {
+		public, thumbprint := key(1)
+		return DurableAdmission{Identity: Identity{AccountID: "account_1", HostID: host, TunnelID: "tunnel_1", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, Generation: 1},
+			EdgeNodeID: "edge_1", EdgeProcessEpoch: "_epoch123", AssignmentID: "assignment_" + route, RouteID: route, AssignmentGeneration: generation, RouteGeneration: 1,
+			ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", MachineIdentityPublicKey: public, MachineIdentityThumbprint: thumbprint, State: "active"}
+	}
+	registry, err := NewDurableAdmissionRegistry(DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "_epoch123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := registry.Replace([]DurableAdmission{of("host_1", "route_older", 7), of("host_1", "route_gone", 1), of("host_1", "route_good", 1)}, now); err != nil {
+		t.Fatal(err)
+	}
+	invalid := of("host_1", "route_invalid", 1)
+	invalid.ConfigContentHash = "sha256:0123"
+	twice := of("host_1", "route_twice", 1)
+	twice.AssignmentID = "assignment_other"
+	otherKey := of("host_2", "route_key_2", 1)
+	otherKey.MachineIdentityPublicKey, otherKey.MachineIdentityThumbprint = key(2)
+	err = registry.Replace([]DurableAdmission{of("host_1", "route_older", 6), invalid, of("host_1", "route_twice", 1), twice,
+		of("host_2", "route_key_1", 1), otherKey, of("host_1", "route_good", 2), of("host_3", "route_new", 1)}, now)
+	var left *AdmissionsLeftOut
+	if !errors.As(err, &left) {
+		t.Fatalf("error = %v, want the admissions left out", err)
+	}
+	slices.Sort(left.RouteIDs)
+	if got := slices.Compact(left.RouteIDs); !slices.Equal(got, []string{"route_invalid", "route_key_1", "route_key_2", "route_older", "route_twice"}) {
+		t.Fatalf("left out %v", got)
+	}
+	held := make(map[string]uint64)
+	for _, a := range registry.Snapshot() {
+		held[a.RouteID] = a.AssignmentGeneration
+	}
+	if want := map[string]uint64{"route_older": 7, "route_good": 2, "route_new": 1}; !maps.Equal(held, want) {
+		t.Fatalf("held %v, want %v", held, want)
 	}
 }
 

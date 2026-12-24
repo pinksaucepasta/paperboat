@@ -63,9 +63,9 @@ func certificatePage(t *testing.T, messages ...tlscertwire.DistributionMessage) 
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(string(page)))}
 }
 
-// The server asks for a certificate this process does not hold to be activated. The start must fail, never go on without the
-// certificate, and its error must name the step and the reason: the log said only that some action failed.
-func TestARefusedCertificateStepEndsTheStartAndIsNamed(t *testing.T) {
+// The server asks for a certificate this process does not hold to be activated. It is told that this failed, the
+// error names the step and the reason, and the edge starts: only that certificate is missing.
+func TestARefusedCertificateStepIsNamedAndTheEdgeStarts(t *testing.T) {
 	now := time.Now().UTC()
 	message := tlscertwire.DistributionMessage{Version: 1, Action: "activate", CertificateID: "certificate_1", AccountID: "account_1", TunnelID: "tunnel_1",
 		DomainID: "domain_1", Hostname: "a.example.test", DomainGeneration: 1, CertificateGeneration: 1, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_0001",
@@ -84,12 +84,14 @@ func TestARefusedCertificateStepEndsTheStartAndIsNamed(t *testing.T) {
 		err := json.NewDecoder(r.Body).Decode(&ack)
 		return &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}, Body: http.NoBody}, err
 	})
-	err = worker.Start(t.Context())
-	if !errors.Is(err, ErrCertificateWorkerAction) || !strings.HasPrefix(err.Error(), "certificate step refused: activate: generation_conflict\n") {
+	if err := worker.Start(t.Context()); err != nil {
 		t.Fatalf("start = %v", err)
 	}
 	if ack.Status != "failed" || ack.Code != "generation_conflict" {
 		t.Fatalf("the server was told %q %q", ack.Status, ack.Code)
+	}
+	if err := worker.reconcile(t.Context()); !errors.Is(err, ErrCertificateWorkerAction) || !strings.HasPrefix(err.Error(), "certificate step refused: activate: generation_conflict\n") {
+		t.Fatalf("the refused step is not named: %v", err)
 	}
 }
 

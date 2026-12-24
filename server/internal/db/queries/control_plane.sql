@@ -918,34 +918,6 @@ SELECT * FROM control_connector_generations
 WHERE environment_id = sqlc.arg(environment_id) AND connector_id = sqlc.arg(connector_id)
 FOR UPDATE;
 
--- name: ListControlRoutesForNode :many
-SELECT r.id AS route_id, r.desired_revision AS route_revision, r.environment_id, c.connector_id,
-       c.generation AS connector_generation, c.edge_node_id, r.kind, r.public_host,
-       r.target_host, r.target_port,
-       CASE
-         WHEN r.applied_revision = r.desired_revision
-          AND r.applied_node_id = c.edge_node_id
-          AND r.applied_generation = c.generation
-         THEN 'ready'::text
-         ELSE 'pending'::text
-       END AS route_state,
-       CASE
-         WHEN r.applied_revision = r.desired_revision
-          AND r.applied_node_id = c.edge_node_id
-          AND r.applied_generation = c.generation
-         THEN ''::text
-         ELSE 'route_not_applied'::text
-       END AS route_reason
-FROM control_routes r
-JOIN control_connector_generations c ON c.environment_id = r.environment_id AND c.connector_id = r.connector_id
-JOIN user_machines m ON m.id = c.machine_id AND m.environment_id = c.environment_id
-WHERE c.edge_node_id = sqlc.arg(edge_node_id)
-  AND r.kind <> 'runtime_https_wss'
-  AND r.desired_state IN ('attached','replacing')
-  AND c.state IN ('pending','admitted')
-  AND m.revoked_at IS NULL AND m.deleted_at IS NULL
-ORDER BY r.id;
-
 -- name: HeartbeatControlTunnelNode :one
 UPDATE control_tunnel_nodes
 SET state = CASE WHEN state = 'offline' THEN 'offline' WHEN sqlc.arg(draining)::boolean THEN 'draining' WHEN state = 'registered' AND sqlc.arg(ready)::boolean THEN 'ready' ELSE state END,
@@ -1194,22 +1166,6 @@ RETURNING *;
 -- name: CreateControlRoute :one
 INSERT INTO control_routes (id, environment_id, connector_id, kind, public_host, target_host, target_port)
 VALUES (sqlc.arg(id), sqlc.arg(environment_id), sqlc.arg(connector_id), sqlc.arg(kind), sqlc.arg(public_host), sqlc.arg(target_host), sqlc.arg(target_port))
-RETURNING *;
-
--- name: ApplyControlRouteObservation :one
-UPDATE control_routes
-SET applied_revision = sqlc.arg(route_revision), applied_node_id = sqlc.arg(edge_node_id),
-    applied_generation = sqlc.arg(connector_generation), version = version + 1, updated_at = sqlc.arg(now)
-WHERE id = sqlc.arg(id) AND desired_revision = sqlc.arg(route_revision)
-  AND desired_state IN ('attached','replacing') AND applied_revision <= sqlc.arg(route_revision)
-  AND EXISTS (
-    SELECT 1 FROM control_connector_generations c
-    WHERE c.environment_id = control_routes.environment_id
-	  AND c.connector_id = control_routes.connector_id
-      AND c.edge_node_id = sqlc.arg(edge_node_id)
-      AND c.generation = sqlc.arg(connector_generation)
-      AND c.state IN ('pending','admitted')
-  )
 RETURNING *;
 
 -- name: ListDetachingControlRoutesForNode :many

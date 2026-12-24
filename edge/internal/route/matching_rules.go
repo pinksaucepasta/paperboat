@@ -250,22 +250,3 @@ func pathMatches(prefix, requestPath string) bool {
 	}
 	return requestPath == prefix || strings.HasPrefix(requestPath, prefix+"/")
 }
-
-func attachmentToRule(a Attachment) RouteRule {
-	generation := a.ConfigGeneration
-	if generation == 0 {
-		generation = a.Generation
-	}
-	matchType := a.MatchType
-	hostname := a.Host
-	wildcardSuffix := a.WildcardSuffix
-	if matchType == "" {
-		matchType = MatchExact
-	}
-	if matchType == MatchOneLabelWildcard && wildcardSuffix == "" {
-		wildcardSuffix = strings.TrimPrefix(hostname, "*.")
-		hostname = ""
-	}
-	state := a.State
-	return RouteRule{ID: a.ID, Revision: a.Revision, Generation: generation, Environment: a.Environment, Node: a.Node, Kind: a.Kind, MatchType: matchType, Hostname: hostname, WildcardSuffix: wildcardSuffix, PathPrefix: a.PathPrefix, Priority: a.Priority, Target: a.Target, Protocol: a.Protocol, OriginScheme: a.OriginScheme, PreserveHost: a.PreserveHost, HostOverride: a.HostOverride, DesiredState: a.DesiredState, ObservedState: state, Reason: a.Reason}
-}

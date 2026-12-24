@@ -4758,7 +4758,6 @@ observation_generation
 observation_limit
 observation_seq
 observation_unavailable
-observe
 observe_remote
 observed_at
 observed_capabilities
@@ -8260,6 +8259,7 @@ tunnel_cleanup
 tunnel_config_generations
 tunnel_config_snapshot
 tunnel_conflict
+tunnel_connections_left_out
 tunnel_create
 tunnel_create_failed
 tunnel_create_partial

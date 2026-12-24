@@ -13,7 +13,6 @@ import (
 	"reflect"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -440,11 +439,8 @@ type RouteWorker struct {
 	// Quiet, when set, reports a process that is not the reporting one (control.HTTPClient.Silent): its reconcile
 	// failures are not reported.
 	Quiet func() bool
-	// Registry owns the canonical durable HTTP generation. Legacy helper and
-	// retained temporary tunnel assignments use LegacyRegistry so a successful empty
-	// canonical snapshot cannot erase their independent ownership.
+	// Registry owns the canonical durable HTTP generation.
 	Registry                   *route.Registry
-	LegacyRegistry             *route.Registry
 	Source                     control.RouteSource
 	Observer                   control.RouteObserver
 	InvalidateIngressAuthority func()
@@ -868,10 +864,13 @@ func (w *RouteWorker) reconcileAccessor(ctx context.Context) error {
 		if len(leftOut) != 0 && len(mapped) == 0 {
 			return cause // not one bad entry (this node's clock or carrier certificate): what the edge holds stays
 		}
-		w.refused.report(ctx, w.Reporter, "tunnel_admission", "private_connections_left_out", leftOut, cause)
-		if err = w.AccessorAdmissions.Replace(mapped, time.Now().UTC()); err != nil {
+		var refused *datacarrier.AdmissionsLeftOut
+		if err = w.AccessorAdmissions.Replace(mapped, time.Now().UTC()); errors.As(err, &refused) {
+			leftOut, cause = append(leftOut, refused.RouteIDs...), errors.Join(cause, err)
+		} else if err != nil {
 			return err
 		}
+		w.refused.report(ctx, w.Reporter, "tunnel_admission", "private_connections_left_out", leftOut, cause)
 		w.noteAdmitted(false, true)
 	}
 	return nil
@@ -968,7 +967,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 			published[assignment.AssignmentID] = true
 		}
 		for _, assignment := range desired {
-			if isCanonicalAssignment(assignment) && assignment.State == "draining" && !published[assignment.AssignmentID] {
+			if assignment.State == "draining" && !published[assignment.AssignmentID] {
 				w.canonicalPendingDetached = mergeCanonicalAssignments(w.canonicalPendingDetached, []control.RouteAssignment{assignment})
 			}
 		}
@@ -998,7 +997,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 			if admissionErr != nil {
 				return admissionErr
 			}
-			if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+			if err := w.admit(ctx, admissions); err != nil {
 				return err
 			}
 			w.canonicalPendingAdmissions = true
@@ -1067,7 +1066,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 				if admissionErr != nil {
 					return admissionErr
 				}
-				if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+				if err := w.admit(ctx, admissions); err != nil {
 					return err
 				}
 				w.canonicalPendingAdmissions = true
@@ -1106,7 +1105,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 			if activeAdmissionErr != nil {
 				return activeAdmissionErr
 			}
-			if err := w.DurableAdmissions.Replace(activeAdmissions, time.Now().UTC()); err != nil {
+			if err := w.admit(ctx, activeAdmissions); err != nil {
 				return err
 			}
 			w.canonicalPendingAdmissions = len(probeFailures) != 0
@@ -1138,7 +1137,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 					if admissionErr != nil {
 						return admissionErr
 					}
-					if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+					if err := w.admit(ctx, admissions); err != nil {
 						return err
 					}
 					w.canonicalPendingAdmissions = true
@@ -1150,7 +1149,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 				if admissionErr != nil {
 					return admissionErr
 				}
-				if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+				if err := w.admit(ctx, admissions); err != nil {
 					return err
 				}
 			}
@@ -1173,46 +1172,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 			}
 		}
 	}
-
-	// A process-fenced canonical snapshot may contain the retained legacy
-	// control_routes projection as well. Keep that projection in its own
-	// registry and report its observations independently; canonical activation
-	// above must never replace or erase it. For a legacy-only response, desired
-	// is unchanged and this remains the original atomic replacement path.
-	legacyDesired := desired
-	if canonical {
-		legacyDesired = make([]control.RouteAssignment, 0, len(desired))
-		for _, assignment := range desired {
-			if !isCanonicalAssignment(assignment) {
-				legacyDesired = append(legacyDesired, assignment)
-			}
-		}
-	}
-	legacyRegistry := w.LegacyRegistry
-	if legacyRegistry == nil {
-		legacyRegistry = w.Registry
-	}
-	attachments := make([]route.Attachment, 0, len(legacyDesired))
-	for _, assignment := range legacyDesired {
-		if assignment.NodeID != w.NodeID {
-			return route.ErrInvalid
-		}
-		attachments = append(attachments, route.Attachment{ID: assignment.RouteID, Revision: assignment.Revision, Environment: assignment.Environment, Node: assignment.NodeID, Generation: assignment.Generation, Kind: route.Kind(assignment.Kind), Host: assignment.PublicHost, Target: net.JoinHostPort(assignment.TargetHost, strconv.Itoa(int(assignment.TargetPort))), State: assignment.RouteState, Reason: assignment.RouteReason})
-	}
-	if err := legacyRegistry.Replace(attachments); err != nil {
-		return err
-	}
-	if w.Observer == nil {
-		return nil
-	}
-	if len(legacyDesired) == 0 {
-		return nil
-	}
-	observations := make([]control.RouteObservation, 0, len(legacyDesired))
-	for _, assignment := range legacyDesired {
-		observations = append(observations, control.RouteObservation{RouteID: assignment.RouteID, RouteRevision: int64(assignment.Revision), EdgeNodeID: assignment.NodeID, ConnectorGeneration: int64(assignment.Generation)})
-	}
-	return w.Observer.ObserveRoutes(ctx, w.NodeID, observations)
+	return nil
 }
 
 // selectCanonicalAssignments returns the rows of desired this edge can act on and, of those, the serving set. A row that
@@ -1222,12 +1182,6 @@ func selectCanonicalAssignments(desired []control.RouteAssignment, nodeID, proce
 	selected := make(map[string]control.RouteAssignment)
 	contradicting := make(map[string]bool)
 	for _, assignment := range desired {
-		if !isCanonicalAssignment(assignment) {
-			// The control endpoint may return legacy helper rows alongside
-			// canonical durable assignments. They belong to the legacy owner.
-			usable = append(usable, assignment)
-			continue
-		}
 		if validateCanonicalAssignment(assignment, nodeID, processEpoch) != nil || !withdrawnAssignment(assignment) && !matcherTakes(assignment) {
 			refused = append(refused, assignment)
 			continue
@@ -1256,7 +1210,7 @@ func selectCanonicalAssignments(desired []control.RouteAssignment, nodeID, proce
 		policies[key] = assignment
 	}
 	usable = slices.DeleteFunc(usable, func(a control.RouteAssignment) bool {
-		out := isCanonicalAssignment(a) && !withdrawnAssignment(a) && contradicting[canonicalPolicyRouteKey(a)]
+		out := !withdrawnAssignment(a) && contradicting[canonicalPolicyRouteKey(a)]
 		if out {
 			refused = append(refused, a)
 		}
@@ -1658,6 +1612,21 @@ func canonicalPendingAdmissionAssignments(candidate, previous, desired []control
 // replacedWorkerGrace is how long the worker an update replaced gets new streams next to its successor, from when the edge
 // first saw both. The server authorizes its carrier as long (runtimeattachment.previousCarrierGrace).
 const replacedWorkerGrace = 30 * time.Second
+
+// admit installs the admissions of the tunnels' connections. One the registry cannot take is reported and costs only its
+// own route.
+func (w *RouteWorker) admit(ctx context.Context, admissions []datacarrier.DurableAdmission) error {
+	err := w.DurableAdmissions.Replace(admissions, time.Now().UTC())
+	var refused *datacarrier.AdmissionsLeftOut
+	var routes []string
+	if errors.As(err, &refused) {
+		routes = refused.RouteIDs
+	} else if err != nil {
+		return err
+	}
+	w.refused.report(ctx, w.Reporter, "tunnel_admission", "tunnel_connections_left_out", routes, err)
+	return nil
+}
 
 // pendingAdmissions admits the candidates and the previous assignments still needed next to them; a replaced worker's
 // only until its grace ends, however often the candidate is retried.
@@ -2138,7 +2107,7 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 	if err != nil {
 		return err
 	}
-	if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+	if err := w.admit(ctx, admissions); err != nil {
 		return err
 	}
 	w.canonicalPendingAdmissions = true

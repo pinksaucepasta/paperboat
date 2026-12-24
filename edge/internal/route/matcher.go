@@ -831,7 +831,7 @@ func normalizeRule(generation uint64, rule RouteRule) (RouteRule, error) {
 	if rule.Generation != generation {
 		return RouteRule{}, ErrInvalid
 	}
-	if rule.Kind != HelperHTTPSWSS && rule.Kind != TunnelHTTPSWSS {
+	if rule.Kind != TunnelHTTPSWSS {
 		return RouteRule{}, ErrInvalid
 	}
 	matchType := strings.ToLower(strings.TrimSpace(rule.MatchType))
@@ -850,7 +850,7 @@ func normalizeRule(generation uint64, rule RouteRule) (RouteRule, error) {
 		if err != nil || host == "" || net.ParseIP(host) != nil {
 			return RouteRule{}, ErrInvalid
 		}
-		if matchType == MatchManagedExact && rule.Kind == TunnelHTTPSWSS && !ValidTunnelHostname(host) {
+		if matchType == MatchManagedExact && !ValidTunnelHostname(host) {
 			return RouteRule{}, ErrInvalid
 		}
 		rule.Hostname, rule.WildcardSuffix = host, ""
@@ -908,23 +908,10 @@ func normalizeRule(generation uint64, rule RouteRule) (RouteRule, error) {
 	if rule.Target == "" || strings.ContainsAny(rule.Target, "\r\n\x00") {
 		return RouteRule{}, ErrInvalid
 	}
-	if rule.Kind == TunnelHTTPSWSS {
-		// Durable tunnel assignments carry an opaque route binding. The edge
-		// must resolve it through an authenticated datacarrier, so never parse
-		// or dial Target as an origin address here.
-		if strings.ContainsAny(rule.Target, " \t?#") {
-			return RouteRule{}, ErrInvalid
-		}
-		return rule, nil
-	}
-	if rule.OriginScheme == "unix" {
-		if !strings.HasPrefix(rule.Target, "/") || strings.ContainsAny(rule.Target, "?#") {
-			return RouteRule{}, ErrInvalid
-		}
-	} else if rule.OriginScheme != "" {
-		if _, _, err := net.SplitHostPort(rule.Target); err != nil {
-			return RouteRule{}, ErrInvalid
-		}
+	// Tunnel assignments carry an opaque route binding. The edge must resolve it through an authenticated
+	// datacarrier, so never parse or dial Target as an origin address here.
+	if strings.ContainsAny(rule.Target, " \t?#") {
+		return RouteRule{}, ErrInvalid
 	}
 	return rule, nil
 }

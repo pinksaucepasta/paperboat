@@ -45,7 +45,7 @@ func startProbeRetryWorker(t *testing.T, carrier *lateServingCarrier, wake, tunn
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry := route.NewRegistry("")
+	registry := route.NewRegistry()
 	state := node.New("edge_1")
 	state.MarkReady()
 	worker := &RouteWorker{

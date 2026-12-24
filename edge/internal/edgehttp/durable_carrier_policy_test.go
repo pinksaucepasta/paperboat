@@ -27,7 +27,7 @@ func TestGatewayDispatchesDurableRouteToCanonicalCarrier(t *testing.T) {
 }
 
 func testGatewayDispatchesDurableRoute(t *testing.T, host string) {
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	rule := route.RouteRule{
 		ID:                         "route_durable_01",
 		Revision:                   1,
@@ -162,7 +162,7 @@ func TestDurableIngressRequiresExactRoutePolicyModeAndGeneration(t *testing.T) {
 }
 
 func TestConfiguredRoutesRejectUnownedManagedHostBeforeLegacyFallback(t *testing.T) {
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	rule := route.RouteRule{ID: "route_owned_01", Revision: 1, Kind: route.TunnelHTTPSWSS, MatchType: route.MatchExact, Hostname: "owned.customer.test", PathPrefix: "/", Target: "route_owned_01", Protocol: "http", AccountID: "account_01", HostID: "host_01", TunnelID: "tunnel_01", ConnectorID: "connector_01", ConnectorSessionID: "session_01", ConnectorProcessGeneration: 1, ConfigGeneration: 1, ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Node: "edge_01", EdgeProcessEpoch: "epoch_0001", EdgeFailureDomain: "region_01", AssignmentID: "assignment_01", AssignmentGeneration: 1, ObservedState: "ready"}
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)

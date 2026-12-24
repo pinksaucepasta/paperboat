@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -283,6 +286,7 @@ func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
 	sort.Slice(decisions, func(i, j int) bool { return decisions[i].Binding.ListenerID < decisions[j].Binding.ListenerID })
 	desired := make(map[string]connectorprotocol.IngressDecision)
 	ports := make(map[uint16]string)
+	conflicting := make(map[string]bool) // listeners that share a port, or have two
 	for _, d := range decisions {
 		if d.Binding.Protocol != "tcp" || d.Binding.Audience != "public" || d.Validate(time.Now().UTC()) != nil || !p.entry(d.Binding.Entry) {
 			continue
@@ -293,19 +297,28 @@ func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
 			}
 			continue
 		}
-		if existing, ok := ports[d.Binding.PublicPort]; ok && existing != d.Binding.ListenerID {
-			p.withdrawDecisionListeners()
-			return errors.New("conflicting public TCP listener authority")
+		id := d.Binding.ListenerID
+		if holder, ok := ports[d.Binding.PublicPort]; ok && holder != id {
+			conflicting[holder], conflicting[id] = true, true
+			continue
 		}
-		ports[d.Binding.PublicPort] = d.Binding.ListenerID
-		if prior, ok := desired[d.Binding.ListenerID]; ok && (prior.Binding.PublicPort != d.Binding.PublicPort || prior.Binding.Protocol != d.Binding.Protocol) {
-			p.withdrawDecisionListeners()
-			return errors.New("conflicting public listener authority")
+		ports[d.Binding.PublicPort] = id
+		current, ok := desired[id]
+		if ok && current.Binding.PublicPort != d.Binding.PublicPort {
+			conflicting[id] = true
+			continue
 		}
-
-		if current, ok := desired[d.Binding.ListenerID]; !ok || d.AssignmentGeneration > current.AssignmentGeneration {
-			desired[d.Binding.ListenerID] = d
+		if !ok || d.AssignmentGeneration > current.AssignmentGeneration {
+			desired[id] = d
 		}
+	}
+	failures := []error{udpErr}
+	if len(conflicting) != 0 {
+		// Which of them is right cannot be told, so none of them gets a port. The others keep theirs.
+		maps.DeleteFunc(desired, func(id string, _ connectorprotocol.IngressDecision) bool { return conflicting[id] })
+		maps.DeleteFunc(ports, func(_ uint16, id string) bool { return conflicting[id] })
+		ids := slices.Sorted(maps.Keys(conflicting))
+		failures = append(failures, fmt.Errorf("conflicting public TCP listener authority: %d listeners: %s", len(ids), strings.Join(ids[:min(len(ids), 8)], ", ")))
 	}
 	wanted := p.forwardedPorts(ports)
 	p.mu.Lock()
@@ -332,7 +345,8 @@ func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
 	for id, decision := range desired {
 		listener, listenErr := p.cfg.Listen("tcp", net.JoinHostPort(p.cfg.ListenHost, strconv.Itoa(int(decision.Binding.PublicPort))))
 		if listenErr != nil {
-			return fmt.Errorf("bind public TCP port %d: %w", decision.Binding.PublicPort, listenErr)
+			failures = append(failures, fmt.Errorf("bind public TCP port %d: %w", decision.Binding.PublicPort, listenErr))
+			continue
 		}
 		listenerCtx, cancel := context.WithCancel(p.ctx)
 		live := &publicTCPListener{listener: listener, decision: decision, cancel: cancel, done: make(chan struct{})}
@@ -340,7 +354,7 @@ func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
 		p.streams.Add(1)
 		go p.accept(listenerCtx, live)
 	}
-	return errors.Join(udpErr, p.bindForwardPorts(wanted))
+	return errors.Join(append(failures, p.bindForwardPorts(wanted))...)
 }
 
 // forwardedPorts are the public ports to listen on only to forward: the ones of this edge's region that the peer directory

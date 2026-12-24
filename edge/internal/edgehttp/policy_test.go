@@ -78,7 +78,7 @@ func TestRouteKindMustMatchTypedDomain(t *testing.T) {
 }
 
 func TestPrivateDurableRouteRejectsPublicBrowserProof(t *testing.T) {
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	rule := route.RouteRule{
 		ID: "route_private_01", Revision: 1, Generation: 1,
 		RouteID: "route_private_01", RouteGeneration: 1,
@@ -120,7 +120,7 @@ func TestPrivateDurableRouteRejectsPublicBrowserProof(t *testing.T) {
 }
 
 func TestPrivateDurableRouteAcceptsOnlyInternalCarrierToken(t *testing.T) {
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	rule := route.RouteRule{
 		ID: "route_private_01", Revision: 1, RouteID: "route_private_01", RouteGeneration: 1, Generation: 1,
 		AssignmentID: "operation_1", AssignmentGeneration: 5, ResourceKind: "tunnel", SessionGeneration: 4, AccountID: "account_1", HostID: "machine_1", TunnelID: "tunnel_1", ConnectorID: "connector_1", ConnectorSessionID: "session_1", ConnectorProcessGeneration: 2, ConfigGeneration: 3, Node: "edge_1", EdgeProcessEpoch: "epoch_1",
@@ -486,7 +486,7 @@ func policyRouteRule(id, host, matchType, pathPrefix string, priority int) route
 }
 
 func TestPolicyUsesGenerationMatcherAndReplacesUntrustedForwarding(t *testing.T) {
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	rules := []route.RouteRule{
 		policyRouteRule("wild", "example.test", route.MatchOneLabelWildcard, "/", 100),
 		policyRouteRule("exact", "app.example.test", route.MatchExact, "/", 100),
@@ -545,7 +545,7 @@ func TestPolicyUsesGenerationMatcherAndReplacesUntrustedForwarding(t *testing.T)
 }
 
 func TestPolicyAppliesExplicitHostOverrideOnly(t *testing.T) {
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	rule := policyRouteRule("override", "public.example.test", route.MatchExact, "/", 1)
 	rule.HostOverride = "origin.internal:8443"
 	activate := func() {
@@ -573,7 +573,7 @@ func TestPolicyAppliesExplicitHostOverrideOnly(t *testing.T) {
 }
 
 func TestPolicyGenerationHandoffDrainsActiveRequest(t *testing.T) {
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	oldRule := policyRouteRule("old", "app.example.test", route.MatchExact, "/", 1)
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{oldRule}, func(context.Context, []route.RouteRule) error { return nil }, time.Second); err != nil {
 		t.Fatal(err)
@@ -646,7 +646,7 @@ func TestPolicyGenerationHandoffDrainsActiveRequest(t *testing.T) {
 }
 
 func TestPolicyFenceClosesOnlyAffectedHTTPStreams(t *testing.T) {
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	affected := policyRouteRule("affected", "affected.example.test", route.MatchExact, "/", 1)
 	affected.RouteID, affected.AccountID, affected.TunnelID = "route_affected", "account_1", "tunnel_1"
 	unaffected := policyRouteRule("unaffected", "unaffected.example.test", route.MatchExact, "/", 1)

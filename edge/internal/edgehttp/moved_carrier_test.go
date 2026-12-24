@@ -135,7 +135,7 @@ func TestDurableTunnelMovesWithItsOwnCarrier(t *testing.T) {
 	if err := registry.AttachReplica(other, "key", "thumb", replicaState(replicaRule(), other.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	if err := routes.ApplyGeneration(t.Context(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}

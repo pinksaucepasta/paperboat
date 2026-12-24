@@ -73,7 +73,7 @@ func testPrivateDurableGrantReachesTLSHTTPIngress(t *testing.T, afterExpiry bool
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	if err = routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}

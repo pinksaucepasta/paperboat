@@ -5,11 +5,14 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -375,4 +378,55 @@ func TestMaintenanceClosesPublicPorts(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Two listeners that claim one port, a listener with two ports and a port that cannot be opened cost only themselves.
+func TestAConflictingPublicPortCostsOnlyItself(t *testing.T) {
+	first := edgeports.PublicTCPMin
+	authority := &publicTCPAuthorityFixture{}
+	authority.set(publicTCPListenerDecision(first, "listener_held"), publicTCPListenerDecision(first+1, "listener_z"))
+	routes, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	refuse := false
+	manager, err := NewPublicTCPListeners(PublicTCPListenerConfig{ListenHost: "127.0.0.1", Authority: authority, Routes: routes, Interval: time.Hour,
+		Listen: func(string, string) (net.Listener, error) {
+			if refuse {
+				refuse = false
+				return nil, syscall.EACCES
+			}
+			return net.Listen("tcp", "127.0.0.1:0")
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = manager.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Shutdown(context.Background())
+	held := func() (ids []string) {
+		manager.mu.Lock()
+		defer manager.mu.Unlock()
+		return slices.Sorted(maps.Keys(manager.listeners))
+	}
+	if got := held(); !slices.Equal(got, []string{"listener_held", "listener_z"}) {
+		t.Fatalf("listeners at the start: %v", got)
+	}
+	authority.set(publicTCPListenerDecision(first, "listener_held"), publicTCPListenerDecision(first+1, "listener_z"), publicTCPListenerDecision(first+1, "listener_a"),
+		publicTCPListenerDecision(first+2, "listener_two"), publicTCPListenerDecision(first+3, "listener_two"), publicTCPListenerDecision(first+4, "listener_new"))
+	if err = manager.reconcile(t.Context()); err == nil || !strings.Contains(err.Error(), "listener_a, listener_two, listener_z") {
+		t.Fatalf("the conflict is not named: %v", err)
+	}
+	if got := held(); !slices.Equal(got, []string{"listener_held", "listener_new"}) {
+		t.Fatalf("listeners next to the conflicts: %v", got)
+	}
+	authority.set(publicTCPListenerDecision(first, "listener_held"), publicTCPListenerDecision(first+1, "listener_b"), publicTCPListenerDecision(first+2, "listener_c"))
+	refuse = true
+	if err = manager.reconcile(t.Context()); !errors.Is(err, syscall.EACCES) {
+		t.Fatalf("the port that cannot be opened is not named: %v", err)
+	}
+	if got := held(); len(got) != 2 {
+		t.Fatalf("listeners next to a port that cannot be opened: %v", got)
+	}
+	if err = manager.reconcile(t.Context()); err != nil || len(held()) != 3 {
+		t.Fatalf("listeners after the repair: %v, %v", held(), err)
+	}
 }

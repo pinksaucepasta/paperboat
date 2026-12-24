@@ -527,7 +527,7 @@ func temporaryTunnel(t testing.TB, server *datacarrier.Server, hostname, access 
 	if err := carriers.AttachReplica(server, "key", "thumb", replicaState(rule, id.Generation, rule.AssignmentID, "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	t.Cleanup(func() { _ = routes.Close() })
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)

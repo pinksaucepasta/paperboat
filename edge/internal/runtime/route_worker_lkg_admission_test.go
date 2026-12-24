@@ -26,7 +26,7 @@ func TestRouteWorkerRetainsLKGAdmissionUntilReplacementPromotion(t *testing.T) {
 	newAssignment.ConfigContentHash = "sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd"
 	newAssignment.State = "staged"
 
-	canonical := route.NewRegistry("")
+	canonical := route.NewRegistry()
 	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{
 		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1",
 	})
@@ -127,7 +127,7 @@ func TestRouteWorkerKeepsTheOldWorkersAdmissionUntilTheNextServes(t *testing.T) 
 	source := &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{old}, Complete: true, Canonical: true}}
 	var readyErr error
 	worker := &RouteWorker{
-		Registry: route.NewRegistry(""), Source: source, Observer: &appendRouteObserver{}, State: state,
+		Registry: route.NewRegistry(), Source: source, Observer: &appendRouteObserver{}, State: state,
 		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", Carrier: &workerCarrierProbe{},
 		DurableAdmissions: durable, Ready: func(context.Context, []route.RouteRule) error { return readyErr },
 		Pulse: make(chan time.Time), DrainTimeout: time.Second,

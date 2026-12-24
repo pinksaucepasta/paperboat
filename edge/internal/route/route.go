@@ -8,24 +8,19 @@ package route
 import (
 	"context"
 	"net"
-	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgeerrors"
 )
 
 var (
-	ErrConflict = edgeerrors.New(edgeerrors.CodeRouteConflict, "route conflicts with current ownership", "reconcile authoritative route ownership")
-	ErrInvalid  = edgeerrors.New(edgeerrors.CodeRouteInvalid, "route is invalid", "correct the route assignment")
-	ErrStale    = edgeerrors.New(edgeerrors.CodeRouteRevisionStale, "route revision is stale", "fetch the current route revision")
+	ErrInvalid = edgeerrors.New(edgeerrors.CodeRouteInvalid, "route is invalid", "correct the route assignment")
 )
 
 type Kind string
 
 const (
-	HelperHTTPSWSS Kind = "runtime_https_wss"
 	// TunnelHTTPSWSS is the web route of every tunnel. Its target is an opaque authenticated carrier binding,
 	// never a host-local origin address.
 	TunnelHTTPSWSS Kind = "tunnel_http_wss"
@@ -41,52 +36,22 @@ const (
 	TunnelPrivateTCP Kind = "tunnel_private_tcp"
 )
 
-type Attachment struct {
-	ID          string
-	Revision    uint64
-	Environment string
-	Node        string
-	Generation  uint64
-	// ConfigGeneration is the generation of the complete route configuration.
-	// Generation remains the legacy connector generation and is used as a
-	// fallback when ConfigGeneration is zero.
-	ConfigGeneration uint64
-	Kind             Kind
-	Host             string
-	Target           string
-	MatchType        string
-	WildcardSuffix   string
-	PathPrefix       string
-	Priority         int
-	Protocol         string
-	OriginScheme     string
-	PreserveHost     bool
-	HostOverride     string
-	DesiredState     string
-	State            string
-	Reason           string
-}
-
+// Registry is the edge's route table: the active complete generation of the server's routes.
 type Registry struct {
-	mu                sync.Mutex
-	runtimeBaseDomain string
-	byID              map[string]Attachment
-	byHost            map[string]string
-	changed           map[string]chan struct{}
-	matcher           *GenerationRegistry
+	matcher *GenerationRegistry
 }
 
-func NewRegistry(runtimeBaseDomain string) *Registry {
-	registry, _ := NewRegistryWithOptions(runtimeBaseDomain, GenerationRegistryOptions{})
+func NewRegistry() *Registry {
+	registry, _ := NewRegistryWithOptions(GenerationRegistryOptions{})
 	return registry
 }
 
-func NewRegistryWithOptions(runtimeBaseDomain string, options GenerationRegistryOptions) (*Registry, error) {
+func NewRegistryWithOptions(options GenerationRegistryOptions) (*Registry, error) {
 	matcher, err := NewGenerationRegistryWithOptions(options)
 	if err != nil {
 		return nil, err
 	}
-	return &Registry{runtimeBaseDomain: normalizeHost(runtimeBaseDomain), byID: make(map[string]Attachment), byHost: make(map[string]string), changed: make(map[string]chan struct{}), matcher: matcher}, nil
+	return &Registry{matcher: matcher}, nil
 }
 
 func normalizeHost(host string) string {
@@ -128,149 +93,23 @@ func ValidTunnelHostname(host string) bool {
 	return true
 }
 
-func (r *Registry) Attach(a Attachment) (Attachment, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	a.Host = normalizeHost(a.Host)
-	if a.ID == "" || a.Revision == 0 || a.Environment == "" || a.Node == "" || a.Generation == 0 || a.Host == "" || a.Target == "" || a.Kind != HelperHTTPSWSS {
-		return Attachment{}, ErrInvalid
-	}
-	prefix, matches := strings.CutSuffix(a.Host, "."+r.runtimeBaseDomain)
-	if r.runtimeBaseDomain == "" || !matches || prefix == "" || strings.Contains(prefix, ".") {
-		return Attachment{}, ErrInvalid
-	}
-	if current, ok := r.byID[a.ID]; ok {
-		if current == a {
-			return current, nil
-		}
-		if a.Revision < current.Revision || a.Revision == current.Revision && !sameRoute(current, a) {
-			return Attachment{}, ErrStale
-		}
-	}
-	if owner, ok := r.byHost[a.Host]; ok && owner != a.ID {
-		return Attachment{}, ErrConflict
-	}
-	if current, ok := r.byID[a.ID]; ok {
-		delete(r.byHost, current.Host)
-	}
-	r.byID[a.ID], r.byHost[a.Host] = a, a.ID
-	r.signalChangedLocked(a.Host)
-	return a, nil
-}
-
-func (r *Registry) Detach(id string, revision uint64) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	a, ok := r.byID[id]
-	if !ok {
-		return nil
-	}
-	if revision != a.Revision {
-		return ErrStale
-	}
-	delete(r.byID, id)
-	delete(r.byHost, a.Host)
-	r.signalChangedLocked(a.Host)
-	return nil
-}
-
-// Changed returns a host-scoped notification channel. The channel closes when
-// authoritative ownership for the host may have changed.
-func (r *Registry) Changed(host string) <-chan struct{} {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.changedLocked(normalizeHost(host))
-}
-
-func (r *Registry) changedLocked(host string) chan struct{} {
-	changed := r.changed[host]
-	if changed == nil {
-		changed = make(chan struct{})
-		r.changed[host] = changed
-	}
-	return changed
-}
-
-func (r *Registry) signalChangedLocked(host string) {
-	changed := r.changedLocked(host)
-	close(changed)
-	r.changed[host] = make(chan struct{})
-}
-
-func (r *Registry) Get(id string) (Attachment, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	a, ok := r.byID[id]
-	return a, ok
-}
-
-func (r *Registry) Owns(a Attachment) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	current, ok := r.byID[a.ID]
-	return ok && sameRoute(current, a)
-}
-
 func (r *Registry) RouteState(host string) (string, string, string, bool) {
-	if r.matcher != nil && r.matcher.HasActiveGeneration() {
-		return r.matcher.RouteState(host)
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	id, ok := r.byHost[normalizeHost(host)]
-	if !ok {
-		return "", "", "", false
-	}
-	a := r.byID[id]
-	return string(a.Kind), a.State, a.Reason, true
+	return r.matcher.RouteState(host)
 }
 
-// Match resolves a request against the active complete generation. Before a
-// complete generation has been promoted, it resolves the legacy attachment
-// snapshot so active connector routes remain available during reconciliation.
+// Match resolves a request against the active complete generation. Before the first one nothing matches.
 func (r *Registry) Match(host, requestPath string) (RouteMatch, error) {
-	if r.matcher != nil && r.matcher.HasActiveGeneration() {
-		return r.matcher.Match(host, requestPath)
-	}
-	r.mu.Lock()
-	attachments := make([]Attachment, 0, len(r.byID))
-	for _, attachment := range r.byID {
-		attachments = append(attachments, attachment)
-	}
-	r.mu.Unlock()
-	rules := make([]RouteRule, 0, len(attachments))
-	for _, attachment := range attachments {
-		rule := attachmentToRule(attachment)
-		normalized, err := normalizeRule(rule.Generation, rule)
-		if err != nil {
-			return RouteMatch{}, err
-		}
-		rules = append(rules, normalized)
-	}
-	host, err := normalizeMatchHost(host)
-	if err != nil {
+	if !r.matcher.HasActiveGeneration() {
 		return RouteMatch{}, ErrNoMatch
 	}
-	requestPath, err = normalizeRequestPath(requestPath)
-	if err != nil {
-		return RouteMatch{}, ErrNoMatch
-	}
-	rule, err := chooseRule(rules, host, requestPath)
-	if err != nil {
-		return RouteMatch{}, err
-	}
-	return RouteMatch{Rule: rule, Host: host, Path: requestPath, Generation: rule.Generation}, nil
+	return r.matcher.Match(host, requestPath)
 }
 
 func (r *Registry) Acquire(ctx context.Context, host, requestPath string) (*StreamLease, RouteMatch, error) {
-	if r.matcher != nil && r.matcher.HasActiveGeneration() {
-		return r.matcher.Acquire(ctx, host, requestPath)
+	if !r.matcher.HasActiveGeneration() {
+		return nil, RouteMatch{}, ErrNoMatch
 	}
-	match, err := r.Match(host, requestPath)
-	if err != nil {
-		return nil, RouteMatch{}, err
-	}
-	return newNoopStreamLease(ctx, match), match, nil
+	return r.matcher.Acquire(ctx, host, requestPath)
 }
 
 func (r *Registry) StageGeneration(generation uint64, rules []RouteRule) error {
@@ -321,7 +160,6 @@ func (r *Registry) CanonicalSnapshot() (uint64, []RouteRule, bool) {
 }
 
 // HTTPSRules returns current canonical assignments for a TLS hostname.
-// Legacy attachment membership cannot grant restricted carrier ownership.
 func (r *Registry) HTTPSRules(host string) []RouteRule {
 	if r == nil {
 		return nil
@@ -336,78 +174,6 @@ func (r *Registry) Close() error {
 	return r.matcher.Close()
 }
 
-func (r *Registry) Replace(attachments []Attachment) error {
-	next := NewRegistry(r.runtimeBaseDomain)
-	for _, attachment := range attachments {
-		if _, err := next.Attach(attachment); err != nil {
-			return err
-		}
-	}
-	r.mu.Lock()
-	for id, current := range r.byID {
-		if replacement, ok := next.byID[id]; ok {
-			if replacement.Revision < current.Revision || replacement.Revision == current.Revision && !sameRoute(current, replacement) {
-				r.mu.Unlock()
-				return ErrStale
-			}
-		}
-	}
-	changedHosts := make(map[string]struct{})
-	for host, id := range r.byHost {
-		nextID, ok := next.byHost[host]
-		if !ok || nextID != id || !sameRoute(r.byID[id], next.byID[nextID]) {
-			changedHosts[host] = struct{}{}
-		}
-	}
-	for host := range next.byHost {
-		if _, ok := r.byHost[host]; !ok {
-			changedHosts[host] = struct{}{}
-		}
-	}
-	r.byID, r.byHost = next.byID, next.byHost
-	for host := range changedHosts {
-		r.signalChangedLocked(host)
-	}
-	r.mu.Unlock()
-	return nil
-}
-
-func sameRoute(a, b Attachment) bool {
-	a.State, a.Reason = "", ""
-	b.State, b.Reason = "", ""
-	return a == b
-}
-
-func (r *Registry) Snapshot() []Attachment {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	result := make([]Attachment, 0, len(r.byID))
-	for _, attachment := range r.byID {
-		result = append(result, attachment)
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
-	return result
-}
-
 func (r *Registry) HasHTTPSHostname(host string) bool {
-	if r == nil {
-		return false
-	}
-	if r.matcher != nil && r.matcher.HasActiveGeneration() {
-		return r.matcher.HasHTTPSHostname(host)
-	}
-	host, err := normalizeMatchHost(host)
-	if err != nil {
-		return false
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, attachment := range r.byID {
-		rule := attachmentToRule(attachment)
-		normalized, err := normalizeRule(rule.Generation, rule)
-		if err == nil && httpsHostnameMatch(normalized, host) {
-			return true
-		}
-	}
-	return false
+	return r != nil && r.matcher.HasHTTPSHostname(host)
 }

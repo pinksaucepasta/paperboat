@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -386,10 +385,6 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	}
 	if _, err = database.Queries().GetActiveHelperRouteForEnvironment(ctx, env); err != nil {
 		t.Fatalf("browser route absent after real edge observation: %v", err)
-	}
-	legacyRows, err := database.Queries().ListControlRoutesForNode(ctx, sql.NullString{String: node, Valid: true})
-	if err != nil || len(legacyRows) != 0 {
-		t.Fatal("runtime route leaked through legacy edge projection")
 	}
 	var leaseSessionID string
 	if err := database.SQL().QueryRowContext(ctx, `SELECT lease_session_id FROM runtime_carrier_attachments WHERE route_id=$1 AND edge_node_id=$2`, route, node).Scan(&leaseSessionID); err != nil {

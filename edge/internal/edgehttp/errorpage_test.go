@@ -80,7 +80,7 @@ func TestEdgeHTTPHasNoPlainTextErrors(t *testing.T) {
 }
 
 func TestUnavailableRouteHostServesBrandedBadGateway(t *testing.T) {
-	routes := route.NewRegistry("runtime.example.test")
+	routes := route.NewRegistry()
 	unavailable := &route.UnavailableHosts{}
 	unavailable.Replace([]string{"down.tunnels.example.test"})
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
