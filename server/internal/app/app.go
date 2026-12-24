@@ -1140,11 +1140,10 @@ func New(opts Options) (*App, error) {
 	}), progress))
 	var everyServer []workers.Worker
 	for _, w := range parts.Workers {
-		observed := observedWorker(supportService, w.Name, w.worker(supportService), progress)
 		if w.EveryServer {
-			everyServer = append(everyServer, observed)
+			everyServer = append(everyServer, observedWorker(supportService, w.Name, w.worker(supportService), progress))
 		} else {
-			serverWorkers = append(serverWorkers, observed)
+			serverWorkers = append(serverWorkers, observedWorker(supportService, w.Name, w.worker(supportService), progress))
 		}
 	}
 	if teamInboxReceiptWorker != nil {
