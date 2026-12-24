@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { Name, Table } from "@/components/data-table"
@@ -162,6 +163,14 @@ function WaysDialog({ settings, ...control }: { settings: Settings } & DialogCon
       run={(h) => save({ ...rules, password: password === "on", second_factor_required: second === "required", session_days: Number(days) as Rules["session_days"] }, h)}
     >
       <ChoiceField label="Password" value={password} onChange={setPassword} options={optionsOf(onOff)} />
+      {rules.password && password === "off" && settings.password_only > 0 && (
+        <p className="text-sm">
+          {settings.password_only === 1 ? "1 person has no sign-in provider connected and could not sign in any more." : `${settings.password_only} people have no sign-in provider connected and could not sign in any more.`}{" "}
+          <Link className="underline underline-offset-4" href="/users?state=password_only">
+            Show them
+          </Link>
+        </p>
+      )}
       <ChoiceField label="Second factor" value={second} onChange={setSecond} options={optionsOf(factor)} hint="Admins always need one." />
       <ChoiceField label="Session length" value={days} onChange={setDays} options={optionsOf(sessions)} hint="Counts from the sign-in. The admin panel always asks again after 8 hours." />
     </ActionDialog>

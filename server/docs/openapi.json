@@ -46678,7 +46678,8 @@
               "enum": [
                 "active",
                 "banned",
-                "deleted"
+                "deleted",
+                "password_only"
               ],
               "description": "Without it: everything that is not gone."
             }
@@ -71493,7 +71494,8 @@
                       "required": [
                         "rules",
                         "your_address",
-                        "mail"
+                        "mail",
+                        "password_only"
                       ],
                       "properties": {
                         "rules": {
@@ -71505,6 +71507,11 @@
                         },
                         "mail": {
                           "type": "boolean"
+                        },
+                        "password_only": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them."
                         }
                       }
                     }
@@ -71539,7 +71546,7 @@
       "put": {
         "operationId": "put_v1_admin_settings_sign_in",
         "summary": "Change the sign-in rules",
-        "description": "Error codes: would_lock_you_out, last_admin_sign_in, everyone_joins_team, range_is_everyone, team_not_found.",
+        "description": "Error codes: would_lock_you_out, connect_provider_first (turning passwords off needs a provider on the own account), everyone_joins_team, range_is_everyone, team_not_found.",
         "security": [
           {
             "operatorCookie": [],
@@ -71607,7 +71614,8 @@
                       "required": [
                         "rules",
                         "your_address",
-                        "mail"
+                        "mail",
+                        "password_only"
                       ],
                       "properties": {
                         "rules": {
@@ -71619,6 +71627,11 @@
                         },
                         "mail": {
                           "type": "boolean"
+                        },
+                        "password_only": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them."
                         }
                       }
                     }

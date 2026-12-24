@@ -9883,7 +9883,7 @@ export interface paths {
         get: operations["get_v1_admin_settings_sign_in"];
         /**
          * Change the sign-in rules
-         * @description Error codes: would_lock_you_out, last_admin_sign_in, everyone_joins_team, range_is_everyone, team_not_found.
+         * @description Error codes: would_lock_you_out, connect_provider_first (turning passwords off needs a provider on the own account), everyone_joins_team, range_is_everyone, team_not_found.
          */
         put: operations["put_v1_admin_settings_sign_in"];
         post?: never;
@@ -29241,7 +29241,7 @@ export interface operations {
                 limit?: number;
                 after?: string;
                 q?: string;
-                state?: "active" | "banned" | "deleted";
+                state?: "active" | "banned" | "deleted" | "password_only";
                 plan?: "free" | "pro";
             };
             header?: never;
@@ -42010,6 +42010,8 @@ export interface operations {
                             rules: components["schemas"]["SignInRules"];
                             your_address: string;
                             mail: boolean;
+                            /** @description People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them. */
+                            password_only: number;
                         };
                     };
                 };
@@ -42054,6 +42056,8 @@ export interface operations {
                             rules: components["schemas"]["SignInRules"];
                             your_address: string;
                             mail: boolean;
+                            /** @description People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them. */
+                            password_only: number;
                         };
                     };
                 };

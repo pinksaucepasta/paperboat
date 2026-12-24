@@ -41,7 +41,7 @@ export default function UsersPage() {
         <ListToolbar
           search={{ value: typed, onChange: setQ, placeholder: "Search by name or email" }}
           filters={[
-            { key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { active: "Active", ...(sells && { unpaid: "Payment failed" }), banned: "Banned", deleted: "Deleted" } },
+            { key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { active: "Active", ...(sells && { unpaid: "Payment failed" }), banned: "Banned", ...(own && { password_only: "Password only" }), deleted: "Deleted" } },
             ...(sells ? [{ key: "plan", label: "Plan", value: plan || undefined, onChange: (v?: string) => setPlan(v ?? ""), options: { free: "Free", pro: "Paid or given" } }] : []),
           ]}
           summary={list.data && `${formatCount(list.data.total)}${list.data.total_capped ? "+" : ""} users`}

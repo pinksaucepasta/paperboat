@@ -35,6 +35,12 @@ const (
 	TeamsByEveryone = "everyone"
 
 	maxEntries = 200
+
+	// PasswordOnly is a condition on users u: they sign in with a password and have no other way. A provider whose addresses
+	// the admin trusts counts for a confirmed address, because it connects itself at the first sign-in.
+	PasswordOnly = `u.status='active' AND EXISTS(SELECT 1 FROM paperboat.user_credentials c WHERE c.user_id=u.id AND c.password_hash IS NOT NULL)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.sign_in_providers p WHERE p.enabled AND (u.email_verified AND p.trusts_email
+  OR EXISTS(SELECT 1 FROM paperboat.user_identities i WHERE i.user_id=u.id AND i.provider='oidc:'||p.id)))`
 )
 
 var (
