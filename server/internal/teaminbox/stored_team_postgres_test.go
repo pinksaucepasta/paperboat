@@ -67,9 +67,9 @@ func TestPostgresStoredSendIsForTheTeamsMembersOfNow(t *testing.T) {
 	member(`active=false`)
 	want("no member any more", ErrNotFound, ErrNotFound)
 	member(`active=true`)
-	f.exec(`UPDATE paperboat.teams SET suspended=true WHERE team_id=$1`, f.team)
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, f.team)
 	want("team suspended", ErrNotFound, ErrNotFound)
-	f.exec(`UPDATE paperboat.teams SET suspended=false WHERE team_id=$1`, f.team)
+	f.exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, f.team)
 	f.exec(`UPDATE paperboat.billing_workspaces SET period_start=now()-interval '80 days',period_end=now()-interval '60 days' WHERE team_id=$1`, f.team)
 	want("team not paid for", nil, ErrNotFound)
 	f.exec(`UPDATE paperboat.billing_workspaces SET period_start=now()-interval '1 day',period_end=now()+interval '30 days' WHERE team_id=$1`, f.team)
@@ -85,11 +85,11 @@ func TestPostgresStoredSendIsForTheTeamsMembersOfNow(t *testing.T) {
 	if got, err := f.s.Decide(f.ctx, f.recipient, r.RequestID, "approved", r.DecisionGeneration, f.destination); err != nil || got.Status != "approved" {
 		t.Fatalf("accepted while the sender's sign-in is due: %q, %v", got.Status, err)
 	}
-	f.exec(`UPDATE paperboat.teams SET suspended=true WHERE team_id=$1`, f.team)
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, f.team)
 	if _, err := f.s.Decide(f.ctx, f.recipient, second.RequestID, "approved", second.DecisionGeneration, f.destination); !errors.Is(err, ErrRevoked) {
 		t.Errorf("accepted in a suspended team while the sender's sign-in is due: %v", err)
 	}
-	f.exec(`UPDATE paperboat.teams SET suspended=false WHERE team_id=$1`, f.team)
+	f.exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, f.team)
 	f.exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, f.team, f.sender)
 	if _, err := f.s.StoredRecipients(f.ctx, f.recipient, r.RequestID); err != teams.ErrSSORequired {
 		t.Errorf("SSO sign-in due, the recipient: %v", err)
