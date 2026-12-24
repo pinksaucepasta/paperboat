@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/updates"
-	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // registerInstallationUpdates adds the Updates page and the two routes by which the machines of the installation take part.

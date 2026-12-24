@@ -186,10 +186,6 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 	}
 	// The lists of installations check their own parameters (selfhostInventoryOptions).
 	isInventory := r.Method == "GET" && (strings.HasSuffix(r.URL.Path, "/installations") || strings.HasSuffix(r.URL.Path, "/servers"))
-	if operator && (q.Has("scope_kind") || q.Has("scope_id")) {
-		selfhostError(w, r, selfhost.ErrInvalid)
-		return
-	}
 	if !isInventory {
 		for key, values := range q {
 			if operator || key != "scope_kind" && key != "scope_id" || len(values) != 1 {
