@@ -110,6 +110,26 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 		t.Fatalf("an impossible disk: %v", err)
 	}
 
+	// A machine without a node may move; one with a node stays where the server reaches it.
+	for i, step := range []struct{ says, want string }{{"203.0.113.7", "203.0.113.7"}, {"203.0.113.8", "203.0.113.7"}} {
+		if i == 1 {
+			execute(`UPDATE paperboat.installation_machines SET node_public_key=public_key WHERE machine_id=$1`, watcher)
+		}
+		execute(`UPDATE paperboat.installation_machines SET report_signed_at=NULL WHERE machine_id=$1`, watcher)
+		req, body = request(watcher, installation.Report{Version: "2026.12.30", Address: step.says})
+		if _, err := service.Report(ctx, req, body); err != nil {
+			t.Fatal(err)
+		}
+		var stored string
+		if err := store.Pool().QueryRow(ctx, `SELECT address FROM paperboat.installation_machines WHERE machine_id=$1`, watcher).Scan(&stored); err != nil || stored != step.want {
+			t.Fatalf("said %s, stored %s: %v", step.says, stored, err)
+		}
+	}
+	req, body = request(watcher, installation.Report{Version: "2026.12.30", Address: "a b/c"})
+	if _, err := service.Report(ctx, req, body); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an impossible address: %v", err)
+	}
+
 	mails := func() int {
 		t.Helper()
 		var n int

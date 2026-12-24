@@ -88,7 +88,7 @@ func serverClient(dir, server, ca string, timeout time.Duration) (*http.Client, 
 
 // CodeParts asks what the code of an install line adds, before anything is installed.
 func CodeParts(ctx context.Context, server, ca, code string) ([]installation.Part, error) {
-	server, err := serverAddress(server)
+	server, err := ServerAddress(server)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func CodeParts(ctx context.Context, server, ca, code string) ([]installation.Par
 // JoinInstallation adds this machine with code and keeps who it is. A machine that is in already keeps its key and gets the code's
 // parts beside those it has.
 func JoinInstallation(ctx context.Context, dir string, m Machine, code, name, address, version string) (Machine, error) {
-	server, err := serverAddress(m.ServerURL)
+	server, err := ServerAddress(m.ServerURL)
 	if err != nil {
 		return m, err
 	}
