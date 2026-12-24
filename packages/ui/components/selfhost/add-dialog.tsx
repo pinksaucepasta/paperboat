@@ -3,7 +3,7 @@
 import { CheckCircleIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation } from "@tanstack/react-query"
 import { useEffect, useEffectEvent, useState } from "react"
-import { ufwLine, validRegionId, type Join, type Selfhost, type Server, type ServerPorts } from "@/lib/selfhost"
+import { ufwLine, validNodeId, type Join, type Selfhost, type Server, type ServerPorts } from "@/lib/selfhost"
 import { useNow } from "@/lib/use-now"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
@@ -18,16 +18,16 @@ import { Skeleton } from "@/components/ui/skeleton"
 /** The dialog scrolls; its buttons stay at the bottom edge. */
 const pinned = "sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-divider bg-popover p-4"
 
-/** The first number that is free among the IDs of the region's servers. */
-function nextNumber(region: string, servers: Server[]) {
+/** The first number that is free as a node ID behind the region part of the address. */
+function nextNumber(prefix: string, servers: Server[]) {
   const taken = new Set(servers.map((server) => server.id))
   let n = 1
-  while (taken.has(`${region}-${n}`)) n++
+  while (taken.has(`${prefix}-${n}`)) n++
   return n
 }
 
 /**
- * Add node: its name and ID (suggested) and the ports it needs, then one command to run on it, which installs pbh and adds it here.
+ * Add node: its name and node ID (suggested) and the ports it needs, then one command to run on it, which installs pbh and adds it here.
  * The same dialog follows it: it waits, and once the server is added shows what it runs and which ports answer. Closing it
  * changes nothing; the server appears in the region's list anyway.
  */
@@ -38,20 +38,20 @@ export function AddServerDialog({
   onClose,
 }: {
   source: Selfhost
-  region: { id: string; name: string }
+  region: { id: string; name: string; node_prefix: string }
   servers: Server[]
   onClose: () => void
 }) {
   const [join, setJoin] = useState<Join>()
-  const [suggested] = useState(() => nextNumber(region.id, servers))
+  const [suggested] = useState(() => nextNumber(region.node_prefix, servers))
   const [name, setName] = useState(`${region.name} ${suggested}`)
-  const [id, setId] = useState(`${region.id.slice(0, 36)}-${suggested}`)
+  const [id, setId] = useState(String(suggested))
   const ports = source.usePorts()
   const create = useMutation({
-    mutationFn: () => source.createJoin({ region: region.id, id, name: name.trim() }),
+    mutationFn: () => source.createJoin({ region: region.id, node_id: id, name: name.trim() }),
     onSuccess: setJoin,
   })
-  const ready = Boolean(name.trim()) && validRegionId(id)
+  const ready = Boolean(name.trim()) && validNodeId(region.node_prefix, id)
   return (
     <Dialog open onOpenChange={(open) => !open && !create.isPending && onClose()}>
       <DialogContent className="max-h-[90dvh] gap-5 overflow-y-auto sm:max-w-xl">
@@ -81,6 +81,7 @@ export function AddServerDialog({
             <ServerLabelFields
               name={name}
               id={id}
+              prefix={region.node_prefix}
               onName={(value) => {
                 create.reset()
                 setName(value)

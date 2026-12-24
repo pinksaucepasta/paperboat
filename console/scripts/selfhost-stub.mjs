@@ -47,7 +47,7 @@ export function selfhost(method, path, body, mail = true) {
       pagination: { total: 1, limit: 20, offset: 0 },
     },
     "server-version": { version: "26.12.4", commit: "a".repeat(40) },
-    "selfhost/regions": [{ id: "eu", name: "Europe", machines: 1 }],
+    "selfhost/regions": [{ id: "eu", name: "Europe", node_prefix: "eu", machines: 1 }],
     "selfhost/servers": [server, added],
   }
   if (method === "GET") return gets[path]

@@ -3,7 +3,7 @@
 import { useMutation } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
-import { updating, validRegionId, type Selfhost, type Server, type ServerStatus } from "@/lib/selfhost"
+import { updating, validNodeId, validRegionId, type Selfhost, type Server, type ServerStatus } from "@/lib/selfhost"
 import { CopyRow } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
@@ -14,6 +14,7 @@ import { HoverTip } from "@/components/hover-tip"
 import { Button } from "@/components/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
 
 /** One server, opened from its row: what it runs, its ports, version, name and ID, and Remove. */
@@ -142,19 +143,32 @@ function Labels({ source, server }: { source: Selfhost; server: Server }) {
   )
 }
 
-/** A server's name and its ID side by side, as they are typed. */
+/** A server's name and its ID side by side, as they are typed. With prefix only the node ID is typed, behind the region part. */
 export function ServerLabelFields({
   name,
   id,
+  prefix,
   onName,
   onId,
 }: {
   name: string
   id: string
+  prefix?: string
   onName: (value: string) => void
   onId: (value: string) => void
 }) {
-  const wrong = id !== "" && !validRegionId(id)
+  const wrong = id !== "" && !(prefix ? validNodeId(prefix, id) : validRegionId(id))
+  const input = {
+    id: "server-id",
+    className: "font-mono",
+    maxLength: 40,
+    value: id,
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => onId(event.target.value.toLowerCase()),
+    autoComplete: "off",
+    autoCapitalize: "none",
+    spellCheck: false,
+    "aria-invalid": wrong || undefined,
+  }
   return (
     <div className="flex flex-col gap-1.5">
       <div className="grid grid-cols-2 gap-3">
@@ -171,23 +185,22 @@ export function ServerLabelFields({
           />
         </Field>
         <Field className="gap-1.5" data-invalid={wrong || undefined}>
-          <FieldLabel htmlFor="server-id">ID</FieldLabel>
-          <Input
-            id="server-id"
-            className="font-mono"
-            maxLength={40}
-            value={id}
-            onChange={(event) => onId(event.target.value.toLowerCase())}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            aria-invalid={wrong || undefined}
-          />
+          <FieldLabel htmlFor="server-id">{prefix ? "Node ID" : "ID"}</FieldLabel>
+          {prefix ? (
+            <InputGroup>
+              <InputGroupAddon className="font-mono">{prefix}-</InputGroupAddon>
+              <InputGroupInput {...input} className="pl-0 font-mono" />
+            </InputGroup>
+          ) : (
+            <Input {...input} />
+          )}
         </Field>
       </div>
       {wrong && (
         <p className="text-xs text-muted-foreground">
-          Lowercase letters, digits and dashes. The ID starts with a letter.
+          {prefix
+            ? "Lowercase letters, digits and dashes, at most 40 characters with the region."
+            : "Lowercase letters, digits and dashes. The ID starts with a letter."}
         </p>
       )}
     </div>

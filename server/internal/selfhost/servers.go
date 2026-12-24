@@ -166,13 +166,15 @@ type ServerChange struct {
 	Relay   *bool   `json:"relay"`
 }
 
+var errServerName = invalidRegion("Name the node with 1 to %d characters.", serverNameMax)
+
 // validServerLabels checks a server's ID and name, as they are typed.
 func validServerLabels(id, name string) error {
 	if !regionIDPattern.MatchString(id) {
 		return invalidRegion("The ID takes lowercase letters, digits and dashes, at most %d. It starts with a letter and does not end with a dash.", regionSlugMax)
 	}
 	if !validLabel(name, serverNameMax) {
-		return invalidRegion("Name the node with 1 to %d characters.", serverNameMax)
+		return errServerName
 	}
 	return nil
 }
@@ -185,7 +187,7 @@ func serverIDFree(find finder, scope Scope, slug, except string) error {
 		return nil
 	}
 	if err == nil {
-		err = &regionError{message: fmt.Sprintf("The ID %q is taken by another node. Choose another.", slug), base: ErrServerExists}
+		err = &regionError{message: fmt.Sprintf("Another node is %q already. Choose another node ID.", slug), base: ErrServerExists}
 	}
 	return err
 }

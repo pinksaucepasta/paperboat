@@ -218,10 +218,11 @@ export async function startNetworkStub() {
           {
             id: "home-lab",
             name: "Home lab",
+            node_prefix: "home-lab",
             machines: state.servers.length,
             ready: state.servers.length,
           },
-          { id: "office", name: "Office", machines: 0, ready: 0 },
+          { id: "office", name: "Office", node_prefix: "office", machines: 0, ready: 0 },
         ]
   const json = (response, status, body) => {
     response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" })

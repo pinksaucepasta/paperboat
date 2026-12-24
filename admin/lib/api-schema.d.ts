@@ -14551,6 +14551,8 @@ export interface components {
         OperatorRegion: {
             id: string;
             display_name: string;
+            /** @description The region part of a new node's address: <node_prefix>-<node ID>.<domain>. Made from the region's name, or from its ID when the name cannot be part of an address. */
+            node_prefix: string;
             enabled: boolean;
             /** Format: int64 */
             revision: number;
@@ -14687,6 +14689,8 @@ export interface components {
             id: string;
             /** @description The display name the owner gave the region (console only, renameable); the slug while an implicit region has not been named. */
             name: string;
+            /** @description The region part of a new node's ID, <node_prefix>-<node ID>: the region's ID. */
+            node_prefix: string;
             /** @description Distinct servers (nodes) of this scope enrolled in the region; a server that runs both a relay and an edge counts once. */
             machines: number;
             /** @description How many of those servers are ready now. */
@@ -17853,7 +17857,8 @@ export interface components {
         };
         SelfhostJoinCreate: {
             region: string;
-            id: string;
+            /** @description The node ID as the person types it, without the region (mumbai-1). The region's node_prefix, a dash and it are the node's full ID, at most 40 characters, which stays when the region is renamed. A node for everyone has it as its address. */
+            node_id: string;
             name: string;
         };
         SelfhostServerRun: {

@@ -54,13 +54,13 @@ func TestAnInstallLineAddsANodeForEveryone(t *testing.T) {
 	operator, region := f.operator(), f.globalRegion()
 	f.service.Global = GlobalNode{TunnelDomain: "tunnel.example.test", RuntimeDomain: "runtime.example.test"}
 	name := region + "-1"
-	if _, _, err := f.service.CreateJoin(t.Context(), operator, Scope{}, "no-such-region", name, "Rack 1", true); !errors.Is(err, ErrRegionNotFound) {
+	if _, _, err := f.service.CreateJoin(t.Context(), operator, Scope{}, "no-such-region", "1", "Rack 1", true); !errors.Is(err, ErrRegionNotFound) {
 		t.Fatalf("a line for a region that is not there: %v", err)
 	}
-	if _, _, err := f.service.CreateJoin(t.Context(), f.owner, Scope{Kind: "global"}, region, name, "Rack 1", false); err == nil {
+	if _, _, err := f.service.CreateJoin(t.Context(), f.owner, Scope{Kind: "global"}, region, "1", "Rack 1", false); err == nil {
 		t.Fatal("a customer made the line of a node for everyone")
 	}
-	join, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, name, "Rack 1", true)
+	join, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, "1", "Rack 1", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestTheLineOfANodeForEveryoneIsRefusedWithWhatToDo(t *testing.T) {
 	f := newEnrollFixture(t)
 	operator, region := f.operator(), f.globalRegion()
 	node := newServer(t, region)
-	_, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, region+"-1", "Rack 1", true)
+	_, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, "1", "Rack 1", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestANodeForEveryoneWaitsForItsPorts(t *testing.T) {
 		}
 		return nil, syscall.ECONNREFUSED
 	}
-	join, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, region+"-1", "Rack 1", true)
+	join, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, "1", "Rack 1", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,17 +247,22 @@ func TestTheIDOfANodeForEveryoneIsItsName(t *testing.T) {
 	f := newEnrollFixture(t)
 	operator, region := f.operator(), f.globalRegion()
 	names := &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}}
-	f.service.Names = &NodeNames{DB: f.service.database, Domain: "nodes.example.test", Publisher: names, Reserved: []string{"api"}}
+	f.service.Names = &NodeNames{DB: f.service.database, Domain: "nodes.example.test", Publisher: names, Reserved: []string{region + "-own"}}
 	f.service.PortProbeDial = func(context.Context, string, string) (net.Conn, error) { return nil, syscall.ECONNREFUSED }
 	line := func(id string) (string, error) {
-		_, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, id, "Rack", true)
+		_, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, strings.TrimPrefix(id, region+"-"), "Rack", true)
 		return token, err
 	}
-	for _, id := range []string{"api", "machine-1", "xn--1"} {
-		if _, err := line(id); !errors.Is(err, ErrInvalid) {
-			t.Fatalf("the ID %s: %v", id, err)
+	for _, node := range []string{"own", region + "-" + region + "-1", "-1", "Mumbai"} {
+		if _, err := line(node); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("the node ID %s: %v", node, err)
 		}
 	}
+	f.exec(`UPDATE paperboat.operator_regions SET display_name='Machine' WHERE id=$1`, region) // machine-1 is a computer's name
+	if _, err := line("1"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the address of a computer: %v", err)
+	}
+	f.exec(`UPDATE paperboat.operator_regions SET display_name=id WHERE id=$1`, region)
 	// Two at the same moment: one is refused.
 	id := region + "-1"
 	var tokens [2]string
@@ -270,6 +275,7 @@ func TestTheIDOfANodeForEveryoneIsItsName(t *testing.T) {
 	if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs[:]...), ErrServerExists) {
 		t.Fatalf("two install lines for one ID: %v", errs)
 	}
+	f.exec(`UPDATE paperboat.operator_regions SET display_name='Renamed' WHERE id=$1`, region) // the node keeps the address of its line
 	add := func(token string) {
 		t.Helper()
 		node := newServer(t, region)
@@ -280,6 +286,7 @@ func TestTheIDOfANodeForEveryoneIsItsName(t *testing.T) {
 		}
 	}
 	add(tokens[0] + tokens[1])
+	f.exec(`UPDATE paperboat.operator_regions SET display_name=id WHERE id=$1`, region)
 	if _, err := line(id); !errors.Is(err, ErrServerExists) {
 		t.Fatalf("the ID of a node: %v", err)
 	}
@@ -358,7 +365,7 @@ func TestAnInstallLineOnANodeKeepsWhoItIsFor(t *testing.T) {
 	ctx := t.Context()
 	operator, region := f.operator(), f.globalRegion()
 	line := func(id string) string {
-		_, token, err := f.service.CreateJoin(ctx, operator, Scope{}, region, id, "Rack", true)
+		_, token, err := f.service.CreateJoin(ctx, operator, Scope{}, region, strings.TrimPrefix(id, region+"-"), "Rack", true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -395,7 +402,7 @@ func TestAWorkspacesNodeTakesNoNameOfANodeForEveryone(t *testing.T) {
 	f.region("Europe", "eu")
 	f.service.Names = &NodeNames{DB: f.service.database, Domain: "nodes.example.test", Publisher: &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}}}
 	f.service.PortProbeDial = func(context.Context, string, string) (net.Conn, error) { return nil, syscall.ECONNREFUSED }
-	_, line, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, region+"-1", "Rack 1", true)
+	_, line, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, "1", "Rack 1", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +437,7 @@ func TestANodeForEveryoneHasItsOwnAddress(t *testing.T) {
 	f := newEnrollFixture(t)
 	operator, region := f.operator(), f.globalRegion()
 	line := func(id string) string {
-		_, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, id, "Rack", true)
+		_, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, strings.TrimPrefix(id, region+"-"), "Rack", true)
 		if err != nil {
 			t.Fatal(err)
 		}
