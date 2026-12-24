@@ -308,10 +308,12 @@ function TeamTitleEditor({ team, onDone }: { team: Team; onDone: () => void }) {
 
 function TeamIdLine({ id }: { id: string }) {
   return (
-    <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-      <span>Team ID</span>
-      <span className="font-mono text-foreground">{id}</span>
-      <CopyButton value={id} label="Copy team ID" />
+    <p className="flex min-w-0 items-center gap-x-1.5 text-xs text-muted-foreground">
+      <span className="shrink-0">Team ID</span>
+      <span className="truncate font-mono text-foreground" title={id}>
+        {id}
+      </span>
+      <CopyButton value={id} label="Copy team ID" className="-mx-2" />
       <InfoTip label="About the team ID">For pb commands and the API.</InfoTip>
     </p>
   )
@@ -662,7 +664,7 @@ function InvitationsTable({
           <col className="hidden w-28 sm:table-column" />
           <col className="hidden w-28 md:table-column" />
           <col className="hidden w-28 md:table-column" />
-          <col className="w-44" />
+          <col className="w-40 sm:w-44" />
         </colgroup>
         <ListHead>
             <th>Email</th>
@@ -693,7 +695,7 @@ function InvitationsTable({
                 <td className="hidden text-muted-foreground md:table-cell">
                   <Time iso={invitation.expires_at} relative />
                 </td>
-                <td className="text-right">
+                <td className="text-right max-sm:px-0!">
                   <Button
                     variant="ghost"
                     disabled={!teamLive.mail || resend.isPending}

@@ -275,7 +275,7 @@ export function SignInSessionsSection() {
       action={
         rows && rows.length > 1 ? (
           <Button variant="outline" size="lg" onClick={() => setEnding("others")}>
-            Sign out everywhere else
+            Sign out others
           </Button>
         ) : undefined
       }

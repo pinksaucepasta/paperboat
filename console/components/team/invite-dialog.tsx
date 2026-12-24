@@ -93,7 +93,7 @@ export function InvitationLinks({ made, onDone }: { made: Outcome[]; onDone: () 
           <DialogTitle>{links.length === 1 ? "Invitation link" : "Invitation links"}</DialogTitle>
         </DialogHeader>
         <p className="text-sm">
-          {links.length === 1 ? "Mail is off, so send them this link yourself." : "Mail is off, so send each person their link yourself."}
+          {links.length === 1 ? "Mail is off. Send the link yourself." : "Mail is off. Send each link yourself."}
         </p>
         <ul className="flex min-w-0 flex-col gap-3 text-sm">
           {links.map(({ email, url }) => (
