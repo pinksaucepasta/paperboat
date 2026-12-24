@@ -44,10 +44,15 @@ func TestPostgresRecordingsOnTheServersStorage(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$1,'own','linux','amd64','/w','online','occupied',true)`, machine, f.member)
 	scope := recording.PersonalScope(f.member)
 	t.Cleanup(func() {
-		for _, q := range []string{`DELETE FROM paperboat.session_recordings WHERE team_id=$1`, `DELETE FROM paperboat.user_machines WHERE user_id=substr($1, 10)`} {
+		for _, q := range []string{`DELETE FROM paperboat.session_recordings WHERE team_id=$1`, `DELETE FROM paperboat.recording_key_grants WHERE team_id=$1`,
+			`DELETE FROM paperboat.recording_keys WHERE team_id=$1`, `DELETE FROM paperboat.user_machines WHERE user_id=substr($1, 10)`} {
 			_, _ = f.store.SQL().ExecContext(context.Background(), q, scope)
 		}
 	})
+	key, _ := newKey(t, scope, 1, nil)
+	if _, err := f.s.CreateKey(f.ctx, f.member, personalWorkspace, recording.KeyCreate{Key: key, Grants: []recording.Grant{f.grant(f.member)}}); err != nil {
+		t.Fatal(err)
+	}
 	recID := "rec_" + uuid.NewString()
 	now := time.Now().UTC()
 	apply := func(kind string, r recording.Report) {

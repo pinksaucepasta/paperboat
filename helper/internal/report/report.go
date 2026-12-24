@@ -250,7 +250,7 @@ func collect(ctx context.Context, o Options, sampler *nodemetrics.HostSampler, f
 		if used, share, err := from.storage(ctx); err != nil {
 			log.print("how full the file storage is could not be read: " + err.Error())
 		} else {
-			out.Storage = &installation.Storage{UsedBytes: used, Bytes: share}
+			out.Storage = &installation.StorageUse{UsedBytes: used, Bytes: share}
 		}
 	}
 	return out

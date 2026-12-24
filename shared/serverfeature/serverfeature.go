@@ -22,9 +22,6 @@ const (
 	ConfigSync   = "config_sync"   // a GitHub app for config sync
 	ErrorTracker = "error_tracker" // the admin panel reads an error tracker
 	Analytics    = "analytics"     // the admin panel reads PostHog
-
-	ServerStorage  = "server_storage"  // every workspace keeps its files on the server's storage unless it connects its own
-	PersonalBucket = "personal_bucket" // a person may connect their own S3 bucket
 )
 
 // OwnAccounts is a server with its own accounts: passwords, sign-in rules and providers. The hosted service never has it.

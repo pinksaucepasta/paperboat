@@ -28,11 +28,11 @@ type Report struct {
 	// Backup is set on the database machine once backups are on.
 	Backup *Backup `json:"backup,omitempty"`
 	// Storage is set on the machine whose pbh runs the file storage.
-	Storage *Storage `json:"storage,omitempty"`
+	Storage *StorageUse `json:"storage,omitempty"`
 }
 
-// Storage is how much of its share of the disk the file storage uses. Over the share, it takes no new file.
-type Storage struct {
+// StorageUse is how much of its share of the disk the file storage uses. Over the share, it takes no new file.
+type StorageUse struct {
 	UsedBytes uint64 `json:"used_bytes"`
 	Bytes     uint64 `json:"bytes"`
 }
