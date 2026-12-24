@@ -18,7 +18,7 @@ func TestOperatorBillingErrorsAreAnsweredAsOperatorErrors(t *testing.T) {
 		billing.ErrOperatorBillingConflict:  http.StatusConflict,
 	} {
 		w := httptest.NewRecorder()
-		if !httpapi.OperatorMutationError(w, httptest.NewRequest(http.MethodPut, "/v1/admin/config/billing", nil), err) || w.Code != status {
+		if !httpapi.OperatorMutationError(w, httptest.NewRequest(http.MethodPut, "/v1/admin/plans/free", nil), err) || w.Code != status {
 			t.Errorf("%v: %d, want %d", err, w.Code, status)
 		}
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // Service is how far the local Paperboat service answers.
@@ -36,8 +37,14 @@ type Workspace struct {
 type Update struct {
 	Version   string `json:"version"`
 	Available string `json:"available,omitempty"`
-	Pending   *struct {
-		Version string `json:"version"`
+	// State is how this computer stands to the version its server names (ServerVersion): "" (nothing to say),
+	// "waiting", "available", "held", "needed", "updating", "newer", "withdrawn" or "unknown". Held says what a
+	// "held" update waits for.
+	State         string `json:"state,omitempty"`
+	Held          string `json:"held,omitempty"`
+	ServerVersion string `json:"server_version,omitempty"`
+	Pending       *struct {
+		To string `json:"to"`
 	} `json:"pending,omitempty"`
 	Last *struct {
 		Result string `json:"result"`
@@ -232,6 +239,9 @@ func headline(s State) (string, Icon) {
 	if s.Snapshot.OfflineOnly() {
 		status, icon = "Reconnecting…", IconConnecting
 	}
+	if _, on := maintenanceTitle(s.Snapshot); on { // expected and nothing to do: not an error
+		status, icon = underMaintenance, IconConnecting
+	}
 	// Blocked web browsing comes first; an exit node in use hides only news the menu itself tells, so the user always
 	// knows where their browsing goes.
 	switch {
@@ -247,6 +257,19 @@ func headline(s State) (string, Icon) {
 		icon = IconInbox
 	}
 	return status, icon
+}
+
+// underMaintenance is the sentence without its end; the end has a row of its own, so the menu stays narrow.
+var underMaintenance = maintenance.Notice{}.Sentence(time.Time{})
+
+// maintenanceTitle is the service's sentence while the server is in maintenance.
+func maintenanceTitle(snapshot localapi.Snapshot) (string, bool) {
+	for _, item := range snapshot.Health {
+		if item.Code == maintenance.Code {
+			return item.Title, true
+		}
+	}
+	return "", false
 }
 
 func hasError(snapshot localapi.Snapshot) bool {
@@ -266,7 +289,16 @@ const maxHealthLine = 52
 
 // healthLines are the daemon's own health titles (at most three, the rest counted), shown under the headline.
 func healthLines(s State) []string {
-	if s.Service != ServiceReady || !s.SignedIn || s.Snapshot.OfflineOnly() {
+	if s.Service != ServiceReady || !s.SignedIn {
+		return nil
+	}
+	if title, on := maintenanceTitle(s.Snapshot); on {
+		if end := strings.TrimSpace(strings.TrimPrefix(title, underMaintenance)); end != "" {
+			return []string{end}
+		}
+		return nil
+	}
+	if s.Snapshot.OfflineOnly() {
 		return nil
 	}
 	var lines []string
@@ -429,35 +461,84 @@ func pendingUpdate(u *Update) string {
 	if u == nil || u.Pending == nil {
 		return ""
 	}
-	return u.Pending.Version
+	return u.Pending.To
 }
 
 func rolledBack(u *Update) bool {
 	return u != nil && u.Last != nil && u.Last.Result == "rolled_back" && u.Pending == nil
 }
 
-// availableUpdate is the newer signed version paperboatd saw, when this account may install it.
+// availableUpdate is the version this computer's update to the server's version would install, while one waits.
 func availableUpdate(s State) string {
-	if s.Update == nil || !s.Update.Supported || s.Update.Available == "" || s.Update.Available == s.Update.Version {
+	u := s.Update
+	if u == nil || !u.Supported || u.Available == u.Version {
 		return ""
 	}
-	return s.Update.Available
+	switch u.State {
+	case "waiting", "available", "held", "needed":
+		return u.Available
+	}
+	return ""
+}
+
+// heldBy is what a held update waits for, by the service's name for it.
+var heldBy = map[string]string{
+	"ssh stream":    "Waiting for an open SSH session",
+	"forward":       "Waiting for an open tunnel",
+	"file transfer": "Waiting for a file transfer",
+}
+
+// updateItems is the waiting or running update, or why this computer's version stays.
+func updateItems(s State) []Item {
+	u := s.Update
+	if u == nil {
+		return nil
+	}
+	if s.Updating || u.State == "updating" || pendingUpdate(u) != "" {
+		version := pendingUpdate(u)
+		if version == "" {
+			version = u.Available
+		}
+		return []Item{{Title: strings.TrimSpace("Updating to "+version) + "…", Disabled: true}}
+	}
+	stays := func(title, tooltip string) []Item { return []Item{{Title: title, Tooltip: tooltip, Disabled: true}} }
+	switch u.State {
+	case "newer":
+		return stays("Newer than your server: ask your admin",
+			"pb "+u.Version+" is newer than your server ("+u.ServerVersion+"). Ask your admin to update it.")
+	case "withdrawn":
+		return stays(u.ServerVersion+" was withdrawn: tell your admin",
+			u.ServerVersion+" was withdrawn. Your admin must update the server.")
+	case "unknown":
+		return stays("Server names an unknown version: tell your admin",
+			"This server names a version of pb that does not exist. Tell your admin.")
+	}
+	version := availableUpdate(s)
+	if version == "" {
+		return nil
+	}
+	title := "Update waiting: "
+	switch u.State {
+	case "available":
+		title = "Update available: "
+	case "needed":
+		title = "Update needed: "
+	}
+	item := Item{Title: title + version, Disabled: !s.Controls}
+	if s.Controls {
+		item.ID = ActionUpdate
+	}
+	if why := heldBy[u.Held]; u.State == "held" && why != "" {
+		if s.Controls {
+			item.Title = "Update now: " + version
+		}
+		return []Item{{Title: why, Disabled: true}, item}
+	}
+	return []Item{item}
 }
 
 func maintenanceItems(s State) []Item {
-	var items []Item
-	switch {
-	case s.Updating || pendingUpdate(s.Update) != "":
-		version := pendingUpdate(s.Update)
-		if version == "" {
-			version = availableUpdate(s)
-		}
-		items = append(items, Item{Title: strings.TrimSpace("Updating to " + version + "…"), Disabled: true})
-	case availableUpdate(s) != "" && s.Controls:
-		items = append(items, Item{ID: ActionUpdate, Title: "Update to " + availableUpdate(s)})
-	case availableUpdate(s) != "":
-		items = append(items, Item{Title: "Update " + availableUpdate(s) + " is available", Disabled: true})
-	}
+	items := updateItems(s)
 	if rolledBack(s.Update) {
 		items = append(items, Item{Title: "Update to " + s.Update.Last.To + " failed and was undone", Disabled: true})
 	}

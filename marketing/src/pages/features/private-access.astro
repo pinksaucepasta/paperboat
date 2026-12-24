@@ -1,5 +1,4 @@
 ---
-import Icon from "../../components/Icon.astro"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 import { localDomain } from "../../site"
@@ -26,42 +25,50 @@ const faq = [
     a: "Each machine also has its own address on your computer, like <code>127.100.1.7</code>. Point any client at it, on any port you may reach. <code>pb resolve staging</code> shows it.",
   },
   {
-    q: "Can I reach a NAS or printer that can't run pb?",
-    a: "Yes, through a machine on the same network. <code>pb discover homelab</code> lists the hosts it sees, over IPv4 only. Publish one host, or a subnet such as <code>192.168.1.0/24</code> to use every host in it. Each gets an address that works in every app, over TCP and UDP, and <code>pb wake</code> sends a published host a Wake-on-LAN packet.",
+    q: "How do I use a whole home or office network?",
+    a: "Publish its subnet, such as <code>192.168.1.0/24</code>, through one machine on it. Each device gets an address of its own that works in every app, over TCP and UDP; the device itself needs nothing. <code>pb discover homelab</code> lists what the machine sees, over IPv4 only, and <code>pb wake</code> sends a published device a Wake-on-LAN packet.",
+  },
+  {
+    q: "What goes through an exit node?",
+    a: "On a computer: your browsers, and apps that use the system proxy or SOCKS5. On Android: every app. Your local network stays direct. If the exit node goes offline, the traffic stops instead of going out another way.",
+  },
+  {
+    q: "Can the private names be on my own domain?",
+    a: "Yes. Run <code>pb domain add home.example.com --for private</code> and add the two DNS records it shows. Your machines then answer as <code>homelab.home.example.com</code>, on your computers and your phone and nowhere else. A workspace has one such domain.",
   },
 ]
 
 const uses = [
   { title: "Your dev server, elsewhere", text: "The app running on your desktop, opened from the laptop on the sofa, with real HTTPS." },
   { title: "Home lab apps", text: "Grafana and Jellyfin by name, from anywhere, without opening your router." },
-  { title: "Staging admin pages", text: "The admin page that should never face the internet, for you and the teammates a rule allows." },
+  { title: "The office network", text: "The NAS and the printer page at work, through one machine that stays there." },
   { title: "Databases", text: "psql, redis-cli or a GUI client against a server somewhere else, as if it ran here." },
 ]
 
 const commands: [string, string][] = [
   ["pb resolve studio", "Show studio's private addresses"],
   ["pb service publish homelab 8096 --name jellyfin", "Give a port a name"],
-  ["pb service publish homelab 8096 --name jellyfin --scope top-level", "A short name of its own"],
   ["pb service publish homelab 192.168.1.20 --name nas", "Reach a NAS on homelab's network"],
+  ["pb service publish homelab 192.168.1.0/24", "Reach every device on that network"],
+  ["pb exit use homelab", "Send your browsing through homelab"],
   ["pb access machine staging --port 5432 --listen 127.0.0.1:5432", "Reach a TCP port on a local address"],
-  ["pb port front-desk homelab 443 https", "Send unknown names to the proxy on 443"],
 ]
 ---
 
 <Feature
   slug="private-access"
-  title="Private HTTPS addresses for every port | Paperboat"
-  description="Open a database or dev server on another machine as if it were local. Nothing is published to the internet."
+  title="Private access to machines and networks | Paperboat"
+  description="Reach every port on your machines, and the network around them, by name. Nothing is published to the internet."
   headline="Every port, its own private address"
   faq={faq}
-  related={["previews", "ssh", "teams"]}
+  related={["tunnels", "ssh", "teams"]}
   compare={["tailscale", "netbird", "pangolin"]}
   uses={uses}
   commands={commands}
 >
   <p slot="lede">
     The dev server on your desktop, Grafana on the box at home, the admin page on staging. Open any of them by name, with real HTTPS, from any of
-    your machines.
+    your machines. A device that can't run Paperboat works too, through one that can.
   </p>
 
   <div slot="visual" class="stage hv">
@@ -101,21 +108,18 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="proxy-title" title="Apps behind Coolify too" flip points={["Coolify, Traefik or Caddy", "Unknown names go to the machine's proxy on port 80", "The proxy picks the app, as it always does"]}>
-    <p>Running a reverse proxy? Give each app a name under your machine, and it opens like any other.</p>
+  <Row id="lan-title" title="A whole network through one machine" flip points={["One machine on the network runs Paperboat, the rest need nothing", "Each device gets its own address and name", "Two networks with the same addresses never mix"]}>
+    <p>Publish the network at home or in the office, and use its NAS, printer and router page from anywhere. Or publish just one device.</p>
     <Fragment slot="stage">
-      <div class="back d-float">
-        <div class="fhead"><b>jellyfin</b><span>in Coolify</span></div>
-        <ul class="kv">
-          <li><span>Domain</span><code>https://jellyfin.homelab.{localDomain}</code></li>
-          <li><span>Port</span><code>8096</code></li>
-        </ul>
-      </div>
-      <div class="front d-float flow">
-        <p><code class="d-mono">jellyfin.homelab.{localDomain}</code></p>
-        <p class="step"><Icon name="arrow-right" class="link-arrow" /> homelab, port 80</p>
-        <p class="step"><Icon name="arrow-right" class="link-arrow" /> Coolify's proxy</p>
-        <p class="step good"><Icon name="arrow-right" class="link-arrow" /> jellyfin, port 8096</p>
+      <div class="solo">
+        <div class="d-float reach">
+          <div class="fhead"><b>192.168.1.0/24</b><span>through homelab</span></div>
+          <ul class="kv">
+            <li><span>nas</span><code>nas.homelab.{localDomain}</code></li>
+            <li><span>printer</span><code>127.100.128.7</code></li>
+            <li><span>router</span><code>127.100.128.1</code></li>
+          </ul>
+        </div>
       </div>
     </Fragment>
   </Row>
@@ -134,6 +138,38 @@ app=&gt; select count(*) from users;
 app=&gt;</pre>
         </div>
         <p class="caption">Connected to Postgres on staging, port 5432</p>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="exit-title" title="Browse from home" flip points={["Browsers, and apps that use the system proxy", "Every app on Android", "If the exit node is offline, browsing stops instead of going direct"]}>
+    <p>Make a machine an exit node and your browser goes online from there. Handy on hotel Wi-Fi, or for a site that only knows your office address.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="dark">
+          <div class="bar d-mono">laptop</div>
+<pre class="d-mono"><span class="dim"># once, for the machine at home</span>
+$ pb exit offer homelab
+<span class="dim"># on the road</span>
+$ pb exit use homelab
+<span class="dim"># back to normal</span>
+$ pb exit off</pre>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="own-title" title="Private names on your own domain" points={["Two DNS records, added once", "HTTPS your browser trusts, with nothing to approve", "Nothing to set up on each computer"]}>
+    <p>Rather have your machines under a name you own? Use your domain for them. The names are yours, and still only your computers and phone can open them.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float reach">
+          <div class="fhead"><b>home.example.com</b><span>private</span></div>
+          <ul class="kv">
+            <li><span>homelab</span><code>homelab.home.example.com</code></li>
+            <li><span>Port 3000 on studio</span><code>3000.studio.home.example.com</code></li>
+          </ul>
+        </div>
       </div>
     </Fragment>
   </Row>
@@ -260,32 +296,6 @@ app=&gt;</pre>
     color: #8a8d94;
   }
 
-  .back.d-float {
-    font-size: var(--text-small);
-  }
-
-  .back .kv code {
-    overflow-wrap: anywhere;
-    text-align: right;
-  }
-
-  .front.flow {
-    width: 46%;
-    padding: 14px 16px;
-    font-size: var(--text-small);
-  }
-
-  .flow code {
-    font-size: var(--text-tiny);
-    color: var(--cobalt);
-  }
-
-  .flow .step {
-    margin-top: 6px;
-    color: var(--fog);
-  }
-
-  .flow .step.good,
   .good {
     color: #1f8a4c;
   }
@@ -328,15 +338,16 @@ app=&gt;</pre>
     font-style: normal;
   }
 
+  .reach .kv code {
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+
   .reach .no {
     color: #b42318;
   }
 
   @media (max-width: 620px) {
-    .front.flow {
-      width: auto;
-    }
-
     .ladder li:nth-child(n) {
       margin-left: 0;
     }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"log/slog"
 
 	"github.com/jackc/pgx/v5"
 
@@ -12,42 +11,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 )
 
-// DrainScoped takes the installation's own node out of service for new connections (move=false: existing ones
-// finish within nodedrain.DrainGrace) or also moves its machines and the publications pinned to it off now (move=true:
-// nodedrain.MoveGrace). It has the
-// same authorization as RemoveScoped, and refuses a managed node (the operator drains those) and a node another
-// scope also holds an installation on.
-func (s *Service) DrainScoped(ctx context.Context, actor, id string, operator, move bool) (Installation, error) {
-	node, err := s.changeNodeState(ctx, actor, id, operator, func(ctx context.Context, tx *db.Tx, node string) error {
-		if err := nodedrain.Begin(ctx, tx, node, move); err != nil {
-			return err
-		}
-		// A plain drain keeps its pins: existing connections finish and the node stays pinned until it leaves.
-		if move {
-			return repinPlacementsOffNode(ctx, tx, node)
-		}
-		return nil
-	})
-	if err != nil {
-		return Installation{}, err
+// drainAndMove takes a node out of service and moves its machines and the publications pinned to it off now (nodedrain.MoveGrace).
+func drainAndMove(ctx context.Context, tx *db.Tx, node string) error {
+	if err := nodedrain.Begin(ctx, tx, node, true); err != nil {
+		return err
 	}
-	if move {
-		// A failed wake is not an error: the drain deadline still ends the carriers, only later.
-		if err = nodedrain.Wake(ctx, s.database.Pool(), node); err != nil {
-			slog.WarnContext(ctx, "selfhost_drain_move_wake_failed", "installation_id", id, "error", err)
-		}
-	}
-	return s.GetInstallation(ctx, actor, id, operator)
+	return repinPlacements(ctx, tx, node, nil)
 }
 
-// ResumeScoped returns a drained node to service; it becomes ready again on its next heartbeat.
-func (s *Service) ResumeScoped(ctx context.Context, actor, id string, operator bool) (Installation, error) {
-	if _, err := s.changeNodeState(ctx, actor, id, operator, nodedrain.Resume); err != nil {
-		return Installation{}, err
-	}
-	return s.GetInstallation(ctx, actor, id, operator)
-}
-
+// changeNodeState changes the node of the actor's own installation id, with the authorization of RemoveScoped. It refuses a managed node
+// (the operator drains those) and a node another scope also holds an installation on.
 func (s *Service) changeNodeState(ctx context.Context, actor, id string, operator bool, change func(context.Context, *db.Tx, string) error) (string, error) {
 	var scope Scope
 	err := s.database.SQL().QueryRowContext(ctx, `SELECT scope_kind,scope_id FROM paperboat.selfhost_installations WHERE id=$1 AND state='active'`, id).Scan(&scope.Kind, &scope.ID)

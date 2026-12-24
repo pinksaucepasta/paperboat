@@ -2,6 +2,7 @@ import {
   consoleOrigin,
   controlPlaneFetch,
   cookieAttributes,
+  maintenancePage,
   readCookie,
   redirectUri,
   relayCookies,
@@ -11,6 +12,7 @@ import { callbackRetry, callbackRetryPage } from "@/lib/auth-retry"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 import { traceFrom } from "@/lib/error-reference"
+import { maintenanceFrom } from "@/lib/maintenance"
 
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams
@@ -35,6 +37,10 @@ export async function GET(request: Request): Promise<Response> {
     reportOutage("auth-callback", error)
     return redirect("/auth/failed")
   }
+  const stored = readCookie(cookie, "pb-return")
+  const returnTo = stored && safeReturnPath(decodeURIComponent(stored))
+  // The code was not used, but it is too old once maintenance is over: that page starts a new sign-in.
+  if (await maintenanceFrom(callback)) return maintenancePage(returnTo)
   const refusal = callback.ok ? undefined : await refusalOf(callback)
   // An answered fault is reported under the server's own reference, the one the failed page shows.
   if (callback.status >= 500) reportOutage("auth-callback", null, refusal?.reference)
@@ -56,9 +62,7 @@ export async function GET(request: Request): Promise<Response> {
     }
   }
 
-  const stored = readCookie(cookie, "pb-return")
-  const returnTo = (stored && safeReturnPath(decodeURIComponent(stored))) || "/"
-  const response = redirect(callback.ok ? returnTo : failurePath(refusal))
+  const response = redirect(callback.ok ? returnTo || "/" : failurePath(refusal))
   relayCookies(callback, response)
   response.headers.append("set-cookie", `pb-return=; ${cookieAttributes("/auth", 0)}`)
   response.headers.set("referrer-policy", "no-referrer")

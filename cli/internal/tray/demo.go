@@ -6,13 +6,14 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // DemoNames lists DemoStates in a stable order: the golden menu tests and the screenshot runs (pb-tray -demo) cover
 // exactly these.
 var DemoNames = []string{
 	"connected", "connected-team", "many-machines", "loading-machines", "empty-workspace", "inbox", "update-available",
-	"updating", "update-rolled-back", "trust-pending", "health-error", "reconnecting", "connecting", "disconnected",
+	"updating", "update-rolled-back", "trust-pending", "health-error", "reconnecting", "maintenance", "connecting", "disconnected",
 	"signed-out", "not-running", "other-account", "report-sending", "report-sent", "report-failed",
 	"exit-node", "exit-node-offline", "exit-node-withdrawn", "exit-node-other-proxy", "exit-node-unreadable",
 }
@@ -71,7 +72,7 @@ func DemoStates() map[string]State {
 		"loading-machines": with(func(s *State) { s.Machines, s.MachinesKnown = nil, false }),
 		"empty-workspace":  with(func(s *State) { s.Machines = nil }),
 		"inbox":            with(func(s *State) { s.Inbox = 2 }),
-		"update-available": with(func(s *State) { s.Update.Available = "2026.12.18.0" }),
+		"update-available": with(func(s *State) { s.Update.Available, s.Update.State = "2026.12.18.0", "waiting" }),
 		"updating": with(func(s *State) {
 			s.Update.Available, s.Updating = "2026.12.18.0", true
 		}),
@@ -87,6 +88,9 @@ func DemoStates() map[string]State {
 		}),
 		"reconnecting": with(func(s *State) {
 			s.Snapshot.Health = []localapi.HealthItem{{Code: "control_plane_unavailable", Severity: "warning", Title: "Can't reach the Paperboat server"}}
+		}),
+		"maintenance": with(func(s *State) {
+			s.Snapshot.Health = []localapi.HealthItem{{Code: maintenance.Code, Severity: "warning", Title: "Paperboat is under maintenance. We expect to be back around 14:30."}}
 		}),
 		"connecting":   with(func(s *State) { s.Service = ServiceStarting }),
 		"disconnected": with(func(s *State) { s.Service = ServiceOff }),

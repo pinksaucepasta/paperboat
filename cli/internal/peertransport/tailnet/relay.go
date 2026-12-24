@@ -625,6 +625,9 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 			u := (&url.URL{Scheme: "wss", Host: net.JoinHostPort(node.EndpointHost, strconv.Itoa(int(node.EndpointTCPPort))), Path: "/derp"}).String()
 			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco}
 			wss.Tunnel = relayTunnel(node)
+			if node.TLSSPKISHA256 != "" && node.EndpointTCPPort != 443 {
+				wss.PublicPort = 443 // a workspace's own relay has no tunnel URL, but answers on its public port too
+			}
 			carrier = derpquic.NewFallbackCarrier(client, derpquic.NewWSSClient(wss), 5*time.Second)
 		}
 		if a.options.TestOnlyDERPCarrier != nil {

@@ -65,7 +65,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           { title: "Path", className: "hidden w-24 lg:table-cell", bar: "w-12" },
           { title: "Bytes", className: "hidden w-44 text-right lg:table-cell", bar: "w-20" },
           { title: "Duration", className: "hidden w-24 text-right md:table-cell", bar: "w-10" },
-          { title: "Result", className: "w-[22%] md:w-36", bar: "w-16" },
+          { title: "Result", className: "w-[28%] md:w-36", bar: "w-16" },
         ]}
       >
         {flows.map((flow) => (
@@ -105,8 +105,9 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
 }
 
 function source(flow: Flow, place: LogPlace) {
+  if (place.personal && flow.source.machine_name) return flow.source.machine_name
   const who =
-    flow.source.email || (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || "Unknown user"
+    (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || flow.source.email || "Unknown user"
   return flow.source.machine_name ? `${who} · ${flow.source.machine_name}` : who
 }
 

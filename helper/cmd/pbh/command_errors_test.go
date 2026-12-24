@@ -50,9 +50,8 @@ func installationState(t *testing.T, capability string) string {
 }
 
 func TestMistypedCommandLineIsAUsageError(t *testing.T) {
-	t.Setenv("PAPERBOAT_DEBUG", "")
 	var cases [][]string
-	for _, command := range [][]string{{"install"}, {"selfhost", "code"}, {"serve"}, {"logs"}, {"restart"}, {"update"}, {"update-apply"}, {"doctor"}, {"uninstall"}} {
+	for _, command := range [][]string{{"install"}, {"apply"}, {"selfhost", "code"}, {"serve"}, {"logs"}, {"restart"}, {"update"}, {"update-apply"}, {"doctor"}, {"uninstall"}} {
 		cases = append(cases, append(append([]string{}, command...), "--bogus"))
 	}
 	for _, args := range cases {
@@ -87,7 +86,6 @@ func TestMistypedCommandLineIsAUsageError(t *testing.T) {
 }
 
 func TestRefusalPrintsOnlyItsMessage(t *testing.T) {
-	t.Setenv("PAPERBOAT_DEBUG", "")
 	// pbh logs on an installation without the named component refuses with an authored message and no cause.
 	dir := installationState(t, "relay")
 	code, seen := terminal(t, "logs", "--state-dir", dir, "edge")
@@ -97,14 +95,12 @@ func TestRefusalPrintsOnlyItsMessage(t *testing.T) {
 }
 
 func TestFailureOnATerminalPrintsNoStructuredRecord(t *testing.T) {
-	t.Setenv("PAPERBOAT_DEBUG", "")
 	missing := filepath.Join(t.TempDir(), "missing")
 	code, seen := terminal(t, "selfhost", "code", "--state-dir", missing)
 	if code != 1 || !strings.HasPrefix(seen, "pbh: ") || !strings.Contains(seen, "support reference ") || strings.Count(seen, "\n") != 1 || strings.Contains(seen, `"schema"`) {
 		t.Fatalf("exit %d, stderr %q", code, seen)
 	}
-	t.Setenv("PAPERBOAT_DEBUG", "1")
-	if _, seen = terminal(t, "selfhost", "code", "--state-dir", missing); !strings.Contains(seen, `"schema":"paperboat.edge_event.v1"`) {
+	if _, seen = terminal(t, "--debug", "selfhost", "code", "--state-dir", missing); !strings.Contains(seen, `"schema":"paperboat.edge_event.v1"`) {
 		t.Fatalf("debug run lacks the structured record: %q", seen)
 	}
 }
@@ -120,7 +116,6 @@ func TestServiceKeepsStructuredRecordInItsJournal(t *testing.T) {
 
 // A command that re-runs itself with sudo adds nothing to what the elevated process printed, and keeps its status.
 func TestElevatedRefusalIsNotReportedTwice(t *testing.T) {
-	t.Setenv("PAPERBOAT_DEBUG", "")
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\necho 'pbh: refused by the elevated run' >&2\nexit 2\n"), 0o755); err != nil {
 		t.Fatal(err)

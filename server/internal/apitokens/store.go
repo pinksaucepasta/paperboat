@@ -20,8 +20,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
-const tokenColumns = `t.id, t.account_id, coalesce(t.team_id,''), t.name, 'user:'||u.primary_email,
- t.created_at, t.expires_at, t.last_used_at, t.revoked_at, t.scope`
+const tokenColumns = `t.id, t.account_id, coalesce(t.team_id,''), t.name, 'user:'||u.primary_email, u.display_name,
+ t.created_at, t.expires_at, t.last_used_at, t.revoked_at, t.scope, t.permissions`
 
 // Create issues a token for actor in ws and returns it with its secret, which is only stored as
 // a hash. With an idempotency key, a repeated create (same key, same request) within
@@ -43,6 +43,22 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 	if len(errs) > 0 {
 		return Token{}, "", &ScopeError{Errors: errs}
 	}
+	permissions, err := auth.ParseTokenPermissions(in.Permissions)
+	if err != nil {
+		return Token{}, "", &PermissionError{Reason: err.Error()}
+	}
+	if permissions != nil && len(permissions) == 0 && scope == nil {
+		return Token{}, "", &PermissionError{Reason: "choose at least one permission or machine action, or leave both out for full access"}
+	}
+	permissionsJSON, err := json.Marshal(permissions)
+	if err != nil {
+		return Token{}, "", fmt.Errorf("encode api token permissions: %w", err)
+	}
+	if permissions == nil {
+		permissionsJSON = []byte("{}")
+	} else if scope == nil {
+		scope = []policy.ScopeEntry{} // limited, with no machine actions
+	}
 	var scopeJSON []byte
 	if scope != nil {
 		if scopeJSON, err = json.Marshal(scope); err != nil {
@@ -63,7 +79,7 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 			return err
 		}
 		var scopeRows []policy.Row
-		if scope != nil {
+		if len(scope) > 0 {
 			w := teams.Workspace{TeamID: ws.TeamID}
 			if ws.TeamID == "" {
 				w.Owner = actor
@@ -97,8 +113,8 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 			return ErrLimit
 		}
 		now := s.now().UTC()
-		if _, err := tx.Exec(ctx, `INSERT INTO api_tokens(id, account_id, team_id, name, secret_hash, scope, created_at, expires_at)
-		 VALUES($1,$2,nullif($3,''),$4,$5,$6,$7,$8)`, id, actor, ws.TeamID, in.Name, hash, scopeJSON, now, now.Add(lifetime)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO api_tokens(id, account_id, team_id, name, secret_hash, scope, permissions, created_at, expires_at)
+		 VALUES($1,$2,nullif($3,''),$4,$5,$6,$7,$8,$9)`, id, actor, ws.TeamID, in.Name, hash, scopeJSON, permissionsJSON, now, now.Add(lifetime)); err != nil {
 			return mapInsertError(err)
 		}
 		for _, r := range scopeRows {
@@ -119,7 +135,7 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "api_token.created",
 			ResourceType: "api_token", ResourceID: id, Metadata: map[string]any{"workspace": ws.ID, "name": in.Name,
-				"expires_at": token.ExpiresAt, "scoped": scope != nil}})
+				"expires_at": token.ExpiresAt, "scoped": scope != nil, "permissions": permissions}})
 	})
 	if err != nil {
 		return Token{}, "", fmt.Errorf("create api token: %w", err)
@@ -286,14 +302,14 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (Principal, e
 		return Principal{}, ErrInvalid
 	}
 	var p Principal
-	var scopeJSON []byte
+	var scopeJSON, permissionsJSON []byte
 	var lastUsed sql.NullTime
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT t.id, t.name, coalesce(t.team_id,''), t.scope, t.last_used_at,
+		err := tx.QueryRow(ctx, `SELECT t.id, t.name, coalesce(t.team_id,''), t.scope, t.permissions, t.last_used_at,
 		 u.id, u.workos_subject, u.primary_email, u.email_verified, u.display_name, u.status, u.role, u.created_at
 		 FROM api_tokens t JOIN users u ON u.id=t.account_id
 		 WHERE t.secret_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND u.status='active'`, hashSecret(secret)).Scan(
-			&p.TokenID, &p.Name, &p.Workspace.TeamID, &scopeJSON, &lastUsed, &p.User.ID, &p.User.ProviderSubject, &p.User.PrimaryEmail,
+			&p.TokenID, &p.Name, &p.Workspace.TeamID, &scopeJSON, &permissionsJSON, &lastUsed, &p.User.ID, &p.User.ProviderSubject, &p.User.PrimaryEmail,
 			&p.User.EmailVerified, &p.User.DisplayName, &p.User.Status, (*string)(&p.User.Role), &p.User.CreatedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalid
@@ -314,7 +330,8 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (Principal, e
 		return Principal{}, fmt.Errorf("authenticate api token: %w", err)
 	}
 	p.Workspace = scopeFor(p.Workspace.TeamID)
-	if p.Scope, err = storedScope(scopeJSON); err != nil {
+	p.Limited = scopeJSON != nil
+	if p.Scope, p.Permissions, err = storedLimits(scopeJSON, permissionsJSON); err != nil {
 		return Principal{}, err
 	}
 	return p, nil
@@ -340,8 +357,8 @@ func scanToken(row pgx.Row) (Token, error) {
 	var t Token
 	var teamID string
 	var lastUsed, revoked sql.NullTime
-	var scopeJSON []byte
-	if err := row.Scan(&t.ID, &t.AccountID, &teamID, &t.Name, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &lastUsed, &revoked, &scopeJSON); err != nil {
+	var scopeJSON, permissionsJSON []byte
+	if err := row.Scan(&t.ID, &t.AccountID, &teamID, &t.Name, &t.CreatedBy, &t.CreatedByName, &t.CreatedAt, &t.ExpiresAt, &lastUsed, &revoked, &scopeJSON, &permissionsJSON); err != nil {
 		return Token{}, err
 	}
 	t.Workspace = scopeFor(teamID)
@@ -352,16 +369,23 @@ func scanToken(row pgx.Row) (Token, error) {
 		t.RevokedAt = &revoked.Time
 	}
 	var err error
-	t.Scope, err = storedScope(scopeJSON)
+	t.Scope, t.Permissions, err = storedLimits(scopeJSON, permissionsJSON)
 	return t, err
 }
 
-func storedScope(raw []byte) ([]policy.ScopeEntry, error) {
-	scope, errs := ParseScope(raw)
-	if len(errs) > 0 {
-		return nil, fmt.Errorf("stored api token scope: %w", errs)
+func storedLimits(scopeJSON, permissionsJSON []byte) ([]policy.ScopeEntry, auth.TokenPermissions, error) {
+	permissions, err := auth.ParseTokenPermissions(permissionsJSON)
+	if err != nil {
+		return nil, nil, fmt.Errorf("stored api token permissions: %w", err)
 	}
-	return scope, nil
+	if string(scopeJSON) == "[]" { // permissions only
+		return nil, permissions, nil
+	}
+	scope, errs := ParseScope(scopeJSON)
+	if len(errs) > 0 {
+		return nil, nil, fmt.Errorf("stored api token scope: %w", errs)
+	}
+	return scope, permissions, nil
 }
 
 func scopeFor(teamID string) workspace.Scope {

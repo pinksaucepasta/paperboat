@@ -80,8 +80,10 @@ func TestFlowsRoutesStatusesAndShape(t *testing.T) {
 	}
 	f.exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Flow team')`, f.team, f.owner)
 	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, f.team, f.owner, f.other)
-	if code, _, _ := call(f, f.other, "/v1/flows?workspace="+f.team); code != 403 {
-		t.Fatalf("member read team flows: %d", code)
+	f.exec(`INSERT INTO flow_events(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,consumer,target,path_mode,started_at,last_seen,outcome)
+ VALUES('h:'||$1||':flowsroute',$2,$1,'activity-machine',$3,'ssh','root','relay',now()-interval '1 minute',now(),'allowed') ON CONFLICT (flow_key) DO UPDATE SET workspace_id=EXCLUDED.workspace_id`, f.machine, "team:"+f.team, f.owner)
+	if code, body, _ := call(f, f.other, "/v1/flows?workspace="+f.team); code != 200 || !strings.Contains(body, `"flows":[]`) {
+		t.Fatalf("a member read somebody else's team flows: %d %s", code, body)
 	}
 	code, body, header := call(f, f.owner, "/v1/flows/export?workspace="+f.team+"&format=csv")
 	if code != 200 || !strings.HasPrefix(body, "id,started_at,") || !strings.Contains(header.Get("Content-Disposition"), "paperboat-flows-") {

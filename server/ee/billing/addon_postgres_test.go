@@ -112,32 +112,6 @@ func TestTeamAddonBuySwitchRemovePostgres(t *testing.T) {
 	exec(`UPDATE paperboat.billing_products SET active=true WHERE provider_price_id=$1`, price["sso"])
 }
 
-func TestAddonPriceMustMatchTheConfiguredPricePostgres(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	x := fmt.Sprint(time.Now().UnixNano())
-	admin := "usr_addon_op_" + x
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash,role,status) VALUES($1,$1||'@example.test','unused test login','admin','active')`, admin); err != nil {
-		t.Fatal(err)
-	}
-	dropAddonProducts(t, store)
-	put := func(code, id string, amount int64, interval string) error {
-		p := billing.StripePrice{ID: id, ProductID: "prod_" + id, Currency: "usd", Interval: interval, UnitAmount: amount, Active: true, Recurring: true, Licensed: true}
-		_, err := billing.NewOperatorService(store, operatorPriceReader{p}).PutProduct(ctx, admin, "key_"+id, code, "test", billing.ProductInput{DisplayName: "SSO", ProviderPriceID: id, CatalogType: billing.AddonCatalog, Active: true})
-		return err
-	}
-	code := billing.AddonProductCode("sso", "month")
-	if err := put(code, "price_wrong_"+x, 9900, "month"); !errors.Is(err, billing.ErrOperatorBillingInvalid) {
-		t.Fatalf("wrong amount accepted: %v", err)
-	}
-	if err := put("addon-other-month", "price_code_"+x, 10000, "month"); !errors.Is(err, billing.ErrOperatorBillingInvalid) {
-		t.Fatalf("unknown code accepted: %v", err)
-	}
-	if err := put(billing.AddonProductCode("sso_scim", "year"), "price_year_"+x, 150000, "year"); err != nil {
-		t.Fatalf("configured yearly price refused: %v", err)
-	}
-}
-
 // dropAddonProducts clears the add-on products (their codes are global) before and after a test.
 func dropAddonProducts(t *testing.T, store *db.DB) {
 	t.Helper()

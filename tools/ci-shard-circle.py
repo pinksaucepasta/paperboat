@@ -26,7 +26,7 @@ DEFAULT = 2  # seconds of a package not in the weights file
 E2E_CELLS = {
     "S1_healthy_P3": 225, "S2_stopped_P1": 14, "S2_stopped_P2": 16, "S2_stopped_P3": 159, "S3_signed_out_P1": 25, "S3_signed_out_P2": 82,
     "S3_signed_out_P3": 177, "S4_revoked_P1": 24, "S4_revoked_P2": 84, "S4_revoked_P3": 166, "S5_revoked_stopped_P1": 25,
-    "S5_revoked_stopped_P2": 21, "S5_revoked_stopped_P3": 177, "S6_never_paired_P1": 16, "S6_never_paired_P2": 80, "S7_host_killed_P1": 21,
+    "S5_revoked_stopped_P2": 21, "S5_revoked_stopped_P3": 177, "S6_never_paired_P1": 16, "S6_never_paired_P2": 80, "S6j_joins_at_server_version_P3": 100, "S7_host_killed_P1": 21,
     "S7_host_killed_P2": 79, "S7_host_killed_P3": 222, "S8_interrupted_P1": 21, "S8_interrupted_P2": 79, "S8_interrupted_P3": 81,
     "S9_two_at_once_P1": 20, "S9_two_at_once_P2": 80, "S10_service_disabled_P1": 20, "S10_service_disabled_P2": 77,
     "S10_service_disabled_P3": 155, "S11_offline_P1": 21, "S11_offline_P2": 78, "S11_offline_P3": 824, "S11n_network_down_P1": 23,

@@ -98,7 +98,7 @@ Do not retire first: with one node in the region the region has no edge until th
 
 ## Public TCP tunnel ports on the edges
 
-Plan limit (`billing.limits.raw_tunnels`, user decisions 2026-11-28 and 2026-12-23): it counts tunnels with a public TCP or
+Plan limit (`raw_tunnels`, changed in the admin panel; user decisions 2026-11-28 and 2026-12-23): it counts tunnels with a public TCP or
 UDP route, each once whatever its routes, so a UDP route on a tunnel that has a TCP one uses nothing. Free 0, Pro 10, Team 10 per paid seat pooled; the limit applies only to tunnels served by Paperboat-managed edges: a workspace whose tunnel edge mode
 is self-hosted-only (the only mode that can place a tunnel on its own edge) is not limited on any plan. A Free workspace's new public TCP or UDP route or tunnel is
 refused with 409 `raw_tunnels_limit_reached` ("Public TCP and UDP tunnels need Pro or your own edge …"); the
@@ -256,7 +256,7 @@ distribution handler, and edge broker must all be composed together.
    then inspect the certificate worker and distribution-handler health without
    sending a mutation. A `404` or `5xx` on a distribution path, an absent
    worker, or a credential-mismatch startup error fails this gate.
-2. The server runs under pbh (`pbh install --server`, `pbh update`; helper/README.md): pbh applies the
+2. The server runs under pbh (`pbh apply`, `pbh update`; helper/README.md): pbh applies the
    migrations before the server starts. Start the server and edge only with the platform certificate and private
    distribution path available, then run step 3's read-only query after both are running.
 

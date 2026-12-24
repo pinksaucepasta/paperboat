@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/releases"
 	"testing"
 	"time"
 )
@@ -50,37 +49,28 @@ func TestPolicyValidation(t *testing.T) {
 	}
 }
 
-func TestPublishedCeilingMixedPlatformVersions(t *testing.T) {
-	current := releases.Current{Version: "2026.09.30.18", Assets: map[string]releases.Asset{
-		"darwin-arm64":  {Version: "2026.09.30.18"},
-		"linux-amd64":   {Version: "2026.09.05.0"},
-		"linux-arm64":   {Version: "2026.09.30.18"},
-		"windows-amd64": {Version: "2026.09.05.0"},
-		"windows-arm64": {Version: "2026.09.05.0"},
-	}}
-	ceiling, err := publishedCeiling(current)
-	if err != nil || ceiling != "2026.09.05.0" {
-		t.Fatalf("ceiling=%s err=%v", ceiling, err)
+// The server names its own release and never asks for more; a test build names nothing.
+func TestServerNamesItsOwnVersion(t *testing.T) {
+	own := New(nil, nil, "2026.12.30.1")
+	if ceiling, err := own.Latest(); err != nil || ceiling != "2026.12.30.1" {
+		t.Fatalf("ceiling %q, %v", ceiling, err)
 	}
-	value, _ := ParseVersion(ceiling)
-	for _, floor := range []string{"2026.09.05.0", "2026.09.04.99"} {
-		parsed, _ := ParseVersion(floor)
-		if Compare(parsed, value) > 0 {
-			t.Fatal("available floor rejected")
+	at := time.Now()
+	if p := own.named(Policy{Revision: 3, MinimumVersion: "2026.12.29.1", Reason: "r", EnforceAt: &at}); p.ServerVersion != "2026.12.30.1" || p.MinimumVersion != "2026.12.29.1" || p.EnforceAt == nil {
+		t.Fatalf("policy = %+v", p)
+	}
+	// A newer server beside this one, or before it went back, raised the minimum: no pb of this server could reach it.
+	if p := own.named(Policy{Revision: 3, MinimumVersion: "2026.12.31.1", Reason: "r", EnforceAt: &at}); p.MinimumVersion != "" || p.Reason != "" || p.EnforceAt != nil || p.Revision != 3 {
+		t.Fatalf("policy above the server = %+v", p)
+	}
+	test := New(nil, nil, "development")
+	if _, err := test.Latest(); err == nil || test.named(Policy{}).ServerVersion != "" || test.belowOldest("") {
+		t.Fatal("a test build named a version or a minimum")
+	}
+	for minimum, below := range map[string]bool{"": true, "2026.10.8.1": true, OldestPB: false, "2026.12.30.1": false} {
+		if own.belowOldest(minimum) != below {
+			t.Errorf("belowOldest(%q) = %v", minimum, !below)
 		}
-	}
-	for _, floor := range []string{"2026.09.05.1", "2026.09.30.18"} {
-		parsed, _ := ParseVersion(floor)
-		if Compare(parsed, value) <= 0 {
-			t.Fatal("unavailable global floor accepted")
-		}
-	}
-	current.Assets["linux-amd64"] = releases.Asset{Version: "malformed"}
-	if _, err := publishedCeiling(current); err == nil {
-		t.Fatal("malformed asset accepted")
-	}
-	if _, err := publishedCeiling(releases.Current{}); err == nil {
-		t.Fatal("missing assets accepted")
 	}
 }
 

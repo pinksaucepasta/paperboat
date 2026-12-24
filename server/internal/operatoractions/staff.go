@@ -8,7 +8,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // Operator management kinds act on operator accounts, not customer resources: they take no revision (operators
@@ -47,22 +46,12 @@ func inputFits(kind string, in Input) bool {
 	if in.Subscriptions != "" && !slices.Contains([]string{"keep", "period_end", "immediate"}, in.Subscriptions) || len(in.BlockIPs) > MaxBanIPBlocks {
 		return false
 	}
-	if isEntitlementKind(kind) {
-		return in.Revision == 0 && !in.Legal && in.Email == "" && in.Role == "" && in.SessionID == "" && in.ProductCode == "" && in.Days == 0 && in.Quantity == 0 &&
-			(kind == "entitlement_grant") == (in.Entitlement != "") && (kind == "entitlement_grant" || (in.Amount == 0 && in.EndsAt == "")) && (kind == "entitlement_revoke") == (in.GrantID != "")
-	}
 	if kind == "account_sessions_revoke" && len(in.SessionID) <= 128 {
 		in.SessionID = "" // empty: every one
 	}
 	if !isStaffKind(kind) {
 		noOperatorFields := in.Email == "" && in.Role == "" && in.SessionID == "" && in.Entitlement == "" && in.Amount == 0 && in.EndsAt == "" && in.GrantID == ""
-		grant := in.ProductCode != "" || in.Days != 0 || in.Quantity != 0
-		switch kind {
-		case "plan_grant":
-			return in.Revision >= 1 && noOperatorFields && in.ProductCode != "" && in.Days >= 1 && in.Days <= maxGrantDays && in.Quantity >= 0 && in.Quantity <= teams.MaximumMembers()
-		default:
-			return in.Revision >= 1 && noOperatorFields && !grant
-		}
+		return in.Revision >= 1 && noOperatorFields && in.ProductCode == "" && in.Days == 0 && in.Quantity == 0
 	}
 	create, revoke := kind == "operator_create", kind == "operator_sessions_revoke"
 	return in.Revision == 0 && !in.Legal && (create || (in.Email == "" && in.Role == "")) && (revoke || in.SessionID == "") && (!revoke || in.SessionID != "") && (!create || (in.Email != "" && in.Role != ""))

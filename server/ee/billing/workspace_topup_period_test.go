@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 // A top-up belongs to the allowance month it was bought in: it is drawn after the plan allowance, and
@@ -41,7 +42,8 @@ func TestTopupEndsWithAllowanceMonthPostgres(t *testing.T) {
 	day := func(m time.Month, d, h int) time.Time { return time.Date(2026, m, d, h, 0, 0, 0, time.UTC) }
 	planStart := time.Date(2025, time.December, 11, 0, 0, 0, 0, time.UTC)
 	renewal := day(time.January, 11, 0) // the plan renews on the 11th
-	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{"allowance_bytes":100}')`, code)
+	includes(t, limits.Pro, 100)
+	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{}')`, code)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,period_start,period_end,bandwidth_anchor) VALUES($1,$2,'active',$3,$4,$5,$4)`, workspace, user, code, planStart, planStart.AddDate(1, 0, 0))
 	// Bought on the 8th and the 9th of the month that renews on the 11th: both end on the 11th.
 	for i, p := range []struct {

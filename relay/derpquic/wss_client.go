@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -44,7 +45,13 @@ type WSSClientConfig struct {
 	// after the direct dial fails for a reason other than a relay decision. The same pinned TLS, upgrade and frames
 	// run inside it; it carries no trust of its own.
 	Tunnel func(context.Context) (net.Conn, error)
+	// PublicPort, when set and there is no Tunnel, is the node's public HTTPS port (443), where the same service answers
+	// (nodemesh.RelayWSSALPN): it takes the Tunnel's place for a relay without a public certificate.
+	PublicPort int
 }
+
+// secondWay reports whether the relay has another way in than its own port.
+func (c WSSClientConfig) secondWay() bool { return c.Tunnel != nil || c.PublicPort != 0 }
 
 type WSSClient struct {
 	config       WSSClientConfig
@@ -138,7 +145,7 @@ func (c *WSSClient) ensure(ctx context.Context) (*wssClientConn, error) {
 		return nil, c.refusal
 	}
 	budget := wssDialTimeout
-	if c.config.Tunnel != nil {
+	if c.config.secondWay() {
 		budget += tunnelTimeout // the tunnel's own time, not what the direct dial leaves
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, budget)
@@ -208,11 +215,11 @@ func (c *WSSClient) ensure(ctx context.Context) (*wssClientConn, error) {
 	return cc, nil
 }
 
-// dial opens the WebSocket: directly (or through the configured proxy), then through the carrier tunnel when the
+// dial opens the WebSocket: directly (or through the configured proxy), then through public 443 when the
 // direct dial fails and the relay has not decided anything (no response, or no upgrade without a refusal).
 func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, error) {
 	directCtx := ctx
-	if c.config.Tunnel != nil {
+	if c.config.secondWay() {
 		// The direct dial gets what QUIC gets (FallbackCarrier); the tunnel then has its own tunnelTimeout.
 		var cancel context.CancelFunc
 		directCtx, cancel = context.WithTimeout(ctx, preferredAttemptTimeout)
@@ -226,12 +233,12 @@ func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, 
 	// Behind a proxy only 443 is asked for: a CONNECT to another port is what company proxies refuse or inspect (golden
 	// G-59), and the tunnel carries the same WebSocket on 443 through the proxy. Tailscale's DERP client CONNECTs only
 	// to :443 (~/ref/tailscale/derp/derphttp/derphttp_client.go dialNodeUsingProxy).
-	if c.config.Tunnel != nil && parseErr == nil && parsed.Port() != "" && parsed.Port() != "443" {
+	if c.config.secondWay() && parseErr == nil && parsed.Port() != "" && parsed.Port() != "443" {
 		// Asked as the https request the WebSocket dial makes: an environment proxy answers nil for a wss URL.
 		asked := *parsed
 		asked.Scheme = "https"
 		if via, _ := proxy(&http.Request{Method: http.MethodGet, URL: &asked, Host: asked.Host, Header: http.Header{}}); via != nil {
-			return c.dialTunnel(ctx)
+			return c.dialPublic(ctx, parsed, proxy)
 		}
 	}
 	var inspected atomic.Bool // set on the transport's dial goroutine, which can outlive a canceled Dial
@@ -251,34 +258,52 @@ func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, 
 	}
 	transport := &http.Transport{Proxy: proxy, TLSClientConfig: direct, ForceAttemptHTTP2: false}
 	if parseErr == nil && c.config.DialAddress != "" {
-		named := parsed.Host
-		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-			if address == named { // not a proxy's address
-				address = c.config.DialAddress
-			}
-			return (&net.Dialer{}).DialContext(ctx, network, address)
-		}
+		transport.DialContext = dialInstead(parsed.Host, c.config.DialAddress)
 	}
 	ws, response, err := websocket.Dial(directCtx, c.config.URL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: transport}, Subprotocols: []string{WSSSubprotocol}, CompressionMode: websocket.CompressionDisabled})
 	transport.CloseIdleConnections()
 	if inspected.Load() {
 		noteTLSInspection(c.config.URL, c.config.Tunnel != nil)
 	}
-	if err == nil || c.config.Tunnel == nil || response != nil || ctx.Err() != nil || rememberRefusal(classifyWSS(err)) {
+	if err == nil || parseErr != nil || !c.config.secondWay() || response != nil || ctx.Err() != nil || rememberRefusal(classifyWSS(err)) {
 		return ws, response, err
 	}
-	return c.dialTunnel(ctx)
+	return c.dialPublic(ctx, parsed, proxy)
 }
 
-// dialTunnel opens the WebSocket through the carrier tunnel (443).
-func (c *WSSClient) dialTunnel(ctx context.Context) (*websocket.Conn, *http.Response, error) {
+// dialInstead dials instead where named is asked for; any other address is a proxy's.
+func dialInstead(named, instead string) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address == named {
+			address = instead
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, address)
+	}
+}
+
+// dialPublic opens the WebSocket on public 443: through the carrier tunnel, or at the node's own public port.
+func (c *WSSClient) dialPublic(ctx context.Context, relay *url.URL, proxy func(*http.Request) (*url.URL, error)) (*websocket.Conn, *http.Response, error) {
 	tunnelCtx, cancel := context.WithTimeout(ctx, tunnelTimeout)
 	defer cancel()
-	tunnel := &http.Transport{TLSClientConfig: c.config.TLS.Clone(), ForceAttemptHTTP2: false, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return c.config.Tunnel(ctx) // no proxy here: the tunnel's outer leg takes the client's proxy itself
-	}}
+	target := *relay
+	tunnel := &http.Transport{TLSClientConfig: c.config.TLS.Clone(), ForceAttemptHTTP2: false}
+	if c.config.Tunnel != nil {
+		tunnel.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return c.config.Tunnel(ctx) // no proxy here: the tunnel's outer leg takes the client's proxy itself
+		}
+	} else {
+		port := strconv.Itoa(c.config.PublicPort)
+		target.Host = net.JoinHostPort(relay.Hostname(), port)
+		dial := target.Host
+		if host, _, err := net.SplitHostPort(c.config.DialAddress); err == nil {
+			dial = net.JoinHostPort(host, port)
+		}
+		tunnel.DialTLSContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialPublicTLS(ctx, c.config.TLS, target.Host, dial, proxy)
+		}
+	}
 	defer tunnel.CloseIdleConnections()
-	return websocket.Dial(tunnelCtx, c.config.URL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: tunnel}, Subprotocols: []string{WSSSubprotocol}, CompressionMode: websocket.CompressionDisabled})
+	return websocket.Dial(tunnelCtx, target.String(), &websocket.DialOptions{HTTPClient: &http.Client{Transport: tunnel}, Subprotocols: []string{WSSSubprotocol}, CompressionMode: websocket.CompressionDisabled})
 }
 
 // verifiesUnderSystemRoots reports whether a chain that failed the relay's pin is publicly trusted for its name:

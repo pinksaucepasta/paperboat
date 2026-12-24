@@ -134,10 +134,12 @@ type ClientPrincipal struct {
 	User      User
 	Scopes    []string
 	// APITokenID is set for a session started from an API token (StartAPITokenSession);
-	// APITokenScoped when that token has a scope; APITokenTeamID is the token's team, "" for the personal workspace.
+	// APITokenScoped when that token is limited (a scope or permissions); APITokenTeamID is the token's team, "" for the personal workspace.
 	APITokenID     string
 	APITokenScoped bool
 	APITokenTeamID string
+	// APITokenPermissions are a limited token's levels by area.
+	APITokenPermissions TokenPermissions
 	// RecipeID is set for a session started from a recipe (StartRecipeSession); MachineID is
 	// the machine the session runs on, which its recipe's reach never limits.
 	RecipeID     string
@@ -651,7 +653,11 @@ func (s *DeviceService) Authenticate(ctx context.Context, token string) (ClientP
 		}
 		return ClientPrincipal{}, fmt.Errorf("authenticate client access token: %w", err)
 	}
-	p := ClientPrincipal{SessionID: row.ID, APITokenID: row.ApiTokenID, APITokenScoped: row.ApiTokenScoped, APITokenTeamID: row.ApiTokenTeamID, RecipeID: row.RecipeID, RecipeTeamID: row.RecipeTeamID, MachineID: row.UserMachineID, Scopes: strings.Fields(row.Scopes), User: User{ID: row.UserID, ProviderSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}}
+	permissions, err := ParseTokenPermissions(row.ApiTokenPermissions)
+	if err != nil {
+		return ClientPrincipal{}, fmt.Errorf("stored api token permissions: %w", err)
+	}
+	p := ClientPrincipal{SessionID: row.ID, APITokenPermissions: permissions, APITokenID: row.ApiTokenID, APITokenScoped: row.ApiTokenScoped, APITokenTeamID: row.ApiTokenTeamID, RecipeID: row.RecipeID, RecipeTeamID: row.RecipeTeamID, MachineID: row.UserMachineID, Scopes: strings.Fields(row.Scopes), User: User{ID: row.UserID, ProviderSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}}
 	touchInterval := int32(s.cfg.ClientSessionTouchInterval / time.Second)
 	if touchInterval < 1 {
 		touchInterval = 1

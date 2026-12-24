@@ -61,8 +61,8 @@ export function bodies(snap: Snapshot, origin: string, now: number) {
       deliver_notifications: true, custom_tweet: null, tweet_id: null,
     })
     const updates = [at(m.created, "scheduled", m.body || m.title)]
-    if (status !== "scheduled") updates.unshift(at(m.starts, "in_progress", "Scheduled maintenance is currently in progress."))
-    if (status === "completed") updates.unshift(at(m.ends, "completed", "The scheduled maintenance has been completed."))
+    if (status !== "scheduled") updates.unshift(at(m.starts, "in_progress", "Maintenance is currently in progress."))
+    if (status === "completed") updates.unshift(at(m.ends, "completed", "The maintenance has been completed."))
     return {
       id: m.id, name: m.title, status, created_at: iso(m.created), updated_at: updates[0].updated_at, monitoring_at: null,
       resolved_at: status === "completed" ? iso(m.ends) : null, impact: "maintenance", shortlink: origin, started_at: iso(m.created), page_id: page.id,

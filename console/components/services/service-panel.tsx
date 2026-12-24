@@ -371,7 +371,7 @@ function Access({ service, denied }: { service: Service; denied?: boolean }) {
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        {who} published it on {date(service.created_at, "day")}
+        {team ? `${who} published it on` : "Published on"} {date(service.created_at, "day")}
       </p>
     </PanelSection>
   )

@@ -169,7 +169,7 @@ func audienceExists(ctx context.Context, tx *db.Tx, kind, value string) error {
 	case AudienceTeam:
 		query = `SELECT EXISTS(SELECT 1 FROM paperboat.teams WHERE team_id=$1 AND deleted_at IS NULL)`
 	case AudiencePlan:
-		query = `SELECT $1='` + FreePlan + `' OR EXISTS(SELECT 1 FROM paperboat.billing_products WHERE code=$1)`
+		query = `SELECT $1 IN ('` + FreePlan + `','pro','team')`
 	default:
 		return nil
 	}

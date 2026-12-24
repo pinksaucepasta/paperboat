@@ -273,7 +273,7 @@ func (s *Service) storePool(ctx context.Context, tx *db.Tx, actor, capability st
 		}
 	}
 	var count int
-	err = tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE id=ANY($1::text[]) AND state='active' AND claim_complete AND scope_kind<>'global' AND capability=$2 AND ((scope_kind=$3 AND scope_id=$4) OR($3='account' AND paperboat.selfhost_scope_visible(scope_kind,scope_id,$4)))`, p.InstallationIDs, capability, scope.Kind, scope.ID).Scan(&count)
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE id=ANY($1::text[]) AND state='active' AND claim_complete AND scope_kind<>'global' AND capability=$2 AND paperboat.selfhost_node_usable_v1(id,$3,$4)`, p.InstallationIDs, capability, scope.Kind, scope.ID).Scan(&count)
 	if err != nil {
 		return false, err
 	}
@@ -361,6 +361,9 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 	actorType := audit.ActorUser
 	if kind == "global" {
 		actorType = audit.ActorAdmin
+	}
+	if actor == "" { // a main machine sets up its own node
+		actorType = audit.ActorSystem
 	}
 	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: event, ResourceType: "selfhost_installation", ResourceID: id, TargetName: name, Changes: changes,
 		Metadata: map[string]any{"node_id": node, "name": name, "capability": capability, "scope_kind": kind, "scope_id": scope, "endpoint_host": host, "dns_addresses": json.RawMessage(addresses)}})
