@@ -49,7 +49,7 @@ func TestAPageAloneRunsWithoutAnythingOfTheServer(t *testing.T) {
 		t.Errorf("the proxy mounts the server's releases: %s", args)
 	}
 	page := strings.Join(webArgs(c, "o", false, c.webParts(dir)[0], 0), " ")
-	if strings.Contains(page, "--add-host") || strings.Contains(page, "the-key") || !strings.Contains(page, "PAPERBOAT_SERVER_URL=https://api.boat.example.test") || !strings.Contains(page, "NODE_EXTRA_CA_CERTS=") {
+	if strings.Contains(page, "--add-host") || strings.Contains(page, "the-key") || !strings.Contains(page, "PAPERBOAT_SERVER_URL=https://api.boat.example.test") || !strings.Contains(page, "WORKOS_REDIRECT_URI=https://app.boat.example.test/auth/callback") || !strings.Contains(page, "NODE_EXTRA_CA_CERTS=") {
 		t.Errorf("page: %s", page)
 	}
 	if edge, err := localServer(dir, "tunnel"); err != nil || slices.Contains(edge, "--add-host") || !strings.Contains(strings.Join(edge, " "), localHTTPS+" app.boat.example.test") {

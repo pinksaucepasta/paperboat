@@ -30,7 +30,8 @@ const ConsoleKeyName = "PAPERBOAT_CONSOLE_CLIENT_IP_KEY"
 func (c ServerConfig) webParts(dir string) []webPart {
 	api := "https://" + c.APIHost()
 	all := []webPart{
-		{"console", c.ConsoleHost(), c.Images.Console, [2]string{"3100", "3101"}, []string{"--env-file", webEnvFile(dir), "--env", "PAPERBOAT_SERVER_URL=" + api}},
+		{"console", c.ConsoleHost(), c.Images.Console, [2]string{"3100", "3101"}, []string{"--env-file", webEnvFile(dir), "--env", "PAPERBOAT_SERVER_URL=" + api,
+			"--env", "WORKOS_REDIRECT_URI=https://" + c.ConsoleHost() + "/auth/callback"}}, // the console's own address, whoever signs people in
 		{"admin", c.AdminHost(), c.Images.Admin, [2]string{"3200", "3201"}, []string{"--env-file", webEnvFile(dir), "--env", "ADMIN_PAPERBOAT_SERVER_URL=" + api, "--env", "ADMIN_ORIGIN=https://" + c.AdminHost()}},
 	}
 	here := all[:0]

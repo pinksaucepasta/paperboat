@@ -57,6 +57,7 @@ sudo "$lib/pbh" apply --tls internal
 sudo cat "$state/server/internal-ca.crt" >"$work/ca.crt"
 named() { sql "select string_agg(name, ',') from paperboat.installation_machines where 'console'=any(parts) and 'console'<>all(standby)"; }
 [ "$(named)" = "$(hostname)" ] || fail "the console's name is with '$(named)'"
+curl -fsSL --max-time 30 --cacert "$work/ca.crt" --resolve "app.$domain:443:127.0.0.1" "https://app.$domain/" | grep -q '<html' || fail "the console beside the server does not open"
 
 step "a second machine"
 printf 'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus docker.io iptables ca-certificates curl socat iproute2\nCMD ["/sbin/init"]\n' | docker build -q -t pb-test-machine - >/dev/null
