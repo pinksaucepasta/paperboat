@@ -96,7 +96,8 @@ export function checkCommands(pages, fail, { pb, repo }) {
   const help = (path) =>
     helps.get(path) ?? helps.set(path, ask([...path.split(" ").slice(1), "--help", "--json"])).get(path)
 
-  // pbh: `case "install":` names a subcommand, fs.String("name", …) a flag.
+  // pbh: `case "install":` names a subcommand, fs.String("name", …) a flag, takeFlag(args, "--name") and
+  // nameFlag = "--name" one that every command has.
   const helper = readdirSync(join(repo, "helper/cmd/pbh"))
     .filter((name) => name.endsWith(".go") && !name.endsWith("_test.go"))
     .map((name) => readFileSync(join(repo, "helper/cmd/pbh", name), "utf8"))
@@ -107,7 +108,10 @@ export function checkCommands(pages, fail, { pb, repo }) {
     ),
   )
   const helperFlags = new Set(
-    [...helper.matchAll(/\bfs\.(?:String|Bool|Int|Duration)\("([a-z-]+)"/g)].map((match) => match[1]),
+    [
+      ...helper.matchAll(/\bfs\.(?:String|Bool|Int|Duration)\("([a-z-]+)"/g),
+      ...helper.matchAll(/\b(?:takeFlag\(args, |\w+Flag\s*=\s*)"--([a-z-]+)"/g),
+    ].map((match) => match[1]),
   )
 
   let count = 0
