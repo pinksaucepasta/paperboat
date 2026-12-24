@@ -111,7 +111,7 @@ export function ClosedPorts({ ports }: { ports: ServerPorts }) {
           ? `This node’s own firewall (${firewall}) blocks ${names}. Run this on the node:`
           : `This node lets ${names} in, so your cloud provider’s firewall blocks ${them}. Allow ${them} there from any address (security group or firewall rules).`}
       </p>
-      {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "sudo pbh install"} />}
+      {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "pbh install"} />}
       {closedPorts(rules).length === 0 && (
         <p className="text-muted-foreground">
           Optional: the node works without {them}.

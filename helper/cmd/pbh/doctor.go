@@ -58,13 +58,14 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 		return elevated(ctx, append([]string{"doctor"}, args...), out)
 	}
 	server, node, db := containers.ServerInstalled(*dir), nodeInstalled(*dir), databaseIsOurs()
+	pages := containers.PagesInstalled(*dir)
 	m, _ := containers.LoadMachine(*dir) // none before this machine joined
 	watcher := slices.Contains(m.Parts, installation.Watcher)
-	if !server && !node && !db && !watcher {
+	if !server && !node && !db && !pages && !watcher {
 		return commandError("nothing of Paperboat is installed in " + *dir + "; run pbh to set this machine up, or paste the install line from the console")
 	}
 	found, err := componentContainers(*dir, "")
-	if err != nil && (server || db) {
+	if err != nil && (server || db || pages) {
 		return err // a node alone with both turned off has no part to check
 	}
 	problems := checkParts(ctx, *dir, found, execCommander, database.Running, out)

@@ -48,7 +48,7 @@ func backupsIn(file *settings.File) (database.Backups, error) {
 }
 
 // errNoRecoveryKey: nobody would see a key that is made while an update runs.
-var errNoRecoveryKey = commandError("there is no recovery key yet, so the backups are not set up: run sudo pbh apply on this machine, which shows it")
+var errNoRecoveryKey = commandError("there is no recovery key yet, so the backups are not set up: run pbh apply on this machine, which shows it")
 
 // machineKeys are the keys this machine locks and encrypts with: the ones it has, the given ones of the database's machine, or new
 // ones, whose recovery key is shown now and never again.

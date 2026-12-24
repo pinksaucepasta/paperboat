@@ -77,7 +77,7 @@ func defaultUninstallEnv() uninstallEnv {
 		paths: defaultHostPaths(defaultState), binaries: defaultBinaries, binary: "/usr/local/bin/pbh",
 		teardown: func(ctx context.Context) error {
 			var err error
-			if containers.ServerInstalled(defaultState) {
+			if containers.ServerInstalled(defaultState) || containers.PagesInstalled(defaultState) {
 				err = containers.TeardownServer(ctx, defaultState, false)
 			}
 			if databaseIsOurs() {
@@ -132,6 +132,10 @@ func removeMainLocal(dir string) error {
 
 // runUninstall is safe to rerun: a step that already happened is skipped, a failed one leaves what a rerun needs.
 func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io.Writer) error {
+	last := "Remove this node in the console too: Network, its region, the node, Remove."
+	if m, err := containers.LoadMachine(filepath.Dir(env.paths.record)); err == nil && !slices.Contains(m.Parts, installation.Server) {
+		last = "Remove this machine in the admin panel too: Main servers, the machine, Remove machine."
+	}
 	touched, err := stopServices(ctx, env.systemctl, env.unitDir)
 	if err != nil {
 		return err
@@ -166,7 +170,7 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 	} else {
 		fmt.Fprintln(out, "Self-host containers and service removed; protected identity, credentials and configuration retained for reinstall.")
 	}
-	fmt.Fprintln(out, "Remove this node in the console too: Network, its region, the node, Remove.")
+	fmt.Fprintln(out, last)
 	return nil
 }
 

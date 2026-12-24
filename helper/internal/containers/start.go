@@ -187,16 +187,20 @@ func (l *Launcher) runtimeSpec(ctx context.Context, capability, image string) (s
 }
 
 // localServer are the docker flags of a node on the machine of its own server: the node reaches the server's name on this
-// machine, whatever DNS says, and the edge hands the names of the installation to the proxy beside it.
+// machine, whatever DNS says, and the edge hands the names of the installation to the proxy beside it. With pages alone there is
+// only the proxy.
 func localServer(stateDir, capability string) ([]string, error) {
-	c, err := LoadServerConfig(stateDir)
+	c, err := LoadProxyConfig(stateDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	args := append([]string{"--add-host", c.APIHost() + ":127.0.0.1"}, besideServer()...)
+	args := besideServer()
+	if !c.PagesOnly {
+		args = append([]string{"--add-host", c.APIHost() + ":127.0.0.1"}, args...)
+	}
 	if capability == "tunnel" {
 		args = append(args, "--env", edgeports.LocalHTTPSEnv+"="+localHTTPS+" "+strings.Join(c.Hosts(), " "))
 	}

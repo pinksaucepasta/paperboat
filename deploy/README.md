@@ -247,6 +247,7 @@ or a field, stop using it and mark it `deprecated` in one release, and drop it i
 The skew check before the CLI publishes (`paperboat/skew-check`, see `release.yml`) is on by default. Pre-launch only,
 the repository variable `PAPERBOAT_SKEW_GATE=off` skips it and the job logs `skew gate off: pre-launch zero-compat`;
 delete the variable at launch (CHECKLIST.md "R. Release safety").
+`PAPERBOAT_RELEASE_GATES=off` does the same for `ci-gate` and `rehearsal`: set it for one release, then delete it.
 
 The deploy command (see "Building and deploying images" for the images):
 

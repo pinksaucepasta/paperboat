@@ -39,8 +39,9 @@ func TestTheShownSettingsHaveNoSecret(t *testing.T) {
 func TestAMachineWithoutTheServer(t *testing.T) {
 	dir := stateDir(t)
 	for text, want := range map[string]string{
-		"PAPERBOAT_PARTS=node\n":  "PAPERBOAT_SERVER_URL is missing",
-		"PAPERBOAT_PARTS=admin\n": "cannot run the admin",
+		"PAPERBOAT_PARTS=node\n":    "PAPERBOAT_SERVER_URL is missing",
+		"PAPERBOAT_PARTS=admin\n":   "PAPERBOAT_SERVER_URL is missing",
+		"PAPERBOAT_PARTS=storage\n": "the storage only runs on the server's machine",
 		"PAPERBOAT_PARTS=node\nPAPERBOAT_SERVER_URL=https://api.example.test\nPAPERBOAT_DATABASE_DSN=x\n": "line 3: PAPERBOAT_DATABASE_DSN belongs",
 		"PAPERBOAT_PARTS=node\nPAPERBOAT_SERVER_URL=https://api.example.test\n":                           "",
 	} {
@@ -70,18 +71,41 @@ func TestAJoinedMachineIsHeldToWhatItRuns(t *testing.T) {
 	if _, err := joinedMachine(dir, "https://other.example.test", []installation.Part{installation.Node}); err == nil {
 		t.Error("another server was accepted")
 	}
+	if args := installArgs(dir); args[0] != "apply" {
+		t.Errorf("an update of a joined machine runs pbh %v, which refuses it", args)
+	}
+	before := settingsPath
+	settingsPath = filepath.Join(t.TempDir(), "paperboat.env")
+	t.Cleanup(func() { settingsPath = before })
+	if args := installArgs(t.TempDir()); args[0] != "install" {
+		t.Errorf("an update of a node runs pbh %v", args)
+	}
+	if err := os.WriteFile(settingsPath, []byte("PAPERBOAT_PARTS=database\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if args := installArgs(t.TempDir()); args[0] != "apply" {
+		t.Errorf("an update of a database alone runs pbh %v, which refuses it", args)
+	}
+
+	dir, page := t.TempDir(), newMainServer(t, `["console","watcher"]`)
+	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: page.url, ControlCA: page.ca}, "pbm_1", "a", "203.0.113.7", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := joinedMachine(dir, page.url, []installation.Part{installation.Watcher}); err != nil || len(m.Taking) != 1 || m.Taking[0] != installation.Console {
+		t.Errorf("a page cannot be taken away: %+v %v", m, err)
+	}
 }
 
 // A line whose parts cannot run here changes nothing.
 func TestALineWithAPartThatCannotRunChangesNothing(t *testing.T) {
-	server := newMainServer(t, `["console"]`)
+	server := newMainServer(t, `["storage"]`)
 	path := filepath.Join(t.TempDir(), "etc", "paperboat.env")
 	before := settingsPath
 	settingsPath = path
 	t.Cleanup(func() { settingsPath = before })
 	fs := newJoinTestFlags(server.ca)
 	err := installMachine(t.Context(), fs, t.TempDir(), server.url, "pbm_1", containers.Images{}, false, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "cannot run the console") {
+	if err == nil || !strings.Contains(err.Error(), "the storage only runs on the server's machine") {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

@@ -91,7 +91,7 @@ func (j *Joiner) here(ctx context.Context, dir string, check bool) error {
 		return err
 	}
 	if server, err := ServerAddress(node.ControlURL()); err != nil || server != j.url {
-		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install line is of another one. Run `sudo pbh uninstall --remove-data`, then the install line again."}
+		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install line is of another one. Run `pbh uninstall --remove-data`, then the install line again."}
 	}
 	payload, err := json.Marshal(map[string]any{"token": j.token, "check": check})
 	if err != nil {

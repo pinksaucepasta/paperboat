@@ -78,7 +78,7 @@ choose_setup() {
   ! systemctl cat paperboat-selfhost.service >/dev/null 2>&1 || unit_there=true
   if $elevate test -f "$settings"; then
     if [ "$unit_there" = true ] && { $elevate test -f "$state/server.json" || $elevate test -f "$state/machine.json"; }; then
-      say "This machine already runs your Paperboat; nothing was changed. To install the newest version run: sudo pbh update"
+      say "This machine already runs your Paperboat; nothing was changed. To install the newest version run: pbh update"
       exit 2
     fi
   elif [ "$unit_there" = true ]; then
@@ -94,7 +94,7 @@ choose_setup() {
 # is left does not take pbh away again.
 run_setup() {
   if ! (: < /dev/tty) 2>/dev/null; then
-    say "pbh is installed. There is no terminal to ask questions on; run this on one: sudo pbh setup"
+    say "pbh is installed. There is no terminal to ask questions on; run this on one: pbh setup"
     return 0
   fi
   $elevate "$lib/pbh" setup "$@" < /dev/tty

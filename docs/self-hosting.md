@@ -27,7 +27,7 @@ curl -fsSL https://get.pprbt.dev/selfhost | sh
 ```
 
 It installs `pbh` and starts setup. Run the same line again to go on with a setup you did not finish.
-`sudo pbh setup` changes an answer later.
+`pbh setup` changes an answer later.
 
 ## Setup
 
@@ -39,6 +39,8 @@ Choose **Set up my own Paperboat**. Setup then asks:
 4. **Your e-mail.** It is the first admin's address and the one certificates are made for.
 5. **The database and the file storage**, if they are not on this machine: a PostgreSQL you already have (17 or
    newer), your own S3 storage.
+   To give the database a machine of its own, first run `pbh` there and choose "Only the database here", then paste
+   the line it prints in this step. That machine looks after itself: run `pbh update` on it for a new version.
 6. **Backups**, if the database is on this machine: how often, whether to send every change too, where they go and
    for how many days.
 7. **A mail server.** You can skip it.
@@ -61,7 +63,7 @@ At first only invited people can join. Change that, and add sign-in providers, i
 **Sign-in**. For a provider you need its issuer address, and a client ID and secret from an app you create there; the
 admin panel shows the callback addresses to enter.
 
-Locked out, or the link ran out? Run `sudo pbh admin link` on the server. It prints a new link that works once, for
+Locked out, or the link ran out? Run `pbh admin link` on the server. It prints a new link that works once, for
 one hour.
 
 ## Add a computer and your phone
@@ -89,8 +91,8 @@ Everything is in one file, `/etc/paperboat/paperboat.env`, one `NAME=value` per 
 file, write `NAME_FILE=/path/to/it`. A comment goes on its own line, starting with `#`.
 
 ```sh
-sudo pbh apply --check   # check the file without changing anything
-sudo pbh apply           # put it into effect
+pbh apply --check   # check the file without changing anything
+pbh apply           # put it into effect
 ```
 
 A web proxy goes in `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBOAT_NO_PROXY`.
@@ -103,14 +105,14 @@ Setup ends with a link into the admin panel at `admin.<your domain>`. It works o
 admin. For a new one, or later to let a locked-out admin back in:
 
 ```sh
-sudo pbh update
+pbh update
 ```
 
 Every machine is updated, one after the other, and terminals keep running. Automatic updates are off; you can turn on
 a weekly one on the same page.
 
 On the server, the new version starts beside the old one and takes over step by step. If it does not stay healthy, the
-old one keeps serving and you see why. `sudo pbh update --to VERSION` goes to a version you name, also an older one.
+old one keeps serving and you see why. `pbh update --to VERSION` goes to a version you name, also an older one.
 
 ## Backups and restore
 
@@ -124,13 +126,13 @@ made the backup and checks it before the new machine takes over. When it asks, c
 **Back in time** on a running server, with your own moment:
 
 ```sh
-sudo pbh restore --to '2026-12-22 14:30'
+pbh restore --to '2026-12-22 14:30'
 ```
 
 ## Mail
 
 Without a mail server Paperboat sends no mail, and shows invitation and reset links for you to copy. To add one, answer yes in setup, or add these to the settings file
-and run `sudo pbh apply`:
+and run `pbh apply`:
 
 ```sh
 PAPERBOAT_SMTP_HOST=smtp.example.com
@@ -143,7 +145,7 @@ PAPERBOAT_MAIL_FROM=Paperboat <paperboat@example.com>
 
 ## Optional
 
-Add the settings to the file, then run `sudo pbh apply`.
+Add the settings to the file, then run `pbh apply`.
 
 ### GitHub
 
@@ -173,7 +175,7 @@ PAPERBOAT_SENTRY_DSN=https://key@tracker.example.com/1
 
 ### PostHog
 
-To have the server send its product events to your PostHog:
+To have the server and the console send their product events to your PostHog:
 
 ```sh
 PAPERBOAT_POSTHOG_CAPTURE_HOST=https://posthog.example.com
@@ -183,7 +185,7 @@ PAPERBOAT_POSTHOG_CAPTURE_KEY=...
 ## Uninstall
 
 ```sh
-sudo pbh uninstall
+pbh uninstall
 ```
 
 This stops Paperboat and removes its containers, firewall rules and `pbh`. Your settings, certificates and database
@@ -192,7 +194,7 @@ stay, so you can install again.
 To delete them too, say so in the same command. This cannot be undone, so it asks first (in a script, add `--yes`):
 
 ```sh
-sudo pbh uninstall --remove-data
+pbh uninstall --remove-data
 ```
 
 A database you brought yourself is never touched.

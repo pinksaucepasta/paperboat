@@ -10699,6 +10699,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/selfhost/installation/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: this machine serves the console or admin panel, or stopped running it
+         * @description serve: the pages answer here with their certificate, so their names may point to this machine. The server connects to port 443 of the machine first (join_unreachable). Until then the machine that had a page keeps its name. leave: pages this machine no longer runs. A page is taken only from the server's machine, or by it (part_runs_elsewhere). Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.
+         */
+        post: operations["selfhost_installation_pages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/selfhost/join": {
         parameters: {
             query?: never;
@@ -42422,7 +42442,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    parts: ("server" | "console" | "admin" | "database" | "storage" | "node" | "watcher")[];
+                    parts: ("console" | "admin" | "watcher")[];
                 };
             };
         };
@@ -43899,6 +43919,8 @@ export interface operations {
                                 tunnel_domain: string;
                                 runtime_domain: string;
                             };
+                            /** @description Only for a machine that got a console or admin panel: the key it signs its visitors' addresses with. */
+                            client_address_key?: string;
                         };
                     };
                 };
@@ -43923,6 +43945,42 @@ export interface operations {
             content: {
                 "application/json": {
                     code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: Record<string, never>;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_installation_pages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    serve?: ("console" | "admin")[];
+                    leave?: ("console" | "admin")[];
                 };
             };
         };

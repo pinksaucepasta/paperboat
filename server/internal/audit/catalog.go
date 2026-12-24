@@ -363,6 +363,7 @@ func init() {
 			"update.settings_changed":          "changed when updates run",
 			"main_server.line_created":         "made a line that adds a machine with",
 			"main_server.joined":               "added the machine",
+			"main_server.page_moved":           "moved a page to the machine",
 			"main_server.removed":              "removed the machine",
 			"problem.muted":                    "muted the problem",
 			"problem.unmuted":                  "unmuted the problem",

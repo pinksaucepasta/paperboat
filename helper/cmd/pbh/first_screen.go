@@ -16,9 +16,9 @@ func firstScreen(ctx context.Context, dir string, c containers.ServerConfig, dat
 	fmt.Fprint(out, "\nPaperboat is set up.\n\n")
 	// The server serves by now: a link that cannot be made is a line to run, not a failed install.
 	if err := containers.AdminLink(ctx, dir, "", false, &link, &refusal); err != nil {
-		fmt.Fprintf(out, "The link for the first admin could not be made (%s). Run: sudo pbh admin link\n\n", strings.TrimSpace(refusal.String()+" "+err.Error()))
+		fmt.Fprintf(out, "The link for the first admin could not be made (%s). Run: pbh admin link\n\n", strings.TrimSpace(refusal.String()+" "+err.Error()))
 	} else {
-		fmt.Fprintf(out, "Make the first admin (%s) with this link. sudo pbh admin link makes a new one.\n\n%s\n", c.Email, link.String())
+		fmt.Fprintf(out, "Make the first admin (%s) with this link. Run pbh admin link for a new one.\n\n%s\n", c.Email, link.String())
 	}
 	fmt.Fprintf(out, "Admin panel  https://%s\n", c.AdminHost())
 	if c.Images.Console != "" {

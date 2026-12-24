@@ -84,14 +84,14 @@ done <<'CASES'
 no - setup
 no paperboat.env setup
 yes paperboat.env setup
-yes paperboat.env,server.json refused:sudo pbh update
-yes paperboat.env,machine.json refused:sudo pbh update
+yes paperboat.env,server.json refused:pbh update
+yes paperboat.env,machine.json refused:pbh update
 yes selfhost.json install
 no selfhost.json refused:was uninstalled
 CASES
 export installed='' kept=''
 out=$(alone setsid) || fail "without a terminal: $out"
-grep -q 'sudo pbh setup' <<< "$out" && [ -z "$(ran)" ] || fail "without a terminal: $out, ran $(ran)"
+grep -q 'pbh setup' <<< "$out" && [ -z "$(ran)" ] || fail "without a terminal: $out, ran $(ran)"
 unset installed kept
 
 # Elevation (only as a normal user): a passwordless sudo is never asked to validate (-v would prompt);

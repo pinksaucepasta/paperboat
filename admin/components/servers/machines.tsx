@@ -160,12 +160,16 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
   )
 }
 
+/** What a line adds. A node is added under Regions; the database is there before the server. */
+const offered: Part[] = ["console", "admin", "watcher"]
+
 type Code = { command: string; expires_at: string }
 
 /** Choose what the machine runs, get the one line, run it there. */
 function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [parts, setParts] = useState<Part[]>([])
   const [code, setCode] = useState<Code>()
+  const pages = parts.filter((part) => part === "console" || part === "admin")
   if (code)
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -177,6 +181,13 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
           <p className="text-sm text-muted-foreground">
             It works once, until <Time iso={code.expires_at} />.
           </p>
+          {pages.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Moving it from the server’s machine? It stays there until the new machine is ready. Then take{" "}
+              <span className="font-mono text-code">{pages.join(",")}</span> out of PAPERBOAT_PARTS there and run{" "}
+              <span className="font-mono text-code">pbh apply</span>.
+            </p>
+          )}
         </DialogContent>
       </Dialog>
     )
@@ -193,7 +204,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
     >
       <fieldset className="flex flex-col gap-2 text-sm">
         <legend className="mb-2 font-medium">What it runs</legend>
-        {(Object.keys(partNames) as Part[]).map((part) => (
+        {offered.map((part) => (
           <label key={part} className="flex items-center gap-2">
             <Checkbox checked={parts.includes(part)} onCheckedChange={(on) => setParts(on === true ? [...parts, part] : parts.filter((each) => each !== part))} />
             {partNames[part]}

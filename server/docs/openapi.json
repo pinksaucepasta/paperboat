@@ -72921,16 +72921,12 @@
                 "properties": {
                   "parts": {
                     "type": "array",
-                    "maxItems": 7,
+                    "maxItems": 3,
                     "items": {
                       "type": "string",
                       "enum": [
-                        "server",
                         "console",
                         "admin",
-                        "database",
-                        "storage",
-                        "node",
                         "watcher"
                       ]
                     }
@@ -75784,6 +75780,11 @@
                               "maxLength": 253
                             }
                           }
+                        },
+                        "client_address_key": {
+                          "type": "string",
+                          "maxLength": 512,
+                          "description": "Only for a machine that got a console or admin panel: the key it signs its visitors' addresses with."
                         }
                       }
                     }
@@ -75836,6 +75837,89 @@
                     "type": "string",
                     "maxLength": 92,
                     "writeOnly": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/selfhost/installation/pages": {
+      "post": {
+        "operationId": "selfhost_installation_pages",
+        "summary": "pbh: this machine serves the console or admin panel, or stopped running it",
+        "security": [],
+        "description": "serve: the pages answer here with their certificate, so their names may point to this machine. The server connects to port 443 of the machine first (join_unreachable). Until then the machine that had a page keeps its name. leave: pages this machine no longer runs. A page is taken only from the server's machine, or by it (part_runs_elsewhere). Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "serve": {
+                    "type": "array",
+                    "maxItems": 2,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "console",
+                        "admin"
+                      ]
+                    }
+                  },
+                  "leave": {
+                    "type": "array",
+                    "maxItems": 2,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "console",
+                        "admin"
+                      ]
+                    }
                   }
                 }
               }
