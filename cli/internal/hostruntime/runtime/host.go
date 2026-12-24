@@ -366,7 +366,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		FileTransfers: transferService, Exec: executions,
 		SSH: dependencies.ManagedSSH, Capabilities: dependencies.Capabilities,
 		Inspector: browserInspector(dependencies.Inspector),
-		InboxPath: config.InboxPath, Grants: dependencies.Authorizer, OpenFileLists: openFileLists,
+		InboxPath: config.InboxPath, SendInboxFile: sendInboxFile, Grants: dependencies.Authorizer, OpenFileLists: openFileLists,
 	})
 	if err != nil {
 		return nil, err

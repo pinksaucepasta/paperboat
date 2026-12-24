@@ -76,7 +76,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
                   { bar: "w-28", second: "w-16" },
                   { bar: "w-16", dot: true },
                   { className: "hidden sm:table-cell", bar: "w-16" },
-                  { empty: true },
+                  { className: "text-right", bar: "size-4" },
                 ]}
               />
             ) : (

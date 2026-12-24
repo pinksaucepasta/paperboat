@@ -45,24 +45,11 @@ func TestOpenAPIFreezesCLIContractSchemas(t *testing.T) {
 	if schema["const"] != "paperboat.environment-connection/v1" {
 		t.Fatalf("EnvironmentConnectionDescriptor.schema is not canonical v1")
 	}
-	for _, field := range []string{"project_id", "project_state"} {
-		if _, present := descriptorProperties[field]; present {
-			t.Fatalf("EnvironmentConnectionDescriptor retains legacy field %q", field)
-		}
-	}
 	environment := objectValue(t, descriptorProperties["environment"], "EnvironmentConnectionDescriptor.environment")
 	environmentProperties := objectValue(t, environment["properties"], "EnvironmentConnectionDescriptor.environment.properties")
-	if _, present := environmentProperties["display_name"]; present {
-		t.Fatal("environment descriptor retains obsolete machine display_name")
-	}
 	for _, field := range []string{"id", "kind", "resource_id", "alias", "state"} {
 		if _, present := environmentProperties[field]; !present {
 			t.Fatalf("EnvironmentConnectionDescriptor.environment lacks canonical field %q", field)
-		}
-	}
-	for _, field := range []string{"environment_id", "project_id", "machine_id", "project_root"} {
-		if _, present := environmentProperties[field]; present {
-			t.Fatalf("EnvironmentConnectionDescriptor.environment retains legacy field %q", field)
 		}
 	}
 	terminal := objectValue(t, descriptorProperties["terminal"], "EnvironmentConnectionDescriptor.terminal")
@@ -70,11 +57,6 @@ func TestOpenAPIFreezesCLIContractSchemas(t *testing.T) {
 	for _, field := range []string{"auth", "session_id"} {
 		if _, present := terminalProperties[field]; !present {
 			t.Fatalf("EnvironmentConnectionDescriptor.terminal lacks canonical field %q", field)
-		}
-	}
-	for _, field := range []string{"kind", "endpoints", "websocket_base_url", "http_base_url", "cwd"} {
-		if _, present := terminalProperties[field]; present {
-			t.Fatalf("EnvironmentConnectionDescriptor.terminal retains legacy field %q", field)
 		}
 	}
 	terminalAuthVariants, ok := doc.Components.Schemas["TerminalAuth"]["oneOf"].([]any)

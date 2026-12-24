@@ -102,7 +102,7 @@ describe("operations", () => {
   test("an undocumented path is not checked", () => expect(checkResponse("GET", "no/such/path", "anything")).toBeUndefined())
   test("a documented literal path is never checked as the `{id}` path beside it", () => {
     // What production answered when the console showed "data.id is missing" on Connect a repository.
-    expect(checkResponse("GET", "config-repositories/candidates?workspace=personal&limit=20", { items: [], next_cursor: "" })).toBeUndefined()
+    expect(checkResponse("GET", "config-repositories/candidates?workspace=personal&limit=20", { items: [], failed_accounts: [], next_cursor: "" })).toBeUndefined()
     for (const [path, item] of Object.entries(openapi.paths)) {
       for (const method of Object.keys(item)) {
         const found = operationFor(method.toUpperCase(), path.slice("/v1/".length).replace(/\{[^}]+\}/g, "an-id"))

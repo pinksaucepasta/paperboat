@@ -77,6 +77,17 @@ func TestAMachineHasOneNodeOnPostgres(t *testing.T) {
 	if err := f.claimMachine(id, second); !refusedJoin(err) || f.activeNodes(second) != 0 || f.activeNodes(node) != 2 {
 		t.Fatalf("a second node: %v", err)
 	}
+	f.service.DialAddress = func(context.Context, string) (string, error) {
+		t.Error("a machine with a node had another one asked")
+		return "", ErrUnreachable
+	}
+	if err := f.service.ClaimMachine(t.Context(), id, second.code()); !errors.Is(err, errMachineNode) {
+		t.Fatalf("a second node: %v", err)
+	}
+	neighbour := f.mainMachine("rack 1b", address, region)
+	if err := f.claimMachine(neighbour, second); !errors.Is(err, errAddressTaken) || f.activeNodes(second) != 0 {
+		t.Fatalf("two nodes at one address: %v", err)
+	}
 
 	if err := f.service.RemoveMachine(t.Context(), operator, id); err != nil {
 		t.Fatal(err)
@@ -104,6 +115,14 @@ func TestRemovingAMachineEndsItsClaimOnPostgres(t *testing.T) {
 	if err := f.claimMachine(id, failed); err == nil {
 		t.Fatal("claimed without documents")
 	}
+	f.service.TrustDocuments = documents
+	other, neighbour := newFakeClaimNode(t, "other", fakeRelay(region), fakeEdge(region)), f.mainMachine("rack 3", "93.184.216.35", region)
+	if err := f.claimMachine(neighbour, other); err != nil || f.activeNodes(failed) != 2 {
+		t.Fatalf("another machine's claim: %v, %d parts of the unfinished node", err, f.activeNodes(failed))
+	}
+	if err := f.service.RemoveMachine(t.Context(), operator, neighbour); err != nil {
+		t.Fatal(err)
+	}
 	next := newFakeClaimNode(t, "next", fakeRelay(region), fakeEdge(region))
 	f.service.TrustDocuments = func(ctx context.Context) ([]byte, []byte, error) { // after the node is stored, before it is claimed
 		if err := f.service.RemoveMachine(ctx, operator, id); err != nil {
@@ -116,5 +135,32 @@ func TestRemovingAMachineEndsItsClaimOnPostgres(t *testing.T) {
 	}
 	if f.activeNodes(failed) != 0 || f.activeNodes(next) != 0 {
 		t.Fatalf("left behind: %d and %d", f.activeNodes(failed), f.activeNodes(next))
+	}
+}
+
+// A machine that says another address while its node is claimed does not get that node.
+func TestAMovedMachineEndsItsClaimOnPostgres(t *testing.T) {
+	f := newEnrollFixture(t)
+	const region = "machine-region"
+	id := f.mainMachine("rack 4", "93.184.216.35", region)
+	node := newFakeClaimNode(t, "moved", fakeRelay(region), fakeEdge(region))
+	documents := f.service.TrustDocuments
+	f.service.TrustDocuments = func(ctx context.Context) ([]byte, []byte, error) {
+		f.exec(`UPDATE paperboat.installation_machines SET address='93.184.216.36' WHERE machine_id=$1`, id)
+		return documents(ctx)
+	}
+	if err := f.claimMachine(id, node); !errors.Is(err, errMachineSetup) {
+		t.Fatalf("claimed at the old address: %v", err)
+	}
+}
+
+func TestOneAddressHasManySpellings(t *testing.T) {
+	for _, pair := range [][2]string{{"2001:db8::1", "2001:0db8:0:0::1"}, {"10.0.0.7", "::ffff:10.0.0.7"}, {"Node.example.test", "node.example.test"}} {
+		if !sameHost(pair[0], pair[1]) {
+			t.Errorf("%s is not %s", pair[0], pair[1])
+		}
+	}
+	if sameHost("10.0.0.7", "10.0.0.8") || sameHost("a.example.test", "b.example.test") {
+		t.Error("two hosts are one")
 	}
 }

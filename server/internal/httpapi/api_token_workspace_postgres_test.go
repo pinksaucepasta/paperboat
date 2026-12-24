@@ -135,7 +135,7 @@ func TestAnAPITokenApprovesNoSignInOrGitHubConnection(t *testing.T) {
 		{http.MethodGet, request}, {http.MethodPost, request + "/deny"}, {http.MethodPost, request + "/approve"},
 		{http.MethodPost, "/v1/github/native-links/link_1/review"}, {http.MethodPost, "/v1/github/native-links/link_1/approve"},
 		{http.MethodPost, "/v1/github/native-links/link_1/cancel"}, {http.MethodPost, "/v1/github/oauth/start"}, {http.MethodPost, "/v1/github/oauth/callback"},
-		{http.MethodDelete, "/v1/github/connection"},
+		{http.MethodDelete, "/v1/github/accounts/1"},
 	} {
 		if status, code, _ := f.do(t, route[0], route[1], token, `{}`); status != http.StatusForbidden || code != "browser_session_required" {
 			t.Errorf("%s %s with an API token = %d %s", route[0], strings.Replace(route[1], grant.UserCode, "CODE", 1), status, code)

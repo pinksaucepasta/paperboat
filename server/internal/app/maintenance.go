@@ -23,6 +23,7 @@ var maintenanceWork = map[string]maintenance.Work{
 	"worker_machine_events":        maintenance.Runs,
 	"worker_peer_policy":           maintenance.Runs,
 	"worker_edge_dns":              maintenance.Runs,
+	"worker_server_names":          maintenance.Runs, // server/ee
 	"worker_platform_certificates": maintenance.Runs,
 	"worker_breakglass":            maintenance.Runs,
 	"worker_node_capacity":         maintenance.Runs,

@@ -6,12 +6,12 @@ import { ApiError } from "@/lib/api"
 import { reportShownError } from "@/lib/sentry-report"
 
 const sent: Envelope[] = []
-process.env.NEXT_PUBLIC_SENTRY_DSN = "https://publickey@sentry.example.test/1"
 const Sentry = await import("@sentry/browser")
-const { sentryOptions } = await import("@/lib/sentry-options")
+const { buildSentryOptions } = await import("@/lib/sentry-options")
 beforeAll(() => {
   Sentry.init({
-    ...sentryOptions,
+    // Its own options: the page's are one object for all test files, whose errors would use up its events per minute.
+    ...buildSentryOptions("https://publickey@sentry.example.test/1", "test"),
     transport: () => ({
       send: async (envelope: Envelope) => {
         sent.push(envelope)

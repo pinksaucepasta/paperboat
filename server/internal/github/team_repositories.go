@@ -150,18 +150,19 @@ type installationReader interface {
 	AdministersInstalledRepo(ctx context.Context, token string, installationID int64, repositoryID string) (bool, error)
 }
 
-// TeamRepository checks with GitHub that userID may give this repository to a team: their own connection reaches it,
-// GitHub names the App's installation that covers it, lists the repository for this person in that installation, and
-// says they administer it. No installation id from a browser is trusted. It then reads the repository once as the App.
+// TeamRepository checks with GitHub that userID may give this repository to a team: one of their own accounts reaches
+// it, GitHub names the App's installation that covers it, lists the repository for that account in that installation,
+// and says it administers it. No installation id from a browser is trusted. It then reads the repository once as the App.
 func (s *Service) TeamRepository(ctx context.Context, userID, repositoryID string) (TeamRepository, error) {
 	reader, ok := s.client.(installationReader)
 	if s.app == nil || !ok {
 		return TeamRepository{}, ErrTeamConnectionsUnavailable
 	}
-	repository, _, err := s.ResolvePrivateRepository(ctx, userID, repositoryID)
+	reached, err := s.reachRepository(ctx, userID, repositoryID)
 	if err != nil {
 		return TeamRepository{}, err
 	}
+	repository := reached[0].Repo
 	installation, err := s.app.installation(ctx, repository.Owner, repository.Name)
 	if errors.Is(err, ErrRepositoryUnreachable) {
 		return TeamRepository{}, AppNotInstalledError{ConnectAt: s.ConsoleOrigin() + "/config"}
@@ -169,16 +170,17 @@ func (s *Service) TeamRepository(ctx context.Context, userID, repositoryID strin
 	if err != nil {
 		return TeamRepository{}, err
 	}
-	token, _, err := s.githubToken(ctx, userID)
-	if err != nil {
-		return TeamRepository{}, err
-	}
-	administers, err := reader.AdministersInstalledRepo(ctx, token, installation, repository.ID)
-	if err != nil {
-		return TeamRepository{}, err
+	administers, failure := false, ErrRepositoryAdminRequired
+	for _, through := range reached {
+		if administers, err = reader.AdministersInstalledRepo(ctx, through.credential.token, installation, repository.ID); err != nil {
+			failure = err
+		}
+		if administers {
+			break
+		}
 	}
 	if !administers {
-		return TeamRepository{}, ErrRepositoryAdminRequired
+		return TeamRepository{}, failure
 	}
 	if _, err := s.IssueTeamRepositoryAccess(ctx, installation, repository.ID); err != nil {
 		return TeamRepository{}, err

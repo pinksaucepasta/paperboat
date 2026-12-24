@@ -579,6 +579,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	ping.Flags().Duration("timeout", 10*time.Second, "timeout for each sample, the first one including connection setup")
 	ping.Flags().Bool("json", false, "print JSON")
 	root.AddCommand(ping)
+	root.AddCommand(whoisCommand())
 	relay := &cobra.Command{Use: "relay", Short: "List the relays your connections may use"}
 	relayList := &cobra.Command{Use: "list", Short: "List Paperboat relay regions and self-hosted relays", Args: commandArgs(cobra.NoArgs), RunE: actionRelayList}
 	relayList.Flags().Bool("json", false, "print JSON")

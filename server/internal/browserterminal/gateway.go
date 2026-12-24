@@ -78,8 +78,9 @@ type Gateway struct {
 	RecordUsageResumed func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error
 	// RecordUsageDetached leaves an attachment that a resume on another connection extended past until.
 	RecordUsageDetached func(ctx context.Context, attachment string, until time.Time) error
-	// RecordShareUsage counts a shared recording's bytes toward the machine's workspace, as a temporary tunnel's visitors count.
-	RecordShareUsage func(ctx context.Context, attachment, machine, node string, expires time.Time) error
+	// RecordChannelUsage counts what the machine sends a channel without a terminal (the machine's Inbox, a shared
+	// recording) toward the machine's workspace, as a tunnel's visitors count. actor is empty for a visitor.
+	RecordChannelUsage func(ctx context.Context, attachment, machine, node, actor string, expires time.Time) error
 	// HoldsCarrier reports whether the edge process holds a valid carrier for the route the decision names: the
 	// browser may redeem its ticket at any edge that does. Nil refuses every admission.
 	HoldsCarrier   func(ctx context.Context, d Decision, nodeID, processEpoch string) (bool, error)

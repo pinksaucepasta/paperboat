@@ -6,6 +6,7 @@ import Code from "../../components/Code.astro"
 import Closing from "../../components/Closing.astro"
 import { localDomain } from "../../site"
 import { breadcrumbSchema } from "../../schema"
+import "../../styles/guide.css"
 
 const sections = [
   ["forwards", "What Paperboat sends"],
@@ -259,74 +260,3 @@ const front = [
 
   <Closing />
 </Page>
-
-<style>
-  .layout {
-    display: grid;
-    gap: var(--s7);
-    padding-bottom: var(--section);
-  }
-
-  .toc ol {
-    display: grid;
-    padding-block: var(--s3);
-    border-block: 0.5px solid var(--rule);
-    font-size: var(--text-ui);
-  }
-
-  .toc a {
-    display: flex;
-    align-items: center;
-    min-height: 36px;
-    color: var(--fog);
-  }
-
-  .toc a:hover {
-    color: var(--ink);
-  }
-
-  .body {
-    display: grid;
-    gap: var(--s8);
-    min-width: 0;
-  }
-
-  .body > section {
-    display: grid;
-    gap: var(--s5);
-    min-width: 0;
-  }
-
-  .body :global(.prose),
-  .body .lede {
-    min-width: 0;
-  }
-
-  .body p code,
-  .body .lede code {
-    white-space: normal; /* long flags must wrap on a phone */
-    overflow-wrap: anywhere;
-  }
-
-  .body p a {
-    color: var(--cobalt);
-  }
-
-  @media (min-width: 1000px) {
-    .layout {
-      grid-template-columns: 220px minmax(0, 1fr);
-      gap: var(--s8);
-      align-items: start;
-    }
-
-    .toc {
-      position: sticky;
-      top: calc(var(--header) + var(--s5));
-    }
-
-    .toc ol {
-      border: 0;
-      padding: 0;
-    }
-  }
-</style>

@@ -13,10 +13,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
-
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
@@ -393,7 +393,7 @@ func nativeDispatchError(status int) error {
 
 // BridgeNativeDispatch preserves byte ordering, backpressure and half-close
 // through the private IPC hop without retaining payloads or replaying writes.
-func BridgeNativeDispatch(left, right net.Conn) error { return bridgeNativePrivateTCP(left, right) }
+func BridgeNativeDispatch(left, right net.Conn) error { return appidentity.Join(left, right) }
 
 // Retain only the verifier's finite code, never its credential or error text.
 func recordNativeAdmissionFailure(stage string, err error) {

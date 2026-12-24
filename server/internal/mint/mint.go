@@ -57,11 +57,14 @@ const (
 // SignVisitorAssertion signs who is visiting a gated route, for the app behind it to verify against
 // the published JWKS (as Cloudflare Access's Cf-Access-Jwt-Assertion). aud is the route's public
 // hostname, so an assertion for one app is useless at another, and no Paperboat verifier accepts it.
-func (p *Provider) SignVisitorAssertion(issuer, hostname, subject, email, teamID string, issuedAt, expiresAt time.Time) (string, error) {
+func (p *Provider) SignVisitorAssertion(issuer, hostname, subject, email, name, teamID string, issuedAt, expiresAt time.Time) (string, error) {
 	if p == nil || strings.TrimSpace(issuer) == "" || hostname == "" || subject == "" || !expiresAt.After(issuedAt) || expiresAt.Sub(issuedAt) > MaxProofTTL {
 		return "", errors.New("visitor assertion claims are invalid")
 	}
 	claims := map[string]any{"iss": issuer, "aud": hostname, "sub": subject, "email": email, "iat": issuedAt.Unix(), "nbf": issuedAt.Unix(), "exp": expiresAt.Unix()}
+	if name != "" {
+		claims["name"] = name
+	}
 	if teamID != "" {
 		claims["team_id"] = teamID
 	}
@@ -270,9 +273,15 @@ type CredentialInput struct {
 	ApprovedBytes  int64
 	RelayByteLimit int64
 	RelayCarriers  []string
+	// Email and Name are the person a native_private credential connects; TokenName is the API token or recipe that
+	// connects instead. The machine tells its app (Paperboat-User-* and Paperboat-Token-Name headers).
+	Email, Name, TokenName string
 }
 
 type CredentialClaims struct {
+	Email                  string   `json:"email,omitempty"`
+	Name                   string   `json:"name,omitempty"`
+	TokenName              string   `json:"token_name,omitempty"`
 	Issuer                 string   `json:"iss"`
 	Audience               string   `json:"aud"`
 	Subject                string   `json:"sub"`
@@ -818,6 +827,11 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		if validateNativePrivateInput(input) != nil {
 			return "", errors.New("native private bindings are required")
 		}
+		for name, value := range map[string]string{"email": input.Email, "name": input.Name, "token_name": input.TokenName} {
+			if value != "" {
+				claims[name] = value
+			}
+		}
 		claims["account_id"], claims["machine_id"], claims["user_id"], claims["operation_id"] = input.AccountID, input.MachineID, input.UserID, input.OperationID
 		claims["cli_client_session_id"], claims["assignment_id"] = input.CLIClientSessionID, input.AssignmentID
 		claims["resource_kind"], claims["resource_id"], claims["route_id"], claims["protocol"] = input.ResourceKind, input.ResourceID, input.RouteID, input.Protocol
@@ -1181,6 +1195,9 @@ func validateNativePrivateInput(input CredentialInput) error {
 	}
 	if input.CLIClientSessionID == "" || input.AssignmentID == "" {
 		return errors.New("native private access session is invalid")
+	}
+	if input.TokenName != "" && (input.Email != "" || input.Name != "") {
+		return errors.New("a token connects without a person")
 	}
 	return validateNativePrivateValues(input.AccountID, input.MachineID, input.UserID, input.OperationID, input.ResourceKind, input.ResourceID, input.RouteID, input.Protocol, input.TargetScheme, input.TargetAddress, input.ExpectedGeneration, input.RouteGeneration, input.TargetGeneration)
 }

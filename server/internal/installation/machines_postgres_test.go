@@ -38,7 +38,7 @@ func machinesOnPostgres(t *testing.T) (context.Context, *Machines) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := db.Migrate(ctx, store); err != nil {
+	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
 	clean := func() {
@@ -78,7 +78,11 @@ func (m testMachine) request(path string, body []byte) *http.Request {
 }
 
 func (m testMachine) join(ctx context.Context, machines *Machines, code string) (Joined, error) {
-	in := JoinRequest{Code: code, PublicKey: base64.RawURLEncoding.EncodeToString(m.key.Public().(ed25519.PublicKey)), Name: "rack 1", Address: "203.0.113.7", Version: "2026.12.24.1"}
+	return m.joinAt(ctx, machines, code, "203.0.113.7")
+}
+
+func (m testMachine) joinAt(ctx context.Context, machines *Machines, code, address string) (Joined, error) {
+	in := JoinRequest{Code: code, PublicKey: base64.RawURLEncoding.EncodeToString(m.key.Public().(ed25519.PublicKey)), Name: "rack 1", Address: address, Version: "2026.12.24.1"}
 	body, _ := json.Marshal(in)
 	return machines.Join(ctx, m.request("/v1/selfhost/installation/join", body), body, in)
 }
@@ -176,5 +180,42 @@ func TestTheServersMachineTakesOverOnPostgres(t *testing.T) {
 	}
 	if err := machines.Remove(ctx, "operator_1", restored.id); !errors.Is(err, ErrRunsServer) {
 		t.Fatalf("the server's machine was removed: %v", err)
+	}
+}
+
+// A machine may say another address until its node is claimed, and never after.
+func TestAClaimedNodeStaysAtItsAddressOnPostgres(t *testing.T) {
+	ctx, machines := machinesOnPostgres(t)
+	code, _, err := machines.CreateCode(ctx, "operator_1", []string{"node"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine := newTestMachine(t)
+	for _, address := range []string{"203.0.113.7", "203.0.113.8"} {
+		if _, err := machine.joinAt(ctx, machines, code, address); err != nil {
+			t.Fatal(err)
+		}
+	}
+	node, key := "node_"+machine.id, make([]byte, 32)
+	copy(key, machine.id)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := machines.Store.Pool().Exec(context.Background(), query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_observed_at,registry_expires_at)
+ VALUES($1,$1,'1.0','epoch','203.0.113.8',443,444,'registered',false,'main','rack',ARRAY['relay'],ARRAY['derp_quic','derp_wss'],now(),now())`, node)
+	t.Cleanup(func() { exec(`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node) })
+	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+ VALUES($1,$1,$2,$2,'\x00','rack 1','relay','global','global',$1,true)`, node, key)
+	t.Cleanup(func() { exec(`DELETE FROM paperboat.selfhost_installations WHERE id=$1`, node) })
+	exec(`UPDATE paperboat.installation_machines SET node_public_key=$2 WHERE machine_id=$1`, machine.id, key)
+
+	if _, err := machine.joinAt(ctx, machines, code, "203.0.113.9"); !refused(err, "join_refused") {
+		t.Fatalf("a claimed node moved: %v", err)
+	}
+	if _, err := machine.joinAt(ctx, machines, code, "203.0.113.8"); err != nil {
+		t.Fatalf("the same address again: %v", err)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"golang.org/x/net/http/httpguts"
@@ -84,6 +85,10 @@ func (t *OriginHTTPTransport) RoundTrip(ctx context.Context, route hoststate.Tun
 	}
 	webSocketUpgrade := validWebSocketUpgrade(out)
 	sanitizeOriginRequestHeaders(out.Header, webSocketUpgrade, t.KeepControlPlaneHeaders)
+	// The edge set the assertion for a signed-in visitor after dropping the visitor's own copy: the same names as over
+	// private access, for an app that does not check signatures.
+	appidentity.Strip(out.Trailer)
+	appidentity.FromClaims(out.Header.Get("Paperboat-Visitor-Assertion")).Set(out.Header)
 	for name, values := range t.Stamp {
 		out.Header[name] = append([]string(nil), values...)
 	}
@@ -260,7 +265,7 @@ func sanitizeOriginRequestHeaders(header http.Header, preserveWebSocketUpgrade, 
 			continue
 		}
 		forwarded := strings.HasPrefix(lower, "x-forwarded-") || lower == "forwarded" || lower == "x-real-ip"
-		if control || strings.HasPrefix(lower, "paperboat-") && lower != "paperboat-visitor-assertion" || forwarded && !edgeForwardedHeaders[lower] {
+		if control || sharedprotocol.ReservedHeader(name) && lower != "paperboat-visitor-assertion" || forwarded && !edgeForwardedHeaders[lower] {
 			header.Del(name)
 		}
 	}

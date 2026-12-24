@@ -1194,7 +1194,7 @@ export interface paths {
         };
         /**
          * List private repositories eligible for config connection
-         * @description Returns bounded GitHub repository identifiers and display metadata available through the user's current authorization. No provider credential is returned.
+         * @description Returns bounded GitHub repository identifiers and display metadata available through the user's current authorizations: every connected GitHub account takes part in a page, so a repository two accounts reach can come twice. An account that failed is named in failed_accounts and does not hide the others. No provider credential is returned. 409 github_required without a connected account.
          */
         get: operations["get_v1_config_repositories_candidates"];
         put?: never;
@@ -2339,7 +2339,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** GitHub connection status */
+        /** Connected GitHub accounts */
         get: operations["get_v1_github_status"];
         put?: never;
         post?: never;
@@ -2356,7 +2356,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List connected GitHub repositories */
+        /**
+         * List the repositories of all connected GitHub accounts
+         * @description Like /v1/config-repositories/candidates, with public repositories too: items, next_cursor and failed_accounts.
+         */
         get: operations["get_v1_github_repositories"];
         put?: never;
         post?: never;
@@ -2377,7 +2380,7 @@ export interface paths {
         put?: never;
         /**
          * Start GitHub OAuth
-         * @description Optional return_to: a console path (starts with /, not //) added to the result page redirect. Optional switch_account (boolean): authorize with GitHub's account picker (prompt=select_account) to connect a different GitHub account, or to replace a connection GitHub refuses (reconnect_required).
+         * @description Optional return_to: a console path (starts with /, not //) added to the result page redirect. Without account_id another GitHub account is added (with GitHub's account picker once one is connected). With account_id, one from GET /v1/github/status, that account is finished or repaired: the app's installation page when install_required, else GitHub's authorization.
          */
         post: operations["post_v1_github_oauth_start"];
         delete?: never;
@@ -2419,7 +2422,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Provision private config repo */
+        /**
+         * Provision private config repo
+         * @description On the GitHub account connected first.
+         */
         post: operations["post_v1_github_config_repositories_provision"];
         delete?: never;
         options?: never;
@@ -5584,7 +5590,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read the managed nodes and machines the status page and the operators' problems page watch
+         * Read the managed nodes the status page checks, and the ones the server has not heard from
          * @description Uses only its dedicated bearer (PAPERBOAT_STATUS_NODES_TOKEN); the route does not exist without one. It never accepts browser staff authority or CSRF.
          */
         get: operations["get_status_nodes"];
@@ -7821,26 +7827,6 @@ export interface paths {
          */
         post: operations["post_github_native_link_cancel"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/github/connection": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Disconnect GitHub
-         * @description Revokes the stored authorization; the grant stays in the user's GitHub settings. 409 github_connection_in_use while config sync uses it.
-         */
-        delete: operations["delete_v1_github_connection"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10913,6 +10899,26 @@ export interface paths {
          */
         post: operations["selfhost_installation_update_start"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/github/accounts/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect a GitHub account
+         * @description Forgets this account's authorization and its repositories that no machine uses; the grant stays in the account's GitHub settings. 409 github_connection_in_use, naming the repository, while a machine syncs with one of them. Other accounts are not affected.
+         */
+        delete: operations["delete_v1_github_accounts_account_id"];
         options?: never;
         head?: never;
         patch?: never;
@@ -15970,16 +15976,8 @@ export interface components {
             default_branch: string;
         };
         GitHubStatus: {
-            connected: boolean;
-            login?: string;
-            avatar_url?: string;
-            scopes: string[];
-            missing_scopes: string[];
-            /** Format: date-time */
-            last_validated_at?: string;
-            install_required: boolean;
-            /** @description Connected, but GitHub refuses the stored credential (account suspended or deleted, or access revoked on GitHub). Start OAuth again with switch_account to connect any account in its place. */
-            reconnect_required: boolean;
+            /** @description Oldest first. */
+            accounts: components["schemas"]["GitHubAccount"][];
             config_repo_provisioned: boolean;
             config_repo_owner?: string;
             config_repo_name?: string;
@@ -17843,6 +17841,29 @@ export interface components {
              * @description When the operator expects it to be over. Only shown: maintenance never ends by itself.
              */
             expected_end?: string | null;
+        };
+        /** @description One GitHub account the person connected. */
+        GitHubAccount: {
+            /** @description GitHub's own number for the account. It stays when the login is renamed. */
+            id: string;
+            login: string;
+            avatar_url?: string;
+            scopes: string[];
+            missing_scopes: string[];
+            /** Format: date-time */
+            last_validated_at: string;
+            /** @description The Paperboat app is not installed on this account. Start OAuth with its account_id to install it. */
+            install_required: boolean;
+            /** @description GitHub refuses the stored credential (account suspended or deleted, or access revoked or expired). Start OAuth with its account_id to connect it again. The other accounts are not affected. */
+            reconnect_required: boolean;
+        };
+        /** @description A connected GitHub account whose repositories could not be listed. The items of the other accounts are complete. */
+        GitHubAccountFailure: {
+            account_id: string;
+            login: string;
+            /** @enum {string} */
+            code: "github_app_not_installed" | "github_reconnect_required" | "provider_unavailable";
+            message: string;
         };
     };
     responses: {
@@ -20473,6 +20494,7 @@ export interface operations {
                         data: {
                             items: components["schemas"]["ConfigRepositoryCandidate"][];
                             next_cursor: string;
+                            failed_accounts: components["schemas"]["GitHubAccountFailure"][];
                         };
                     };
                 };
@@ -23477,6 +23499,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     get_v1_github_oauth_callback: {
@@ -23516,6 +23539,8 @@ export interface operations {
                     "application/json": {
                         data: components["schemas"]["GitHubStatus"] & ({
                             return_to?: string;
+                            /** @description The account this added or renewed. */
+                            connected_account_id: string;
                         } & {
                             [key: string]: unknown;
                         });
@@ -31527,7 +31552,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The enrolled, enabled managed nodes with an endpoint, one entry per role; every managed machine with its last usage report; and counts of work stuck on the server. */
+            /** @description The enrolled, enabled managed nodes with an endpoint, one entry per role, and the ids of the nodes whose machine has not reported for three minutes. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31545,23 +31570,7 @@ export interface operations {
                                 host: string;
                                 tcp_port: number;
                             }[];
-                            machines: {
-                                id: string;
-                                name: string;
-                                nodes: string[];
-                                age_seconds: number;
-                                usage: {
-                                    cpu?: number;
-                                    memory?: number;
-                                    files?: number;
-                                    disks?: {
-                                        [key: string]: number;
-                                    };
-                                };
-                            }[];
-                            counts: {
-                                [key: string]: number;
-                            };
+                            quiet: string[];
                         };
                     };
                 };
@@ -36829,31 +36838,6 @@ export interface operations {
             410: components["responses"]["Error"];
         };
     };
-    delete_v1_github_connection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["GitHubStatus"];
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
     get_v1_account_deletion_preview: {
         parameters: {
             query?: never;
@@ -41785,6 +41769,11 @@ export interface operations {
                         /** Format: date-time */
                         expires_at: string;
                     }[];
+                    /** @description How much of its share of the disk the file storage uses, on the machine that runs it. */
+                    storage?: {
+                        used_bytes: number;
+                        bytes: number;
+                    };
                     backup?: {
                         /** Format: date-time */
                         checked_at: string;
@@ -44152,7 +44141,6 @@ export interface operations {
                     name?: string;
                     address?: string;
                     version?: string;
-                    region?: string;
                 };
             };
         };
@@ -44489,6 +44477,34 @@ export interface operations {
             410: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_github_accounts_account_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["GitHubStatus"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
 }

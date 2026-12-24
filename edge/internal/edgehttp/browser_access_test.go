@@ -381,11 +381,13 @@ func TestVisitorAssertionReachesOnlyGatedApps(t *testing.T) {
 		t.Fatalf("gated assertion = %q", values)
 	}
 	public := httptest.NewRequest("GET", "https://app.example.test/", nil)
-	public.Header.Set("Paperboat-Visitor-Assertion", "forged")
+	for _, name := range []string{"Paperboat-Visitor-Assertion", "Paperboat-User-Email", "paperboat_user_name"} {
+		public.Header[name] = []string{"forged"}
+	}
 	stripPrivate(public.Header, string(route.TunnelHTTPSWSS))
 	setVisitorAssertion(public)
-	if public.Header.Get("Paperboat-Visitor-Assertion") != "" {
-		t.Fatal("a visitor's own assertion reached a public app")
+	if len(public.Header) != 0 {
+		t.Fatalf("a visitor's own names reached a public app: %v", public.Header)
 	}
 }
 

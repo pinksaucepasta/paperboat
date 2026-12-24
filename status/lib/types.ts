@@ -27,13 +27,10 @@ export interface Env {
   /** var and secret: the server's managed node inventory (components of the relays and edges) and its bearer token */
   STATUS_NODES_URL?: string
   STATUS_NODES_TOKEN?: string
-  /** secret: JSON {"server"|"db"|"console"|"deploy": "<key>"}: our own machines and the deploy scripts, each able to report only about itself (lib/hub.ts) */
+  /** secret: JSON {"deploy": "<key>"}: the key the deploy scripts sign their outcome with (lib/hub.ts) */
   HOST_KEYS?: string
   /** secret: the GitHub webhook's secret (POST /api/github); the route is absent without it */
   GITHUB_WEBHOOK_SECRET?: string
-  /** var and secret: the error tracker's issue list (.../api/0/organizations/<org>/issues/) and a read-only token */
-  ERRORS_URL?: string
-  ERRORS_TOKEN?: string
   /** vars: the Cloudflare Access team and application audience that guard /problems; the page is absent without them */
   ACCESS_TEAM?: string
   ACCESS_AUD?: string

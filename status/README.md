@@ -27,29 +27,29 @@ Public status for Paperboat, built to never show a wrong status.
 10. The public page has one row per service per region, never one per host: a component backed by region infrastructure (Machines connect: relays, Tunnels: edges) lists one row per region (`<component>:region:<region id>`, named by the region), worst-of-hosts like a component (`lib/store.ts` `regionState`). Every host's own unit (`relay:<id>`, `edge:<id>`) stays in `admin.hosts` and `admin.evidence`.
 11. **The probe devices' units are admin-only** (`admin: true` components `device_services`, `device_relays`, `device_edges`; `tools/probe/device`). **Any number of devices** can be installed, and each one runs every check exactly as a single one would: a device is a name in the `PROBE_KEYS` secret (letters and digits; `status/deploy.sh` builds it from one `probe-<name>.key` file per device) and `"@device"` in `config/components.ts` becomes one set of units per device (`<name>:exec`, `<name>:relay:<id>`, ...; `lib/nodes.ts` `withNodes`, the list kept in D1 by `refreshDevices` each minute), fed by the check names that device reports. Nothing is combined or voted across devices: each device's units, last report and alerts stand alone in the admin panel (one "Probe device <name>" section each), and a state alert names the device. Removing a device is deleting its key file and running `status/deploy.sh` again: its units, its unit states and its heartbeat leave the admin view within a minute (its report rows are pruned within the hour; an alert that was red when it went stays the last line of its unit until it ages out of the log). The units of one device are: sign-in start and signed-in read, exec, ssh, send, ENV delivery, temporary tunnels (the browser canary), the public tunnel, and the full check of every node (`device:relay:<id>` pinned to the key its signed relay set names, `device:edge:<id>` by the edge's own address, with the carrier-tunnel check). They are decided by the same rules from the device alone, listed in `admin.checks` (the admin panel's "Probe device checks") and never appear in `public`, the Statuspage API, the RSS feed or an incident's component list. A silent device makes only its own units "delayed" (and the others' untouched).
 
-## Problems: the one list of what is wrong with our own production
-Our tooling only: nothing of it is in the product or in what self-hosters install. Every source reports here, the cron turns the reports into
-problems once a minute, and the same list is shown in the admin panel (**Overview**, tab **Problems**) and, for when the server or the panel is down, at `/problems` on this
-site behind Cloudflare Access.
+## Problems: what is wrong with our own production, seen from outside
+Our tooling only: nothing of it is in the product or in what self-hosters install. The server watches its own installation and
+machines (disks, memory, backups, certificates, stuck work) and our error tracker, and mails that itself; this Worker watches what
+the server cannot say about itself or does not know. Every source reports here, the cron turns the reports into problems once a
+minute, and the list is shown in our admin panel (**Overview**, tab **Problems**) beside the server's own and, for when the server
+or the panel is down, at `/problems` on this site behind Cloudflare Access.
 
-`lib/problems.ts` holds the rules as pure functions; its `RULES` table is the one place that says what is mailed and after how long:
-`now` (a site, a machine of ours or a whole region down, database disk or a region's public port numbers 90 %, backups) is mailed after about three minutes, `today` is in one mail at 08:00 IST
-and only when something new is open, `later` is on the page only. Things that start together are one mail, there is at most one `now` mail in ten minutes, a problem is
-never mailed twice, and an operator can mute one until it is over. A percentage must fall 5 points below its line (`MARGIN`) before the problem is over.
-Solved problems are not mailed. The failed mail of a provider outage is tried again every minute.
+`lib/problems.ts` holds the rules as pure functions; its `RULES` table is the one place that says what is mailed:
+`now` (a site or a whole region down) is mailed after about a minute, `today` is in one mail at 08:00 IST and only when something
+new is open, `later` is on the page only. Things that start together are one mail, there is at most one `now` mail in ten minutes,
+a problem is never mailed twice, and an operator can mute one until it is over. Solved problems are not mailed. The failed mail of
+a provider outage is tried again every minute.
 
 | Source | How it reports | Silent after |
 |---|---|---|
-| Server, database and console host | `deploy/host_report.py` on each, `POST /api/report` every minute, signed with that machine's own key (`HOST_KEYS`): usage in percent, the database also its backups. A key can only write its own row | 3 min |
-| Edges and relays | the server's summary beside the node list this Worker already fetches (`GET /v1/operations/status/nodes`), one request however many nodes; and the outside checks above. Up to 15 are asked each minute: all while they fit, else one of each role per region, two more of a region before it is called down, and those the server has not heard from | 3 min |
+| Edges and relays | the outside checks above, on the node list this Worker fetches (`GET /v1/operations/status/nodes`). Up to 15 are asked each minute: all while they fit, else one of each role per region, two more of a region before it is called down, and those the server has not heard from | 3 min |
 | The site | the outside checks above | 3 min |
 | GitHub | its webhook, `POST /api/github` (`X-Hub-Signature-256`): `issues` and `workflow_run` of the main branch | 30 h |
-| Error tracker | asked every five minutes with a read-only token: new, came back, 10 times in the last hour | 20 min |
 | Deploys | `deploy/release.py` and `gated-deploy.py` post the outcome with the key `deploy` | never |
 | Probe devices, if any | `POST /api/probe` and its canary's alert lines, `POST /api/probe/alert` (≤20 lines, 120 new lines an hour, stored once by `(vantage, id)`) | 3 min |
 
-A silent machine that still answers from outside "stopped reporting" (morning); one that does not is down (now). A signed post that is refused (wrong key, wrong clock,
-unknown name) is listed on the page and never mailed, because anyone can send one; a machine of ours that is refused also goes silent, which is mailed (a refused `deploy` report is only on the page and in the deploy's own terminal). While a source is silent its own problems stay as they were.
+A signed post that is refused (wrong key, wrong clock, unknown name) is listed on the page and never mailed, because anyone can send
+one (a refused `deploy` report is also in the deploy's own terminal).
 
 `GET /api/alerts?after=<seq>&limit=<n>` (bearer `ALERTS_TOKEN`; no such route without it) is what `tools/probe/alerts_relay.py` reads to wake an agent: one line for each
 opened or solved problem of `now` or `today`, newest 1000 rows and 30 days. A line is our own key, the source, the level and the link, never a title or a probe's text: strangers can
@@ -61,7 +61,7 @@ issue open while that is older than an hour or missing (`tools/status_alive.py`)
 **Prove a mail** (one real mail of each kind, nothing has to break): with the environment of `cloudflare.env`,
 ```sh
 npx wrangler d1 execute paperboat-status --remote --command "INSERT OR REPLACE INTO sources (id, seen, state) VALUES ('drill', 0, json_object('until', (unixepoch() + 600) * 1000,
-  'problems', json('[{\"title\":\"Test: database disk is 91% full\",\"detail\":\"Test.\",\"level\":\"now\"},{\"title\":\"Test: tests fail on main\",\"detail\":\"Test.\",\"level\":\"today\"}]'))); DELETE FROM kv WHERE k = 'mailed_morning'"
+  'problems', json('[{\"title\":\"Test: the site is down\",\"detail\":\"Test.\",\"level\":\"now\"},{\"title\":\"Test: tests fail on main\",\"detail\":\"Test.\",\"level\":\"today\"}]'))); DELETE FROM kv WHERE k = 'mailed_morning'"
 ```
 Within two minutes there is one `now` mail and one morning mail; ten minutes later both problems are under "Fixed today". The rules that open each kind of problem are proven by `test/problems.test.ts`.
 

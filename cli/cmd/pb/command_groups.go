@@ -13,7 +13,7 @@ var rootCommandGroups = []struct{ title, commands string }{
 	{"Share and send:", "tunnel access send inbox domain port"},
 	{"Set up:", "login logout auth env config switch team account recipe api-token policy mcp"},
 	{"This computer:", "setup pair approve resolve trust update install uninstall reset set daemon"},
-	{"When something is wrong:", "doctor bugreport ping wait relay edge version completion help"},
+	{"When something is wrong:", "doctor bugreport ping whois wait relay edge version completion help"},
 }
 
 func groupRootCommands(root *cobra.Command) {

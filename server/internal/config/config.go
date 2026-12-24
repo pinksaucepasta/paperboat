@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -99,44 +100,37 @@ type Config struct {
 	// SSHEndings are the endings a machine's SSH name works under, the one clients show first. The local access domain
 	// always works and is added last when it is not listed. They are for ssh only: browser names and the local CA stay on
 	// the local access domain.
-	SSHEndings        []string `json:"ssh_endings,omitempty"`
-	RuntimeBaseDomain string   `json:"runtime_base_domain"`
-	// RegionalDomain names each server-node region's API origin, https://<region>.<regional_domain>; empty
-	// publishes no control regions.
-	RegionalDomain string `json:"regional_domain"`
-	// RegionalDNSZoneID is the Cloudflare zone holding <region>.<regional_domain>; empty publishes no records.
-	RegionalDNSZoneID string `json:"regional_dns_zone_id"`
-	// RegionalHTTPSAddress is where a regional node serves its name (empty: :443).
-	RegionalHTTPSAddress string           `json:"regional_https_address"`
-	BrowserSessions      BrowserSessions  `json:"browser_sessions"`
-	HTTP                 HTTPConfig       `json:"http"`
-	Database             Database         `json:"database"`
-	Billing              Billing          `json:"billing"`
-	Business             Business         `json:"business"`
-	APITokens            APITokens        `json:"api_tokens"`
-	RateLimits           RateLimits       `json:"rate_limits"`
-	UserMachines         UserMachines     `json:"user_machines"`
-	ManagedSSH           ManagedSSH       `json:"managed_ssh"`
-	BreakGlass           BreakGlass       `json:"break_glass"`
-	TerminalSessions     TerminalSessions `json:"terminal_sessions"`
-	Tunnel               Tunnel           `json:"tunnel"`
-	TestFixtures         TestFixtures     `json:"test_fixtures"`
-	Certificates         Certificates     `json:"certificates"`
-	ConfigSync           ConfigSync       `json:"config_sync"`
-	CLIAuth              CLIAuth          `json:"cli_auth"`
-	GitHub               GitHub           `json:"github"`
-	Access               Access           `json:"access"`
-	Diagnostics          Diagnostics      `json:"diagnostics"`
-	Retention            Retention        `json:"retention"`
-	NodeCapacity         NodeCapacity     `json:"node_capacity"`
-	Recordings           Recordings       `json:"recordings"`
-	Providers            Providers        `json:"providers"`
-	MCP                  MCP              `json:"mcp"`
-	Secrets              Secrets          `json:"secrets"`
-	ReleaseDirectory     string           `json:"release_directory"`
-	ReleaseBaseURL       string           `json:"release_base_url"`
-	ReleaseAuthority     ReleaseAuthority `json:"release_authority"`
-	WorkspacePolicy      WorkspacePolicy  `json:"workspace_policy"`
+	SSHEndings        []string         `json:"ssh_endings,omitempty"`
+	RuntimeBaseDomain string           `json:"runtime_base_domain"`
+	BrowserSessions   BrowserSessions  `json:"browser_sessions"`
+	HTTP              HTTPConfig       `json:"http"`
+	Database          Database         `json:"database"`
+	Billing           Billing          `json:"billing"`
+	Business          Business         `json:"business"`
+	APITokens         APITokens        `json:"api_tokens"`
+	RateLimits        RateLimits       `json:"rate_limits"`
+	UserMachines      UserMachines     `json:"user_machines"`
+	ManagedSSH        ManagedSSH       `json:"managed_ssh"`
+	BreakGlass        BreakGlass       `json:"break_glass"`
+	TerminalSessions  TerminalSessions `json:"terminal_sessions"`
+	Tunnel            Tunnel           `json:"tunnel"`
+	TestFixtures      TestFixtures     `json:"test_fixtures"`
+	Certificates      Certificates     `json:"certificates"`
+	ConfigSync        ConfigSync       `json:"config_sync"`
+	CLIAuth           CLIAuth          `json:"cli_auth"`
+	GitHub            GitHub           `json:"github"`
+	Access            Access           `json:"access"`
+	Diagnostics       Diagnostics      `json:"diagnostics"`
+	Retention         Retention        `json:"retention"`
+	NodeCapacity      NodeCapacity     `json:"node_capacity"`
+	Recordings        Recordings       `json:"recordings"`
+	Providers         Providers        `json:"providers"`
+	MCP               MCP              `json:"mcp"`
+	Secrets           Secrets          `json:"secrets"`
+	ReleaseDirectory  string           `json:"release_directory"`
+	ReleaseBaseURL    string           `json:"release_base_url"`
+	ReleaseAuthority  ReleaseAuthority `json:"release_authority"`
+	WorkspacePolicy   WorkspacePolicy  `json:"workspace_policy"`
 }
 
 type HTTPConfig struct {
@@ -561,11 +555,14 @@ type FileTransferPolicy struct {
 }
 
 type Diagnostics struct {
-	ObjectEndpoint string        `json:"object_endpoint"`
-	ObjectRegion   string        `json:"object_region"`
-	ObjectBucket   string        `json:"object_bucket"`
-	ForcePathStyle bool          `json:"force_path_style"`
-	Retention      time.Duration `json:"retention"`
+	ObjectEndpoint string `json:"object_endpoint"`
+	ObjectRegion   string `json:"object_region"`
+	ObjectBucket   string `json:"object_bucket"`
+	ForcePathStyle bool   `json:"force_path_style"`
+	// ObjectInternalAddress (host:port) is where the server's own calls to this S3 connect, over plain HTTP, when the
+	// public endpoint is not reachable from inside. Presigned URLs always name the public endpoint.
+	ObjectInternalAddress string        `json:"object_internal_address"`
+	Retention             time.Duration `json:"retention"`
 }
 
 // ReleaseAuthority holds only public verification material. The independent
@@ -1042,7 +1039,7 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(transfer.Revision) == "" || transfer.AutomaticMaxBatchBytes < 1 || transfer.AutomaticMaxBatchBytes > 2_000_000_000 || transfer.MaxBatchFiles < 1 || transfer.MaxBatchFiles > 10_000 || transfer.MaxConcurrentTransfers < 1 || transfer.MaxConcurrentTransfers > 2 || transfer.Retention <= 0 || transfer.DeliveryTimeout <= 0 || transfer.MaxPendingSpoolBytes < transfer.AutomaticMaxBatchBytes {
 		errs = append(errs, fmt.Errorf("access.file_transfer policy is invalid"))
 	}
-	diagnosticsConfigured := strings.TrimSpace(c.Diagnostics.ObjectEndpoint) != "" || strings.TrimSpace(c.Diagnostics.ObjectRegion) != "" || strings.TrimSpace(c.Diagnostics.ObjectBucket) != "" || strings.TrimSpace(c.Secrets.DiagnosticsAccessKey) != "" || strings.TrimSpace(c.Secrets.DiagnosticsSecretKey) != ""
+	diagnosticsConfigured := strings.TrimSpace(c.Diagnostics.ObjectEndpoint) != "" || strings.TrimSpace(c.Diagnostics.ObjectRegion) != "" || strings.TrimSpace(c.Diagnostics.ObjectBucket) != "" || strings.TrimSpace(c.Secrets.DiagnosticsAccessKey) != "" || strings.TrimSpace(c.Secrets.DiagnosticsSecretKey) != "" || c.Diagnostics.ObjectInternalAddress != ""
 	if diagnosticsConfigured {
 		endpoint, err := url.Parse(c.Diagnostics.ObjectEndpoint)
 		if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Path != "" || endpoint.Scheme != "https" && !(c.Environment != EnvironmentProduction && endpoint.Scheme == "http") {
@@ -1050,6 +1047,13 @@ func (c Config) Validate() error {
 		}
 		if !validStorageName(c.Diagnostics.ObjectRegion, 1, 128) || !validStorageName(c.Diagnostics.ObjectBucket, 3, 63) || c.Diagnostics.Retention < 24*time.Hour || c.Diagnostics.Retention > 30*24*time.Hour || len(c.Secrets.DiagnosticsAccessKey) < 3 || len(c.Secrets.DiagnosticsSecretKey) < 8 {
 			errs = append(errs, fmt.Errorf("diagnostics object storage configuration is incomplete or invalid"))
+		}
+		if address := c.Diagnostics.ObjectInternalAddress; address != "" {
+			// Plain HTTP: the address must be this machine or its private network.
+			to, err := netip.ParseAddrPort(address)
+			if err != nil || to.Port() == 0 || !to.Addr().IsLoopback() && !to.Addr().IsPrivate() {
+				errs = append(errs, fmt.Errorf("diagnostics.object_internal_address must be a loopback or private IP address with a port"))
+			}
 		}
 	} else if c.Environment == EnvironmentProduction {
 		errs = append(errs, fmt.Errorf("diagnostics object storage is required in production"))
@@ -1267,6 +1271,9 @@ func splitCSV(v string) []string {
 	}
 	return out
 }
+
+// ValidBaseDomain reports whether raw is a plain lower-case domain name, as every configured domain must be.
+func ValidBaseDomain(raw string) bool { return validEndpointBaseDomain(raw) }
 
 func validEndpointBaseDomain(raw string) bool {
 	domain := strings.TrimSpace(raw)

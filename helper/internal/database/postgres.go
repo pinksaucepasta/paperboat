@@ -31,7 +31,15 @@ const (
 	dbName    = "paperboat" // the database and its role
 	etcDir    = "/etc/postgresql/" + pgVersion + "/" + pgCluster
 	pgBin     = "/usr/lib/postgresql/" + pgVersion + "/bin"
+	// LogFile is where the cluster writes its log (Debian's pg_ctlcluster).
+	LogFile = "/var/log/postgresql/postgresql-" + pgVersion + "-" + pgCluster + ".log"
 )
+
+// Restart restarts the database pbh runs.
+func Restart(ctx context.Context) error {
+	_, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "restart")
+	return err
+}
 
 // Install puts PostgreSQL on this machine for a server on the same machine and returns its connection string. Running it
 // again returns the same one and changes nothing that is in place.
@@ -95,18 +103,39 @@ func install(ctx context.Context, out io.Writer, listen netip.Addr, name string,
 	if err != nil {
 		return "", 0, fmt.Errorf("configure the database: %w", err)
 	}
+	if err := setPriority(ctx); err != nil {
+		return "", 0, fmt.Errorf("give the database its share of the machine: %w", err)
+	}
 	action := "start"
 	if changed {
 		action = "restart"
 	}
-	if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, action); err != nil && !running(ctx) {
-		return "", 0, fmt.Errorf("start the database (see /var/log/postgresql/postgresql-%s-%s.log): %w", pgVersion, pgCluster, err)
+	if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, action); err != nil && !Running(ctx) {
+		return "", 0, fmt.Errorf("start the database (see %s): %w", LogFile, err)
 	}
 	password, err := ensureRole(ctx, port)
 	if err != nil {
 		return "", 0, fmt.Errorf("make the database and its user: %w", err)
 	}
 	return password, port, nil
+}
+
+// priorityDrop gives the database processor and disk before the tunnels and pages on the same machine (100 is everybody's share).
+const priorityDrop = "/etc/systemd/system/postgresql@" + pgVersion + "-" + pgCluster + ".service.d/paperboat.conf"
+
+func setPriority(ctx context.Context) error {
+	const content = "# Written by pbh.\n[Service]\nCPUWeight=400\nIOWeight=400\n"
+	if now, err := os.ReadFile(priorityDrop); err == nil && string(now) == content {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(priorityDrop), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(priorityDrop, []byte(content), 0o644); err != nil {
+		return err
+	}
+	_, err := run(ctx, command{}, "systemctl", "daemon-reload")
+	return err
 }
 
 // clusterPort is the port of our cluster, 0 when there is none.
@@ -336,14 +365,20 @@ func readPair(certPath, keyPath string) (*x509.Certificate, *ecdsa.PrivateKey, e
 
 // psql runs sql, given on stdin, as the database's superuser on our cluster.
 func psql(ctx context.Context, port int, database, sql string) (string, error) {
-	bounded, cancel := context.WithTimeout(ctx, time.Minute)
+	return psqlAt(ctx, "/var/run/postgresql", port, database, sql)
+}
+
+// psqlAt is psql for the server with its socket in the folder socket.
+func psqlAt(ctx context.Context, socket string, port int, database, sql string) (string, error) {
+	bounded, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	out, err := run(bounded, command{user: "postgres", stdin: sql}, pgBin+"/psql", "-X", "-Atq", "-v", "ON_ERROR_STOP=1",
-		"-p", strconv.Itoa(port), "-d", database)
+		"-h", socket, "-p", strconv.Itoa(port), "-d", database)
 	return strings.TrimSpace(out), err
 }
 
-func running(ctx context.Context) bool {
+// Running is whether the database pbh runs here is up.
+func Running(ctx context.Context) bool {
 	_, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "status")
 	return err == nil
 }
@@ -406,40 +441,77 @@ func logsIn(ctx context.Context, port int, password string) bool {
 	return err == nil
 }
 
-// existingEnv turns a connection string into psql's environment and passfile line, so that no part of it is on a command
-// line. Only what a connection needs is accepted.
-func existingEnv(connection string) (env []string, pass string, err error) {
+// existingDatabase is a connection string the owner gave, checked: connection for the server, and the same as psql's environment and
+// passfile line, so that no part of it is on a command line.
+type existingDatabase struct {
+	connection string
+	env        []string
+	pass       string
+}
+
+// parseExisting accepts only what a connection needs, each setting once: psql and the server's driver could disagree about which of two
+// they use. A database on another machine must prove who it is (sslmode=verify-full), or anyone on the way could answer in its place and
+// get the password and all data.
+func parseExisting(connection string) (existingDatabase, error) {
 	const form = "give the database as postgres://user:password@host:port/database"
 	u, parseErr := url.Parse(connection)
 	if parseErr != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.User == nil || u.Opaque != "" {
 		// The parse error would repeat the string, password and all.
-		return nil, "", errors.New(form)
+		return existingDatabase{}, errors.New(form)
 	}
 	password, _ := u.User.Password()
 	values := map[string]string{"PGHOST": u.Hostname(), "PGPORT": u.Port(), "PGUSER": u.User.Username(), "PGDATABASE": strings.TrimPrefix(u.Path, "/")}
 	params := map[string]string{"host": "PGHOST", "port": "PGPORT", "user": "PGUSER", "dbname": "PGDATABASE", "sslmode": "PGSSLMODE",
 		"sslrootcert": "PGSSLROOTCERT", "sslcert": "PGSSLCERT", "sslkey": "PGSSLKEY", "channel_binding": "PGCHANNELBINDING",
 		"connect_timeout": "PGCONNECT_TIMEOUT", "target_session_attrs": "PGTARGETSESSIONATTRS", "application_name": "PGAPPNAME"}
-	for name, all := range u.Query() {
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return existingDatabase{}, errors.New(form)
+	}
+	for name, all := range query {
+		if name != "password" && params[name] == "" {
+			return existingDatabase{}, fmt.Errorf("the connection string has a setting that is not supported: %s", name)
+		}
+		if len(all) != 1 || name == "password" && password != "" || values[params[name]] != "" {
+			return existingDatabase{}, fmt.Errorf("the connection string gives %s twice", name)
+		}
 		if name == "password" {
 			password = all[0]
-		} else if params[name] != "" {
-			values[params[name]] = all[0]
 		} else {
-			return nil, "", fmt.Errorf("the connection string has a setting that is not supported: %s", name)
+			values[params[name]] = all[0]
 		}
 	}
 	for _, v := range append([]string{password}, mapValues(values)...) {
 		if strings.ContainsAny(v, "\r\n\x00") {
-			return nil, "", errors.New("the connection string has a line break in it")
+			return existingDatabase{}, errors.New("the connection string has a line break in it")
 		}
 	}
 	if values["PGHOST"] == "" || values["PGUSER"] == "" || values["PGDATABASE"] == "" {
-		return nil, "", errors.New(form)
+		return existingDatabase{}, errors.New(form)
+	}
+	address, ipErr := netip.ParseAddr(values["PGHOST"])
+	if ipErr != nil && !hostName.MatchString(values["PGHOST"]) || address.Zone() != "" {
+		return existingDatabase{}, errors.New("the database's host must be one name or address")
+	}
+	if !address.IsLoopback() && values["PGHOST"] != "localhost" {
+		switch values["PGSSLMODE"] {
+		case "":
+			values["PGSSLMODE"] = "verify-full"
+			query.Set("sslmode", "verify-full")
+			u.RawQuery = query.Encode()
+		case "verify-full":
+		default:
+			return existingDatabase{}, fmt.Errorf("the database is on another machine, so sslmode must be verify-full, not %s: it encrypts, and checks that it is really that database. "+
+				"With a certificate of your own, name its authority with sslrootcert=/path", values["PGSSLMODE"])
+		}
+		if values["PGSSLROOTCERT"] == "" {
+			values["PGSSLROOTCERT"] = "system" // what the server's driver does; psql would look for a file in root's home
+		}
 	}
 	if values["PGCONNECT_TIMEOUT"] == "" {
 		values["PGCONNECT_TIMEOUT"] = "15"
 	}
+	var env []string
 	for name, v := range values {
 		if v != "" {
 			env = append(env, name+"="+v)
@@ -447,7 +519,7 @@ func existingEnv(connection string) (env []string, pass string, err error) {
 	}
 	slices.Sort(env)
 	escape := strings.NewReplacer(`\`, `\\`, `:`, `\:`)
-	return env, "*:*:*:*:" + escape.Replace(password) + "\n", nil
+	return existingDatabase{connection: u.String(), env: env, pass: "*:*:*:*:" + escape.Replace(password) + "\n"}, nil
 }
 
 func mapValues(m map[string]string) []string {
@@ -469,31 +541,32 @@ const existingQuery = `select current_setting('server_version_num')::int,
 
 // CheckExisting checks a database the owner brings: reachable, PostgreSQL 17 or newer, tables may be made in it, and it
 // is empty or already a Paperboat.
-func CheckExisting(ctx context.Context, connection string) error {
-	env, pass, err := existingEnv(connection)
+// The result is the connection string to use: the given one, with sslmode=verify-full when it said nothing about a remote database.
+func CheckExisting(ctx context.Context, connection string) (string, error) {
+	given, err := parseExisting(connection)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := ensurePackages(ctx, nil, "postgresql-client-"+pgVersion); err != nil {
-		return err
+		return "", err
 	}
 	dir, err := os.MkdirTemp("", "paperboat-psql-")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(dir)
 	passfile := filepath.Join(dir, "pass")
-	if err := os.WriteFile(passfile, []byte(pass), 0o600); err != nil {
-		return err
+	if err := os.WriteFile(passfile, []byte(given.pass), 0o600); err != nil {
+		return "", err
 	}
 	bounded, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	out, err := run(bounded, command{stdin: existingQuery, env: append(env, "PGPASSFILE="+passfile)},
+	out, err := run(bounded, command{stdin: existingQuery, env: append(given.env, "PGPASSFILE="+passfile)},
 		pgBin+"/psql", "-X", "-Atq", "-w", "-v", "ON_ERROR_STOP=1", "-F", " ")
 	if err != nil {
-		return fmt.Errorf("connect to the database: %w", err)
+		return "", fmt.Errorf("connect to the database: %w", err)
 	}
-	return judgeExisting(out)
+	return given.connection, judgeExisting(out)
 }
 
 func judgeExisting(out string) error {
@@ -516,9 +589,16 @@ func judgeExisting(out string) error {
 	return nil
 }
 
+// Installed reports whether pbh made a database on this machine.
+func Installed() bool { return exists(etcDir) }
+
 // Uninstall removes what pbh made for the database. keepData stops the database and its schedule and keeps the data and
 // the backup configuration; otherwise the cluster goes too. Backups at their places and installed packages stay.
 func Uninstall(ctx context.Context, keepData bool) error {
+	// Until a restore is accepted or undone, what it moved aside can be the only copy of the live data.
+	if err := refuseUnfinishedRestore(dataDir); err != nil {
+		return err
+	}
 	if err := removeFiles(cronFile); err != nil {
 		return err
 	}
@@ -532,7 +612,7 @@ func Uninstall(ctx context.Context, keepData bool) error {
 	}
 	port, _ := findCluster(list)
 	if keepData {
-		if port != 0 && running(ctx) {
+		if port != 0 && Running(ctx) {
 			if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "stop"); err != nil {
 				return fmt.Errorf("stop the database: %w", err)
 			}
@@ -545,12 +625,15 @@ func Uninstall(ctx context.Context, keepData bool) error {
 	if _, err := run(ctx, command{}, "pg_dropcluster", "--stop", pgVersion, pgCluster); err != nil {
 		return fmt.Errorf("delete the database: %w", err)
 	}
+	if err := removeReplaced(dataDir); err != nil {
+		return err
+	}
 	for _, dir := range []string{etcDir, stateDir, "/var/spool/pgbackrest"} {
 		if err := os.RemoveAll(dir); err != nil {
 			return err
 		}
 	}
-	ours := []string{scriptPath, clusterDrop}
+	ours := []string{clusterDrop}
 	// pgBackRest's configuration is ours only while it serves no other database.
 	if refuseForeignConfig(pgbrConf) == nil {
 		keys, err := filepath.Glob(pgbackrestDir + "/sftp-*")
@@ -563,7 +646,38 @@ func Uninstall(ctx context.Context, keepData bool) error {
 		}
 		ours = append(append(append(ours, pgbrConf), keys...), google...)
 	}
-	return removeFiles(ours...)
+	if err := removeFiles(append(ours, priorityDrop)...); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Dir(priorityDrop)) // stays when the owner has a file of their own in it
+	_, err = run(ctx, command{}, "systemctl", "daemon-reload")
+	return err
+}
+
+// dataDir is where Debian puts our cluster's data.
+const dataDir = "/var/lib/postgresql/" + pgVersion + "/" + pgCluster
+
+func refuseUnfinishedRestore(data string) error {
+	if _, err := os.Lstat(data + ".before-restore"); err == nil {
+		return ErrRestoreUnfinished
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("look for an unfinished restore: %w", err)
+	}
+	return nil
+}
+
+// removeReplaced deletes what restores left beside the data.
+func removeReplaced(data string) error {
+	replaced, err := filepath.Glob(data + ".replaced-*")
+	if err != nil {
+		return err
+	}
+	for _, dir := range append(replaced, data+".given-up", data+".accepting") {
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func removeFiles(paths ...string) error {

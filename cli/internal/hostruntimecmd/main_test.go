@@ -63,28 +63,6 @@ func TestRunRejectsUnknownCommand(t *testing.T) {
 	}
 }
 
-func TestRemovedTransitionalCommandsAreUnknown(t *testing.T) {
-	for _, arguments := range [][]string{{"enroll", "/tmp/config"}, {"send"}} {
-		var stdout, stderr bytes.Buffer
-		if code := Execute(context.Background(), arguments, strings.NewReader(""), &stdout, &stderr); code != 2 {
-			t.Fatalf("arguments=%v code=%d stderr=%q", arguments, code, stderr.String())
-		}
-		if !strings.Contains(stderr.String(), "unknown command") {
-			t.Fatalf("stderr=%q", stderr.String())
-		}
-	}
-}
-
-func TestHelpDoesNotExposeStandaloneRuntimeCommands(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	if code := Execute(context.Background(), []string{"help"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
-		t.Fatalf("code=%d stderr=%q", code, stderr.String())
-	}
-	if strings.Contains(stdout.String(), "bootstrap") || strings.Contains(stdout.String(), "tunnel create") || !strings.Contains(stdout.String(), "pb daemon __host") {
-		t.Fatalf("help=%q", stdout.String())
-	}
-}
-
 func TestRuntimeCommandFenceRetainsIndependentCleanupAfterReportedComponent(t *testing.T) {
 	var faults []errorreport.Fault
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })

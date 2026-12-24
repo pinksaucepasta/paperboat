@@ -49,9 +49,6 @@ func (c Config) ValidateClientDiscovery() error {
 	if _, err := sshnames.New(c.LocalAccessBaseDomain, c.PublishedSSHEndings()); err != nil {
 		return fmt.Errorf("client discovery requires valid ssh_endings: %w", err)
 	}
-	if c.RegionalDomain != "" && (!validEndpointBaseDomain(c.RegionalDomain) || net.ParseIP(c.RegionalDomain) != nil) {
-		return fmt.Errorf("client discovery requires a valid regional_domain")
-	}
 	for name, value := range map[string]string{
 		"http.public_base_url":      c.HTTP.PublicBaseURL,
 		"http.browser_login_origin": c.HTTP.BrowserLoginOrigin,

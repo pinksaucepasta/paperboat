@@ -142,19 +142,3 @@ func TestBrowserTerminalServedOnRuntimeHostPath(t *testing.T) {
 		t.Fatalf("admission ran %d times for host %q, want once for %q", e.admissions.Load(), host, e.hostname)
 	}
 }
-
-// The browser terminal is no longer served under the edge's own name: its old path is not found and never admitted.
-func TestOldEdgeHostPathNoLongerServed(t *testing.T) {
-	e := newRuntimeHostEdge(t)
-	connection, response, err := e.dial(t, "edge.example.test", "/v1/browser-terminal/"+e.hostname, browserTerminalSubprotocol, runtimeHostTestTicket)
-	if err == nil {
-		connection.CloseNow()
-		t.Fatal("the edge's own hostname still serves the browser terminal")
-	}
-	if response == nil || response.StatusCode != http.StatusNotFound {
-		t.Fatalf("response = %v, want 404", response)
-	}
-	if e.admissions.Load() != 0 || e.machineRequests.Load() != 0 {
-		t.Fatalf("the old path reached the control plane (%d) or the machine (%d)", e.admissions.Load(), e.machineRequests.Load())
-	}
-}

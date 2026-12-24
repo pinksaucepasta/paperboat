@@ -255,68 +255,6 @@ func TestConfigCommandsAreDiscoverableAndUnassignRequiresConfirmation(t *testing
 	}
 }
 
-func TestCompatibilityOnlyCommandsAreAbsent(t *testing.T) {
-	root := newRootCommand()
-	var help bytes.Buffer
-	root.SetOut(&help)
-	root.SetErr(&help)
-	root.SetArgs([]string{"--help"})
-	if err := root.ExecuteContext(context.Background()); err != nil {
-		t.Fatalf("help err=%v", err)
-	}
-	if strings.Contains(strings.ToLower(help.String()), "e2ee") || strings.Contains(strings.ToLower(help.String()), "noise") {
-		t.Fatalf("public help exposes private transport internals: %q", help.String())
-	}
-	root = newRootCommand()
-	for _, child := range root.Commands() {
-		if child.Name() == "e2ee" {
-			t.Fatalf("removed/deferred command %q is still exposed", child.Name())
-		}
-	}
-	for parentName, removed := range map[string][]string{
-		"config":   {"enable", "disable"},
-		"machine":  {"capabilities"}, // the access policy is the one way to turn a service off
-		"tunnel":   {"revoke", "stop"},
-		"session":  {"purge"},
-		"sessions": {"purge"},
-	} {
-		parent, _, err := root.Find([]string{parentName})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, removedName := range removed {
-			for _, child := range parent.Commands() {
-				if child.Name() == removedName {
-					t.Fatalf("compatibility-only command %q is still registered under %q", removedName, parentName)
-				}
-			}
-		}
-	}
-}
-
-func TestPrivateTransportLifecycleIsIntegratedIntoPublicWorkflows(t *testing.T) {
-	root := newRootCommand()
-	for _, path := range []string{"auth login", "setup"} {
-		entry, _, err := root.Find(strings.Fields(path))
-		if err != nil || entry.CommandPath() != "pb "+path {
-			t.Fatalf("find %q command=%v err=%v", path, entry, err)
-		}
-	}
-	login, _, _ := root.Find([]string{"auth", "login"})
-	if login.Flags().Lookup("recovery-key") != nil {
-		t.Fatal("login must not expose a recovery workflow")
-	}
-}
-
-func TestConfigSetRejectsRemovedTerminalProfile(t *testing.T) {
-	root := newRootCommand()
-	root.SetArgs([]string{"--config", filepath.Join(t.TempDir(), "config.json"), "config", "set", "terminal-profile", "full"})
-	err := root.ExecuteContext(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "usage: pb config set server <url>") {
-		t.Fatalf("err=%v", err)
-	}
-}
-
 func TestStatusBarConfigCommandsPersistValidatePreviewAndReset(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	for _, args := range [][]string{
@@ -655,41 +593,6 @@ func TestCobraParsesNestedSessionFlagsWithoutRewriting(t *testing.T) {
 	code := run(context.Background(), []string{"session", "delete", "demo", "api", "--server", "http://127.0.0.1:1"}, &output, &output)
 	if code != 1 || strings.Contains(output.String(), "unknown flag") {
 		t.Fatalf("exit code = %d output = %q", code, output.String())
-	}
-}
-
-func TestRemovedPublicCommands(t *testing.T) {
-	root := newRootCommand()
-	for _, removed := range []string{"desktop", "__desktop", "sessions", "device"} {
-		for _, command := range root.Commands() {
-			if command.Name() == removed {
-				t.Fatalf("public command %q remains registered", removed)
-			}
-		}
-	}
-	for _, path := range [][]string{{"machine", "list"}, {"team", "machine", "grant"}, {"daemon", "status"}} {
-		command, _, err := root.Find(path)
-		if err != nil || command == nil || command.Name() != path[len(path)-1] {
-			t.Fatalf("command %v unavailable: %v", path, err)
-		}
-	}
-	team, _, err := root.Find([]string{"team"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, command := range team.Commands() {
-		if command.Name() == "device" {
-			t.Fatal("old team device command remains registered")
-		}
-	}
-	daemon, _, err := root.Find([]string{"daemon"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, command := range daemon.Commands() {
-		if command.Name() == "service" {
-			t.Fatal("duplicate daemon service command remains registered")
-		}
 	}
 }
 

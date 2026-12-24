@@ -56,7 +56,7 @@ func (s state) installs(capability string) bool {
 	return slices.ContainsFunc(s.Config.Components, func(c Component) bool { return c.Capability == capability })
 }
 
-// ErrClaimed: the installation belongs to someone already.
+// ErrClaimed means the installation belongs to someone already.
 var ErrClaimed = errors.New("installation is already claimed; manage it in the dashboard")
 
 func validateConfig(c Config) error {

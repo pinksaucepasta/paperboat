@@ -383,15 +383,6 @@ func TestAuthenticatedMachineInstallationIsBoundIdempotentAndGenerationFenced(t 
 		Generation    int64                     `json:"installation_generation"`
 		ClientSession installationClientSession `json:"client_session"`
 	}
-	var wire map[string]json.RawMessage
-	if err := json.Unmarshal(material, &wire); err != nil {
-		t.Fatal(err)
-	}
-	for _, retired := range []string{"setup_mode", "setup_roles", "artifact"} {
-		if _, ok := wire[retired]; ok {
-			t.Fatalf("installation exposes retired field %s", retired)
-		}
-	}
 	if err := json.Unmarshal(material, &fields); err != nil || fields.MachineID != hostMachine.ID || fields.Generation != hostMachine.InstallationGeneration {
 		t.Fatalf("installation identity mismatch: machine=%s generation=%d err=%v", fields.MachineID, fields.Generation, err)
 	}

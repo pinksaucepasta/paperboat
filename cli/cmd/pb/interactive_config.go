@@ -244,7 +244,7 @@ func configRepositoryChoice(command *cobra.Command) (string, error) {
 	choice, err := chooseHomeAction(command, "Repositories", []selector.Item{
 		{ID: "add-repository", Title: "Add from your account", Description: "Pick a repository from a connected provider"},
 		{ID: "custom-repository", Title: "Add any Git repository", Description: "HTTPS, SSH or a local path"},
-		{ID: "github", Title: "Connect GitHub", Description: "Approve access in your browser"},
+		{ID: "github", Title: "Connect a GitHub account", Description: "Approve access in your browser; you can connect several"},
 	})
 	return choice.ID, err
 }
@@ -337,11 +337,12 @@ func chooseConfigRepositoryInteractive(command *cobra.Command, client *api.Clien
 
 func connectConfigRepositoryInteractive(command *cobra.Command, client *api.Client) (api.ConfigRepository, error) {
 	var candidates []api.ConfigRepositoryCandidate
+	var failed []api.ConfigRepositoryAccountFailure
 	var err error
 	for {
 		err = homeLoading(command, "Add configuration repository", "Loading provider repositories", func(ctx context.Context) error {
 			var loadErr error
-			candidates, loadErr = client.ConfigRepositoryCandidates(ctx)
+			candidates, failed, loadErr = client.ConfigRepositoryCandidates(ctx)
 			return loadErr
 		})
 		if err == nil {
@@ -349,12 +350,12 @@ func connectConfigRepositoryInteractive(command *cobra.Command, client *api.Clie
 		}
 		{
 			var apiErr *api.APIError
-			if !errors.As(err, &apiErr) || apiErr.Code != "repository_candidates_unavailable" {
+			if !errors.As(err, &apiErr) || apiErr.Code != "github_required" {
 				return api.ConfigRepository{}, friendlyCommandError(err)
 			}
-			choice, chooseErr := chooseHomeAction(command, "Provider repositories unavailable", []selector.Item{
+			choice, chooseErr := chooseHomeAction(command, "No GitHub account is connected", []selector.Item{
 				{ID: "github", Title: "Connect GitHub", Description: "Authorize your account in the browser, then retry repository discovery"},
-				{ID: "retry", Title: "Retry discovery", Description: "Use this after repairing an existing provider connection"},
+				{ID: "retry", Title: "Retry discovery", Description: "Use this after connecting GitHub in the console"},
 			})
 			if chooseErr != nil {
 				return api.ConfigRepository{}, chooseErr
@@ -366,6 +367,9 @@ func connectConfigRepositoryInteractive(command *cobra.Command, client *api.Clie
 			}
 		}
 	}
+	if len(candidates) == 0 && len(failed) > 0 {
+		return api.ConfigRepository{}, errors.New(failedGitHubAccounts(failed))
+	}
 	if len(candidates) == 0 {
 		return api.ConfigRepository{}, errors.New("your connected provider exposes no configuration repositories; create or grant access to a private repository, then retry")
 	}
@@ -373,7 +377,7 @@ func connectConfigRepositoryInteractive(command *cobra.Command, client *api.Clie
 	for i, candidate := range candidates {
 		items = append(items, selector.Item{ID: fmt.Sprint(i), Title: candidate.DisplayName, Description: candidate.Provider + " · branch " + candidate.DefaultBranch})
 	}
-	choice, _, err := pickIn(command, selector.Options{Title: "Add configuration repository", Items: items})
+	choice, _, err := pickIn(command, selector.Options{Title: "Add configuration repository", Subtitle: failedGitHubAccounts(failed), Items: items})
 	if err != nil {
 		return api.ConfigRepository{}, err
 	}
@@ -403,6 +407,15 @@ func connectConfigRepositoryInteractive(command *cobra.Command, client *api.Clie
 		return connectErr
 	})
 	return repository, friendlyCommandError(err)
+}
+
+// failedGitHubAccounts names the connected accounts whose repositories are missing from the list.
+func failedGitHubAccounts(failed []api.ConfigRepositoryAccountFailure) string {
+	lines := make([]string, 0, len(failed))
+	for _, account := range failed {
+		lines = append(lines, "GitHub account "+account.Login+": "+account.Message)
+	}
+	return strings.Join(lines, " ")
 }
 
 func reviewConfigSyncInteractive(command *cobra.Command, client *api.Client, machineID string) error {

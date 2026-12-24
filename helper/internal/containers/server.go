@@ -62,6 +62,8 @@ type ServerConfig struct {
 	// BehindEdge: a node runs on this machine too, so its edge has ports 80 and 443 and hands the names of this
 	// installation to the proxy, which listens on loopback only (edgeports.LocalHTTPS).
 	BehindEdge bool `json:"behind_edge,omitempty"`
+	// Storage: pbh runs the file storage here, which browsers and computers reach through the proxy.
+	Storage bool `json:"storage,omitempty"`
 }
 
 // localHTTPS is where the proxy listens behind the edge.
@@ -134,6 +136,9 @@ func (c ServerConfig) Hosts() []string {
 	}
 	if c.Images.Admin != "" {
 		hosts = append(hosts, c.AdminHost())
+	}
+	if c.Storage {
+		hosts = append(hosts, c.FilesHost())
 	}
 	return hosts
 }

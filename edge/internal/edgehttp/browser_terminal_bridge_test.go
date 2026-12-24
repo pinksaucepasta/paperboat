@@ -391,6 +391,12 @@ func TestBrowserTerminalBridgeTellsALaggingBrowserAndStaysUp(t *testing.T) {
 		if err != nil {
 			t.Fatalf("no live output after the lag: %v", err)
 		}
+		if len(message) == 1 && message[0] == browserTerminalLaggedDiscriminator { // the backlog overflowed again, and the live record with it
+			if err := publisher.Publish([]byte("live after lag")); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		if string(message[1:]) == "live after lag" {
 			break
 		}

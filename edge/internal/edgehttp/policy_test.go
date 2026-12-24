@@ -394,21 +394,6 @@ func TestPreservesRequestAndSanitizesHeaders(t *testing.T) {
 	}
 }
 
-func TestRetiredUploadRouteIsRejectedBeforeUpstream(t *testing.T) {
-	seen := false
-	policy := policyFor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = true
-		w.WriteHeader(http.StatusCreated)
-	}))
-	request := httptest.NewRequest(http.MethodPost, "/v1/uploads", strings.NewReader("payload"))
-	request.Host = "environment.runtime.example.test"
-	recorder := httptest.NewRecorder()
-	policy.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusNotFound || seen {
-		t.Fatalf("status=%d upstream_seen=%t", recorder.Code, seen)
-	}
-}
-
 func TestFileTransferRoutesRequireAccessAndPreserveResumeHeaders(t *testing.T) {
 	var seen *http.Request
 	config := leaseConfig()

@@ -5,12 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 )
 
-// The checks of deploy/backup_check.py, for a self-hosted database, with limits that follow its schedule.
+// The backup checks of a self-hosted database, with limits that follow its schedule.
 //   backup_archiver  WAL archiving fails, or nothing was archived for an hour although WAL was written (any second only)
 //   backup_wal       pg_wal takes too much of its disk: a dead archive fills it and stops PostgreSQL
 //   backup_fresh     a place cannot be read, or its newest backup or newest full backup is older than the schedule allows
@@ -39,8 +38,9 @@ func limitsFor(b Backups) limits {
 }
 
 type copyOf struct {
-	full bool
-	stop time.Time
+	full  bool
+	start time.Time
+	stop  time.Time
 }
 
 type placeSample struct {
@@ -162,7 +162,8 @@ type stanza struct {
 	Backup []struct {
 		Type      string `json:"type"`
 		Timestamp struct {
-			Stop int64 `json:"stop"`
+			Start int64 `json:"start"`
+			Stop  int64 `json:"stop"`
 		} `json:"timestamp"`
 		Database struct {
 			RepoKey int `json:"repo-key"`
@@ -185,7 +186,7 @@ func (s stanza) places(n int) []placeSample {
 		}
 		for _, b := range s.Backup {
 			if b.Database.RepoKey == i+1 {
-				out[i].backups = append(out[i].backups, copyOf{full: b.Type == "full", stop: time.Unix(b.Timestamp.Stop, 0).UTC()})
+				out[i].backups = append(out[i].backups, copyOf{full: b.Type == "full", start: time.Unix(b.Timestamp.Start, 0).UTC(), stop: time.Unix(b.Timestamp.Stop, 0).UTC()})
 			}
 		}
 	}
@@ -205,10 +206,8 @@ func parseInfo(output string) (stanza, error) {
 	return stanza{}, errors.New("pgBackRest does not know the database")
 }
 
-func repositories(ctx context.Context, out io.Writer, release string) (stanza, error) {
-	bounded, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	output, err := runScript(bounded, out, "", release, "info")
+func repositories(ctx context.Context) (stanza, error) {
+	output, err := listBackups(ctx)
 	if err != nil {
 		return stanza{}, err
 	}
@@ -222,7 +221,7 @@ const archiverQuery = `select json_build_object('failed_count', failed_count,
 
 // takeSample reads the numbers from the database and the places. An error means the database does not answer; places
 // that cannot be listed are part of the sample.
-func takeSample(ctx context.Context, out io.Writer, release string, places int) (sample, error) {
+func takeSample(ctx context.Context, places int) (sample, error) {
 	port, err := clusterPort()
 	if err != nil {
 		return sample{}, err
@@ -247,7 +246,7 @@ func takeSample(ctx context.Context, out io.Writer, release string, places int) 
 	if err != nil {
 		total = 0 // unknown size: pg_wal has nothing to be compared with
 	}
-	info, err := repositories(ctx, out, release)
+	info, err := repositories(ctx)
 	if err != nil {
 		info = stanza{}
 	}

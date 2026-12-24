@@ -65,8 +65,8 @@ func reservedBrowserCookie(name string) bool {
 }
 func stripBrowserRequestCredentials(h http.Header) {
 	for name := range h {
-		if strings.HasPrefix(strings.ToLower(name), "paperboat-") {
-			h.Del(name)
+		if connectorprotocol.ReservedHeader(name) {
+			delete(h, name)
 		}
 	}
 	var cookies []string

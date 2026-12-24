@@ -90,7 +90,7 @@ func (c *capacity) awaitMaintenance(ctx context.Context, m fleetMachine) *capaci
 		b.asking.Lock()
 		if until := b.until.Load(); until != 0 {
 			if sleepFor(ctx, time.Until(time.Unix(0, until))); ctx.Err() == nil {
-				if status, _ := c.do(context.WithValue(ctx, capacityBrakeKey{}, b), "maintenance question", http.MethodGet, "/v1/client-configuration", nil, func(*http.Request) {}); status != 0 && status < 500 {
+				if status, _ := c.do(context.WithValue(ctx, capacityBrakeKey{}, b), "maintenance question", http.MethodGet, "/v1/client-configuration", nil, func(*http.Request) {}); status == http.StatusOK {
 					b.until.Store(0)
 				}
 			}

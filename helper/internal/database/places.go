@@ -364,8 +364,8 @@ func (p Place) folder() string {
 	return "/paperboat"
 }
 
-// describe names the place in an error the person reads.
-func (p Place) describe() string {
+// Describe names the place for the person, without its secrets.
+func (p Place) Describe() string {
 	f := p.Fields
 	switch p.Type {
 	case "s3":
@@ -413,7 +413,7 @@ func postgresIDs() (int, int, error) {
 	return uid, gid, err
 }
 
-// options gives the script's lines for this place as repository n, and writes the key files they name.
+// options are pgBackRest's lines for this place as repository n. It writes the key files they name.
 func (p Place) options(n int) (string, error) {
 	f := p.Fields
 	var out strings.Builder
@@ -486,38 +486,6 @@ func knownHostName(host, port string) string {
 	return "[" + host + "]:" + port
 }
 
-// setupLines is the script's stdin for setup and configure: every setting it takes, and the key files it refers to.
-func (b Backups) setupLines(keys MachineKeys) (string, error) {
-	if len(b.Places) == 0 || len(b.Places) > 2 {
-		return "", errors.New("there is no backup place")
-	}
-	port, err := clusterPort()
-	if err != nil {
-		return "", err
-	}
-	if port == 0 {
-		return "", errors.New("the database of this machine is not installed")
-	}
-	queue, err := queueMax()
-	if err != nil {
-		return "", err
-	}
-	var out strings.Builder
-	fmt.Fprintf(&out, "PG_VERSION=%s\nPG_CLUSTER=%s\nPASSPHRASE=%s\nKEEP_DAYS=%d\nANY_SECOND=%t\nQUEUE_MAX=%s\nRUNNER=pbh database\n",
-		pgVersion, pgCluster, keys.BackupPassphrase, b.KeepDays, b.AnySecond, queue)
-	if b.Schedule != "" {
-		fmt.Fprintf(&out, "SCHEDULE=%s\n", b.Schedule)
-	}
-	for i, p := range b.Places {
-		lines, err := p.options(i + 1)
-		if err != nil {
-			return "", err
-		}
-		out.WriteString(lines)
-	}
-	return out.String(), nil
-}
-
 // queueMax bounds the changes that wait on the disk while a place is away: a tenth of the database's disk, 1 to 32 GiB.
 // Of the disk's size, not its free space, so that the config does not change from one apply to the next.
 func queueMax() (string, error) {
@@ -579,9 +547,6 @@ func TestPlace(ctx context.Context, b Backups, keys MachineKeys) error {
 	if len(b.Places) == 0 {
 		return errors.New("there is no backup place to test")
 	}
-	if err := ensurePackages(ctx, nil, "pgbackrest"); err != nil {
-		return err
-	}
 	for _, p := range b.Places {
 		if err := p.test(ctx, keys); err != nil {
 			return err
@@ -590,7 +555,12 @@ func TestPlace(ctx context.Context, b Backups, keys MachineKeys) error {
 	return nil
 }
 
+// test works before Install too, while setup asks its questions: it needs the programs and an empty data folder, no
+// running database.
 func (p Place) test(ctx context.Context, keys MachineKeys) error {
+	if err := ensurePackages(ctx, nil, "postgresql-"+pgVersion, "pgbackrest"); err != nil {
+		return err
+	}
 	uid, gid, err := postgresIDs()
 	if err != nil {
 		return err
@@ -620,45 +590,74 @@ func (p Place) test(ctx context.Context, keys MachineKeys) error {
 	if _, err := writeFile(config, []byte(text), 0o640, 0, gid); err != nil {
 		return err
 	}
-	repo := func(stdin string, args ...string) (string, error) {
+	repo := func(ctx context.Context, args ...string) (string, error) {
 		bounded, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
-		return run(bounded, command{user: "postgres", stdin: stdin}, "pgbackrest", append([]string{"--config=" + config, "--repo=1"}, args...)...)
+		return run(bounded, command{user: "postgres"}, "pgbackrest", append([]string{"--config=" + config}, args...)...)
+	}
+	// What is there already first: nothing is written beside another installation's backups.
+	if err := p.refuseForeign(func(args ...string) (string, error) { return repo(ctx, args...) }); err != nil {
+		return err
+	}
+	return p.probe(ctx, dir, uid, gid, repo)
+}
+
+const probeStanza = "paperboat-test-"
+
+// probe makes a stanza of its own at the place (the command that writes without a database), reads it back and deletes
+// it.
+func (p Place) probe(ctx context.Context, dir string, uid, gid int, repo func(context.Context, ...string) (string, error)) (err error) {
+	data := filepath.Join(dir, "data")
+	if err := ensureDir(data, 0o700, uid, gid); err != nil {
+		return err
+	}
+	bounded, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if _, err := run(bounded, command{user: "postgres"}, pgBin+"/initdb", "--no-sync", "-D", data); err != nil {
+		return fmt.Errorf("make the folder for the test: %w", err)
 	}
 	suffix := make([]byte, 8)
 	if _, err := rand.Read(suffix); err != nil {
 		return err
 	}
-	probe, content := "paperboat-test-"+hex.EncodeToString(suffix), "paperboat backup test "+hex.EncodeToString(suffix)
-	if _, err := repo(content, "repo-put", probe); err != nil {
-		return fmt.Errorf("writing to the %s failed: %w", p.describe(), err)
+	stanza := probeStanza + hex.EncodeToString(suffix)
+	// Also after a failed step: stanza-create may have written some of it.
+	defer func() {
+		for _, top := range []string{"archive/", "backup/"} {
+			if _, removeErr := repo(context.WithoutCancel(ctx), "--recurse", "repo-rm", top+stanza); removeErr != nil && err == nil {
+				err = fmt.Errorf("deleting from the %s failed: %w", p.Describe(), removeErr)
+			}
+		}
+	}()
+	if _, err := repo(ctx, "--stanza="+stanza, "--pg1-path="+data, "--no-online", "stanza-create"); err != nil {
+		return fmt.Errorf("writing to the %s failed: %w", p.Describe(), err)
 	}
-	got, readErr := repo("", "repo-get", probe)
-	_, removeErr := repo("", "repo-rm", probe)
-	switch {
-	case readErr != nil:
-		return fmt.Errorf("reading back from the %s failed: %w", p.describe(), readErr)
-	case got != content:
-		return fmt.Errorf("the %s returned other content than was written", p.describe())
-	case removeErr != nil:
-		return fmt.Errorf("deleting from the %s failed: %w", p.describe(), removeErr)
+	got, err := repo(ctx, "repo-get", "archive/"+stanza+"/archive.info")
+	if err != nil {
+		return fmt.Errorf("reading back from the %s failed: %w", p.Describe(), err)
 	}
-	return p.refuseForeign(repo)
+	if !strings.Contains(got, "[backrest]") {
+		return fmt.Errorf("the %s returned other content than was written", p.Describe())
+	}
+	return nil
 }
 
 // refuseForeign reads what is there with our passphrase: what it does not open is another installation's.
-func (p Place) refuseForeign(repo func(string, ...string) (string, error)) error {
+func (p Place) refuseForeign(repo func(...string) (string, error)) error {
 	for _, top := range []string{"backup", "archive"} {
-		listed, err := repo("", "repo-ls", top)
+		listed, err := repo("repo-ls", top)
 		if err != nil {
-			return fmt.Errorf("listing the %s failed: %w", p.describe(), err)
+			return fmt.Errorf("listing the %s failed: %w", p.Describe(), err)
 		}
 		for _, name := range strings.Fields(listed) {
+			// A test that was cut off leaves its own stanza behind.
+			if strings.HasPrefix(name, probeStanza) {
+				continue
+			}
 			if name != "paperboat" {
 				return ErrForeignBackups
 			}
-			file := top + "/paperboat/" + top + ".info"
-			if _, err := repo("", "repo-get", file); err != nil {
+			if _, err := repo("repo-get", top+"/paperboat/"+top+".info"); err != nil {
 				return ErrForeignBackups
 			}
 		}

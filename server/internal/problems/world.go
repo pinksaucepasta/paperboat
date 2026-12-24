@@ -88,6 +88,10 @@ func (m stored) machine() Machine {
 		memory := percent(r.MemoryUsedBytes, r.MemoryBytes)
 		out.Usage.Memory = &memory
 	}
+	if r.Storage != nil {
+		used := percent(r.Storage.UsedBytes, r.Storage.Bytes)
+		out.Usage.Storage = &used
+	}
 	for _, d := range r.Disks {
 		out.Usage.Disks[d.Path] = percent(d.UsedBytes, d.Bytes)
 	}
@@ -148,7 +152,7 @@ func (s *Service) nodes(ctx context.Context, now time.Time) ([]Node, error) {
 		if heard != nil {
 			n.Since = *heard
 		}
-		n.Down = heard == nil || now.Sub(*heard) > silentMachine
+		n.Down = heard == nil || now.Sub(*heard) > SilentMachine
 		return n, nil
 	})
 	if err != nil {
@@ -246,7 +250,7 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 		}
 		machine := m.machine()
 		// Only the console has an address the server knows to look at; what else a silent machine runs still answers here.
-		silentConsole := now.Sub(machine.Seen) > silentMachine && m.runs(installation.Console) && !m.runs(installation.Server)
+		silentConsole := now.Sub(machine.Seen) > SilentMachine && m.runs(installation.Console) && !m.runs(installation.Server)
 		if silentConsole && s.ConsoleOrigin != "" {
 			machine.Answers = s.answers(ctx, s.ConsoleOrigin)
 		}
@@ -287,6 +291,13 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 			}
 			elsewhere = append(elsewhere, e)
 		}
+	}
+	if s.Tracker != nil {
+		look, err := s.lookAtErrors(ctx, now)
+		if err != nil {
+			return w, nil, err
+		}
+		w.Errors = &look
 	}
 	return w, elsewhere, nil
 }

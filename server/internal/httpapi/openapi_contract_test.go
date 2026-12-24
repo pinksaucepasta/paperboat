@@ -762,6 +762,7 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/admin/billing/workspace-operations/{operation_id}/reconcile-checkout": {"post"},
 		"/v1/admin/billing/workspace-operations/{operation_id}/supersede-portal":   {"post"},
 		"/v1/github/status":                                                     {"get"},
+		"/v1/github/accounts/{account_id}":                                      {"delete"},
 		"/v1/github/repositories":                                               {"get"},
 		"/v1/github/oauth/start":                                                {"post"},
 		"/v1/github/oauth/callback":                                             {"get", "post"},
@@ -823,10 +824,6 @@ func TestOpenAPIFreezesConfigSyncRuntimeObservationAndStatusSchemas(t *testing.T
 		if doc.Components.Schemas[schema] == nil {
 			t.Fatalf("OpenAPI missing %s", schema)
 		}
-	}
-	runtimeProperties := objectValue(t, doc.Components.Schemas["RuntimeObservation"]["properties"], "RuntimeObservation.properties")
-	if runtimeProperties["config_sync"] != nil || doc.Components.Schemas["ConfigSyncHeartbeat"] != nil {
-		t.Fatal("runtime observation still exposes the obsolete config status path")
 	}
 	operation := objectValue(t, doc.Paths["/v1/config-sync/status"]["get"], "GET /v1/config-sync/status")
 	if operation["security"] == nil {

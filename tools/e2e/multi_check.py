@@ -9,8 +9,7 @@
    handover from the victim to its successor, and every job runs again on a survivor after the handover.
    LISTENERS (per-process LISTEN loops) must run on every instance and are exempt from the rest.
    REQUIRED jobs must all be seen; the others are loops this CI configuration does not enable (Stripe,
-   certificate and DNS providers, WorkOS organizations): TestEveryLeaderWorkerIsRegisteredForIterationCounts
-   covers that they are countable.
+   certificate and DNS providers, WorkOS organizations).
 """
 import collections, datetime, re, sys
 

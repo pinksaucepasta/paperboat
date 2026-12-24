@@ -33,7 +33,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
   `cli/cmd/pb` changed). The hook starts a CircleCI job of its own for each push (`circle-test.sh prepush`: the
   pushed commit goes to a throwaway `ci/` branch, one pipeline runs `ci-job.sh prepush`, the branch is deleted when
   it ends), so parallel pushes never queue behind each other and nothing stays up afterwards. It never runs on
-  pbvm2, pbvm3, hermes or oracle. A failed or unfinished run (40 min limit) refuses the push and prints the
+  pbvm2, pbvm3 or oracle. A failed or unfinished run (40 min limit) refuses the push and prints the
   CircleCI job link. A module that passed with the same Go sources is not checked again.
 - **`ci/**` branches** skip the CI build and vet step only: the full CI builds and vets the same commit minutes
   later. The local checks above run for them as for every other branch.
