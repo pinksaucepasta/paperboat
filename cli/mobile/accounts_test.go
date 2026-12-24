@@ -310,7 +310,12 @@ func TestReportsOnlyWhileEveryAccountIsOnTheBuildsServer(t *testing.T) {
 			defer errorreport.Install(errorreport.NewReporterOn(sent))()
 			t.Setenv("PB_TELEMETRY", "off")
 			t.Cleanup(func() { reportsAllowed.Store(false) })
-			dir := t.TempDir()
+			// Not t.TempDir: Close does not wait for a session's last background write, which may land during the cleanup.
+			dir, err := os.MkdirTemp("", "reports")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(dir) })
 			p := &apiPlatform{eventPlatform: eventPlatform{events: make(chan map[string]any, 1024)}, secrets: map[string]string{}}
 			for i, issuer := range tc.accounts {
 				slot, err := newSlot(dir)
