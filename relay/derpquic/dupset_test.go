@@ -442,8 +442,11 @@ func TestAPeersQuestionGoesToTheWorkerThatHasIt(t *testing.T) {
 		}
 	}
 	s.noteSendLocked(p[0])
-	to(question(1), 0, p[2]) // nobody has it: the newest, though an older one sends
+	to(address, 0, p[2]) // nobody has it: the newest, though an older one sends
+	to(data, 0, p[0])
+	to(question(1), 0, p[2])
 	s.noteSentLocked(p[0], peer, answer)
+	to(address, 9*time.Second, p[0])
 	to(question(1), 10*time.Second, p[0])
 	stranger(p[0], false)
 	stranger(p[2], true)
