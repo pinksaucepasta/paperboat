@@ -22,6 +22,7 @@ export function ServerPanel({
   servers,
   status,
   actions,
+  load,
   share,
   remove,
 }: {
@@ -31,6 +32,8 @@ export function ServerPanel({
   status: ServerStatus
   /** The app's own actions, beside the status. */
   actions?: React.ReactNode
+  /** The app's own sections under what the server runs: how loaded it is. */
+  load?: React.ReactNode
   /** The app's own section above Remove. */
   share?: React.ReactNode
   /** The app's Remove section. */
@@ -54,6 +57,7 @@ export function ServerPanel({
           <CopyRow value={server.address} className="h-9 surface px-3.5 font-mono text-code" />
         </PanelSection>
         <ServerRuns source={source} server={server} servers={servers} />
+        {load}
         <ServerPortsSection source={source} server={server} />
         <Version source={source} server={server} />
         {source.manage && <Labels source={source} server={server} />}

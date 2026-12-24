@@ -409,6 +409,16 @@ function read(w: World, url: URL, session: string): unknown {
       return paged("reports", w.reports.filter((r) => matches(q("hostname"), r.hostname) && (!q("status") || r.status === q("status")) && (!q("reason") || r.reason === q("reason"))), url, (r) => r.id, "cursor")
     case "blocks":
       return paged("blocks", w.blocks.filter((b) => matches(q("q"), b.value) && b.running === (q("state") !== "ended")), url, (b) => b.id)
+    case "infrastructure":
+      return {
+        observed_at: ago(0), today: ago(0).slice(0, 10), month_start: ago(0).slice(0, 8) + "01", total: w.nodes.length,
+        summary: { edges: 0, relays: 0, servers: 0, attention: 1, throttled_workspaces: 3 },
+        thresholds: { monthly_traffic_bytes: 20e12, traffic_warn_fraction: 0.8, edge_cpu_warn_percent: 50, relay_rss_warn_bytes: 2 ** 30, cpu_sustained_seconds: 300 },
+        items: w.nodes.map((n) => ({
+          id: n.id, kind: n.roles.includes("relay") ? "relay" : "edge", cpu_percent: 9, cpu_sustained_percent: n.id === "edge_2" ? 63 : 8, rss_bytes: 214e6, connections: n.carriers, bytes_today: 4.1e9, bytes_month: n.bytes_month,
+          warnings: n.id === "edge_2" ? [{ code: "edge_cpu_high", severity: "warning", message: "Sustained CPU is 63% (warning at 50%)." }] : [],
+        })),
+      } satisfies S["OperatorCapacityPage"]
     case "regions":
       return paged("items", w.regions, url, (r) => r.id)
     case "nodes":

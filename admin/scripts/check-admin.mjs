@@ -391,6 +391,8 @@ try {
     await open("/regions/eu")
     await row("eu-helsinki-2").getByRole("button", { name: "Helsinki 2" }).click()
     await dialog().getByRole("heading", { name: "Helsinki 2" }).waitFor()
+    await dialog().getByText("Sustained CPU is 63% (warning at 50%).").waitFor()
+    expect((await dialog().locator("[data-load]").count()) === 2 && (await dialog().getByText("Workspaces slowed down, on all nodes").isVisible()), "the panel does not say how loaded the node is")
     await shot("panel")
     await p.setViewportSize({ width: 390, height: 844 })
     expect(await dialog().evaluate((el) => el.scrollWidth <= el.clientWidth), "the panel scrolls sideways on a phone")
