@@ -988,6 +988,12 @@ func (d *paperboatd) updateMachineID(ctx context.Context) (string, error) {
 	return identity.MachineID, nil
 }
 
+// updateBelongs is rootupdate's Belongs: signed out still belongs, and a host child that does not answer is an error.
+func (d *paperboatd) updateBelongs(ctx context.Context) (bool, error) {
+	identity, err := d.hostIdentity(ctx)
+	return identity.Registered, err
+}
+
 // askServerPolicy reads the public update policy of this computer's server (rootupdate AskServer): no sign-in goes with it,
 // and a redirect to another server is not followed.
 func askServerPolicy(ctx context.Context, server string) (api.UpdatePolicy, error) {
@@ -1160,6 +1166,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 				BeforeRestart:    guardFailClosed,
 				RestartBlocked:   hostinstall.UpdateRestartBlocked,
 				MachineID:        d.updateMachineID,
+				Belongs:          d.updateBelongs,
 				Server:           func() string { return strings.TrimRight(d.current().ControlURL, "/") },
 				AskServer:        askServerPolicy,
 				Eligible:         d.updateEligible,

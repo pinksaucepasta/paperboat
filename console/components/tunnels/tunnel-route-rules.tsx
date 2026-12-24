@@ -11,6 +11,7 @@ import {
   type Tunnel,
   type TunnelRoute,
 } from "@/lib/tunnels"
+import { FieldName } from "@/components/fields"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -247,10 +248,7 @@ export function RouteRulesDialog({
           <HeaderRows label="Request headers" rules={requestHeaders} onChange={setRequestHeaders} />
           <HeaderRows label="Response headers" rules={responseHeaders} onChange={setResponseHeaders} />
           <Field data-invalid={Boolean(rewriteProblem)} className="gap-1.5 border-t border-divider pt-4">
-            <FieldLabel className="flex items-baseline justify-between">
-              Path
-              <span className="text-xs font-normal text-muted-foreground">Optional</span>
-            </FieldLabel>
+            <FieldName optional>Path</FieldName>
             <div className="flex items-center gap-2">
               <Input
                 aria-label="Path to replace"

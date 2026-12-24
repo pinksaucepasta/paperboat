@@ -3,38 +3,39 @@ package testfixtures
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 )
 
 type fakeDNS struct {
-	records map[string]Record
-	created []Record
+	records map[string]dnsrecords.Record // by owner and id
+	created []string                     // owners
 }
 
-func (f *fakeDNS) Create(_ context.Context, _ string, r Record) (string, error) {
+func (f *fakeDNS) Create(_ context.Context, owner string, r dnsrecords.Record) (string, error) {
 	id := strings.Repeat("a", 31) + string(rune('0'+len(f.records)))
-	r.ID = id
-	f.records[id] = r
-	f.created = append(f.created, r)
+	f.records[owner+id] = r
+	f.created = append(f.created, owner)
 	return id, nil
 }
-func (f *fakeDNS) Get(_ context.Context, _, id string) (Record, bool, error) {
-	r, ok := f.records[id]
+func (f *fakeDNS) Made(_ context.Context, owner, id string) (dnsrecords.Record, bool, error) {
+	r, ok := f.records[owner+id]
 	return r, ok, nil
 }
-func (f *fakeDNS) Delete(_ context.Context, _, id string) error { delete(f.records, id); return nil }
+func (f *fakeDNS) Delete(_ context.Context, owner, id string) error {
+	delete(f.records, owner+id)
+	return nil
+}
 
 func newService(dns DNS) *Service {
-	return &Service{cfg: Config{Audit: audit.NewWriter(nil), Token: strings.Repeat("t", 32), Domain: "smoke.example.test", ZoneID: "zone", DNS: dns}}
+	return &Service{cfg: Config{Audit: audit.NewWriter(nil), Token: strings.Repeat("t", 32), Domain: "smoke.example.test", DNS: dns}}
 }
 
 func TestCreateRecordIsConfinedToTheTestDomain(t *testing.T) {
-	dns := &fakeDNS{records: map[string]Record{}}
+	dns := &fakeDNS{records: map[string]dnsrecords.Record{}}
 	s := newService(dns)
 	for _, bad := range []struct{ typ, name, content string }{
 		{"CNAME", "smoke.example.test", "edge.example.test"}, // the domain itself
@@ -67,15 +68,15 @@ func TestCreateRecordIsConfinedToTheTestDomain(t *testing.T) {
 			t.Errorf("%+v: %+v %v", good, r, err)
 		}
 	}
-	if got := dns.created[0]; got.Comment != Comment || got.Type != "CNAME" {
+	if got := dns.created[0]; got != Owner {
 		t.Fatalf("record not marked as a fixture: %+v", got)
 	}
 }
 
 func TestGetAndDeleteOnlyTouchTheServicesOwnRecords(t *testing.T) {
-	dns := &fakeDNS{records: map[string]Record{
-		strings.Repeat("b", 32): {Type: "CNAME", Name: "x.smoke.example.test", Content: "e.example.test", Comment: "someone else"},
-		strings.Repeat("c", 32): {Type: "CNAME", Name: "api.example.test", Content: "e.example.test", Comment: Comment},
+	dns := &fakeDNS{records: map[string]dnsrecords.Record{
+		"someone_else" + strings.Repeat("b", 32): {Type: "CNAME", Name: "x.smoke.example.test", Value: "e.example.test"},
+		Owner + strings.Repeat("c", 32):          {Type: "CNAME", Name: "api.example.test", Value: "e.example.test"},
 	}}
 	s := newService(dns)
 	mine, err := s.CreateRecord(t.Context(), "CNAME", "x.smoke.example.test", "edge.example.test")
@@ -89,9 +90,9 @@ func TestGetAndDeleteOnlyTouchTheServicesOwnRecords(t *testing.T) {
 		if err := s.DeleteRecord(t.Context(), foreign); !errors.Is(err, ErrRecordNotFound) {
 			t.Errorf("delete %s: %v, want ErrRecordNotFound", foreign[:4], err)
 		}
-		if _, ok := dns.records[foreign]; !ok && foreign != strings.Repeat("d", 32) {
-			t.Errorf("a record that is not the fixtures' own was deleted: %s", foreign[:4])
-		}
+	}
+	if len(dns.records) != 3 {
+		t.Errorf("a record that is not the fixtures' own was deleted: %v", dns.records)
 	}
 	for _, id := range []string{"x", "../zones", strings.Repeat("A", 32)} {
 		if err := s.DeleteRecord(t.Context(), id); !errors.Is(err, ErrInvalid) {
@@ -135,36 +136,5 @@ func TestAuthenticateIsExactAndTheLimiterBounds(t *testing.T) {
 	}
 	if _, err := New(Config{Audit: audit.NewWriter(nil), Token: "short"}); err == nil {
 		t.Fatal("a short token was accepted")
-	}
-}
-
-func TestCloudflareClientShapeAndNoTokenInErrors(t *testing.T) {
-	var gotAuth, gotBody, gotPath string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth, gotPath = r.Header.Get("Authorization"), r.Method+" "+r.URL.Path
-		buf := make([]byte, 512)
-		n, _ := r.Body.Read(buf)
-		gotBody = string(buf[:n])
-		if r.Method == http.MethodGet {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		_, _ = w.Write([]byte(`{"success":true,"result":{"id":"` + strings.Repeat("e", 32) + `"}}`))
-	}))
-	defer server.Close()
-	cf := &Cloudflare{BaseURL: server.URL, HTTP: server.Client(), Token: func(context.Context) (string, error) { return "SECRET-TOKEN-VALUE", nil }}
-	id, err := cf.Create(t.Context(), "zone1", Record{Type: "CNAME", Name: "x.smoke.example.test", Content: "e.example.test", Comment: Comment})
-	if err != nil || id != strings.Repeat("e", 32) {
-		t.Fatalf("create: %q %v", id, err)
-	}
-	if gotAuth != "Bearer SECRET-TOKEN-VALUE" || gotPath != "POST /zones/zone1/dns_records" || !strings.Contains(gotBody, `"ttl":60`) || !strings.Contains(gotBody, `"proxied":false`) {
-		t.Fatalf("request: %q %q %q", gotAuth, gotPath, gotBody)
-	}
-	if _, found, err := cf.Get(t.Context(), "zone1", strings.Repeat("e", 32)); err != nil || found {
-		t.Fatalf("a 404 must read as not found: %v %v", found, err)
-	}
-	bad := &Cloudflare{BaseURL: server.URL, HTTP: server.Client(), Token: func(context.Context) (string, error) { return "", errors.New("SECRET-TOKEN-VALUE leaked") }}
-	if _, err := bad.Create(t.Context(), "zone1", Record{}); err == nil || strings.Contains(err.Error(), "SECRET") {
-		t.Fatalf("token source error must not reach the caller: %v", err)
 	}
 }

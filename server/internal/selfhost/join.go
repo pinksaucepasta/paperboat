@@ -386,7 +386,7 @@ func joinFailure(err error, address string) error {
 	case errors.As(err, &closed):
 		return &JoinError{"join_unreachable", closed.joinMessage()}
 	case errors.Is(err, ErrNodeAddress):
-		return &JoinError{"join_refused", fmt.Sprintf("%s is not an IPv4 address Paperboat can use. Run the install line with --endpoint-host and the node’s public IPv4 address.", address)}
+		return &JoinError{"join_refused", fmt.Sprintf("%s is not an IPv4 address Paperboat can use. Run the install line with --endpoint-host and the node’s IPv4 address.", address)}
 	case errors.As(err, &region):
 		return &JoinError{"join_refused", region.message}
 	case errors.Is(err, ErrRevoked), errors.Is(err, ErrUsed):

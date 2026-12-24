@@ -17,8 +17,9 @@ import { TunnelsList } from "@/components/customers/tunnels"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { teamHref } from "@/components/links"
-import { DangerRow, dangerChip, DangerZone, Page, Panel, RecordHeader, Tabbed } from "@/components/page"
+import { Page, Panel, RecordHeader, Tabbed } from "@/components/page"
 import { ActionMenu, copyAction } from "@/components/row-menu"
+import { DangerRow, DangerZone } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { operatorAction, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
@@ -79,22 +80,10 @@ export default function UserPage() {
                 {u && u.teams.length > 0 && <Teams teams={u.teams} />}
                 {admin && u && u.status !== "deleted" && (
                   <DangerZone>
-                    <DangerRow title="Sign out everywhere" description="Every browser, app and pb is signed out. They can sign in again.">
-                      <Chip open={() => setDialog("sign-out")}>Sign out</Chip>
-                    </DangerRow>
-                    {own && u.status === "active" && (
-                      <DangerRow title="New password" description="Makes a link with which they choose another one.">
-                        <Chip open={() => setDialog("reset")}>Make a reset link</Chip>
-                      </DangerRow>
-                    )}
-                    <DangerRow title="Replace SSH keys" description="Their machines get new keys within minutes. Open SSH sessions stay.">
-                      <Chip open={() => setDialog("keys")}>Replace keys</Chip>
-                    </DangerRow>
-                    {u.status === "active" && (
-                      <DangerRow title="Ban" description="They can’t sign in, and everything of theirs stops. Their data is kept.">
-                        <Chip open={() => setDialog("ban")}>Ban</Chip>
-                      </DangerRow>
-                    )}
+                    <DangerRow title="Sign out everywhere" description="Every browser, app and pb is signed out. They can sign in again." action="Sign out" onAction={() => setDialog("sign-out")} />
+                    {own && u.status === "active" && <DangerRow title="New password" description="Makes a link with which they choose another one." action="Make a reset link" onAction={() => setDialog("reset")} />}
+                    <DangerRow title="Replace SSH keys" description="Their machines get new keys within minutes. Open SSH sessions stay." action="Replace keys" onAction={() => setDialog("keys")} />
+                    {u.status === "active" && <DangerRow title="Ban" description="They can’t sign in, and everything of theirs stops. Their data is kept." action="Ban" onAction={() => setDialog("ban")} />}
                   </DangerZone>
                 )}
               </>
@@ -143,12 +132,6 @@ export default function UserPage() {
     </Page>
   )
 }
-
-const Chip = ({ open, children }: { open: () => void; children: string }) => (
-  <Button variant="secondary" size="lg" className={dangerChip} onClick={open}>
-    {children}
-  </Button>
-)
 
 function Teams({ teams }: { teams: User["teams"] }) {
   return (

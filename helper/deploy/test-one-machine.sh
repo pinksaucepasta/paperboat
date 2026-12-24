@@ -189,8 +189,8 @@ for _ in $(seq 60); do docker exec pb-test-postgres pg_isready -h 127.0.0.1 -U p
 
 step "the settings file"
 sudo install -d -m 0755 /etc/paperboat
-required='PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123456789abcdef0123456789abcdef
-PAPERBOAT_CERTIFICATES_DNS_TOKEN=not-a-token
+required='PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
+PAPERBOAT_CERTIFICATES_DNS_SETTINGS={"api_token":"not-a-token"}
 PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test
 PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=test
 PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=diagnostics

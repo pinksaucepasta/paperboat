@@ -96,7 +96,7 @@ class _ChoicesState extends State<_Choices> {
             padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x2),
             child: Text(
               nodes.machines.isEmpty
-                  ? 'No machine is offered to you as an exit node. Its manager can offer it with New service on its Services tab, in the console or with pb exit offer.'
+                  ? 'No machine is offered to you as an exit node. Its manager can offer it in the console or with pb exit offer.'
                   : 'While the VPN is on, every app reaches the internet through the machine you choose. '
                         'Some calls and games need UDP, which it does not carry.',
             ),

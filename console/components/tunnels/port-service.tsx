@@ -197,7 +197,7 @@ const PrivateAddress = ({ label, value, note }: { label: string; value: string; 
     <FieldLabel>{label}</FieldLabel>
     <CopyRow
       value={value}
-      className="h-7 border border-input bg-input/20 px-2 py-0 font-mono text-sm md:text-xs/relaxed dark:bg-input/30"
+      className="h-8 border border-input bg-input/20 px-2.5 py-0 font-mono text-xs/relaxed dark:bg-input/30"
     />
     <p className="text-xs text-muted-foreground">{note}</p>
   </Field>

@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"net"
 	"net/netip"
 	"strings"
@@ -22,7 +23,6 @@ import (
 	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
-	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 var (
@@ -34,7 +34,7 @@ var (
 	ErrLimit        = errors.New("self-hosted server limit reached")
 	ErrUnreachable  = errors.New("server could not be verified at this address; check address, port and enrollment code")
 	ErrNodeName     = fmt.Errorf("%w: this node does not have the name the server gave it; add it with the install line of the admin panel", ErrInvalid)
-	ErrNodeAddress  = fmt.Errorf("%w: a node for everyone needs a public IPv4 address", ErrInvalid)
+	ErrNodeAddress  = fmt.Errorf("%w: a node for everyone needs an IPv4 address", ErrInvalid)
 )
 
 type Service struct {
@@ -67,26 +67,20 @@ func New(database *db.DB, encryptionKey string) *Service {
 	return &Service{database: database, key: encryptionKey, now: time.Now}
 }
 
-// AllowPrivateIngress accepts private node addresses for claim and ingress verification. Addresses are
+// AllowPrivateIngress accepts private addresses of every node, not only those an admin added, for claim and ingress verification. Addresses are
 // still resolved once and pinned, and every node still proves its credential.
 func (s *Service) AllowPrivateIngress() { s.allowPrivateIngress = true }
 
 // ingressIP reports whether anybody's node may be reached at ip: a public address, or a private one when allowed.
 func (s *Service) ingressIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	return publicIngressIP(ip) || s.allowPrivateIngress && privateIP(ip)
-}
-
-// privateIP reports whether ip is in a private network; a cloud's metadata address never is, though some lie in fd00::/8.
-func privateIP(ip netip.Addr) bool {
-	_, refused := lanaddr.Blocked(ip)
-	return !refused && ip.Unmap().IsPrivate()
+	return publicIngressIP(ip) || s.allowPrivateIngress && tunnelcert.PrivateAddress(ip)
 }
 
 // ingressFor is ingressIP for a node of this kind of scope. A machine an admin adds for everybody (global) may stand in the
 // private network of the server; anybody else could use such an address to look around in there.
 func (s *Service) ingressFor(kind string) func(netip.Addr) bool {
-	return func(ip netip.Addr) bool { return s.ingressIP(ip) || kind == "global" && privateIP(ip) }
+	return func(ip netip.Addr) bool { return s.ingressIP(ip) || kind == "global" && tunnelcert.PrivateAddress(ip) }
 }
 
 func (s *Service) available() bool {

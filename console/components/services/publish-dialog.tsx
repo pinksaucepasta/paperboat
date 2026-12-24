@@ -21,6 +21,7 @@ import {
 import { useMachineDomains } from "@/lib/machine-domains"
 import { useShellState } from "@/lib/use-shell-state"
 import { cn } from "@/lib/utils"
+import { FieldName } from "@/components/fields"
 import { ErrorMessage } from "@/components/error-reference"
 import { MachinePicker } from "@/components/machine-picker"
 import { ListeningApps, OnItsNetwork } from "@/components/services/discovery"
@@ -274,9 +275,9 @@ export function PublishDialog({
               </div>
               {lan === "host" && (
                 <Field data-invalid={Boolean(portsIssue)} className="gap-1.5">
-                  <FieldLabel htmlFor="service-ports" className="flex w-full justify-between">
-                    Ports <span className="font-normal text-muted-foreground">Optional, common ones are found</span>
-                  </FieldLabel>
+                  <FieldName htmlFor="service-ports" optional>
+                    Ports
+                  </FieldName>
                   <Input
                     id="service-ports"
                     placeholder="22, 80, 53/udp"
@@ -285,7 +286,7 @@ export function PublishDialog({
                     aria-invalid={Boolean(portsIssue)}
                     {...mono}
                   />
-                  {portsIssue && <FieldError>{portsIssue}</FieldError>}
+                  {portsIssue ? <FieldError>{portsIssue}</FieldError> : <span className="text-xs text-muted-foreground">Common ones are found.</span>}
                 </Field>
               )}
               {domain && (

@@ -987,7 +987,7 @@ function answer(path, url, scenario, wrote) {
         ...answerFor(path),
         installer_base_url: "https://get.example.test",
         features: ["billing", "team_sso", "team_scim", "audit_streams", "github", "mail"],
-        local_access_base_domain: "boats.example.test",
+        local_access_base_domain: "boats.test", // as long as a real one, so a name fits a phone row as it does live
         preview_base_domain: "preview.example.test",
         tunnel_base_domain: "tunnel.example.test",
         runtime_base_domain: "run.example.test",
