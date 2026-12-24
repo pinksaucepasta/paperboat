@@ -239,6 +239,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return install(ctx, args[1:], out)
 	case "apply":
 		return applyCommand(ctx, args[1:], out)
+	case "restore":
+		return restoreCommand(ctx, args[1:], out)
 	case "admin":
 		return adminCommand(ctx, args[1:], out)
 	case "maintenance":

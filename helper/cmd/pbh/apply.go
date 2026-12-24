@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,6 +62,8 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	addUpgradeFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
 	noService := fs.Bool("no-service", false, "write the configuration without starting anything (isolated testing)")
+	unattended := fs.Bool("unattended", false, "nobody reads what this prints: show no key and no password (updates)")
+	restoring := fs.Bool("restoring", false, "only start the server and see that it is ready; pbh restore uses it before it goes on with a restored database")
 	images := containers.ServerImages{}
 	fs.StringVar(&images.Server, "server-image", "", "server container image (default: the one this pbh release lists)")
 	fs.StringVar(&images.Proxy, "proxy-image", "", "Caddy container image (default: the one this pbh release lists)")
@@ -107,7 +110,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if containers.ServerInstalled(*dir) {
 			return commandError("the server runs on this machine and pbh cannot take a single part away: put it back into " + installation.PartsHere + ", or run pbh uninstall")
 		}
-		return applyOtherMachine(ctx, *dir, file, here, node, *check, *noService, out)
+		return applyOtherMachine(ctx, *dir, file, here, node, *check, *noService, *unattended, out)
 	}
 	upgrade, err := upgradeFromFlags(fs, file.Get)
 	if err != nil {
@@ -146,6 +149,15 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
 	}
+	backups, err := backupsIn(file)
+	if err != nil {
+		return err
+	}
+	if !*restoring && !*check && !*noService {
+		if err := database.Unfinished(); err != nil {
+			return withMessage("a restore was cut off: run pbh restore --undo to return to what was here before", err)
+		}
+	}
 	api := "https://" + c.APIHost()
 	if _, err := joinedMachine(*dir, api, here); err != nil {
 		return err
@@ -169,6 +181,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err := addDNS(file, extra); err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
+	var certificates map[string]string
 	if slices.Contains(here, installation.Database) {
 		dsn, err := databaseHere(ctx, *dir, file, !*check && !*noService, out)
 		if err != nil {
@@ -177,27 +190,37 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if dsn != "" {
 			extra[databaseSetting] = dsn
 		}
+	} else if certificates, err = databaseElsewhere(ctx, *dir, file, !*noService && (!*check || existing), extra); err != nil {
+		return err
 	}
 	env, err := serverSettings(file, extra, containers.ServerSecretsDir(*dir), known)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
+	maps.Copy(env.secrets, certificates)
 	if *check {
 		return checkSettings(ctx, *dir, c, env, out)
 	}
 	return withSettings(ctx, *dir, file, func() error {
 		if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
-			upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
+			upgrade: upgrade, restoring: *restoring, databaseHere: databaseIn(file), schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
 			return err
 		}
-		if err := containers.WriteShownSettings(*dir, shownSettings(file, known)); err != nil || *noService {
+		if err := containers.WriteShownSettings(*dir, shownSettings(file, known)); err != nil || *noService || *restoring {
 			return err
 		}
 		machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
 		if c.TLS == containers.TLSInternal {
 			machine.controlCA = containers.ProxyCAFile(*dir)
 		}
-		return applyMachine(ctx, machine, out)
+		// The server serves: nothing after this may take it back.
+		if err := applyMachine(ctx, machine, out); err != nil {
+			return servedError{err}
+		}
+		if err := protect(ctx, *dir, file, c.Images.Server, backups, *unattended, out); err != nil {
+			return servedError{err}
+		}
+		return nil
 	})
 }
 

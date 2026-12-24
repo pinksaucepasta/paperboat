@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
@@ -33,6 +34,10 @@ type asker struct {
 
 	nameServers dnsrecords.NameServers
 	testKey     func(ctx context.Context, company string, fields map[string]string, zone, domain string) error
+	testPlace   func(context.Context, database.Backups) error
+	hostKey     func(ctx context.Context, host string, port int) (key, fingerprint string, err error)
+	tryDatabase func(ctx context.Context, value string) error
+	addresses   func() []string // of this machine
 }
 
 func terminalAsker(ctx context.Context, out io.Writer) asker {
@@ -60,6 +65,14 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 			defer cancel()
 			return account.TestKey(ctx, zone, domain)
 		},
+		testPlace: tryPlace,
+		hostKey:   database.HostKey,
+		tryDatabase: func(ctx context.Context, value string) error {
+			fmt.Fprintln(out, "Trying the database.")
+			_, err := reachDatabase(ctx, value, true, func(string, []byte) (string, error) { return "", nil })
+			return err
+		},
+		addresses: ownAddresses,
 	}
 }
 
@@ -79,12 +92,15 @@ func setup(ctx context.Context, out io.Writer) error {
 		what, err := ask.choose("What do you want to do?", "", "", []selector.Item{
 			{ID: setUpHere, Title: "Set up my own Paperboat"},
 			{ID: "machine", Title: "Add this machine to a Paperboat I already run"},
+			{ID: "restore", Title: "Restore my Paperboat from a backup"},
 			{ID: "account", Title: "Add this machine to my account on Paperboat's own service"},
 		})
 		if err != nil {
 			return stopped(err)
 		}
 		switch what {
+		case "restore":
+			return restoreCommand(ctx, nil, out)
 		case "machine":
 			fmt.Fprintln(out, "In its admin panel open Main servers and choose Add a machine. Run the line it shows here.")
 			return nil
@@ -123,23 +139,32 @@ func stopped(err error) error {
 // question is one line of the summary: it is asked when a value is missing, and again when the line is chosen.
 type question struct {
 	id, title string
+	here      func(*settings.File) bool // nil: on every machine
 	answered  func(*settings.File) bool
 	shown     func(*settings.File) string
 	ask       func(asker, context.Context, *settings.File) error
 }
 
 var questions = []question{
-	{"proxy", "Web proxy", func(f *settings.File) bool {
+	{"proxy", "Web proxy", nil, func(f *settings.File) bool {
 		return shellProxy == "" || f.Get(installation.HTTPProxy)+f.Get(installation.HTTPSProxy) != ""
 	}, shownProxy, asker.proxy},
-	{"domain", "Domain", has("PAPERBOAT_DOMAIN"), value("PAPERBOAT_DOMAIN"), asker.domain},
-	{"dns", "DNS", has(installation.DNSProvider), shownDNS, asker.dns},
-	{"email", "First admin", has("PAPERBOAT_OPERATOR_EMAIL"), value("PAPERBOAT_OPERATOR_EMAIL"), asker.email},
-	{"parts", "On this machine", has(installation.PartsHere), value(installation.PartsHere), asker.parts},
-	{"database", "Database", func(f *settings.File) bool {
+	{"parts", "On this machine", func(f *settings.File) bool { return f.Get(installation.ServerAddress) == "" }, has(installation.PartsHere), value(installation.PartsHere), asker.parts},
+	{"domain", "Domain", serverIn, has("PAPERBOAT_DOMAIN"), value("PAPERBOAT_DOMAIN"), asker.domain},
+	{"dns", "DNS", serverIn, has(installation.DNSProvider), shownDNS, asker.dns},
+	{"email", "First admin", serverIn, has("PAPERBOAT_OPERATOR_EMAIL"), value("PAPERBOAT_OPERATOR_EMAIL"), asker.email},
+	{"database", "Database", serverIn, func(f *settings.File) bool {
 		return databaseIn(f) || f.Get(databaseSetting)+f.Get(databaseSetting+"_FILE") != ""
 	}, shownDatabase, asker.database},
-	{"mail", "Mail", nil, shownMail, asker.mail},
+	{"address", "Address for the server", databaseAlone, has(installation.Address), value(installation.Address), asker.address},
+	{"clients", "The server's machine", databaseAlone, has(installation.DatabaseClients), value(installation.DatabaseClients), asker.clients},
+	{"backups", "Database backup", databaseIn, has(installation.BackupSchedule), shownBackups, asker.backups},
+	{"mail", "Mail", serverIn, nil, shownMail, asker.mail},
+}
+
+func serverIn(file *settings.File) bool {
+	here, err := partsHere(file)
+	return err == nil && slices.Contains(here, installation.Server)
 }
 
 func has(name string) func(*settings.File) bool {
@@ -154,7 +179,7 @@ func value(name string) func(*settings.File) string {
 func (a asker) setup(ctx context.Context, file *settings.File) (apply bool, err error) {
 	fresh := len(file.All()) == 0
 	for _, q := range questions {
-		if q.answered != nil && !q.answered(file) || q.answered == nil && fresh {
+		if (q.here == nil || q.here(file)) && (q.answered != nil && !q.answered(file) || q.answered == nil && fresh) {
 			if err := q.ask(a, ctx, file); err != nil {
 				return false, err
 			}
@@ -163,7 +188,9 @@ func (a asker) setup(ctx context.Context, file *settings.File) (apply bool, err 
 	for {
 		rows := []selector.Item{{ID: setUpHere, Title: "Set it up", Action: true}, {ID: saveOnly, Title: "Save the file and stop", Action: true}}
 		for _, q := range questions {
-			rows = append(rows, selector.Item{ID: q.id, Title: q.title, Description: q.shown(file), Group: "Choose a line to change it"})
+			if q.here == nil || q.here(file) {
+				rows = append(rows, selector.Item{ID: q.id, Title: q.title, Description: q.shown(file), Group: "Choose a line to change it"})
+			}
 		}
 		chosen, err := a.choose("This is what you get", "", setUpHere, rows)
 		if err != nil {
@@ -173,7 +200,8 @@ func (a asker) setup(ctx context.Context, file *settings.File) (apply bool, err 
 			return chosen == setUpHere, nil
 		}
 		for _, q := range questions {
-			if q.id == chosen {
+			// Another answer to where the parts run may need more: whatever is still open is asked too.
+			if q.id == chosen || (q.here == nil || q.here(file)) && q.answered != nil && !q.answered(file) {
 				if err := q.ask(a, ctx, file); err != nil && !errors.Is(err, prompt.ErrCanceled) && !errors.Is(err, selector.ErrCanceled) {
 					return false, err // Esc goes back to the summary
 				}
@@ -347,15 +375,18 @@ var partChoices = []struct {
 
 func (a asker) parts(_ context.Context, file *settings.File) error {
 	here := []installation.Part{installation.Server}
-	where, err := a.choose("Where should the parts run?", "", "", []selector.Item{{ID: "all", Title: "Everything on this machine"}, {ID: "some", Title: "Let me choose"}})
+	where, err := a.choose("Where should the parts run?", "", "", []selector.Item{{ID: "all", Title: "Everything on this machine"}, {ID: "some", Title: "Let me choose"},
+		{ID: "database", Title: "Only the database here, for a server on another machine"}})
 	if err != nil {
 		return err
+	}
+	if where == "database" {
+		return errors.Join(file.Set(databaseSetting, ""), file.Set(installation.PartsHere, string(installation.Database)))
 	}
 	for _, choice := range partChoices {
 		answer := "yes"
 		if where == "some" {
-			if answer, err = a.choose(choice.title+" on this machine?", "", "yes", []selector.Item{{ID: "yes", Title: "Yes"},
-				{ID: "no", Title: "No"}}); err != nil {
+			if answer, err = a.choose(choice.title+" on this machine?", "", "yes", yesOrNo("Yes", "No")); err != nil {
 				return err
 			}
 		}
@@ -368,6 +399,8 @@ func (a asker) parts(_ context.Context, file *settings.File) error {
 		if err := file.Set(databaseSetting, ""); err != nil {
 			return err
 		}
+	} else if err := dropBackups(file); err != nil {
+		return err
 	}
 	return file.Set(installation.PartsHere, partNames(here))
 }
@@ -378,27 +411,30 @@ func databaseIn(file *settings.File) bool {
 }
 
 // database asks how to reach a database elsewhere; the one on this machine needs no answer.
-func (a asker) database(_ context.Context, file *settings.File) error {
+func (a asker) database(ctx context.Context, file *settings.File) error {
 	if databaseIn(file) {
 		where, err := a.choose("Where is the database?", "", "here", []selector.Item{{ID: "here", Title: "On this machine"}, {ID: "elsewhere", Title: "I have one elsewhere"}})
 		if err != nil || where == "here" {
 			return err
 		}
 	}
-	about := "PostgreSQL 17: postgres://user:password@host:5432/paperboat"
+	about := "PostgreSQL 17 or newer: postgres://user:password@host:5432/paperboat. Or the line that pbh printed on the database's machine."
 	for {
 		dsn, err := a.secret("How is your database reached?", about)
 		if err != nil {
 			return err
 		}
-		if u, err := url.Parse(dsn); err == nil && slices.Contains([]string{"postgres", "postgresql"}, u.Scheme) && u.Host != "" {
+		if err = a.tryDatabase(ctx, dsn); err == nil {
 			var here []installation.Part
 			if listed, err := partsHere(file); err == nil {
 				here = slices.DeleteFunc(listed, func(p installation.Part) bool { return p == installation.Database })
 			}
-			return errors.Join(file.Set(databaseSetting, dsn), file.Set(installation.PartsHere, partNames(here)))
+			return errors.Join(dropBackups(file), file.Set(databaseSetting, dsn), file.Set(installation.PartsHere, partNames(here)))
 		}
-		about = "That is not a connection address. It looks like postgres://user:password@host:5432/paperboat"
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		about = err.Error()
 	}
 }
 
@@ -407,10 +443,55 @@ func shownDatabase(file *settings.File) string {
 		return "on this machine"
 	}
 	dsn, err := file.Value(databaseSetting)
+	if code, coded, _ := readDatabaseCode(dsn); coded {
+		dsn = code.Connection
+	}
 	if u, parse := url.Parse(dsn); err == nil && parse == nil && u.Host != "" {
 		return "PostgreSQL at " + u.Host // never the password
 	}
 	return "not set"
+}
+
+// ownAddresses are the addresses of this machine that another one may reach.
+func ownAddresses() []string {
+	var own []string
+	all, _ := net.InterfaceAddrs()
+	for _, one := range all {
+		if network, ok := one.(*net.IPNet); ok && network.IP.IsGlobalUnicast() {
+			own = append(own, network.IP.String())
+		}
+	}
+	return own
+}
+
+func (a asker) address(_ context.Context, file *settings.File) error {
+	var rows []selector.Item
+	for _, own := range a.addresses() {
+		rows = append(rows, selector.Item{ID: own, Title: own})
+	}
+	if len(rows) == 0 {
+		return commandError("this machine has no network address the server could reach")
+	}
+	chosen, err := a.choose("At which address does the server reach this machine?", "One in your own network is best.", file.Get(installation.Address), rows)
+	if err != nil {
+		return err
+	}
+	return file.Set(installation.Address, chosen)
+}
+
+func (a asker) clients(_ context.Context, file *settings.File) error {
+	answer, err := a.text("Which address does the server's machine have?", "The database lets in only that one.", file.Get(installation.DatabaseClients), func(v string) error {
+		for _, one := range strings.Split(v, ",") {
+			if net.ParseIP(strings.TrimSpace(one)) == nil {
+				return errors.New("write an address such as 10.0.0.5")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return file.Set(installation.DatabaseClients, strings.TrimSpace(answer))
 }
 
 func (a asker) mail(_ context.Context, file *settings.File) error {

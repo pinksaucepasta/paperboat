@@ -516,6 +516,16 @@ func stopServerContainers(ctx context.Context, owner string, withProxy bool) err
 	return errors.Join(errs...)
 }
 
+// StopServer stops everything that uses the database, while the service is stopped; the pages and the proxy stay.
+func StopServer(ctx context.Context, dir string) error {
+	unlock, err := lockOwner(dir)
+	if err != nil {
+		return errors.New("the self-host service still runs")
+	}
+	defer unlock()
+	return stopServerContainers(ctx, installationOwner(dir), false)
+}
+
 // TeardownServer stops and removes the server installation's containers. With removeData it also deletes the
 // proxy's certificate volume. Either way the release directories install created go too.
 func TeardownServer(ctx context.Context, dir string, removeData bool) error {

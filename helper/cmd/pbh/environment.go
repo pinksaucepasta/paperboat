@@ -173,7 +173,7 @@ func withSettings(ctx context.Context, dir string, file *settings.File, apply fu
 	if err == nil {
 		err = apply()
 	}
-	if err != nil {
+	if err != nil && !errors.As(err, new(servedError)) { // what serves was started with them
 		for _, undo := range []func() error{proxies, tracker} {
 			if undo == nil {
 				continue
@@ -182,12 +182,14 @@ func withSettings(ctx context.Context, dir string, file *settings.File, apply fu
 				err = errors.Join(err, failed)
 			}
 		}
+	}
+	if err != nil {
 		return err
 	}
 	if proxies == nil && tracker == nil {
 		return nil
 	}
-	if _, err := systemctlCommand(ctx, "is-active", "--quiet", "paperboat-selfhost.service"); err != nil {
+	if _, err := systemctlCommand(ctx, "systemctl", "is-active", "--quiet", "paperboat-selfhost.service"); err != nil {
 		return nil // it is not running: it starts with them
 	}
 	if err := restartService(ctx, dir); err != nil {

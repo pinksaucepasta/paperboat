@@ -1,0 +1,620 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
+)
+
+// `pbh restore` brings a Paperboat back on a new machine, or takes the one on this machine back in time. The order on a new machine is
+// the one of GitLab, Coolify and Home Assistant: the same version, the data, the keys, a check, and the names last.
+
+func restoreCommand(ctx context.Context, args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	to := fs.String("to", "", "the moment to return to, in this machine's time, such as '2026-12-22 14:30'; latest is the newest state")
+	from := fs.String("from", "", "on a new machine, without questions: a file with the backup place's settings, or with "+databaseSetting)
+	keyFile := fs.String("recovery-key-file", "", "with --from: the file with the recovery key")
+	yes := fs.Bool("yes", false, "do not ask before the database is replaced")
+	undo := fs.Bool("undo", false, "return to what was here before a restore that was cut off")
+	tls := fs.String("tls", "", "as in pbh apply")
+	if done, err := parseFlags(fs, args, out); done {
+		return err
+	}
+	if fs.NArg() != 0 || (*from == "") != (*keyFile == "") {
+		return usage("use pbh restore, pbh restore --to TIME, or pbh restore --from FILE --recovery-key-file FILE")
+	}
+	at, err := parseMoment(*to, time.Now())
+	if err != nil {
+		return usage(err.Error())
+	}
+	if os.Geteuid() != 0 {
+		return elevated(ctx, append([]string{"restore"}, args...), out)
+	}
+	if err := servicePackageReady(filepath.Join(defaultBinaries, "pbh")); err != nil {
+		return err
+	}
+	if *undo {
+		return undoRestore(ctx, defaultState, out)
+	}
+	if err := database.Unfinished(); err != nil {
+		return withMessage("a restore was cut off here: run pbh restore --undo first", err)
+	}
+	file, err := settings.Load(settingsPath)
+	switch {
+	case err == nil && (containers.ServerInstalled(defaultState) || databaseAlone(file)):
+		if *from != "" {
+			return commandError("a Paperboat runs on this machine. --from is for a new one; to go back in time here, use --to")
+		}
+		if *to == "" {
+			return usage("a Paperboat runs on this machine. Say how far to go back: pbh restore --to '2026-12-22 14:30'")
+		}
+		return goBack(ctx, defaultState, file, at, *yes, out)
+	case !errors.Is(err, os.ErrNotExist):
+		return commandError(settingsPath + " is there already. A restore needs a machine without a Paperboat: move that file away, or run pbh uninstall --remove-data --confirm-remove-data")
+	}
+	r := restore{dir: defaultState, tls: *tls, at: at, ask: terminalAsker(ctx, out), out: out}
+	if *from != "" {
+		if r.given, err = settings.Load(*from); err != nil {
+			return commandError(err.Error())
+		}
+		text, err := settings.ReadBounded(*keyFile)
+		if err != nil {
+			return commandError("the recovery key could not be read: " + err.Error())
+		}
+		if r.key, err = database.ParseRecoveryKey(string(text)); err != nil {
+			return commandError(err.Error())
+		}
+		return r.run(ctx)
+	}
+	if !isTerminal(os.Stdin) {
+		return usage("without a terminal use pbh restore --from FILE --recovery-key-file FILE")
+	}
+	r.interactive, r.pick = true, *to == ""
+	if r.given, err = settings.Parse(""); err != nil {
+		return err
+	}
+	return stopped(r.run(ctx))
+}
+
+// parseMoment reads a time as people write it; the zero time is the newest state.
+func parseMoment(text string, now time.Time) (time.Time, error) {
+	if text = strings.TrimSpace(text); text == "" || text == "latest" {
+		return time.Time{}, nil
+	}
+	for _, layout := range []string{"2006-01-02 15:04", time.DateTime, time.RFC3339} {
+		at, err := time.ParseInLocation(layout, text, now.Location())
+		if err != nil {
+			continue
+		}
+		if at.After(now) {
+			return at, errors.New("this moment is still to come")
+		}
+		return at, nil
+	}
+	return time.Time{}, errors.New("write the moment such as 2026-12-22 14:30")
+}
+
+func shownMoment(at time.Time) string {
+	if at.IsZero() {
+		return "the newest state"
+	}
+	return at.Local().Format("2006-01-02 15:04:05 MST")
+}
+
+// restore is one run on a new machine.
+type restore struct {
+	dir, tls    string
+	given       *settings.File // where the backups are, or the database that somebody else brought back
+	key         database.RecoveryKey
+	at          time.Time
+	interactive bool
+	pick        bool // the moment is chosen from the list
+	ask         asker
+	out         io.Writer
+}
+
+func (r *restore) run(ctx context.Context) error {
+	fmt.Fprintln(r.out, "Switch the old machine off first, if it still runs: two of the same Paperboat must never run at once.")
+	elsewhere := r.given.Get(databaseSetting)+r.given.Get(databaseSetting+"_FILE") != ""
+	if r.interactive {
+		if shellProxy != "" {
+			if err := r.ask.proxy(ctx, r.given); err != nil {
+				return err
+			}
+		}
+		where, err := r.ask.choose("What do you have?", "", "backups", []selector.Item{{ID: "backups", Title: "The backups pbh made"},
+			{ID: "database", Title: "A database elsewhere, which is there or already restored"}})
+		if err != nil {
+			return err
+		}
+		if elsewhere = where == "database"; elsewhere {
+			if err := r.askDatabase(ctx); err != nil {
+				return err
+			}
+		}
+		for about := "It starts with pbrk- and was shown when the backups were set up."; ; {
+			text, err := r.ask.secret("Your recovery key", about)
+			if err != nil {
+				return err
+			}
+			if r.key, err = database.ParseRecoveryKey(text); err == nil {
+				break
+			}
+			about = err.Error()
+		}
+	}
+	if elsewhere {
+		return r.fromDatabase(ctx)
+	}
+	return r.fromBackups(ctx)
+}
+
+func (r *restore) askDatabase(ctx context.Context) error {
+	for about := "postgres://user:password@host:5432/paperboat, or the line that pbh printed on the database's machine."; ; {
+		value, err := r.ask.secret("How is the database reached?", about)
+		if err != nil {
+			return err
+		}
+		if err = r.ask.tryDatabase(ctx, value); err == nil {
+			return r.given.Set(databaseSetting, value)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		about = err.Error()
+	}
+}
+
+func (r *restore) fromBackups(ctx context.Context) error {
+	fmt.Fprintln(r.out, "Preparing the database on this machine.")
+	if _, err := installDatabase(ctx, r.out); err != nil {
+		return withMessage("the database could not be set up: "+err.Error(), err)
+	}
+	var points []database.Point
+	var backups database.Backups
+	look := func(ctx context.Context, b database.Backups) (err error) {
+		backups = b
+		points, err = database.Points(ctx, r.out, b, r.key)
+		return err
+	}
+	if r.interactive {
+		if err := r.ask.place(ctx, r.given, look); err != nil {
+			return err
+		}
+	} else {
+		b, err := database.ParseBackups(r.given.Value)
+		if err != nil {
+			return commandError(err.Error())
+		}
+		if len(b.Places) == 0 {
+			return commandError("the file given with --from names no place of the backups (" + installation.BackupToPrefix + "TYPE) and no database (" + databaseSetting + ")")
+		}
+		if err := look(ctx, b); err != nil {
+			return withMessage("the backups could not be read: "+err.Error(), err)
+		}
+	}
+	if r.pick {
+		if err := r.choosePoint(points); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(r.out, "Restoring %s. This brings back the database: accounts, computers and settings. Your files come back only if you kept them.\n", shownMoment(r.at))
+	restored, err := database.Restore(ctx, r.out, backups, r.key, r.at)
+	if err != nil {
+		return withMessage("the database could not be restored: "+err.Error(), err)
+	}
+	if err := r.goOn(ctx, restored, backups); err != nil {
+		back := context.WithoutCancel(ctx)
+		if unfinished := database.Unfinished(); unfinished == nil {
+			return err // it was accepted: the restored Paperboat stays
+		}
+		return errors.Join(err, restored.Undo(back, r.out))
+	}
+	return nil
+}
+
+func (r *restore) choosePoint(points []database.Point) error {
+	rows := []selector.Item{{ID: "latest", Title: "The newest state", Description: "with every change that was sent after the last backup"}}
+	for i, p := range points {
+		rows = append(rows, selector.Item{ID: strconv.Itoa(i), Title: shownMoment(p.Time), Description: describePoint(p)})
+	}
+	rows = append(rows, selector.Item{ID: "own", Title: "Another moment", Description: "anything after the oldest backup"})
+	chosen, err := r.ask.choose("Which state do you want back?", "The newest backup has "+describePoint(points[0])+".", "latest", rows)
+	switch {
+	case err != nil:
+		return err
+	case chosen == "latest":
+		return nil
+	case chosen == "own":
+		text, err := r.ask.text("Which moment?", "In this machine's time, such as 2026-12-22 14:30.", "", func(v string) error {
+			_, err := parseMoment(v, time.Now())
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		r.at, err = parseMoment(text, time.Now())
+		return err
+	}
+	i, err := strconv.Atoi(chosen)
+	if err == nil {
+		r.at = points[i].Time
+	}
+	return err
+}
+
+func describePoint(p database.Point) string {
+	var known []string
+	for _, n := range []struct {
+		count     int
+		one, many string
+	}{{p.People, "person", "people"}, {p.Computers, "computer", "computers"}} {
+		switch {
+		case n.count == 1:
+			known = append(known, "1 "+n.one)
+		case n.count >= 0:
+			known = append(known, fmt.Sprintf("%d %s", n.count, n.many))
+		}
+	}
+	return strings.Join(append(known, "version "+p.Release), ", ")
+}
+
+// goOn starts what the restored database belongs to, looks whether it works, and only then gives up the way back.
+func (r *restore) goOn(ctx context.Context, restored *database.Restored, backups database.Backups) error {
+	bundle := restored.Bundle
+	file, err := settings.Parse(string(bundle.Files[settingsPath]))
+	if err != nil {
+		return err
+	}
+	here, err := partsHere(file)
+	if err != nil {
+		return withMessage("the backup has no settings of a server", err)
+	}
+	if !slices.Contains(here, installation.Database) {
+		// The database had a machine of its own, and so its own settings, which are not in it.
+		alone := databaseAlone(r.given)
+		if r.interactive {
+			answer, err := r.ask.choose("The server of this Paperboat ran on another machine. Does it still?", "", "", yesOrNo("Yes, only the database comes back here", "No, everything comes here"))
+			if err != nil {
+				return err
+			}
+			alone = answer == "yes"
+		}
+		if err := r.keepSchedule(backups); err != nil {
+			return err
+		}
+		if alone {
+			return r.databaseAlone(ctx, restored)
+		}
+		for _, s := range r.given.All() {
+			if strings.HasPrefix(s.Name, backupPrefix) {
+				if err := file.Set(s.Name, s.Value); err != nil {
+					return err
+				}
+			}
+		}
+		here = append(here, installation.Database)
+		slices.SortFunc(here, inOrder)
+		if err := errors.Join(file.Set(databaseSetting, ""), file.Set(installation.PartsHere, partNames(here))); err != nil {
+			return err
+		}
+	}
+	if err := r.start(ctx, bundle, file); err != nil {
+		return err
+	}
+	fmt.Fprintln(r.out, "The restored server works. From here on it is the one that counts.")
+	if err := restored.Accept(ctx, r.out); err != nil {
+		return withMessage("the restored Paperboat could not be taken over: "+err.Error(), err)
+	}
+	return r.finish(ctx)
+}
+
+// keepSchedule: the place that was given has the backups from now on.
+func (r *restore) keepSchedule(b database.Backups) error {
+	if b.Schedule != "" {
+		return nil
+	}
+	if r.interactive {
+		return r.ask.schedule(r.given)
+	}
+	return r.given.Set(installation.BackupSchedule, "daily")
+}
+
+func (r *restore) databaseAlone(ctx context.Context, restored *database.Restored) error {
+	if err := r.given.Set(installation.PartsHere, string(installation.Database)); err != nil {
+		return err
+	}
+	if r.interactive {
+		if err := r.ask.address(ctx, r.given); err != nil {
+			return err
+		}
+		if err := r.ask.clients(ctx, r.given); err != nil {
+			return err
+		}
+	}
+	if _, _, err := databaseClients(r.given); err != nil {
+		return err
+	}
+	if err := r.given.Save(settingsPath); err != nil {
+		return err
+	}
+	if err := restored.Accept(ctx, r.out); err != nil {
+		return withMessage("the restored database could not be taken over: "+err.Error(), err)
+	}
+	return runApply(ctx, r.out, r.flags()...)
+}
+
+// fromDatabase brings back a Paperboat whose database somebody else runs, and restored if it had to be.
+func (r *restore) fromDatabase(ctx context.Context) error {
+	value, err := r.given.Value(databaseSetting)
+	if err != nil {
+		return commandError(err.Error())
+	}
+	image := ""
+	if err := releaseImages(map[string]*string{"server": &image}); err != nil {
+		return err
+	}
+	scratch, err := os.MkdirTemp("", "paperboat-restore-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	access := containers.DatabaseAccess{Image: image, DSNFile: filepath.Join(scratch, "dsn")}
+	connection, err := reachDatabase(ctx, value, true, func(name string, data []byte) (string, error) {
+		path := filepath.Join(scratch, name)
+		access.Files = append(access.Files, path)
+		return path, os.WriteFile(path, data, 0o600)
+	})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(access.DSNFile, []byte(connection), 0o600); err != nil {
+		return err
+	}
+	locked, err := containers.Recovery(ctx, access)
+	if err != nil {
+		return withMessage("the keys and settings could not be read from the database: "+err.Error(), err)
+	}
+	bundle, err := r.key.Open(locked)
+	if err != nil {
+		return withMessage(err.Error(), err)
+	}
+	file, err := settings.Parse(string(bundle.Files[settingsPath]))
+	if err != nil {
+		return err
+	}
+	keys, err := r.key.MachineKeys()
+	if err != nil {
+		return err
+	}
+	here, err := partsHere(file)
+	if err != nil {
+		return withMessage("the database has no settings of a server", err)
+	}
+	here = slices.DeleteFunc(here, func(p installation.Part) bool { return p == installation.Database })
+	if err := errors.Join(dropBackups(file), file.Set(databaseSetting, value), file.Set(installation.PartsHere, partNames(here)), saveMachineKeys(keys)); err != nil {
+		return err
+	}
+	if err := r.start(ctx, bundle, file); err != nil {
+		return err
+	}
+	return r.finish(ctx)
+}
+
+// start writes the files of the old machine, takes the version they belong to and starts its server. What it wrote goes again when
+// the server does not work, so that the restore can be tried again.
+func (r *restore) start(ctx context.Context, bundle database.Bundle, file *settings.File) (err error) {
+	if err := r.newAddress(file); err != nil {
+		return err
+	}
+	bundle.Files[settingsPath] = []byte(file.Text())
+	defer func() {
+		if err != nil {
+			for path := range bundle.Files {
+				if failed := os.Remove(path); failed != nil && !errors.Is(failed, os.ErrNotExist) {
+					err = errors.Join(err, failed)
+				}
+			}
+		}
+	}()
+	if err := bundle.Write(filepath.Dir(settingsPath), r.dir); err != nil {
+		return withMessage(err.Error(), err)
+	}
+	if err := takeRelease(ctx, r.dir, bundle.Release, r.out); err != nil {
+		return withMessage("version "+bundle.Release+", which made this backup, could not be installed: "+err.Error(), err)
+	}
+	return runApply(ctx, r.out, append([]string{"--restoring"}, r.flags()...)...)
+}
+
+// newAddress: the old machine's address is wrong here.
+func (r *restore) newAddress(file *settings.File) error {
+	old, next := file.Get(installation.Address), r.given.Get(installation.Address)
+	if old != "" && next == "" && r.interactive {
+		var err error
+		if next, err = r.ask.text("Where do others reach this machine?", "The old one was at "+old+". Leave it empty to have the public address found.", "", func(v string) error {
+			if v = strings.TrimSpace(v); v != "" && !installation.ValidAddress(v) {
+				return errors.New("write an address or a name")
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return file.Set(installation.Address, strings.TrimSpace(next))
+}
+
+func (r *restore) flags() []string {
+	if r.tls == "" {
+		return nil
+	}
+	return []string{"--tls", r.tls}
+}
+
+// finish is a normal apply: this machine takes its place in the installation, its names move here, and the backups go on.
+func (r *restore) finish(ctx context.Context) error {
+	if err := runApply(ctx, r.out, r.flags()...); err != nil {
+		return withMessage("your Paperboat is restored and its server runs, but the last step did not finish. The reason stands above. Point its names at this machine and run pbh apply; the backups start with it", err)
+	}
+	fmt.Fprintln(r.out, "Your Paperboat is back. Computers and phones reconnect by themselves. To move on to the newest version run pbh update.")
+	return nil
+}
+
+// runApply runs the installed pbh, which may be another version than this one. Replaced by tests.
+var runApply = func(ctx context.Context, out io.Writer, flags ...string) error {
+	cmd := exec.CommandContext(ctx, filepath.Join(defaultBinaries, "pbh"), append([]string{"apply"}, flags...)...)
+	cmd.Stdout, cmd.Stderr = out, os.Stderr
+	return cmd.Run()
+}
+
+// takeRelease puts pbh of the version target in place of this one, checked like an update. Replaced by tests.
+var takeRelease = func(ctx context.Context, dir, target string, out io.Writer) error {
+	if target == version {
+		return nil
+	}
+	fmt.Fprintf(out, "Installing version %s, which made this backup.\n", target)
+	feed, err := defaultFeed()
+	if err != nil {
+		return err
+	}
+	steps, err := updateStepsIn(feed, filepath.Join(dir, "update"), target)
+	if err != nil {
+		return err
+	}
+	bundle, err := steps.download(ctx)
+	if err != nil {
+		return err
+	}
+	if err := steps.verify(ctx, bundle); err != nil {
+		return err
+	}
+	binary, err := steps.extract(bundle)
+	if err != nil {
+		return err
+	}
+	return placeRelease(binary)
+}
+
+// goBack returns the database of this machine to an earlier moment. The settings and keys stay as they are.
+func goBack(ctx context.Context, dir string, file *settings.File, at time.Time, yes bool, out io.Writer) error {
+	if !databaseIn(file) {
+		return commandError("pbh does not run your database, so it cannot take it back in time: whoever runs it can")
+	}
+	if b, err := backupsIn(file); err != nil {
+		return err
+	} else if b.Schedule == "" {
+		return commandError("there are no backups to go back to: " + installation.BackupSchedule + " is none")
+	}
+	if !yes {
+		if !isTerminal(os.Stdin) {
+			return usage("say --yes to replace the database without a question")
+		}
+		answer, err := terminalAsker(ctx, out).choose("Go back to "+shownMoment(at)+"?", "Everything that changed after it is taken back for everybody. Paperboat is away for a few minutes. The present database is kept for a week.", "no",
+			yesOrNo("Yes, go back", "No"))
+		if err != nil || answer != "yes" {
+			return stopped(errors.Join(err, notWanted(answer)))
+		}
+	}
+	server := containers.ServerInstalled(dir)
+	stop := func(ctx context.Context) error {
+		if !server {
+			return nil
+		}
+		if _, err := stopServices(ctx, systemctlCommand, systemUnitDir); err != nil {
+			return err
+		}
+		return containers.StopServer(ctx, dir)
+	}
+	start := func(ctx context.Context) error { return startAgain(ctx, dir, server, out) }
+	return goBackWith(ctx, out, stop, start, func(ctx context.Context) (turned, error) { return database.GoBack(ctx, out, at) })
+}
+
+func notWanted(answer string) error {
+	if answer == "yes" {
+		return nil
+	}
+	return commandError("Stopped. Nothing was changed.")
+}
+
+// turned is a database that went back and can still return.
+type turned interface {
+	Accept(context.Context, io.Writer) error
+	Undo(context.Context, io.Writer) error
+}
+
+// goBackWith keeps the present state until the server works with the earlier one, and returns to it when it does not.
+func goBackWith(ctx context.Context, out io.Writer, stop, start func(context.Context) error, turn func(context.Context) (turned, error)) error {
+	later := context.WithoutCancel(ctx) // whatever happens, a server runs in the end
+	if err := stop(ctx); err != nil {
+		return errors.Join(withMessage("the server did not stop, so nothing was changed", err), start(later))
+	}
+	restored, err := turn(ctx)
+	if err != nil {
+		return errors.Join(withMessage("the database did not go back: "+err.Error()+". The present one is in use again", err), start(later))
+	}
+	if err := start(ctx); err != nil {
+		err = withMessage("the server does not work with the database of that moment", err)
+		return errors.Join(err, stop(later), restored.Undo(later, out), start(later))
+	}
+	if err := restored.Accept(later, out); err != nil {
+		return withMessage("the database went back and the server runs, but: "+err.Error(), err)
+	}
+	fmt.Fprintln(out, "Done. The database from before is kept for a week.")
+	return nil
+}
+
+// startAgain starts the server and waits until it is ready; without one here there is nothing to start.
+func startAgain(ctx context.Context, dir string, server bool, out io.Writer) error {
+	if !server {
+		return nil
+	}
+	c, err := containers.LoadServerConfig(dir)
+	if err != nil {
+		return err
+	}
+	since := time.Now()
+	if err := restartService(ctx, dir); err != nil {
+		return err
+	}
+	_, err = waitServerReady(ctx, dir, c.Images.Server, since, serverInstallTimeout+containers.MigrateTimeout, out)
+	return err
+}
+
+// undoRestore ends a restore that was cut off, by a restart of the machine for example.
+func undoRestore(ctx context.Context, dir string, out io.Writer) error {
+	if database.Unfinished() == nil {
+		return commandError("there is no unfinished restore on this machine")
+	}
+	server, fresh := containers.ServerInstalled(dir), database.UnfinishedOnNew()
+	if server {
+		if _, err := stopServices(ctx, systemctlCommand, systemUnitDir); err != nil {
+			return err
+		}
+		if err := containers.StopServer(ctx, dir); err != nil {
+			return err
+		}
+	}
+	if err := new(database.Restored).Undo(ctx, out); err != nil {
+		return withMessage("the database could not be returned: "+err.Error(), err)
+	}
+	if fresh {
+		fmt.Fprintln(out, "The restored database is gone from this machine; the backups are as they were. To try again run pbh uninstall --remove-data --confirm-remove-data, then the install line.")
+		return nil
+	}
+	fmt.Fprintln(out, "The database from before the restore is back.")
+	return startAgain(ctx, dir, server, out)
+}

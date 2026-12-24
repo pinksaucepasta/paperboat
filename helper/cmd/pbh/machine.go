@@ -238,6 +238,11 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 	if _, err := joinedMachine(dir, server, parts); err != nil {
 		return err
 	}
+	if slices.Contains(parts, installation.Database) {
+		if _, _, err := databaseClients(file); err != nil || !databaseIn(file) {
+			return commandError("this line adds a database that is already set up on the machine: run pbh here first, choose Only the database, then run the line again")
+		}
+	}
 	if err := errors.Join(file.Set(installation.PartsHere, partNames(parts)), file.Set(installation.ServerAddress, server)); err != nil {
 		return err
 	}
@@ -266,12 +271,13 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 }
 
 // applyOtherMachine is pbh apply on a machine that does not run the server.
-func applyOtherMachine(ctx context.Context, dir string, file *settings.File, parts []installation.Part, images containers.Images, check, noService bool, out io.Writer) error {
+func applyOtherMachine(ctx context.Context, dir string, file *settings.File, parts []installation.Part, images containers.Images, check, noService, unattended bool, out io.Writer) error {
 	if err := runnable(parts, false); err != nil {
 		return err
 	}
 	server := strings.TrimRight(file.Get(installation.ServerAddress), "/")
-	if server == "" {
+	alone := databaseAlone(file)
+	if server == "" && !slices.Equal(parts, []installation.Part{installation.Database}) {
 		return commandError(fmt.Sprintf("%s is missing: this machine does not run the server, so it has to know its address", installation.ServerAddress))
 	}
 	for _, s := range file.All() {
@@ -279,9 +285,19 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 			return commandError(fmt.Sprintf("%s: line %d: %s belongs in the settings file of the machine that runs the server", settingsPath, s.Line, s.Name))
 		}
 	}
-	m, err := joinedMachine(dir, server, parts)
-	if err != nil {
-		return err
+	var m *containers.Machine
+	if server != "" {
+		var err error
+		if m, err = joinedMachine(dir, server, parts); err != nil {
+			return err
+		}
+	}
+	if alone {
+		_, backups := backupsIn(file)
+		_, _, clients := databaseClients(file)
+		if err := errors.Join(backups, clients); err != nil {
+			return err
+		}
 	}
 	if check || noService {
 		fmt.Fprintln(out, "The settings are good.")
@@ -297,14 +313,27 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 	if m != nil {
 		in.controlCA = m.ControlCA
 	}
-	return withSettings(ctx, dir, file, func() error { return applyMachine(ctx, in, out) })
+	return withSettings(ctx, dir, file, func() error {
+		if alone {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return err
+			}
+			if err := applyDatabaseAlone(ctx, file, unattended, out); err != nil {
+				return err
+			}
+		}
+		if server == "" {
+			return nil // it joins with the line of the admin panel, once there is one
+		}
+		return applyMachine(ctx, in, out)
+	})
 }
 
 // runnable refuses parts this pbh cannot run on a machine with or without the server.
 func runnable(parts []installation.Part, server bool) error {
-	can := []installation.Part{installation.Node, installation.Watcher}
+	can := []installation.Part{installation.Node, installation.Watcher, installation.Database}
 	if server {
-		can = append(can, installation.Server, installation.Console, installation.Admin, installation.Database)
+		can = append(can, installation.Server, installation.Console, installation.Admin)
 	}
 	for _, part := range parts {
 		if !slices.Contains(can, part) {

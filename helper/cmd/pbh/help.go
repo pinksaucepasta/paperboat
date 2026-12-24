@@ -15,6 +15,7 @@ Commands:
   install         install or upgrade this server and its systemd service
   (no command)    ask what to set up here, or show the settings to change them
   apply           make this machine what /etc/paperboat/paperboat.env says (--check only checks)
+  restore         bring Paperboat back from a backup, or take it back in time (--to)
   admin link      print a one-time link into the admin panel, for the first or a locked-out admin
   maintenance     on, off or status: nothing works for users while it is on, and everything says why
   selfhost code   print a fresh single-use code for the admin panel (servers Paperboat runs)
@@ -70,6 +71,15 @@ read them with journalctl -t paperboat-edge (or -relay, -server). Named server, 
 container's Docker logging as JSON. Needs root (it re-runs itself with sudo).
 Examples:
   pbh journal edge`,
+	"restore": `On a new machine: bring a Paperboat back from the backups pbh made, or from a database that somebody else runs and
+restored. It asks where they are and for the recovery key, installs the version that made the backup, starts the server and
+checks it before the restore counts; only then this machine takes over. Switch the old machine off first. Without questions:
+--from names a file with the PAPERBOAT_BACKUP_TO_ settings of the place, or with PAPERBOAT_DATABASE_DSN.
+On a machine that runs Paperboat, --to takes its database back in time. The present one comes back when the server does not
+work with the earlier one, and is kept for a week otherwise. Files are not part of either. Needs root (it re-runs itself with sudo).
+Examples:
+  pbh restore
+  pbh restore --to '2026-12-22 14:30'`,
 	"admin link": `Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
 locked out. It works once, for one hour. Run it on the machine of the server. Needs root (it re-runs itself with sudo).`,
 	"maintenance": `Switch maintenance on or off, or show it. While it is on nothing works for users, and the console, pb and tunnels say

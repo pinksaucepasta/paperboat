@@ -121,7 +121,7 @@ func changePlaces(ctx context.Context, out io.Writer, old, next Backups, added [
 		step.Places = append(slices.Clone(kept), p)
 		if err := fillPlace(ctx, out, step, len(step.Places), keys, release); err != nil {
 			restore := applySetup(context.WithoutCancel(ctx), out, old, keys, release)
-			err = fmt.Errorf("the new %s did not take a backup, the old configuration stays: %w", p.describe(), err)
+			err = fmt.Errorf("the new %s did not take a backup, the old configuration stays: %w", p.Describe(), err)
 			if restore != nil {
 				return errors.Join(err, fmt.Errorf("writing the old configuration back reported: %w", restore))
 			}

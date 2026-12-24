@@ -29,6 +29,9 @@ type serverInstall struct {
 	upgrade  containers.UpgradeRequest
 	// schemaSkewOK: a schema-skew check passed for going back to this older server (--schema-skew-ok)
 	schemaSkewOK bool
+	// restoring: the names still lead to the old machine, so only the server itself is looked at.
+	restoring    bool
+	databaseHere bool // pbh runs the database, on this machine
 }
 
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
@@ -98,7 +101,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return commandError("the log size setting is invalid: " + err.Error() + "; fix it in the settings file and run pbh apply again")
 	}
 	if !in.existing {
-		if err := hostCheck(*c, c.TLS == containers.TLSACME); err != nil {
+		if err := hostCheck(*c, c.TLS == containers.TLSACME && !in.restoring); err != nil {
 			return err
 		}
 	}
@@ -172,6 +175,9 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	served, err = waitServerReady(ctx, in.dir, c.Images.Server, started, serverWait(in.upgrade), out)
 	if err != nil {
 		return err
+	}
+	if in.restoring {
+		return nil
 	}
 	timeout := serverHTTPSTimeout
 	if in.existing {
@@ -356,7 +362,10 @@ func printServerDone(out io.Writer, in serverInstall) {
 		fmt.Fprintf(out, "Paperboat is up to date with its settings; https://%s is healthy.\n", c.APIHost())
 		return
 	}
-	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\nBack up the database where it runs: pbh does not manage it.\n", c.APIHost(), c.Email)
+	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\n", c.APIHost(), c.Email)
+	if !in.databaseHere {
+		fmt.Fprintln(out, "Have the database backed up where it runs: pbh does not do it. Your keys and settings are stored in it, locked.")
+	}
 	if c.TLS == containers.TLSInternal {
 		// Only the CA certificate (public) is printed or copied, never the proxy's key.
 		ca := containers.ProxyCAFile(in.dir)
