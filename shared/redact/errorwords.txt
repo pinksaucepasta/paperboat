@@ -8153,6 +8153,7 @@ traffic_egress_bytes
 traffic_included
 traffic_ingress_bytes
 traffic_paused
+traffic_steps
 traffic_warn_fraction
 trailer
 trailing
