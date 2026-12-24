@@ -36,6 +36,7 @@ func TestARefusalNamesTheMissingTeamSSO(t *testing.T) {
 		{"/machines/m_team", "insufficient_scope", 403, false, 403, "insufficient_scope"},
 		{"/machines/m_team", "outside_token_workspace", 403, false, 403, "outside_token_workspace"},
 		{"/machines/m_team", "conflict", 409, false, 409, "conflict"},
+		{"/machines/m_team", "conflict_resolution_stale", 409, false, 409, "conflict_resolution_stale"},
 	} {
 		mux := http.NewServeMux()
 		refuse := func(w http.ResponseWriter, r *http.Request) {

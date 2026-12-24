@@ -94,6 +94,14 @@ func TestManagingATeamsMachineAsksForItsSSOPostgres(t *testing.T) {
 	signedIn("2 hours")
 	manages("ran out", admin, id("kept"), false)
 	due("ran out", admin, id("kept"), true)
+	// Shared by its owner with two teams of the admin's: as long as one of them stands, a refusal has another cause.
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'shared','linux','amd64','/workspace','offline','occupied',false,1)`, id("shared"), owner, "env_"+id("shared"))
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, id("shared"), owner)
+	due("shared with the team", admin, id("shared"), true)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, "two-"+team, owner)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, "two-"+team, owner, admin)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, "two-"+team, id("shared"), owner)
+	due("shared with a second team", admin, id("shared"), false)
 	// A terminal opened for the team, asked for again without naming the team: by its key, by its id and for a new name.
 	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state,idempotency_key) VALUES('terminal_offline_sso'||$4,$1,$2,$3,'for-team','open','running','again')`, id("own"), admin, team, suffix)
 	_, again := service.CreateTerminalSession(ctx, admin, id("own"), "for-team", "again")

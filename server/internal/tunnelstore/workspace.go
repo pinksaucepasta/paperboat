@@ -129,17 +129,25 @@ func authorizeMachineLeaseTx(ctx context.Context, tx *db.Tx, account, leased str
 	return nil
 }
 
-func resolveWorkspaceOperationAccount(ctx context.Context, q workspaceQuerier, actor, operation string) (string, error) {
+// resolveWorkspaceOperationAccount is the account an operation is kept under, once actor may act on it. An operation of a
+// team's tunnel asks for the team's SSO sign-in, whoever made the tunnel.
+func resolveWorkspaceOperationAccount(ctx context.Context, tx *db.Tx, actor, operation string) (string, error) {
+	var kind, tunnel string
+	var resource sql.NullString
+	if err := tx.QueryRow(ctx, `SELECT o.resource_kind,o.resource_id,coalesce(CASE o.resource_kind WHEN 'tunnel' THEN o.resource_id
+  WHEN 'route' THEN (SELECT r.tunnel_id FROM paperboat.tunnel_routes r WHERE r.id=o.resource_id)
+  WHEN 'domain_binding' THEN (SELECT d.tunnel_id FROM paperboat.tunnel_domains d WHERE d.id=o.resource_id) END,'')
+ FROM paperboat.operations o WHERE o.id=$1`, operation).Scan(&kind, &resource, &tunnel); err != nil {
+		return "", translate(err)
+	}
+	if err := teams.SSOCheckTunnelTx(ctx, tx, tunnel, actor); err != nil {
+		return "", err
+	}
 	if _, selected := workspace.FromContext(ctx); !selected {
 		return actor, nil
-	}
-	var kind string
-	var resource sql.NullString
-	if err := q.QueryRow(ctx, `SELECT resource_kind,resource_id FROM paperboat.operations WHERE id=$1`, operation).Scan(&kind, &resource); err != nil {
-		return "", translate(err)
 	}
 	if !resource.Valid {
 		return "", ErrNotFound
 	}
-	return resolveWorkspaceResourceAccount(ctx, q, actor, kind, resource.String)
+	return resolveWorkspaceResourceAccount(ctx, tx, actor, kind, resource.String)
 }

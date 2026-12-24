@@ -133,7 +133,7 @@ func TestConfigNativeRepositoryAndConsentAuthorization(t *testing.T) {
 	body := map[string]any{"warning_revision": "native-warning", "expected_version": assignment.Version}
 	call(readToken, nil, path, body, http.StatusForbidden)
 	call("", ownerCookies, path, body, http.StatusForbidden)
-	call(otherToken, nil, path, body, http.StatusBadRequest)
+	call(otherToken, nil, path, body, http.StatusNotFound)
 	call(ownerToken, nil, path, map[string]any{"warning_revision": "wrong-warning", "expected_version": assignment.Version}, http.StatusConflict)
 	call(ownerToken, nil, path, body, http.StatusOK)
 	call(ownerToken, nil, path, body, http.StatusConflict)

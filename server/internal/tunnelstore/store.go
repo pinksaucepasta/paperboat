@@ -65,11 +65,12 @@ func (s *Store) GetOperation(ctx context.Context, accountID, operationID string)
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(operationID) == "" {
 		return dbsqlc.Operation{}, ErrInvalidInput
 	}
-	owner, scopeErr := resolveWorkspaceOperationAccount(ctx, s.db.Pool(), accountID, operationID)
-	if scopeErr != nil {
-		return dbsqlc.Operation{}, scopeErr
+	if err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		accountID, err = resolveWorkspaceOperationAccount(ctx, tx, accountID, operationID)
+		return err
+	}); err != nil {
+		return dbsqlc.Operation{}, err
 	}
-	accountID = owner
 	operation, err := s.db.Queries().GetTunnelOperation(ctx, dbsqlc.GetTunnelOperationParams{
 		ID: operationID, AccountID: accountID,
 	})

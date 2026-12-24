@@ -42,8 +42,9 @@ func withSSONamed(r *http.Request, account string, subject usermachines.SSOSubje
 	return r.WithContext(context.WithValue(r.Context(), ssoNamedKey{}, ssoNamed{account, subject}))
 }
 
-// ssoRefusedAs are the codes besides 404 and 403 by which a route refuses what is a team's whose sign-in is due.
-var ssoRefusedAs = []string{"machine_offline", "machine_installation_invalid", "force_request_stale", "conflict_resolution_stale", "assignment_clear_failed"}
+// ssoRefusedAs are the codes besides 404 and 403 by which a route refuses what is a team's whose sign-in is due. Each is
+// one the route would not get past without the sign-in; a conflict, which has its own cause, is not one.
+var ssoRefusedAs = []string{"machine_offline", "machine_installation_invalid"}
 
 // ssoRefusal is whether an answer with status and code only means that the caller's SSO sign-in in the team is due: its
 // cause says so (teams.SSOGuardTx), or what the route or its body (withSSONamed) names is a team's that waits for it.
@@ -56,6 +57,9 @@ func ssoRefusal(r *http.Request, status int, code string, causes ...error) bool 
 		return false
 	}
 	subject := usermachines.SSOSubject{Machine: r.PathValue("machine_id"), Tunnel: r.PathValue("tunnel_id") + r.PathValue("tunnelID"), Service: r.PathValue("service_id"), Session: r.PathValue("session_id"), Environment: r.PathValue("environment_id")}
+	if r.PathValue("resource_kind") == "tunnel" {
+		subject.Tunnel = r.PathValue("resource_id")
+	}
 	account := ""
 	if principal, ok := principalFromContext(r.Context()); ok {
 		account = principal.User.ID
