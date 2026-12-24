@@ -187,19 +187,33 @@ func TestPgHBA(t *testing.T) {
 	}
 }
 
-func TestExistingEnv(t *testing.T) {
-	env, pass, err := existingEnv(`postgres://app:p%3Aw%5C@db.example.test:6432/boat?sslmode=verify-full`)
-	if err != nil {
-		t.Fatal(err)
+func TestParseExisting(t *testing.T) {
+	const remote = `postgres://app:p%3Aw%5C@db.example.test:6432/boat`
+	const env = "PGCONNECT_TIMEOUT=15 PGDATABASE=boat PGHOST=db.example.test PGPORT=6432 PGSSLMODE=verify-full PGSSLROOTCERT=system PGUSER=app"
+	for _, given := range []string{remote, remote + "?sslmode=verify-full"} {
+		got, err := parseExisting(given)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if line := strings.Join(got.env, " "); line != env || got.pass != `*:*:*:*:p\:w\\`+"\n" || got.connection != remote+"?sslmode=verify-full" {
+			t.Errorf("%s: %q %q", given, line, got.pass)
+		}
 	}
-	want := "PGCONNECT_TIMEOUT=15 PGDATABASE=boat PGHOST=db.example.test PGPORT=6432 PGSSLMODE=verify-full PGUSER=app"
-	if got := strings.Join(env, " "); got != want || pass != `*:*:*:*:p\:w\\`+"\n" {
-		t.Fatalf("%q %q", got, pass)
+	for _, local := range []string{"postgres://a:b@127.0.0.1/d?sslmode=disable", "postgres://a:b@localhost/d", "postgres://a:b@[::1]/d"} {
+		if got, err := parseExisting(local); err != nil || got.connection != local {
+			t.Errorf("%s: %v", local, err)
+		}
 	}
-	for _, bad := range []string{"host=db user=a password=hunter2", "postgres://db.example.test/boat", "mysql://a:b@h/d",
-		"postgres://a:hunter2@h/", "postgres://a:hunter2@h/d?options=-cx", "postgres://a:hunter2%0A@h/d"} {
-		_, _, err := existingEnv(bad)
-		if err == nil || strings.Contains(err.Error(), "hunter2") {
+	for bad, want := range map[string]string{
+		"host=db user=a password=hunter2": "give the database as", "postgres://db.example.test/boat": "give the database as",
+		"mysql://a:b@h/d": "give the database as", "postgres://a:hunter2@h/": "give the database as",
+		"postgres://a:hunter2@h/d?options=-cx": "not supported", "postgres://a:hunter2%0A@h/d": "line break",
+		remote + "?sslmode=disable": "verify-full", remote + "?sslmode=require": "verify-full", remote + "?sslmode=verify-ca": "verify-full",
+		remote + "?sslmode=verify-full&sslmode=disable": "twice", remote + "?host=127.0.0.1": "twice", remote + "?password=hunter2": "twice",
+		remote + "?sslmode=verify-full;x": "give the database as", "postgres://a:hunter2@/d?host=/run": "one name", "postgres://a:hunter2@/d?host=h,i": "one name",
+	} {
+		_, err := parseExisting(bad)
+		if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}
@@ -214,5 +228,30 @@ func TestJudgeExisting(t *testing.T) {
 		if (err == nil) != (want == "") || (err != nil && !strings.Contains(err.Error(), want)) {
 			t.Errorf("%q: %v", out, err)
 		}
+	}
+}
+
+func TestUninstallKeepsDataOfARestore(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "paperboat")
+	replaced, unfinished := data+".replaced-20261224T010000Z", data+".before-restore"
+	for _, dir := range []string{data, replaced, unfinished} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := refuseUnfinishedRestore(data); err == nil || err.Error() != "finish or undo the restore first" {
+		t.Fatal("an unfinished restore must stop uninstall:", err)
+	}
+	if err := os.Remove(unfinished); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseUnfinishedRestore(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeReplaced(data); err != nil {
+		t.Fatal(err)
+	}
+	if exists(replaced) || !exists(data) {
+		t.Fatal("only the replaced copies go")
 	}
 }

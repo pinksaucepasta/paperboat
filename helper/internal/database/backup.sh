@@ -116,7 +116,8 @@ $SCHEDULE root $RUNNER backup auto >> $log 2>&1
 0 5 1 * * root $RUNNER restore-test >> $log 2>&1
 EOF
     [ "$RUNNER" = paperboat-backup ] || echo "*/5 * * * * root $RUNNER check >> $log 2>&1"
-  } > /etc/cron.d/paperboat-backup
+  } > /etc/cron.d/.paperboat-backup.new  # cron passes over a name with a dot
+  chmod 644 /etc/cron.d/.paperboat-backup.new && mv /etc/cron.d/.paperboat-backup.new /etc/cron.d/paperboat-backup
   say "setup done. First full backup now: paperboat-backup backup full"
 }
 
@@ -257,7 +258,7 @@ restore_begin() {  # empty|back TIME|latest
     must_be_empty
   else
     # The present state stays on the disk, so there must be room for both.
-    need=$(du -sk "$live" | cut -f1) free=$(df -Pk "$live" | awk 'NR == 2 { print $4 }')
+    need=$(du -skL "$live" | cut -f1) free=$(df -Pk "$live" | awk 'NR == 2 { print $4 }')
     [ "$free" -gt $(( need + need / 10 + 1048576 )) ] ||
       die "restore: not enough disk to keep the present database beside the restored one: $((free >> 20)) GiB free, needs $(( (need + need / 10 + 1048576) >> 20 )) GiB"
     if running; then
@@ -266,11 +267,20 @@ restore_begin() {  # empty|back TIME|latest
       pgbr 600 check || die "restore: the live WAL is not all archived (pgbackrest check above); fix it, or stop Postgres to restore without it"
     fi
   fi
-  ! running || pg_cluster stop
+  # Up to the move a failure or a signal only starts Postgres again: nothing may be deleted before the database is kept aside. What
+  # counts is where the database is, not what mv answered: a signal can end mv after its rename.
+  stop=''
+  trap 'stop=1' HUP INT TERM
+  ! running || pg_cluster stop || true
+  if [ -z "$stop" ] && ! running; then mv -T "$live" "$live.before-restore" || true; fi
+  if ! kept_aside; then
+    running || pg_cluster start || true
+    die "restore: the database that is here could not be moved aside. Nothing was changed"
+  fi
   trap restore_failed EXIT
   trap 'exit 143' HUP INT TERM
-  mv "$live" "$live.before-restore"
-  [ "$1" != empty ] || touch "$live.before-restore/paperboat-was-empty"
+  [ -z "$stop" ] || exit 143
+  if [ "$1" = empty ]; then touch "$live.before-restore/paperboat-was-empty"; else rm -f "$live.before-restore/paperboat-was-empty"; fi
   install -d -o postgres -g postgres -m 700 "$live"
   say "restore: restoring ${target:-the newest archived state}${target:+ UTC} into $live"
   if [ -n "$target" ]; then set -- --type=time "--target=$target+00" --target-action=promote; else set --; fi
@@ -294,12 +304,22 @@ restore_failed() {
   exit "$(( rc == 0 ? 1 : rc ))"
 }
 
-put_back() {  # the restored copy goes: it is in the repository, and nothing was written to it that anyone was told is kept
+# kept_aside: the database from before the restore is beside the live folder, whole (a rename moves all of it or nothing).
+kept_aside() { [ -s "$live.before-restore/PG_VERSION" ] && [ -s "$live.before-restore/global/pg_control" ]; }
+
+# put_back: the restored copy goes. It is in the repository, and nothing was written to it that anyone was told is kept. It is deleted
+# last, after the database from before is in its place; run again after any interruption, it goes on where it stopped.
+put_back() {
+  kept_aside || die "restore: there is no complete database in $live.before-restore. Nothing was deleted"
   ! running || pg_cluster stop -m immediate || runuser -u postgres -- "$bin/pg_ctl" -D "$live" stop -m immediate
   ! running || die "restore: the restored database does not stop; the one before is untouched in $live.before-restore"
-  rm -rf "$live"
-  mv "$live.before-restore" "$live"
+  if [ -e "$live" ]; then
+    rm -rf "$live.given-up"
+    mv -T "$live" "$live.given-up" || die "restore: cannot move the restored database away; the one before is untouched in $live.before-restore"
+  fi
+  mv -T "$live.before-restore" "$live" || die "restore: cannot move the database back; it is untouched in $live.before-restore"
   rm -f "$live/paperboat-was-empty"
+  rm -rf "$live.given-up"
   pg_cluster start
 }
 
@@ -316,17 +336,18 @@ restore_accept() {
   one_restore
   [ -d "$live.before-restore" ] || die "restore-accept: there is no unfinished restore"
   [ "$(sql -d paperboat -c 'select pg_is_in_recovery()')" = f ] || die "restore-accept: the restored database is not ready"
+  # From here there is no undo: once the restored database archives, its timeline is in the repository.
+  kept=$live.replaced-$(date -u +%Y%m%dT%H%M%SZ)
+  touch "$live.before-restore" && mv -T "$live.before-restore" "$kept"
   sql -c "alter system set archive_mode = on" -c "alter system reset hot_standby"
   pg_cluster restart
   # Written while archiving was off, so Postgres does not send it: without it, no restore finds the way from an older backup to this timeline.
   history=$(find "$live/pg_wal" -maxdepth 1 -name '*.history' | sort | tail -n 1)
   [ -z "$history" ] || pgbr 300 --no-archive-async archive-push "$history"
   pgbr 600 check
-  if [ -e "$live.before-restore/paperboat-was-empty" ]; then
-    rm -rf "$live.before-restore"
+  if [ -e "$kept/paperboat-was-empty" ]; then
+    rm -rf "$kept"
   else
-    kept=$live.replaced-$(date -u +%Y%m%dT%H%M%SZ)
-    touch "$live.before-restore" && mv "$live.before-restore" "$kept"
     say "restore-accept: the database from before is kept for a week in $kept"
   fi
   say "restore-accept: done. Take a full backup now: paperboat-backup backup full"
