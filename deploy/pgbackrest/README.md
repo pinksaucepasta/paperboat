@@ -55,7 +55,7 @@ exit. With no time it restores to now and requires the live table count and migr
 on top of a copy the size of the live data directory.
 
 ## Alerts
-pbh reports each machine's backups to the server, which mails the operators (deploy/README.md, "How a deploy ended"). There is
+pbh reports each machine's backups to the server, which mails the operators. There is
 no per-unit failure check.
 
 Status by hand: `sudo -u postgres pgbackrest --stanza=paperboat info` (and `check`),
