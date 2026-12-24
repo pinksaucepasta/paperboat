@@ -2,31 +2,144 @@
 /* The classes of this app; the shared stylesheet names those of the shared components. */
 @source "../";
 
-/* The drifting mark (components/paperboat-card.tsx): each wall is one half-period of x or y. Transforms only. */
-.bounce-x {
-  animation: bounce-x 11s linear infinite alternate;
+/*
+ * The sea on the overview (components/paperboat-card.tsx): a painted sky by the viewer's hour, three rows of pixel waves
+ * and the boat crossing. Transforms and opacity only.
+ */
+.sky {
+  container-type: size;
+  background: var(--sky);
 }
-.bounce-y {
-  animation: bounce-y 7s linear infinite alternate;
+.sky[data-sky="dawn"] {
+  --sky: linear-gradient(#3b4a9c, #c9789a 55%, #f5b48a);
+  --wave-a: #8a83d6;
+  --wave-d: #6468c4;
+  --wave-e: #4a4fa8;
+  --orb: #ffe1b0;
+  --orb-x: 78%;
+  --orb-y: 72px;
 }
-@keyframes bounce-x {
+.sky[data-sky="day"] {
+  --sky: linear-gradient(#1f6fe0, #5aa6f7);
+  --wave-a: #7cbcff;
+  --wave-d: #3f86f0;
+  --wave-e: #2563d6;
+  --orb: #fff0a8;
+  --orb-x: 80%;
+  --orb-y: 36px;
+}
+.sky[data-sky="dusk"] {
+  --sky: linear-gradient(#2a2a72, #a3487f 55%, #f08a5d);
+  --wave-a: #7a5cae;
+  --wave-d: #573f97;
+  --wave-e: #3e2f7d;
+  --orb: #ffc27a;
+  --orb-x: 24%;
+  --orb-y: 76px;
+}
+.sky[data-sky="night"] {
+  --sky: linear-gradient(#0a1230, #1b2f6e);
+  --wave-a: #2c4a9e;
+  --wave-d: #1f3885;
+  --wave-e: #15286a;
+  --orb: #f2f0d8;
+  --orb-x: 80%;
+  --orb-y: 36px;
+}
+.sky-orb {
+  position: absolute;
+  left: var(--orb-x);
+  top: var(--orb-y);
+  width: 24px;
+  height: 24px;
+  fill: var(--orb);
+}
+/* Each row is wider than the card by one tile and slides back by exactly one, so the loop has no seam. */
+.sky-wave {
+  position: absolute;
+  left: 0;
+  right: -100px;
+  height: 48px;
+}
+.sky-wave-a {
+  --tile: -64px;
+  bottom: -6px;
+  background: var(--wave-a);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='48' shape-rendering='crispEdges'%3E%3Cpath d='M0 8h8V4h8V0h16v4h8v4h8v4h16V48H0z'/%3E%3C/svg%3E") repeat-x;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='48' shape-rendering='crispEdges'%3E%3Cpath d='M0 8h8V4h8V0h16v4h8v4h8v4h16V48H0z'/%3E%3C/svg%3E") repeat-x;
+  animation: sky-wave 5s steps(16) infinite;
+}
+.sky-wave-d {
+  --tile: -80px;
+  bottom: -18px;
+  background: var(--wave-d);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='48' shape-rendering='crispEdges'%3E%3Cpath d='M0 12h12V8h8V4h8V0h12v4h8v4h8v4h24V48H0z'/%3E%3C/svg%3E") repeat-x;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='48' shape-rendering='crispEdges'%3E%3Cpath d='M0 12h12V8h8V4h8V0h12v4h8v4h8v4h24V48H0z'/%3E%3C/svg%3E") repeat-x;
+  animation: sky-wave 4s steps(20) infinite;
+}
+.sky-wave-e {
+  --tile: -48px;
+  bottom: -32px;
+  background: var(--wave-e);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' shape-rendering='crispEdges'%3E%3Cpath d='M0 4h8V0h16v4h8v4h16V48H0z'/%3E%3C/svg%3E") repeat-x;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' shape-rendering='crispEdges'%3E%3Cpath d='M0 4h8V0h16v4h8v4h16V48H0z'/%3E%3C/svg%3E") repeat-x;
+  animation: sky-wave 2.4s steps(12) infinite;
+}
+@keyframes sky-wave {
   to {
-    transform: translateX(calc(100cqw - --spacing(22.5)));
+    transform: translateX(var(--tile));
   }
 }
-@keyframes bounce-y {
+/* Two boats one card width apart: as one leaves on the right, the other comes in on the left. */
+.sky-sail {
+  position: absolute;
+  left: 0;
+  bottom: 22px;
+  width: 100%;
+  height: 36px;
+  animation: sky-sail 24s linear infinite;
+}
+@keyframes sky-sail {
   to {
-    transform: translateY(calc(100cqh - --spacing(13.5)));
+    transform: translateX(100cqw);
   }
 }
-/* Still: in the far corner, clear of the text. */
+.sky-bob {
+  position: absolute;
+  left: 0;
+  top: 0;
+  animation: sky-bob 2.4s steps(4, jump-none) infinite alternate;
+}
+.sky-bob:last-child {
+  left: -100cqw;
+}
+@keyframes sky-bob {
+  to {
+    transform: translateY(8px);
+  }
+}
+.sky-star {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  background: white;
+  opacity: 0.7;
+  animation: sky-twinkle 3s steps(2) infinite;
+}
+@keyframes sky-twinkle {
+  50% {
+    opacity: 0.15;
+  }
+}
+/* Still: the boat past the words. */
 @media (prefers-reduced-motion: reduce) {
-  .bounce-x {
+  .sky-wave,
+  .sky-sail,
+  .sky-bob,
+  .sky-star {
     animation: none;
-    transform: translateX(calc(100cqw - --spacing(22.5)));
   }
-  .bounce-y {
-    animation: none;
-    transform: translateY(calc(100cqh - --spacing(13.5)));
+  .sky-sail {
+    transform: translateX(60cqw);
   }
 }
