@@ -355,7 +355,7 @@ func TestTunnelCreateBindsSignedWorkspace(t *testing.T) {
 }
 
 func TestPublisherTeamSubscriptionRequiredErrors(t *testing.T) {
-	for name, write := range map[string]func(http.ResponseWriter, *http.Request, error){"tunnel": writeTunnelError, "temporary": writeTunnelLeaseError} {
+	for name, write := range map[string]func(http.ResponseWriter, *http.Request, error){"tunnel": writeTunnelError} {
 		t.Run(name, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			write(response, httptest.NewRequest(http.MethodPost, "/v1/"+name+"s", nil), tunnelstore.ErrTeamSubscriptionRequired)

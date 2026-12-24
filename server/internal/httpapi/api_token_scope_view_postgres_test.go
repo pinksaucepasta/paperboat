@@ -22,7 +22,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
-	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -300,10 +299,6 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 	}
 
 	// Temporary tunnels, tunnels and recordings: their stores filter by the token of the request.
-	leases, err := tunnelstore.New(store)
-	if err != nil {
-		t.Fatal(err)
-	}
 	tunnels, err := tunnelv1.NewRepository(store)
 	if err != nil {
 		t.Fatal(err)
@@ -320,19 +315,15 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		{"scoped", auth.WithScopedToken(personal, scopedID), 1, 0},
 		{"exec only", auth.WithScopedToken(personal, execID), 0, 0},
 	} {
-		listed, err := leases.ListTunnelLeasesV1(c.ctx, tunnelstore.ListTunnelLeasesV1Input{AccountID: user, Limit: 1})
-		if err != nil || len(listed) != min(c.items, 1) || c.items == 1 && listed[0].ID != in.leased {
-			t.Errorf("%s: temporary tunnels %+v %v", c.name, listed, err)
-		}
-		if n, err := leases.CountTunnelLeasesV1(c.ctx, user); err != nil || n != c.items {
-			t.Errorf("%s: %d temporary tunnels %v, want %d", c.name, n, err, c.items)
-		}
-		found, err := tunnels.List(c.ctx, user, nil, 1)
-		if err != nil || len(found) != min(c.items, 1) || c.items == 1 && found[0].ID != in.tunnel {
-			t.Errorf("%s: tunnels %+v %v", c.name, found, err)
-		}
-		if n, err := tunnels.Count(c.ctx, user); err != nil || n != c.items {
-			t.Errorf("%s: %d tunnels %v, want %d", c.name, n, err, c.items)
+		for lifetime, id := range map[string]string{"temporary": in.leased, "lasting": in.tunnel} {
+			filtered := workspace.WithInventoryFilters(c.ctx, workspace.InventoryFilters{Lifetime: lifetime})
+			found, err := tunnels.List(filtered, user, nil, 1)
+			if err != nil || len(found) != min(c.items, 1) || c.items == 1 && found[0].ID != id {
+				t.Errorf("%s: %s tunnels %+v %v", c.name, lifetime, found, err)
+			}
+			if n, err := tunnels.Count(filtered, user); err != nil || n != c.items {
+				t.Errorf("%s: %d %s tunnels %v, want %d", c.name, n, lifetime, err, c.items)
+			}
 		}
 		if list, err := recorded.List(c.ctx, user, "personal", recordings.Filter{}); err != nil || int(list.Total) != c.recs || len(list.Recordings) != c.recs {
 			t.Errorf("%s: recordings %+v %v, want %d", c.name, list, err, c.recs)

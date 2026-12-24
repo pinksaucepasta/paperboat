@@ -26,7 +26,12 @@ type resourceAPIStub struct {
 	createRouteFn    func(context.Context, tunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error)
 	patchRouteFn     func(context.Context, tunnelapi.RequestContext, string, string, tunnelv1.RoutePatchRequest) (tunnelv1.RouteMutationResult, error)
 	tunnelLogsFn     func(context.Context, tunnelapi.RequestContext, string, string, int) (tunnelv1.LogPage, error)
+	deleteRouteFn    func(context.Context, tunnelapi.RequestContext, string, string, tunnelv1.ResourceMutationInput) (tunnelv1.RouteMutationResult, error)
 	createRouteInput tunnelv1.RouteCreateRequest
+}
+
+func (s *resourceAPIStub) DeleteRoute(ctx context.Context, request tunnelapi.RequestContext, tunnelID, routeID string, input tunnelv1.ResourceMutationInput) (tunnelv1.RouteMutationResult, error) {
+	return s.deleteRouteFn(ctx, request, tunnelID, routeID, input)
 }
 
 func (s *resourceAPIStub) CreateRoute(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, input tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {

@@ -79,7 +79,7 @@ type renewalResponse struct {
 func TestTunnelLeaseRenewBatchRenewsEachLeaseAndKeepsOrder(t *testing.T) {
 	service := &renewalAPI{fakeTunnelLeaseAPI: &fakeTunnelLeaseAPI{}, stale: map[string]bool{"prv_2": true}}
 	recorder := httptest.NewRecorder()
-	tunnelLeaseRenewBatch(service).ServeHTTP(recorder, renewalRequest(renewalBody("prv_1", "prv_2", "prv_3")))
+	tunnelLeaseRenewBatch(service, nil).ServeHTTP(recorder, renewalRequest(renewalBody("prv_1", "prv_2", "prv_3")))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -96,7 +96,7 @@ func TestTunnelLeaseRenewBatchRenewsEachLeaseAndKeepsOrder(t *testing.T) {
 	}
 	// A stale lease fails alone with the error the single endpoint writes for it.
 	single := httptest.NewRecorder()
-	writeTunnelLeaseError(single, renewalRequest("{}"), tunnelstore.ErrGenerationConflict)
+	writeTunnelError(single, renewalRequest("{}"), tunnelstore.ErrGenerationConflict)
 	var wantEnvelope struct {
 		Error json.RawMessage `json:"error"`
 	}
@@ -122,7 +122,7 @@ func TestTunnelLeaseRenewBatchRefusesBadBatches(t *testing.T) {
 	} {
 		service := &renewalAPI{fakeTunnelLeaseAPI: &fakeTunnelLeaseAPI{}}
 		recorder := httptest.NewRecorder()
-		tunnelLeaseRenewBatch(service).ServeHTTP(recorder, renewalRequest(body))
+		tunnelLeaseRenewBatch(service, nil).ServeHTTP(recorder, renewalRequest(body))
 		if recorder.Code != http.StatusBadRequest || len(service.renewed) != 0 {
 			t.Fatalf("%s: status = %d renewed %v body = %s", name, recorder.Code, service.renewed, recorder.Body.String())
 		}
@@ -130,7 +130,7 @@ func TestTunnelLeaseRenewBatchRefusesBadBatches(t *testing.T) {
 	// The limit itself is accepted.
 	service := &renewalAPI{fakeTunnelLeaseAPI: &fakeTunnelLeaseAPI{}}
 	recorder := httptest.NewRecorder()
-	tunnelLeaseRenewBatch(service).ServeHTTP(recorder, renewalRequest(renewalBody(ids[:MaxTunnelLeaseRenewals]...)))
+	tunnelLeaseRenewBatch(service, nil).ServeHTTP(recorder, renewalRequest(renewalBody(ids[:MaxTunnelLeaseRenewals]...)))
 	if recorder.Code != http.StatusOK || len(service.renewed) != MaxTunnelLeaseRenewals {
 		t.Fatalf("100 items: status = %d renewed %d", recorder.Code, len(service.renewed))
 	}
@@ -171,7 +171,7 @@ func TestTunnelLeaseRenewBatchRunsItemsConcurrentlyWithinTheBound(t *testing.T) 
 	service := &renewalAPI{fakeTunnelLeaseAPI: &fakeTunnelLeaseAPI{}, delay: 50 * time.Millisecond, stale: map[string]bool{"prv_7": true}}
 	recorder := httptest.NewRecorder()
 	started := time.Now()
-	tunnelLeaseRenewBatch(service).ServeHTTP(recorder, renewalRequest(renewalBody(ids...)))
+	tunnelLeaseRenewBatch(service, nil).ServeHTTP(recorder, renewalRequest(renewalBody(ids...)))
 	took := time.Since(started)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())

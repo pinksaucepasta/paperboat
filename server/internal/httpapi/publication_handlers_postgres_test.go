@@ -82,11 +82,12 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	leases, err := tunnellease.NewService(leaseStore, tunnellease.Config{EndpointDomain: "tunnel.example.test", CursorKey: key[:]})
+	tunnelRepository, err := tunnelv1.NewRepository(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tunnelRepository, err := tunnelv1.NewRepository(store)
+	leaseStore.ConfigureLeaseDomains(tunnelRepository)
+	leases, err := tunnellease.NewService(leaseStore, tunnellease.Config{EndpointDomain: "tunnel.example.test", Tunnels: tunnelRepository})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 		Items      []item
 		NextCursor string `json:"next_cursor"`
 		Total      int
-		Counts     publicationCounts
+		Counts     tunnelCounts
 	}
 	get := func(user, path string, query url.Values) (int, page) {
 		t.Helper()
@@ -185,7 +186,7 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 				return (filter.Get("machine_id") == "" || strings.Contains(i.ID, "_b")) &&
 					(filter.Get("q") == "" || filter.Get("q") == "-t1" && i.Lease == nil && strings.HasPrefix(i.ID[len("tun_a"+x):], "1"))
 			}
-			var counts publicationCounts
+			var counts tunnelCounts
 			for _, i := range every {
 				if fits(i) {
 					*map[string]*int{"live": &counts.Live, "paused": &counts.Paused, "ended": &counts.Ended}[stateOf(i)]++

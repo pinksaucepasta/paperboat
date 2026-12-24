@@ -3,8 +3,6 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -26,9 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/leasedispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -39,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -141,7 +138,20 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	leases, err := tunnellease.NewService(leaseStore, tunnellease.Config{EndpointDomain: cfg.Tunnel.BaseDomain, CursorKey: []byte(secret)[:32], AttachmentReadiness: endpoints.LeaseReadiness{DB: database}})
+	tunnelRepository, err := tunnelv1.NewRepository(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaseStore.ConfigureLeaseDomains(tunnelRepository)
+	leases, err := tunnellease.NewService(leaseStore, tunnellease.Config{EndpointDomain: cfg.Tunnel.BaseDomain, Tunnels: tunnelRepository})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpointBuilder, err := tunnelv1.NewEndpointBuilder("https://" + cfg.Tunnel.BaseDomain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnels, err := tunnelv1.NewService(tunnelRepository, tunnelv1.Config{EndpointBuilder: endpointBuilder, CursorKey: []byte(secret)[:32]})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,20 +159,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roots := x509.NewCertPool()
-	ca, err := os.ReadFile(os.Getenv("PAPERBOAT_TASK368_TLS_CA"))
-	if err != nil || !roots.AppendCertsFromPEM(ca) {
-		t.Fatal("fixture trust root required")
-	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
-	defer transport.CloseIdleConnections()
-	dispatcher, err := leasedispatch.New(leasedispatch.Config{Resolver: leasedispatch.DBMachineRouteResolver{DB: database}, Signer: signer, Issuer: base, Client: &http.Client{Transport: transport}, Timeout: 10 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	leases.ConfigureDispatcher(task368ObservedDispatch{t: t, next: dispatcher})
-	lazy := &lazyaccess.Activator{DB: database, Leases: leases}
+	lazy := &lazyaccess.Activator{DB: database, Leases: leases, Tunnels: tunnels}
 	policies, err := lazyaccess.NewService(database, cfg.Tunnel.BaseDomain)
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +179,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	}
 	browserHandlers := &BrowserAccessHandlers{Lazy: lazy, Access: browser, Ingress: &browseringress.Service{DB: database, Access: browser, Quota: openSeat{}}, Edge: edgeVerifier, Machine: machineVerifier}
 	machineServices := machineservices.New(database, "local.example.test")
-	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, Machines: machines, MintKeys: signer, MachineServices: machineServices, NativePrivateAccess: &nativeprivateaccess.Service{Resolver: nativeResolver, Signer: signer, Issuer: base}, Enrollment: enrollment, RuntimeIdentity: enrollment, PeerIdentity: identities, PeerNetwork: network, LazyActivation: lazy, LazyPolicies: policies, TunnelLeases: leases, TunnelAPI: leaseAPI, BrowserAccess: browserHandlers, MeteringRepo: metering.NewRuntimeRepository(database, cfg.UserMachines.OfflineAfter/2, cfg.ConfigSync.StaleHeartbeatAfter)})}
+	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, Machines: machines, MintKeys: signer, MachineServices: machineServices, NativePrivateAccess: &nativeprivateaccess.Service{Resolver: nativeResolver, Signer: signer, Issuer: base}, Enrollment: enrollment, RuntimeIdentity: enrollment, PeerIdentity: identities, PeerNetwork: network, LazyActivation: lazy, LazyPolicies: policies, TunnelLeases: leases, TunnelAPI: leaseAPI, Tunnels: tunnels, BrowserAccess: browserHandlers, MeteringRepo: metering.NewRuntimeRepository(database, cfg.UserMachines.OfflineAfter/2, cfg.ConfigSync.StaleHeartbeatAfter)})}
 	type actor struct {
 		Name      string         `json:"name"`
 		AccountID string         `json:"account_id"`

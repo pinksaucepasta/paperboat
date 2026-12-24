@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
-
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 

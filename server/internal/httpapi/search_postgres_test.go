@@ -113,11 +113,12 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	cursorKey := sha256.Sum256([]byte("search-test"))
-	leases, err := tunnellease.NewService(leaseStore, tunnellease.Config{EndpointDomain: "tunnel.example.test", CursorKey: cursorKey[:]})
+	tunnelRepository, err := tunnelv1.NewRepository(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tunnelRepository, err := tunnelv1.NewRepository(store)
+	leaseStore.ConfigureLeaseDomains(tunnelRepository)
+	leases, err := tunnellease.NewService(leaseStore, tunnellease.Config{EndpointDomain: "tunnel.example.test", Tunnels: tunnelRepository})
 	if err != nil {
 		t.Fatal(err)
 	}

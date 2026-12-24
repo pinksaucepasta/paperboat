@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"net"
 	"os"
 	"path/filepath"
@@ -122,18 +121,4 @@ func task368RegisterBrowserTarget(t *testing.T, ctx context.Context, database *s
 	if err != nil {
 		t.Fatal("actual helper route registration:", err)
 	}
-}
-
-type task368ObservedDispatch struct {
-	t    *testing.T
-	next interface {
-		Dispatch(context.Context, tunnellease.DispatchRequest) (tunnellease.DispatchOutcome, error)
-	}
-}
-
-func (d task368ObservedDispatch) Dispatch(ctx context.Context, r tunnellease.DispatchRequest) (tunnellease.DispatchOutcome, error) {
-	d.t.Log("real tunnel dispatch entered")
-	out, e := d.next.Dispatch(ctx, r)
-	d.t.Logf("real tunnel dispatch returned error=%v", e)
-	return out, e
 }

@@ -1,11 +1,8 @@
 package tunnelstore
 
 import (
-	"crypto/sha256"
 	"errors"
 	"testing"
-
-	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
 func TestNewRequiresDatabase(t *testing.T) {
@@ -42,15 +39,5 @@ func TestCanonicalSafeJSONStabilizesContentHashInput(t *testing.T) {
 	}
 	if string(canonical) != `{"generation":1,"routes":[]}` {
 		t.Fatalf("canonical JSON = %s", canonical)
-	}
-}
-
-func TestActivateConfigGenerationRejectsHashMismatchBeforeDatabaseUse(t *testing.T) {
-	store := &Store{}
-	_, err := store.ActivateConfigGeneration(t.Context(), dbsqlc.CreateTunnelConfigGenerationParams{
-		ContentHash: make([]byte, sha256.Size), Snapshot: []byte(`{"generation":1}`),
-	})
-	if !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("error = %v, want ErrInvalidInput", err)
 	}
 }

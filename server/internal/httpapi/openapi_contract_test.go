@@ -341,7 +341,6 @@ func TestOpenAPIFreezesTunnelV1Endpoints(t *testing.T) {
 
 	requiredPaths := map[string][]string{
 		"/v1/tunnel-lease-renewals":              {"post"},
-		"/v1/tunnels/{tunnel_id}/readiness":      {"get", "post"},
 		"/v1/tunnels/{tunnel_id}/make-permanent": {"post"},
 		"/v1/tunnels":                            {"get", "post"},
 		"/v1/tunnels/{tunnel_id}":                {"get", "patch", "delete"},
@@ -382,7 +381,7 @@ func TestOpenAPIFreezesTunnelV1Endpoints(t *testing.T) {
 	lease := doc.Components.Schemas["TunnelLease"]
 	if got, want := stringSet(t, lease["required"], "TunnelLease.required"), stringSetFrom([]string{
 		"owner_session_id", "owner_session_kind", "deadline", "last_renewed_at", "state",
-		"allocation_state", "edge_state", "origin_state", "endpoint_state", "route_id",
+		"endpoint_state", "route_id",
 	}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("TunnelLease.required = %#v, want %#v", got, want)
 	}
@@ -444,16 +443,6 @@ func TestOpenAPIFreezesTunnelV1Endpoints(t *testing.T) {
 	tunnelStatus := objectValue(t, doc.Paths["/v1/tunnels/{tunnel_id}/status"]["get"], "GET tunnel status")
 	assertTunnelSecurity(t, tunnelStatus, "tunnels:read", false, "GET tunnel status")
 	assertResponseSchema(t, tunnelStatus, "200", "#/components/schemas/TunnelHealthResponse")
-	readiness := objectValue(t, doc.Paths["/v1/tunnels/{tunnel_id}/readiness"]["post"], "POST readiness")
-	assertMachineTunnelSecurity(t, readiness, "tunnels:write", "POST readiness")
-	assertParameterRefs(t, readiness,
-		"#/components/parameters/IdempotencyKey",
-		"#/components/parameters/IfMatch",
-		"#/components/parameters/MachineIdentity",
-		"#/components/parameters/MachineProof",
-	)
-	assertRequestSchema(t, readiness, "#/components/schemas/TunnelReadinessRequest")
-	assertResponseSchema(t, readiness, "200", "#/components/schemas/TunnelResponse")
 	tunnelEvents := objectValue(t, doc.Paths["/v1/tunnels/{tunnel_id}/events"]["get"], "GET tunnel events")
 	assertTunnelSecurity(t, tunnelEvents, "tunnels:read", false, "GET tunnel events")
 	assertParameterRefs(t, tunnelEvents, "#/components/parameters/EventCursor", "#/components/parameters/PageLimit", "#/components/parameters/LastEventID")
@@ -499,19 +488,6 @@ func assertTunnelSecurity(t *testing.T, operation map[string]any, scope string, 
 		t.Fatalf("%s read must not require CSRF", name)
 	}
 	bearer := objectValue(t, security[1], name+".security[1]")
-	if _, ok := bearer["bearerAccess"]; !ok {
-		t.Fatalf("%s lacks bearer authentication", name)
-	}
-	assertRequiredBearerScope(t, operation, scope, name)
-}
-
-func assertMachineTunnelSecurity(t *testing.T, operation map[string]any, scope, name string) {
-	t.Helper()
-	security := arrayValue(t, operation["security"], name+".security")
-	if len(security) != 1 {
-		t.Fatalf("%s security must be machine-only, got %#v", name, security)
-	}
-	bearer := objectValue(t, security[0], name+".security[0]")
 	if _, ok := bearer["bearerAccess"]; !ok {
 		t.Fatalf("%s lacks bearer authentication", name)
 	}

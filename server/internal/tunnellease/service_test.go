@@ -21,18 +21,19 @@ import (
 )
 
 type tunnelLeaseFake struct {
-	owners       map[string]bool
-	offline      map[string]bool // owner is known but not online: create refuses, renew of an existing lease accepts
-	shared       map[string]bool
-	issuers      map[string]string
-	leases       map[string]tunnelstore.TunnelLeaseRecord
-	operations   map[string]dbsqlc.Operation
-	createKeys   map[string]string
-	createHashes map[string]string
-	reconcile    tunnelstore.ReconcileTunnelLeasesV1Result
-	reconciled   []tunnelstore.ReconcileTunnelLeasesV1Input
-	createInput  []tunnelstore.CreateTunnelLeaseV1Input
-	createErrors []error
+	madePermanent bool // between a renewal's or a stop's read and its write
+	owners        map[string]bool
+	offline       map[string]bool // owner is known but not online: create refuses, renew of an existing lease accepts
+	shared        map[string]bool
+	issuers       map[string]string
+	leases        map[string]tunnelstore.TunnelLeaseRecord
+	operations    map[string]dbsqlc.Operation
+	createKeys    map[string]string
+	createHashes  map[string]string
+	reconcile     tunnelstore.ReconcileTunnelLeasesV1Result
+	reconciled    []tunnelstore.ReconcileTunnelLeasesV1Input
+	createInput   []tunnelstore.CreateTunnelLeaseV1Input
+	createErrors  []error
 }
 
 // Views describes the fake's leases by id, as the tunnel repository does.
@@ -122,6 +123,7 @@ func (f *tunnelLeaseFake) CreateTunnelLeaseV1(_ context.Context, input tunnelsto
 func (f *tunnelLeaseFake) RenewTunnelLeaseV1(_ context.Context, input tunnelstore.RenewTunnelLeaseV1Input) (tunnelstore.RenewTunnelLeaseV1Result, error) {
 	key := input.AccountID + ":" + input.TunnelID
 	lease, ok := f.leases[key]
+	ok = ok && !f.madePermanent // the lease row is gone by the time of the write
 	if !ok {
 		return tunnelstore.RenewTunnelLeaseV1Result{}, tunnelstore.ErrNotFound
 	}
@@ -136,6 +138,7 @@ func (f *tunnelLeaseFake) RenewTunnelLeaseV1(_ context.Context, input tunnelstor
 func (f *tunnelLeaseFake) StopTunnelLeaseV1(_ context.Context, input tunnelstore.StopTunnelLeaseV1Input) (tunnelstore.StopTunnelLeaseV1Result, error) {
 	key := input.AccountID + ":" + input.TunnelID
 	lease, ok := f.leases[key]
+	ok = ok && !f.madePermanent // the lease row is gone by the time of the write
 	if !ok {
 		return tunnelstore.StopTunnelLeaseV1Result{}, tunnelstore.ErrNotFound
 	}
@@ -222,7 +225,7 @@ func TestCreateDefaultsPublicAndAllocatesRandomEndpoint(t *testing.T) {
 	}
 }
 
-// pb preview --host-header: the Host the origin receives is stored with the lease (lower case), shown on its
+// pb tunnel <port> --host-header: the Host the origin receives is stored with the lease (lower case), shown on its
 // projection, and refused for targets with no HTTP request to rewrite or for anything but a bare host name.
 func TestCreateStoresTheHostHeaderOfAnHTTPTarget(t *testing.T) {
 	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
@@ -791,7 +794,25 @@ var _ interface {
 	DefaultLeaseAccessV1(context.Context, string) (string, error)
 } = (*tunnelstore.Store)(nil)
 
-// TunnelPermanent: the fake's tunnels all still have their lease.
+// TunnelPermanent: whether a test made the fake's tunnels permanent.
 func (f *tunnelLeaseFake) TunnelPermanent(context.Context, string, string) (bool, error) {
-	return false, nil
+	return f.madePermanent, nil
+}
+
+// A tunnel made permanent between the read of its lease and the write is named as such, not as missing.
+func TestRenewAndStopOfATunnelMadePermanentMeanwhile(t *testing.T) {
+	fake := newTunnelLeaseFake()
+	fake.owners["acct_1:machine_1"] = true
+	service := testTunnelLeaseService(t, fake, time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC))
+	created, err := service.Create(context.Background(), browserRequest(), createInput("machine_1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.madePermanent = true
+	if _, err := service.Renew(context.Background(), machineRequest("machine_1"), created.Tunnel.ID, "session_1"); !errors.Is(err, ErrPermanent) {
+		t.Errorf("renew: %v", err)
+	}
+	if _, err := service.Stop(context.Background(), browserRequest(), created.Tunnel.ID, MutationRequest{ExpectedGeneration: 1, IdempotencyKey: "stop_1"}); !errors.Is(err, ErrPermanent) {
+		t.Errorf("stop: %v", err)
+	}
 }
