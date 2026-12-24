@@ -5499,6 +5499,7 @@ plan_sha256
 plan_unpriced
 plane
 planlimits
+plans
 plans_load
 plans_load_failed
 planspeeds
