@@ -118,6 +118,18 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 		if live >= s.limits.MaxPerMember {
 			return ErrLimit
 		}
+		// An expired token of this name gives it up.
+		var expired string
+		err := tx.QueryRow(ctx, `SELECT id FROM api_tokens WHERE account_id=$1 AND coalesce(team_id,'')=$2 AND name=$3
+		 AND revoked_at IS NULL AND expires_at<=now() FOR UPDATE`, actor, ws.TeamID, in.Name).Scan(&expired)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			if _, err := s.revokeTx(ctx, tx, actor, ws, expired); err != nil {
+				return err
+			}
+		}
 		now := s.now().UTC()
 		if _, err := tx.Exec(ctx, `INSERT INTO api_tokens(id, account_id, team_id, name, secret_hash, scope, permissions, created_at, expires_at)
 		 VALUES($1,$2,nullif($3,''),$4,$5,$6,$7,$8,$9)`, id, actor, ws.TeamID, in.Name, hash, scopeJSON, permissionsJSON, now, now.Add(lifetime)); err != nil {
@@ -253,6 +265,24 @@ func decodeListCursor(ws workspace.Scope, state, cursor string) (listPosition, e
 	return listPosition{at: &at, id: fields[4]}, nil
 }
 
+// revokeTx revokes token id, which the caller locked and checked that actor may revoke.
+func (s *Service) revokeTx(ctx context.Context, tx *db.Tx, actor string, ws workspace.Scope, id string) (Token, error) {
+	now := s.now().UTC()
+	if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at=$2, revoked_by=$3 WHERE id=$1`, id, now, actor); err != nil {
+		return Token{}, err
+	}
+	// Its pb sessions end with it.
+	if _, err := tx.Exec(ctx, `UPDATE cli_client_sessions SET state='revoked',revoked_at=$2,revocation_reason='api_token_revoked',version=version+1 WHERE api_token_id=$1 AND state='active'`, id, now); err != nil {
+		return Token{}, err
+	}
+	token, err := getTx(ctx, tx, id, false)
+	if err != nil {
+		return Token{}, err
+	}
+	return token, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "api_token.revoked",
+		ResourceType: "api_token", ResourceID: id, Metadata: map[string]any{"workspace": ws.ID, "name": token.Name, "created_by": token.AccountID}})
+}
+
 // Revoke revokes token id in ws when actor created it or owns or administers ws. Revoking a
 // revoked token returns it unchanged. A token actor may not see is ErrNotFound.
 func (s *Service) Revoke(ctx context.Context, actor string, ws workspace.Scope, id string) (Token, error) {
@@ -280,18 +310,8 @@ func (s *Service) Revoke(ctx context.Context, actor string, ws workspace.Scope, 
 		if token.RevokedAt != nil {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at=$2, revoked_by=$3 WHERE id=$1`, id, s.now().UTC(), actor); err != nil {
-			return err
-		}
-		// Its pb sessions end with it.
-		if _, err := tx.Exec(ctx, `UPDATE cli_client_sessions SET state='revoked',revoked_at=$2,revocation_reason='api_token_revoked',version=version+1 WHERE api_token_id=$1 AND state='active'`, id, s.now().UTC()); err != nil {
-			return err
-		}
-		if token, err = getTx(ctx, tx, id, false); err != nil {
-			return err
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "api_token.revoked",
-			ResourceType: "api_token", ResourceID: id, Metadata: map[string]any{"workspace": ws.ID, "name": token.Name, "created_by": token.AccountID}})
+		token, err = s.revokeTx(ctx, tx, actor, ws, id)
+		return err
 	})
 	if err != nil {
 		return Token{}, fmt.Errorf("revoke api token: %w", err)
