@@ -98,6 +98,8 @@ export function controls() {
   for (const el of document.querySelectorAll('.group\\/button, .group\\/toggle, [data-slot="toggle-group"], [data-slot="input-group"], input:not([type=checkbox],[type=radio],[type=file],[type=hidden],[type=range]), select')) {
     // Inside a field (its clear button) or a toggle group (whose outer height counts); a link in a sentence is no box.
     if (!shown(el) || el.parentElement.closest('[data-slot="input-group"], [data-slot="toggle-group"]') || el.matches(".hover\\:underline")) continue
+    // An input without a box of its own sits in one: a chips field, or text edited where it stands.
+    if (el.matches("input") && getComputedStyle(el).borderTopWidth === "0px") continue
     const rect = el.getBoundingClientRect()
     if (rect.width <= 1) continue // for screen readers only
     const range = document.createRange()

@@ -76,8 +76,8 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   tunnel, a team), where it is the object's editable name.
 - **Buttons and fields.** One height, 32 px, one text size and one side padding for every text button,
   toggle group (outer height), input, select and search field, on a page, in a row or in a dialog; icon
-  buttons are 32 px too. The exception is a control inside another (a field's clear button, a key
-  hint). `variant="outline"` for secondary, `secondary` for a quiet one, the `destructive` variant for
+  buttons are 32 px too. The exceptions are a control inside another (a field's clear button, a key
+  hint) and text edited where it stands. `variant="outline"` for secondary, `secondary` for a quiet one, the `destructive` variant for
   a destructive submit (never a red className). One primary per view. No height overrides. The picture
   checks of both apps fail on another height or a label on two lines.
 - **Empty states.** A list that has never had items uses `Empty` (`className="py-16"`, icon, title,
