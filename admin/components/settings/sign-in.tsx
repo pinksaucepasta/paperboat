@@ -218,9 +218,8 @@ function Providers() {
           rowKey={(p) => p.provider_id}
           empty="No sign-in provider."
           columns={[
-            { header: "Provider", className: "w-40", cell: (p) => <Name title={p.name} /> },
+            { header: "Provider", className: "w-40", cell: (p) => <Name title={p.name} state={{ label: p.on ? "On" : "Off", ok: p.on }} /> },
             { header: "Issuer", className: "hidden truncate md:table-cell", cell: (p) => p.issuer },
-            { header: "State", className: "w-20", cell: (p) => (p.on ? "On" : "Off") },
             { header: "New accounts", className: "hidden w-32 sm:table-cell", cell: (p) => (p.registrations ? "Allowed" : "No") },
           ]}
           actions={(p): RowAction[] => [

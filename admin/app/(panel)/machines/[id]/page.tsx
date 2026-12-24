@@ -2,7 +2,9 @@
 
 import { useParams } from "next/navigation"
 import { AuditList } from "@/components/audit-list"
-import { MachineState, systemOf, updateProblem } from "@/components/customers/machines"
+import { HoverTip } from "@/components/hover-tip"
+import { StatusDot } from "@/components/status-dot"
+import { LastSeen, machineState, systemOf, updateProblem } from "@/components/customers/machines"
 import { TunnelsList } from "@/components/customers/tunnels"
 import { Details } from "@/components/details"
 import { ErrorBlock } from "@/components/error-block"
@@ -33,7 +35,7 @@ export default function MachinePage() {
         <ErrorBlock what="this machine" error={machine.error} retry={() => machine.refetch()} />
       ) : (
         <>
-          <RecordHeader title={m?.alias} facts={m ? [<Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} />, m.ready ? "Online" : <>Last seen <MachineState key="s" machine={m} /></>] : []}>
+          <RecordHeader title={m && <span className="flex items-center gap-2">{m.alias}<HoverTip label={machineState(m).label} content={<StatusDot online={m.ready} letters="small" />} /></span>} facts={m ? [<Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} />, !m.ready && <>Last seen <LastSeen key="s" machine={m} /></>] : []}>
             {m && <ActionMenu label="More" actions={[copyAction("machine ID", id)]} />}
           </RecordHeader>
           {m && (

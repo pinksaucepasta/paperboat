@@ -126,8 +126,8 @@ export function Operators() {
             cell: (o) => (
               <Name
                 title={operatorName(o)}
-                mark={<span className="trim-cap shrink-0 text-xs text-muted-foreground">{o.email === me?.email ? "You" : o.status === "disabled" ? "Shut out" : o.invited ? "Invited" : !o.mfa_enrolled ? "No authenticator" : ""}</span>}
-                wrong={o.status === "disabled" ? "off" : undefined}
+                mark={<span className="trim-cap shrink-0 text-xs text-muted-foreground">{o.email === me?.email ? "You" : o.status === "disabled" ? "" : o.invited ? "Invited" : !o.mfa_enrolled ? "No authenticator" : ""}</span>}
+                state={o.status === "disabled" ? { label: "Shut out" } : undefined}
               />
             ),
           },

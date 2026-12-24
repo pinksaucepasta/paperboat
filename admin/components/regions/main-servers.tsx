@@ -55,11 +55,17 @@ export function MainServers() {
           rowKey={(r) => r.key}
           empty="No main servers yet."
           columns={[
-            { header: "Name", cell: (r) => <Name title={r.name} wrong={r.ok ? undefined : "down"} /> },
+            { header: "Name", cell: (r) => (
+                <Name
+                  title={r.name}
+                  state={{ label: r.state, ok: r.state === "Running", warn: r.state === "Being added" || r.state === "Being emptied", bad: !r.ok }}
+                  mark={r.state !== "Running" && <span className={r.ok ? "trim-cap shrink-0 text-xs text-muted-foreground" : "trim-cap shrink-0 text-xs text-destructive"}>{r.state}</span>}
+                />
+              ),
+            },
             { header: "Address", className: "hidden w-56 lg:table-cell", cell: (r) => r.below },
             { header: "Version", className: "hidden w-44 md:table-cell", cell: (r) => r.version },
-            { header: "State", className: "w-36", cell: (r) => (r.ok ? <span className="text-foreground">{r.state}</span> : <span className="text-destructive">{r.state}</span>) },
-            { header: "Last report", className: "hidden w-36 sm:table-cell", cell: (r) => (r.seen ? <Time iso={r.seen} relative /> : "Never") },
+            { header: "Last report", className: "w-36", cell: (r) => (r.seen ? <Time iso={r.seen} relative /> : "Never") },
           ]}
           actions={(r) => (admin && r.server ? actionsFor(r.server) : [])}
         />

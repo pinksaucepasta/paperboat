@@ -66,8 +66,7 @@ export default function UsersPage() {
                 <Name
                   href={userHref(a.id)}
                   title={a.display_name || a.primary_email || "Deleted user"}
-                  wrong={a.status === "suspended" ? "down" : undefined}
-                  mark={a.status === "suspended" && <span className="trim-cap text-xs text-destructive max-sm:hidden">Banned</span>}
+                  state={a.status === "suspended" ? { label: "Banned", bad: true } : undefined}
                 />
               ),
             },

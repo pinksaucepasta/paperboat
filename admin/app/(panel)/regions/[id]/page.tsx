@@ -73,19 +73,15 @@ export default function RegionPage() {
                     header: "Node",
                     cell: (s) => {
                       const state = stateOf(s)
-                      const wrong = state === "down" ? "down" : state === "out" || state === "emptying" || state === "off" ? "off" : undefined
-                      return <Name title={s.name} wrong={wrong} onOpen={s.server ? () => setOpen(s.server!.server_id) : undefined} />
+                      // A dot says running and turned off; any other state needs its word.
+                      const word = state !== "running" && state !== "off" && (
+                        <span className={state === "down" ? "trim-cap shrink-0 text-xs text-destructive" : "trim-cap shrink-0 text-xs text-muted-foreground"}>{state === "busy" ? "Busy" : stateNames[state]}</span>
+                      )
+                      const dot = { label: stateNames[state], ok: state === "running", warn: state === "busy" || state === "emptying" || state === "adding", bad: state === "down" }
+                      return <Name title={s.name} state={dot} mark={word} onOpen={s.server ? () => setOpen(s.server!.server_id) : undefined} />
                     },
                   },
                   { header: "Where", className: "hidden w-48 2xl:table-cell", cell: (s) => [s.city, s.name === s.host ? "" : s.host].filter(Boolean).join(", ") },
-                  {
-                    header: "State",
-                    className: "w-40",
-                    cell: (s) => {
-                      const state = stateOf(s)
-                      return <span className={state === "down" ? "text-destructive" : "text-foreground"}>{stateNames[state]}</span>
-                    },
-                  },
                   {
                     header: "Version",
                     className: "hidden w-52 lg:table-cell",

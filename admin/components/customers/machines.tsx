@@ -16,10 +16,13 @@ export const systemOf = (m: Pick<Machine, "platform" | "architecture">) => `${fo
 /** Why its last update did not work, in words. */
 export const updateProblem = (m: Machine) => (m.update_state ? `Update to ${m.update_target} ${m.update_state === "rolled_back" ? "was undone" : "failed"}` : "")
 
-export function MachineState({ machine: m }: { machine: Machine }) {
-  if (m.state === "revoked" || m.state === "deleted") return "Removed"
-  if (m.ready) return <span className="text-foreground">Online</span>
-  return m.last_seen_at ? <Time iso={m.last_seen_at} relative /> : "Never online"
+const removed = (m: Machine) => m.state === "revoked" || m.state === "deleted"
+export const machineState = (m: Machine) => (removed(m) ? { label: "Removed" } : m.ready ? { label: "Online", ok: true } : { label: m.last_seen_at ? "Offline" : "Never online" })
+
+export function LastSeen({ machine: m }: { machine: Machine }) {
+  if (removed(m)) return "Removed"
+  if (m.ready) return "Now"
+  return m.last_seen_at ? <Time iso={m.last_seen_at} relative /> : "Never"
 }
 
 /** Machines, the last seen first; `owned` leaves out whose they are, on their owner's page. */
@@ -37,7 +40,7 @@ export function MachinesList({ filters, owned, empty = "No machines." }: { filte
         {
           header: "Machine",
           cell: (m) => (
-            <Name href={machineHref(m.id)} title={m.alias} wrong={m.ready ? undefined : "off"} />
+            <Name href={machineHref(m.id)} title={m.alias} state={machineState(m)} />
           ),
         },
         ...(owned ? [] : [{ header: "Owner", className: "hidden w-56 sm:table-cell", cell: (m: Machine) => (m.team_id ? <Owner person={m.owner} team={{ id: m.team_id, name: m.team_name }} /> : personName(m.owner)) }]),
@@ -52,7 +55,7 @@ export function MachinesList({ filters, owned, empty = "No machines." }: { filte
             </>
           ),
         },
-        { header: "State", className: "w-36", cell: (m) => <MachineState machine={m} /> },
+        { header: "Last seen", className: "w-36", cell: (m) => <LastSeen machine={m} /> },
       ]}
     />
   )
