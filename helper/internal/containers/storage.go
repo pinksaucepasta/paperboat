@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // File storage run by pbh is Garage (https://garagehq.deuxfleurs.fr/documentation/quick-start/): one node, S3 on
@@ -159,6 +160,34 @@ func StartStorage(ctx context.Context, dir string) error {
 	return limitStorage(ctx, dir, name, owner, keys.Bucket)
 }
 
+// keepStorage has the file storage run as long as the service does. Paperboat goes on without it: only files wait.
+func (s *serverRuntime) keepStorage(ctx context.Context) {
+	defer safego.Report()
+	name, said := serverContainer(s.owner, "storage"), ""
+	for started := false; ctx.Err() == nil; {
+		running, err := containerRunning(ctx, name, s.owner)
+		if err == nil && (!running || !started) {
+			err = StartStorage(ctx, s.dir)
+			started = err == nil
+		}
+		problem := ""
+		if err != nil && ctx.Err() == nil {
+			problem = err.Error()
+			if exit := (*ChildExit)(nil); errors.As(err, &exit) && exit.LastLine != "" {
+				problem += ": " + exit.LastLine
+			}
+		}
+		if problem != "" && problem != said {
+			fmt.Fprintf(s.out, "The file storage does not run and is started again: %s (pbh logs storage)\n", problem)
+		}
+		said = problem
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
 // limitStorage gives the files at most half of their filesystem, so that they cannot fill the disk the database is on.
 func limitStorage(ctx context.Context, dir, name, owner, bucket string) error {
 	total, _, err := diskSpace(StorageFolder(dir))
@@ -217,7 +246,7 @@ func (k StorageKeys) ServerSettings(filesHost string) map[string]string {
 func objectSettings(endpoint, region, bucket, pathStyle, access, secret string) map[string]string {
 	const prefix = "PAPERBOAT_DIAGNOSTICS_OBJECT_"
 	return map[string]string{prefix + "ENDPOINT": endpoint, prefix + "REGION": region, prefix + "BUCKET": bucket,
-		prefix + "FORCE_PATH_STYLE": pathStyle, prefix + "ACCESS_KEY": access, prefix + "SECRET_KEY": secret}
+		"PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE": pathStyle, "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY": access, "PAPERBOAT_DIAGNOSTICS_SECRET_KEY": secret}
 }
 
 var ownStorageFields = []string{"ENDPOINT", "REGION", "BUCKET", "PATH_STYLE", "ACCESS_KEY", "SECRET_KEY"}

@@ -303,7 +303,7 @@ func TestWaitPublicHTTPSProbesAgainAfterAFailure(t *testing.T) {
 		return nil
 	}
 	c := containers.ServerConfig{Domain: "pb.example.test", TLS: containers.TLSACME}
-	if err := waitPublicHTTPS(t.Context(), t.TempDir(), c, time.Minute); err != nil {
+	if err := waitPublicHTTPS(t.Context(), t.TempDir(), c, c.HTTPSAddress(), time.Minute); err != nil {
 		t.Fatalf("a failed first probe was never retried: %v", err)
 	}
 }

@@ -1,6 +1,10 @@
 package breakglass
 
-import "github.com/pinksaucepasta/paperboat/server/internal/config"
+import (
+	"strings"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+)
 
 // Provider is a third-party credential this tool cannot rotate by itself.
 type Provider struct {
@@ -19,7 +23,14 @@ func ThirdParty(c config.Config) []Provider {
 			list = append(list, p)
 		}
 	}
-	add(c.Secrets.GitHubClientSecret != "", Provider{"GitHub OAuth", "OAuth client secret", "GitHub, Developer settings", "https://github.com/settings/apps"})
+	var github []string
+	if c.Secrets.GitHubAppPrivateKey != "" {
+		github = append(github, "App private key")
+	}
+	if c.Secrets.GitHubClientSecret != "" {
+		github = append(github, "OAuth client secret")
+	}
+	add(len(github) > 0, Provider{"GitHub", strings.Join(github, ", "), "GitHub, Developer settings", "https://github.com/settings/apps"})
 	add(c.Secrets.SMTPPassword != "", Provider{"Mail server", "password of the mail account", "the mail service, then PAPERBOAT_SMTP_PASSWORD", ""})
 	add(c.Certificates.Enabled || c.Secrets.CertificateDNSToken != "", Provider{"Cloudflare and ACME", "DNS API token, ACME account key", "Cloudflare, My Profile, API tokens", "https://dash.cloudflare.com/profile/api-tokens"})
 	add(c.Secrets.DiagnosticsAccessKey != "", Provider{"Diagnostics storage", "access key pair of the diagnostics bucket", "the object storage provider's access keys", ""})

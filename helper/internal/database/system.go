@@ -67,6 +67,11 @@ func run(ctx context.Context, c command, name string, args ...string) (string, e
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append([]string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8", "HOME=/root"}, c.env...)
+	for _, name := range []string{"http_proxy", "https_proxy", "no_proxy"} { // pbh's own, from the settings file; apt reads these
+		if value := os.Getenv(name); value != "" {
+			cmd.Env = append(cmd.Env, name+"="+value)
+		}
+	}
 	cmd.Dir = "/"
 	cmd.Stdin = strings.NewReader(c.stdin)
 	var out bytes.Buffer

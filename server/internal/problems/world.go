@@ -292,5 +292,12 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 			elsewhere = append(elsewhere, e)
 		}
 	}
+	if s.Tracker != nil {
+		look, err := s.lookAtErrors(ctx, now)
+		if err != nil {
+			return w, nil, err
+		}
+		w.Errors = &look
+	}
 	return w, elsewhere, nil
 }

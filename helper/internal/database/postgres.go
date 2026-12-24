@@ -95,6 +95,9 @@ func install(ctx context.Context, out io.Writer, listen netip.Addr, name string,
 	if err != nil {
 		return "", 0, fmt.Errorf("configure the database: %w", err)
 	}
+	if err := setPriority(ctx); err != nil {
+		return "", 0, fmt.Errorf("give the database its share of the machine: %w", err)
+	}
 	action := "start"
 	if changed {
 		action = "restart"
@@ -107,6 +110,24 @@ func install(ctx context.Context, out io.Writer, listen netip.Addr, name string,
 		return "", 0, fmt.Errorf("make the database and its user: %w", err)
 	}
 	return password, port, nil
+}
+
+// priorityDrop gives the database processor and disk before the tunnels and pages on the same machine (100 is everybody's share).
+const priorityDrop = "/etc/systemd/system/postgresql@" + pgVersion + "-" + pgCluster + ".service.d/paperboat.conf"
+
+func setPriority(ctx context.Context) error {
+	const content = "# Written by pbh.\n[Service]\nCPUWeight=400\nIOWeight=400\n"
+	if now, err := os.ReadFile(priorityDrop); err == nil && string(now) == content {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(priorityDrop), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(priorityDrop, []byte(content), 0o644); err != nil {
+		return err
+	}
+	_, err := run(ctx, command{}, "systemctl", "daemon-reload")
+	return err
 }
 
 // clusterPort is the port of our cluster, 0 when there is none.
@@ -613,7 +634,12 @@ func Uninstall(ctx context.Context, keepData bool) error {
 		}
 		ours = append(append(append(ours, pgbrConf), keys...), google...)
 	}
-	return removeFiles(ours...)
+	if err := removeFiles(append(ours, priorityDrop)...); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Dir(priorityDrop)) // stays when the owner has a file of their own in it
+	_, err = run(ctx, command{}, "systemctl", "daemon-reload")
+	return err
 }
 
 // dataDir is where Debian puts our cluster's data.

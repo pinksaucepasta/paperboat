@@ -46,6 +46,19 @@ func checkMachineKeys(m MachineKeys) error {
 	return errors.Join(errors.New("this machine already has other backup keys in "+machineKeysPath), err)
 }
 
+// ForgetMachineKeys removes them, on a machine whose installation is removed.
+func ForgetMachineKeys() error {
+	err := removeFiles(machineKeysPath)
+	_ = os.Remove(stateDir) // stays when something else is in it
+	return err
+}
+
+// Unfinished is an error while a restore waits for Accept or Undo.
+func Unfinished() error { return refuseUnfinishedRestore(dataDir) }
+
+// UnfinishedOnNew reports whether that restore began on a machine that had no Paperboat yet.
+func UnfinishedOnNew() bool { return exists(dataDir + ".before-restore/" + wasEmpty) }
+
 // SaveMachineKeys stores the keys of a new installation. Other keys are never replaced.
 func SaveMachineKeys(m MachineKeys) error {
 	if err := checkMachineKeys(m); err != nil {
@@ -258,6 +271,10 @@ func (r *Restored) Accept(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	if err := steps.accept(ctx); err != nil {
+		// It may have failed after the point of no return: then the next backup needs these keys.
+		if r.keys != nil && Unfinished() == nil {
+			err = errors.Join(err, SaveMachineKeys(*r.keys))
+		}
 		return err
 	}
 	if r.keys != nil {

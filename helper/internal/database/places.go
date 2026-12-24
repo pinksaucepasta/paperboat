@@ -364,8 +364,8 @@ func (p Place) folder() string {
 	return "/paperboat"
 }
 
-// describe names the place in an error the person reads.
-func (p Place) describe() string {
+// Describe names the place for the person, without its secrets.
+func (p Place) Describe() string {
 	f := p.Fields
 	switch p.Type {
 	case "s3":
@@ -625,19 +625,19 @@ func (p Place) probe(ctx context.Context, dir string, uid, gid int, repo func(co
 	defer func() {
 		for _, top := range []string{"archive/", "backup/"} {
 			if _, removeErr := repo(context.WithoutCancel(ctx), "--recurse", "repo-rm", top+stanza); removeErr != nil && err == nil {
-				err = fmt.Errorf("deleting from the %s failed: %w", p.describe(), removeErr)
+				err = fmt.Errorf("deleting from the %s failed: %w", p.Describe(), removeErr)
 			}
 		}
 	}()
 	if _, err := repo(ctx, "--stanza="+stanza, "--pg1-path="+data, "--no-online", "stanza-create"); err != nil {
-		return fmt.Errorf("writing to the %s failed: %w", p.describe(), err)
+		return fmt.Errorf("writing to the %s failed: %w", p.Describe(), err)
 	}
 	got, err := repo(ctx, "repo-get", "archive/"+stanza+"/archive.info")
 	if err != nil {
-		return fmt.Errorf("reading back from the %s failed: %w", p.describe(), err)
+		return fmt.Errorf("reading back from the %s failed: %w", p.Describe(), err)
 	}
 	if !strings.Contains(got, "[backrest]") {
-		return fmt.Errorf("the %s returned other content than was written", p.describe())
+		return fmt.Errorf("the %s returned other content than was written", p.Describe())
 	}
 	return nil
 }
@@ -647,7 +647,7 @@ func (p Place) refuseForeign(repo func(...string) (string, error)) error {
 	for _, top := range []string{"backup", "archive"} {
 		listed, err := repo("repo-ls", top)
 		if err != nil {
-			return fmt.Errorf("listing the %s failed: %w", p.describe(), err)
+			return fmt.Errorf("listing the %s failed: %w", p.Describe(), err)
 		}
 		for _, name := range strings.Fields(listed) {
 			// A test that was cut off leaves its own stanza behind.

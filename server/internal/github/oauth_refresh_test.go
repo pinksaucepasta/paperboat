@@ -110,7 +110,7 @@ func TestGitHubTokenRefreshPostgres(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() {
-				_, e := store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.github_oauth_tokens WHERE user_id=$1`, id)
+				_, e := store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.github_accounts WHERE user_id=$1`, id)
 				if e != nil {
 					t.Error(e)
 				}
@@ -119,17 +119,18 @@ func TestGitHubTokenRefreshPostgres(t *testing.T) {
 					t.Error(e)
 				}
 			})
+			account := time.Now().UnixNano()
 			ac, _ := secrets.Encrypt("refresh-test-key", "old-access")
 			rc, _ := secrets.Encrypt("refresh-test-key", "old-refresh")
 			if name == "no-refresh" {
 				rc = nil
 			}
-			_, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.github_oauth_tokens(user_id,token_ciphertext,refresh_token_ciphertext,scopes,expires_at,provider_account_login) VALUES($1,$2,$3,ARRAY[]::text[],now()-interval '1 hour','qa')`, id, ac, rc)
+			_, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.github_accounts(user_id,token_ciphertext,refresh_token_ciphertext,expires_at,login,account_id) VALUES($1,$2,$3,now()-interval '1 hour','qa',$4)`, id, ac, rc, account)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if name == "refresh-expired" {
-				if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.github_oauth_tokens SET refresh_expires_at=now()-interval '1 hour' WHERE user_id=$1`, id); err != nil {
+				if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.github_accounts SET refresh_expires_at=now()-interval '1 hour' WHERE user_id=$1`, id); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -153,8 +154,8 @@ func TestGitHubTokenRefreshPostgres(t *testing.T) {
 					wg.Add(1)
 					go func() {
 						defer wg.Done()
-						token, _, _, e := service.githubTokenWithExpiry(ctx, id)
-						if e != nil || token != "new-access" {
+						credential, e := service.accountToken(ctx, id, account)
+						if e != nil || credential.token != "new-access" {
 							t.Error("concurrent rotation failed")
 						}
 					}()
@@ -167,7 +168,7 @@ func TestGitHubTokenRefreshPostgres(t *testing.T) {
 				client.started = make(chan struct{})
 				client.release = make(chan struct{})
 				done := make(chan error, 1)
-				go func() { _, _, _, e := service.githubTokenWithExpiry(ctx, id); done <- e }()
+				go func() { _, e := service.accountToken(ctx, id, account); done <- e }()
 				select {
 				case <-client.started:
 				case <-ctx.Done():
@@ -177,10 +178,10 @@ func TestGitHubTokenRefreshPostgres(t *testing.T) {
 				go func() {
 					var e error
 					if name == "revoke" {
-						_, e = store.SQL().ExecContext(ctx, `UPDATE paperboat.github_oauth_tokens SET revoked_at=now() WHERE user_id=$1`, id)
+						_, e = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.github_accounts WHERE user_id=$1`, id)
 					} else {
 						cipher, _ := secrets.Encrypt("refresh-test-key", "reconnected-access")
-						_, e = store.SQL().ExecContext(ctx, `UPDATE paperboat.github_oauth_tokens SET token_ciphertext=$2,expires_at=now()+interval '8 hours',version=version+1 WHERE user_id=$1`, id, cipher)
+						_, e = store.SQL().ExecContext(ctx, `UPDATE paperboat.github_accounts SET token_ciphertext=$2,expires_at=now()+interval '8 hours' WHERE user_id=$1`, id, cipher)
 					}
 					mutated <- e
 				}()
@@ -191,15 +192,15 @@ func TestGitHubTokenRefreshPostgres(t *testing.T) {
 				if e := <-mutated; e != nil {
 					t.Fatal(e)
 				}
-				token, _, _, e := service.githubTokenWithExpiry(ctx, id)
+				credential, e := service.accountToken(ctx, id, account)
 				if name == "revoke" && !errors.Is(e, ErrNotConnected) {
 					t.Fatal("revocation resurrected")
 				}
-				if name == "reconnect" && (e != nil || token != "reconnected-access") {
+				if name == "reconnect" && (e != nil || credential.token != "reconnected-access") {
 					t.Fatal("reconnect overwritten")
 				}
 			} else {
-				_, _, _, e := service.githubTokenWithExpiry(ctx, id)
+				_, e := service.accountToken(ctx, id, account)
 				want := ErrOAuthRefreshUnavailable
 				if name == "invalid-refresh" || name == "no-refresh" || name == "refresh-expired" {
 					want = ErrNotConnected
@@ -209,7 +210,7 @@ func TestGitHubTokenRefreshPostgres(t *testing.T) {
 				}
 				var got []byte
 				var expiry sql.NullTime
-				if e = store.SQL().QueryRowContext(ctx, `SELECT token_ciphertext,expires_at FROM paperboat.github_oauth_tokens WHERE user_id=$1`, id).Scan(&got, &expiry); e != nil {
+				if e = store.SQL().QueryRowContext(ctx, `SELECT token_ciphertext,expires_at FROM paperboat.github_accounts WHERE user_id=$1`, id).Scan(&got, &expiry); e != nil {
 					t.Fatal(e)
 				}
 				token, _ := secrets.Decrypt("refresh-test-key", got)
@@ -218,14 +219,14 @@ func TestGitHubTokenRefreshPostgres(t *testing.T) {
 				}
 				if name == "provider-failure" {
 					client.err = nil
-					if token, _, _, e = service.githubTokenWithExpiry(ctx, id); e != nil || token != "new-access" {
+					if credential, e := service.accountToken(ctx, id, account); e != nil || credential.token != "new-access" {
 						t.Fatal("provider recovery failed")
 					}
 				}
 				if name == "no-refresh" || name == "invalid-refresh" || name == "refresh-expired" {
 					status, e := service.Status(ctx, id)
-					if e != nil || status.Connected {
-						t.Fatal("expired credential reported connected")
+					if e != nil || len(status.Accounts) != 1 || !status.Accounts[0].ReconnectRequired {
+						t.Fatal("expired credential reported usable")
 					}
 				}
 			}

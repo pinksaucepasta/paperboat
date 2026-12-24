@@ -1,10 +1,10 @@
 import type { UnitState } from "./decide.ts"
 
 // What counts as a problem, and what is mailed: pure functions, no I/O (lib/hub.ts reads and writes). This is what is watched from outside
-// our server: the site, the regions, the probes, GitHub, the error tracker and the deploys. The server watches its own installation and its
-// machines (server/internal/problems). `now` is mailed at once, `today` goes into one morning mail, `later` is only on the page.
+// our server: the site, the regions, the probes, GitHub and the deploys. The server watches its own installation, its machines and the
+// error tracker (server/internal/problems). `now` is mailed at once, `today` goes into one morning mail, `later` is only on the page.
 export type Level = "now" | "today" | "later"
-const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
+const MIN = 60_000, HOUR = 60 * MIN
 
 /** The one table of alerts. Every check behind them already waited before it says anything. */
 export const RULES = {
@@ -13,29 +13,21 @@ export const RULES = {
   node_down: "today", // one of several in its region
   report_stopped: "today",
   tests_red: "today",
-  error_often: "today",
   deploy: "today",
   probe_failed: "today",
   refused: "later", // anyone can cause one; a reporter of ours that is refused also goes silent, and that is mailed
   site_slow: "later",
-  error_new: "later",
-  error_back: "later",
   issue_new: "later",
 } as const satisfies Record<string, Level>
 
 /** How long a source may be quiet. The node list comes every minute, GitHub only when something happens there (its nightly run at least). */
-export const SILENT = { nodes: 3 * MIN, device: 3 * MIN, errors: 20 * MIN, github: 30 * HOUR }
-export const ERRORS_OFTEN = 10 // times within the last half to whole hour
+export const SILENT = { nodes: 3 * MIN, device: 3 * MIN, github: 30 * HOUR }
 const REFUSED_FOR = 15 * MIN // a refused reporter is a problem until this long after its last refused post
-const ERROR_QUIET = DAY // an error nobody saw for this long is over
 
 export interface Finding { key: string; source: string; title: string; detail: string; link?: string; level: Level; since?: number }
 export interface Problem { seq: number; key: string; source: string; title: string; detail: string; link: string; level: Level; since: number; ended: number | null; mailed: number; muted: number }
 
 export interface GitHubState { runs?: Record<string, { n: number; name: string; ok: boolean; url: string; at: number }>; issues?: Record<string, { title: string; url: string; at: number }> }
-/** counts: [older, its time, newer, its time], so the rate is over the last half to whole hour. */
-export interface ErrorIssue { title: string; url: string; first: number; last: number; counts: [number, number, number, number]; back?: number; opened?: number; often?: boolean }
-export interface ErrorsState { issues?: Record<string, ErrorIssue>; resolved?: string[]; since?: number }
 export interface DeployState { ts?: number; what?: string; result?: "kept" | "rolled_back" | "not_rolled_back" | "held"; reason?: string; at?: number }
 export type ProbeState = Record<string, { text: string; at: number }>
 export type RefusedState = Record<string, { why: string; at: number }>
@@ -99,16 +91,6 @@ function gitHubFindings(s: GitHubState): Finding[] {
   ]
 }
 
-const errorRate = (i: ErrorIssue) => i.counts[2] - i.counts[0]
-function errorFindings(w: World, s: ErrorsState): Finding[] {
-  return Object.entries(s.issues ?? {}).flatMap(([id, i]): Finding[] => {
-    if (i.opened === undefined || w.now - i.last > ERROR_QUIET) return []
-    const level = i.often ? RULES.error_often : i.back ? RULES.error_back : RULES.error_new
-    const detail = i.often ? `Errors. ${errorRate(i)} times in the last hour.` : i.back ? "Errors. It was solved and came back." : "Errors. New."
-    return [{ key: `error:${id}`, source: "errors", title: i.title, detail, link: i.url, since: i.opened, level }]
-  })
-}
-
 const DEPLOYS = {
   rolled_back: ["A deploy was rolled back", "The previous version serves again."],
   not_rolled_back: ["A failed deploy is still live", "It could not be rolled back. Deploy a fix, or finish the rollback by hand."],
@@ -125,9 +107,8 @@ export function findings(w: World): Finding[] {
   out.push(...deviceFindings(w))
   const seen = (id: string, name: string, what: string, limit: number) => { const s = w.sources.get(id); if (s && w.now - s.seen > limit) out.push({ key: `silent:${id}`, source: id, title: `${name} stopped reporting`, detail: what, since: s.seen, level: RULES.report_stopped }) }
   for (const id of w.sources.keys()) if (id.startsWith("device:")) seen(id, `Probe ${id.slice(7)}`, "Probe.", SILENT.device)
-  out.push(...gitHubFindings(at("github")), ...errorFindings(w, at("errors")))
+  out.push(...gitHubFindings(at("github")))
   seen("github", "GitHub", "GitHub. No news from it, not even the nightly tests.", SILENT.github)
-  seen("errors", "Error tracking", "Errors. It does not answer.", SILENT.errors)
   const deploy = at<DeployState>("deploy")
   if (deploy.result && deploy.result !== "kept") out.push({ key: "deploy", source: "deploy", title: DEPLOYS[deploy.result][0], detail: `Release. ${deploy.what ?? ""}. ${DEPLOYS[deploy.result][1]}${deploy.reason ? ` Cause: ${deploy.reason}` : ""}`, since: deploy.at, level: RULES.deploy })
   for (const [name, r] of Object.entries(at<RefusedState>("refused"))) if (w.now - r.at <= REFUSED_FOR) out.push({ key: `refused:${name}`, source: "refused", title: `Reports from ${name} are refused`, detail: `Reports. ${r.why}.`, level: RULES.refused })
@@ -135,12 +116,6 @@ export function findings(w: World): Finding[] {
   if ((drill.until ?? 0) > w.now) for (const [i, p] of (drill.problems ?? []).entries()) out.push({ key: `drill:${i}`, source: "drill", title: p.title, detail: p.detail, level: p.level })
   return out
 }
-/** An error tracker that does not answer says nothing about its errors: they stay open, unchanged, until it does. */
-export function held(p: Pick<Problem, "key" | "source">, w: World): boolean {
-  const s = w.sources.get(p.source)
-  return p.source === "errors" && !p.key.startsWith("silent:") && s !== undefined && w.now - s.seen > SILENT.errors
-}
-
 export interface Step { insert: (Finding & { since: number })[]; update: (Pick<Problem, "seq" | "source" | "title" | "detail" | "link" | "level" | "mailed"> & { key: string })[]; end: Problem[] }
 
 /** What changes in the problem list. */
@@ -154,7 +129,7 @@ export function advance(open: Problem[], found: Finding[], w: World): Step {
     if (p.title !== f.title || p.detail !== f.detail || p.link !== (f.link ?? "") || p.level !== f.level)
       step.update.push({ seq: p.seq, key: p.key, source: p.source, title: f.title, detail: f.detail, link: f.link ?? "", level: f.level, mailed: p.mailed })
   }
-  for (const p of byKey.values()) if (!held(p, w)) step.end.push(p)
+  step.end.push(...byKey.values())
   return step
 }
 

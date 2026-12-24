@@ -170,7 +170,7 @@ func TestTeamConfigRepositoryFromConnectingToRemoving(t *testing.T) {
 	credentials.SetWarningRevision("warning")
 	credentials.SetMode("leased_writes")
 	access := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{
-		Issue: func(context.Context, string, string, string) (ScopedRepositoryCredential, error) {
+		Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
 			t.Error("a person's own GitHub connection was used for the team's repository")
 			return ScopedRepositoryCredential{}, ErrConfigRepositoryUnreachable
 		},

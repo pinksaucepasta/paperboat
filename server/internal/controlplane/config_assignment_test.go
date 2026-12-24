@@ -139,10 +139,10 @@ func TestConfigAssignmentPreservesDatabaseFailuresInsteadOfForbidden(t *testing.
 func TestRepositoryCandidateCatalogPreservesFailureCause(t *testing.T) {
 	want := errors.New("catalog unavailable")
 	service := NewConfigAssignmentService(nil, nil, "warning-1")
-	service.SetRepositoryCatalog(ConfigRepositoryCatalogFunc(func(context.Context, string) ([]ConfigRepositoryCandidate, error) {
-		return nil, want
-	}))
-	if _, err := service.RepositoryCandidates(context.Background(), "user"); !errors.Is(err, want) {
+	service.SetRepositoryCatalog(func(context.Context, string, string, int) (ConfigRepositoryCandidatePage, error) {
+		return ConfigRepositoryCandidatePage{}, want
+	})
+	if _, err := service.RepositoryCandidateInventory(context.Background(), "user", "", 50); !errors.Is(err, want) {
 		t.Fatalf("repository catalog cause was collapsed: %v", err)
 	}
 }
