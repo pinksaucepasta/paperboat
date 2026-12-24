@@ -9,8 +9,14 @@ const ahead = (ms) => new Date(now + ms).toISOString()
 export const selfhostFeatures = ["own_accounts", "mail", "server_storage", "personal_bucket"]
 
 const recovery_codes = Array.from({ length: 10 }, (_, i) => `k4${i}d-92mf-xq7p-h3ta`)
+const port = (protocol, ports, use, optional = false) => ({ protocol, ports, use, optional, state: "open" })
 const server = {
-  server_id: "srv_mine", id: "eu-1", name: "Frankfurt 1", region: "eu", address: "203.0.113.20", version: "2026.12.30", runs: { tunnels: true, relay: true },
+  server_id: "srv_mine", id: "eu-1", name: "Frankfurt 1", region: "eu", address: "203.0.113.20", version: "2026.12.30", created_at: ago(40 * day), paired: true,
+  last_seen_at: ago(20_000), tunnels: { on: true, ready: true }, relay: { on: true, ready: true },
+  ports: {
+    rules: [port("tcp", "7277", "pairing"), port("tcp", "443", "https"), port("tcp", "7272", "carrier"), port("udp", "7273", "carrier"), port("tcp", "7274", "relay"), port("udp", "7275", "relay")],
+    checked_at: ago(10 * 60_000), checking: false,
+  },
 }
 // A node added by its code is listed like any other.
 const added = { ...server, server_id: "srv_added", id: "hetzner-1", name: "hetzner-1", address: "203.0.113.40" }
