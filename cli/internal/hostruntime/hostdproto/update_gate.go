@@ -28,7 +28,7 @@ const (
 // bound its gate. Not a refusal: the caller asks again once the handover is done.
 var ErrUpdateGateNotReady = errors.New("the host's worker is not ready for the update gate yet")
 
-// ErrUpdateGateDrainTimeout: the open file transfers did not end within the drain's limit. Every other drain error is a refusal.
+// ErrUpdateGateDrainTimeout means the open file transfers did not end within the drain's limit. Every other drain error is a refusal.
 var ErrUpdateGateDrainTimeout = errors.New("open file transfers did not end in time")
 
 var updateGateIDPattern = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
