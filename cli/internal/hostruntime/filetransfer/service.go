@@ -189,10 +189,6 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 	if err := ctx.Err(); err != nil {
 		return store.FileTransfer{}, err
 	}
-	if err := s.acquire(ctx); err != nil {
-		return store.FileTransfer{}, err
-	}
-	defer s.release()
 	lock := s.lock(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -208,6 +204,30 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 	if offset != transfer.CommittedOffset {
 		return transfer, &Error{Code: OffsetConflict}
 	}
+	file, err := openSpoolFile(s.partialPath(id), true)
+	if err != nil {
+		return transfer, storageFailure(err)
+	}
+	defer file.Close()
+	// Right after an update the last generation can still be ending a cut stream of this transfer: it commits the bytes
+	// it got before it lets go of the file, so the offset is read again under the lock.
+	if err := s.lockSpool(ctx, id, file); err != nil {
+		return transfer, err
+	}
+	if transfer, err = s.config.Store.FileTransfer(ctx, id); err != nil {
+		return store.FileTransfer{}, lookupFailure(err)
+	}
+	if transfer.State == "canceled" {
+		return store.FileTransfer{}, &Error{Code: Canceled}
+	}
+	if offset != transfer.CommittedOffset {
+		return transfer, &Error{Code: OffsetConflict}
+	}
+	// The slot comes last: a stream that waits for the file keeps no other transfer waiting.
+	if err := s.acquire(ctx, s.cancelSignal(id)); err != nil {
+		return transfer, err
+	}
+	defer s.release()
 	if digest != nil {
 		chunk, readErr := io.ReadAll(io.LimitReader(&contextReader{ctx: ctx, reader: body, canceled: s.cancelSignal(id)}, protocol.FileTransferChunkBytes+1))
 		if readErr != nil {
@@ -228,25 +248,6 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 			return transfer, &Error{Code: DigestMismatch}
 		}
 		body = bytes.NewReader(chunk)
-	}
-	file, err := openSpoolFile(s.partialPath(id), true)
-	if err != nil {
-		return transfer, storageFailure(err)
-	}
-	defer file.Close()
-	// Right after an update the last generation can still be ending a cut stream of this transfer: it commits the bytes
-	// it got before it lets go of the file, so the offset is read again under the lock.
-	if err := s.lockSpool(ctx, id, file); err != nil {
-		return transfer, err
-	}
-	if transfer, err = s.config.Store.FileTransfer(ctx, id); err != nil {
-		return store.FileTransfer{}, lookupFailure(err)
-	}
-	if transfer.State == "canceled" {
-		return store.FileTransfer{}, &Error{Code: Canceled}
-	}
-	if offset != transfer.CommittedOffset {
-		return transfer, &Error{Code: OffsetConflict}
 	}
 	if err := file.Truncate(offset); err != nil {
 		return transfer, storageFailure(err)
@@ -382,7 +383,7 @@ var checkpointInterval = 15 * time.Second
 // HTTP client) gets ResourceLimit instead of waiting forever.
 var slotWait = 30 * time.Second
 
-func (s *Service) acquire(ctx context.Context) error {
+func (s *Service) acquire(ctx context.Context, canceled <-chan struct{}) error {
 	deadline := time.Now().Add(slotWait)
 	for {
 		s.slotMu.Lock()
@@ -401,6 +402,9 @@ func (s *Service) acquire(ctx context.Context) error {
 		case <-ctx.Done():
 			timer.Stop()
 			return ctx.Err()
+		case <-canceled:
+			timer.Stop()
+			return &Error{Code: Canceled}
 		case <-timer.C:
 		}
 	}

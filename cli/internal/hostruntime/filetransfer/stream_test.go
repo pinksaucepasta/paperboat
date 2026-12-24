@@ -212,3 +212,67 @@ func TestSegmentOfTheNextGenerationWaitsForTheLastOne(t *testing.T) {
 		t.Fatalf("complete=%#v err=%v", done, err)
 	}
 }
+
+// The worker an update replaced still writes a file whose lease ran out: the next worker's cleanup leaves it alone.
+func TestCleanupOfTheNextGenerationLeavesAFileTheLastOneWrites(t *testing.T) {
+	old, durable, root := newService(t)
+	next, err := New(Config{Root: root, LocalMachineID: "machine_local", Store: durable, Now: func() time.Time { return old.config.Now().Add(Retention) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := patternData(500)
+	created, err := old.Create(context.Background(), requestFor(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created[0].ID
+	cleaned := false
+	_, err = old.AppendSegment(context.Background(), id, 0, io.MultiReader(bytes.NewReader(data[:200]), readerFunc(func([]byte) (int, error) {
+		cleaned = true
+		if err := next.CleanupExpired(context.Background()); err != nil {
+			t.Errorf("cleanup: %v", err)
+		}
+		return 0, io.EOF
+	}), bytes.NewReader(data[200:])))
+	if err != nil || !cleaned {
+		t.Fatalf("append: %v, cleaned %v", err, cleaned)
+	}
+	if done, err := old.Complete(context.Background(), id); err != nil || done.State != "published" {
+		t.Fatalf("complete=%#v err=%v", done, err)
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// A stream that waits for its file holds no slot: with every slot but one waiting, an unrelated transfer still starts.
+func TestAWaitForTheLastGenerationHoldsNoSlot(t *testing.T) {
+	service, _, _ := newService(t)
+	created, err := service.Create(context.Background(), requestFor([]byte("x")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := openSpoolFile(service.partialPath(created[0].ID), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if locked, err := tryLockSpoolFile(file); err != nil || !locked {
+		t.Fatalf("lock: %v %v", locked, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() {
+		_, err := service.Append(ctx, created[0].ID, 0, bytes.NewReader([]byte("x")))
+		ended <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if active := service.ActiveCount(); active != 0 {
+		t.Errorf("a waiting stream holds %d slot", active)
+	}
+	cancel()
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Fatalf("append: %v", err)
+	}
+}

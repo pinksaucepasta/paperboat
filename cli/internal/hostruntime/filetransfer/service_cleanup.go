@@ -3,6 +3,7 @@ package filetransfer
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -23,6 +24,13 @@ func (s *Service) CleanupExpired(ctx context.Context) error {
 	}
 	var result error
 	expired := make([]store.FileTransfer, 0, len(transfers))
+	// Held until the records are expired: a writer that got its file in between would renew the lease of a deleted one.
+	var held []*os.File
+	defer func() {
+		for _, file := range held {
+			_ = file.Close()
+		}
+	}()
 	for _, transfer := range transfers {
 		batchLock := s.lock("batch:" + transfer.BatchID)
 		batchLock.Lock()
@@ -34,6 +42,17 @@ func (s *Service) CleanupExpired(ctx context.Context) error {
 		}
 		transferLock := s.lock(transfer.ID)
 		transferLock.Lock()
+		if file, openErr := openSpoolFile(s.partialPath(transfer.ID), true); openErr == nil {
+			locked, lockErr := tryLockSpoolFile(file)
+			if !locked { // the worker an update replaced still writes it; its next commit renews the lease
+				result = errors.Join(result, lockErr, file.Close())
+				s.cancels.Delete(transfer.ID)
+				transferLock.Unlock()
+				batchLock.Unlock()
+				continue
+			}
+			held = append(held, file)
+		}
 		current, getErr := s.config.Store.FileTransfer(ctx, transfer.ID)
 		if getErr != nil {
 			if errors.Is(getErr, store.ErrNotFound) {

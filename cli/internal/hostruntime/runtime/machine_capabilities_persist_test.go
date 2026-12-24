@@ -2,9 +2,11 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // F5-08 / F21-11: the last applied capability policy holds across a restart while Paperboat is
@@ -53,5 +55,43 @@ func TestMachineCapabilitiesPersistAcrossRestartForThisInstallationOnly(t *testi
 	broken.Persist(path, 4)
 	if broken.Enabled("terminal.v1") {
 		t.Fatal("an unreadable saved policy opened a gate")
+	}
+}
+
+// A service turned off while an update hands over closes what the retired worker still runs of it: that one no longer
+// reports to the server, so it follows what its successor saves, and never writes that file itself.
+func TestARetiredWorkerFollowsTheServicesItsSuccessorIsToldToTurnOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "machine-capabilities.json")
+	on := machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: machineCapabilitySelection{Exec: true, ManagedSSH: true, Files: true}}
+	closed := make(chan machineCapabilitySelection, 8)
+	old := newMachineCapabilityController(func(_ context.Context, _, next machineCapabilitySelection) error { closed <- next; return nil })
+	old.Persist(path, 4)
+	if err := old.Apply(t.Context(), on); err != nil {
+		t.Fatal(err)
+	}
+	<-closed
+	service := &runtimeObservationService{sender: &runtimeObservationSender{capabilitiesController: old}, timeout: time.Second}
+	loopEnded := make(chan struct{})
+	close(loopEnded)
+	service.cancel, service.done = func() {}, loopEnded
+	service.Retire(t.Context())
+
+	next := newMachineCapabilityController(func(context.Context, machineCapabilitySelection, machineCapabilitySelection) error {
+		return errors.New("the successor's own cleanup is not done yet")
+	})
+	next.Persist(path, 4)
+	off := on
+	off.Desired.Files, off.Desired.Exec = false, false
+	_ = next.Apply(t.Context(), off)
+	select {
+	case got := <-closed:
+		if got != off.Desired || old.Enabled("file-transfer.v1") || old.Enabled("exec.v1") || !old.Enabled("ssh.v1") {
+			t.Fatalf("the retired worker applied %+v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the retired worker kept services running that were turned off")
+	}
+	if err := service.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }
