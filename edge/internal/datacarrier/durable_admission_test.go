@@ -86,6 +86,22 @@ func TestDurableAdmissionRegistryBindsMachineKeyAndCarrierURN(t *testing.T) {
 	}
 }
 
+// The worker an update replaced opens new streams until its end, not after it.
+func TestDurableAdmissionServesUntilItsEnd(t *testing.T) {
+	registry := &DurableAdmissionRegistry{}
+	identity := testCarrierIdentity()
+	open := StreamOpen{AccountID: identity.AccountID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, Generation: identity.Generation, RouteID: "route_1"}
+	for _, test := range []struct {
+		until time.Time
+		want  error
+	}{{time.Time{}, nil}, {time.Now().Add(time.Minute), nil}, {time.Now().Add(-time.Second), ErrDurableAdmissionExpired}} {
+		registry.byID = map[string]durableAdmissionEntry{durableIdentityKey(identity): {identity: identity, byRoute: map[string]DurableAdmission{"route_1": {State: "active", ServesUntil: test.until}}}}
+		if err := registry.AuthorizeStream(t.Context(), identity, open); !errors.Is(err, test.want) {
+			t.Errorf("until %v: %v, want %v", test.until, err, test.want)
+		}
+	}
+}
+
 func TestDurableAdmissionRegistryKeepsLKGOnInvalidReplacement(t *testing.T) {
 	identity := testCarrierIdentity()
 	public := ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))

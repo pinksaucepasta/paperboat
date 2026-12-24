@@ -514,7 +514,8 @@ type RouteWorker struct {
 	canonicalAssignments           []control.RouteAssignment
 	canonicalPendingDetached       []control.RouteAssignment
 	canonicalPublicationPending    bool
-	canonicalReportedAt            time.Time // the last report of every served assignment (reportReady)
+	canonicalReportedAt            time.Time            // the last report of every served assignment (reportReady)
+	replacedUntil                  map[string]time.Time // when each replaced worker's grace ends, by assignment and session
 }
 
 // RouteCarrier is implemented by the edge's authenticated carrier registry.
@@ -963,8 +964,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 		// stream, otherwise a healthy carrier is incorrectly reported as missing
 		// during the first reconcile after a control update.
 		if probeCandidate && len(selectedAssignments) != 0 && (!w.canonicalPendingAdmissions || w.canonicalPendingAdmissionsHash != candidateHash) {
-			admissionAssignments := canonicalPendingAdmissionAssignments(selectedAssignments, w.canonicalAssignments, desired)
-			admissions, admissionErr := CanonicalDurableAdmissions(admissionAssignments)
+			admissions, admissionErr := w.pendingAdmissions(selectedAssignments, w.canonicalAssignments, desired)
 			if admissionErr != nil {
 				return admissionErr
 			}
@@ -1045,8 +1045,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			// design. A new pending set is installed only when the previous one has
 			// not yet crossed that fence.
 			if len(selectedAssignments) != 0 && !w.canonicalPendingAdmissions {
-				admissionAssignments := canonicalPendingAdmissionAssignments(selectedAssignments, w.canonicalAssignments, desired)
-				admissions, admissionErr := CanonicalDurableAdmissions(admissionAssignments)
+				admissions, admissionErr := w.pendingAdmissions(selectedAssignments, w.canonicalAssignments, desired)
 				if admissionErr != nil {
 					return admissionErr
 				}
@@ -1082,11 +1081,10 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			// Promotion is now complete. Retire the prior admission so future
 			// requests cannot select the drained connector, while streams that
 			// were already established continue under their stream lifetime.
-			admissionAssignments := activeAssignments
+			activeAdmissions, activeAdmissionErr := CanonicalDurableAdmissions(activeAssignments)
 			if len(probeFailures) != 0 {
-				admissionAssignments = canonicalPendingAdmissionAssignments(selectedAssignments, activeAssignments, desired)
+				activeAdmissions, activeAdmissionErr = w.pendingAdmissions(selectedAssignments, activeAssignments, desired)
 			}
-			activeAdmissions, activeAdmissionErr := CanonicalDurableAdmissions(admissionAssignments)
 			if activeAdmissionErr != nil {
 				return activeAdmissionErr
 			}
@@ -1113,15 +1111,13 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			}
 		}
 		if !changed {
-			admissionAssignments := activeAssignments
 			if len(probeFailures) != 0 {
 				// Keep both the LKG and any staged candidate while a failed tunnel
 				// is retried. Its route is not in the active matcher until it is
 				// ready, but dropping the candidate here loses the durable retry
 				// context and can make an LKG replacement fail closed.
-				admissionAssignments = canonicalPendingAdmissionAssignments(selectedAssignments, w.canonicalAssignments, desired)
 				if !w.canonicalPendingAdmissions {
-					admissions, admissionErr := CanonicalDurableAdmissions(admissionAssignments)
+					admissions, admissionErr := w.pendingAdmissions(selectedAssignments, w.canonicalAssignments, desired)
 					if admissionErr != nil {
 						return admissionErr
 					}
@@ -1133,7 +1129,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 				}
 			}
 			if len(probeFailures) == 0 {
-				admissions, admissionErr := CanonicalDurableAdmissions(admissionAssignments)
+				admissions, admissionErr := CanonicalDurableAdmissions(activeAssignments)
 				if admissionErr != nil {
 					return admissionErr
 				}
@@ -1609,10 +1605,42 @@ func canonicalPendingAdmissionAssignments(candidate, previous, desired []control
 	return result
 }
 
-// replacedWorker reports whether next is previous's assignment moved to another worker of the same machine (pb update):
+// replacedWorkerGrace is how long the worker an update replaced gets new streams next to its successor, from when the edge
+// first saw both. The server authorizes its carrier as long (runtimeattachment.previousCarrierGrace).
+const replacedWorkerGrace = 30 * time.Second
+
+// pendingAdmissions admits the candidates and the previous assignments still needed next to them; a replaced worker's
+// only until its grace ends, however often the candidate is retried.
+func (w *RouteWorker) pendingAdmissions(candidate, previous, desired []control.RouteAssignment) ([]datacarrier.DurableAdmission, error) {
+	admissions, err := CanonicalDurableAdmissions(canonicalPendingAdmissionAssignments(candidate, previous, desired))
+	if err != nil {
+		return nil, err
+	}
+	successor := make(map[string]string, len(candidate))
+	for _, assignment := range candidate {
+		successor[assignment.AssignmentID] = assignment.ConnectorSessionID
+	}
+	until := make(map[string]time.Time)
+	for i := range admissions {
+		admission := &admissions[i]
+		if session, ok := successor[admission.AssignmentID]; !ok || session == admission.Identity.SessionID {
+			continue
+		}
+		key := admission.AssignmentID + "\x00" + admission.Identity.SessionID
+		if admission.ServesUntil = w.replacedUntil[key]; admission.ServesUntil.IsZero() {
+			admission.ServesUntil = time.Now().Add(replacedWorkerGrace)
+		}
+		until[key] = admission.ServesUntil
+	}
+	w.replacedUntil = until
+	return admissions, nil
+}
+
+// replacedWorker reports whether next is previous's assignment moved to a newer worker of the same machine (pb update):
 // a tunnel's assignment keeps its id then, and only the carrier's session tells the two apart.
 func replacedWorker(previous, next control.RouteAssignment) bool {
 	return previous.AccountID == next.AccountID && previous.HostID == next.HostID && previous.TunnelID == next.TunnelID &&
+		previous.RouteID == next.RouteID && previous.AssignmentGeneration < next.AssignmentGeneration &&
 		previous.MachineIdentityPublicKey == next.MachineIdentityPublicKey &&
 		previous.AccessMode == next.AccessMode && previous.ViewerPolicyGeneration == next.ViewerPolicyGeneration &&
 		previous.ConnectorSessionID != next.ConnectorSessionID
@@ -2079,8 +2107,7 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 	if err := w.Registry.MarkGenerationReady(generation); err != nil {
 		return err
 	}
-	admissionAssignments := canonicalPendingAdmissionAssignments(selected, remaining, desired)
-	admissions, err := CanonicalDurableAdmissions(admissionAssignments)
+	admissions, err := w.pendingAdmissions(selected, remaining, desired)
 	if err != nil {
 		return err
 	}

@@ -416,6 +416,9 @@ func TestDurableRequestsWaitForTheNextWorkerToConfirmTheRoute(t *testing.T) {
 	if entries, err := registry.entriesFor(rule, "request_before"); err != nil || len(entries) != 1 || entries[0].server != old {
 		t.Fatalf("carriers before the confirmation = %d (%v), want only the old worker's", len(entries), err)
 	}
+	if entries, err := registry.entriesFor(nextRule, "request_promoted"); err != nil || len(entries) != 1 || entries[0].server != next {
+		t.Fatalf("carriers once the next worker's rule is active = %d (%v), want only the next worker's", len(entries), err)
+	}
 
 	_ = old.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

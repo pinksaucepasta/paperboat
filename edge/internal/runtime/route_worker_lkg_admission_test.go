@@ -150,6 +150,7 @@ func TestRouteWorkerKeepsTheOldWorkersAdmissionUntilTheNextServes(t *testing.T) 
 
 	source.snapshot.Routes = []control.RouteAssignment{next}
 	readyErr = errors.New("the next worker does not serve the route yet")
+	var end time.Time
 	for range 2 { // the retry replays the older generation, which the admission fence allows for a held row only
 		if err := worker.reconcile(context.Background()); !errors.Is(err, readyErr) {
 			t.Fatalf("reconcile = %v, want %v", err, readyErr)
@@ -157,6 +158,19 @@ func TestRouteWorkerKeepsTheOldWorkersAdmissionUntilTheNextServes(t *testing.T) 
 		if held := sessions(); len(held) != 2 || !held[old.ConnectorSessionID] || !held[next.ConnectorSessionID] {
 			t.Fatalf("admitted sessions while the next worker starts = %v, want the old and the next", held)
 		}
+		for _, admission := range durable.Snapshot() {
+			switch until := admission.ServesUntil; {
+			case admission.Identity.SessionID == next.ConnectorSessionID:
+				if !until.IsZero() {
+					t.Fatal("the next worker's admission ends")
+				}
+			case until.IsZero() || time.Until(until) > replacedWorkerGrace || !end.IsZero() && !until.Equal(end):
+				t.Fatalf("the replaced worker is admitted until %v (first %v), want one fixed end", until, end)
+			default:
+				end = until
+			}
+		}
+		worker.canonicalPendingAdmissions = false // the next retry installs the set again
 	}
 	readyErr = nil
 	if err := worker.reconcile(context.Background()); err != nil {
@@ -173,6 +187,7 @@ func TestReplacedWorkerIsTheSameMachineWithTheSameAccess(t *testing.T) {
 	old := durableWorkerAssignment(publicKey, thumbprint, "route_update", "epa_route_update", route.TunnelHTTPSWSS)
 	next := old
 	next.ConnectorSessionID = "session_next_worker"
+	next.AssignmentGeneration++
 	if !replacedWorker(old, next) {
 		t.Fatal("the next worker of the same machine is not recognized")
 	}
@@ -183,6 +198,8 @@ func TestReplacedWorkerIsTheSameMachineWithTheSameAccess(t *testing.T) {
 		"audience": func(a *control.RouteAssignment) { a.AccessMode = "other" },
 		"policy":   func(a *control.RouteAssignment) { a.ViewerPolicyGeneration++ },
 		"session":  func(a *control.RouteAssignment) { a.ConnectorSessionID = old.ConnectorSessionID },
+		"route":    func(a *control.RouteAssignment) { a.RouteID = "route_other" },
+		"older":    func(a *control.RouteAssignment) { a.AssignmentGeneration = old.AssignmentGeneration },
 	} {
 		changed := next
 		change(&changed)

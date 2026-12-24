@@ -40,6 +40,8 @@ type DurableAdmission struct {
 	MachineIdentityThumbprint string
 	State                     string
 	ExpiresAt                 time.Time
+	// ServesUntil ends new streams of a worker that another one of the same machine replaced; zero is no end.
+	ServesUntil time.Time
 }
 
 func (a DurableAdmission) Validate(nodeID, processEpoch string, now time.Time) error {
@@ -396,7 +398,9 @@ func (r *DurableAdmissionRegistry) AuthorizeStream(ctx context.Context, identity
 	if admission.State != "staged" && admission.State != "active" {
 		return ErrDurableAdmissionMissing
 	}
-
+	if !admission.ServesUntil.IsZero() && !time.Now().Before(admission.ServesUntil) {
+		return ErrDurableAdmissionExpired
+	}
 	return nil
 }
 

@@ -348,7 +348,7 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 		if !carrierForRoute(entry, rule) {
 			continue
 		}
-		if !readyRouteReplica(entry, rule) || unconfirmedSuccessor(entry, rule) {
+		if !readyRouteReplica(entry, rule) || unconfirmedSuccessor(entry, rule) || replacedCarrier(entry, rule) {
 			continue
 		}
 		eligible = append(eligible, entry)
@@ -382,16 +382,29 @@ func unconfirmedSuccessor(entry *dataCarrierRouteEntry, rule route.RouteRule) bo
 		entry.confirmed[routeID] != binding.AssignmentGeneration
 }
 
-// confirm records that the machine behind rule's own carrier serves the route.
-func (r *DataCarrierRouteRegistry) confirm(rule route.RouteRule) {
+// replacedCarrier reports a carrier of the worker that rule's own one replaced: its requests are the successor's now.
+func replacedCarrier(entry *dataCarrierRouteEntry, rule route.RouteRule) bool {
+	binding, ok := replicaRouteBinding(entry.state.RouteBindings, carrierRouteID(rule))
+	return ok && binding.AssignmentID == rule.AssignmentID && binding.AssignmentGeneration < rule.AssignmentGeneration &&
+		entry.identity.SessionID != rule.ConnectorSessionID
+}
+
+// confirm records whether the machine behind rule's own carrier serves the route.
+func (r *DataCarrierRouteRegistry) confirm(rule route.RouteRule, serves bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if entry := r.byKey[carrierRouteIdentityKey(assignedCarrier(rule))]; entry != nil {
-		if entry.confirmed == nil {
-			entry.confirmed = make(map[string]uint64)
-		}
-		entry.confirmed[carrierRouteID(rule)] = rule.AssignmentGeneration
+	entry := r.byKey[carrierRouteIdentityKey(assignedCarrier(rule))]
+	if entry == nil {
+		return
 	}
+	if !serves {
+		delete(entry.confirmed, carrierRouteID(rule))
+		return
+	}
+	if entry.confirmed == nil {
+		entry.confirmed = make(map[string]uint64)
+	}
+	entry.confirmed[carrierRouteID(rule)] = rule.AssignmentGeneration
 }
 
 // assignedCarrier is the carrier a rule's assignment names.
@@ -514,10 +527,10 @@ func (r *DataCarrierRouteRegistry) ProbeRoutes(ctx context.Context, rules []rout
 			}
 		}
 		cancel()
+		r.confirm(rule, err == nil)
 		if err != nil {
 			return err
 		}
-		r.confirm(rule)
 	}
 	return nil
 }
