@@ -25,14 +25,17 @@ import (
 // release build's (shared/tufroot, shared/releaseindex). Prior art: tailscale clientupdate/distsign/distsign_test.go
 // (newTestServer: freshly generated root keys sign a local package server, and the real client verifies against them).
 //
-// FROM and TO are official builds of HEAD (automatic updates are on only for official builds) at the two p3Versions; only TO is published.
+// FROM and TO are official builds of HEAD (automatic updates are on only for official builds) at the two p3Versions; only TO is published,
+// and it is the version the server names (startServer).
 
 const p3Repository = "pinksaucepasta/paperboat"
 
 func p3Versions() (from, to string) {
-	day := time.Now().UTC().Format("2006.01.02")
-	return day + ".1", day + ".2"
+	return p3Day + ".1", p3Day + ".2"
 }
+
+// p3Day is read once: the server is started with TO before the builds are made, maybe across midnight.
+var p3Day = time.Now().UTC().Format("2006.01.02")
 
 // p3 holds the run's P3 channel: the builds' paths and what verifies a cell.
 type p3Channel struct {

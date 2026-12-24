@@ -345,7 +345,11 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, err
 	}
-	client, err := control.NewHTTPClient(control.HTTPConfig{Maintenance: maintenanceMode, CarrierTunnelHost: tunnelHost, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: reporter.ControlFailure, ControlRecovered: reporter.ControlRecovered})
+	localHTTPS, err := edgehttp.ParseLocalHTTPS(os.Getenv(edgeports.LocalHTTPSEnv))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", edgeports.LocalHTTPSEnv, err)
+	}
+	client, err := control.NewHTTPClient(control.HTTPConfig{Dial: localHTTPS.Dial, Maintenance: maintenanceMode, CarrierTunnelHost: tunnelHost, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: reporter.ControlFailure, ControlRecovered: reporter.ControlRecovered})
 	if err != nil {
 		return nil, fmt.Errorf("create control client: %w", err)
 	}
@@ -569,7 +573,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return false
 	}
-	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Maintenance: maintenanceMode, Entry: ingressAuthority.Entry, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
+	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Local: localHTTPS, Maintenance: maintenanceMode, Entry: ingressAuthority.Entry, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
 		return previewRoutes.Moved(host) || runtimeRoutes.Moved(host) || durableRoutes.Moved(host, canonicalRoutes)
 	}, OnFailure: reportPublicTCPFailure(reporter), PreviewHTTPSAuthority: func(ctx context.Context, host string) error {
 		return previewHTTPSMatcher.AuthorizePublicHTTPS(ctx, host, publicPreviewAuthority)

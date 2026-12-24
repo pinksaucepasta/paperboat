@@ -55,7 +55,9 @@ END $$;
 -- judged. They are already in the hour, day and traffic sums, so those triggers skip them. The caller holds the machine's lock.
 -- A report the replaced server took again during the rollout is a row already (746's forward trigger); that later one stays.
 -- +goose StatementBegin
-CREATE FUNCTION paperboat.unpack_bandwidth(machine text,minutes timestamptz[]) RETURNS void LANGUAGE sql SET paperboat.unpacking TO 'on' AS $$
+CREATE FUNCTION paperboat.unpack_bandwidth(machine text,minutes timestamptz[]) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+ PERFORM set_config('paperboat.unpacking','on',true); -- not SET on the function: only a superuser may create that
  WITH packed AS (
   DELETE FROM paperboat.bandwidth_packed WHERE machine_hash=hashtextextended(machine,0) AND bucket_start IN (
    SELECT date_trunc('hour',(minute+span) AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' FROM unnest(minutes) minute, (VALUES (interval '0'),(interval '1 minute')) v(span))
@@ -63,8 +65,9 @@ CREATE FUNCTION paperboat.unpack_bandwidth(machine text,minutes timestamptz[]) R
  ) INSERT INTO paperboat.bandwidth_events(operation,path_id,workspace_hash,machine_hash,upload_bytes,download_bytes,interval_start,interval_end)
  SELECT r.operation,b.path_id,b.workspace_hash,b.machine_hash,r.upload_bytes,r.download_bytes,r.interval_start,r.interval_end
  FROM packed b CROSS JOIN LATERAL unnest(b.operations,b.uploads,b.downloads,b.starts,b.ends) r(operation,upload_bytes,download_bytes,interval_start,interval_end)
- ON CONFLICT(operation) DO NOTHING
-$$;
+ ON CONFLICT(operation) DO NOTHING;
+ PERFORM set_config('paperboat.unpacking','',true);
+END $$;
 -- +goose StatementEnd
 
 DROP TRIGGER bandwidth_hourly_insert ON paperboat.bandwidth_events;

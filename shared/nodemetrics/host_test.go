@@ -32,10 +32,10 @@ func TestHostCPUIsTheChangeSinceThePreviousSample(t *testing.T) {
 }
 
 func TestHostMemoryFilesAndMounts(t *testing.T) {
-	if got, err := parseMemory("MemTotal:  1000 kB\nMemFree: 10 kB\nMemAvailable:  250 kB\n"); err != nil || got != 75 {
-		t.Fatalf("memory = %d, %v", got, err)
+	if used, total, err := parseMemory("MemTotal:  1000 kB\nMemFree: 10 kB\nMemAvailable:  250 kB\n"); err != nil || used != 750*1024 || total != 1000*1024 {
+		t.Fatalf("memory = %d of %d, %v", used, total, err)
 	}
-	if _, err := parseMemory("nothing"); err == nil {
+	if _, _, err := parseMemory("nothing"); err == nil {
 		t.Fatal("empty meminfo accepted")
 	}
 	if got, err := parseFiles("500\t0\t1000\n"); err != nil || got != 50 {

@@ -16,7 +16,7 @@ func drainAndMove(ctx context.Context, tx *db.Tx, node string) error {
 	if err := nodedrain.Begin(ctx, tx, node, true); err != nil {
 		return err
 	}
-	return repinPlacementsOffNode(ctx, tx, node)
+	return repinPlacements(ctx, tx, node, nil)
 }
 
 // changeNodeState changes the node of the actor's own installation id, with the authorization of RemoveScoped. It refuses a managed node
