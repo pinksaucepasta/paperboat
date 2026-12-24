@@ -5,6 +5,10 @@ import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/ui/format.dart';
 import 'package:paperboat/ui/services_list.dart';
 
+import 'package:paperboat/widgets/copy.dart';
+import 'package:paperboat/widgets/nav_row.dart';
+
+
 import 'fake_core.dart';
 import 'harness.dart';
 
@@ -50,49 +54,9 @@ Machine publisher({bool canManage = true, bool online = true}) =>
     });
 
 void main() {
-  testWidgets('a machine lists what it publishes, one tap from its address', (
-    tester,
-  ) async {
-    final core = FakeCore()..wake = {'s1': const WakeStatus(mac: _mac)};
-    await pumpApp(tester, core);
-    final navigator = tester.state<NavigatorState>(
-      find.byType(Navigator).first,
-    );
-    navigator.push(
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(body: ServicesList(machine: publisher())),
-      ),
-    );
-    await settle(tester);
-    expect(find.text('100.127.128.5'), findsOneWidget);
-    expect(find.text('100.127.128.6'), findsOneWidget);
-    expect(find.text('127.100.128.5'), findsOneWidget);
-    expect(find.text('127.100.0.5:19132'), findsOneWidget);
-
-    await tester.tap(find.text('100.127.0.5:19132'));
-    await settle(tester);
-    expect(find.text('Phone IP copied'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('127.100.128.5'));
-    await tester.tap(find.text('127.100.128.5'));
-    await settle(tester);
-    expect(find.text('Computer IP copied'), findsOneWidget);
-
-    await tester.ensureVisible(find.byTooltip('Open printer in browser'));
-    await tester.tap(find.byTooltip('Open printer in browser'));
-    await settle(tester);
-    expect(
-      core.calls,
-      contains('browser.open https://printer.nas.example.test'),
-    );
-    // A subnet's host is reached by its address; it has no page or packet of its own.
-    expect(find.byTooltip('Open 192.168.1.50 in browser'), findsNothing);
-    expect(find.text('Wake'), findsOneWidget);
-  });
-
-  Future<FakeCore> wakeRow(
-    WidgetTester tester,
-    WakeStatus status, {
+  Future<FakeCore> openList(
+    WidgetTester tester, {
+    WakeStatus status = const WakeStatus(mac: _mac),
     bool online = true,
   }) async {
     final core = FakeCore()..wake = {'s1': status};
@@ -109,57 +73,112 @@ void main() {
     return core;
   }
 
-  bool enabled(WidgetTester tester, String label) =>
-      tester
-          .widget<OutlinedButton>(
-            find.ancestor(
-              of: find.text(label),
-              matching: find.bySubtype<OutlinedButton>(),
-            ),
-          )
-          .onPressed !=
-      null;
+  Future<void> open(WidgetTester tester, String row) async {
+    await reach(tester, find.text(row));
+    await tester.tap(find.text(row));
+    await settle(tester);
+  }
 
-  const caveat =
-      'Works only if Wake-on-LAN is on in the device’s settings, usually over a cable.';
+  /// The sheet is a lazy list: scrolls it until [finder] is built.
+  Future<void> inSheet(WidgetTester tester, Finder finder) async {
+    await reach(tester, finder, within: find.byType(BottomSheet));
+    await settle(tester);
+  }
+
+  testWidgets('the list is rows only: name, address and ports, a chevron', (
+    tester,
+  ) async {
+    await openList(tester);
+    expect(find.text('192.168.1.20 · port 80'), findsOneWidget);
+    expect(find.text('nas.example.test · port 19132'), findsNothing);
+    expect(find.text('Port 19132'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right), findsWidgets);
+    expect(find.byType(CopyRow), findsNothing);
+    expect(find.byType(OutlinedButton), findsNothing);
+    expect(find.text('Wake'), findsNothing);
+    expect(find.textContaining('Wake-on-LAN'), findsNothing);
+    // Nothing is known of the device's state until a wake.
+    expect(find.text('On'), findsNothing);
+    expect(find.text('Offline'), findsNothing);
+  });
+
+  testWidgets('a tap opens the details, with each address to copy', (
+    tester,
+  ) async {
+    final core = await openList(tester);
+    await open(tester, 'printer');
+    expect(copyRow('printer.nas.example.test'), findsOneWidget);
+    await inSheet(tester, copyRow('100.127.128.5'));
+    await tester.tap(find.text('100.127.128.5'));
+    await settle(tester);
+    expect(find.text('Phone IP copied'), findsOneWidget);
+    await inSheet(tester, find.text(_mac));
+    expect(find.text('Network card'), findsOneWidget);
+    await inSheet(tester, find.text('Open in browser'));
+    await tester.tap(find.text('Open in browser'));
+    await settle(tester);
+    expect(
+      core.calls,
+      contains('browser.open https://printer.nas.example.test'),
+    );
+  });
+
+  testWidgets('a UDP port and a subnet host have no actions', (tester) async {
+    await openList(tester);
+    await open(tester, '192.168.1.50');
+    expect(copyRow('100.127.128.6'), findsOneWidget);
+    expect(find.text('Open in browser'), findsNothing);
+    expect(find.text('Wake'), findsNothing);
+  });
+
+  bool enabled(WidgetTester tester) =>
+      tester.widget<NavRow>(find.widgetWithText(NavRow, 'Wake')).onTap != null;
+
+  const caveat = 'Needs Wake-on-LAN on in the device, usually over a cable.';
 
   testWidgets('Wake asks once, checks, and says the device is on', (
     tester,
   ) async {
-    final core = await wakeRow(tester, const WakeStatus(mac: _mac));
-    expect(find.text(caveat), findsNothing);
+    final core = await openList(tester);
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('Wake'));
+    expect(find.text(caveat), findsOneWidget);
     core.wake = {'s1': const WakeStatus(mac: _mac, state: 'waiting')};
-    await tester.ensureVisible(find.text('Wake'));
     await tester.tap(find.text('Wake'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(core.calls, contains('service.wake s1'));
     expect(find.byType(Dialog), findsNothing);
-    expect(find.text('Checking for printer…'), findsOneWidget);
-    expect(find.text(caveat), findsOneWidget);
-    expect(enabled(tester, 'Waking…'), isFalse);
+    expect(find.text('Checking, up to 2 minutes'), findsOneWidget);
+    expect(enabled(tester), isFalse);
 
     core.wake = {'s1': const WakeStatus(mac: _mac, state: 'on')};
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
     expect(find.text('printer is on.'), findsOneWidget);
-    expect(enabled(tester, 'Wake'), isTrue);
+    expect(enabled(tester), isTrue);
     final reads = core.calls.length;
     await tester.pump(const Duration(seconds: 10));
     expect(core.calls.length, reads);
   });
 
-  testWidgets('a device that did not wake lists the usual reasons', (
+  testWidgets('after a failed wake the reasons are under the row', (
     tester,
   ) async {
-    await wakeRow(tester, const WakeStatus(mac: _mac, state: 'no_answer'));
+    await openList(
+      tester,
+      status: const WakeStatus(mac: _mac, state: 'no_answer'),
+    );
+    expect(find.text('Offline'), findsOneWidget);
+    expect(find.textContaining('did not wake up'), findsNothing);
+    await open(tester, 'printer');
+    await inSheet(
+      tester,
+      find.text('It was unplugged or has no standby power.'),
+    );
     expect(find.text('printer did not wake up.'), findsOneWidget);
     expect(
       find.text('It is on Wi-Fi; most devices only wake by cable.'),
-      findsOneWidget,
-    );
-    expect(
-      find.text('It was unplugged or has no standby power.'),
       findsOneWidget,
     );
     expect(
@@ -169,50 +188,41 @@ void main() {
   });
 
   testWidgets('a packet that was not sent says why', (tester) async {
-    await wakeRow(
+    await openList(
       tester,
-      const WakeStatus(mac: _mac, state: 'not_sent', error: 'No such network.'),
+      status: const WakeStatus(
+        mac: _mac,
+        state: 'not_sent',
+        error: 'No such network.',
+      ),
     );
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('No such network.'));
     expect(find.text('nas could not send the wake packet.'), findsOneWidget);
-    expect(find.text('No such network.'), findsOneWidget);
   });
 
-  testWidgets('Wake is off while the sharing machine is offline', (
-    tester,
-  ) async {
-    await wakeRow(
-      tester,
-      const WakeStatus(mac: _mac, state: 'on'),
-      online: false,
-    );
-    expect(enabled(tester, 'Wake'), isFalse);
-    expect(
-      find.text('nas is offline, so its services can’t be reached or woken.'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('so printer'), findsNothing);
-    expect(find.text('printer is on.'), findsNothing);
-    expect(find.text(caveat), findsNothing);
-  });
-
-  testWidgets('offline, a device with no known network card adds no line', (
-    tester,
-  ) async {
-    await wakeRow(tester, const WakeStatus(), online: false);
-    expect(find.textContaining('on once'), findsNothing);
-    expect(find.textContaining('is offline'), findsOneWidget);
+  testWidgets('offline, rows say Offline and Wake is off', (tester) async {
+    await openList(tester, online: false);
+    expect(find.text('Offline'), findsWidgets);
+    expect(find.textContaining('is offline'), findsNothing);
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('Wake'));
+    expect(find.text('nas is offline.'), findsOneWidget);
+    expect(enabled(tester), isFalse);
   });
 
   testWidgets('a device whose network card is unknown says what to do', (
     tester,
   ) async {
-    await wakeRow(tester, const WakeStatus());
+    await openList(tester, status: const WakeStatus());
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('Wake'));
     expect(
       find.text('Turn printer on once so nas can learn how to wake it.'),
       findsOneWidget,
     );
-    expect(find.text('Wake'), findsNothing);
-    expect(find.text(caveat), findsNothing);
+    expect(enabled(tester), isFalse);
+    expect(find.text('Network card'), findsNothing);
   });
 
   Future<FakeCore> openServices(
@@ -257,11 +267,17 @@ void main() {
         {'name': 'jellyfin', 'port': 8096, 'host': 'jellyfin.nas.example.test'},
       ],
     });
-    expect(find.text('port 8096'), findsOneWidget);
+    expect(find.text('jellyfin.nas.example.test · port 8096'), findsOneWidget);
     await tester.tap(find.text('jellyfin'));
     await settle(tester);
-    expect(find.text('Address of jellyfin copied'), findsOneWidget);
-    await tester.tap(find.byTooltip('Open jellyfin in browser'));
+    expect(copyRow('jellyfin.nas.example.test'), findsOneWidget);
+    await reach(
+      tester,
+      find.text('Open in browser'),
+      within: find.byType(BottomSheet),
+    );
+    await settle(tester);
+    await tester.tap(find.text('Open in browser'));
     await settle(tester);
     expect(core.calls.last, contains('://jellyfin.nas.example.test'));
   });
