@@ -5,61 +5,68 @@ import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/ui/format.dart';
 import 'package:paperboat/ui/services_list.dart';
 import 'package:paperboat/widgets/copy.dart';
-import 'package:paperboat/widgets/nav_row.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
 
 const _mac = '3c:5a:b4:12:9f:01';
 
-Machine publisher({bool canManage = true, bool online = true}) =>
-    Machine.fromJson({
-      'id': 'm1',
-      'alias': 'nas',
-      'online': online,
-      'state': 'online',
-      'canManage': canManage,
-      'address': '100.127.0.5',
-      'localAddress': '127.100.0.5',
-      'udpPorts': [53, 19132],
-      'lanServices': [
+Machine publisher({
+  bool canManage = true,
+  bool online = true,
+  String? printerHost = 'printer.nas.example.test',
+}) => Machine.fromJson({
+  'id': 'm1',
+  'alias': 'nas',
+  'online': online,
+  'state': 'online',
+  'canManage': canManage,
+  'address': '100.127.0.5',
+  'localAddress': '127.100.0.5',
+  'udpPorts': [53, 19132],
+  'lanServices': [
+    {
+      'id': 's1',
+      'name': 'printer',
+      'kind': 'host',
+      'target': '192.168.1.20',
+      'ports': '80',
+      'address': '100.127.128.5',
+      'localAddress': '127.100.128.5',
+      'host': ?printerHost,
+    },
+    {
+      'id': 's2',
+      'name': 'office',
+      'kind': 'subnet',
+      'target': '192.168.1.0/24',
+      'ports': '',
+      'hosts': [
         {
-          'id': 's1',
-          'name': 'printer',
-          'kind': 'host',
-          'target': '192.168.1.20',
-          'ports': '80',
-          'address': '100.127.128.5',
-          'localAddress': '127.100.128.5',
-          'host': 'printer.nas.example.test',
-        },
-        {
-          'id': 's2',
-          'name': 'office',
-          'kind': 'subnet',
-          'target': '192.168.1.0/24',
-          'ports': '',
-          'hosts': [
-            {
-              'name': '',
-              'target': '192.168.1.50',
-              'ports': '22',
-              'address': '100.127.128.6',
-            },
-          ],
+          'name': '',
+          'target': '192.168.1.50',
+          'ports': '22',
+          'address': '100.127.128.6',
         },
       ],
-    });
+    },
+  ],
+});
 
 void main() {
   Future<FakeCore> openList(
     WidgetTester tester, {
     WakeStatus status = const WakeStatus(mac: _mac),
     bool online = true,
+    String? printerHost = 'printer.nas.example.test',
   }) async {
     final core = FakeCore()..wake = {'s1': status};
     await pumpApp(tester, core);
-    final machine = publisher(canManage: false, online: online);
+    final machine = publisher(
+      canManage: false,
+      online: online,
+      printerHost: printerHost,
+    );
     tester
         .state<NavigatorState>(find.byType(Navigator).first)
         .push(
@@ -121,6 +128,39 @@ void main() {
     );
   });
 
+  testWidgets('two buttons side by side, or one across the sheet', (
+    tester,
+  ) async {
+    await openList(tester);
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('Wake'));
+    final browser = find.ancestor(
+      of: find.text('Open in browser'),
+      matching: find.byType(FilledButton),
+    );
+    final wake = find.ancestor(
+      of: find.text('Wake'),
+      matching: find.bySubtype<OutlinedButton>(),
+    );
+    expect(tester.getTopLeft(browser).dy, tester.getTopLeft(wake).dy);
+    expect(tester.getSize(browser).width, tester.getSize(wake).width);
+  });
+
+  testWidgets('Wake alone is filled and takes the width', (tester) async {
+    await openList(tester, printerHost: null);
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('Wake'));
+    expect(find.text('Open in browser'), findsNothing);
+    final wake = find.ancestor(
+      of: find.text('Wake'),
+      matching: find.byType(FilledButton),
+    );
+    expect(
+      tester.getSize(wake).width,
+      tester.getSize(find.byType(BottomSheet)).width - 32,
+    );
+  });
+
   testWidgets('a UDP port and a subnet host have no actions', (tester) async {
     await openList(tester);
     await open(tester, '192.168.1.50');
@@ -129,10 +169,15 @@ void main() {
     expect(find.text('Wake'), findsNothing);
   });
 
-  bool enabled(WidgetTester tester) =>
-      tester.widget<NavRow>(find.widgetWithText(NavRow, 'Wake')).onTap != null;
+  T button<T extends ButtonStyleButton>(WidgetTester tester, String label) =>
+      tester.widget<T>(
+        find.ancestor(of: find.text(label), matching: find.bySubtype<T>()),
+      );
 
-  const caveat = 'Needs Wake-on-LAN on in the device, usually over a cable.';
+  bool enabled(WidgetTester tester, [String label = 'Wake']) =>
+      button<ButtonStyleButton>(tester, label).onPressed != null;
+
+  const caveat = 'Only works if Wake-on-LAN is on.';
 
   testWidgets('Wake asks once, checks, and says the device is on', (
     tester,
@@ -148,7 +193,8 @@ void main() {
     expect(core.calls, contains('service.wake s1'));
     expect(find.byType(Dialog), findsNothing);
     expect(find.text('Checking, up to 2 minutes'), findsOneWidget);
-    expect(enabled(tester), isFalse);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(enabled(tester, 'Waking'), isFalse);
 
     core.wake = {'s1': const WakeStatus(mac: _mac, state: 'on')};
     await tester.pump(const Duration(seconds: 2));
@@ -215,10 +261,7 @@ void main() {
     await openList(tester, status: const WakeStatus());
     await open(tester, 'printer');
     await inSheet(tester, find.text('Wake'));
-    expect(
-      find.text('Turn printer on once so nas can learn how to wake it.'),
-      findsOneWidget,
-    );
+    expect(find.text('Turn it on once so it can be woken.'), findsOneWidget);
     expect(enabled(tester), isFalse);
     expect(find.text('Network card'), findsNothing);
   });
