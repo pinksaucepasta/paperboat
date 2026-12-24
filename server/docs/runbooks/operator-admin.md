@@ -118,7 +118,7 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
   (comma-separated; `machine` is every `machine.…`), `about` (an account, team, machine, or anything an event names),
   `result`, `since`, `until` (RFC 3339); `after` is the last page's `next_after`. `/v1/admin/audit/export` takes the
   same filters and `format=csv|jsonl`. `customer_record.opened` is left out unless `action` asks for it.
-- `/v1/admin/analytics/status` and `/overview?days=7|30|90` (admin): product
+- `/v1/admin/analytics/site` and `/console`, both with `?days=7|30|90` (admin): product
   analytics read from PostHog's Query API by the server (visits, page views,
   console users, funnel, top pages, referrers, countries, devices). Aggregates
   only, cached for ten minutes. Configure `PAPERBOAT_POSTHOG_HOST` (https origin),

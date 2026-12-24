@@ -28,7 +28,6 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"GET", "/v1/machines/m1/discovered", false},
 		{"GET", "/v1/machines/m1/update-status", true},
 		{"GET", "/v1/e2ee/pending-endpoints", true}, // pb asks with every refresh; the answer is empty
-		{"POST", "/v1/e2ee/endpoint-requests", false},
 		{"GET", "/v1/machines/running-counts", false},
 		{"GET", "/v1/machines/overview", false},
 		{"GET", "/v1/machines/update-summary", false},

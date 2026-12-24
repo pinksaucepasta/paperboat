@@ -15486,6 +15486,11 @@
             "type": "string",
             "description": "What they are called; empty when they gave no name."
           },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Only in the answer to a resend on a server without mail: the link to send by hand. Shown once."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -35355,44 +35360,6 @@
         "description": "Finishes a connection this browser started in the console or approved for pb: the state must match its cookie. An empty code reports that the person declined on GitHub."
       }
     },
-    "/v1/github/config-repositories/provision": {
-      "post": {
-        "summary": "Provision private config repo",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Config repo metadata.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "post_v1_github_config_repositories_provision",
-        "description": "On the GitHub account connected first."
-      }
-    },
     "/v1/operations/{operation_id}": {
       "parameters": [
         {
@@ -39337,87 +39304,6 @@
         }
       }
     },
-    "/v1/e2ee/endpoint-requests": {
-      "post": {
-        "summary": "Request a CLI endpoint certificate for paired-machine approval",
-        "operationId": "post_v1_e2ee_endpoint_requests",
-        "security": [
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "operation_id",
-                  "endpoint_id",
-                  "generation",
-                  "quic_public_key"
-                ],
-                "properties": {
-                  "operation_id": {
-                    "type": "string",
-                    "minLength": 8,
-                    "maxLength": 128
-                  },
-                  "endpoint_id": {
-                    "type": "string",
-                    "maxLength": 128
-                  },
-                  "generation": {
-                    "const": 1
-                  },
-                  "quic_public_key": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z0-9_-]{43}$"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Pending CLI endpoint request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/e2ee/bootstrap": {
       "post": {
         "summary": "Create the immutable account E2EE root and first CLI endpoint certificate",
@@ -42227,135 +42113,6 @@
             }
           }
         ]
-      }
-    },
-    "/v1/teams/{team_id}/receipt-smtp": {
-      "parameters": [
-        {
-          "name": "team_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "get": {
-        "operationId": "get_team_receipt_smtp",
-        "summary": "Read owner/admin-visible team SMTP metadata without its password",
-        "responses": {
-          "200": {
-            "description": "SMTP metadata or Paperboat-delivery default."
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      },
-      "put": {
-        "operationId": "update_team_receipt_smtp",
-        "summary": "Configure encrypted team-owned SMTP for receipt notifications",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "host",
-                  "port",
-                  "username",
-                  "password",
-                  "from_address",
-                  "tls_mode",
-                  "generation"
-                ],
-                "properties": {
-                  "host": {
-                    "type": "string"
-                  },
-                  "port": {
-                    "enum": [
-                      465,
-                      587
-                    ]
-                  },
-                  "username": {
-                    "type": "string"
-                  },
-                  "password": {
-                    "type": "string",
-                    "writeOnly": true
-                  },
-                  "from_address": {
-                    "type": "string",
-                    "format": "email"
-                  },
-                  "tls_mode": {
-                    "enum": [
-                      "implicit",
-                      "starttls"
-                    ]
-                  },
-                  "generation": {
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Saved metadata; password is never returned."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      },
-      "delete": {
-        "operationId": "delete_team_receipt_smtp",
-        "summary": "Remove team SMTP and return to Paperboat email delivery",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "expected_generation"
-                ],
-                "properties": {
-                  "expected_generation": {
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Paperboat delivery restored."
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
       }
     },
     "/v1/team-inbox/policy": {
@@ -46678,7 +46435,8 @@
               "enum": [
                 "active",
                 "banned",
-                "deleted"
+                "deleted",
+                "password_only"
               ],
               "description": "Without it: everything that is not gone."
             }
@@ -55872,109 +55630,6 @@
         }
       }
     },
-    "/v1/config-sync/environments/{environment_id}/conflicts/{conflict_revision}/connection": {
-      "post": {
-        "operationId": "create_config_conflict_comparison_connection",
-        "summary": "Authorize encrypted full-content conflict comparison",
-        "security": [
-          {
-            "bearerAccess": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "environment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "conflict_revision",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Authorized resource result.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ConfigCompareNativeConnection"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Native CLI only: enrolled source machine and exact active client session. Assignment, path, conflict and managed revision are fenced. Contents use the native encrypted transport; this API does not store them.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "path": {
-                    "type": "string"
-                  },
-                  "expected_remote_revision": {
-                    "type": "string"
-                  },
-                  "source_machine_id": {
-                    "type": "string"
-                  },
-                  "cli_client_session_id": {
-                    "type": "string"
-                  },
-                  "assignment_version": {
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                },
-                "required": [
-                  "assignment_version",
-                  "path",
-                  "expected_remote_revision"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/environment/layers": {
       "get": {
         "operationId": "environment_layer_recipients",
@@ -57662,151 +57317,6 @@
           },
           "503": {
             "description": "runtime_readiness_unavailable: configuration/database unavailable; retry shortly."
-          }
-        }
-      }
-    },
-    "/v1/machines/pairings/reset": {
-      "post": {
-        "operationId": "post_v1_machines_pairings_reset",
-        "summary": "Atomically retire exact original machine identities before replacement pairing",
-        "description": "Authority is the fresh enrollment token original account, never a hostname or a soon-to-be-revoked CLI token. Retires all requested machines, aliases, seats, current sessions, access/refresh credentials and server-side authorities in one transaction. Returns an immutable retirement receipt bound to this enrollment generation, verifier and exact sorted request. Retry the same token/verifier/request after a lost response even after original token expiry; explicit cancellation/revocation still denies recovery. Follow-up pairing must use the same verifier and a currently valid enrollment token. A reset receipt does not renew token expiry or authorize new pairing. Client preserves local state until receipt is confirmed; it then follows normal pairing and identity-bound installation recovery. A new enrollment generation cannot read or reuse a prior generation receipt. Each resource requires proof by its stored old Ed25519 identity; account enrollment authority alone cannot substitute for possession of that identity.",
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "enrollment_token",
-                  "verifier",
-                  "platform",
-                  "architecture",
-                  "machines"
-                ],
-                "properties": {
-                  "enrollment_token": {
-                    "type": "string",
-                    "writeOnly": true
-                  },
-                  "verifier": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 256,
-                    "writeOnly": true
-                  },
-                  "platform": {
-                    "type": "string"
-                  },
-                  "architecture": {
-                    "type": "string"
-                  },
-                  "machines": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 16,
-                    "items": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "id",
-                        "public_identity_key",
-                        "installation_generation",
-                        "identity_signature"
-                      ],
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "maxLength": 256
-                        },
-                        "public_identity_key": {
-                          "type": "string"
-                        },
-                        "installation_generation": {
-                          "type": "integer",
-                          "minimum": 1
-                        },
-                        "identity_signature": {
-                          "type": "string",
-                          "description": "Unpadded base64url Ed25519 signature by this exact OLD machine identity key over UTF-8 lines (including final LF): paperboat.machine-reset/v1, lowercase hex SHA256(trimmed enrollment_token), lowercase hex SHA256(verifier), normalized platform, normalized architecture, exact id, exact public_identity_key, decimal installation_generation. No private key leaves the machine."
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Retired receipt; identical state on exact recovery. No credentials returned.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "state",
-                        "enrollment_id",
-                        "retired_machine_ids",
-                        "completed_at"
-                      ],
-                      "properties": {
-                        "state": {
-                          "type": "string",
-                          "enum": [
-                            "retired"
-                          ]
-                        },
-                        "enrollment_id": {
-                          "type": "string"
-                        },
-                        "retired_machine_ids": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "completed_at": {
-                          "type": "string",
-                          "format": "date-time"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "pairing_reset_invalid, enrollment_token_invalid or pairing_platform_unsupported.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "pairing_reset_denied: account, exact key/generation or current management authority mismatch."
-          },
-          "409": {
-            "description": "pairing_reset_conflict for changed protected request/verifier or non-fresh linked enrollment; enrollment_token_used for already-claimed enrollment."
-          },
-          "410": {
-            "description": "enrollment_token_expired for a reset not yet admitted."
-          },
-          "503": {
-            "description": "pairing_reset_unavailable: outcome uncertain; retain saved recovery state and retry identical request."
           }
         }
       }
@@ -66453,80 +65963,6 @@
         "description": "Every event of every workspace, newest first, in the shape the customers' logs have. Opening a customer's record is left out unless action asks for it. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md."
       }
     },
-    "/v1/admin/analytics/status": {
-      "get": {
-        "operationId": "get_v1_admin_analytics_status",
-        "summary": "Operator analytics status",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorAnalyticsStatus"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      }
-    },
     "/v1/operator/mfa/enroll": {
       "post": {
         "operationId": "operator_mfa_enroll",
@@ -71516,7 +70952,8 @@
                       "required": [
                         "rules",
                         "your_address",
-                        "mail"
+                        "mail",
+                        "password_only"
                       ],
                       "properties": {
                         "rules": {
@@ -71528,6 +70965,11 @@
                         },
                         "mail": {
                           "type": "boolean"
+                        },
+                        "password_only": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them."
                         }
                       }
                     }
@@ -71562,7 +71004,7 @@
       "put": {
         "operationId": "put_v1_admin_settings_sign_in",
         "summary": "Change the sign-in rules",
-        "description": "Error codes: would_lock_you_out, last_admin_sign_in, everyone_joins_team, range_is_everyone, team_not_found.",
+        "description": "Error codes: would_lock_you_out, connect_provider_first (turning passwords off needs a provider on the own account), everyone_joins_team, range_is_everyone, team_not_found.",
         "security": [
           {
             "operatorCookie": [],
@@ -71630,7 +71072,8 @@
                       "required": [
                         "rules",
                         "your_address",
-                        "mail"
+                        "mail",
+                        "password_only"
                       ],
                       "properties": {
                         "rules": {
@@ -71642,6 +71085,11 @@
                         },
                         "mail": {
                           "type": "boolean"
+                        },
+                        "password_only": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them."
                         }
                       }
                     }

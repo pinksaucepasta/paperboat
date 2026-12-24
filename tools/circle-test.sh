@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do
     --shard) [ $# -ge 2 ] || usage; shard=$2; shift 2 ;;
     --shards) [ $# -ge 2 ] || usage; shards=$2; shift 2 ;;
     -h | --help) usage ;;
-    shared | cli | relay | edge | helper | server | console | admin | smoke | policy | e2e | e2e-multi | release | skew | prepush) modules+=("$1"); shift ;;
+    shared | cli | relay | edge | helper | server | console | admin | smoke | policy | e2e | e2e-multi | core-web | release | skew | prepush) modules+=("$1"); shift ;;
     *) echo "circle-test: unknown argument '$1'" >&2; usage ;;
   esac
 done

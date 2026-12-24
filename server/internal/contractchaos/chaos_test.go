@@ -739,14 +739,6 @@ func decodeArray(t *testing.T, value any) []any {
 	return array
 }
 
-func objectField(object map[string]any, field string) (map[string]any, error) {
-	value, ok := object[field]
-	if !ok {
-		return nil, fmt.Errorf("missing object field %q", field)
-	}
-	return asObject(value)
-}
-
 func arrayField(object map[string]any, field string) ([]any, error) {
 	value, ok := object[field]
 	if !ok {
@@ -797,15 +789,6 @@ func cloneJSONValue(t *testing.T, value any) any {
 	cloned, err := decodeStrictJSON(data)
 	if err != nil {
 		t.Fatalf("decode cloned JSON value: %v", err)
-	}
-	return cloned
-}
-
-func cloneJSONMap(t *testing.T, value map[string]any) map[string]any {
-	t.Helper()
-	cloned, err := asObject(cloneJSONValue(t, value))
-	if err != nil {
-		t.Fatal(err)
 	}
 	return cloned
 }

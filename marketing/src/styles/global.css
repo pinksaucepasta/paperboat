@@ -347,23 +347,32 @@ button code {
   padding-right: 0;
 }
 
-/* On a phone, a two-column table of facts stacks each row: the label, then what is true about it. */
+/* On a phone, a two-column table of facts stacks each row: the label, then what is true about it. A wider one does too with
+   .stack, each cell naming its column. */
 @media (max-width: 639px) {
-  .facts:not(.table) thead:has(th:nth-child(2):last-child) {
+  .facts:not(.table) thead:has(th:nth-child(2):last-child),
+  .facts.stack thead {
     display: none;
   }
 
-  .facts:not(.table) tbody tr:has(> :nth-child(2):last-child) {
+  .facts:not(.table) tbody tr:has(> :nth-child(2):last-child),
+  .facts.stack tbody tr {
     display: grid;
     gap: 2px;
     padding-block: var(--s3);
     border-bottom: 0.5px solid var(--rule);
   }
 
-  .facts:not(.table) tbody tr:has(> :nth-child(2):last-child) > * {
+  .facts:not(.table) tbody tr:has(> :nth-child(2):last-child) > *,
+  .facts.stack tbody tr > * {
     width: auto;
     padding: 0;
     border: 0;
+  }
+
+  .facts.stack td::before {
+    content: attr(data-label) ": ";
+    color: var(--ink);
   }
 }
 

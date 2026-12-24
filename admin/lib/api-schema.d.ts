@@ -2413,26 +2413,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/github/config-repositories/provision": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Provision private config repo
-         * @description On the GitHub account connected first.
-         */
-        post: operations["post_v1_github_config_repositories_provision"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/operations/{operation_id}": {
         parameters: {
             query?: never;
@@ -3405,23 +3385,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/e2ee/endpoint-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Request a CLI endpoint certificate for paired-machine approval */
-        post: operations["post_v1_e2ee_endpoint_requests"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/e2ee/bootstrap": {
         parameters: {
             query?: never;
@@ -3960,27 +3923,6 @@ export interface paths {
         post?: never;
         /** Discard the named pending personal rotation ciphertext without changing active keys */
         delete: operations["delete__v1_environment_rotate_personal_operation_id"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/teams/{team_id}/receipt-smtp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        /** Read owner/admin-visible team SMTP metadata without its password */
-        get: operations["get_team_receipt_smtp"];
-        /** Configure encrypted team-owned SMTP for receipt notifications */
-        put: operations["update_team_receipt_smtp"];
-        post?: never;
-        /** Remove team SMTP and return to Paperboat email delivery */
-        delete: operations["delete_team_receipt_smtp"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6643,26 +6585,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/config-sync/environments/{environment_id}/conflicts/{conflict_revision}/connection": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Authorize encrypted full-content conflict comparison
-         * @description Native CLI only: enrolled source machine and exact active client session. Assignment, path, conflict and managed revision are fenced. Contents use the native encrypted transport; this API does not store them.
-         */
-        post: operations["create_config_conflict_comparison_connection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/environment/layers": {
         parameters: {
             query?: never;
@@ -7000,26 +6922,6 @@ export interface paths {
         get: operations["get_selfhost_runtime_readiness"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/machines/pairings/reset": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Atomically retire exact original machine identities before replacement pairing
-         * @description Authority is the fresh enrollment token original account, never a hostname or a soon-to-be-revoked CLI token. Retires all requested machines, aliases, seats, current sessions, access/refresh credentials and server-side authorities in one transaction. Returns an immutable retirement receipt bound to this enrollment generation, verifier and exact sorted request. Retry the same token/verifier/request after a lost response even after original token expiry; explicit cancellation/revocation still denies recovery. Follow-up pairing must use the same verifier and a currently valid enrollment token. A reset receipt does not renew token expiry or authorize new pairing. Client preserves local state until receipt is confirmed; it then follows normal pairing and identity-bound installation recovery. A new enrollment generation cannot read or reuse a prior generation receipt. Each resource requires proof by its stored old Ed25519 identity; account enrollment authority alone cannot substitute for possession of that identity.
-         */
-        post: operations["post_v1_machines_pairings_reset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8737,26 +8639,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/analytics/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator analytics status
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_analytics_status"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/operator/mfa/enroll": {
         parameters: {
             query?: never;
@@ -9883,7 +9765,7 @@ export interface paths {
         get: operations["get_v1_admin_settings_sign_in"];
         /**
          * Change the sign-in rules
-         * @description Error codes: would_lock_you_out, last_admin_sign_in, everyone_joins_team, range_is_everyone, team_not_found.
+         * @description Error codes: would_lock_you_out, connect_provider_first (turning passwords off needs a provider on the own account), everyone_joins_team, range_is_everyone, team_not_found.
          */
         put: operations["put_v1_admin_settings_sign_in"];
         post?: never;
@@ -15287,6 +15169,11 @@ export interface components {
             created_by_email: string;
             /** @description What they are called; empty when they gave no name. */
             created_by_name: string;
+            /**
+             * Format: uri
+             * @description Only in the answer to a resend on a server without mail: the link to send by hand. Shown once.
+             */
+            url?: string;
             /** Format: date-time */
             created_at: string;
             /**
@@ -23704,30 +23591,6 @@ export interface operations {
             400: components["responses"]["Error"];
         };
     };
-    post_v1_github_config_repositories_provision: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Config repo metadata. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
     get_v1_operation: {
         parameters: {
             query?: never;
@@ -25573,43 +25436,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_e2ee_endpoint_requests: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    operation_id: string;
-                    endpoint_id: string;
-                    /** @constant */
-                    generation: 1;
-                    quic_public_key: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Pending CLI endpoint request. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_e2ee_bootstrap: {
         parameters: {
             query?: never;
@@ -26944,93 +26770,6 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             412: components["responses"]["Error"];
-        };
-    };
-    get_team_receipt_smtp: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description SMTP metadata or Paperboat-delivery default. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            403: components["responses"]["Error"];
-        };
-    };
-    update_team_receipt_smtp: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    host: string;
-                    /** @enum {unknown} */
-                    port: 465 | 587;
-                    username: string;
-                    password: string;
-                    /** Format: email */
-                    from_address: string;
-                    /** @enum {unknown} */
-                    tls_mode: "implicit" | "starttls";
-                    generation: number;
-                };
-            };
-        };
-        responses: {
-            /** @description Saved metadata; password is never returned. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
-    delete_team_receipt_smtp: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    expected_generation: number;
-                };
-            };
-        };
-        responses: {
-            /** @description Paperboat delivery restored. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
         };
     };
     get_team_inbox_policy: {
@@ -29241,7 +28980,7 @@ export interface operations {
                 limit?: number;
                 after?: string;
                 q?: string;
-                state?: "active" | "banned" | "deleted";
+                state?: "active" | "banned" | "deleted" | "password_only";
                 plan?: "free" | "pro";
             };
             header?: never;
@@ -34071,47 +33810,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    create_config_conflict_comparison_connection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                environment_id: string;
-                conflict_revision: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    path: string;
-                    expected_remote_revision: string;
-                    source_machine_id?: string;
-                    cli_client_session_id?: string;
-                    assignment_version: number;
-                };
-            };
-        };
-        responses: {
-            /** @description Authorized resource result. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["ConfigCompareNativeConnection"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     environment_layer_recipients: {
         parameters: {
             query: {
@@ -35013,88 +34711,6 @@ export interface operations {
                 content?: never;
             };
             /** @description runtime_readiness_unavailable: configuration/database unavailable; retry shortly. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    post_v1_machines_pairings_reset: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    enrollment_token: string;
-                    verifier: string;
-                    platform: string;
-                    architecture: string;
-                    machines: {
-                        id: string;
-                        public_identity_key: string;
-                        installation_generation: number;
-                        /** @description Unpadded base64url Ed25519 signature by this exact OLD machine identity key over UTF-8 lines (including final LF): paperboat.machine-reset/v1, lowercase hex SHA256(trimmed enrollment_token), lowercase hex SHA256(verifier), normalized platform, normalized architecture, exact id, exact public_identity_key, decimal installation_generation. No private key leaves the machine. */
-                        identity_signature: string;
-                    }[];
-                };
-            };
-        };
-        responses: {
-            /** @description Retired receipt; identical state on exact recovery. No credentials returned. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @enum {string} */
-                            state: "retired";
-                            enrollment_id: string;
-                            retired_machine_ids: string[];
-                            /** Format: date-time */
-                            completed_at: string;
-                        };
-                    };
-                };
-            };
-            /** @description pairing_reset_invalid, enrollment_token_invalid or pairing_platform_unsupported. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description pairing_reset_denied: account, exact key/generation or current management authority mismatch. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description pairing_reset_conflict for changed protected request/verifier or non-fresh linked enrollment; enrollment_token_used for already-claimed enrollment. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description enrollment_token_expired for a reset not yet admitted. */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description pairing_reset_unavailable: outcome uncertain; retain saved recovery state and retry identical request. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -39048,64 +38664,6 @@ export interface operations {
             };
         };
     };
-    get_v1_admin_analytics_status: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorAnalyticsStatus"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     operator_mfa_enroll: {
         parameters: {
             query?: never;
@@ -42020,6 +41578,8 @@ export interface operations {
                             rules: components["schemas"]["SignInRules"];
                             your_address: string;
                             mail: boolean;
+                            /** @description People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them. */
+                            password_only: number;
                         };
                     };
                 };
@@ -42064,6 +41624,8 @@ export interface operations {
                             rules: components["schemas"]["SignInRules"];
                             your_address: string;
                             mail: boolean;
+                            /** @description People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them. */
+                            password_only: number;
                         };
                     };
                 };

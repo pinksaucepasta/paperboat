@@ -28,10 +28,10 @@ const providers = [
   <section id="list">
     <h2>Current list</h2>
     <div class="scroll">
-      <table class="facts">
+      <table class="facts stack">
         <thead><tr><th scope="col">Provider</th><th scope="col">Purpose</th><th scope="col">Data</th></tr></thead>
         <tbody>
-          {providers.map(([provider, ...cells]) => <tr><th scope="row">{provider}</th>{cells.map((cell) => <td>{cell}</td>)}</tr>)}
+          {providers.map(([provider, ...cells]) => <tr><th scope="row">{provider}</th>{cells.map((cell, i) => <td data-label={["Purpose", "Data"][i]}>{cell}</td>)}</tr>)}
         </tbody>
       </table>
     </div>
