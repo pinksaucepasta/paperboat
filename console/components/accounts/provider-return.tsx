@@ -35,7 +35,7 @@ export function ProviderReturn() {
     gcTime: Infinity,
     retry: false,
   })
-  // The server remembers the provider in a cookie: signing in with the password connects it.
+  // The address has an account: its password signs in, and the provider is connected under Account.
   const connect = finish.error instanceof ApiError && finish.error.code === "email_belongs_to_account"
   useEffect(() => {
     if (connect) window.location.replace(`/login?connect=1&return_to=${encodeURIComponent(afterProvider())}`)
