@@ -99,12 +99,15 @@ func (h *hourly) print(message string) {
 // sources are the files a report reads.
 type sources struct {
 	backupFile   string
-	certificates func(context.Context) ([]string, error) // the directories Caddy keeps certificates in
+	certificates func(context.Context) ([]string, error) // the directories Caddy and proxycert keep certificates in
 	storage      func(context.Context) (used, share uint64, err error)
 }
 
 func machineSources(o Options) sources {
-	return sources{backupFile: installation.BackupStateFile, certificates: proxyCertificateDirs,
+	return sources{backupFile: installation.BackupStateFile, certificates: func(ctx context.Context) ([]string, error) {
+		dirs, err := proxyCertificateDirs(ctx)
+		return append(dirs, containers.ProxyCertificateDir(o.StateDir)), err
+	},
 		storage: func(ctx context.Context) (uint64, uint64, error) { return containers.StorageUse(ctx, o.StateDir) }}
 }
 
@@ -127,7 +130,7 @@ func proxyCertificateDirs(ctx context.Context) ([]string, error) {
 	return dirs, nil
 }
 
-// certificates reads what Caddy holds under each dir as <issuer>/<name>/<name>.crt. A name with certificates of two issuers
+// certificates reads what Caddy holds under each dir as <issuer>/<name>/<name>.crt, and what proxycert keeps there. A name with certificates of two issuers
 // counts with the one that lasts longest; over the limit, the ones that run out first are kept.
 func certificates(dirs []string) ([]installation.Certificate, error) {
 	newest := map[string]installation.Certificate{}
@@ -136,6 +139,9 @@ func certificates(dirs []string) ([]installation.Certificate, error) {
 		files, err := filepath.Glob(filepath.Join(dir, "*", "*", "*.crt"))
 		if err != nil {
 			return nil, err
+		}
+		if kept := filepath.Join(dir, containers.ProxyCertificateFile); fileExists(kept) {
+			files = append(files, kept)
 		}
 		for _, file := range files {
 			raw, err := os.ReadFile(file)
@@ -153,12 +159,14 @@ func certificates(dirs []string) ([]installation.Certificate, error) {
 				problems = append(problems, fmt.Errorf("read %s: %w", file, err))
 				continue
 			}
-			name := strings.TrimSuffix(filepath.Base(file), ".crt")
-			if len(leaf.DNSNames) > 0 {
-				name = leaf.DNSNames[0]
+			names := leaf.DNSNames
+			if len(names) == 0 {
+				names = []string{strings.TrimSuffix(filepath.Base(file), ".crt")}
 			}
-			if known, ok := newest[name]; !ok || leaf.NotAfter.After(known.ExpiresAt) {
-				newest[name] = installation.Certificate{Name: name, IssuedAt: leaf.NotBefore.UTC(), ExpiresAt: leaf.NotAfter.UTC()}
+			for _, name := range names {
+				if known, ok := newest[name]; !ok || leaf.NotAfter.After(known.ExpiresAt) {
+					newest[name] = installation.Certificate{Name: name, IssuedAt: leaf.NotBefore.UTC(), ExpiresAt: leaf.NotAfter.UTC()}
+				}
 			}
 		}
 	}
@@ -169,6 +177,11 @@ func certificates(dirs []string) ([]installation.Certificate, error) {
 		return strings.Compare(a.Name, b.Name)
 	})
 	return out[:min(len(out), installation.MaxCertificates)], errors.Join(problems...)
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // backup is what the database's backups left behind; nil while there is none.

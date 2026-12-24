@@ -78,10 +78,10 @@ func TestANodeAsksTheServerBesideItWithoutPort443(t *testing.T) {
 		}
 		return address
 	}
-	if got := dialled("https://api.pb.example.test/"); got != "127.0.0.1:7281" {
+	if got := dialled("https://api.pb.example.test/"); got != serverSlots["a"] {
 		t.Errorf("the server on this machine was asked at %q", got)
 	}
-	if got := dialled("https://127.0.0.1:1"); got == "127.0.0.1:7281" {
-		t.Errorf("another server was asked at this machine's proxy: %q", got)
+	if got := dialled("https://127.0.0.1:1"); got == serverSlots["a"] {
+		t.Errorf("another server was asked at this machine's: %q", got)
 	}
 }
