@@ -139,6 +139,14 @@ func (h *Host) reconcileMachineCapabilities(ctx context.Context, _, next machine
 		return nil
 	}
 	var result error
+	if h.hostd != nil && h.hostd.Workloads().ManagedSSH != nil {
+		// First, for closing the rest can take long. The policy is why these sessions end, never an update.
+		if ssh := h.hostd.Workloads().ManagedSSH; next.ManagedSSH {
+			result = ssh.Enable()
+		} else {
+			result = ssh.Disable(ctx)
+		}
+	}
 	if !next.Terminal {
 		for _, snapshot := range h.sessions.List() {
 			_, err := h.sessions.Close(ctx, snapshot.ID)
