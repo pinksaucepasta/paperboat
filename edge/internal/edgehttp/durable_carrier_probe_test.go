@@ -1,17 +1,14 @@
 package edgehttp
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
-	"io"
-	"net/http"
 	"testing"
 	"time"
 )
 
-func TestDurableProbeHeaderFailureClosesStalledBodyAndRecovers(t *testing.T) {
+func TestDurableProbeRefusalClosesItsStreamAndRecovers(t *testing.T) {
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
 	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	rule := replicaRule()
@@ -26,14 +23,16 @@ func TestDurableProbeHeaderFailureClosesStalledBodyAndRecovers(t *testing.T) {
 	}
 	worker := make(chan error, 1)
 	go func() {
-		for _, status := range []string{"503 Service Unavailable", "200 OK"} {
-			stream, _, err := connector.AcceptStream(t.Context())
+		for _, ack := range []byte{0, 1} {
+			stream, open, err := connector.AcceptStream(t.Context())
 			if err != nil {
 				worker <- err
 				return
 			}
-			if _, err = http.ReadRequest(bufio.NewReader(stream)); err == nil {
-				_, err = io.WriteString(stream, "HTTP/1.1 "+status+"\r\nContent-Length: 1000000\r\n\r\n")
+			if open.Kind != "connector_ready" {
+				err = errors.New("probe opened " + open.Kind)
+			} else {
+				_, err = stream.Write([]byte{ack})
 			}
 			if err != nil {
 				_ = stream.Close()
@@ -53,9 +52,8 @@ func TestDurableProbeHeaderFailureClosesStalledBodyAndRecovers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	err = registry.ProbeRoutes(ctx, []route.RouteRule{rule})
-	var status interface{ DiagnosticStatus() int }
-	if !errors.As(err, &status) || status.DiagnosticStatus() != 503 {
-		t.Fatalf("probe status = %v", err)
+	if !errors.Is(err, ErrDataCarrierRouteUnavailable) {
+		t.Fatalf("refused probe = %v", err)
 	}
 	if err := registry.ProbeRoutes(ctx, []route.RouteRule{rule}); err != nil {
 		t.Fatalf("healthy retry = %v", err)
