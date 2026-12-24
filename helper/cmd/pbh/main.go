@@ -385,6 +385,9 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
+	if sentry, err = sentry.fromSettings(); err != nil {
+		return err
+	}
 	joiner, err := joinerFromFlags(fs)
 	if err != nil {
 		return err

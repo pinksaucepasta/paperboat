@@ -176,3 +176,22 @@ func TestSentryEnvironmentPassesAGlobalNodesName(t *testing.T) {
 		t.Fatalf("args=%v err=%v", args, err)
 	}
 }
+
+// A container reads the DSN when it starts, so a running one with another DSN is not kept.
+func TestAnotherSentryDSNReplacesTheRunningContainer(t *testing.T) {
+	dir := t.TempDir()
+	specs := map[string]bool{}
+	for _, project := range []string{"1", "2"} {
+		if err := os.WriteFile(filepath.Join(dir, SentryDSNFile), []byte("https://publickey@example.invalid/"+project), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		spec, err := (&Launcher{StateDir: dir, Release: "2026.11.18.1"}).runtimeSpec(t.Context(), "relay", "example.test/relay:1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		specs[spec] = true
+	}
+	if len(specs) != 2 {
+		t.Fatal("a changed DSN keeps the running container")
+	}
+}
