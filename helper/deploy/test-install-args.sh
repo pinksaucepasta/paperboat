@@ -30,9 +30,13 @@ printf '#!/bin/sh\nfor last; do :; done\ncase $last in *SHA256SUMS) echo "# pape
 printf '#!/bin/sh\nexit 0\n' > "$tmp/join/ssh-keygen"
 printf '#!/bin/sh\n[ "$1" = -tzf ] && exit 0\nfor last; do :; done\nprintf "#!/bin/sh\\necho pbh \\"\\$@\\" >> $join_log\\nwhile [ \\$1 != --join-file ]; do shift; done\\nstat -c %%%%a \\$2 >> $join_log\\ncat \\$2 >> $join_log\\nexit 9\\n" > "$last/pbh"\nchmod +x "$last/pbh"\necho "{}" > "$last/images.json"\n' > "$tmp/join/tar"
 export join_log=$tmp/join.log
+printf '#!/bin/sh\ncase $1 in test) exit 1 ;; */pbh) echo elevated >> "$join_log"; exec "$@" ;; esac\n' > "$tmp/join/sudo"
+printf '#!/bin/sh\n[ "$1" = -u ] && echo 1000\n' > "$tmp/join/id"
 chmod +x "$tmp"/join/*
 PATH="$tmp/join:$PATH" PB_VERSION=2026.12.24.1 PAPERBOAT_JOIN=pbj_secret setsid sh "$installer" --endpoint-host 203.0.113.10 --api https://api.example.test < /dev/null > "$tmp/join.out" 2>&1 &&
   fail "a line pbh refused was installed"
+[ "$(sed -n 1p "$join_log")" = elevated ] || fail "a node's own credential is only root's to read: $(cat "$join_log")"
+sed -i 1d "$join_log"
 grep -q '^pbh check-host --api https://api.example.test --join-file ' "$join_log" || fail "pbh was not asked first: $(cat "$tmp/join.out" "$join_log")"
 [ "$(sed -n 2p "$join_log")" = 600 ] && [ "$(sed -n 3p "$join_log")" = pbj_secret ] || fail "the token file: $(cat "$join_log")"
 [ "$(wc -l < "$join_log")" -eq 3 ] || fail "something ran after pbh refused the line: $(cat "$join_log")"

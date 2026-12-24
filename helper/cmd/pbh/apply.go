@@ -152,6 +152,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	}
 	c.BehindEdge = slices.Contains(here, installation.Node)
 	c.Storage = slices.Contains(here, installation.Storage)
+	c.OverDNS = c.TLS == containers.TLSACME && file.Get(installation.DNSProvider) != ""
 	c.Domain, c.Email = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL")
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
@@ -188,6 +189,23 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err := addDNS(file, extra); err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
+	address := file.Get(installation.Address)
+	var names *serverNames // of a first install whose records the server makes; before anything is installed
+	if !existing && !*noService && !*restoring && c.OverDNS {
+		if address == "" {
+			if address, err = publicAddress(ctx, "tcp"); err != nil {
+				return err
+			}
+		}
+		if names, err = openServerNames(ctx, extra, c.Domain, address, c.Hosts()); err != nil {
+			return err
+		}
+		if names != nil {
+			if _, err := names.missing(ctx); err != nil {
+				return err
+			}
+		}
+	}
 	var certificates map[string]string
 	if slices.Contains(here, installation.Database) {
 		dsn, err := databaseHere(ctx, *dir, file, !*check && !*noService, out)
@@ -218,7 +236,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 				return withMessage("the file storage did not start: "+err.Error()+" (pbh logs storage)", err)
 			}
 		}
-		machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
+		machine := machineInstall{dir: *dir, server: api, address: address, parts: here, images: node}
 		if c.TLS == containers.TLSInternal {
 			machine.controlCA = containers.ProxyCAFile(*dir)
 		}
@@ -239,6 +257,11 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 		if c.BehindEdge { // the edge starts only now, and nobody gets in before it listens
 			if err := waitPublicHTTPS(ctx, *dir, c, publicHTTPS, serverHTTPSTimeout); err != nil {
+				return servedError{err}
+			}
+		}
+		if names != nil {
+			if err := names.wait(ctx); err != nil {
 				return servedError{err}
 			}
 		}
