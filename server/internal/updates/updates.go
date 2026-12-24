@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +35,10 @@ type Service struct {
 	Answers func(ctx context.Context, installationID string) error
 	Version string // the release this server runs
 	Now     func() time.Time
+
+	once   sync.Once
+	signal chan struct{}
+	due    time.Time // when the worker looks again; only the worker uses it
 }
 
 const (
@@ -96,6 +101,9 @@ func (s *Service) SetSettings(ctx context.Context, operator string, in Settings)
 	}
 	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := installed.SetTx(ctx, tx, settingName, in, operator); err != nil {
+			return err
+		}
+		if err := wake(ctx, tx); err != nil {
 			return err
 		}
 		return s.record(ctx, tx, operator, "update.settings_changed", "updates", "")
@@ -412,6 +420,9 @@ func (s *Service) create(ctx context.Context, r run, event string, steps func(*d
 		if err = s.record(ctx, tx, r.by, event, r.id, r.version); err != nil {
 			return err
 		}
+		if err = wake(ctx, tx); err != nil {
+			return err
+		}
 		return s.advance(ctx, tx, r.id, nil)
 	})
 	if err != nil {
@@ -484,6 +495,9 @@ func (s *Service) resume(ctx context.Context, operator, id, event string, change
 			return err
 		}
 		if err = s.record(ctx, tx, operator, event, id, r.version); err != nil {
+			return err
+		}
+		if err = wake(ctx, tx); err != nil {
 			return err
 		}
 		return s.advance(ctx, tx, id, nil)

@@ -1,6 +1,6 @@
 // Package maintenance is maintenance mode on the server: nothing works for users until an operator ends it, and every
 // answer says why. The switch is one row; every server hears a change at once (NOTIFY), reads it again every PollEvery
-// and answers from memory. A server whose database is gone is switched on by a file on its own machine instead: it is in
+// while it cannot listen, and answers from memory. A server whose database is gone is switched on by a file on its own machine instead: it is in
 // maintenance when the row or its own file says so.
 //
 // Prior art: GitLab's maintenance mode (503 with Retry-After, its own text), Immich's maintenance program (a command on
@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -56,6 +58,17 @@ type State struct {
 	serving   context.Context // ends when maintenance goes on
 	stop      context.CancelFunc
 	changed   chan struct{} // closed on every change
+	listening bool          // a notification comes for every change of the row
+	others    map[string]func()
+}
+
+// Also calls heard for every notification on another channel: one connection of each server listens for all of them. Call it before
+// the listener starts.
+func (s *State) Also(channel string, heard func()) {
+	if s.others == nil {
+		s.others = map[string]func(){}
+	}
+	s.others[channel] = heard
 }
 
 // New makes the state of a server whose own file lies in stateDirectory (empty: it can have none).
@@ -159,6 +172,10 @@ func (s *State) apply(r *row, file *File, fileRead bool) {
 
 // Refresh reads the row and the file. A row that cannot be read changes nothing: the server goes on with what it knows.
 func (s *State) Refresh(ctx context.Context) error {
+	return s.refresh(ctx, true)
+}
+
+func (s *State) refresh(ctx context.Context, readsRow bool) error {
 	s.reading.Lock()
 	defer s.reading.Unlock()
 	file, fileErr := ReadFile(s.dir)
@@ -168,6 +185,9 @@ func (s *State) Refresh(ctx context.Context) error {
 		file = &File{}
 	}
 	s.apply(nil, file, true)
+	if !readsRow {
+		return nil
+	}
 	r, err := readRow(ctx, s.db)
 	if err != nil {
 		return err
@@ -218,16 +238,25 @@ func (s *State) listen(ctx context.Context) error {
 		return fmt.Errorf("maintenance listener: acquire: %w", err)
 	}
 	defer conn.Release()
-	if _, err = conn.Exec(ctx, "LISTEN "+channel); err != nil {
-		_ = conn.Conn().Close(context.Background())
-		return fmt.Errorf("maintenance listener: listen: %w", err)
+	defer s.told(false)
+	for _, name := range append(slices.Collect(maps.Keys(s.others)), channel) {
+		if _, err = conn.Exec(ctx, "LISTEN "+name); err != nil {
+			_ = conn.Conn().Close(context.Background())
+			return fmt.Errorf("maintenance listener: listen: %w", err)
+		}
 	}
 	for {
 		if err = s.poll(ctx); err != nil {
 			_ = conn.Conn().Close(context.Background()) // one that still listens must not go back to the pool
 			return err
 		}
-		if _, err = conn.Conn().WaitForNotification(ctx); err != nil {
+		s.told(true)
+		heard, err := conn.Conn().WaitForNotification(ctx)
+		for err == nil && s.others[heard.Channel] != nil {
+			s.others[heard.Channel]()
+			heard, err = conn.Conn().WaitForNotification(ctx)
+		}
+		if err != nil {
 			_ = conn.Conn().Close(context.Background()) // one that still listens must not go back to the pool
 			if ctx.Err() != nil {
 				return nil
@@ -235,6 +264,12 @@ func (s *State) listen(ctx context.Context) error {
 			return fmt.Errorf("maintenance listener: wait: %w", err)
 		}
 	}
+}
+
+func (s *State) told(listening bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listening = listening
 }
 
 func readRow(ctx context.Context, store *db.DB) (row, error) {
@@ -332,7 +367,7 @@ func (s *State) wait(ctx context.Context, work Work, held func(bool)) error {
 	}
 }
 
-// Watch reads the switch and the file every PollEvery until ctx ends, also while the database is gone.
+// Watch reads the file every PollEvery until ctx ends, and the switch too while no listener is told of its changes.
 func (s *State) Watch(ctx context.Context) {
 	defer safego.Report()
 	if s == nil {
@@ -345,6 +380,13 @@ func (s *State) Watch(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			s.mu.Lock()
+			told := s.listening && !s.fileEnded // the end of this machine's own file is still to be stored
+			s.mu.Unlock()
+			if told {
+				_ = s.refresh(ctx, false)
+				continue
+			}
 			_ = s.poll(ctx) // the listener reports a database that does not answer
 		}
 	}

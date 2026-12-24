@@ -884,6 +884,7 @@ func New(opts Options) (*App, error) {
 		installationProblems.Tracker = errorTracker.Latest
 	}
 	installationUpdates := &updates.Service{Store: store, Machines: installationMachines, Audit: auditWriter, Answers: selfhostService.VerifyIngress, Version: buildinfo.Version, Now: time.Now}
+	maintenanceMode.Also(updates.Channel, installationUpdates.Wake)
 	router := httpapi.NewRouter(httpapi.Options{
 		SignIn:                   signIn,
 		AgentTokens:              agentTokens,
@@ -1025,7 +1026,7 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, progress.Gate("analytics_capture", analyticsCapture.Run),
 			progress.Gate("analytics_tail", func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) }))
 	}
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", periodicTunnelWorker(5*time.Second, installationUpdates.Tick), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", listenerWorker(24*time.Second, installationUpdates.Work), progress))
 	// Owners (and operators, for global nodes) hear in the bell when a self-hosted node is outdated or below its floor.
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_node_update_notices", periodicTunnelWorker(10*time.Minute, func(ctx context.Context) error {
 		return selfhostService.NotifyNodeUpdates(ctx, func(ctx context.Context, component, version string) (string, string) {
