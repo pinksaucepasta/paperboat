@@ -22,33 +22,105 @@ const held = [
   ["Account", "Email, name, sign-in method, role", "Run your account and email you", "Contract"],
   ["Teams", "Members, roles, invitations, access rules", "Run the team", "Contract; owner's legitimate interest"],
   ["Machines", "Name, OS, version, public keys, certificates, online state", "Connect your machines", "Contract"],
-  ["Connections", "Which machine connected to which, when, how and for what; network addresses", "Set up connections, stop abuse", "Contract; legitimate interest"],
-  ["Terminals", "Name and starting folder; read live and not stored: title, current folder, foreground program, who is attached", "List your terminals", "Contract"],
-  ["Files", "Names, sizes and hashes of files sent to an online machine; read live and not stored: an Inbox's file names, sizes and times", "Ask the receiving side, show your Inbox", "Contract"],
-  ["Services", "Ports, hosts and subnets you publish; addresses, MAC addresses and names a LAN scan finds", "Show and reach them", "Contract"],
-  ["Config sync", "Repository, paths of skipped and conflicting files, your GitHub access, encrypted", "Sync your settings", "Contract"],
-  ["Recordings", "Who, which machine, when, size; for one shared by link, who may open it, with email addresses; a team bucket's keys, encrypted; the recording itself is not here", "List, play and share recordings", "Contract"],
+  [
+    "Connections",
+    "Which machine connected to which, when, how and for what; network addresses",
+    "Set up connections, stop abuse",
+    "Contract; legitimate interest",
+  ],
+  [
+    "Terminals",
+    "Name and starting folder; read live and not stored: title, current folder, foreground program, who is attached",
+    "List your terminals",
+    "Contract",
+  ],
+  [
+    "Files",
+    "Names, sizes and hashes of files sent to an online machine; read live and not stored: an Inbox's file names, sizes and times",
+    "Ask the receiving side, show your Inbox",
+    "Contract",
+  ],
+  [
+    "Services",
+    "Ports, hosts and subnets you publish; addresses, MAC addresses and names a LAN scan finds",
+    "Show and reach them",
+    "Contract",
+  ],
+  [
+    "Config sync",
+    "Repository, paths of skipped and conflicting files, your GitHub access, encrypted",
+    "Sync your settings",
+    "Contract",
+  ],
+  [
+    "Recordings",
+    "Who, which machine, when, size; for one shared by link, who may open it, with email addresses; a team bucket's keys, encrypted; the recording itself is not here",
+    "List, play and share recordings",
+    "Contract",
+  ],
   ["Sign-ins", "Hashed tokens, device type and OS", "Keep you signed in", "Contract"],
-  ["Audit events", "Who did what, to what, from where", "Show you and your team what happened", "Contract; legitimate interest"],
-  ["Network logs", "On Pro and Team: who connected to which machine and port, when, how and how much data, with email addresses and machine names", "Show you and your team who connected", "Contract; legitimate interest"],
-  ["AI agents", "Agents connected to our server: which agent, what it may change, and calls waiting for your approval, with their contents", "Let your agent act for you", "Contract"],
+  [
+    "Audit events",
+    "Who did what, to what, from where",
+    "Show you and your team what happened",
+    "Contract; legitimate interest",
+  ],
+  [
+    "Network logs",
+    "On Pro and Team: who connected to which machine and port, when, how and how much data, with email addresses and machine names",
+    "Show you and your team who connected",
+    "Contract; legitimate interest",
+  ],
+  [
+    "AI agents",
+    "Agents connected to our server: which agent, what it may change, and calls waiting for your approval, with their contents",
+    "Let your agent act for you",
+    "Contract",
+  ],
   ["ENV", "Variable names and recipients; values only as ciphertext", "Deliver values to your machines", "Contract"],
   ["Usage", "Bytes through our relays and edges", "Limits, fair use, billing", "Contract"],
-  ["Billing", "Plan, seats, Stripe ids; card data stays with Stripe", "Charge and meet tax law", "Contract; legal obligation"],
-  ["Error reports", "Crash and failure reports sent by default (see below)", "Find and fix failures", "Legitimate interest"],
-  ["Support", "Bundles pb bugreport sends when you run it, with secrets removed", "Fix your problem", "Legitimate interest"],
-  ["Abuse reports", "Reported address, reason, details, optional email; no network address", "Stop abuse", "Legitimate interest"],
+  [
+    "Billing",
+    "Plan, seats, Stripe ids; card data stays with Stripe",
+    "Charge and meet tax law",
+    "Contract; legal obligation",
+  ],
+  [
+    "Error reports",
+    "Crash and failure reports sent by default (see below)",
+    "Find and fix failures",
+    "Legitimate interest",
+  ],
+  [
+    "Support",
+    "Bundles pb bugreport sends when you run it, with secrets removed",
+    "Fix your problem",
+    "Legitimate interest",
+  ],
+  [
+    "Abuse reports",
+    "Reported address, reason, details, optional email; no network address",
+    "Stop abuse",
+    "Legitimate interest",
+  ],
 ]
 ---
 
-<Legal slug="privacy" description="What personal data Paperboat holds, why, for how long, who processes it, and what encryption keeps from us." {sections}>
-  <p slot="intro">We hold what the service needs, and list it here. Traffic between your machines is encrypted, and we do not read it.</p>
+<Legal
+  slug="privacy"
+  description="What personal data Paperboat holds, why, for how long, who processes it, and what encryption keeps from us."
+  {sections}
+>
+  <p slot="intro">
+    We hold what the service needs, and list it here. Traffic between your machines is encrypted, and we do not read it.
+  </p>
 
   <section id="who">
     <h2>Who we are</h2>
     <div class="prose">
       <p>
-        Paperboat is operated by <Fact name="operators" />, who are the controller of this data. For data a team puts into Paperboat, the team is the controller and we process it under the
+        Paperboat is operated by <Fact name="operators" />, who are the controller of this data. For data a team puts
+        into Paperboat, the team is the controller and we process it under the
         <a href="/legal/dpa/">Data Processing Addendum</a>. Contact: <Fact name="contactEmail" />.
       </p>
     </div>
@@ -58,13 +130,15 @@ const held = [
     <h2>What we cannot see</h2>
     <div class="prose">
       <p>
-        Terminals, commands, SSH, file transfers, private ports and ENV values are end-to-end encrypted. Recordings stay on your machine or, for
-        teams, encrypted in the team's own bucket. We do not receive their content in readable form, your master password or your machines' private keys. We do
-        see names and details around them, listed below. See <a href="/security/">Security</a>.
+        Terminals, commands, SSH, file transfers, private ports and ENV values are end-to-end encrypted. Recordings stay
+        on your machine or, for teams, encrypted in the team's own bucket. We do not receive their content in readable
+        form, your master password or your machines' private keys. We do see names and details around them, listed
+        below. See <a href="/security/">Security</a>.
       </p>
       <p>
-        There are two exceptions. Public tunnels: HTTPS ends at our edge, which reads each request to route it. We do not store
-        request or response bodies. And an Inbox file you download in the web console passes through our servers to your browser. We do not store it.
+        There are two exceptions. Public tunnels: HTTPS ends at our edge, which reads each request to route it. We do
+        not store request or response bodies. And an Inbox file you download in the web console passes through our
+        servers to your browser. We do not store it.
       </p>
       <p>We do not sell personal data, show ads, or train AI on your data.</p>
     </div>
@@ -74,15 +148,28 @@ const held = [
     <h2>What we hold</h2>
     <div class="scroll">
       <table class="facts stack">
-        <thead><tr><th scope="col">What</th><th scope="col">Details</th><th scope="col">Why</th><th scope="col">Legal basis</th></tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">What</th>
+            <th scope="col">Details</th>
+            <th scope="col">Why</th>
+            <th scope="col">Legal basis</th>
+          </tr>
+        </thead>
         <tbody>
-          {held.map(([what, details, why, basis]) => <tr><th scope="row">{what}</th><td data-label="Details">{details}</td><td data-label="Why">{why}</td><td data-label="Legal basis">{basis}</td></tr>)}
+          {held.map(([what, details, why, basis]) => <tr>
+            <th scope="row">{what}</th>
+            <td data-label="Details">{details}</td>
+            <td data-label="Why">{why}</td>
+            <td data-label="Legal basis">{basis}</td>
+          </tr>)}
         </tbody>
       </table>
     </div>
     <div class="prose">
       <p>
-        An email is required for an account, and billing details to buy a plan. We make no automated decisions with legal or similar effects.
+        An email is required for an account, and billing details to buy a plan. We make no automated decisions with
+        legal or similar effects.
       </p>
     </div>
   </section>
@@ -91,22 +178,25 @@ const held = [
     <h2>Analytics and cookies</h2>
     <div class="prose">
       <p>
-        We count page views and a few actions with PostHog. The website asks first, with Accept and Reject side by side; you can change your
-        choice any time under Privacy choices at the bottom of every page. If you accept, it keeps two random IDs in your browser's local
-        storage: one for you as a visitor, and one for the current visit, renewed after 30 minutes without activity. They are not cookies and
-        hold nothing about you, and PostHog works out your approximate country and city from your network address, then discards the
-        address. Until you accept, or if you reject, nothing is stored on or read from your device for analytics: PostHog counts the visit
-        with a hash of your network address and browser that changes every day, and discards the address. Rejecting deletes the IDs. No
-        session recording, no ad trackers, no selling of data. Do Not Track and Global Privacy Control turn the website's and the console's analytics off. Legal
-        basis: your consent for the IDs (ePrivacy Directive art. 5(3), GDPR Art. 6(1)(a)); our legitimate interest in understanding how the
-        website is used for the counts without them (GDPR Art. 6(1)(f)). The website sets no cookies; it remembers your choice in your
-        browser. The console uses only strictly necessary cookies and
-        browser storage, for sign-in, security, preferences and short-lived access to shared terminals and protected tunnels.
+        We count page views and a few actions with PostHog. The website asks first, with Accept and Reject side by side;
+        you can change your choice any time under Privacy choices at the bottom of every page. If you accept, it keeps
+        two random IDs in your browser's local storage: one for you as a visitor, and one for the current visit, renewed
+        after 30 minutes without activity. They are not cookies and hold nothing about you, and PostHog works out your
+        approximate country and city from your network address, then discards the address. Until you accept, or if you
+        reject, nothing is stored on or read from your device for analytics: PostHog counts the visit with a hash of
+        your network address and browser that changes every day, and discards the address. Rejecting deletes the IDs. No
+        session recording, no ad trackers, no selling of data. Do Not Track and Global Privacy Control turn the
+        website's and the console's analytics off. Legal basis: your consent for the IDs (ePrivacy Directive art. 5(3),
+        GDPR Art. 6(1)(a)); our legitimate interest in understanding how the website is used for the counts without them
+        (GDPR Art. 6(1)(f)). The website sets no cookies; it remembers your choice in your browser. The console uses
+        only strictly necessary cookies and browser storage, for sign-in, security, preferences and short-lived access
+        to shared terminals and protected tunnels.
       </p>
       <p>
-        The console and our server also send PostHog events under your account's ID, such as signing up and first using a feature, without
-        asking first. They hold no email, names or anything you type. The console's stop when you turn off Share usage statistics in
-        Settings, or with Do Not Track or Global Privacy Control. The server's have no switch.
+        The console and our server also send PostHog events under your account's ID, such as signing up and first using
+        a feature, without asking first. They hold no email, names or anything you type. The console's stop when you
+        turn off Share usage statistics in Settings, or with Do Not Track or Global Privacy Control. The server's have
+        no switch.
       </p>
     </div>
   </section>
@@ -116,33 +206,38 @@ const held = [
     <div class="prose">
       <p>
         When you use our service, pb on your machines, the Android app and the web console by default send crash and
-        error reports to our own error tracker. With a server that you or someone else runs, pb and the Android app
-        send us none unless you turn them on. We run the error tracker on our own server in Helsinki, Finland. No third-party error-tracking provider receives them. pb also sends anonymous failure counts. This lets us find and fix failures. A report contains the app version, OS and architecture, the error type, the stack
-        trace, and failure counts by reason. A report can include the machine's Paperboat ID, which we can link to your account.
+        error reports to our own error tracker. With a server that you or someone else runs, pb and the Android app send
+        us none unless you turn them on. We run the error tracker on our own server in Helsinki, Finland. No third-party
+        error-tracking provider receives them. pb also sends anonymous failure counts. This lets us find and fix
+        failures. A report contains the app version, OS and architecture, the error type, the stack trace, and failure
+        counts by reason. A report can include the machine's Paperboat ID, which we can link to your account.
       </p>
       <p>
-        pbh, the program that installs and runs Paperboat on your own servers, sends us reports of its own errors by default: what
-        failed and where in pbh, its version, and a random number for the machine. They hold no host name, domain, email, path or
-        setting. To turn them off, set <code>PAPERBOAT_TELEMETRY=off</code> in its settings file or run <code>pbh setup --no-telemetry</code>.
-        The server, relay and edge you run yourself send us none.
+        pbh, the program that installs and runs Paperboat on your own servers, sends us reports of its own errors by
+        default: what failed and where in pbh, its version, and a random number for the machine. They hold no host name,
+        domain, email, path or setting. To turn them off, set <code>PAPERBOAT_TELEMETRY=off</code> in its settings file
+        or run <code>pbh setup --no-telemetry</code>. The server, relay and edge you run yourself send us none.
       </p>
       <p>
-        Automatic error reports include the IP address they are sent from. Our server logs hold IP addresses too; those are kept about 7 days.
-        Reports never contain your account email, hostname, file contents, keys, tokens, or the traffic of your
-        tunnels. Secrets are removed before anything is sent.
+        Automatic error reports include the IP address they are sent from. Our server logs hold IP addresses too; those
+        are kept about 7 days. Reports never contain your account email, hostname, file contents, keys, tokens, or the
+        traffic of your tunnels. Secrets are removed before anything is sent.
       </p>
       <p>
-        To turn reports off, set <code>PB_TELEMETRY=0</code> or run <code>pb config set telemetry off</code>. In the Android app, turn off Send error reports in Settings; the web console's reports have no
-        switch. Local logs keep working. Support
-        is best-effort without reports. A bug report is separate: it goes only when you run <code>pb bugreport</code>, and then it is uploaded: a redacted bundle
-        (manifest, recent events, redacted events and status; secrets, file contents and terminal output are removed), whose
-        categories and size the command prints. <code>pb bugreport --record</code> does the same after you reproduce the problem and,
-        until you press Enter (at most a few minutes if pb is killed), traces every operation on that computer so we can see what
-        happened (only while error reporting is on); those traces carry the bug report's support reference. <code>pb bugreport --local</code> keeps the bundle on your computer
-        and sends and traces nothing. Turning reports off does not stop a bug report you run yourself.
+        To turn reports off, set <code>PB_TELEMETRY=0</code> or run <code>pb config set telemetry off</code>. In the
+        Android app, turn off Send error reports in Settings; the web console's reports have no switch. Local logs keep
+        working. Support is best-effort without reports. A bug report is separate: it goes only when you run
+        <code>pb bugreport</code>, and then it is uploaded: a redacted bundle (manifest, recent events, redacted events
+        and status; secrets, file contents and terminal output are removed), whose categories and size the command
+        prints. <code>pb bugreport --record</code> does the same after you reproduce the problem and, until you press
+        Enter (at most a few minutes if pb is killed), traces every operation on that computer so we can see what
+        happened (only while error reporting is on); those traces carry the bug report's support reference.
+        <code>pb bugreport --local</code> keeps the bundle on your computer and sends and traces nothing. Turning
+        reports off does not stop a bug report you run yourself.
       </p>
       <p>
-        Legal basis: our legitimate interest in finding and fixing failures (GDPR Art. 6(1)(f)). We keep reports for up to 90 days, then delete them.
+        Legal basis: our legitimate interest in finding and fixing failures (GDPR Art. 6(1)(f)). We keep reports for up
+        to 90 days, then delete them.
       </p>
     </div>
   </section>
@@ -151,14 +246,14 @@ const held = [
     <h2>Sharing</h2>
     <div class="prose">
       <p>
-        We share data only with the providers on the <a href="/legal/subprocessors/">Subprocessors</a> page; with professional advisers, such
-        as lawyers and accountants, under confidentiality; with a buyer or successor in a merger, acquisition or sale of the service; and with
-        authorities when the law requires. Where the law allows, we tell the affected customer. In a team, owners and admins see members, machines and audit
-        events.
+        We share data only with the providers on the <a href="/legal/subprocessors/">Subprocessors</a> page; with
+        professional advisers, such as lawyers and accountants, under confidentiality; with a buyer or successor in a
+        merger, acquisition or sale of the service; and with authorities when the law requires. Where the law allows, we
+        tell the affected customer. In a team, owners and admins see members, machines and audit events.
       </p>
       <p>
-        An app on somebody's machine that you open over private access, or a tunnel limited to its owner, a team or named people, receives your
-        account ID, email and name.
+        An app on somebody's machine that you open over private access, or a tunnel limited to its owner, a team or
+        named people, receives your account ID, email and name.
       </p>
     </div>
   </section>
@@ -168,7 +263,10 @@ const held = [
     <div class="prose">
       <ul>
         <li>Account, team and machine data: until the account is deleted.</li>
-        <li>Deleted teams: removed after a grace period of about 30 days, except billing records the law requires us to keep.</li>
+        <li>
+          Deleted teams: removed after a grace period of about 30 days, except billing records the law requires us to
+          keep.
+        </li>
         <li>Audit events: {auditRetention[0]} on Free, {auditRetention[1]} on Pro, {auditRetention[2]} on Team.</li>
         <li>Recordings are deleted from a machine 30 days after they start, and from a team's bucket after 60 days.</li>
         <li>Network logs: {flowLogRetention[1]} on Pro, {flowLogRetention[2]} on Team, none on Free.</li>
@@ -177,8 +275,9 @@ const held = [
         <li>Automatic error reports: up to 90 days, then deleted.</li>
       </ul>
       <p>
-        Other records, such as sign-ins, file requests, connection logs and abuse reports, are kept only as long as needed to run, secure and troubleshoot the
-        service and prevent abuse, then deleted automatically. Billing and tax records are kept as the law requires.
+        Other records, such as sign-ins, file requests, connection logs and abuse reports, are kept only as long as
+        needed to run, secure and troubleshoot the service and prevent abuse, then deleted automatically. Billing and
+        tax records are kept as the law requires.
       </p>
     </div>
   </section>
@@ -187,10 +286,10 @@ const held = [
     <h2>Deleting your account</h2>
     <div class="prose">
       <p>
-        Delete your account in the console; <code>pb account delete</code> prints the link. Erasing your email, name, identities, keys,
-        certificates and ENV data starts at once, followed by sign-out and subscription cancellation. Copies in backups are removed as the
-        backups rotate out. We keep an anonymous placeholder,
-        billing records tax law requires, and team audit events without your name. An account that owns a team with other members cannot be
+        Delete your account in the console; <code>pb account delete</code> prints the link. Erasing your email, name,
+        identities, keys, certificates and ENV data starts at once, followed by sign-out and subscription cancellation.
+        Copies in backups are removed as the backups rotate out. We keep an anonymous placeholder, billing records tax
+        law requires, and team audit events without your name. An account that owns a team with other members cannot be
         deleted until the team is handed over.
       </p>
     </div>
@@ -200,15 +299,18 @@ const held = [
     <h2>Your rights</h2>
     <div class="prose">
       <p>
-        You can ask for a copy of your data, correct it, delete it, export it, or object to or restrict its use. Most of this is in the
-        console; otherwise email <Fact name="contactEmail" />. We answer within one month. You can also complain to your data protection authority.
+        You can ask for a copy of your data, correct it, delete it, export it, or object to or restrict its use. Most of
+        this is in the console; otherwise email <Fact name="contactEmail" />. We answer within one month. You can also
+        complain to your data protection authority.
       </p>
       <p>
-        If your data is in a team's workspace or reached us through a team's public link, contact that team: it decides about that data.
+        If your data is in a team's workspace or reached us through a team's public link, contact that team: it decides
+        about that data.
       </p>
       <p>
-        If you live in a US state with a privacy law, you have the right to know, correct and delete your personal information. We do not sell
-        or share it for advertising, and we never treat you differently for using your rights.
+        If you live in a US state with a privacy law, you have the right to know, correct and delete your personal
+        information. We do not sell or share it for advertising, and we never treat you differently for using your
+        rights.
       </p>
     </div>
   </section>
@@ -217,8 +319,8 @@ const held = [
     <h2>Children</h2>
     <div class="prose">
       <p>
-        Paperboat is not for anyone under 16, and we do not knowingly collect their data. If you think a child has given us data, email
-        <Fact name="contactEmail" /> and we delete it.
+        Paperboat is not for anyone under 16, and we do not knowingly collect their data. If you think a child has given
+        us data, email <Fact name="contactEmail" /> and we delete it.
       </p>
     </div>
   </section>
@@ -227,7 +329,8 @@ const held = [
     <h2>Where data is processed</h2>
     <div class="prose">
       <p>
-        We run servers in several regions around the world. Transfers out of the EU or UK use Standard Contractual Clauses.
+        We run servers in several regions around the world. Transfers out of the EU or UK use Standard Contractual
+        Clauses.
       </p>
     </div>
   </section>
@@ -236,9 +339,9 @@ const held = [
     <h2>Breaches</h2>
     <div class="prose">
       <p>
-        We notify without undue delay and, where feasible, within 72 hours of confirming a personal data breach: you when the law requires
-        it, and the authorities where required. Unsuccessful attempts that don't compromise personal data, such as failed sign-ins, port
-        scans or denial of service, are not breaches.
+        We notify without undue delay and, where feasible, within 72 hours of confirming a personal data breach: you
+        when the law requires it, and the authorities where required. Unsuccessful attempts that don't compromise
+        personal data, such as failed sign-ins, port scans or denial of service, are not breaches.
       </p>
     </div>
   </section>

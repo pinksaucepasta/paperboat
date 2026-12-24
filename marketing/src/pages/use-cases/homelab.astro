@@ -56,12 +56,17 @@ const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
   related={["private-access", "tunnels", "files", "self-hosting"]}
   compare={["tailscale", "cloudflare-tunnel", "pangolin"]}
 >
-  <p slot="lede">Install Paperboat on the server at home and on your laptop. Every app on it opens by a short name, wherever you are.</p>
+  <p slot="lede">
+    Install Paperboat on the server at home and on your laptop. Every app on it opens by a short name, wherever you are.
+  </p>
 
   <div slot="visual" class="map">
     <div class="device left">
       <span class="dev-icon" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="11" rx="2" /><path d="M1 19h22" /></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="5" width="18" height="11" rx="2" />
+          <path d="M1 19h22" />
+        </svg>
       </span>
       <div><b>laptop</b><span class="d-mono">café Wi-Fi</span></div>
     </div>
@@ -70,24 +75,24 @@ const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     <div class="server d-float">
       <div class="server-head">
         <span class="dev-icon" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="7" rx="1.5" /><rect x="3" y="13" width="18" height="7" rx="1.5" /><path d="M7 7.5h.01M7 16.5h.01" /></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="4" width="18" height="7" rx="1.5" />
+            <rect x="3" y="13" width="18" height="7" rx="1.5" />
+            <path d="M7 7.5h.01M7 16.5h.01" />
+          </svg>
         </span>
         <div><b>homelab</b><span class="d-mono">behind CGNAT · no open ports</span></div>
         <i class="on" aria-hidden="true"></i>
       </div>
       <ul class="apps">
-        {
-          apps.map(([host, name, color]) => (
-            <li>
-              <span class="app-dot" style={`background:${color}`} />
-              <span class="app-name">{name}</span>
-              <code class="d-mono">
-                <Fragment set:html={lock} />
-                {host}
-              </code>
-            </li>
-          ))
-        }
+        {apps.map(([host, name, color]) => <li>
+          <span class="app-dot" style={`background:${color}`} />
+          <span class="app-name">{name}</span>
+          <code class="d-mono">
+            <Fragment set:html={lock} />
+            {host}
+          </code>
+        </li>)}
       </ul>
     </div>
 
@@ -95,7 +100,10 @@ const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     <p class="note d-mono">Both reach homelab E2EE, direct or by relay</p>
     <div class="device right">
       <span class="dev-icon" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" /></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="7" y="2" width="10" height="20" rx="2" />
+          <path d="M11 18h2" />
+        </svg>
       </span>
       <div><b>phone</b><span class="d-mono">5G</span></div>
     </div>
@@ -108,12 +116,20 @@ const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     </div>
 
     <div class="rows">
-      <Row id="names-title" title="Short names for every app" points={["Real HTTPS, no certificate warnings", "Only your own machines can reach them", "Encrypted end to end"]}>
+      <Row
+        id="names-title"
+        title="Short names for every app"
+        points={[
+          "Real HTTPS, no certificate warnings",
+          "Only your own machines can reach them",
+          "Encrypted end to end",
+        ]}
+      >
         <p>Name an app once and it opens at <code>jellyfin.{localDomain}</code> on all your machines.</p>
         <Fragment slot="stage">
           <div class="back dark">
             <div class="bar d-mono">laptop</div>
-<pre>$ pb service publish homelab 8096 \
+            <pre>$ pb service publish homelab 8096 \
     --name jellyfin --scope top-level
 <span class="dim"># https://jellyfin.{localDomain}</span></pre>
           </div>
@@ -123,16 +139,25 @@ const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
               <span class="url d-mono"><Fragment set:html={lock} />jellyfin.{localDomain}</span>
             </div>
             <div class="media">
-              <span style="background:linear-gradient(135deg,#7b5cff,#c084fc)"></span>
-              <span style="background:linear-gradient(135deg,#2d9cdb,#56ccf2)"></span>
-              <span style="background:linear-gradient(135deg,#f2994a,#f2c94c)"></span>
-              <span style="background:linear-gradient(135deg,#27ae60,#6fcf97)"></span>
+              <span style="background: linear-gradient(135deg, #7b5cff, #c084fc)"></span>
+              <span style="background: linear-gradient(135deg, #2d9cdb, #56ccf2)"></span>
+              <span style="background: linear-gradient(135deg, #f2994a, #f2c94c)"></span>
+              <span style="background: linear-gradient(135deg, #27ae60, #6fcf97)"></span>
             </div>
           </div>
         </Fragment>
       </Row>
 
-      <Row id="router-title" title="Leave the router alone" flip points={["No port forwarding, no dynamic DNS", "Works behind any NAT, including your ISP's", "Direct when it can, relayed when it can't"]}>
+      <Row
+        id="router-title"
+        title="Leave the router alone"
+        flip
+        points={[
+          "No port forwarding, no dynamic DNS",
+          "Works behind any NAT, including your ISP's",
+          "Direct when it can, relayed when it can't",
+        ]}
+      >
         <p>Both machines connect outward, so nothing at home is open to the internet.</p>
         <Fragment slot="stage">
           <div class="back d-float">
@@ -145,7 +170,7 @@ const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
           </div>
           <div class="front dark">
             <div class="bar d-mono">laptop <Icon name="arrow-right" class="link-arrow" /> homelab</div>
-<pre>$ pb ssh homelab
+            <pre>$ pb ssh homelab
 ana@homelab:~$ docker ps --format '&#123;&#123;.Names&#125;&#125;'
 jellyfin
 grafana</pre>
@@ -153,12 +178,20 @@ grafana</pre>
         </Fragment>
       </Row>
 
-      <Row id="public-title" title="Share one app on your own domain" points={["A permanent HTTPS address on your domain", "Keeps working when your home IP changes", "Your family opens it with nothing to install"]}>
+      <Row
+        id="public-title"
+        title="Share one app on your own domain"
+        points={[
+          "A permanent HTTPS address on your domain",
+          "Keeps working when your home IP changes",
+          "Your family opens it with nothing to install",
+        ]}
+      >
         <p>Your blog or a photo album for the family gets its own address. Only the apps you publish are public.</p>
         <Fragment slot="stage">
           <div class="back dark">
             <div class="bar d-mono">homelab</div>
-<pre>$ pb domain add example.com
+            <pre>$ pb domain add example.com
 $ pb domain verify example.com
 $ pb tunnel create photos --port 2342 \
     --domain photos.example.com</pre>
@@ -171,24 +204,36 @@ $ pb tunnel create photos --port 2342 \
             <div class="album">
               <b>Summer 2026</b>
               <div class="tiles">
-                <span style="background:linear-gradient(135deg,#f6d365,#fda085)"></span>
-                <span style="background:linear-gradient(135deg,#84fab0,#8fd3f4)"></span>
-                <span style="background:linear-gradient(135deg,#a1c4fd,#c2e9fb)"></span>
-                <span style="background:linear-gradient(135deg,#fbc2eb,#a6c1ee)"></span>
-                <span style="background:linear-gradient(135deg,#fddb92,#d1fdff)"></span>
-                <span style="background:linear-gradient(135deg,#c1dfc4,#deecdd)"></span>
+                <span style="background: linear-gradient(135deg, #f6d365, #fda085)"></span>
+                <span style="background: linear-gradient(135deg, #84fab0, #8fd3f4)"></span>
+                <span style="background: linear-gradient(135deg, #a1c4fd, #c2e9fb)"></span>
+                <span style="background: linear-gradient(135deg, #fbc2eb, #a6c1ee)"></span>
+                <span style="background: linear-gradient(135deg, #fddb92, #d1fdff)"></span>
+                <span style="background: linear-gradient(135deg, #c1dfc4, #deecdd)"></span>
               </div>
             </div>
           </div>
         </Fragment>
       </Row>
 
-      <Row id="config-title" title="The same config on every machine" flip points={["Your dotfiles from your own Git repository", "Kept in step on every machine", "See what changes before you apply it"]}>
-        <p>Keep your dotfiles in a Git repository. Config sync brings them to every machine, and you approve what changes.</p>
+      <Row
+        id="config-title"
+        title="The same config on every machine"
+        flip
+        points={[
+          "Your dotfiles from your own Git repository",
+          "Kept in step on every machine",
+          "See what changes before you apply it",
+        ]}
+      >
+        <p>
+          Keep your dotfiles in a Git repository. Config sync brings them to every machine, and you approve what
+          changes.
+        </p>
         <Fragment slot="stage">
           <div class="back dark">
             <div class="bar d-mono">laptop</div>
-<pre>$ pb config repository connect \
+            <pre>$ pb config repository connect \
     git@github.com:ana/dotfiles.git
 $ pb config status</pre>
           </div>
@@ -203,12 +248,22 @@ $ pb config status</pre>
         </Fragment>
       </Row>
 
-      <Row id="files-title" title="Files in, terminal from any browser" points={["Send a file to any of your machines", "Open a terminal in the console from any browser", "The browser terminal is encrypted end to end too"]}>
-        <p>Send a file to the server from any of your machines. No laptop with you? Open its terminal in the console.</p>
+      <Row
+        id="files-title"
+        title="Files in, terminal from any browser"
+        points={[
+          "Send a file to any of your machines",
+          "Open a terminal in the console from any browser",
+          "The browser terminal is encrypted end to end too",
+        ]}
+      >
+        <p>
+          Send a file to the server from any of your machines. No laptop with you? Open its terminal in the console.
+        </p>
         <Fragment slot="stage">
           <div class="back dark">
             <div class="bar d-mono">laptop</div>
-<pre>$ pb send movie.mkv --to homelab
+            <pre>$ pb send movie.mkv --to homelab
 <span class="dim"># it waits in homelab's Inbox</span></pre>
           </div>
           <div class="front d-float">
@@ -225,15 +280,28 @@ $ pb config status</pre>
         </Fragment>
       </Row>
 
-      <Row id="selfhost-title" title="Run your own region" flip points={["One small VPS is enough", "Tunnels come in on it, on your domain", "None of its traffic is counted"]}>
-        <p>Add a server you own with one command. It carries your tunnels, and the traffic of machines that can't connect directly.</p>
+      <Row
+        id="selfhost-title"
+        title="Run your own region"
+        flip
+        points={["One small VPS is enough", "Tunnels come in on it, on your domain", "None of its traffic is counted"]}
+      >
+        <p>
+          Add a server you own with one command. It carries your tunnels, and the traffic of machines that can't connect
+          directly.
+        </p>
         <Fragment slot="stage">
           <div class="solo">
             <div class="d-float">
               <div class="fhead"><b>Relays</b><span>pb relay list</span></div>
               <ul class="log d-mono">
-                <li><span class="what">home-relay</span><span class="tag yours">yours</span><span class="time">12 ms</span></li>
-                <li><span class="what">eu-central</span><span class="tag">hosted</span><span class="time">31 ms</span></li>
+                <li>
+                  <span class="what">home-relay</span><span class="tag yours">yours</span
+                  ><span class="time">12 ms</span>
+                </li>
+                <li>
+                  <span class="what">eu-central</span><span class="tag">hosted</span><span class="time">31 ms</span>
+                </li>
                 <li><span class="what">us-east</span><span class="tag">hosted</span><span class="time">96 ms</span></li>
               </ul>
             </div>

@@ -43,10 +43,19 @@ const steps = [
 
 const help = [
   ["pb", "With no arguments, opens a home screen: machines, sessions, tunnels and every command, searchable."],
-  ["pb help, pb <command> --help", "Every command explains itself, with examples. Add --json for a structured description."],
+  [
+    "pb help, pb <command> --help",
+    "Every command explains itself, with examples. Add --json for a structured description.",
+  ],
   ["man pb, man pb-tunnel-create", "Manual pages are installed with pb. Spaces in a command become hyphens."],
-  ["pb doctor [machine]", "Diagnoses this computer, or the path to another machine. --repair re-registers the Windows service on a paired Windows computer and changes nothing elsewhere."],
-  ["pb bugreport", "Builds a diagnostic bundle with secrets and contents removed, for a support request, and uploads it (--local keeps it on this computer)."],
+  [
+    "pb doctor [machine]",
+    "Diagnoses this computer, or the path to another machine. --repair re-registers the Windows service on a paired Windows computer and changes nothing elsewhere.",
+  ],
+  [
+    "pb bugreport",
+    "Builds a diagnostic bundle with secrets and contents removed, for a support request, and uploads it (--local keeps it on this computer).",
+  ],
   ["pb update", "Updates now. By default pb updates itself at 04:00 local time; pb update settings changes that."],
   ["pb completion zsh", "Shell completion for zsh (also bash and fish), including your machine names."],
   ["pb uninstall", "Removes Paperboat from this machine completely. Files in the Inbox are kept."],
@@ -60,27 +69,24 @@ const help = [
 >
   <Head title="Quickstart" eyebrow="Docs">
     <p>
-      Install <code>pb</code>, add a second machine and open a terminal on it. The full reference is built into <code>pb</code>.
+      Install <code>pb</code>, add a second machine and open a terminal on it. The full reference is built into
+      <code>pb</code>.
     </p>
   </Head>
 
   <section class="section start" aria-label="Quickstart">
     <div class="wrap">
       <ol class="steps">
-        {
-          steps.map((step) => (
-            <li class="step">
-              <div class="step-text">
-                <h2 class="h3">{step.title}</h2>
-                <p set:html={step.text} />
-              </div>
-              <div class="step-show">
-                {step.install && <Install />}
-                {step.term && <Term lines={step.term} />}
-              </div>
-            </li>
-          ))
-        }
+        {steps.map((step) => <li class="step">
+          <div class="step-text">
+            <h2 class="h3">{step.title}</h2>
+            <p set:html={step.text} />
+          </div>
+          <div class="step-show">
+            {step.install && <Install />}
+            {step.term && <Term lines={step.term} />}
+          </div>
+        </li>)}
       </ol>
     </div>
   </section>
@@ -92,16 +98,12 @@ const help = [
         <p class="lede">Each feature has its own page, with the commands to start.</p>
       </header>
       <ul class="next">
-        {
-          features.map((item) => (
-            <li>
-              <a href={`/features/${item.slug}/`}>
-                <span class="next-name">{item.name}</span>
-                <code>{item.command}</code>
-              </a>
-            </li>
-          ))
-        }
+        {features.map((item) => <li>
+          <a href={`/features/${item.slug}/`}>
+            <span class="next-name">{item.name}</span>
+            <code>{item.command}</code>
+          </a>
+        </li>)}
         <li>
           <a href="/docs/put-any-server-behind-paperboat/">
             <span class="next-name">Put any server behind Paperboat</span>
@@ -129,7 +131,10 @@ const help = [
       </header>
       <table class="facts">
         <tbody>
-          {help.map(([command, text]) => <tr><th scope="row"><code>{command}</code></th><td>{text}</td></tr>)}
+          {help.map(([command, text]) => <tr>
+            <th scope="row"><code>{command}</code></th>
+            <td>{text}</td>
+          </tr>)}
         </tbody>
       </table>
     </div>

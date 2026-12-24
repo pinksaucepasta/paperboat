@@ -11,24 +11,74 @@ import { sourceUrl } from "../site"
 
 // What it does, one cell per job, each linking to its feature page.
 const jobs = [
-  { href: "/features/terminal/", title: "Terminals that stay open", body: "A shell keeps running when your laptop sleeps or the Wi-Fi drops, and you can pick it up from another machine." },
-  { href: "/features/ssh/", title: "SSH without keys to manage", body: "Short-lived certificates let ssh, scp, rsync, git and VS Code Remote-SSH work with nothing to copy." },
-  { href: "/features/private-access/", title: "Every port by name", body: "Each service gets its own HTTPS address, and only the people you allow can open it." },
-  { href: "/features/files/", title: "Files between machines", body: "Send a file or folder to any of your machines and it waits there for you." },
-  { href: "/features/env/", title: "Encrypted secrets", body: "ENV values are sealed on your machine, and only the machines you choose can read them." },
-  { href: "/features/tunnels/", title: "Public links", body: "Put a website, a database or a game server online, for an hour or for good." },
-  { href: "/features/recipes/", title: "Machines set up the same way", body: "A recipe brings a new machine, or a hundred sandboxes for agents, to the same ready state." },
-  { href: "/features/teams/", title: "Teams", body: "Access rules, machine approval, SSO and an audit log for the people you work with." },
+  {
+    href: "/features/terminal/",
+    title: "Terminals that stay open",
+    body: "A shell keeps running when your laptop sleeps or the Wi-Fi drops, and you can pick it up from another machine.",
+  },
+  {
+    href: "/features/ssh/",
+    title: "SSH without keys to manage",
+    body: "Short-lived certificates let ssh, scp, rsync, git and VS Code Remote-SSH work with nothing to copy.",
+  },
+  {
+    href: "/features/private-access/",
+    title: "Every port by name",
+    body: "Each service gets its own HTTPS address, and only the people you allow can open it.",
+  },
+  {
+    href: "/features/files/",
+    title: "Files between machines",
+    body: "Send a file or folder to any of your machines and it waits there for you.",
+  },
+  {
+    href: "/features/env/",
+    title: "Encrypted secrets",
+    body: "ENV values are sealed on your machine, and only the machines you choose can read them.",
+  },
+  {
+    href: "/features/tunnels/",
+    title: "Public links",
+    body: "Put a website, a database or a game server online, for an hour or for good.",
+  },
+  {
+    href: "/features/recipes/",
+    title: "Machines set up the same way",
+    body: "A recipe brings a new machine, or a hundred sandboxes for agents, to the same ready state.",
+  },
+  {
+    href: "/features/teams/",
+    title: "Teams",
+    body: "Access rules, machine approval, SSO and an audit log for the people you work with.",
+  },
 ]
 
 // What we hold ourselves to.
 const principles = [
-  { title: "Works with or without your VPN", body: "Move off your VPN when you're ready. Until then, Paperboat installs next to it and leaves your routes alone." },
-  { title: "Your data stays yours", body: "Terminals, files and secrets are encrypted between your machines. Our servers pass along the encrypted form." },
-  { title: "Open source", body: "The client is MIT licensed. The server and console are AGPL-3.0, except the server/ee folder, which has a commercial licence. You can read the code that runs on your machines." },
-  { title: "Your tools keep working", body: "ssh, git, your editor and your browser work the way they always have. Paperboat gives them a way through." },
-  { title: "Clear about limits", body: "We say what userspace networking can't do, and we'll point you to the right tool when you need it." },
-  { title: "Yours to host", body: "You can run your own region, close to your machines. Its traffic never counts on your plan." },
+  {
+    title: "Works with or without your VPN",
+    body: "Move off your VPN when you're ready. Until then, Paperboat installs next to it and leaves your routes alone.",
+  },
+  {
+    title: "Your data stays yours",
+    body: "Terminals, files and secrets are encrypted between your machines. Our servers pass along the encrypted form.",
+  },
+  {
+    title: "Open source",
+    body: "The client is MIT licensed. The server and console are AGPL-3.0, except the server/ee folder, which has a commercial licence. You can read the code that runs on your machines.",
+  },
+  {
+    title: "Your tools keep working",
+    body: "ssh, git, your editor and your browser work the way they always have. Paperboat gives them a way through.",
+  },
+  {
+    title: "Clear about limits",
+    body: "We say what userspace networking can't do, and we'll point you to the right tool when you need it.",
+  },
+  {
+    title: "Yours to host",
+    body: "You can run your own region, close to your machines. Its traffic never counts on your plan.",
+  },
 ]
 ---
 
@@ -41,24 +91,20 @@ const principles = [
     <section class="wrap a-head">
       <h1 class="a-title">About Paperboat</h1>
       <p class="a-lede">
-        Paperboat connects the machines you work on, from a laptop to a rack of servers, so each one feels like the machine in front of you.
-        It needs no network adapter and no open ports, and it works from wherever you are.
+        Paperboat connects the machines you work on, from a laptop to a rack of servers, so each one feels like the
+        machine in front of you. It needs no network adapter and no open ports, and it works from wherever you are.
       </p>
     </section>
 
     <section class="wrap block" aria-labelledby="do-title">
       <h2 class="d-title s-title" id="do-title">What we do</h2>
       <ul class="cells">
-        {
-          jobs.map((job) => (
-            <li>
-              <a class="cell" href={job.href}>
-                <b>{job.title}</b>
-                <p>{job.body}</p>
-              </a>
-            </li>
-          ))
-        }
+        {jobs.map((job) => <li>
+          <a class="cell" href={job.href}>
+            <b>{job.title}</b>
+            <p>{job.body}</p>
+          </a>
+        </li>)}
       </ul>
     </section>
 
@@ -66,36 +112,34 @@ const principles = [
       <h2 class="d-title s-title" id="why-title">Why we built it</h2>
       <div class="prose-block">
         <p>
-          We needed to reach our own machines from a network whose VPN we couldn't replace. Adding a second network adapter next to it wasn't
-          an option either, so we built Paperboat on userspace networking. It doesn't compete with your VPN for routes, and it runs alongside
-          whatever you already have.
+          We needed to reach our own machines from a network whose VPN we couldn't replace. Adding a second network
+          adapter next to it wasn't an option either, so we built Paperboat on userspace networking. It doesn't compete
+          with your VPN for routes, and it runs alongside whatever you already have.
         </p>
         <p>
-          A VPN puts you on a network, and the rest is still up to you. You keep a shell alive through dropped connections, copy SSH keys around,
-          open ports and move secrets by hand. Every remote machine ends up needing a bit of setup, and over time that decides which machines are
-          worth the trouble.
+          A VPN puts you on a network, and the rest is still up to you. You keep a shell alive through dropped
+          connections, copy SSH keys around, open ports and move secrets by hand. Every remote machine ends up needing a
+          bit of setup, and over time that decides which machines are worth the trouble.
         </p>
         <p>
-          We think every machine you own should be one command away. Paperboat can replace your VPN for that, or run next to it, and we keep
-          taking it closer to what a VPN can do without adding an adapter.
+          We think every machine you own should be one command away. Paperboat can replace your VPN for that, or run
+          next to it, and we keep taking it closer to what a VPN can do without adding an adapter.
         </p>
-        <p class="more"><a href="/mission/">Read our mission <Icon name="arrow-right" class="link-arrow" /></a></p>
+        <p class="more">
+          <a href="/mission/">Read our mission <Icon name="arrow-right" class="link-arrow" /></a>
+        </p>
       </div>
     </section>
 
     <section class="wrap block" aria-labelledby="hold-title">
       <h2 class="d-title s-title" id="hold-title">Our principles</h2>
       <ul class="cells three">
-        {
-          principles.map((item) => (
-            <li>
-              <div class="cell">
-                <b>{item.title}</b>
-                <p>{item.body}</p>
-              </div>
-            </li>
-          ))
-        }
+        {principles.map((item) => <li>
+          <div class="cell">
+            <b>{item.title}</b>
+            <p>{item.body}</p>
+          </div>
+        </li>)}
       </ul>
     </section>
 
@@ -103,8 +147,9 @@ const principles = [
       <h2 class="d-title s-title" id="where-title">Where it runs</h2>
       <div class="prose-block">
         <p>
-          Paperboat runs on Linux and Windows, on Intel and Arm, and on Apple Silicon Macs. Our relays and edges run in Europe and the United
-          States, and you can <a href="/features/self-hosting/">run your own</a>. The source is on <a href={sourceUrl} target="_blank" rel="noopener">GitHub</a>.
+          Paperboat runs on Linux and Windows, on Intel and Arm, and on Apple Silicon Macs. Our relays and edges run in
+          Europe and the United States, and you can <a href="/features/self-hosting/">run your own</a>. The source is on
+          <a href={sourceUrl} target="_blank" rel="noopener">GitHub</a>.
         </p>
       </div>
     </section>

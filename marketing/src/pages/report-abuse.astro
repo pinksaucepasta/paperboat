@@ -22,7 +22,10 @@ const reasons = [
     <section class="top">
       <div class="wrap intro">
         <h1>Report abuse</h1>
-        <p>Paperboat serves public tunnel links. If one is used for phishing, malware, spam or anything illegal, tell us. No account needed.</p>
+        <p>
+          Paperboat serves public tunnel links. If one is used for phishing, malware, spam or anything illegal, tell us.
+          No account needed.
+        </p>
       </div>
       <div class="wrap">
         <form id="report" class="card d-float" data-api={apiBaseUrl} novalidate>
@@ -34,14 +37,10 @@ const reasons = [
           <fieldset class="field">
             <legend class="label">What's wrong with it</legend>
             <div class="reasons">
-              {
-                reasons.map(([value, label], index) => (
-                  <label class="reason">
-                    <input type="radio" name="reason" value={value} checked={index === 0} />
-                    <span>{label}</span>
-                  </label>
-                ))
-              }
+              {reasons.map(([value, label], index) => <label class="reason">
+                <input type="radio" name="reason" value={value} checked={index === 0} />
+                <span>{label}</span>
+              </label>)}
             </div>
           </fieldset>
           <label class="field">
@@ -56,13 +55,7 @@ const reasons = [
         </form>
         <aside class="note">
           <p>We keep a report for 180 days and don't store your network address.</p>
-          {
-            supportEmail && (
-              <p>
-                Prefer email? Write to <a href={`mailto:${supportEmail}`}>{supportEmail}</a>.
-              </p>
-            )
-          }
+          {supportEmail && <p>Prefer email? Write to <a href={`mailto:${supportEmail}`}>{supportEmail}</a>.</p>}
           <noscript><p>The form needs JavaScript. Please email the report instead.</p></noscript>
         </aside>
       </div>
@@ -87,20 +80,28 @@ const reasons = [
     event.preventDefault()
     const data = new FormData(form)
     const url = String(data.get("url") ?? "").trim()
-    if (!/^https?:\/\/\S+$/i.test(url)) return show("Enter the full address of the link, starting with http:// or https://.", "error")
+    if (!/^https?:\/\/\S+$/i.test(url))
+      return show("Enter the full address of the link, starting with http:// or https://.", "error")
     send.disabled = true
     show("Sending…", "ok")
     try {
       const response = await fetch(new URL("/v1/abuse-reports", form.dataset.api), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url, reason: data.get("reason"), details: String(data.get("details") ?? "").trim() || undefined }),
+        body: JSON.stringify({
+          url,
+          reason: data.get("reason"),
+          details: String(data.get("details") ?? "").trim() || undefined,
+        }),
         signal: AbortSignal.timeout(20_000),
       })
       const body = await response.json().catch(() => ({}))
       if (response.status === 202) {
         form.reset()
-        return show(`Thank you. Your report is recorded (reference ${body?.data?.id ?? "n/a"}). We review every report.`, "ok")
+        return show(
+          `Thank you. Your report is recorded (reference ${body?.data?.id ?? "n/a"}). We review every report.`,
+          "ok",
+        )
       }
       if (response.status === 429) {
         const wait = Number(response.headers.get("retry-after"))
@@ -109,7 +110,11 @@ const reasons = [
           "error",
         )
       }
-      if (response.status === 400) return show(`${body?.error?.message ?? "The report was not accepted."} Check the form and send it again.`, "error")
+      if (response.status === 400)
+        return show(
+          `${body?.error?.message ?? "The report was not accepted."} Check the form and send it again.`,
+          "error",
+        )
       show(`The report could not be recorded. Try again.${email}`, "error")
     } catch {
       show(`The report could not be sent. Check your connection and try again.${email}`, "error")
@@ -193,7 +198,9 @@ const reasons = [
     font: inherit;
     font-size: var(--text-body);
     color: var(--ink);
-    transition: border-color 0.15s, background 0.15s;
+    transition:
+      border-color 0.15s,
+      background 0.15s;
   }
 
   input[type="url"]:focus,
@@ -230,7 +237,9 @@ const reasons = [
     font-size: var(--text-ui);
     color: var(--text);
     cursor: pointer;
-    transition: border-color 0.15s, background 0.15s;
+    transition:
+      border-color 0.15s,
+      background 0.15s;
   }
 
   .reason:has(input:checked) {

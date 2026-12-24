@@ -31,7 +31,10 @@ const faq = [
 ]
 
 const uses = [
-  { title: "Test on the real machine", text: "Your agent writes the fix on your laptop and runs the tests on the Linux box." },
+  {
+    title: "Test on the real machine",
+    text: "Your agent writes the fix on your laptop and runs the tests on the Linux box.",
+  },
   { title: "Find out why it's down", text: "Ask what is wrong with staging. The agent reads the logs and tells you." },
   { title: "Show what it built", text: "The agent opens a private tunnel to its dev server and hands you the link." },
   { title: "Work in the same terminal", text: "It sees the terminal you have open and types the next command in it." },
@@ -57,7 +60,10 @@ const commands: [string, string][] = [
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">One command connects Claude Code, Cursor, Codex and others to your machines. They run commands, edit files and open tunnels, and ask you before anything risky.</p>
+  <p slot="lede">
+    One command connects Claude Code, Cursor, Codex and others to your machines. They run commands, edit files and open
+    tunnels, and ask you before anything risky.
+  </p>
 
   <div slot="visual" class="stage hv">
     <div class="d-float chat">
@@ -76,17 +82,45 @@ const commands: [string, string][] = [
     </div>
   </div>
 
-  <Row id="connect-title" title="Connected in one command" points={["Uses the sign-in pb already has", "Changes one entry in the agent's settings, and takes it out again", "25 agents, and any other that speaks MCP"]}>
+  <Row
+    id="connect-title"
+    title="Connected in one command"
+    points={[
+      "Uses the sign-in pb already has",
+      "Changes one entry in the agent's settings, and takes it out again",
+      "25 agents, and any other that speaks MCP",
+    ]}
+  >
     <p>No key to copy and no file to edit. Name your agent, restart it, and it knows your machines.</p>
     <Fragment slot="stage">
       <div class="solo">
-        <Term title="laptop" lines={["$ pb mcp install claude-code", "", "# or several, that may only look", "$ pb mcp install codex cursor --read-only"]} />
+        <Term
+          title="laptop"
+          lines={[
+            "$ pb mcp install claude-code",
+            "",
+            "# or several, that may only look",
+            "$ pb mcp install codex cursor --read-only",
+          ]}
+        />
       </div>
     </Fragment>
   </Row>
 
-  <Row id="tools-title" title="Everything you do with pb" flip points={["Commands, files and terminals on any machine", "Tunnels, private services and access", "End to end encrypted between your computer and the machine"]}>
-    <p>The agent works on the machine that has the code, the data or the graphics card, while you stay in the window you're in.</p>
+  <Row
+    id="tools-title"
+    title="Everything you do with pb"
+    flip
+    points={[
+      "Commands, files and terminals on any machine",
+      "Tunnels, private services and access",
+      "End to end encrypted between your computer and the machine",
+    ]}
+  >
+    <p>
+      The agent works on the machine that has the code, the data or the graphics card, while you stay in the window
+      you're in.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
@@ -103,8 +137,19 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="ask-title" title="It asks before it matters" points={["Letting more people in asks you, every time", "So does losing something for good", "Values that look like secrets stay hidden"]}>
-    <p>An agent can do what you can do, so the big steps stay yours. The question comes up in the window you already work in.</p>
+  <Row
+    id="ask-title"
+    title="It asks before it matters"
+    points={[
+      "Letting more people in asks you, every time",
+      "So does losing something for good",
+      "Values that look like secrets stay hidden",
+    ]}
+  >
+    <p>
+      An agent can do what you can do, so the big steps stay yours. The question comes up in the window you already work
+      in.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
@@ -120,8 +165,20 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="hosted-title" title="Agents in the cloud too" flip points={["Sign in once in the browser", "Looks only, until you allow more", "Disconnect it in the console at any time"]}>
-    <p>An agent that doesn't run on your computer connects to our server. It sees your machines and tunnels, but can't run commands or read files.</p>
+  <Row
+    id="hosted-title"
+    title="Agents in the cloud too"
+    flip
+    points={[
+      "Sign in once in the browser",
+      "Looks only, until you allow more",
+      "Disconnect it in the console at any time",
+    ]}
+  >
+    <p>
+      An agent that doesn't run on your computer connects to our server. It sees your machines and tunnels, but can't
+      run commands or read files.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">

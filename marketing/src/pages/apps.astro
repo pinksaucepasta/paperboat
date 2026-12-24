@@ -18,7 +18,11 @@ import { breadcrumbSchema } from "../schema"
 import { androidUrl, consoleUrl, linkTarget } from "../site"
 
 const soon = [
-  { icon: "device-mobile", name: "iPhone and iPad", text: "Until the app is here, open the web console in your browser." },
+  {
+    icon: "device-mobile",
+    name: "iPhone and iPad",
+    text: "Until the app is here, open the web console in your browser.",
+  },
   { icon: "desktop", name: "Desktop app", text: "Until then, use pb, the menu bar app and the web console." },
 ]
 ---
@@ -34,52 +38,101 @@ const soon = [
         <h1>Get Paperboat</h1>
         <p class="lede">One command installs <code>pb</code> and its menu bar app on macOS, Linux and Windows.</p>
         <div class="hero-install"><Install /></div>
-        <p class="needs">Macs with Apple silicon. Linux on x86-64 and ARM. Windows 11, or Windows Server 2022 and newer.</p>
+        <p class="needs">
+          Macs with Apple silicon. Linux on x86-64 and ARM. Windows 11, or Windows Server 2022 and newer.
+        </p>
       </div>
     </section>
 
     <section class="wrap rows" aria-labelledby="today-title">
       <h2 class="d-title" id="today-title">What runs today</h2>
 
-      <Row id="menu-title" title="Menu bar app" points={["Open a terminal on any machine", "Switch workspaces, or disconnect", "See files waiting in your Inbox"]}>
+      <Row
+        id="menu-title"
+        title="Menu bar app"
+        points={[
+          "Open a terminal on any machine",
+          "Switch workspaces, or disconnect",
+          "See files waiting in your Inbox",
+        ]}
+      >
         <p>Comes with <code>pb</code>. It sits in the menu bar on a Mac and in the system tray on Windows and Linux.</p>
         <Fragment slot="stage">
           <div class="solo menu">
-            <Image src={menuBar} alt="The Paperboat menu on a Mac: connected, with the account, the workspace, three machines online, settings and the console." width={634} format="png" />
+            <Image
+              src={menuBar}
+              alt="The Paperboat menu on a Mac: connected, with the account, the workspace, three machines online, settings and the console."
+              width={634}
+              format="png"
+            />
           </div>
         </Fragment>
       </Row>
 
-      <Row id="console-title" title="Web console" flip points={["Terminals, files and tunnels", "Your team, access rules and billing", "Works on iPhone and iPad"]}>
+      <Row
+        id="console-title"
+        title="Web console"
+        flip
+        points={["Terminals, files and tunnels", "Your team, access rules and billing", "Works on iPhone and iPad"]}
+      >
         <p>All your machines in a browser tab, with nothing to install.</p>
         <p class="action"><a class="button button-quiet" href={consoleUrl}>Open the console</a></p>
         <Fragment slot="stage">
           <div class="solo shot">
-            <Image src={machines} alt="The web console's Machines page: seven machines with their addresses, what runs on each and its version." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="webp" />
+            <Image
+              src={machines}
+              alt="The web console's Machines page: seven machines with their addresses, what runs on each and its version."
+              widths={[1136, 2272]}
+              sizes="(min-width: 900px) 680px, 100vw"
+              format="webp"
+            />
           </div>
         </Fragment>
       </Row>
 
-      <Row id="android-title" title="Android, early" points={["Terminals on your machines", "Your machines and private services in every app, with the VPN on", "Browse through an exit node, from every app", "Send files from any app, to a machine or to another phone", "A notice when a file arrives or the VPN stops"]}>
-        <p>Your machines, in your pocket. For phones with Android 8 or newer. It isn't tuned yet for large screens, foldables and TV.</p>
-        {
-          androidUrl ? (
-            <>
-              <p class="action">
-                <a class="button button-primary" href={androidUrl} {...linkTarget(androidUrl)}>
-                  <Icon name="download-simple" size={16} /> Download APK
-                </a>
-              </p>
-              <p class="note">Android asks you to allow installs from your browser first.</p>
-            </>
-          ) : (
-            <p class="note">The download will be here with the next release.</p>
-          )
-        }
+      <Row
+        id="android-title"
+        title="Android, early"
+        points={[
+          "Terminals on your machines",
+          "Your machines and private services in every app, with the VPN on",
+          "Browse through an exit node, from every app",
+          "Send files from any app, to a machine or to another phone",
+          "A notice when a file arrives or the VPN stops",
+        ]}
+      >
+        <p>
+          Your machines, in your pocket. For phones with Android 8 or newer. It isn't tuned yet for large screens,
+          foldables and TV.
+        </p>
+        {androidUrl ? (
+          <>
+            <p class="action">
+              <a class="button button-primary" href={androidUrl} {...linkTarget(androidUrl)}>
+                <Icon name="download-simple" size={16} /> Download APK
+              </a>
+            </p>
+            <p class="note">Android asks you to allow installs from your browser first.</p>
+          </>
+        ) : (
+          <p class="note">The download will be here with the next release.</p>
+        )}
         <Fragment slot="stage">
           <div class="solo phones">
-            <Image src={androidHome} alt="The Android app's home screen: the VPN switch, an exit node, open terminals and the list of machines." widths={[260, 520, 720]} sizes="230px" format="webp" />
-            <Image src={androidFiles} alt="The Android app's Files screen: two files received from the machine nas, and a Send files button." widths={[260, 520, 720]} sizes="230px" format="webp" />
+            <Image
+              src={androidHome}
+              alt="The Android app's home screen: the VPN switch, an exit node, open terminals and the list of machines."
+              widths={[260, 520, 720]}
+              sizes="230px"
+              format="webp"
+            />
+            <Image
+              src={androidFiles}
+              alt="The Android app's Files screen: two files received from the machine nas, and a Send files button."
+              widths={[260, 520, 720]}
+              sizes="230px"
+              format="webp"
+            />
           </div>
         </Fragment>
       </Row>
@@ -88,15 +141,11 @@ const soon = [
     <section class="wrap soon" aria-labelledby="soon-title">
       <h2 class="d-title" id="soon-title">Coming soon</h2>
       <ul>
-        {
-          soon.map((item) => (
-            <li>
-              <Icon name={item.icon} size={20} />
-              <b>{item.name}</b>
-              <p>{item.text}</p>
-            </li>
-          ))
-        }
+        {soon.map((item) => <li>
+          <Icon name={item.icon} size={20} />
+          <b>{item.name}</b>
+          <p>{item.text}</p>
+        </li>)}
       </ul>
     </section>
 
@@ -107,9 +156,7 @@ const soon = [
 <style>
   .hero {
     padding-block: clamp(56px, 7vw, 96px) clamp(40px, 5vw, 64px);
-    background:
-      radial-gradient(70% 70% at 50% 0%, #e3e9fb, transparent 70%),
-      var(--ground);
+    background: radial-gradient(70% 70% at 50% 0%, #e3e9fb, transparent 70%), var(--ground);
   }
 
   .hero-text {
