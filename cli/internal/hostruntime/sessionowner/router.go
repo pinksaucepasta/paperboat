@@ -165,7 +165,7 @@ func (r *Router) Call(ctx context.Context, op string, body json.RawMessage) (jso
 		if err := r.installIndex(image); err != nil {
 			return nil, err
 		}
-		return json.Marshal(struct{ V0 []session.Snapshot }{image.snapshots})
+		return json.Marshal(struct{ V0 []session.Snapshot }{session.WithoutOldestClosed(image.snapshots)})
 	case "ResourceCounts":
 		var args struct{}
 		if err := decodeRemote(body, &args); err != nil {
@@ -278,9 +278,8 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		if out.V0 == nil {
 			return routerImage{}, ownerUnavailable("owner list missing")
 		}
-		// One owner holds at most the session limit of live sessions; closed records are retained
-		// for display and do not count. A list beyond the retained bound is malformed.
-		if len(out.V0) > maxRetainedRecordsPerOwner {
+		// An owner holds far fewer open sessions than this; closed records are only for display and count towards nothing.
+		if open := slices.DeleteFunc(slices.Clone(out.V0), closedSnapshot); len(open) > session.MaxListedRecords {
 			return routerImage{}, session.ErrResourceLimit
 		}
 		own := make(map[string]bool, len(out.V0))
@@ -300,9 +299,6 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 					continue
 				}
 				image.snapshots = slices.DeleteFunc(image.snapshots, func(s session.Snapshot) bool { return s.ID == snapshot.ID })
-			}
-			if len(image.byID) >= maxRetainedRecordsPerOwner*r.maxOwners {
-				return routerImage{}, session.ErrResourceLimit
 			}
 			image.byID[snapshot.ID] = routedSession{generation: generation, name: snapshot.Name, state: snapshot.State}
 			image.snapshots = append(image.snapshots, snapshot)
@@ -416,10 +412,8 @@ func (r *Router) create(ctx context.Context, body json.RawMessage) (json.RawMess
 		// A second, empty shell under this ID would hide the one that still runs there.
 		return nil, ownerUnavailable("owner of session did not answer")
 	}
-	for _, snapshot := range image.snapshots {
-		if snapshot.Name == args.Request.Name {
-			return nil, session.ErrSessionExists
-		}
+	if nameExists(image.snapshots, args.Request.Name) {
+		return nil, session.ErrSessionExists
 	}
 	if r.atCeiling(image) {
 		return nil, session.ErrResourceLimit
@@ -763,9 +757,12 @@ func sortedOwnerKeys(owners map[string]Owner) []string {
 	return keys
 }
 
+func closedSnapshot(snapshot session.Snapshot) bool { return snapshot.State == session.Closed }
+
+// nameExists reports whether a terminal goes by name; a closed one no longer does.
 func nameExists(snapshots []session.Snapshot, name string) bool {
 	for _, snapshot := range snapshots {
-		if snapshot.Name == name {
+		if snapshot.Name == name && !closedSnapshot(snapshot) {
 			return true
 		}
 	}
@@ -778,7 +775,3 @@ func isDelete(op string) bool { return op == "Delete" || op == "DeleteAtGenerati
 // generation. It protects the machine from runaway creation; it is not a plan limit. Attachments are
 // bounded per session by the session manager.
 func (r *Router) atCeiling(image routerImage) bool { return liveSessions(image.byID) >= r.maxIDs }
-
-// maxRetainedRecordsPerOwner bounds one owner's list, live and closed records together, so a
-// malformed or runaway owner cannot grow the catalog without limit.
-const maxRetainedRecordsPerOwner = 1024

@@ -7,7 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestOpenReadOnlyMetadataPreservesExistingStore(t *testing.T) {
@@ -143,6 +146,74 @@ func TestOpenReadOnlyRejectsMissingAndInvalidStoresWithoutRepair(t *testing.T) {
 		}
 		assertReadOnlyTestFileUnchanged(t, databasePath, before)
 	})
+}
+
+// Closed sessions beyond a bound are left out, oldest first; they never make the history unreadable.
+func TestBoundedSessionMetadataLeavesOutTheOldestClosed(t *testing.T) {
+	ctx := context.Background()
+	state, _ := openStore(t, nil)
+	add := func(id, status string, exited int64) {
+		record := testSession()
+		record.ID, record.Name, record.State = id, "one name for all", status
+		if exited != 0 {
+			at := time.Unix(exited, 0)
+			record.ExitedAt = &at
+		}
+		if err := state.CreateSession(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("old", "closed", 1)
+	add("new", "closed", 3)
+	add("mid", "closed", 2)
+	add("run", "running", 0)
+	read := func(maximum, maximumBytes int) (ids []string) {
+		records, err := state.BoundedSessionMetadata(ctx, maximum, maximumBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, record := range records {
+			ids = append(ids, record.ID)
+		}
+		return ids
+	}
+	size := len("run") + len("one name for all") + len("/workspace")
+	for _, got := range [][]string{read(3, 1<<20), read(100, 3*size)} {
+		if !slices.Equal(got, []string{"mid", "new", "run"}) {
+			t.Fatalf("kept %v", got)
+		}
+	}
+	add("run2", "running", 0)
+	if _, err := state.BoundedSessionMetadata(ctx, 1, 1<<20); !errors.Is(err, ErrResultTooLarge) {
+		t.Fatalf("two running sessions in room for one: %v", err)
+	}
+}
+
+// The stores of earlier versions keep one session per name; this version still reads them.
+func TestAStoreWithUniqueSessionNamesStillOpens(t *testing.T) {
+	ctx := context.Background()
+	state, root := openStore(t, nil)
+	var table string
+	if err := state.db.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type='table' AND name='sessions'`).Scan(&table); err != nil {
+		t.Fatal(err)
+	}
+	unique := strings.Replace(table, "name TEXT NOT NULL,", "name TEXT NOT NULL UNIQUE,", 1)
+	if unique == table {
+		t.Fatalf("no plain name column in %s", table)
+	}
+	for _, statement := range []string{"PRAGMA foreign_keys=OFF", "DROP TABLE sessions", unique} {
+		if _, err := state.db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := state.Close(); err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := OpenReadOnly(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier.Close()
 }
 
 func TestBoundedSessionMetadataRejectsOversizeBeforeScanning(t *testing.T) {

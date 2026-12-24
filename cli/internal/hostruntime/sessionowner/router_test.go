@@ -556,6 +556,41 @@ func TestRouterHungOwnerKeepsItsTerminal(t *testing.T) {
 	}
 }
 
+// Closed terminals count towards nothing: neither their number nor their names refuse a new terminal or the list.
+func TestRouterClosedTerminalsRefuseNothing(t *testing.T) {
+	manager, workspace, shell := newRouterTestManager(t)
+	oldGeneration, activeGeneration := generation(27), generation(28)
+	old := authenticatedRouterOwner(t, oldGeneration, manager, workspace, shell)
+	active := authenticatedRouterOwner(t, activeGeneration, manager, workspace, shell)
+	closed := make([]session.Snapshot, 3*session.MaxListedRecords)
+	for i := range closed {
+		closed[i] = session.Snapshot{ID: fmt.Sprintf("closed-%d", i), Name: "build", State: session.Closed, Generation: 1, Exit: &pty.ExitResult{ExitedAt: time.Unix(int64(i+1), 0)}}
+	}
+	old.Call = func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+		return json.Marshal(struct{ V0 []session.Snapshot }{closed})
+	}
+	owners := map[string]Owner{oldGeneration: old, activeGeneration: active}
+	router, err := NewRouter(activeGeneration, owners, 8, ensureRouterOwner(owners))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := router.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := remote.Create(t.Context(), session.CreateRequest{Name: "build", Command: routerShellCommand(shell, workspace, "exec sleep 60")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, snapshot := range remote.List() {
+		listed[snapshot.ID] = true
+	}
+	if len(listed) != session.MaxListedRecords || !listed[created.ID] || !listed[closed[len(closed)-1].ID] || listed[closed[0].ID] {
+		t.Fatalf("%d terminals listed, %v; want the running one and the newest closed", len(listed), remote.LastError())
+	}
+}
+
 func newRouterTestManager(t *testing.T) (*session.Manager, string, string) {
 	t.Helper()
 	workspace := t.TempDir()

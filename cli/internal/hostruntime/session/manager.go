@@ -298,6 +298,20 @@ func (m *Manager) liveSessionsLocked() int {
 	return live
 }
 
+// nameTakenLocked reports whether another terminal than id goes by name. A closed one no longer does.
+func (m *Manager) nameTakenLocked(name, id string) bool {
+	holder, exists := m.names[name]
+	if !exists || holder == id {
+		return false
+	}
+	current := m.sessions[holder]
+	if current == nil { // still being created
+		return true
+	}
+	state, _ := current.lifecycle.Snapshot()
+	return state != Closed
+}
+
 // reserveCreate keeps in-flight launches in the name, ID and capacity checks
 // without publishing a partially initialized session or holding mu over I/O.
 func (m *Manager) reserveCreate(request CreateRequest) (string, error) {
@@ -309,7 +323,7 @@ func (m *Manager) reserveCreate(request CreateRequest) (string, error) {
 	if m.liveSessionsLocked() >= m.config.MaxSessions {
 		return "", ErrResourceLimit
 	}
-	if _, exists := m.names[request.Name]; exists {
+	if m.nameTakenLocked(request.Name, "") {
 		return "", ErrSessionExists
 	}
 	id := request.ID
