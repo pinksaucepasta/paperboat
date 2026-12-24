@@ -211,7 +211,7 @@ export function NewToken() {
         </div>
       )}
       <div className="flex gap-2">
-        <Button variant="outline" size="lg" type="button" disabled={create.isPending} render={<Link href={apiTokensPage.href} />}>
+        <Button variant="outline" size="lg" type="button" disabled={create.isPending} nativeButton={false} render={<Link href={apiTokensPage.href} />}>
           Cancel
         </Button>
         <Button size="lg" type="submit" disabled={create.isPending || !workspace}>

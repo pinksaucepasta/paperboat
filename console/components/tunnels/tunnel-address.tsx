@@ -15,7 +15,6 @@ import { Button } from "@/components/button"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -85,11 +84,6 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Change address</DialogTitle>
-          <DialogDescription>
-            Pick the name this tunnel answers on. The new address starts working first; the current one keeps working
-            until the new one is ready everywhere, then stops. Anyone using it, including webhooks and bookmarks, must
-            switch to the new one.
-          </DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
@@ -140,6 +134,9 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
               ) : null}
             </p>
           </Field>
+          <p className="text-xs text-muted-foreground">
+            The current address stops once the new one works. Update your webhooks and bookmarks.
+          </p>
           {save.isError && (
             <p className="text-sm text-destructive">
               <ErrorMessage error={save.error} />

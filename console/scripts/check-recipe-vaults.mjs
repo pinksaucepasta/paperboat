@@ -33,7 +33,7 @@ const body = (extra = "") => `{\n  "tags": ["check"],\n  "max_machines": 2,\n  "
 
 try {
   await page.goto(`${origin}/recipes`, { waitUntil: "networkidle", timeout: 120000 })
-  await page.getByRole("link", { name: "New recipe" }).first().click()
+  await page.getByRole("button", { name: "New recipe" }).first().click()
   await page.locator("#recipe-name").fill(name)
   await page.locator("#recipe-file:visible").fill(body())
   await page.getByRole("button", { name: "Create recipe" }).click()
@@ -63,7 +63,7 @@ try {
 
   await page.getByRole("checkbox", { name: "I saved it" }).check()
   await page.getByRole("button", { name: "Done" }).click()
-  await page.getByRole("link", { name: "Edit", exact: true }).first().click()
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click()
   await page.locator("#recipe-file:visible").fill(body("// edited in the console\n"))
   await page.getByRole("button", { name: "Save changes" }).click()
   await page.waitForURL((url) => url.pathname === `/recipes/${name}`, { timeout: 60000 })
