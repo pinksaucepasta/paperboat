@@ -80,7 +80,10 @@ func TestRuntimeOwnerSessionRegistryBindsAccountMachineAndRuntime(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.OwnerSessionDoneForTarget("account_02", "machine_01", "owner_session_01", "foreground", ownerTestTarget); !errors.Is(err, ErrOwnerSessionBinding) {
+	if _, _, err := registry.RegisterMachineOwnerSession("machine_01", "owner_session_local", ownerTestTarget); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.OwnerSessionDoneForTarget("account_02", "machine_01", "owner_session_local", "local_lease", ownerTestTarget); !errors.Is(err, ErrOwnerSessionBinding) {
 		t.Fatalf("wrong account error = %v", err)
 	}
 	if _, err := registry.OwnerSessionDoneForTarget("account_01", "machine_02", "owner_session_01", "foreground", ownerTestTarget); !errors.Is(err, ErrOwnerSessionBinding) {

@@ -103,7 +103,7 @@ func sessionTestLease(request LeaseRequest) Lease {
 	return Lease{
 		ID: "prv_session_1", AccountID: "acct_1", ActorID: "actor_1",
 		OwnerMachineID: request.OwnerMachineID, OwnerSessionID: request.OwnerSessionID, OwnerSessionKind: request.OwnerSessionKind, Target: request.Target,
-		AccessMode: cmp.Or(request.AccessMode, "public"), Endpoint: "https://quiet-river-7.tunnel.example.test", EndpointState: "ready", ETag: formatLeaseETag("prv_session_1", 1),
+		AccessMode: cmp.Or(request.AccessMode, "public"), Endpoint: "https://quiet-river-7.tunnel.example.test", EndpointState: "ready", ETag: formatLeaseETag("prv_session_1", 1), Generation: 1,
 		LeaseDeadline: deadline, UserDeadline: userDeadline, State: "connecting",
 		CreatedAt: now, LastRenewedAt: now,
 	}

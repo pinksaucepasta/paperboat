@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +16,9 @@ import (
 
 func TestRevalidateNativePrivateRejectsCredentialTargetSubstitution(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:22", ExpiresAt: now.Add(time.Minute)}
+	binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceGeneration: 2, RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:22", ExpiresAt: now.Add(time.Minute)})
 	raw, _ := json.Marshal(binding)
-	claims := auth.Claims{CredentialClass: "native_private", MachineID: "machine_1", ResourceKind: "machine_service", ResourceID: "tun_1", RouteID: "route_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:22", ExpectedGeneration: 2, RouteGeneration: 3, TargetGeneration: 4, ExpiresAt: now.Add(2 * time.Minute).Unix()}
+	claims := auth.Claims{CredentialClass: "native_private", MachineID: "machine_1", ResourceKind: binding.ResourceKind, ResourceID: binding.ResourceID, RouteID: binding.RouteID, Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:22", ExpectedGeneration: 2, RouteGeneration: 3, TargetGeneration: 4, ExpiresAt: now.Add(2 * time.Minute).Unix(), InstallationGeneration: 1, BootID: "boot_test", PolicyGeneration: 1, AnnouncementGeneration: 1, UserID: "user_test", CLIClientSessionID: "cli_test", AssignmentID: "access_test"}
 	if _, err := RevalidateNativePrivate(Authorization{Value: claims}, string(raw), "machine_1", now); err != nil {
 		t.Fatal(err)
 	}
@@ -93,4 +94,13 @@ func TestRevalidateNativePrivateMachineActorAndGenerationFences(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fencedBinding completes a machine-service binding the way the server issues one.
+func fencedBinding(b nativeprivate.Binding) nativeprivate.Binding {
+	_, port, _ := net.SplitHostPort(b.TargetAddress)
+	b.ResourceID, b.RouteID = b.OwnerEndpointID, b.Protocol+":"+port
+	b.UserID, b.CLIClientSessionID, b.AccessSessionID, b.BootID = "user_test", "cli_test", "access_test", "boot_test"
+	b.InstallationGeneration, b.PolicyGeneration, b.AnnouncementGeneration = 1, 1, 1
+	return b
 }

@@ -322,7 +322,7 @@ func TestPrivateAccessorLeaseHTTPOutlivesGrantAndRevokes(t *testing.T) {
 		normalized := connectorprotocol.PrivateAccessRequest{
 			AccountID: "account_01", ResourceKind: issue.ResourceKind, ResourceID: issue.ResourceID, RouteID: issue.RouteID,
 			Audience: issue.Audience, MachineID: "host_01", SessionID: "installation_1", InstallationGeneration: 1,
-			ExpiresAt: issue.ExpiresAt, Nonce: issue.Nonce, CarrierSessionID: issue.CarrierSessionID,
+			ExpiresAt: issue.ExpiresAt, Nonce: issue.Nonce, ConnectorID: issue.ConnectorID, CarrierSessionID: issue.CarrierSessionID,
 			RouteGeneration: issue.RouteGeneration, ProcessGeneration: issue.ProcessGeneration, ConfigGeneration: issue.ConfigGeneration,
 			SessionGeneration: issue.SessionGeneration, AssignmentGeneration: issue.AssignmentGeneration, EdgeNodeID: issue.EdgeNodeID,
 			EdgeProcessEpoch: issue.EdgeProcessEpoch, Protocol: issue.Protocol, Method: issue.Method, Host: issue.Host, Path: issue.Path,
@@ -363,7 +363,7 @@ func TestPrivateAccessorLeaseHTTPOutlivesGrantAndRevokes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	accessor := accessorAdmission{AccountID: identity.AccountID, MachineID: identity.HostID, AccessorPublicKey: public, AccessorThumbprint: thumb, ResourceKind: "tunnel", ResourceID: lease.ID, RouteID: admission.Binding.RouteID, CarrierSessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, RouteGeneration: admission.Binding.RouteGeneration, SessionGeneration: 3, AssignmentGeneration: 3, TunnelID: identity.TunnelID, CarrierConnectorID: identity.ConnectorID, EdgeNodeID: admission.Binding.EdgeNodeID, EdgeProcessEpoch: admission.Binding.EdgeProcessEpoch, EdgeEndpoints: admission.EdgeEndpoints, EdgeCarrierServerSPKISHA256: admission.Binding.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: admission.Binding.EdgeCarrierServerCertificateChainPEM, ExpiresAt: admission.ExpiresAt, Protocol: "http"}
+	accessor := accessorAdmission{AccountID: identity.AccountID, MachineID: identity.HostID, AccessorPublicKey: public, AccessorThumbprint: thumb, ResourceKind: "tunnel", ResourceID: lease.ID, RouteID: admission.Binding.RouteID, CarrierSessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, RouteGeneration: admission.Binding.RouteGeneration, SessionGeneration: 3, AssignmentGeneration: 3, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, CarrierConnectorID: identity.ConnectorID, EdgeNodeID: admission.Binding.EdgeNodeID, EdgeProcessEpoch: admission.Binding.EdgeProcessEpoch, EdgeEndpoints: admission.EdgeEndpoints, EdgeCarrierServerSPKISHA256: admission.Binding.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: admission.Binding.EdgeCarrierServerCertificateChainPEM, ExpiresAt: admission.ExpiresAt, Protocol: "http"}
 	sessions, err := NewMachineAttachmentSessionSource(MachineAttachmentSessionSourceConfig{StateRoot: stateRoot, Clock: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
