@@ -624,7 +624,7 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 				a.claimSessions(r.RegionID)
 			}
 		}
-		outdated := func() { a.grantOutdated(node.NodeID, time.Now()) }
+		outdated := func(generation uint64) { a.grantOutdated(node.NodeID, generation, time.Now()) }
 		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected, Outdated: outdated})
 		var carrier magicsock.DERPCarrier = client
 		if node.EndpointTCPPort != 0 && contains(node.Transports, "derp_wss") {

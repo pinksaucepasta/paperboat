@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
 // A relay refusing this machine's grant, a dial finding no current grant, or a probe arriving with no usable grant
@@ -23,16 +24,13 @@ const (
 	missingGrantSource = "\x00grant:"
 	// outdatedGrantSource prefixes a node id for that relay's word that a peer's grant is newer than this machine's.
 	outdatedGrantSource = "\x00outdated:"
-	// outdatedQuiet without that word means the last one was settled: the next is another change. While a grant is
-	// outdated the relay repeats it several times a second (derpquic tellOutdatedLocked).
-	outdatedQuiet = 5 * time.Second
 )
 
 type refusalBackoff struct {
 	mu      sync.Mutex
 	sources map[string]refusalWait
-	// outdated is when each relay last said that this machine's grant is outdated.
-	outdated map[string]time.Time
+	// outdated is the rights (relayRights) each relay last called outdated.
+	outdated map[string]uint64
 }
 
 type refusalWait struct {
@@ -82,21 +80,36 @@ func (a *Authority) relayRefused(source string) {
 func (a *Authority) relayAdmitted(source string) { a.refusals.reset(source) }
 
 // grantOutdated asks for a fresh grant because a peer's grant that a relay refused this machine with is newer: a change
-// nobody announced to this machine, such as a team's saved policy. A renewal that does not settle it is asked for again on
-// the refusal backoff only.
-func (a *Authority) grantOutdated(nodeID string, now time.Time) {
-	a.refusals.mu.Lock()
-	settled := now.Sub(a.refusals.outdated[nodeID]) > outdatedQuiet
-	if a.refusals.outdated == nil || len(a.refusals.outdated) > 2*MaxRegionalCandidates {
-		a.refusals.outdated = make(map[string]time.Time) // bounded: relays long gone are forgotten
+// nobody announced to this machine, such as a team's saved policy. The relay repeats it several times a second (derpquic
+// tellOutdatedLocked), also while the renewed grant is on its way to it. Once a renewal brought other rights, the next word
+// is about another change and is answered at once; until then the refusal backoff decides.
+func (a *Authority) grantOutdated(nodeID string, generation uint64, now time.Time) {
+	a.relay.mu.Lock()
+	grant := a.relay.grants[nodeID]
+	a.relay.mu.Unlock()
+	if grant.Generation > generation {
+		return
 	}
-	a.refusals.outdated[nodeID] = now
+	source, rights := outdatedGrantSource+nodeID, relayRights(grant)
+	a.refusals.mu.Lock()
+	last, told := a.refusals.outdated[nodeID]
+	if a.refusals.outdated == nil || len(a.refusals.outdated) > 2*MaxRegionalCandidates {
+		a.refusals.outdated = make(map[string]uint64) // bounded: relays long gone are forgotten
+	}
+	a.refusals.outdated[nodeID] = rights
 	a.refusals.mu.Unlock()
-	source := outdatedGrantSource + nodeID
-	if settled {
+	if !told || last != rights {
 		a.refusals.reset(source)
 	}
 	if a.refusals.due(source, now) {
 		a.RequestRefresh()
 	}
+}
+
+// relayRights changes with the version of any right in grant. A single session's right has version 1 and does not count.
+func relayRights(grant peernetwork.RelayGrant) (versions uint64) {
+	for _, m := range grant.Memberships {
+		versions += m.ResourceGeneration - 1
+	}
+	return versions
 }

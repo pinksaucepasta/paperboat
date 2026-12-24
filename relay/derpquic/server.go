@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
@@ -111,8 +112,8 @@ type peerConn struct {
 	generationDisco key.DiscoPublic
 	grant           Grant
 	out             *sendQueue
-	control         chan []byte
-	preGrant        func() // gives back the connection's unauthenticated share; nil when it took none
+	control         chan controlFrame // pongs and frameOutdated
+	preGrant        func()            // gives back the connection's unauthenticated share; nil when it took none
 	rate            *budget
 	sequence        atomic.Uint64
 	// paired remembers the last peer this connection's grant was checked against, both signed grants at the
@@ -129,6 +130,11 @@ type peerConn struct {
 	sessions map[key.NodePublic]peerSession
 	// outdatedAt is when its grant was last compared for tellOutdatedLocked (guarded by Server.mu).
 	outdatedAt time.Time
+}
+
+type controlFrame struct {
+	kind byte
+	data []byte
 }
 
 type pairMemo struct {
@@ -286,7 +292,7 @@ func (s *Server) serveConn(c *quic.Conn, release func()) {
 	if err != nil {
 		return
 	}
-	p := &peerConn{conn: c, stream: stream, rate: newBudget(carrierBytesPerSecond), out: newSendQueue(), control: make(chan []byte, 8), preGrant: release}
+	p := &peerConn{conn: c, stream: stream, rate: newBudget(carrierBytesPerSecond), out: newSendQueue(), control: make(chan controlFrame, 8), preGrant: release}
 	s.servePeer(p)
 }
 
@@ -384,7 +390,7 @@ func (s *Server) servePeer(p *peerConn) {
 				return
 			}
 			select {
-			case p.control <- append([]byte(nil), b...):
+			case p.control <- controlFrame{framePong, append([]byte(nil), b...)}:
 			default:
 				s.reject(p, ErrOverload)
 				return
@@ -596,13 +602,14 @@ func (s *Server) tellOutdatedLocked(p *peerConn, peer Grant, now time.Time) {
 	}
 }
 
-// sendOutdated never fills p's control queue: a full one would refuse its next ping. The next refused packet tells it then.
+// sendOutdated names the outdated grant by its generation, for a client that has already renewed it. It never fills p's
+// control queue: a full one would refuse its next ping. The next refused packet tells it then.
 func (p *peerConn) sendOutdated() {
 	if len(p.control) > 0 {
 		return
 	}
 	select {
-	case p.control <- nil:
+	case p.control <- controlFrame{frameOutdated, binary.BigEndian.AppendUint64(nil, p.grant.Generation)}:
 	default:
 	}
 }
@@ -762,13 +769,9 @@ func (s *Server) writePackets(p *peerConn) {
 		select {
 		case <-p.context().Done():
 			return
-		case pong := <-p.control: // nil from sendOutdated
-			kind := framePong
-			if pong == nil {
-				kind = frameOutdated
-			}
+		case f := <-p.control:
 			p.stream.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if err := writeFrame(p.stream, kind, pong); err != nil {
+			if err := writeFrame(p.stream, f.kind, f.data); err != nil {
 				p.fail(err) // recorded before the deferred close can add an error of its own
 				return
 			}

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/binary"
 	"errors"
 	"net"
 	"net/http"
@@ -40,8 +41,8 @@ type WSSClientConfig struct {
 	RenewCredential func(context.Context) (string, error) // nil uses Credential for live renewals
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
-	Connected       func() // ClientConfig.Connected
-	Outdated        func() // ClientConfig.Outdated
+	Connected       func()                  // ClientConfig.Connected
+	Outdated        func(generation uint64) // ClientConfig.Outdated
 	Proxy           func(*http.Request) (*url.URL, error)
 	// Tunnel, when set, opens the relay's carrier tunnel (shared/carriertunnel) through the edge's public HTTPS: tried
 	// after the direct dial fails for a reason other than a relay decision. The same pinned TLS, upgrade and frames
@@ -512,8 +513,12 @@ func (c *WSSClient) read(cc *wssClientConn) {
 				return
 			}
 		case frameOutdated:
+			if len(b) != 8 {
+				final = ErrProtocol
+				return
+			}
 			if c.config.Outdated != nil {
-				c.config.Outdated()
+				c.config.Outdated(binary.BigEndian.Uint64(b))
 			}
 		case framePong:
 			if len(b) != 8 {
