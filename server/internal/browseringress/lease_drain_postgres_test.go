@@ -177,7 +177,7 @@ func TestATeamsPublicTunnelStaysUpWithoutItsMakersSSOPostgres(t *testing.T) {
 	f := newLeaseFixture(t, "public")
 	team, boss := "sso-"+strings.TrimPrefix(f.owner, "usr_bi_"), f.owner+"_boss"
 	t.Cleanup(func() {
-		_, _ = f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.tunnels SET owner_team_id=NULL WHERE id=$1`, f.lease)
+		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.tunnels WHERE id=$1`, f.lease)
 		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, team)
 		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
 		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.users WHERE id=$1`, boss)
@@ -186,7 +186,9 @@ func TestATeamsPublicTunnelStaysUpWithoutItsMakersSSOPostgres(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, team, boss)
 	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active,sso_verified_at) VALUES($1,$2,1,'admin',true,NULL),($1,$3,1,'member',true,now())`, team, boss, f.owner)
 	f.exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1::text,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, team)
+	f.exec(`ALTER TABLE paperboat.tunnels DISABLE TRIGGER tunnel_workspace_immutable`) // the fixture's tunnel was made in Personal
 	f.exec(`UPDATE paperboat.tunnels SET owner_team_id=$2 WHERE id=$1`, f.lease, team)
+	f.exec(`ALTER TABLE paperboat.tunnels ENABLE TRIGGER tunnel_workspace_immutable`)
 	check := func(when string, up, manages bool) {
 		t.Helper()
 		var allowed bool

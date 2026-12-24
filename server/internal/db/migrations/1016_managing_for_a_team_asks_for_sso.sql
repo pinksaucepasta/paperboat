@@ -71,6 +71,18 @@ END
 $function$;
 -- +goose StatementEnd
 
+-- +goose StatementBegin
+-- Whether a machine may take an update that actor approved for it: a team's owner or admin still, its team not suspended.
+-- The machine asks, so no sign-in.
+CREATE FUNCTION paperboat.machine_approval_stands(actor text, machine text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'paperboat', 'pg_catalog'
+AS $$ SELECT machine_removal_allowed(actor,machine)
+ AND NOT EXISTS(SELECT 1 FROM user_machines m JOIN teams t ON t.team_id=m.owner_team_id WHERE m.id=machine AND t.suspended) $$;
+-- +goose StatementEnd
+
 -- +goose Down
 -- Forward only (zero users).
 SELECT 1;

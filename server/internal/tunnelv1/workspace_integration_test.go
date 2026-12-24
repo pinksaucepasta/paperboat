@@ -328,8 +328,10 @@ func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
 	refused("a tunnel of a team that does not pay", open(owner, ids[0], AccessTeam, "unpaid"), tunnelstore.ErrTeamSubscriptionRequired)
 	exec(`UPDATE paperboat.billing_workspaces SET state='active' WHERE team_id=$1`, team)
 	exec(`UPDATE paperboat.teams SET owner_account=$2,sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team, member)
-	reads("a team whose single sign-on is due", owner, ids[0], team, "private people public")
-	refused("a tunnel of a team whose single sign-on is due", open(owner, ids[0], AccessTeam, "sso"), workspace.ErrSSORequired)
+	// The HTTP layer says 403 team_sso_required for it (ssoRefusal).
+	_, readErr := service.GetTunnel(ctx, as(owner, "read"), ids[0])
+	refused("reading a tunnel of a team whose single sign-on is due", readErr, ErrNotFound)
+	refused("a tunnel of a team whose single sign-on is due", open(owner, ids[0], AccessTeam, "sso"), ErrNotFound)
 	exec(`UPDATE paperboat.teams SET owner_account=$2,sso_required=false WHERE team_id=$1`, team, owner)
 
 	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, host, team)
