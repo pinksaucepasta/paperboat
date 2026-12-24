@@ -8,8 +8,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
@@ -44,11 +44,11 @@ func TestBandwidthThrottleTransitionLiftAndResetPostgres(t *testing.T) {
 	})
 	at := time.Now().UTC().Truncate(time.Second)
 	start, end := at.Add(-time.Hour), at.AddDate(0, 3, 0)
-	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{"allowance_bytes":100}')`, product)
+	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{}')`, product)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,period_start,period_end,bandwidth_anchor) VALUES($1,$2,'active',$3,$4,$5,$4)`, workspace, user, product, start, end)
 
 	s := billing.NewWorkspaceService(store, nil, "")
-	s.SetThrottleRates(config.Default().Billing.FairUse)
+	includes(t, limits.Pro, 100)
 	debit := func(n int64, when time.Time) {
 		t.Helper()
 		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {

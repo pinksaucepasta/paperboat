@@ -2,7 +2,6 @@ package tunnelmanager
 
 import (
 	"bytes"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -276,18 +275,6 @@ func TestUDPIdleClientsClose(t *testing.T) {
 	}
 }
 
-func TestProxyV2Datagram(t *testing.T) {
-	const signature = "0d0a0d0a000d0a515549540a"
-	for name, c := range map[string]struct{ client, target, want string }{
-		"IPv4": {"192.0.2.1:4660", "127.0.0.1:53", signature + "21" + "12" + "000c" + "c0000201" + "7f000001" + "1234" + "0035"},
-		"IPv6": {"[2001:db8::1]:4660", "127.0.0.1:53", signature + "21" + "22" + "0024" + "20010db8000000000000000000000001" + "00000000000000000000ffff7f000001" + "1234" + "0035"},
-	} {
-		if got := hex.EncodeToString(proxyV2Datagram(netip.MustParseAddrPort(c.client), netip.MustParseAddrPort(c.target))); got != c.want {
-			t.Errorf("%s:\n got %s\nwant %s", name, got, c.want)
-		}
-	}
-}
-
 func TestUDPProxyProtocolGoesOnTheFirstOrEveryPacket(t *testing.T) {
 	address := fmt.Sprintf("127.0.0.1:%d", udpService(t, "127.0.0.1:0"))
 	client := netip.MustParseAddrPort("192.0.2.1:1000")
@@ -298,7 +285,7 @@ func TestUDPProxyProtocolGoesOnTheFirstOrEveryPacket(t *testing.T) {
 		channel, replies := edgeSide(t, origins, "edge-1", route)
 		for i, header := range want {
 			channel.Send(client, []byte("x"))
-			if got := bytes.Contains([]byte(nextReply(t, replies).payload), proxyV2Signature); got != header {
+			if got := bytes.Contains([]byte(nextReply(t, replies).payload), []byte(proxyprotocol.Signature)); got != header {
 				t.Errorf("mode %q packet %d: header %t", mode, i+1, got)
 			}
 		}

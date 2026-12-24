@@ -26,6 +26,8 @@ var (
 	RequireCSRF           = requireCSRF
 	OperatorRoute         = operatorRoute
 	OperatorMutationError = operatorMutationError
+	OperatorMutation      = operatorMutation
+	OperatorRead          = operatorRead
 )
 
 // WithUser is ctx as an authenticated request of user carries it, with the API token that authenticated it (nil: a

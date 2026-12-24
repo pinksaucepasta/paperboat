@@ -18,7 +18,7 @@ export type Team = TeamSummary & {
 export type TeamInvitation = Schemas["TeamInvitationSummary"]
 export type MachineAdmission = Schemas["TeamMachineAdmission"]
 export type TeamAction =
-  "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "machine_approval" | "private_access" | "env_names"
+  "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "env_names"
 export type TeamRole = "owner" | "admin" | "billing" | "auditor" | "member"
 
 /**
@@ -64,6 +64,17 @@ export function memberEmails(team: Team, invitations: TeamInvitation[] | undefin
     if (invitation.state === "accepted" && invitation.email) emails.set(invitation.account_id, invitation.email)
   for (const member of team.members) if (member.email) emails.set(member.account_id, member.email)
   return emails
+}
+
+/** Account ID → the member's name to show: their e-mail when they have none, and beside it when two members share the name. */
+export function memberNames(team: Team) {
+  const shared = (name: string) => team.members.filter((member) => member.display_name === name).length > 1
+  return new Map(
+    team.members.map(({ account_id, display_name, email }) => [
+      account_id,
+      display_name ? (email && shared(display_name) ? `${display_name} (${email})` : display_name) : (email ?? account_id),
+    ]),
+  )
 }
 
 const minute = 60_000
@@ -208,8 +219,6 @@ export async function teamAction(
     role?: string
     confirmation?: string
     name?: string
-    approve_new_machines?: boolean
-    allow_private_access?: boolean
     env_names_listable?: boolean
   } = {},
 ) {

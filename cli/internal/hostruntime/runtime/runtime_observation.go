@@ -31,6 +31,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
@@ -862,16 +863,7 @@ func (s *runtimeObservationSender) updateObservationFrom(now time.Time, availabi
 		if updaterState.Version != "" {
 			currentVersion = updaterState.Version
 		}
-		switch last := updaterState.Last; {
-		case updaterState.Pending != nil && updaterState.Pending.To != "":
-			// Installed and restarting into it; confirmed or rolled back at paperboatd's next start.
-			state, target = "activating", updaterState.Pending.To
-		case last != nil && (last.Result == "failed" || last.Result == "rolled_back"):
-			state, target, errorCode = "failed", currentVersion, "update_failed"
-		case updaterState.Available != "" && updaterState.Available != currentVersion && !slices.Contains(updaterState.Bad, updaterState.Available):
-			// A newer signed release waits for the maintenance window or `pb update` (the server requires its target).
-			state, target = "deferred", updaterState.Available
-		}
+		state, target, errorCode = updateStateOf(*updaterState, currentVersion)
 		return &runtimeUpdateObservation{
 			Schema: "paperboat.update-observation/v1", State: state, CurrentVersion: currentVersion, TargetVersion: target,
 			Channel: channel, OperationID: "update-" + strconv.FormatUint(s.workerGeneration, 10) + "-" + strconv.FormatInt(now.UnixNano(), 10),
@@ -902,6 +894,44 @@ func (s *runtimeObservationSender) updateObservationFrom(now time.Time, availabi
 		ErrorCode:              errorCode,
 		ObservedAt:             now,
 	}
+}
+
+// updateStateOf is the wire state, target and code of the local updater's state. An update of the named version that failed
+// here outranks its waiting; a newer named version outranks an old failure.
+func updateStateOf(status rootupdate.Status, current string) (state, target, code string) {
+	last := status.Last
+	failed := last != nil && (last.Result == "failed" || last.Result == "rolled_back") && (status.State == "" || last.To == status.Available)
+	switch {
+	case status.Pending != nil && status.Pending.To != "":
+		// Installed and restarting into it; confirmed or rolled back at paperboatd's next start.
+		return "activating", status.Pending.To, ""
+	case failed && releaseindex.IsVersion(last.To):
+		return last.Result, last.To, "update_failed"
+	case failed:
+		return "failed", current, "update_failed"
+	}
+	switch status.State {
+	case "waiting":
+		return "deferred", status.Available, ""
+	case "available":
+		return "deferred", status.Available, updateobservation.AutomaticOff
+	case "needed":
+		return "deferred", status.Available, updateobservation.BelowMinimum
+	case "held":
+		code := updateobservation.WaitingSSH
+		switch status.Held {
+		case localapi.BusyForward:
+			code = updateobservation.WaitingTunnel
+		case localapi.BusyFileTransfer:
+			code = updateobservation.WaitingTransfer
+		}
+		return "deferred", status.Available, code
+	case "withdrawn":
+		return "deferred", status.ServerVersion, updateobservation.VersionWithdrawn
+	case "unknown":
+		return "deferred", status.ServerVersion, updateobservation.VersionUnknown
+	}
+	return "healthy", "", ""
 }
 
 type runtimeDiagnosticsObservation struct {

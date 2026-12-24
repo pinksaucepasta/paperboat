@@ -2677,7 +2677,7 @@ the peer-network delta work (contract v3) it extends.
    be replayed, and accepts a snapshot under a higher epoch. Restoring a database backup bumps the epoch
    (the pgBackRest restore path: `paperboat-backup restore`, deploy/pgbackrest/README.md "Restore"); test: restore, refresh, daemon recovers. Built
    (2026-12-15): the pair is one integer, the epoch its high bits (seconds since 2026-01-01 × 2^20), so every existing
-   compare (daemon, relay fence, regional candidates, managed-SSH CA set pin) already orders it; the issuer epoch SQL in deploy/pgbackrest/backup.sh
+   compare (daemon, relay fence, regional candidates, managed-SSH CA set pin) already orders it; the issuer epoch SQL in helper/internal/database/backup.sh
    lifts config_generation, the CA set version and the virtual address sequence to the current epoch
    (TestRestoreRaisesIssuerEpochOnPostgres). Relay grants follow the same rule: the
    relay keeps its last grant while unreachable and drops it on revocation.
@@ -2844,7 +2844,7 @@ Ours is equal or better on reconnect backoff (full jitter; ngrok-go has none), p
 | H4 | An unknown JWT kid triggers a synchronous JWKS refresh before signature check, no cooldown/single-flight (attacker-chosen kid = 1 upstream fetch per request) | `cli/internal/hostruntime/auth/verifier.go:198-212, jwks.go:146-173` | Teleport cache with miss TTL and coalescing | A | verified: TestJWKSRefreshCooldownCollapsesUnknownKeyMisses green on the round 29 tree (dev-c7467151; cli and shared unchanged to 8385e540, GitHub run 40247518028, -race) (fix a04222d9); no CHECKLIST row |
 | S7 | Stripe seat change (45 s timeout) runs inside a transaction holding the global teams.Lock, reconciled up to 128 ops/minute: every team write on the platform waits on Stripe latency | `server/internal/billing/workspace_seats.go:172-218` | NB: row locks, no provider call inside a lock | B | open, briefed |
 | S8 | Teams are hard-capped at 128 members against the 1k-member target; team list reads ≥6 statements per team with unpaged member/grant/machine arrays | `server/internal/teams/types.go:25, store.go:379-420` | NB: paginated peers/users | B (product limit: coordinator) | open, briefed |
-| S9 | Bandwidth gate cache is wiped whole at 4,096 accounts: beyond that each hot-path request does a DB lookup and a denied account fails open while billing is slow | `server/internal/bandwidthgate/gate.go:92-99` | Teleport ratelimit: per-entry TTL sweep | B | open, briefed |
+| S9 | Bandwidth gate cache is wiped whole at 4,096 accounts: beyond that each hot-path request does a DB lookup and a denied account fails open while billing is slow | `server/ee/bandwidthgate/gate.go:92-99` | Teleport ratelimit: per-entry TTL sweep | B | open, briefed |
 | S10 | SSO identity sync re-marks every stale team dirty on every 5 s tick (no `AND NOT dirty`) and does one OR-joined UPDATE per WorkOS event | `server/internal/teamidentity/sync.go:36-40, 89-99` | HS: per-node timers, no rescans | B | open, briefed |
 | E1 | Tunnel-domain certificates have no retry backoff: failed/rate-limited domains are picked every 1 s tick (CAA + lock + ACME order each time) and the ACME RetryAt is discarded; the preview variant has a 1-minute backoff | `server/internal/db/queries/tunnel_certificate_domains_v1.sql:8-40 vs :93; tunnelv1/certificate_worker.go:79-119` | TS ipn/ipnlocal/cert.go: renew near expiry, honor Retry-After; cloudflared: no per-tick reissue | B | open, briefed |
 | E2 | Every connector heartbeat (5 s) re-reads the full tunnel config snapshot (≤4 MiB) from the DB and re-parses it; the server never offers deltas (OfferDelta has no caller); ~2 row writes per heartbeat | `server/internal/connectorprotocol/transport.go:438-446, sql_store.go:423-460,809-870, persistence.go:424-432` | cloudflared: remote config pushed on version change only; TS: delta map after the first | B (M for the connector side) | fixed (live in server .96): 181a3ebf (connector heartbeat on an unchanged config reads no snapshot payload; TestControlTransportPersistsReadyHeartbeatAndGenerationSafeDisconnect); legacy connectors still go with step 5 |
@@ -3058,7 +3058,7 @@ Ours is equal or better on reconnect backoff (full jitter; ngrok-go has none), p
 | `server/internal/audit` | 175 | B/Q | Teleport lib/events (audit log, retention, pgevents) | done | checked, nothing |
 | `server/internal/auditstream` | 770 | B/Q | Teleport lib/events (audit log, retention, pgevents) | done | checked, nothing |
 | `server/internal/auth` | 2137 | B/Q | Teleport lib/auth (CA rotation, tokens); TS controlbase (Noise), tka | done | checked, nothing |
-| `server/internal/bandwidthgate` | 224 | B/Q | Teleport lib/usagereporter; — | done | S9 |
+| `server/ee/bandwidthgate` | 224 | B/Q | Teleport lib/usagereporter; — | done | S9 |
 | `server/internal/billing` | 3885 | B/Q | Teleport lib/usagereporter; — | done | S7 |
 | `server/internal/browseraccess` | 1743 | B/Q | zrok controller (shares, frontends, reserved names, limits, metrics); cloudflared ingress rules; Teleport lib/proxy, lib/reversetunnel | done | checked, nothing |
 | `server/internal/browseringress` | 180 | B/Q | zrok controller (shares, frontends, reserved names, limits, metrics); cloudflared ingress rules; Teleport lib/proxy, lib/reversetunnel | done | checked, nothing |

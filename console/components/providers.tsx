@@ -5,6 +5,7 @@ import { useEffect, useState } from "react"
 import { ApiError } from "@/lib/api"
 import { mutationsThatSpeakUp } from "@/lib/left-behind"
 import { AppProviders } from "@/components/app-providers"
+import { MaintenanceCover } from "@/components/maintenance"
 import { errorToast } from "@/components/error-reference"
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -30,5 +31,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
         },
       }),
   )
-  return <AppProviders client={queryClient}>{children}</AppProviders>
+  return (
+    <AppProviders client={queryClient}>
+      {children}
+      <MaintenanceCover />
+    </AppProviders>
+  )
 }

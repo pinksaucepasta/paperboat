@@ -125,8 +125,12 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_DATABASE_DSN", &c.Database.DSN); err != nil {
 		return err
 	}
-	setString("PAPERBOAT_DATABASE_DIRECT_DSN", &c.Database.DirectDSN)
-	setString("PAPERBOAT_DATABASE_REPLICA_DSN", &c.Database.ReplicaDSN)
+	if err := setSecret("PAPERBOAT_DATABASE_DIRECT_DSN", &c.Database.DirectDSN); err != nil {
+		return err
+	}
+	if err := setSecret("PAPERBOAT_DATABASE_REPLICA_DSN", &c.Database.ReplicaDSN); err != nil {
+		return err
+	}
 	if v, ok := lookup("PAPERBOAT_DATABASE_STARTUP_PARAMS"); ok && strings.TrimSpace(v) != "" {
 		parsed, err := strconv.ParseBool(v)
 		if err != nil {
@@ -203,6 +207,9 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		return err
 	}
 	if err := setSecret("PAPERBOAT_GITHUB_CLIENT_ID", &c.Secrets.GitHubClientID); err != nil {
+		return err
+	}
+	if err := setSecret("PAPERBOAT_GITHUB_APP_PRIVATE_KEY", &c.Secrets.GitHubAppPrivateKey); err != nil {
 		return err
 	}
 	if err := setSecret("PAPERBOAT_GITHUB_CLIENT_SECRET", &c.Secrets.GitHubClientSecret); err != nil {

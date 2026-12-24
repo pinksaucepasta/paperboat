@@ -58,7 +58,7 @@ class ServiceImageContractTest(unittest.TestCase):
         self.assertIn("Create the draft release from the qualified products", str(jobs["release-authority"]["steps"]))
         for build in ("linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64", "darwin-arm64"):
             self.assertNotIn("fleet-deployed", jobs[build]["needs"])
-        self.assertEqual(selfhost["needs"], ["release-publication", "service-containers-public"])
+        self.assertEqual(selfhost["needs"], ["release-authority", "release-publication", "service-containers-public"])
         self.assertEqual(selfhost["permissions"]["contents"], "write")
         # One workflow now: the jobs run in the release's group, and none of them is a call into another workflow.
         for job in (images, public, selfhost, gate):
@@ -74,6 +74,22 @@ class ServiceImageContractTest(unittest.TestCase):
         for name in ("console-build", "quick-update-plan", "final-recheck-plan"):
             self.assertIn("inputs.action ==", release["jobs"][name]["if"])
             self.assertNotIn("release-authority", str(release["jobs"][name].get("needs", "")))
+
+    def test_the_signed_package_names_the_digests_the_tag_run_pushed(self):
+        jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+        steps = jobs["service-containers"]["steps"]
+        build = next(step for step in steps if step.get("uses", "").startswith("docker/build-push-action@"))
+        keep = next(step for step in steps if "DIGEST" in step.get("env", {}))
+        self.assertEqual(keep["env"]["DIGEST"], "${{ steps.%s.outputs.digest }}" % build["id"])
+        publish = jobs["selfhost-release"]["steps"]
+        download = next(step for step in publish if step.get("uses", "").startswith("actions/download-artifact@"))
+        self.assertEqual(download["with"]["run-id"], "${{ needs.release-authority.outputs.artifact_run_id }}")
+        # No image of a published package is looked up or named by its tag alone.
+        script = "\n".join(step.get("run", "") for step in publish)
+        references = re.findall(r"ghcr\.io/\$GITHUB_REPOSITORY/[^\s\"]+", script)
+        self.assertTrue(references)
+        for reference in references:
+            self.assertTrue(reference.endswith("@$digest"), reference)
 
     def test_the_publish_run_requires_only_job_names_the_tag_run_has(self):
         # 2026.12.17.1: a renamed image job left the publish run requiring a job no tag run has, so publish always failed.

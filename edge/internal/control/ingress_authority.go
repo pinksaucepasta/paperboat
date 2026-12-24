@@ -725,3 +725,15 @@ func (a *IngressAuthority) SnapshotAge() time.Duration {
 	}
 	return time.Since(a.fetched)
 }
+
+// RetryNow ends the backoff after failures and asks at once: the server is known to answer again.
+func (a *IngressAuthority) RetryNow() {
+	a.mu.Lock()
+	a.failures, a.retryAt = 0, time.Time{}
+	wake := a.wake
+	a.mu.Unlock()
+	select {
+	case wake <- struct{}{}:
+	default: // not started, or a wake is pending
+	}
+}

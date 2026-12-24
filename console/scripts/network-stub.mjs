@@ -2,7 +2,7 @@
 // Exports startNetworkStub(): { origin, apiOrigin, state, stop }. Nothing real is read or sent.
 //   - Services: ports, hosts and a subnet with its hosts, the listening ports, a scan, wake, the exit node
 //     (state.services, .hosts, .listening, .scan, .exit).
-//   - Network: your regions (home-lab with 2 edges and 2 relays, office empty), Paperboat's regions (so a check can
+//   - Network: your regions (home-lab with 2 servers, office empty), Paperboat's regions (so a check can
 //     see they are not shown), the workspace's pair, pools, domains, one managed machine with its front desk.
 //   - Everything else a page reads is answered from the OpenAPI response schemas (required fields filled with samples).
 // usage: see run-network-checks.mjs. PW_CHROMIUM is not needed here; the console is `next dev` from this checkout.
@@ -93,31 +93,17 @@ const managed = [
   { id: "fsn1", name: "Falkenstein", status: "ready" },
   { id: "hel1", name: "Helsinki", status: "ready" },
 ]
-const installation = (id, node, name, capability, region, over = {}) => ({
-  installation_id: id,
-  node_id: node,
-  endpoint_host: `${name}.example.test`,
-  name,
-  capability,
-  ready: true,
-  draining: false,
-  trust_notice: "",
-  scope_kind: "account",
-  scope_id: "usr_1",
-  enrollment_state: "enrolled",
-  region,
-  version: "1.4.2",
-  last_heartbeat_at: iso(20_000),
-  ...over,
+const role = { on: true, ready: true }
+const server = (id, name, address, over = {}) => ({
+  server_id: `srv_${id}`, id, name, region: "home-lab", address, created_at: iso(86_400_000), last_seen_at: iso(20_000), paired: true,
+  version: "1.4.2", tunnels: role, relay: role, ports: { rules: [], checked_at: iso(60_000), checking: false }, ...over,
 })
 
 export async function startNetworkStub() {
   const state = {
-    installs: [
-      installation("i1", "n1", "edge-fra", "tunnel", "home-lab"),
-      installation("i2", "n2", "edge-ams", "tunnel", "home-lab", { version: "1.4.1", update_available: "1.4.2" }),
-      installation("i3", "n3", "relay-fra", "relay", "home-lab"),
-      installation("i4", "n4", "relay-ams", "relay", "home-lab"),
+    servers: [
+      server("fra-1", "Frankfurt", "203.0.113.7"),
+      server("ams-1", "Amsterdam", "203.0.113.8", { version: "1.4.1", update_available: "1.4.2" }),
     ],
     services: [
       service("svc1", "jellyfin", "port", { port: 8096 }),
@@ -228,8 +214,8 @@ export async function startNetworkStub() {
           {
             id: "home-lab",
             name: "Home lab",
-            machines: 4,
-            ready: state.installs.filter((i) => i.ready).length,
+            machines: state.servers.length,
+            ready: state.servers.length,
           },
           { id: "office", name: "Office", machines: 0, ready: 0 },
         ]
@@ -297,15 +283,8 @@ export async function startNetworkStub() {
       if (path.startsWith("selfhost/pools/"))
         return ok(response, { mode: path.endsWith("tunnel") ? "managed-only" : "mixed", installation_ids: [] })
       if (path === "selfhost/regions") return ok(response, regions())
-      if (path === "selfhost/installations") {
-        const capability = url.searchParams.get("capability")
-        const items = state.noRegions ? [] : state.installs.filter((i) => (!capability || i.capability === capability) && (!url.searchParams.get("region") || i.region === url.searchParams.get("region")))
-        return ok(response, {
-          installations: items,
-          pagination: page(items.length),
-          counts: { ready: items.length, enrolled: items.length, pending: 0 },
-        })
-      }
+      if (path === "selfhost/servers") return ok(response, state.noRegions ? [] : state.servers)
+      if (path === "selfhost/installations") return ok(response, { installations: [], pagination: page(), counts: { ready: 0, enrolled: 0, pending: 0 } }) // no pool of your own
       if (path === "domains")
         return ok(response, {
           items: [

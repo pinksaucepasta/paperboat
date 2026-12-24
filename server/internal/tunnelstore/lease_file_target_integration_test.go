@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
@@ -38,10 +39,7 @@ func TestLeaseFileTargetOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limits := config.Default().Billing.Limits
-	limits.Publications.Free = 1
-	planlimits.Configure(limits, "")
-	t.Cleanup(func() { planlimits.Configure(config.Default().Billing.Limits, "") })
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 	owner, stranger, machine := "usr_file_"+suffix, "usr_file_other_"+suffix, "machine_file_"+suffix

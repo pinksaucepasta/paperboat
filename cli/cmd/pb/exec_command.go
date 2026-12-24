@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/remotepath"
@@ -628,6 +629,10 @@ func safeExecError(err error) string {
 	}
 	if remote, ok := err.(*localapi.RemoteError); ok && localapi.Refusal(remote.Code) {
 		return remote.Message
+	}
+	var refused *api.APIError
+	if errors.As(err, &refused) && refused.Code == maintenance.Code {
+		return refused.Error()
 	}
 	if remote, ok := err.(*localapi.RemoteError); ok && recordingRefusals[remote.Code] != "" {
 		return recordingRefusals[remote.Code]

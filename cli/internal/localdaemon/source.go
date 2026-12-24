@@ -34,11 +34,14 @@ func (s AuthenticatedMachineSource) CaptivePortal(ctx context.Context) bool {
 }
 
 type AuthenticatedMachineSource struct {
-	ServerURL       string
-	Auth            config.AuthSource
-	SSHLocalReady   bool
-	SSHLocalCode    string
-	HTTPClient      *http.Client
+	ServerURL     string
+	Auth          config.AuthSource
+	SSHLocalReady bool
+	SSHLocalCode  string
+	HTTPClient    *http.Client
+	// Maintenance is the server's refusal while it is under maintenance (controlbackoff.Transport.Maintenance): SSH and exec
+	// ask it because the host's own rules would admit them without the server.
+	Maintenance     func(context.Context) error
 	SourceMachineID string
 	// Account is the account the menu bar app shows (ReadAccount), from what the daemon's refresh already read; nil
 	// on a computer without the app. It asks the server only for the Team Inbox counts, when readInbox says so.
@@ -61,6 +64,11 @@ func (s AuthenticatedMachineSource) IssuePeerStream(ctx context.Context, request
 	}
 	if err := api.ValidateWorkspaceSelector(request.Workspace); err != nil {
 		return request, err
+	}
+	if s.Maintenance != nil {
+		if err := s.Maintenance(ctx); err != nil {
+			return request, err
+		}
 	}
 	var expires time.Time
 	var token string

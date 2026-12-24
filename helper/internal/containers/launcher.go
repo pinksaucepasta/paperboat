@@ -55,12 +55,12 @@ func (l *Launcher) Validate(ctx context.Context, capability, componentDir string
 		return err
 	}
 	defer client.http.CloseIdleConnections()
-	return EnsureImage(ctx, image)
+	return EnsureImage(ctx, image, nil)
 }
 
 // EnsureImage pulls image when absent and requires it to match this Linux host,
-// so a bad reference or registry failure surfaces before anything is changed.
-func EnsureImage(ctx context.Context, image string) error {
+// so a bad reference or registry failure surfaces before anything is changed. login is nil for a public image.
+func EnsureImage(ctx context.Context, image string, login *RegistryLogin) error {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return errors.New("Docker is unavailable; run the self-host installer")
 	}
@@ -71,8 +71,11 @@ func EnsureImage(ctx context.Context, image string) error {
 	b, err := docker(ctx, "image", "inspect", "--format", format, image)
 	if err != nil {
 		pull, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		_, err = dockerWithDeadline(pull, "pull", image)
+		err = login.pull(pull, image)
 		cancel()
+		if errors.Is(err, ErrRegistryLogin) {
+			return err
+		}
 		if err != nil {
 			return errors.New("pull runtime image failed; check registry access and image configuration")
 		}

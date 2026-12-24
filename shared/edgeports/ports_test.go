@@ -39,11 +39,28 @@ func TestInboundRulesPerRole(t *testing.T) {
 	}
 	for role, want := range map[string]string{
 		"relay":  "tcp 7277, tcp 443, udp 443, udp 7275",
-		"tunnel": "tcp 7277, tcp 443, udp 443, tcp 7272, udp 7273, tcp 10000-59999, udp 10000-59999",
-		"both":   "tcp 7277, tcp 7274, udp 7274, udp 7275, tcp 443, udp 443, tcp 7272, udp 7273, tcp 10000-59999, udp 10000-59999",
+		"tunnel": "tcp 7277, tcp 443, udp 443, tcp 80, tcp 7272, udp 7273, tcp 10000-59999, udp 10000-59999",
+		"both":   "tcp 7277, tcp 7274, udp 7274, udp 7275, tcp 443, udp 443, tcp 80, tcp 7272, udp 7273, tcp 10000-59999, udp 10000-59999",
 	} {
 		if got := text(InboundRules(role, Claim)); got != want {
 			t.Errorf("%s: %s, want %s", role, got, want)
+		}
+	}
+}
+
+// pbh opens a server's host firewall by InboundRules, so everything the console lists as needed must be in it.
+func TestInboundRulesOpenEveryServerPort(t *testing.T) {
+	open := map[Rule]bool{}
+	for _, r := range InboundRules("both", Claim) {
+		open[r] = true
+	}
+	for _, runs := range [][2]bool{{true, true}, {true, false}, {false, true}} {
+		seen := map[Rule]bool{}
+		for _, use := range ServerPorts(runs[0], runs[1]) {
+			if !open[use.Rule] || seen[use.Rule] || use.Use == "" {
+				t.Errorf("%v: %+v is not opened by pbh, listed twice or says nothing", runs, use)
+			}
+			seen[use.Rule] = true
 		}
 	}
 }

@@ -87,11 +87,14 @@ func (f *packedFixture) measureReads() {
 		name   string
 		before int64
 		q      Query
+		own    *audit.Own
 	}{
-		{"first page", 0, Query{}}, {"page from half a year ago", middle, Query{}}, {"search, no match in a year", 0, Query{Search: "nothing like it"}}, {"search, many matches", 0, Query{Search: "émile"}},
-		{"search, half a year ago", middle, Query{Search: "émile"}}, {"machine", 0, Query{MachineID: audittest.Machine(3)}}, {"person", 0, Query{Actor: "person.1@example.test"}},
-		{"unknown person", 0, Query{Actor: "nobody"}}, {"action", 0, Query{Action: "machine.access_started"}}, {"rare action", 0, Query{Action: "member.left"}}, {"area", 0, Query{Area: "billing"}},
-		{"denied", 0, Query{Result: "denied"}}, {"one old tunnel", 0, Query{Target: tunnel}}, {"three old days", 0, Query{Since: time.Now().Add(-203 * 24 * time.Hour), Until: time.Now().Add(-200 * 24 * time.Hour)}},
+		{"first page", 0, Query{}, nil}, {"page from half a year ago", middle, Query{}, nil}, {"search, no match in a year", 0, Query{Search: "nothing like it"}, nil}, {"search, many matches", 0, Query{Search: "émile"}, nil},
+		{"search, half a year ago", middle, Query{Search: "émile"}, nil}, {"machine", 0, Query{MachineID: audittest.Machine(3)}, nil}, {"person", 0, Query{Actor: "person.1@example.test"}, nil},
+		{"unknown person", 0, Query{Actor: "nobody"}, nil}, {"action", 0, Query{Action: "machine.access_started"}, nil}, {"rare action", 0, Query{Action: "member.left"}, nil}, {"area", 0, Query{Area: "billing"}, nil},
+		{"denied", 0, Query{Result: "denied"}, nil}, {"one old tunnel", 0, Query{Target: tunnel}, nil}, {"three old days", 0, Query{Since: time.Now().Add(-203 * 24 * time.Hour), Until: time.Now().Add(-200 * 24 * time.Hour)}, nil},
+		{"a member's own", 0, Query{}, &audit.Own{Account: "nobody", Machines: []string{audittest.Machine(3)}, Since: []time.Time{time.Unix(0, 0)}}},
+		{"a member with nothing", 0, Query{}, &audit.Own{Account: "nobody", Machines: []string{}, Since: []time.Time{}}},
 	} {
 		var before, after []time.Duration
 		var old []Event
@@ -104,7 +107,7 @@ func (f *packedFixture) measureReads() {
 			before = append(before, time.Since(started))
 			started = time.Now()
 			if err := f.store.InTx(f.t.Context(), func(ctx context.Context, tx *db.Tx) (err error) {
-				now, err = c.q.read(ws, year, c.before).PageTx(ctx, tx, 51)
+				now, err = c.q.read(ws, c.own, year, c.before).PageTx(ctx, tx, 51)
 				return err
 			}); err != nil {
 				f.t.Fatal(err)
@@ -117,7 +120,7 @@ func (f *packedFixture) measureReads() {
 		slices.Sort(before)
 		slices.Sort(after)
 		f.t.Logf("%-28s before %8.2f ms   after %8.2f ms   (%d events)", c.name, before[3].Seconds()*1000, after[3].Seconds()*1000, len(now))
-		if len(old) != len(now) {
+		if c.own == nil && len(old) != len(now) {
 			f.t.Errorf("%s: %d events, want %d", c.name, len(now), len(old))
 		}
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 )
 
 type drainFixture struct {
@@ -52,6 +53,16 @@ func (f *drainFixture) user(name string) string {
 	return id
 }
 
+// server makes installations one server of owner.
+func (f *drainFixture) server(owner, slug string, installations ...string) string {
+	f.t.Helper()
+	id := "srv_" + slug + "_" + f.stamp
+	f.exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'account',$2,$3,$3,'home','93.184.216.35')`, id, owner, slug)
+	f.t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, id) })
+	f.exec(`UPDATE paperboat.selfhost_installations SET server_id=$1 WHERE id=ANY($2)`, id, installations)
+	return id
+}
+
 func (f *drainFixture) nodeState(node string) (state string, deadline *time.Time) {
 	f.t.Helper()
 	if err := f.store.SQL().QueryRowContext(context.Background(), `SELECT state,drain_deadline FROM paperboat.control_tunnel_nodes WHERE id=$1`, node).Scan(&state, &deadline); err != nil {
@@ -60,41 +71,29 @@ func (f *drainFixture) nodeState(node string) (state string, deadline *time.Time
 	return
 }
 
-func TestOwnerDrainOfOwnNode(t *testing.T) {
-	f := newDrainFixture(t)
-	ctx := t.Context()
-	owner := f.user("owner")
-	own := scopedInstallationFixture(t, f.store, "drain-test-key-with-at-least-32-bytes", owner, "tunnel")
-	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true WHERE id=$1`, own.NodeID)
-	item, err := f.service.DrainScoped(ctx, owner, own.InstallationID, false, false)
-	if err != nil || item.InstallationID != own.InstallationID || item.Ready {
-		t.Fatalf("drain: %+v err=%v", item, err)
-	}
-	state, deadline := f.nodeState(own.NodeID)
-	if state != "draining" || deadline == nil || time.Until(*deadline) < 9*time.Minute {
-		t.Fatalf("after drain: %s %v", state, deadline)
-	}
-	if _, err = f.service.ResumeScoped(ctx, owner, own.InstallationID, false); err != nil {
-		t.Fatal(err)
-	}
-	if state, deadline = f.nodeState(own.NodeID); state != "registered" || deadline != nil {
-		t.Fatalf("after resume: %s %v", state, deadline)
-	}
+// drain takes an installation's node out of service as turning its role off does.
+func (f *drainFixture) drain(actor, installation string) error {
+	_, err := f.service.changeNodeState(f.t.Context(), actor, installation, false, drainAndMove)
+	return err
+}
+
+func (f *drainFixture) resume(actor, installation string) error {
+	_, err := f.service.changeNodeState(f.t.Context(), actor, installation, false, nodedrain.Resume)
+	return err
 }
 
 func TestOwnerCannotDrainOtherScopeNode(t *testing.T) {
 	f := newDrainFixture(t)
-	ctx := t.Context()
 	owner, other := f.user("owner"), f.user("other")
 	own := scopedInstallationFixture(t, f.store, "drain-test-key-with-at-least-32-bytes", owner, "tunnel")
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true WHERE id=$1`, own.NodeID)
-	if _, err := f.service.DrainScoped(ctx, other, own.InstallationID, false, true); !errors.Is(err, ErrUnauthorized) {
+	if err := f.drain(other, own.InstallationID); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("another account drained the node: %v", err)
 	}
-	if _, err := f.service.ResumeScoped(ctx, other, own.InstallationID, false); !errors.Is(err, ErrUnauthorized) {
+	if err := f.resume(other, own.InstallationID); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("another account resumed the node: %v", err)
 	}
-	if _, err := f.service.DrainScoped(ctx, owner, own.InstallationID, true, false); !errors.Is(err, ErrUnauthorized) {
+	if _, err := f.service.changeNodeState(t.Context(), owner, own.InstallationID, true, drainAndMove); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("a non-operator drained through the operator path: %v", err)
 	}
 	if state, deadline := f.nodeState(own.NodeID); state != "ready" || deadline != nil {
@@ -124,16 +123,14 @@ func TestOwnerDrainMoveWakesMachines(t *testing.T) {
 		}
 		return
 	}
-	if _, err := f.service.DrainScoped(ctx, owner, own.InstallationID, false, false); err != nil || topics() != 0 {
-		t.Fatalf("a plain drain woke the machine: %v", err)
-	}
-	if _, err := f.service.DrainScoped(ctx, owner, own.InstallationID, false, true); err != nil {
+	server := f.server(owner, "home-1", own.InstallationID)
+	if err := f.service.setRole(ctx, owner, Scope{Kind: "account", ID: owner}, server, "tunnel", false); err != nil {
 		t.Fatal(err)
 	}
 	if n := topics(); n != 1 {
-		t.Fatalf("drain and move woke the machine on %d topics, want 1", n)
+		t.Fatalf("turning tunnels off woke the machine on %d topics, want 1", n)
 	}
 	if _, deadline := f.nodeState(own.NodeID); deadline == nil || time.Until(*deadline) > 2*time.Minute {
-		t.Fatalf("drain and move left the deadline at %v", deadline)
+		t.Fatalf("turning tunnels off left the deadline at %v", deadline)
 	}
 }

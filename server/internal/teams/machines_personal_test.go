@@ -231,6 +231,10 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 	}
 	var user, ownerTeam string
 	var generation int
+	var since time.Time // from here on the member's Logs show what happens on it
+	if err = store.SQL().QueryRowContext(ctx, `SELECT owned_since FROM paperboat.user_machines WHERE id=$1`, machine).Scan(&since); err != nil || time.Since(since) > time.Hour {
+		t.Fatalf("returned at %v, %v", since, err)
+	}
 	if err = store.SQL().QueryRowContext(ctx, `SELECT user_id,coalesce(owner_team_id,''),installation_generation FROM paperboat.user_machines WHERE id=$1`, machine).Scan(&user, &ownerTeam, &generation); err != nil || user != enroller || ownerTeam != "" || generation != 7 {
 		t.Fatalf("machine after return: %s %q %d %v", user, ownerTeam, generation, err)
 	}

@@ -57,6 +57,8 @@ type productionNativePeerConfig struct {
 	usage                                    *bandwidth.Recorder
 	// offlineAudit records sessions started or refused without Paperboat (F21-11); nil refuses them.
 	offlineAudit *offlineaudit.Queue
+	// maintenance is Paperboat's refusal while it is under maintenance (native.Config.Maintenance).
+	maintenance func(context.Context) error
 	// networkEvents wakes the signed-network renewal when the server reports a peer, key or mesh membership
 	// change (hostRenewalTopics). nil leaves the periodic renewal alone.
 	networkEvents *machineevents.Subscription
@@ -310,7 +312,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 	usage := s.config.usage
 	s.inbound.Reset()
 	generationErrors := make(chan error, 3)
-	owner, err := native.NewOwner(withUsage(usage, native.Config{Authority: authority, Inbound: &s.inbound, TLS: tlsConfig, AdmitOffline: offlineAdmission(s.config.offlineAudit, s.paperboatAnswering), Observe: func(event native.Event) {
+	owner, err := native.NewOwner(withUsage(usage, native.Config{Authority: authority, Inbound: &s.inbound, TLS: tlsConfig, AdmitOffline: offlineAdmission(s.config.offlineAudit, s.paperboatAnswering), Maintenance: s.config.maintenance, Observe: func(event native.Event) {
 		if trip, next := s.inbound.Observe(event); trip {
 			diagnosticlog.TryInfo("native inbound watchdog", "stage", "rebuild", "next_window", next.String())
 			select {

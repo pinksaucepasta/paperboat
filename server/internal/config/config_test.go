@@ -444,15 +444,6 @@ func TestValidationRejectsUnboundedSDKLimits(t *testing.T) {
 
 // F21-170: the bounds PLAN 3b lists are the defaults: config sync takes 5 MiB per file (25 MiB per batch) and a
 // team audit export stops at one million rows.
-// No amount for Free would mean no limit, also for a team whose plan ended.
-func TestFreeTrafficMustBeANumber(t *testing.T) {
-	c := Default()
-	c.Billing.PersonalAllowanceBytes = nil
-	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "billing.personal_allowance_bytes") {
-		t.Fatalf("a configuration without Free's traffic: %v", err)
-	}
-}
-
 func TestDefaultScaleBounds(t *testing.T) {
 	cfg := Default()
 	if cfg.ConfigSync.MaxFileBytes != 5<<20 || cfg.ConfigSync.MaxBatchBytes != 25<<20 {
@@ -523,18 +514,6 @@ func TestBrowserLoginOriginMustBeWrittenAsABrowserSendsIt(t *testing.T) {
 	cfg.HTTP.BrowserLoginOrigin = "https://app.example.test:8443"
 	if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
 		t.Fatalf("a non-default port refused: %v", err)
-	}
-}
-
-// Relay speed per account is one setting per plan: Free 10 Mbit/s, paid (Pro, Team) 100; paid may not be slower than Free.
-func TestFairUseRelaySpeedPerPlan(t *testing.T) {
-	fair := Default().Billing.FairUse
-	if fair.RelayMbitFree != 10 || fair.RelayMbitPaid != 100 || !fair.valid() {
-		t.Fatalf("defaults: free %v, paid %v, valid %v; want 10, 100, true", fair.RelayMbitFree, fair.RelayMbitPaid, fair.valid())
-	}
-	fair.RelayMbitPaid = 5
-	if fair.valid() {
-		t.Fatal("a paid relay speed below Free's was accepted")
 	}
 }
 

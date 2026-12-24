@@ -2,6 +2,7 @@
 
 import { Page, Tabbed } from "@/components/page"
 import { Emergency } from "@/components/settings/emergency"
+import { Maintenance } from "@/components/settings/maintenance"
 import { MySignIn } from "@/components/settings/my-sign-in"
 import { Operators } from "@/components/settings/operators"
 import { Plans } from "@/components/settings/plans"
@@ -18,7 +19,12 @@ export default function SettingsPage() {
   return (
     <Page title="Settings">
       <Tabbed label="Settings" value={tab} onChange={setTab} tabs={tabs.map((id) => ({ id, title: titles[id] }))}>
-        {tab === "operators" ? <Operators /> : tab === "plans" ? <Plans /> : tab === "me" ? <MySignIn /> : <Emergency />}
+        {tab === "operators" ? <Operators /> : tab === "plans" ? <Plans /> : tab === "me" ? <MySignIn /> : (
+          <>
+            <Maintenance />
+            <Emergency />
+          </>
+        )}
       </Tabbed>
     </Page>
   )

@@ -384,11 +384,7 @@ func applyClaim(ctx context.Context, dir string, s *state) error {
 			}
 		}
 		listenHost, _, _ := net.SplitHostPort(s.Config.Listen)
-		withEdge := false
-		for _, v := range s.Config.Components {
-			withEdge = withEdge || v.Capability == "tunnel"
-		}
-		setup := Setup{ScopeType: s.Claim.ScopeType, ListenHost: listenHost, ControlURL: s.Claim.ControlURL, Name: s.Config.Name, Capability: comp.Capability, EndpointHost: s.Config.EndpointHost, Region: comp.Region, FailureDomain: comp.FailureDomain, TCPPort: comp.TCPPort, QUICPort: comp.QUICPort, TLSCert: filepath.Join(dir, "tls.crt"), TLSKey: filepath.Join(dir, "tls.key"), ControlCA: s.Config.ControlCA, TunnelDomain: s.Config.TunnelDomain, RuntimeDomain: s.Config.RuntimeDomain, BrowserAccess: s.Config.BrowserAccess, BrowserLoginOrigin: s.Config.BrowserLoginOrigin, WithEdge: withEdge}
+		setup := Setup{ScopeType: s.Claim.ScopeType, ListenHost: listenHost, ControlURL: s.Claim.ControlURL, Name: s.Config.Name, Capability: comp.Capability, EndpointHost: s.Config.EndpointHost, Region: comp.Region, FailureDomain: comp.FailureDomain, TCPPort: comp.TCPPort, QUICPort: comp.QUICPort, TLSCert: filepath.Join(dir, "tls.crt"), TLSKey: filepath.Join(dir, "tls.key"), ControlCA: s.Config.ControlCA, TunnelDomain: s.Config.TunnelDomain, RuntimeDomain: s.Config.RuntimeDomain, BrowserAccess: s.Config.BrowserAccess, BrowserLoginOrigin: s.Config.BrowserLoginOrigin, WithEdge: s.runs("tunnel"), PublicHTTPS: s.installs("tunnel") && !s.runs("tunnel")}
 		componentDir := filepath.Join(dir, comp.Capability)
 		if err := ExportRuntime(ctx, componentDir, setup, registered.Registration, usage, s.Claim.JWKS, s.Claim.Revocations); err != nil {
 			return err
@@ -470,6 +466,8 @@ func awaitServe(ctx context.Context, srv *http.Server, done <-chan error) error 
 	}
 }
 func RuntimeReady(dir string) (bool, error) { s, err := load(dir); return s.RuntimeReady, err }
+
+// ComponentDirectories are the state directories of the capabilities the installation runs.
 func ComponentDirectories(dir string) ([]string, error) {
 	s, err := load(dir)
 	if err != nil {
@@ -477,9 +475,40 @@ func ComponentDirectories(dir string) ([]string, error) {
 	}
 	var out []string
 	for _, c := range s.Config.Components {
-		out = append(out, filepath.Join(dir, c.Capability))
+		if s.runs(c.Capability) {
+			out = append(out, filepath.Join(dir, c.Capability))
+		}
 	}
 	return out, nil
+}
+
+// SetRoles stores which of the installed capabilities run and rebuilds the runtime for it; the supervisor (RunWithLauncher)
+// follows once its roles channel says so. It reports whether anything changed.
+func SetRoles(dir string, tunnels, relay bool) (bool, error) {
+	lock, err := lockState(dir)
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	s, err := load(dir)
+	if err != nil || s.Claim == nil {
+		return false, err
+	}
+	var off []string
+	for _, role := range []struct {
+		capability string
+		on         bool
+	}{{"relay", relay}, {"tunnel", tunnels}} {
+		if !role.on && s.installs(role.capability) {
+			off = append(off, role.capability)
+		}
+	}
+	if slices.Equal(off, s.Off) {
+		return false, nil
+	}
+	s.Off = off
+	err = applyClaim(context.Background(), dir, &s)
+	return err == nil, err // a half-written runtime is not followed; the next call writes it again
 }
 
 // RemoveLocal deletes only files beneath a protected, stopped installation directory.

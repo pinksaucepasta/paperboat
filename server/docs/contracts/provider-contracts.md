@@ -58,17 +58,12 @@ Portal sessions require `PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID` and
 `PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`. Each scope uses its own product
 and monthly/yearly prices, immediate proration, and no portal quantity changes.
 Retries retain the original configuration from the encrypted operation request.
-The webhook is `POST /v1/webhooks/stripe`. Prices come from configured Stripe price
-IDs; the example catalog is inactive until configured. Free and Pro have the same personal features. Allowance checks, usage accounting
-and quota enforcement remain implemented. Optional nonnegative
-`billing.personal_allowance_bytes` (default 5,000,000,000), the traffic included in Free,
-in the server config seeds the stored operator policy once, when it does not exist yet; the
-operator policy API owns it afterwards. Both refuse a missing amount.
-An optional catalog `allowance_bytes` overrides it for a paid personal product. A paid team has
-`billing.fair_use.team_per_seat_bytes` times its seats, and Free's amount once its plan ended. Period allowance snapshots apply to each new accounting period; changing
-configuration does not rewrite already recorded period allowances. Admission creates
-the period before checking it, so an explicit zero blocks the first request. Machine, publication and
-browser-terminal counts are limited per plan by `billing.limits`. Bandwidth exhaustion stops new
+The webhook is `POST /v1/webhooks/stripe`. The server creates its products and prices in
+Stripe itself, under fixed lookup keys ([operator-admin.md](../runbooks/operator-admin.md)). Free and Pro have the same personal
+features. What each plan includes is stored in the database (`billing_plan_limits`) and changed in the admin panel. A paid team has
+the Team traffic times its seats, and Free's once its plan ended. A running accounting period gets more when the plan includes more
+and keeps what it has when the plan includes less. Admission creates the period before checking it, so an explicit zero blocks the
+first request. Bandwidth exhaustion stops new
 admissions and closes affected active streams when signed usage receipts confirm it;
 asynchronous reporting permits in-flight overshoot, not an exact byte ceiling. Usage
 still records all observed bytes, and a new period permits fresh admission.

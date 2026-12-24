@@ -269,5 +269,9 @@ func (c *Core) appForeground(a arguments) (any, error) {
 	if s != nil {
 		s.events.setPaused(!foreground)
 	}
+	if foreground { // opening the app asks at once
+		c.emitMaintenance()
+		go c.askMaintenance(c.lifetime)
+	}
 	return nil, nil
 }

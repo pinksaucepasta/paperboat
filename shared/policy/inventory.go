@@ -33,6 +33,8 @@ type Inventory struct {
 type Member struct {
 	AccountID string
 	Email     string
+	// Name is for people to read; no decision uses it.
+	Name string
 	// Role is owner, admin or member.
 	Role string
 }

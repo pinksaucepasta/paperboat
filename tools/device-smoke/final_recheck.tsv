@@ -94,7 +94,7 @@ machine-revoke	cmd	C036	tools/device-smoke/final_pair_extras.sh revoke {host}
 console-files	cmd	F6-06	tools/device-smoke/final_console_files.sh {host} {ct_a} {ct_b}
 # Linux scripts the final re-check does not run, and why (a row citing only these shows NO CHECK in `inventory`):
 #   account_inventory.py, machine_lifecycle.py revoke: revoke removes the peer machine; the other machine_lifecycle checks run above
-#   config_team_default.py: needs a GitHub config repository connected to the account and a team the account administers
+#   config_team_rule.py: needs a team the account administers
 #   deploy.py, device_install.py: harness tools that build and install onto devices, not checks
 #   private_access_permission.py: needs a second team-member account with a machine and a paid team the owner administers; it runs with F9_OWNER F9_OWNER_ALIAS F9_ACCESSOR F9_TEAM from the environment, never on the run's fresh account
 #   official_update.py, update_continuity.py, update_failures.py, update_survival.py: need an official install, a second build and a wrong-platform binary; run by the update step of the final re-check

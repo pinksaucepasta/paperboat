@@ -33,7 +33,6 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
-	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -64,23 +63,34 @@ type EdgeService struct {
 	relayMetrics            *sharedmetrics.Metrics
 	ingressLimits           edgelimits.IngressLimits
 	fairUse                 config.FairUse
-	relayDemand             relayDemandBook     // what each relay's accounts offered it, for dividing an account's relay speed (relayShare)
-	workspaceGate           *bandwidthgate.Gate // whether a workspace used its included traffic (file transfers through a terminal)
-	relayPool               *bandwidthgate.Gate
+	relayDemand             relayDemandBook // what each relay's accounts offered it, for dividing an account's relay speed (relayShare)
+	speeds                  PlanSpeeds
 	audit                   *audit.Writer
 	signer                  *mint.Provider
 	certificateDistribution http.Handler
+	missing                 http.Handler
 	http01                  HTTP01Source
 	browserTerminal         interface {
 		ServeEdgeControl(http.ResponseWriter, *http.Request, string, string)
 	}
 }
 
-// SetRelayPoolGate makes relay observations list the connected accounts with a workspace whose pool (edge and relay traffic) is used
-// up this month: the relay holds them to the plan's slow speed. Nil lists none.
-func (s *EdgeService) SetRelayPoolGate(gate *bandwidthgate.Gate) { s.relayPool = gate }
+// TrafficGate answers, without ever waiting on billing, which of the accounts or workspaces used their included traffic.
+type TrafficGate interface {
+	Denied(ctx context.Context, account string, at time.Time) bool
+	DeniedAmong(ctx context.Context, accounts []string, at time.Time, maxFresh int) []string
+}
 
-// SetFairUse sets the slowdown speeds the edges' throttle entries carry.
+// PlanSpeeds is what an edition with plans says about who is slowed and which plans an account has; a nil field slows nobody or puts everybody on Free.
+type PlanSpeeds struct {
+	Workspace, RelayPool TrafficGate // a workspace past its included traffic; an account with any such workspace
+	Plans                func(ctx context.Context, accounts []string) (map[string][]limits.Plan, error)
+}
+
+// SetPlanSpeeds slows terminal file transfers and relayed accounts past their included traffic, and gives each account its plan's speed.
+func (s *EdgeService) SetPlanSpeeds(speeds PlanSpeeds) { s.speeds = speeds }
+
+// SetFairUse sets the cap on a workspace's browser-terminal traffic.
 func (s *EdgeService) SetFairUse(fair config.FairUse) { s.fairUse = fair }
 
 // SetIngressLimits sets the ingress limits edges receive in every heartbeat answer (T11).
@@ -96,6 +106,10 @@ func (s *EdgeService) SetScopedBandwidthDebiter(debiter ScopedBandwidthDebiter) 
 func (s *EdgeService) SetBandwidthDebiter(debiter BandwidthDebiter) { s.bandwidth = debiter }
 func (s *EdgeService) SetAuditWriter(writer *audit.Writer)          { s.audit = writer }
 func (s *EdgeService) SetSigner(signer *mint.Provider)              { s.signer = signer }
+
+// SetMissing answers a request for an address that is not the node control's. Nodes and people share /v1/, so without it a
+// client that asks for an endpoint this server lacks would be told that it is signed out.
+func (s *EdgeService) SetMissing(handler http.Handler) { s.missing = handler }
 
 // SetCertificateDistribution mounts the internal certificate distribution
 // transport beneath the already authenticated edge-control handler. The
@@ -325,7 +339,7 @@ func (s *EdgeService) RevokeSigningKey(ctx context.Context, actorID, idempotency
 }
 
 func NewEdgeService(store *db.DB, credential string) *EdgeService {
-	return &EdgeService{store: store, credential: credential, ingressLimits: limits.EdgeIngress(), workspaceGate: bandwidthgate.New(store), fairUse: config.Default().Billing.FairUse, audit: audit.NewWriter(store), clock: func() time.Time { return time.Now().UTC() }}
+	return &EdgeService{store: store, credential: credential, ingressLimits: limits.EdgeIngress(), fairUse: config.Default().Billing.FairUse, audit: audit.NewWriter(store), clock: func() time.Time { return time.Now().UTC() }}
 }
 
 func (s *EdgeService) SetClock(clock func() time.Time) {
@@ -633,6 +647,10 @@ func (s *EdgeService) Handler() http.Handler {
 		mux.Handle("/v1/edge/certificates/distributions/", s.certificateDistribution)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := mux.Handler(r); pattern == "" && s.missing != nil {
+			s.missing.ServeHTTP(w, r)
+			return
+		}
 		authorized, authErr := s.authorizeNodeRequest(r)
 		if authErr != nil {
 			writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, authErr)

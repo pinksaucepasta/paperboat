@@ -182,9 +182,13 @@ func TestPolicySQLMatchesGo(t *testing.T) {
 
 func TestPolicySaveReviewAndRights(t *testing.T) {
 	f := newPolicyFixture(t)
+	f.exec(`UPDATE paperboat.users SET display_name='Ana' WHERE id=$1`, f.owner)
 	cur, err := f.service.Policy(f.ctx, f.owner, f.team, 0)
 	if err != nil || cur.CanEdit != "all" || cur.Version != 1 {
 		t.Fatalf("%+v %v", cur, err)
+	}
+	if len(cur.Names.UserNames) != 1 || cur.Names.UserNames[f.email(f.owner)] != "Ana" {
+		t.Fatalf("names of the members who have one: %v", cur.Names.UserNames)
 	}
 	// A team's version 1 lets owners and admins use the team ENV; this save keeps that rule.
 	gain := `{"rules": [{"src": ["role:admin"], "dst": ["env:team"], "allow": ["env_read", "env_write"]}, {"src": ["role:member"], "dst": ["machine:db1"], "allow": ["exec"]}]}`

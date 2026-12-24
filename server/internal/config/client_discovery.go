@@ -5,9 +5,25 @@ import (
 	"net"
 	"net/url"
 	"slices"
+	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
+
+// InstallerSelection is what this server's install lines add to the shared installer: its own address and version. Both are
+// empty on Paperboat's own server, which publishes the releases: pb is built for it and the installer takes the newest.
+func (c Config) InstallerSelection() (server, version string) {
+	issuer := NormalizeIssuer(c.HTTP.PublicBaseURL)
+	if c.ReleaseDirectory != "" || !strings.HasPrefix(issuer, "https://") {
+		return "", ""
+	}
+	if releaseindex.IsVersion(buildinfo.Version) {
+		version = buildinfo.Version
+	}
+	return issuer, version
+}
 
 // PublishedSSHEndings is ssh_endings as clients get it: always with the local access domain.
 func (c Config) PublishedSSHEndings() []string {

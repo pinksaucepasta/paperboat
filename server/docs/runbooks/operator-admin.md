@@ -262,25 +262,22 @@ a conflict or an uncertain provider operation.
 
 ## Pricing and runtime billing policy
 
-Pricing uses the authoritative Stripe price and the existing `billing_products`
-catalog. Admin APIs register an existing verified monthly or yearly recurring Stripe price, set its
-display name/allowance and enable or disable it for new checkout. Create prices
-in Stripe first; this API does not invent an amount or currency. Changing a price
-requires a new product code, preserving the old price mapping for existing
-subscriptions and webhook recovery. Deactivation blocks new purchase, not
-recognition of existing subscriptions. This is not an automatic customer plan
-migration, refund or provider invoice adjustment.
+A server with a Stripe key fills its own catalogue: once a minute it looks for each price it has none for (Pro and Team, a month
+and a year; the SSO and SCIM add-ons; the 100 GB top-up) in Stripe by its lookup key (`paperboat-pro-month`), creates what is
+missing with the starting price (`server/ee/billing/catalogue.go`), and stores it. What is stored is never changed again: the add-on prices in the settings
+(`business.sso_addon_cents` and the others) count only until the server has them. The test
+mode and the live mode have separate prices. The key needs Products: Write, Prices: Write and Customer portal: Write; a missing one
+is named in the log (`catalogue_ensure_failed`) and the rest of the server runs.
 
-`GET/PUT /v1/admin/config/billing` manages the traffic included in Free; a team
-whose plan ended gets it too. Zero means no allowance. The deployment's default
-seeds it only once. Changes apply to new accounting
-periods; recorded usage periods retain their committed allowance. Per-plan count
-limits are not part of this policy: they are deployment configuration
-(`billing.limits`): machines and concurrent tunnels 100 Free, 1000 Pro,
-Teams advertised as unlimited with hidden ceilings of 10000; console browser
-terminals 10, 100 and a hidden Teams ceiling of 1000. Secrets, provider accounts,
-signing trust roots and network listener configuration remain deployment-owned, not
-arbitrary editable JSON in the admin API.
+`GET /v1/admin/plans` and `PUT /v1/admin/plans/{plan}` (Settings, Plans) read and change what Free, Pro and Team include and what
+Pro and Team cost: traffic, machines, tunnels, TCP and UDP tunnels, browser terminals, viewers of a shared terminal, the relay
+speed and the speed once the traffic is used up. The month and the year of a plan share one set. The starting values are in
+`server/internal/limits`; after the first start the database holds them, and every server reads a change within half a minute.
+More counts at once. Less stops nothing: who has more keeps it and is refused another, and less traffic counts from each customer's
+next month. `GET /v1/admin/plans/{plan}/above` counts who has more now. Team's machines, tunnels and browser terminals are safety
+ceilings: Team is sold as unlimited. A new price is a new price in Stripe for new customers; subscriptions keep the price they were
+sold at, and Stripe's billing page offers the new one within a minute. Secrets, provider accounts, signing trust roots and network
+listener configuration remain deployment-owned.
 
 ## Activation and evidence
 

@@ -9,7 +9,7 @@ const recipeFile = [
   '  "tags": ["sandbox"],',
   '  "remove_after_offline": "30m",',
   '  "env": {"vaults": ["sandbox-env"]},',
-  '  "preview": [{"port": 3000, "ttl": "2h"}],',
+  '  "tunnel": [{"port": 3000, "ttl": "2h"}],',
   "}",
 ]
 
@@ -61,7 +61,7 @@ const commands: [string, string][] = [
 const setup: [string, string][] = [
   ["Tags", "sandbox"],
   ["ENV", "sandbox-env"],
-  ["Preview", ":3000 for 2 h"],
+  ["Tunnel", ":3000 for 2 h"],
 ]
 ---
 

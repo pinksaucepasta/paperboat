@@ -133,7 +133,7 @@ func TestUninstallRetryAfterAFailedReloadAtTheEntryPoint(t *testing.T) {
 			t.Errorf("%s survived the retry: %v", gone, statErr)
 		}
 	}
-	if !strings.Contains(out.String(), "Remove the node from Dashboard") {
+	if !strings.Contains(out.String(), "Remove this server in the console too") {
 		t.Fatalf("output %q", out.String())
 	}
 }

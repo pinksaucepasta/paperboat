@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -106,9 +107,11 @@ func TestPostgresMachineAdmission(t *testing.T) {
 	}
 	setApproval := func(on bool) {
 		t.Helper()
-		op++
-		current, _ := s.Get(ctx, owner, team)
-		if _, err := s.Mutate(ctx, owner, team, MutationRequest{OperationID: "setting" + string(rune('a'+op)), ExpectedGeneration: current.Generation, Action: "machine_approval", ApproveNewMachines: &on}); err != nil {
+		current, err := s.Policy(ctx, owner, team, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SavePolicy(ctx, owner, team, PolicySaveRequest{Policy: fmt.Sprintf(`{"approve_new_machines": %t}`, on), ExpectedVersion: current.Version}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -147,19 +147,16 @@ Decision:
 
 ### Stripe personal and team subscriptions
 
-Status: approved model; commercial values unset.
+Status: approved model.
 
-Free and Pro have identical personal features and differ only in the count limits in
-`billing.limits` (machines, concurrently active tunnels, console browser
-terminals; defaults 100/10/10 on Free and 1000/100/100 on Pro). Team workspaces are
-advertised as unlimited and meet only a hidden per-team ceiling. The traffic included in Free
-(`personal_allowance_bytes`, initially 5 GB) seeds the operator policy once and cannot be unset. A team has
-`billing.fair_use.team_per_seat_bytes` for each seat, and Free's amount once its plan ended. Team
+Free and Pro have identical personal features and differ only in what an admin sets in the admin panel (Settings, Plans): traffic,
+machines, concurrently active tunnels, console browser terminals, TCP and UDP tunnels, viewers of a shared terminal and speeds.
+Team workspaces are advertised as unlimited and meet only safety ceilings. A team has the Team traffic for each seat, and Free's
+once its plan ended. Team
 subscriptions are billed per active member and apply only to that team's authorized
 resources. They do not upgrade personal subscriptions or grant permissions.
 
-The authoritative Stripe mapping is `billing_products`; products and prices remain
-inactive/unset until decided. Checkout replacement, verified webhooks and uncertain
+The authoritative Stripe mapping is `billing_products`, which a server fills itself. Checkout replacement, verified webhooks and uncertain
 operation recovery follow [provider-contracts.md](provider-contracts.md) and the
 [billing recovery runbook](../runbooks/billing-uncertain-operations.md). Superseded
 Polar runtime has been removed; historical migrations remain.

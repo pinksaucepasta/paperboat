@@ -1,0 +1,307 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
+)
+
+// machineInstall adds this machine to its installation and sets up its node, after the server on it, if any, serves.
+type machineInstall struct {
+	dir, server string // server is the API's address
+	controlCA   string // the server's own CA, when its certificates come from one
+	address     string // PAPERBOAT_ADDRESS
+	code        string // of the install line; the server's own machine makes one itself
+	parts       []installation.Part
+	images      containers.Images
+}
+
+// joinedMachine is who this machine is, nil before it joined. A part that runs here and is not in parts any more is refused.
+func joinedMachine(dir, server string, parts []installation.Part) (*containers.Machine, error) {
+	m, err := containers.LoadMachine(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, commandError(err.Error() + ": run pbh uninstall, then set the machine up again")
+	}
+	if m.ServerURL != server {
+		return nil, commandError(fmt.Sprintf("this machine belongs to %s; run pbh uninstall before it joins another server", m.ServerURL))
+	}
+	for _, part := range m.Parts {
+		if !slices.Contains(parts, part) {
+			return nil, commandError(fmt.Sprintf("the %s runs on this machine and pbh cannot take a single part away: put it back into %s, or run pbh uninstall", part, installation.PartsHere))
+		}
+	}
+	return &m, nil
+}
+
+func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
+	known, err := joinedMachine(in.dir, in.server, in.parts)
+	if err != nil {
+		return err
+	}
+	m := containers.Machine{ServerURL: in.server}
+	if known != nil {
+		m = *known
+	}
+	m.ControlCA = in.controlCA
+	ready, err := selfhost.RuntimeReady(in.dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	runsNode := slices.Contains(in.parts, installation.Node)
+	missing := m.Missing(in.parts)
+	if known != nil && runsNode && !ready && in.address != "" && in.address != m.Address {
+		missing = in.parts // the server claims the node where the machine said it is: say it again
+	}
+	if in.address == "" && len(missing) == 0 {
+		in.address = m.Address
+	}
+	if in.address == "" && (len(missing) > 0 || runsNode && !ready) {
+		if in.address, err = publicAddress(ctx); err != nil {
+			return fmt.Errorf("%w: %w", commandError("this machine's address could not be found out: set "+installation.Address+" in "+settingsPath+" and run pbh apply again"), err)
+		}
+	}
+	if len(missing) > 0 {
+		if in.code == "" && !containers.ServerInstalled(in.dir) {
+			return commandError(fmt.Sprintf("adding %s to this machine needs an install line: in the admin panel open Main servers and choose Add a machine", partNames(missing)))
+		}
+		if in.code == "" {
+			if in.code, err = containers.LocalCode(ctx, in.dir, missing); err != nil {
+				return commandError(err.Error())
+			}
+		}
+		name, err := os.Hostname()
+		if err != nil {
+			return err
+		}
+		if m, err = containers.JoinInstallation(ctx, in.dir, m, in.code, name, in.address, version); err != nil {
+			return joinError(err)
+		}
+		if missing := m.Missing(in.parts); len(missing) > 0 {
+			return commandError(fmt.Sprintf("the install line does not add %s, which %s names", partNames(missing), installation.PartsHere))
+		}
+		fmt.Fprintf(out, "This machine is known to %s as %s.\n", in.server, name)
+	}
+	switch {
+	case !runsNode && !containers.ServerInstalled(in.dir):
+		return installService(ctx) // it reports and watches
+	case !runsNode:
+		return nil
+	case ready:
+		return updateNodeImages(ctx, in, out)
+	}
+	return setUpNode(ctx, in, m, out)
+}
+
+// updateNodeImages moves the node to the images of this pbh.
+func updateNodeImages(ctx context.Context, in machineInstall, out io.Writer) error {
+	if now, err := containers.LoadImages(in.dir); err != nil || now == in.images {
+		return err
+	}
+	c, err := selfhost.ReadConfig(in.dir)
+	if err != nil {
+		return err
+	}
+	if err := ensureRuntimeImages(ctx, in.images, []string{"relay", "tunnel"}, out); err != nil {
+		return err
+	}
+	return installRuntimeImages(ctx, in.dir, c, in.images, false)
+}
+
+// setUpNode starts a new node and has the server claim it. One that fails leaves nothing of the node, so the next try is a new one.
+func setUpNode(ctx context.Context, in machineInstall, m containers.Machine, out io.Writer) (err error) {
+	if m.Node == nil {
+		return commandError("the server did not say how the node of this machine is set up")
+	}
+	if _, err := exec.LookPath("docker"); err != nil {
+		return commandError("Docker is required; install it and run pbh apply again")
+	}
+	if err := requireNft(); err != nil {
+		return err
+	}
+	if err := ensureRuntimeImages(ctx, in.images, []string{"relay", "tunnel"}, out); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), serverRollbackTimeout)
+			defer cancel()
+			err = errors.Join(err, dropNode(recovery, in.dir, out))
+		}
+	}()
+	if nodeInstalled(in.dir) { // an earlier try that was cut off
+		if err := dropNode(ctx, in.dir, out); err != nil {
+			return err
+		}
+	}
+	c := selfhost.Config{Name: in.address, EndpointHost: m.Node.EndpointHost, Listen: fmt.Sprintf("[::]:%d", edgeports.Claim),
+		TunnelDomain: m.Node.TunnelDomain, RuntimeDomain: m.Node.RuntimeDomain, BrowserAccess: true}
+	if c.EndpointHost == "" {
+		c.EndpointHost = in.address
+	}
+	if err := edgeports.CheckRouteDomains(c.TunnelDomain, c.RuntimeDomain); err != nil {
+		return err
+	}
+	for _, v := range edgeports.NodeComponents("both") {
+		c.Components = append(c.Components, selfhost.Component{Capability: v.Capability, TCPPort: v.TCP, QUICPort: v.QUIC, Region: m.Node.Region, FailureDomain: in.address})
+	}
+	if err := checkClaimListen(c.Listen); err != nil {
+		return err
+	}
+	if in.controlCA != "" {
+		if c.ControlCA, err = stageTrustFile(in.dir, controlCAFile, in.controlCA); err != nil {
+			return err
+		}
+	}
+	if err := selfhost.Initialize(in.dir, c); err != nil {
+		return err
+	}
+	if err := installRuntimeImages(ctx, in.dir, c, in.images, false); err != nil {
+		return err
+	}
+	if err := setupHostNetwork(ctx, execCommander, defaultHostPaths(in.dir), out, c); err != nil {
+		return err
+	}
+	return completeJoin(ctx, func(ctx context.Context, _, code string) error { return m.ClaimNode(ctx, in.dir, code) }, in.dir,
+		"The node of this machine is added. The admin panel shows it under Main servers.", out)
+}
+
+// dropNode removes a node that nobody claimed. The server of this machine, which waited behind it, serves port 443 itself again.
+func dropNode(ctx context.Context, dir string, out io.Writer) error {
+	if _, err := stopServices(ctx, systemctlCommand, systemUnitDir); err != nil {
+		return err
+	}
+	errs := []error{containers.Teardown(ctx, dir), removeHostNetwork(ctx, execCommander, defaultHostPaths(dir), out), discardFreshInstall(dir)}
+	c, err := containers.LoadServerConfig(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		_, err := removeMainUnit(ctx, systemctlCommand, systemUnitDir) // nothing runs here any more
+		return errors.Join(append(errs, err)...)
+	}
+	if err == nil {
+		c.BehindEdge = false
+		err = containers.SaveServerConfig(dir, c)
+	}
+	return errors.Join(append(errs, err, installService(ctx))...)
+}
+
+// installMachine is pbh install with the line of the admin panel's Main servers: the parts and the server's address go into the
+// settings file, then the machine joins.
+func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string, images containers.Images, noService bool, out io.Writer) error {
+	if noService {
+		return usage("this install line needs the service: run it without --no-service")
+	}
+	ca := fs.Lookup("control-ca").Value.String()
+	parts, err := containers.CodeParts(ctx, api, ca, code)
+	if err != nil {
+		return joinError(err)
+	}
+	if err := runnable(parts, false); err != nil {
+		return err
+	}
+	file, err := settings.Load(settingsPath)
+	if errors.Is(err, os.ErrNotExist) {
+		file, err = settings.Parse("# This machine's part of Paperboat. After a change run: sudo pbh apply\n")
+	}
+	if err != nil {
+		return commandError(err.Error())
+	}
+	if file.Get(installation.PartsHere) != "" {
+		here, err := partsHere(file)
+		if err != nil {
+			return err
+		}
+		for _, part := range here {
+			if !slices.Contains(parts, part) {
+				parts = append(parts, part)
+			}
+		}
+	}
+	server := strings.TrimRight(api, "/")
+	if _, err := joinedMachine(dir, server, parts); err != nil {
+		return err
+	}
+	if err := errors.Join(file.Set(installation.PartsHere, partNames(parts)), file.Set(installation.ServerAddress, server)); err != nil {
+		return err
+	}
+	if host := fs.Lookup("endpoint-host").Value.String(); host != "" {
+		if err := file.Set(installation.Address, host); err != nil {
+			return err
+		}
+	}
+	if err := file.Save(settingsPath); err != nil {
+		return err
+	}
+	if ca != "" { // kept: the file the line named may go
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		if ca, err = stageTrustFile(dir, mainCAFile, ca); err != nil {
+			return err
+		}
+	}
+	if _, err := setupJournal(ctx, pbhSetting, out); err != nil {
+		return commandError("the log size setting is invalid: " + err.Error())
+	}
+	return applyMachine(ctx, machineInstall{dir: dir, server: server, controlCA: ca, address: file.Get(installation.Address), code: code, parts: parts, images: images}, out)
+}
+
+// applyOtherMachine is pbh apply on a machine that does not run the server.
+func applyOtherMachine(ctx context.Context, dir string, file *settings.File, parts []installation.Part, images containers.Images, check, noService bool, out io.Writer) error {
+	if err := runnable(parts, false); err != nil {
+		return err
+	}
+	server := strings.TrimRight(file.Get(installation.ServerAddress), "/")
+	if server == "" {
+		return commandError(fmt.Sprintf("%s is missing: this machine does not run the server, so it has to know its address", installation.ServerAddress))
+	}
+	for _, s := range file.All() {
+		if !installation.PbhReads(strings.TrimSuffix(s.Name, "_FILE")) {
+			return commandError(fmt.Sprintf("%s: line %d: %s belongs in the settings file of the machine that runs the server", settingsPath, s.Line, s.Name))
+		}
+	}
+	m, err := joinedMachine(dir, server, parts)
+	if err != nil {
+		return err
+	}
+	if check || noService {
+		fmt.Fprintln(out, "The settings are good.")
+		return nil
+	}
+	if _, err := setupJournal(ctx, pbhSetting, out); err != nil {
+		return commandError("the log size setting is invalid: " + err.Error())
+	}
+	in := machineInstall{dir: dir, server: server, address: file.Get(installation.Address), parts: parts, images: images}
+	if m != nil {
+		in.controlCA = m.ControlCA
+	}
+	return applyMachine(ctx, in, out)
+}
+
+// runnable refuses parts this pbh cannot run on a machine with or without the server.
+func runnable(parts []installation.Part, server bool) error {
+	can := []installation.Part{installation.Node, installation.Watcher}
+	if server {
+		can = append(can, installation.Server, installation.Console, installation.Admin, installation.Database)
+	}
+	for _, part := range parts {
+		if !slices.Contains(can, part) {
+			return commandError(fmt.Sprintf("this pbh cannot run the %s here yet; take it out of %s", part, installation.PartsHere))
+		}
+	}
+	return nil
+}

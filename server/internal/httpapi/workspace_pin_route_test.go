@@ -22,15 +22,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // pathParametersOfNoWorkspace are the path parameters that name something other than a workspace. An API token may use
 // them for whatever its creator may reach in the token's workspace; the owning service decides that.
 var pathParametersOfNoWorkspace = []string{"account_id", "announcement_id", "app_id", "approval_id", "capability", "cli_client_session_id",
 	"conflict_revision", "credential_id", "delivery_id", "document_id", "domain_id", "endpoint_id", "enrollment_id", "environment_id", "file_id",
-	"generation", "helper_id", "id", "installationID", "intent_id", "invitation_id", "key_id", "kind", "link_id", "machine", "machine_id", "name", "operation",
+	"generation", "helper_id", "id", "installationID", "joinID", "serverID", "intent_id", "invitation_id", "key_id", "kind", "link_id", "machine", "machine_id", "name", "operation",
 	"operation_id", "owner_kind", "policy_id", "record_id", "recording_id", "reference", "regionID", "repository_id", "request_id",
-	"resource_id", "resource_kind", "route_id", "service_id", "session_id", "set_id", "share_id", "tunnelID", "tunnel_id", "user_code"}
+	"resourceID", "resourceKind", "resource_id", "resource_kind", "route_id", "service_id", "session_id", "set_id", "share_id", "tunnelID", "tunnel_id", "user_code"}
 
 // workspacePaths are the routes of the router's source whose path names a workspace, as "METHOD /path".
 func workspacePaths(t *testing.T) []string {
@@ -38,8 +39,10 @@ func workspacePaths(t *testing.T) []string {
 	var out []string
 	for _, line := range routerSource(t) {
 		m := routePathPattern.FindStringSubmatch(line.text)
+		// The areas of an API token (api_token_permissions.go) name whole groups of routes by a prefix, not a route.
 		// The routes of server/ee are not on this test's router: TestEveryWorkspaceInAPathIsHeldToThePin there.
-		if m == nil || strings.HasPrefix(m[2], "/v1/admin/") || strings.HasPrefix(line.file, "../../ee/") {
+		if m == nil || strings.HasPrefix(m[2], "/v1/admin/") || strings.HasPrefix(line.file, "../../ee/") ||
+			strings.HasSuffix(m[2], "/") && strings.HasSuffix(line.file, "api_token_permissions.go") {
 			continue
 		}
 		names := false
@@ -94,7 +97,7 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 		router.ServeHTTP(recorder, request)
 		var body ErrorResponse
 		_ = json.Unmarshal(recorder.Body.Bytes(), &body)
-		if recorder.Code == http.StatusNotFound && body.Error.Message == "The requested endpoint was not found." {
+		if recorder.Code == http.StatusNotFound && body.Error.Code == serverfeature.MissingCode {
 			return "not registered"
 		}
 		return body.Error.Code
@@ -114,7 +117,7 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 		}
 	}
 	for _, route := range []string{"GET /v1/workspaces/{ws}/policy"} {
-		if got := answer(route, "personal", own); got != "workspace_unavailable" {
+		if got := answer(route, "personal", own); got != "workspace_unavailable" && got != "browser_session_required" {
 			t.Errorf("%s with a team's token = %q", route, got)
 		}
 	}

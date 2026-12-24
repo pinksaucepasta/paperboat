@@ -70,9 +70,9 @@ func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
 		cause := fmt.Errorf("database credential SECRET_CONFIG_DB: %w", syscall.ECONNRESET)
 		writeConfigAssignmentFailure(w, r, cause, "Configuration assignment is temporarily unavailable.")
 	})
-	mux.HandleFunc("GET /v1/config/team-default-outage", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /v1/config/team-repositories-outage", func(w http.ResponseWriter, r *http.Request) {
 		cause := fmt.Errorf("database credential SECRET_TEAM_CONFIG_DB: %w", syscall.ECONNRESET)
-		configDefaultError(w, r, cause)
+		writeTeamConfigRepositoryError(w, r, cause)
 	})
 	mux.HandleFunc("GET /v1/config/conflict-outage", func(w http.ResponseWriter, r *http.Request) {
 		cause := fmt.Errorf("database credential SECRET_CONFLICT_DB: %w", syscall.ECONNRESET)
@@ -91,13 +91,13 @@ func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
 	for _, scenario := range []struct {
 		path   string
 		status int
-	}{{"success", 204}, {"denied", 403}, {"failed", 500}, {"unavailable", 503}, {"not-implemented", 501}, {"panic", 500}, {"proof-outage", 503}, {"proof-rejected", 401}, {"proof-rejected-wrapped", 401}, {"proof-mixed-outage", 503}, {"assignment-outage", 503}, {"team-default-outage", 503}, {"conflict-outage", 503}, {"repository-read-access-outage", 503}} {
+	}{{"success", 204}, {"denied", 403}, {"failed", 500}, {"unavailable", 503}, {"not-implemented", 501}, {"panic", 500}, {"proof-outage", 503}, {"proof-rejected", 401}, {"proof-rejected-wrapped", 401}, {"proof-mixed-outage", 503}, {"assignment-outage", 503}, {"team-repositories-outage", 503}, {"conflict-outage", 503}, {"repository-read-access-outage", 503}} {
 		path := "/v1/billing/" + scenario.path
 		if strings.HasPrefix(scenario.path, "proof-") {
 			path = "/v1/auth/" + scenario.path
 		} else if scenario.path == "assignment-outage" {
 			path = "/v1/config/" + scenario.path
-		} else if scenario.path == "team-default-outage" {
+		} else if scenario.path == "team-repositories-outage" {
 			path = "/v1/config/" + scenario.path
 		} else if scenario.path == "conflict-outage" {
 			path = "/v1/config/" + scenario.path
@@ -154,11 +154,6 @@ func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
 		if records[i].Code == "access_uncertain" {
 			if records[i].Cause != "connection_reset" || records[i].HTTPStatus != 503 || records[i].CorrelationID != ref {
 				t.Fatalf("repository read-access uncertainty cause/reference/status was not retained: %+v", records[i])
-			}
-		}
-		if records[i].Code == "configuration_default_unavailable" {
-			if records[i].Cause != "connection_reset" || records[i].HTTPStatus != 503 || records[i].CorrelationID != ref {
-				t.Fatalf("team default outage cause/reference/status was not retained: %+v", records[i])
 			}
 		}
 		if records[i].Code == "machine_identity_invalid" && records[i].Outcome != "rejected" {

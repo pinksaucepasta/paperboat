@@ -88,7 +88,7 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),'fsn1',$1,ARRAY['relay'],AR
 		memory, want int
 	}{{"account", 40, -1}, {"global", 41, 41}, {"global", 42, 42}, {"global", 101, 42}} {
 		exec(`UPDATE paperboat.selfhost_installations SET scope_kind=$2 WHERE node_id=$1`, node, step.scope)
-		if pending, err := service.UpdateCheck(ctx, credential, &nodemetrics.HostUsage{Memory: step.memory}); err != nil || pending == nil {
+		if pending, err := service.UpdateCheck(ctx, credential, &nodemetrics.HostUsage{Memory: step.memory}); err != nil || pending.Update == nil {
 			t.Fatalf("check with usage %+v = %+v, %v", step, pending, err)
 		}
 		if got := usage(); got != step.want {
@@ -97,7 +97,7 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),'fsn1',$1,ARRAY['relay'],AR
 	}
 	exec(`UPDATE paperboat.selfhost_installations SET scope_kind='account' WHERE node_id=$1`, node)
 	pending, err := service.UpdateCheck(ctx, credential, nil)
-	if err != nil || pending == nil || pending.ID != first.ID {
+	if err != nil || pending.Update == nil || pending.Update.ID != first.ID || pending.Run != nil {
 		t.Fatalf("check = %+v, %v", pending, err)
 	}
 	if err := service.UpdateReport(ctx, credential, first.ID, "downloading", "", ""); err != nil {
@@ -112,7 +112,7 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),'fsn1',$1,ARRAY['relay'],AR
 	if err := service.UpdateReport(ctx, credential, first.ID, "succeeded", "", ""); !errors.Is(err, ErrUpdateNotRunning) {
 		t.Fatalf("late report reopened a finished update: %v", err)
 	}
-	if pending, err := service.UpdateCheck(ctx, credential, nil); err != nil || pending != nil {
+	if pending, err := service.UpdateCheck(ctx, credential, nil); err != nil || pending.Update != nil {
 		t.Fatalf("finished update still pending: %+v, %v", pending, err)
 	}
 	list, err := service.ListScopedInventory(ctx, owner, Scope{Kind: "account", ID: owner}, false, InventoryOptions{})

@@ -134,12 +134,15 @@ type APIToken struct {
 	LastUsedAt *time.Time      `json:"last_used_at,omitempty"`
 	RevokedAt  *time.Time      `json:"revoked_at,omitempty"`
 	Scope      []APITokenScope `json:"scope,omitempty"`
+	// Permissions is "read" or "change" by area of the workspace.
+	Permissions map[string]string `json:"permissions,omitempty"`
 }
 
 type APITokenCreate struct {
-	Name          string          `json:"name"`
-	ExpiresInDays int             `json:"expires_in_days"`
-	Scope         json.RawMessage `json:"scope,omitempty"`
+	Name          string            `json:"name"`
+	ExpiresInDays int               `json:"expires_in_days"`
+	Scope         json.RawMessage   `json:"scope,omitempty"`
+	Permissions   map[string]string `json:"permissions,omitempty"`
 }
 
 type APITokenCreated struct {

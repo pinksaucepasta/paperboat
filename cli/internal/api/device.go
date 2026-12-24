@@ -119,7 +119,7 @@ func publicCallOptions(hc *http.Client) clientapi.CallOptions {
 				versionErr := &ErrIncompatibleVersion{Required: safeRequiredProtocol(required), Message: apiErrorMessage("incompatible_client_version", resp.StatusCode)}
 				return &clientapi.CallFailure{Message: versionErr.Error(), Err: errors.Join(versionErr, cause)}
 			}
-			return &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: apiErrorMessageFor(env.Error.Code, resp.StatusCode, env.Error.Details), ServerMessage: BoundedServerMessage(env.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, env.Error.SupportReference, requestSupportReference), Details: env.Error.Details, RetryAfter: retryAfter(resp.Header), cause: cause}
+			return &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: apiErrorMessageFor(env.Error.Code, resp.StatusCode, env.Error.Details), ServerMessage: BoundedServerMessage(env.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, env.Error.SupportReference, requestSupportReference), Details: env.Error.Details, RetryAfter: retryAfter(resp.Header), Needed: neededPath(resp.Request.URL.Path), cause: cause}
 		},
 	}
 	return options

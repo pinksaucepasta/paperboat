@@ -15,8 +15,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
+	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
+	"github.com/pinksaucepasta/paperboat/server/internal/updates"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/abusereports"
@@ -40,6 +42,7 @@ import (
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -61,11 +64,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
-	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 type ReadinessChecker interface {
@@ -80,10 +83,12 @@ var ErrNotReady = errors.New("server is not ready")
 type Options struct {
 	// Extend registers the routes of the build's edition (server/ee) beside the core's; extension.go is what they share.
 	Extend func(*http.ServeMux, Options)
-	// SellsPlans is set by an edition that sells plans; the admin panel shows them only then.
-	SellsPlans bool
+	// PurchaseConsent is what a buyer agrees to before paying; nil where the edition sells nothing.
+	PurchaseConsent *PurchaseConsent
 	// Providers are the edition's third-party services on the operator status page: configured or not.
-	Providers          map[string]bool
+	Providers map[string]bool
+	// Features are the optional things this server has (shared/serverfeature), as GET /v1/client-configuration and the admin panel's sign-in list them.
+	Features           []string
 	Activity           *activity.Service
 	Flows              *flowlog.Reader
 	Recordings         *recordings.Service
@@ -95,7 +100,6 @@ type Options struct {
 	ServerNodes            *servernodes.Enroller
 	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
 	Database          *db.DB
-	TestFixtures      *testfixtures.Service
 	OperatorAnalytics *posthogquery.Service
 	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
@@ -161,6 +165,7 @@ type Options struct {
 	MachineLatency           machineLatencyService
 	ManagedSSH               *managedssh.Service
 	BreakGlass               BreakGlassAPI
+	Maintenance              *maintenance.State
 	DiagnosticUploads        *diagnosticuploads.Service
 	OverrideHandler          http.Handler
 	ReleaseFiles             http.Handler
@@ -189,6 +194,11 @@ type Options struct {
 	// TelemetryRouteMetrics is the per-route-template registry of TelemetryHTTP (HTTPObserver.Routes), listed by /metrics.
 	TelemetryRouteMetrics *sharedmetrics.Metrics
 	TelemetryDiagnostics  *telemetry.Diagnostics
+
+	// InstallationMachines are the machines that run this installation.
+	InstallationMachines *installed.Machines
+	InstallationHealth   InstallationHealthAPI
+	InstallationUpdates  *updates.Service
 }
 
 // tunnelMachineAuth mirrors the temporary tunnel machine-auth boundary: machine
@@ -238,6 +248,13 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/admin/breakglass/runs/{run_id}/cancel", operatorRoute(opts, breakGlassCancel(opts.BreakGlass)))
 		}
 		registerOperatorRoutes(mux, opts)
+		if opts.InstallationMachines != nil {
+			registerInstallationMachines(mux, opts)
+			registerInstallationUpdates(mux, opts)
+		}
+		if opts.InstallationHealth != nil {
+			registerInstallationHealth(mux, opts)
+		}
 		registerOperatorAuthentication(mux, opts)
 		if opts.Extend != nil {
 			opts.Extend(mux, opts)
@@ -251,7 +268,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("GET /helper-releases/tuf/{path...}", tufRepository("/helper-releases/tuf", opts.ReleaseFiles))
 		}
 		mux.HandleFunc("GET /readyz", ready(opts.ReadinessChecker))
-		mux.HandleFunc("GET /v1/client-configuration", clientConfiguration(opts.Config))
+		mux.HandleFunc("GET /v1/client-configuration", clientConfiguration(opts))
 		mux.HandleFunc("GET /v1/schemas/{name}", fileSchema)
 		mux.Handle("GET /metrics", metrics(opts.ControlDiagnostics, opts.TelemetryMetrics, opts.TelemetryRouteMetrics))
 		mux.Handle(telemetryDiagnosticsPath, telemetryDiagnostics(opts.TelemetryDiagnostics))
@@ -417,20 +434,22 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/regions/own", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, ownTunnelRegionsGet(opts.Selfhost.Service, opts.Config.Tunnel.BaseDomain)))))
 				mux.Handle("PUT /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, edgePairPut(opts.Selfhost.Service))))))
 			}
-			mux.Handle("POST /v1/selfhost/enrollments", write)
 			// Regions are console-only: a browser session, never an API token (a token's workspace binding is not checked here).
 			regionWrite := requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, account))
+			if opts.Selfhost.Service != nil {
+				_, nodeVersion := opts.Config.InstallerSelection() // a node runs its server's version
+				opts.Selfhost.registerServers(mux, func(next http.Handler) http.Handler { return requireBrowserSession(opts.Auth, next) },
+					func(next http.Handler) http.Handler {
+						return requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, next))
+					},
+					strings.TrimRight(opts.Config.ReleaseBaseURL, "/")+"/selfhost", nodeVersion, opts.Selfhost.Service.ControlURL)
+			}
 			mux.Handle("GET /v1/selfhost/regions", requireBrowserSession(opts.Auth, account))
 			mux.Handle("POST /v1/selfhost/regions", regionWrite)
 			mux.Handle("PATCH /v1/selfhost/regions/{regionID}", regionWrite)
 			mux.Handle("DELETE /v1/selfhost/regions/{regionID}", regionWrite)
 			mux.Handle("GET /v1/selfhost/installations", read)
 			mux.Handle("GET /v1/selfhost/installations/{installationID}", read)
-			mux.Handle("DELETE /v1/selfhost/installations/{installationID}", write)
-			mux.Handle("POST /v1/selfhost/installations/{installationID}/verify-ingress", write)
-			mux.Handle("POST /v1/selfhost/installations/{installationID}/drain", write)
-			mux.Handle("POST /v1/selfhost/installations/{installationID}/resume", write)
-			mux.Handle("POST /v1/selfhost/installations/{installationID}/update", write)
 			mux.HandleFunc("POST /v1/selfhost/update/check", opts.Selfhost.UpdateCheck)
 			mux.HandleFunc("POST /v1/selfhost/update/report", opts.Selfhost.UpdateReport)
 			mux.Handle("GET /v1/selfhost/pools/{capability}", read)
@@ -571,12 +590,10 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("DELETE /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsentRemove(opts.ConfigAssignments))))
 				mux.Handle("DELETE /v1/machines/{machine_id}/config-assignment", configAuth("machines:connect", requireCSRF(opts.Auth, configAssignmentClear(opts.ConfigAssignments))))
 				mux.Handle("POST /v1/machines/{machine_id}/config-assignment/approve", configAuth("machines:connect", requireCSRF(opts.Auth, configPullRevisionApprove(opts.ConfigAssignments))))
-				mux.Handle("GET /v1/teams/{team_id}/config-default", configAuth("machines:read", configTeamDefault(opts.ConfigAssignments)))
-				mux.Handle("PUT /v1/teams/{team_id}/config-default", configAuth("machines:connect", requireCSRF(opts.Auth, configTeamDefault(opts.ConfigAssignments))))
-				mux.Handle("DELETE /v1/teams/{team_id}/config-default", configAuth("machines:connect", requireCSRF(opts.Auth, configTeamDefault(opts.ConfigAssignments))))
-				mux.Handle("GET /v1/config-sync/team-default-adoption", configAuth("machines:read", configTeamDefaultAdoption(opts.ConfigAssignments)))
-				mux.Handle("PUT /v1/config-sync/team-default-adoption", configAuth("machines:connect", requireCSRF(opts.Auth, configTeamDefaultAdoption(opts.ConfigAssignments))))
-				mux.Handle("DELETE /v1/config-sync/team-default-adoption", configAuth("machines:connect", requireCSRF(opts.Auth, configTeamDefaultAdoption(opts.ConfigAssignments))))
+				// Giving a team a repository hands on what the person may do at GitHub, so only they do it, in the console.
+				mux.Handle("GET /v1/teams/{team_id}/config-repositories", requireBrowserSession(opts.Auth, teamConfigRepositories(opts.ConfigAssignments)))
+				mux.Handle("PUT /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnect(opts.ConfigAssignments))))
+				mux.Handle("DELETE /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryDisconnect(opts.ConfigAssignments))))
 			}
 			if opts.Teams != nil {
 				secure := func(scope string, next http.Handler) http.Handler {
@@ -796,7 +813,7 @@ func NewRouter(opts Options) http.Handler {
 		if opts.MCPVerifier != nil && opts.MCPAuthorizer != nil {
 			registerMCPRoutes(mux, opts, workspaceQueryContext(mux))
 		}
-		mux.HandleFunc("/", notFound)
+		mux.HandleFunc("/", NotOnThisServer)
 		handler, routes = matchedRoute(mux), mux
 	}
 	if opts.Machines != nil {
@@ -824,6 +841,7 @@ func NewRouter(opts Options) http.Handler {
 	handler = consoleClientNetwork(opts.Config.Secrets.ConsoleClientIPKey, time.Now, handler)
 	handler = trustedClientNetwork(opts.Config.HTTP.TrustedProxyCIDRs, handler)
 	handler = supportMiddleware(opts.SupportReports, opts.Logger, handler)
+	handler = maintenanceGate(opts.Maintenance, opts.Config.HTTP.AllowedOrigins, handler)
 	handler = correlationID(handler)
 	handler = requestID(handler)
 	return handler
@@ -942,8 +960,9 @@ func ready(checker ReadinessChecker) http.HandlerFunc {
 	}
 }
 
-func notFound(w http.ResponseWriter, r *http.Request) {
-	writeError(w, r, http.StatusNotFound, "not_found", "The requested endpoint was not found.")
+// NotOnThisServer answers a request this server has no endpoint for (serverfeature.MissingCode).
+func NotOnThisServer(w http.ResponseWriter, r *http.Request) {
+	writeError(w, r, http.StatusNotFound, serverfeature.MissingCode, "This server does not have this.")
 }
 
 func registerAuthRoutes(mux *http.ServeMux, opts Options) {

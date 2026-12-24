@@ -917,7 +917,8 @@ func (d *SQLDistributor) ReconcileCertificateDistributionCleanup(ctx context.Con
 		}
 		cleaned++
 	}
-	return cleaned, cleanupErr
+	taken, err := d.takeOffLeftNodes(ctx, limit)
+	return cleaned + taken, errors.Join(cleanupErr, err)
 }
 
 func (d *SQLDistributor) markEdgeState(ctx context.Context, certificate StoredCertificate, target DistributionTarget, state string) error {

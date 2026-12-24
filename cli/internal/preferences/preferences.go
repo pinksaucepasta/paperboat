@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/tuilook"
 )
 
 const maxFileBytes = 128 << 10
@@ -420,7 +421,13 @@ func Clone(doc Document) Document {
 type contextKey struct{}
 
 func WithContext(ctx context.Context, doc Document) context.Context {
-	return context.WithValue(ctx, contextKey{}, Effective(doc))
+	doc = Effective(doc)
+	// The question boxes (shared/selector, shared/prompt) read their look from tuilook.
+	ctx = tuilook.WithContext(ctx, lookOf(doc.TUI))
+	return context.WithValue(ctx, contextKey{}, doc)
+}
+func lookOf(tui TUI) tuilook.Look {
+	return tuilook.Look{Theme: tui.Theme, Accent: tui.Accent, Density: tui.Density, Mouse: tui.Mouse, Keys: tui.Keys}
 }
 func FromContext(ctx context.Context) Document {
 	if ctx != nil {

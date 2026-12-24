@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
-import { PolicyError, setMachineTags, tagNamePattern, tagsLive, tagsQuery, type AccessChange } from "@/lib/policy"
+import { PolicyError, policyQuery, setMachineTags, tagNamePattern, tagsLive, tagsQuery, type AccessChange } from "@/lib/policy"
 import { ChangeList } from "@/components/access/changes-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -72,6 +72,7 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
   const [chosen, setChosen] = useShellState<string[]>(`machine-tags.tsx:chosen:${machine.id}`, machine.tags ?? [])
   const [typed, setTyped] = useShellState(`machine-tags.tsx:typed:${machine.id}`, "")
   const [review, setReview] = useState<{ changes: AccessChange[]; confirm: string } | null>(null)
+  const policy = useApiQuery({ ...policyQuery(workspace.id), enabled: Boolean(review) })
   const names = [...new Set([...(all.data?.tags.map((tag) => tag.name) ?? []), ...chosen])].sort()
   const candidate = `tag:${typed.trim().toLowerCase().replace(/^tag:/, "")}`
   const typedValid = typed.trim() !== "" && tagNamePattern.test(candidate)
@@ -101,7 +102,7 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
         {review ? (
           <div className="flex flex-col gap-2 text-sm">
             <p>This changes who may use machines:</p>
-            <ChangeList changes={review.changes} />
+            <ChangeList changes={review.changes} names={policy.data?.names} />
           </div>
         ) : (
           <>

@@ -271,3 +271,18 @@ func (c *Core) consoleURL(arguments) (any, error) {
 	}
 	return map[string]any{"url": link}, nil
 }
+
+// serverFeatures is what this account's server has beyond what every server has (shared/serverfeature): the app shows
+// an entry for such a thing only when its name is here.
+func (c *Core) serverFeatures(arguments) (any, error) {
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	configuration, err := client.ClientConfiguration(ctx)
+	if err != nil {
+		return nil, apiFailure("Paperboat could not ask the server what it has", err)
+	}
+	return map[string]any{"features": configuration.Features}, nil
+}

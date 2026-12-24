@@ -207,7 +207,7 @@ export const currentPlanRows = (billing: BillingWorkspace) =>
 export function productRows({ plan, catalog_type }: BillingProduct) {
   if (!plan) return []
   const seat = catalog_type === "team_subscription" ? "/seat" : ""
-  return planRow(plan.allowance_bytes === null ? "Unlimited" : `${formatBytes(plan.allowance_bytes)}${seat}/month`, plan.relay_mbit, (kind) => {
+  return planRow(`${formatBytes(plan.allowance_bytes)}${seat}/month`, plan.relay_mbit, (kind) => {
     const limit = plan.limits[kind]
     return limit === null ? "Unlimited" : `${formatCount(limit)}${kind === "raw_tunnels" ? seat : ""}`
   })

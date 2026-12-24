@@ -42,25 +42,6 @@ function route(url) {
   if (p === "/v1/auth/csrf") return { csrf_token: "csrf-check" }
   if (p === "/v1/me") return { id: "u", email: "owner@example.test", display_name: "Owner", status: "active", role: "user", workos_subject: "wo_u" }
   if (p === "/v1/workspaces") return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }, { id: "team", name: "Team", kind: "team", role: "owner", default_access: { tunnels: "public" } }] }
-  // ---- a page that needs more fixture data: the Network search only shows past one page of servers --
-  const installations = Array.from({ length: 51 }, (_, i) => ({
-    installation_id: `i${i + 1}`,
-    node_id: `n${i + 1}`,
-    endpoint_host: "",
-    name: `relay-${i + 1}`,
-    capability: "relay",
-    ready: true,
-    trust_notice: "",
-    scope_kind: "account",
-    scope_id: "",
-    enrollment_state: "enrolled",
-  }))
-  const installationPage = {
-    installations,
-    pagination: { limit: 50, offset: 0, total: installations.length, next_offset: null },
-    counts: { ready: installations.length, enrolled: installations.length, pending: 0 },
-  }
-  if (p === "/v1/selfhost/installations") return installationPage
   if (p === "/v1/client-configuration") return { purchase_consent: { version: "2026-11-19", text: "Start the service now." } }
   // ---- a fixture machine: the machine tab reads it and the workspace's tags, lists show it ----
   // Shapes generated from the documented responses (console/lib/api-sample.ts), so the boundary

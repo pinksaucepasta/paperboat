@@ -21,7 +21,8 @@ type Setup struct {
 	ControlURL, Name, Capability, EndpointHost, Region, FailureDomain, ListenHost string
 	TLSCert, TLSKey, ControlCA, TunnelDomain, RuntimeDomain                       string
 	BrowserAccess                                                                 bool
-	WithEdge                                                                      bool // an edge (tunnel component) shares the node
+	WithEdge                                                                      bool // an edge (tunnel component) runs on the node
+	PublicHTTPS                                                                   bool // the relay answers on public 443 too: the node's edge is off
 	BrowserLoginOrigin                                                            string
 	TCPPort, QUICPort                                                             int
 }
@@ -59,6 +60,9 @@ func exportRuntime(ctx context.Context, dir string, s Setup, r Registration, usa
 		}
 		if s.WithEdge { // the edge on this node splices its carrier tunnel's to=relay connections here
 			args = append(args, "-tunnel-listen", fmt.Sprintf("127.0.0.1:%d", edgeports.RelayTunnel))
+		}
+		if s.PublicHTTPS {
+			args = append(args, "-public-wss-listen", listenAddress(s.ListenHost, 443))
 		}
 	} else {
 		if r.UsageKeyID == "" || r.EdgePool == "" {

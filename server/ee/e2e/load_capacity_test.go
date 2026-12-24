@@ -34,6 +34,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/leasedispatch"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
@@ -71,6 +72,34 @@ type capacity struct {
 	fleet  map[string]fleetMachine
 	down   atomic.Bool // the server is stopped on purpose: a refused connection is not a failure
 	backAt []atomic.Int64
+	brakes sync.Map // machine id to *capacityBrake
+	second sync.Map // unix second to *atomic.Int64: the requests sent in it
+}
+
+// capacityBrake is controlbackoff.Transport in cli: after a maintenance answer a computer sends nothing until the server's
+// Retry-After, then asks with one request, and only then with all of its own.
+type capacityBrake struct {
+	until  atomic.Int64
+	asking sync.Mutex
+}
+
+type capacityBrakeKey struct{}
+
+func (c *capacity) awaitMaintenance(ctx context.Context, m fleetMachine) *capacityBrake {
+	known, _ := c.brakes.LoadOrStore(m.id, new(capacityBrake))
+	b := known.(*capacityBrake)
+	for ctx.Err() == nil && b.until.Load() != 0 {
+		b.asking.Lock()
+		if until := b.until.Load(); until != 0 {
+			if sleepFor(ctx, time.Until(time.Unix(0, until))); ctx.Err() == nil {
+				if status, _ := c.do(context.WithValue(ctx, capacityBrakeKey{}, b), "maintenance question", http.MethodGet, "/v1/client-configuration", nil, func(*http.Request) {}); status != 0 && status < 500 {
+					b.until.Store(0)
+				}
+			}
+		}
+		b.asking.Unlock()
+	}
+	return b
 }
 
 func (c *capacity) reset() { c.mu.Lock(); c.calls = map[string]*capacityCall{}; c.mu.Unlock() }
@@ -82,12 +111,18 @@ func (c *capacity) do(ctx context.Context, name, method, path string, body []byt
 	}
 	prepare(request)
 	started := time.Now()
+	sent, _ := c.second.LoadOrStore(started.Unix(), new(atomic.Int64))
+	sent.(*atomic.Int64).Add(1)
 	response, err := c.client.Do(request)
 	status, raw := 0, []byte(nil)
 	if err == nil {
 		status = response.StatusCode
 		raw, _ = io.ReadAll(response.Body)
 		response.Body.Close()
+		if b, _ := ctx.Value(capacityBrakeKey{}).(*capacityBrake); b != nil && status == http.StatusServiceUnavailable && bytes.Contains(raw, []byte(`"code":"maintenance"`)) {
+			wait, _ := strconv.Atoi(response.Header.Get("Retry-After"))
+			b.until.Store(time.Now().Add(time.Duration(wait) * time.Second).UnixNano())
+		}
 	}
 	if ctx.Err() != nil || (status == 0 && c.down.Load()) {
 		return 0, nil
@@ -122,6 +157,7 @@ func (c *capacity) machine(ctx context.Context, m fleetMachine, name, method, pa
 }
 
 func (c *capacity) operation(ctx context.Context, m fleetMachine, name, method, path, operation, etag string, body func(operation string) any) (int, []byte) {
+	ctx = context.WithValue(ctx, capacityBrakeKey{}, c.awaitMaintenance(ctx, m))
 	proofBody := []byte(nil)
 	if body != nil {
 		proofBody, _ = json.Marshal(body(operation))
@@ -285,6 +321,7 @@ func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
 	}
 	delay, settled := time.Duration(0), false
 	for ctx.Err() == nil {
+		c.awaitMaintenance(ctx, m)
 		started := time.Now()
 		status, raw := c.machine(ctx, m, "events-wait", http.MethodPost, "/v1/machine-events/wait", func(string) any { return map[string]any{"topics": topics} })
 		if status == http.StatusOK || status == http.StatusNoContent {
@@ -747,6 +784,61 @@ func TestCapacityRun(t *testing.T) {
 		wg.Wait()
 		return
 	}
+	if os.Getenv("PAPERBOAT_CAPACITY_MAINTENANCE") != "" {
+		// What maintenance must leave as it was: who is signed in, which computers exist and which are online.
+		kept := func() (rows [4]int64) {
+			for i, query := range []string{`SELECT count(*) FROM paperboat.user_machines WHERE online`, `SELECT count(*) FROM paperboat.user_machines`,
+				`SELECT count(*) FROM paperboat.sessions WHERE revoked_at IS NULL`, `SELECT count(*) FROM paperboat.peer_network_identities`} {
+				rows[i] = queryInt(t, store, query)
+			}
+			return rows
+		}
+		peak := func(name string, from time.Time) {
+			most, at := int64(0), int64(0)
+			c.second.Range(func(second, sent any) bool {
+				if n := sent.(*atomic.Int64).Load(); second.(int64) >= from.Unix() && n > most {
+					most, at = n, second.(int64)
+				}
+				return true
+			})
+			t.Logf("CAPACITY %s: at most %d requests in one second, %d s after the start", name, most, at-from.Unix())
+		}
+		before := kept()
+		var end time.Time
+		start := time.Now()
+		measure("maintenance on", 200*time.Second, func() {
+			start = time.Now()
+			if err := maintenance.Set(ctx, store, "", "load test", maintenance.Input{On: true}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		peak("maintenance on", start)
+		// The longest wait of three minutes, and the 55 seconds the first events wait is held.
+		measure("coming back", 245*time.Second, func() {
+			for i := range c.backAt {
+				c.backAt[i].Store(0)
+			}
+			end = time.Now()
+			if err := maintenance.Set(ctx, store, "", "load test", maintenance.Input{}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		peak("coming back", end)
+		var back []time.Duration
+		for i := range c.backAt {
+			if at := c.backAt[i].Load(); at != 0 {
+				back = append(back, time.Unix(0, at).Sub(end))
+			}
+		}
+		if slices.Sort(back); len(back) != machines {
+			t.Errorf("only %d of %d machines are back", len(back), machines)
+		} else {
+			t.Logf("CAPACITY coming back: every machine is back; half within %v, 99%% within %v, last %v", back[len(back)/2].Round(time.Second), back[len(back)*99/100].Round(time.Second), back[len(back)-1].Round(time.Second))
+		}
+		if after := kept(); after != before {
+			t.Errorf("online machines, machines, sessions, network identities: %v before, %v after", before, after)
+		}
+	}
 	if os.Getenv("PAPERBOAT_CAPACITY_RESTART") != "0" {
 		var up time.Time
 		measure("restart", 100*time.Second, func() {
@@ -782,6 +874,11 @@ func TestCapacityRun(t *testing.T) {
 		if len(back) > 0 {
 			t.Logf("CAPACITY restart: %d of %d machines back; half within %v, 99%% within %v, last %v after the server was ready", len(back), machines, back[len(back)/2].Round(time.Millisecond), back[len(back)*99/100].Round(time.Millisecond), back[len(back)-1].Round(time.Millisecond))
 		}
+	}
+	if os.Getenv("PAPERBOAT_CAPACITY_MAINTENANCE") != "" {
+		cancel()
+		wg.Wait()
+		return
 	}
 	measureBusy := func(name, only string) {
 		busyCtx, stopBusy := context.WithCancel(ctx)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
+	"github.com/pinksaucepasta/paperboat/server/ee/legalconsent"
 	"net/http"
 	"net/url"
 	"strconv"

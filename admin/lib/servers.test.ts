@@ -39,5 +39,6 @@ test("a new server gets the next free name of its city, and one command that ins
   expect(serverLabel("eu", " ", servers)).toBe("")
   const options = { installer_url: "https://get.example.test/selfhost", node_domain: "example.test", server_flags: ["--tunnel-domain", "p.example.test"], claim_port: 1, inbound: { relay: [], edge: [], both: [] } }
   expect(installCommand(options, "eu", "helsinki-2")).toBe("curl -fsSL https://get.example.test/selfhost | sh -s -- --both --endpoint-host eu-helsinki-2.example.test --region eu --name helsinki-2 --tunnel-domain p.example.test")
+  expect(installCommand({ ...options, version: "2026.12.24.1" }, "eu", "helsinki-2")).toContain("/selfhost | PB_VERSION=2026.12.24.1 sh -s -- --both")
   expect(mainCommand("hel", "2", "s.example.test")).toBe("paperboat-server enroll-node -region hel -instance slot-02 -host s.example.test -config-out /etc/paperboat/node.json")
 })

@@ -1470,7 +1470,7 @@ $parent"
   rm -rf "$probe_root"
 }
 
-# fixture_check ID: the console-* rows (console_rows.py), billing-console, bandwidth-throttle-send, plus-alias-signup (billing_checks.py), free-plan, config-team-default, team-business, recording-key-rotation (PB-R1: C307, C308, F25-11, F25-12; fixture_checks.py:
+# fixture_check ID: the console-* rows (console_rows.py), billing-console, bandwidth-throttle-send, plus-alias-signup (billing_checks.py), free-plan, config-team-rule, team-business, recording-key-rotation (PB-R1: C307, C308, F25-11, F25-12; fixture_checks.py:
 # their own throwaway machines on SMOKE_FIXTURE_HOST as the Free fixture account, the smoke team's owner or new throwaway accounts;
 # preflight_fixtures.py verified the fixtures).
 fixture_check() {
@@ -1526,7 +1526,7 @@ CONSOLE_PAGE_CHECKS="console-public console-account console-account-delete conso
 
 # ---------------------------------------------------------------- run
 # Preflight: every operator fixture of the checks about to run exists, or nothing starts (preflight_fixtures.py names what is missing).
-fixture_ids=$(for id in config-team-default free-plan team-business recording-key-rotation console-team-admin console-signout-switch console-invite-mail console-recording-replay billing-console bandwidth-throttle-send plus-alias-signup billing-team-lifecycle policy-capabilities policy-cli policy-token machine-tags policy-team tunnel-create tunnel-route-rules tunnel-ip-rules temporary-ip-rules tunnel-origin tunnel-origin-proxies billing-renewal-failure billing-team-yearly billing-usage-categories billing-sandbox-purchase billing-declined-card billing-topup $CONSOLE_PAGE_CHECKS $RECIPE_CHECKS $RECIPE_MACHINE_CHECKS $ACCOUNT_CHECKS $ACCOUNT_MACHINE_CHECKS $BROWSER_LINK_CHECKS; do skipped "$id" || printf '%s,' "$id"; done)
+fixture_ids=$(for id in config-team-rule free-plan team-business recording-key-rotation console-team-admin console-signout-switch console-invite-mail console-recording-replay billing-console bandwidth-throttle-send plus-alias-signup billing-team-lifecycle policy-capabilities policy-cli policy-token machine-tags policy-team tunnel-create tunnel-route-rules tunnel-ip-rules tunnel-origin tunnel-origin-proxies billing-renewal-failure billing-team-yearly billing-usage-categories billing-sandbox-purchase billing-declined-card billing-topup $CONSOLE_PAGE_CHECKS $RECIPE_CHECKS $RECIPE_MACHINE_CHECKS $ACCOUNT_CHECKS $ACCOUNT_MACHINE_CHECKS $BROWSER_LINK_CHECKS temporary-ip-rules; do skipped "$id" || printf '%s,' "$id"; done)
 [ -z "$fixture_ids" ] || python3 "$HERE/preflight_fixtures.py" --checks "${fixture_ids%,}" || exit 2
 IFS=, read -r -a TLIST <<<"$TARGETS"
 echo "Paperboat device smoke  run=$RUN_ID  expect=$EXPECT_VERSION  targets=$TARGETS"
@@ -1629,7 +1629,7 @@ fi
 test_update_crossbuild
 test_env_scopes
 fixture_check free-plan
-fixture_check config-team-default
+fixture_check config-team-rule
 fixture_check team-business
 fixture_check recording-key-rotation
 # Console browser rows (console_rows.py), one headless browser at a time: F19-13, F2-07, F12-02-mail-live, F25-05.

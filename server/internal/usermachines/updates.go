@@ -111,7 +111,7 @@ func ValidateUpdateObservation(o UpdateObservation, now time.Time) error {
 		if !updateCodePattern.MatchString(o.ErrorCode) {
 			return ErrUpdateObservationInvalid
 		}
-	} else if o.ErrorCode != "" {
+	} else if o.ErrorCode != "" && (o.State != "deferred" || !updateCodePattern.MatchString(o.ErrorCode)) { // what a waiting update waits for
 		return ErrUpdateObservationInvalid
 	}
 	if !now.IsZero() && o.ObservedAt.After(now.UTC().Add(5*time.Minute)) {

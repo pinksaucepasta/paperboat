@@ -26,8 +26,13 @@ required to install or claim. Public browser and runtime routes require customer
 domain configuration in the dashboard before publication; do not use a Paperboat-managed
 domain for a self-hosted route.
 
-Paste the printed claim address and expiring code into **Dashboard > Network >
-Add self-hosted node**, then choose the owning personal workspace or team.
+The console's install line (**Network**, a region, **Add server**) carries `--api` and a join token (in the environment, so no other user of the server can read it): the token is for one server
+and one hour, only its hash is kept on the server, the installer hands it to pbh in an owner-only file, and pbh neither
+stores nor prints it. pbh asks where the server goes before it installs anything, and once its claim listener runs it
+sends its address and claim code; the control plane then claims it there. It keeps trying for ten minutes while TCP 7277 is closed.
+Both roles are installed. Which of them runs is chosen in the console; pbh reads it at its check-in every minute and
+starts or stops the containers.
+
 Paperboat global nodes use the separate authenticated operator enrollment API with Operator-Target set to the claim address, and an Idempotency-Key. The bootstrap TLS key is pinned by the code; ownership
 is assigned only by the authenticated control-plane claim. The code lasts fifteen
 minutes, is single-use, and contains no account or team identity. Treat it as a
@@ -153,9 +158,11 @@ reporting excludes
 private traffic, credential values, headers, URLs, raw errors, locals, and command
 arguments; public browser traffic still has the edge trust boundary described above.
 
-Container image references are supplied by the package build using
-`PAPERBOAT_SELFHOST_RELAY_IMAGE` and `PAPERBOAT_SELFHOST_EDGE_IMAGE`; the
-initial public-address API uses `PAPERBOAT_SELFHOST_ADDRESS_URL`. An operator can explicitly pass `--relay-image` and `--edge-image` to `pbh install`.
+The signed package carries `images.json`: every container image of the release with its sha256 digest
+(`PAPERBOAT_SELFHOST_IMAGES` at the package build; release.yml takes the digests from the run that pushed the images).
+`pbh` keeps it beside its binary and runs exactly those images; a list of another release, or an image named only by its
+tag, is refused before anything changes. An operator can name another image with `--relay-image`, `--edge-image`,
+`--server-image` or `--proxy-image`. The initial public-address API uses `PAPERBOAT_SELFHOST_ADDRESS_URL`.
 Image configuration is atomic and owner-only; the claim and certificate identity
 remain owned by the shared installation supervisor.
 
@@ -166,8 +173,7 @@ Shutdown drains and removes only containers labelled for that installation and
 keeps its protected state. A foreign container with a colliding name is refused.
 No Docker daemon network configuration is changed when Docker is already present.
 
-A new install asks "Region name for this server" on a terminal; `--region <name>` answers it ahead of time and
-a non-terminal run uses `selfhost`. Users see the region, not the server: servers enrolled with the same region
+An install line sets the region. A node Paperboat runs takes `--region <name>`, or asks for it on a terminal. Users see the region, not the server: servers enrolled with the same region
 back each other up, spread load, and let a machine be replaced without downtime.
 Re-run the installer to upgrade images. Existing roles, custom ports, domains,
 region, name, TLS paths, claim and private identity are read from the protected

@@ -124,7 +124,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	// Every control-plane loop shares this transport, so a computer removed from the account asks the
 	// control plane about its identity rarely instead of once per loop iteration.
 	// The watch is outermost: the ENV lookup asks the transport it was given whether the control plane is known down.
-	transport = &controlWatch{next: &controlbackoff.Transport{Base: errorreport.ReferenceTransport(transport, controlURL.String()), Host: controlURL.Host}}
+	brake := &controlbackoff.Transport{Base: errorreport.ReferenceTransport(transport, controlURL.String()), Host: controlURL.Host}
+	transport = &controlWatch{next: brake}
 	operationID := func() (string, error) {
 		id, err := uuid.NewRandom()
 		if err != nil {
@@ -422,7 +423,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	dependencies.EngineTunnels = engineTunnels
 	if nativeDispatch == nil {
 		dependencies.NativePeerFactory = func(serve func(net.Conn) error, transferHandler http.Handler) (Service, error) {
-			return newProductionNativePeerService(productionNativePeerConfig{controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, privateUDP: privateUDP, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
+			return newProductionNativePeerService(productionNativePeerConfig{maintenance: brake.Maintenance, controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, privateUDP: privateUDP, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
 		}
 	}
 	if nativeDispatch != nil {

@@ -61,14 +61,12 @@ func TestRoleMatrixAndIdentifiers(t *testing.T) {
 		{auth.Role("support"), "operators", false},
 		{auth.Role("billing"), "account", true},
 		{auth.Role("billing"), "accounts", true},
-		{auth.Role("billing"), "billing_operations", true},
 		{auth.Role("billing"), "control_operations", false},
 		{auth.Role("billing"), "blocks", false},
 		{auth.Role("operations"), "tunnels", true},
 		{auth.Role("operations"), "machines", true},
 		{auth.Role("operations"), "control_operations", true},
 		{auth.Role("operations"), "accounts", false},
-		{auth.Role("operations"), "billing_operations", false},
 		{auth.Role("operations"), "account_ips", false},
 		{auth.Role("admin"), "audit", true},
 		{auth.Role("admin"), "nothing", false},
@@ -96,7 +94,7 @@ func TestRoleMatrixAndIdentifiers(t *testing.T) {
 
 func TestOperatorDTOsDoNotExposeSensitiveFields(t *testing.T) {
 	for _, typ := range []reflect.Type{
-		reflect.TypeOf(Billing{}), reflect.TypeOf(BillingOperation{}),
+		reflect.TypeOf(Billing{}),
 		reflect.TypeOf(ControlOperation{}), reflect.TypeOf(MailFailure{}), reflect.TypeOf(Session{}), reflect.TypeOf(OperatorSession{}),
 	} {
 		for i := 0; i < typ.NumField(); i++ {

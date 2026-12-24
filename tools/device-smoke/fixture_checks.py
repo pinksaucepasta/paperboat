@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The checks that need operator fixtures (README.md "Fixtures"): free-plan, config-team-default, team-business, recording-key-rotation.
+"""The checks that need operator fixtures (README.md "Fixtures"): free-plan, config-team-rule, team-business, recording-key-rotation.
 
-usage: fixture_checks.py free-plan|config-team-default|team-business|recording-key-rotation|fresh-install-window|billing-console|bandwidth-throttle-send|plus-alias-signup|billing-team-lifecycle
+usage: fixture_checks.py free-plan|config-team-rule|team-business|recording-key-rotation|fresh-install-window|billing-console|bandwidth-throttle-send|plus-alias-signup|billing-team-lifecycle
        fixture_checks.py console-team-admin|console-signout-switch|console-invite-mail|console-recording-replay   (console_rows.py)
        fixture_checks.py console-temporaries|...   (console_pages.py: the console pages)
        fixture_checks.py policy-cli|policy-token|machine-tags|policy-team|tunnel-ip-rules|temporary-ip-rules|tunnel-route-rules|tunnel-create|tunnel-origin|tunnel-origin-proxies   (access_checks.py)
@@ -9,7 +9,7 @@ Each check makes its own throwaway machines in Docker containers on SMOKE_FIXTUR
 account of a stored console session), runs the unchanged check script against them and revokes them on every exit path.
 Prints one JSON receipt line {"check", "status": PASS|FAIL, "detail", "seconds"}; exit 0 only for PASS.
   free-plan            the Free fixture account (SMOKE_FREE_STATE): free_plan.py runs on its machine.
-  config-team-default  the smoke team's owner (SMOKE_OPERATOR_STATE): config_team_default.py TEAM SMOKE_CONFIG_REPO on its machine.
+  config-team-rule  the smoke team's owner (SMOKE_OPERATOR_STATE): config_team_rule.py TEAM on its machine.
   team-business        two machines of the owner and a per-run S3 store (versitygw, official image, filesystem backend, in the
                        machine's network namespace) with the keys of ~/.f19-s3ak and ~/.f19-s3sk; team_business.py runs from here.
   billing-console, bandwidth-throttle-send, plus-alias-signup, billing-team-lifecycle  billing_checks.py (F13-03S, F13-04, F13-04B, F13-04C, F13-06, F13-07)
@@ -185,15 +185,14 @@ def free_plan(m):
     return ok, 'state=%s allowance=%s usage=%s' % (record.get('state'), record.get('allowance_bytes'), record.get('usage_bytes')) if ok else ' '.join(out.split())[-300:] + ' log ' + keep('free-plan', out)
 
 
-def config_team_default(m):
-    repo = ENV['SMOKE_CONFIG_REPO']
+def config_team_rule(m):
     name, _, prefix = m.machine('cfg', 'SMOKE_OPERATOR_STATE')
     stage(prefix)
     ready(prefix, name)
-    code, out = on_machine(prefix, 'config_team_default.py', [TEAM, repo], 900)
+    code, out = on_machine(prefix, 'config_team_rule.py', [TEAM], 900)
     lines = [l for l in out.splitlines() if l.startswith(('PASS ', 'FAIL '))]
-    ok = code == 0 and len(lines) == 3 and all(l.startswith('PASS ') for l in lines)
-    return ok, '; '.join(l[5:60] for l in lines) if ok else ' '.join(out.split())[-300:] + ' log ' + keep('config-team-default', out)
+    ok = code == 0 and len(lines) == 4 and all(l.startswith('PASS ') for l in lines)
+    return ok, '; '.join(l[5:60] for l in lines) if ok else ' '.join(out.split())[-300:] + ' log ' + keep('config-team-rule', out)
 
 
 def s3_store(m, machine, prefix):
@@ -444,7 +443,7 @@ def fresh_install_window(m):
         old, zone, local_hour, observe, samples, new, status.get('next_maintenance_at')) + '; healthy, components on it: %s' % ', '.join(health['components'])
 
 
-CHECKS = {'free-plan': free_plan, 'config-team-default': config_team_default, 'team-business': team_business, 'recording-key-rotation': recording_key_rotation,
+CHECKS = {'free-plan': free_plan, 'config-team-rule': config_team_rule, 'team-business': team_business, 'recording-key-rotation': recording_key_rotation,
           'fresh-install-window': fresh_install_window, **console_rows.CHECKS, **console_pages.CHECKS}
 
 

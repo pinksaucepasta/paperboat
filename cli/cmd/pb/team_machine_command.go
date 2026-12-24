@@ -29,7 +29,7 @@ func teamMachineCommand() *cobra.Command {
 	for _, action := range []string{"approve", "decline"} {
 		c.AddCommand(teamMachineDecisionCommand(action))
 	}
-	c.AddCommand(teamMachineRequestsCommand(), teamMachineApprovalCommand(), teamMachineGrantCommand())
+	c.AddCommand(teamMachineRequestsCommand(), teamMachineGrantCommand())
 	return c
 }
 func teamMachineActionCommand(action string) *cobra.Command {
@@ -210,29 +210,5 @@ func teamMachineRequestsCommand() *cobra.Command {
 		return nil
 	}}
 	c.Flags().Bool("json", false, "print JSON")
-	return c
-}
-
-// teamMachineApprovalCommand turns the team's "approve new machines" rule on or off.
-func teamMachineApprovalCommand() *cobra.Command {
-	c := &cobra.Command{Use: "approval <team> <on|off>", Short: "Set whether machines members add wait for an owner or admin", Args: commandArgs(cobra.ExactArgs(2)), RunE: func(c *cobra.Command, args []string) error {
-		if !validTeamCLIIdentifier(args[0]) || (args[1] != "on" && args[1] != "off") {
-			return localArgumentError("use: pb team machine approval <team> <on|off>")
-		}
-		client, err := backendForCommand(c)
-		if err != nil {
-			return err
-		}
-		current, err := client.GetTeam(c.Context(), args[0])
-		if err != nil {
-			return err
-		}
-		on := args[1] == "on"
-		if _, err = client.MutateTeam(c.Context(), args[0], api.TeamMutationRequest{OperationID: newIdempotencyKey(), ExpectedGeneration: current.Generation, Action: "machine_approval", ApproveNewMachines: &on}); err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(c.OutOrStdout(), "Machines members add to %s now %s.\n", args[0], map[bool]string{true: "wait for an owner or admin", false: "join right away"}[on])
-		return err
-	}}
 	return c
 }

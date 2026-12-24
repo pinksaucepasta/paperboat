@@ -150,7 +150,7 @@ func TestRouteHealthMiddlewareKeysAndStreamExclusion(t *testing.T) {
 		_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
 		_ = conn.Close()
 	})
-	mux.HandleFunc("/", notFound)
+	mux.HandleFunc("/", NotOnThisServer)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	done := make(chan struct{}, 1)
 	handler := accessLogWithHealth(logger, mux, health, timeout(time.Second, logger, matchedRoute(mux)))

@@ -18,7 +18,7 @@ const what: Record<string, string> = {
   "customer_record.opened": "Customer records opened",
   "machine,ssh,file,terminal,recording": "Machines",
   "tunnel,domain": "Tunnels and domains",
-  "plan,allowance,bandwidth,payment,plan_price,plan_allowances": "Plans and payments",
+  "plan,allowance,bandwidth,payment,plan_settings": "Plans and payments",
   "hostname,ip,abuse_report": "Abuse",
   "region,node,server": "Regions and servers",
   "release,oldest_version": "Releases",

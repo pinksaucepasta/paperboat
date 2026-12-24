@@ -75,7 +75,9 @@ type Document struct {
 	Schema             string              `json:"$schema,omitempty" doc:"The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it." examples:"[\"https://example.test/policy.schema.json\"]"`
 	AllowPrivateAccess *bool               `json:"allow_private_access,omitempty" doc:"Whether rules may give private_access in a team workspace; a personal workspace always has it on and refuses this key." default:"false" examples:"[true]"`
 	DefaultAccess      *DefaultAccess      `json:"default_access,omitempty" doc:"Who can open a new tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already." examples:"[{\"tunnels\": \"team\"}]"`
+	ApproveNewMachines *bool               `json:"approve_new_machines,omitempty" doc:"Whether machines that members add to the team wait until an owner or admin accepts them; a personal workspace refuses this key." default:"true" examples:"[false]"`
 	RecordingSharing   string              `json:"recording_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a recording may be shared with by link: anyone, only chosen people by email, or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
+	RecordingStart     string              `json:"recording_start,omitempty" pattern:"^(anyone|admins)$" doc:"Who may start recording a team terminal by hand: anyone in it, or only owners and admins; rules with record do not need it, and a personal workspace refuses this key." default:"\"anyone\"" examples:"[\"admins\"]"`
 	Groups             map[string][]string `json:"groups,omitempty" ref:"user" keys:"^group:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>." examples:"[{\"group:platform\": [\"user:ana@example.test\", \"user:bo@example.test\"]}]"`
 	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias>." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
 	Rules              []Rule              `json:"rules,omitempty" doc:"Who may do what on which targets; a deny wins over an allow, what no rule allows is denied, and the order carries no meaning." examples:"[[{\"src\": [\"group:platform\"], \"dst\": [\"tag:ci\"], \"allow\": [\"terminal\", \"exec\"]}]]"`
@@ -95,6 +97,12 @@ const (
 	RecordingSharingAnyone = "anyone" // people with the link, or chosen people
 	RecordingSharingEmails = "emails" // chosen people only, by verified email
 	RecordingSharingOff    = "off"
+)
+
+// Who may start a recording by hand (recording_start).
+const (
+	RecordingStartAnyone = "anyone" // anyone attached to the terminal
+	RecordingStartAdmins = "admins"
 )
 
 // DefaultAccess is who can open what is created without a choice: public when the file does not say.
@@ -133,7 +141,9 @@ type ConfigSyncRule struct {
 	Dst        []string `json:"dst" required:"true" ref:"configSyncTarget" minItems:"1" doc:"The machines the rule covers: machine:* or a tag:<name> defined in tags." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
 	Repository string   `json:"repository" required:"true" minLength:"1" doc:"The config sync repository, as a Git URL (https://, ssh:// or user@host:path) or an absolute path." examples:"[\"https://git.example.test/team/config.git\", \"git@git.example.test:team/config.git\"]"`
 	Branch     string   `json:"branch,omitempty" doc:"The Git branch to sync." default:"\"main\"" examples:"[\"main\", \"machines\"]"`
-	Note       string   `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"CI machines share one config repository\"]"`
+	// AllowOtherRepository nil is the default, true.
+	AllowOtherRepository *bool  `json:"allow_other_repository,omitempty" doc:"Whether the owner of a machine may choose another repository for it: false refuses that; a team setting." default:"true" examples:"[false]"`
+	Note                 string `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"CI machines share one config repository\"]"`
 }
 
 // Rule allows or denies actions: it has exactly one of Allow and Deny. A deny always wins

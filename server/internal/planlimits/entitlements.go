@@ -97,7 +97,11 @@ func ViewersPerSharedTerminalFor(ctx context.Context, q queryer, scope Scope) (i
 	if err != nil {
 		return 0, err
 	}
-	limit, _ := effective(value, ok, ViewersPerSharedTerminal())
+	plan, err := planTx(ctx, q, scope)
+	if err != nil {
+		return 0, err
+	}
+	limit, _ := effective(value, ok, included(plan).ViewersPerSharedTerminal)
 	return limit, nil
 }
 
@@ -272,16 +276,15 @@ func LimitsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]LimitRow, e
 	if err != nil {
 		return nil, err
 	}
-	set := current.Load()
 	out := []LimitRow{}
 	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, RawTunnels} {
 		row := LimitRow{Kind: kind, Used: usage[kind].Used, Limit: usage[kind].Limit}
 		if kind == RawTunnels {
 			if !usage[kind].SelfHosted {
-				row.Plan = rawTunnelLimit(set.limits, plan, seats)
+				row.Plan = rawTunnelLimit(plan, seats)
 			}
 		} else {
-			row.Plan = limitFor(set.limits, kind, plan)
+			row.Plan = limitFor(kind, plan)
 		}
 		if usage[kind].Granted && usage[kind].Limit != nil {
 			v := *usage[kind].Limit

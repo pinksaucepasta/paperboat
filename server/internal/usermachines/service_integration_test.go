@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
 	"github.com/google/uuid"
@@ -3927,9 +3928,8 @@ func TestEnrollmentStartIsRefusedAtThePlanMachineLimitPostgres(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$1,'held','linux','amd64','/w','online','occupied')`, "mch_enroll_limit_"+suffix, userID); err != nil {
 		t.Fatal(err)
 	}
-	limits := config.Default().Billing.Limits
-	limits.Machines.Free = 1
-	planlimits.Configure(limits, "https://console.example.test/billing")
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Machines = 1 })
+	planlimits.Configure(config.Default().Billing.Limits, "https://console.example.test/billing")
 	t.Cleanup(func() { planlimits.Configure(config.Default().Billing.Limits, "") })
 	service := New(store, audit.NewWriter(store), Policy{PairingLifetime: 10 * time.Minute, AllowedPlatforms: []string{"linux"}}, testSeatAuthorizer{})
 	service.ConfigureInstallationEncryption("test-enrollment-key")

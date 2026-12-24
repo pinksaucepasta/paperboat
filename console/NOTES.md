@@ -21,10 +21,9 @@ owns it.
 - **Team `suspended` is not in OpenAPI.** `GET /v1/teams/{id}` returns `suspended`, but `TeamTeam` omits it, so
   `lib/teams.ts` adds it by hand; the Team page shows a recovery notice from it.
 
-- **Unknown `/v1/` paths answer 401, not 404.** The control plane's `/v1/` fallback is the
-  edge-control handler (`router.go`), so a path it doesn't serve looks like an expired session
-  (`unauthenticated`). The console now confirms with `/v1/me` before sending anyone to sign in
-  (`lib/api.ts`); unknown routes should return 404 `not_found`.
+- **An endpoint the server does not have answers 404 `not_on_this_server`** (an older server, or one without that
+  feature). What a server has is `features` in `GET /v1/client-configuration`: show or offer an optional thing only when
+  its name is there.
 
 - **API answers are checked at the boundary** (W-08). `lib/api-schema.d.ts` (types) and
   `lib/api-responses.generated.json` (the shape of each answer's `data`) are generated from
@@ -89,7 +88,6 @@ owns it.
   (`team_resource_bindings`), so its Team section offers Attach and Detach without a current state.
 - **Team grants on tunnels need an attached resource.** `POST /v1/teams/{id}/grants` refuses one that is not
   bound; the grant dialog lists the team workspace's resources.
-- **Team default adoption replaces every machine's assignment** with a pull-only one (`AdoptTeamDefault`), so the console asks first.
 
 ## Sections waiting on server APIs
 
@@ -178,10 +176,14 @@ Product decisions so far, and what the console will show:
   member (uses what they are granted).
 - **Adding a machine** to a team shares a machine its member owns (a machine is always owned by
   the person who adds it; `transfer_to_team` stays an explicit, separate action). Owners and admins
-  add directly. With the team setting "Approve new machines" on (the default) a member's machine
+  add directly. Unless the team's policy file says `"approve_new_machines": false`, a member's machine
   waits as a request until an owner or admin accepts it on the team page ("Machines waiting") or
   with `pb team machine approve|decline`; the member sees it waiting, can withdraw it, and sees a
   decline. Activity records the request and the answer. Access still needs separate grants.
+- **Team settings are lines of the policy file** (`approve_new_machines`, `allow_private_access`, `record`,
+  `recording_view`, `recording_sharing`, `recording_start`). The team page only renames (the name in its header),
+  and leaves or deletes. Saving a policy that records makes the first recording key; the recordings list shows the
+  key only when it needs a person (copies to give, a key nobody holds) and has "Replace key" in its "…" menu.
 - **Machine access** (team page, owners/admins and a machine's owner): per team machine, "Manage
   access" sets what everyone in the team, or one member, may use: terminal, run commands, SSH/SCP/SFTP,
   files, tunnels and Private network access (`POST /v1/teams/{team}/machine-grants`). Nothing
@@ -387,7 +389,8 @@ experimental visual editor; commit 75c21a7d05 removed both pages by mistake and 
 - **Access** (Workspace group): Policy file (server validation as you type, Format, Review changes before
   Save), Test, History (Diff/Restore). `config_sync` rules are part of the policy file; there is no separate
   Config sync tab (0c7351ed97). API tokens are the last tab (`/access?tab=tokens`, `/access/tokens/new`): they need no
-  right to see the policy. A member who may not see it has two tabs: What you can reach, and API tokens.
+  right to see the policy. A member who may not see it has two tabs: What you can reach, and API tokens. A token is
+Full access only when it has neither `scope` (machine actions) nor `permissions` (areas: none, read, change).
 - **Recipes** (Configure group, top-level `/recipes`, not under Settings): list, show, new and edit as a file
   (server error lines with line:column), rotate and revoke with a code, the token shown once; recipes that
   read a vault need ENV unlocked (`lib/recipe-vaults.ts`, `lib/recipe-token.ts`).
@@ -405,16 +408,16 @@ their reasons. By decision, conflicts are only reported; they're resolved on the
 `reason` and `recovery_actions` values aren't enumerated in the OpenAPI document, so the console
 shows them humanized (`changed_both_sides` → "Changed both sides").
 
-Layout (2026-11-16): the GitHub block is only the account link; repositories (any Git URL, GitHub ones
-pickable once linked) are their own list; "Team default" shows only in a team workspace.
+Layout: the GitHub block is only the account link; your repositories (any Git URL, GitHub ones pickable once
+linked) are their own list in Personal. A team's owners and admins see "Team repositories"
+(`/v1/teams/{id}/config-repositories`): GitHub repositories the team reads through its own connection, read only.
 
 Policy-chosen repositories (FEAT-CONFIGREPOS): `config_sync` rules are edited in the policy file like every other section (Access → Policy file;
 its errors read in plain words, and the hint under the file names the section). A machine's
 Config sync tab shows `GET /v1/machines/{id}/config-rule` as a Policy rule section. "Chosen by" (machine
 detail and the all-machines table) is the status row's `source`: `machine`, `tag_rule`, `recipe`,
-`team_default`. Each repository says "Used by N machines" (`machine_count`); owners and admins choose or
-change the team default from the Config page's Team default row (same dialog as the team page, which marks
-the current default from `team_default`), any connected repository including a Git URL.
+`team`. Each repository says "Used by N machines" (`machine_count`). Which machines use a team repository is the
+policy's `config_sync`; `allow_other_repository: false` there takes the choice away from the machine's owner.
 
 ## Domains page
 
@@ -434,36 +437,30 @@ listed first.
 
 ## Network (self-hosted relays and tunnel servers)
 
-`components/network/` (`network-page.tsx`: tabs Domains at `/network/domains`, which `/network` shows too (`default-domains` and
-the domain list), and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
-replaces the old flat server table: the
-regions list (`GET /v1/selfhost/regions`, `POST`, `PATCH/DELETE /v1/selfhost/regions/{id}`; the slug is the id
-and never changes, the name is console-only) gives one row per region, empty ones too, that opens the region's page; the machines inside it (Edges and Relays
-sections, a machine running both is in both) come from the paged, searchable installations list, grouped by node (relay, edge or both) and by region slug.
-Add relay / Add edge (per region, role fixed): the installer command carries `--relay|--edge --region <slug>`,
-then the address and one-time code it prints are paired with `POST /v1/selfhost/enrollments` plus
-`expect_region` / `expect_capability` (400 `invalid_request` names the mismatch), then a live wait polls the
-installation until it is ready. Check public access (`verify-ingress`), Drain, Drain and move, Resume, Update and
-Remove machine stay per installation. The two pools: relays `mixed | self-hosted-only` (account scope always),
-edges `managed-only | self-hosted-only` (workspace scope). **Users see regions, never Paperboat's nodes:** the Network page lists none of Paperboat's regions, edges or relays.
-The workspace's pair (`GET/PUT /v1/edges/pair`, Routing > Tunnels) is two regions, both Paperboat's or both
-your own (`kind`); choosing Paperboat's sends the first two ready regions of `GET /v1/edges`, unnamed.
-Both regions of a pair serve at once and every machine stays connected to both, so nothing is called primary or backup. Only the admin
-panel lists nodes. Gaps:
+`components/network/`: `network-page.tsx` has the tabs Domains (`/network/domains`, which `/network` shows too) and Regions
+(`/network/regions`: `regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`. API calls are in
+`lib/network.ts`, on `/v1/selfhost/...`. **Users see regions, never Paperboat's nodes.**
 
-- Phase 2 (a one-command install carrying an enrollment secret, no pasted address and code) is not built: see
-  the operators' notes. The dialog's steps are command, pair, wait.
-- Team scope sends the workspace ID (the team slug) as `scope_id`; confirm the server's team scope
-  takes the slug, not an internal ID.
-- Installations carry no region-level health, so the list can't show it; `ready`
-  is the only health signal. Tunnel readiness doesn't say whether public access was verified.
-- Per-tunnel placement (`/v1/selfhost/placements/...`) isn't in the console yet; it belongs on
-  the tunnel's page once a workspace uses its own tunnel servers.
-- The server rejects switching tunnel servers while tunnels run
-  (409 `tunnels_running`, `details.items` names them; browser terminals always use Paperboat's edges and never block it). Change edges lists them and, after a typed
-  confirmation, stops them (temporary tunnels end, lasting ones pause) and switches; then it shows
-  the workspace's tunnel hostnames with their DNS and certificate state, as the server points them at
-  the new edges. It lists the first ten tunnels' hostnames: there is no workspace-wide hostname list.
+- **Regions** have a name and an ID. The ID is typed at creation, never changes and is part of TCP and UDP tunnel
+  addresses; the name can be changed. Only a region with no servers that no workspace uses can be removed.
+- **Region page:** one Servers list (`server-table`); a row opens the server's Sheet (`server-panel`): address, what it
+  runs, ports, version and Update, name and ID, Remove.
+- **Add server** (`add-server-dialog`): `POST selfhost/joins` returns the install line once, `GET selfhost/joins/{id}` is
+  polled every 3 s until it has a `server_id`; then the same dialog shows what the server runs and its ports.
+- **Runs** (`server-runs`): `PATCH selfhost/servers/{id}` with `{tunnels}` or `{relay}`. Turning tunnels off moves them
+  first. The console asks before turning a role off (or removing) when nothing else takes over (`useOutage`).
+- **Ports** (`server-ports`): the rules come from the server (`shared/edgeports` `ServerPorts`), each open, closed or not
+  checked. `firewall` names the server's own firewall when it is the one blocking; otherwise it is the cloud provider's.
+  `POST .../port-check` checks again.
+- One own region is enough; a backup region is optional, and with two both serve at once, every machine stays connected to
+  both, and neither is called primary or backup.
+- The two pools: relays `mixed | self-hosted-only` (account scope always), edges `managed-only | self-hosted-only`
+  (workspace scope). The workspace's pair (`GET/PUT /v1/edges/pair`, Routing) is Paperboat's or your own (`kind`).
+- The server rejects switching tunnel servers while tunnels run (409 `tunnels_running`, `details.items` names them;
+  browser terminals always use Paperboat's and never block it). `switch-edges` lists them and, after a typed
+  confirmation, stops them and switches, then shows the tunnel hostnames with their DNS and certificate state (the first
+  ten tunnels': there is no workspace-wide hostname list).
+- Gap: per-tunnel placement (`/v1/selfhost/placements/...`) isn't in the console yet.
 
 ## Services
 

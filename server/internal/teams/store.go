@@ -85,8 +85,8 @@ func LockTeam(ctx context.Context, tx *db.Tx, team string) error {
 // mutationEvents names the audit event of each kind of team change (mutate).
 var mutationEvents = map[string]string{
 	"rename": "team.renamed", "delete": "team.deleted", "transfer": "team.ownership_transferred",
-	"machine_approval": "team.machine_approval_changed", "private_access": "team.private_access_changed",
-	"env_names": "environment.names_setting_changed", "attach": "team.tunnels_changed", "grant": "team.access_granted",
+	"private_access": "team.private_access_changed",
+	"env_names":      "environment.names_setting_changed", "attach": "team.tunnels_changed", "grant": "team.access_granted",
 	"role": "member.role_changed", "remove": "member.removed", "leave": "member.left", "cancel_invite": "invitation.cancelled",
 	"machine_grant": "machine.access_granted", "machine_share": "machine.shared", "machine_unshare": "machine.unshared",
 	"machine_request": "machine.team_requested", "machine_approve": "machine.team_accepted", "machine_decline": "machine.team_declined",

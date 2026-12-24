@@ -75,7 +75,7 @@ func TestPbhIgnoresFieldsANewerServerAddsToEveryAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := update.Check(context.Background(), "1.0.0", nil); err != nil || got == nil || got.ID != "upd_1" || got.TargetVersion != "1.2.3" {
+	if got, err := update.Check(context.Background(), "1.0.0", nil); err != nil || got.Update == nil || got.Update.ID != "upd_1" || got.Update.TargetVersion != "1.2.3" {
 		t.Fatalf("update check with newer fields = %+v, %v", got, err)
 	}
 }

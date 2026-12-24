@@ -148,6 +148,8 @@ type Service struct {
 	now    func() time.Time
 	// scoper narrows the user token for machines; nil uses the HTTP client's endpoint.
 	scoper RepositoryTokenScoper
+	// app acts as the GitHub App itself, for the repositories teams connected; nil: not configured.
+	app *AppTokens
 }
 
 func (s *Service) repositoryTokenScoper() RepositoryTokenScoper {

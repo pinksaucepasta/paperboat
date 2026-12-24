@@ -156,6 +156,7 @@ func TestUnreachableIsOnlyNoAnswerOrA503(t *testing.T) {
 	}{
 		"no answer":   {fmt.Errorf("descriptor: %w", &url.Error{Op: "Post", URL: "https://api.example.test", Err: errors.New("timeout")}), true},
 		"503":         {&APIError{Status: http.StatusServiceUnavailable}, true},
+		"maintenance": {&APIError{Status: http.StatusServiceUnavailable, Code: "maintenance"}, false},
 		"502":         {&APIError{Status: http.StatusBadGateway}, false},
 		"429":         {&APIError{Status: http.StatusTooManyRequests}, false},
 		"403 refusal": {&APIError{Status: http.StatusForbidden}, false},

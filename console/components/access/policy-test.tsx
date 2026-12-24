@@ -8,6 +8,7 @@ import {
   explainPolicy,
   guardrailLabels,
   machineActions,
+  personName,
   reasonLabels,
   validatePolicy,
   type Policy,
@@ -94,7 +95,7 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
           <NativeSelect id="test-who" value={who} onChange={(event) => setSrc(event.target.value)}>
             {users.map((user) => (
               <option key={user} value={user}>
-                {user}
+                {personName(policy.names, user)}
               </option>
             ))}
           </NativeSelect>
