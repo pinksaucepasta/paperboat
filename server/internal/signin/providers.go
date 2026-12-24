@@ -262,9 +262,18 @@ func (s *Service) ask(ctx context.Context, p provider, t trip, code string) (per
 		if info.Subject != signed.Subject {
 			return refuse(errors.New("the provider answered about somebody else"))
 		}
-		if err = info.Claims(&claims); err != nil {
+		// The address and whether it is confirmed count only together, from the same answer.
+		var more providerClaims
+		if err = info.Claims(&more); err != nil {
 			return refuse(err)
 		}
+		if more.Name == "" {
+			more.Name = claims.Name
+		}
+		if more.Username == "" {
+			more.Username = claims.Username
+		}
+		claims = more
 	}
 	yes, said := claims.verified()
 	out := person{identity: identity{provider: p.id, subject: signed.Subject, email: canonicalInput(claims.Email)}, name: claims.Name, confirmed: yes || p.trustsEmail && !said}
@@ -295,8 +304,16 @@ func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, 
 	var taken bool
 	err = s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out, taken = Outcome{}, false
+		// An admin may have switched it off, or pointed it elsewhere, while it was asked.
+		now, err := scanProvider(tx.QueryRow(ctx, `SELECT `+providerColumns+` FROM sign_in_providers WHERE id=$1 AND enabled`, id))
+		if err != nil {
+			return err
+		}
+		if now.issuer != p.issuer || now.clientID != p.clientID {
+			return ErrExpired
+		}
 		var known string
-		err := tx.QueryRow(ctx, `SELECT user_id FROM user_identities WHERE provider=$1 AND provider_subject=$2`, who.identity.name(), who.subject).Scan(&known)
+		err = tx.QueryRow(ctx, `SELECT user_id FROM user_identities WHERE provider=$1 AND provider_subject=$2`, who.identity.name(), who.subject).Scan(&known)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -311,7 +328,7 @@ func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, 
 			out, err = s.beginTx(ctx, tx, known, id, nil)
 			return err
 		}
-		out, taken, err = s.newAtProviderTx(ctx, tx, p, who)
+		out, taken, err = s.newAtProviderTx(ctx, tx, now, who)
 		return err
 	})
 	if err == nil && taken {
@@ -341,18 +358,22 @@ func (s *Service) providerAdminTx(ctx context.Context, tx *db.Tx, userID string)
 	return s.beginAdminTx(ctx, tx, operatorID, false)
 }
 
-// newAtProviderTx is a first sign-in through a provider: the account with this address when both sides confirm it and the
+// newAtProviderTx is a first sign-in through a provider, with an address that the provider or the admin vouches for: the account with this address when both sides confirm it and the
 // admin trusts the provider, that account after its password (taken), or a new account.
 func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, who person) (out Outcome, taken bool, err error) {
 	if who.email == "" {
 		return Outcome{}, false, fmt.Errorf("%w: it gives no e-mail address", ErrProviderRefused)
+	}
+	// Before anything is looked up, so that the answer does not tell whether the address has an account.
+	if !who.confirmed {
+		return Outcome{}, false, ErrEmailUnconfirmed
 	}
 	var userID, address string
 	var confirmed, connected bool
 	err = tx.QueryRow(ctx, `SELECT u.id,lower(u.primary_email),u.email_verified,EXISTS(SELECT 1 FROM user_identities i WHERE i.user_id=u.id AND i.provider=$2)
  FROM users u WHERE paperboat.canonical_email_address(u.primary_email)=paperboat.canonical_email_address($1)`, who.email, who.identity.name()).Scan(&userID, &address, &confirmed, &connected)
 	if err == nil {
-		if p.trustsEmail && who.confirmed && confirmed && address == who.email && !connected {
+		if p.trustsEmail && confirmed && address == who.email && !connected {
 			if err = s.connectTx(ctx, tx, userID, who.identity); err != nil {
 				return Outcome{}, false, err
 			}
@@ -369,12 +390,10 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 		return Outcome{}, false, err
 	}
 	var invited bool
-	if who.confirmed {
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_invitations i JOIN teams t USING(team_id) WHERE paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address($1)
-  AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now() AND t.deleted_at IS NULL)
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_invitations i JOIN teams t USING(team_id) WHERE paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address($1)
+  AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now() AND t.deleted_at IS NULL AND NOT t.suspended)
  OR EXISTS(SELECT 1 FROM sign_in_links WHERE kind='invitation' AND invitation_id IS NULL AND email=$1 AND expires_at>now())`, who.email).Scan(&invited); err != nil {
-			return Outcome{}, false, err
-		}
+		return Outcome{}, false, err
 	}
 	if !invited && !p.registrations {
 		return Outcome{}, false, auth.ErrRegistrationsOff
@@ -385,7 +404,7 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 	if who.name == "" {
 		who.name, _, _ = strings.Cut(who.email, "@")
 	}
-	userID, joined, err := auth.CreateAccountTx(ctx, tx, auth.NewAccount{Email: who.email, Name: who.name, Proven: who.confirmed, Invited: invited, Method: p.id})
+	userID, joined, err := auth.CreateAccountTx(ctx, tx, auth.NewAccount{Email: who.email, Name: who.name, Proven: true, Invited: invited, Method: p.id})
 	if err != nil {
 		return Outcome{}, false, err
 	}

@@ -105,9 +105,12 @@ func (s *Service) spendTx(ctx context.Context, tx *db.Tx, c checked) (bool, erro
 	return true, nil
 }
 
-// PasswordSignIn answers ErrWrongCredentials for a wrong password, an unknown address and a locked account alike. cookie may
-// hold a sign-in through a provider that waits for this password; the provider is connected with it.
-func (s *Service) PasswordSignIn(ctx context.Context, email, password, cookie string) (Outcome, error) {
+// Waiting is an unfinished sign-in as the browser holds it.
+type Waiting struct{ Cookie, CSRF string }
+
+// PasswordSignIn answers ErrWrongCredentials for a wrong password, an unknown address and a locked account alike. waiting is
+// a sign-in through a provider that waits for this password, when the person said yes to connecting the provider with it.
+func (s *Service) PasswordSignIn(ctx context.Context, email, password string, waiting Waiting) (Outcome, error) {
 	if _, err := s.passwordRules(ctx); err != nil {
 		return Outcome{}, err
 	}
@@ -128,15 +131,21 @@ func (s *Service) PasswordSignIn(ctx context.Context, email, password, cookie st
 			return err
 		}
 		var connect *identity
-		if cookie != "" {
-			w, err := takeWaitingTx(ctx, tx, cookie, stepPassword)
-			if err == nil && w.userID == c.userID {
-				connect = w.connect
-				err = dropWaitingTx(ctx, tx, cookie)
+		if waiting != (Waiting{}) {
+			w, err := takeWaitingTx(ctx, tx, waiting.Cookie, stepPassword)
+			if err == nil {
+				err = w.checkCSRF(waiting.CSRF)
 			}
-			if err != nil && !errors.Is(err, ErrExpired) {
+			if err == nil && w.userID != c.userID {
+				err = ErrExpired // it waits for somebody else
+			}
+			if err == nil {
+				err = dropWaitingTx(ctx, tx, waiting.Cookie)
+			}
+			if err != nil {
 				return err
 			}
+			connect = w.connect
 		}
 		out, err = s.beginTx(ctx, tx, c.userID, methodPassword, connect)
 		return err
@@ -195,7 +204,7 @@ func (s *Service) SignUp(ctx context.Context, email, name, password string) (out
 		if err != nil {
 			return err
 		}
-		if may, err := mayMailTx(ctx, tx, canonical); err != nil || !may {
+		if may, err := mayMailTx(ctx, tx, "sign-up", canonical); err != nil || !may {
 			return err
 		}
 		// To the address of the account, never to another spelling of it, which may be somebody else's.
@@ -239,7 +248,7 @@ func (s *Service) Forgot(ctx context.Context, email string) error {
 		if err != nil {
 			return err
 		}
-		if may, err := mayMailTx(ctx, tx, email); err != nil || !may {
+		if may, err := mayMailTx(ctx, tx, "forgot", email); err != nil || !may {
 			return err
 		}
 		_, _, err = s.resetLinkTx(ctx, tx, userID, "forgot")
@@ -247,17 +256,19 @@ func (s *Service) Forgot(ctx context.Context, email string) error {
 	})
 }
 
-// mayMailTx counts the mails that forms anybody can send make for one address.
-func mayMailTx(ctx context.Context, tx *db.Tx, email string) (bool, error) {
+// mayMailTx counts the mails that forms anybody can send make for one address, each form apart: nobody may use
+// up the mails for a forgotten password on the sign-up page.
+func mayMailTx(ctx context.Context, tx *db.Tx, form, email string) (bool, error) {
 	sum := sha256.Sum256([]byte(email))
 	now := time.Now().UTC()
 	// The row is named by the end of its hour: every other counter in this table deletes rows older than a minute.
-	count, err := tx.Queries().TakeAuthRateLimit(ctx, dbsqlc.TakeAuthRateLimitParams{BucketKey: "sign-in-mail:" + hex.EncodeToString(sum[:]), RateWindow: now.Truncate(time.Hour).Add(time.Hour), Cutoff: now.Add(-time.Minute)})
+	count, err := tx.Queries().TakeAuthRateLimit(ctx, dbsqlc.TakeAuthRateLimitParams{BucketKey: "sign-in-mail:" + form + ":" + hex.EncodeToString(sum[:]), RateWindow: now.Truncate(time.Hour).Add(time.Hour), Cutoff: now.Add(-time.Minute)})
 	return int(count) <= mailsPerHour, err
 }
 
 // ChangePassword is for a signed-in person: the present password, or none for somebody who has only used a provider so far,
-// who proves the second factor instead when one is on. Every other sign-in ends.
+// and a code of the authenticator when the second factor is on (never a recovery code, as in the admin panel). Every other
+// sign-in ends; joined computers, API tokens and AI agents stay.
 func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current, code, next string) error {
 	c, err := s.check(ctx, byID, userID, current)
 	if err != nil {
@@ -270,32 +281,39 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 	var wrong, wrongCode bool
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		wrong, wrongCode = false, false
-		if c.stored == "" {
-			on, err := credentials.People.Enrolled(ctx, tx, userID)
-			if err != nil {
-				return err
-			}
-			if on {
-				right, err := s.spendCodeTx(ctx, tx, userID, code)
-				if err != nil || !right {
-					wrongCode = true
-					return err
-				}
-			}
-			tag, err := tx.Exec(ctx, `UPDATE user_credentials SET password_hash=$2 WHERE user_id=$1 AND password_hash IS NULL`, userID, hash)
-			if err != nil || tag.RowsAffected() == 0 {
-				wrong = true // it has one by now
-				return err
-			}
-		} else {
+		if c.stored != "" {
 			right, err := s.spendTx(ctx, tx, c)
 			if err != nil || !right {
 				wrong = true
 				return err
 			}
-			if err = credentials.People.SetPassword(ctx, tx, userID, hash); err != nil {
+		}
+		on, err := credentials.People.Enrolled(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		if on {
+			right, err := credentials.People.SpendTOTP(ctx, tx, s.Key, userID, code, time.Now(), true)
+			if err != nil {
 				return err
 			}
+			if !right {
+				wrongCode = true
+				_, err = s.failTx(ctx, tx, userID, "code")
+				return err
+			}
+			if err = credentials.People.DropNext(ctx, tx, userID); err != nil {
+				return err
+			}
+		}
+		if c.stored == "" {
+			tag, err := tx.Exec(ctx, `UPDATE user_credentials SET password_hash=$2 WHERE user_id=$1 AND password_hash IS NULL`, userID, hash)
+			if err != nil || tag.RowsAffected() == 0 {
+				wrong = true // it has one by now
+				return err
+			}
+		} else if err = credentials.People.SetPassword(ctx, tx, userID, hash); err != nil {
+			return err
 		}
 		if err := s.endSignInsTx(ctx, tx, userID, sessionID); err != nil {
 			return err
@@ -303,7 +321,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 		if err := s.eventTx(ctx, tx, userID, "user.password_changed", nil); err != nil {
 			return err
 		}
-		return s.NoticeTx(ctx, tx, userID, "Your password was changed")
+		return s.NoticeTx(ctx, tx, userID, "Your password was changed", "Your AI agents, API tokens and computers stay connected; you end them on their own pages.")
 	})
 	switch {
 	case err != nil:

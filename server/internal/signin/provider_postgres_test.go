@@ -33,6 +33,8 @@ type fakeIssuer struct {
 	claims           map[string]any
 	nonce, challenge string
 	userinfo         string
+	info             map[string]any // what the userinfo address answers, when it is this issuer's
+	asked            func()         // runs while the provider is asked for the ID token
 }
 
 func newIssuer(t *testing.T) *fakeIssuer {
@@ -53,7 +55,11 @@ func newIssuer(t *testing.T) *fakeIssuer {
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key.Public(), KeyID: "k", Algorithm: "RS256", Use: "sig"}}})
 	})
+	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, _ *http.Request) { reply(w, f.info) })
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		if f.asked != nil {
+			f.asked()
+		}
 		_ = r.ParseForm()
 		sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
 		if base64.RawURLEncoding.EncodeToString(sum[:]) != f.challenge {
@@ -155,7 +161,17 @@ func TestTheSameAddressIsJoinedOnlyAfterThePassword(t *testing.T) {
 	if err != ErrEmailTaken || waiting.Session == nil {
 		t.Fatalf("%+v %v", waiting, err)
 	}
-	if out, err := s.PasswordSignIn(ctx, email, testPassword, waiting.Session.Token); err != nil || out.State != StateSignedIn {
+	// Without a yes, or from another page, the password connects nothing.
+	if _, err = s.PasswordSignIn(ctx, email, testPassword, Waiting{Cookie: waiting.Session.Token, CSRF: "another page's"}); !errors.Is(err, auth.ErrCSRF) {
+		t.Fatalf("without the CSRF token: %v", err)
+	}
+	if _, err = s.PasswordSignIn(ctx, email, testPassword, Waiting{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.user_identities WHERE user_id=$1`, id); n != 0 {
+		t.Fatal("connected without a yes")
+	}
+	if out, err := s.PasswordSignIn(ctx, email, testPassword, waitingFor(waiting)); err != nil || out.State != StateSignedIn {
 		t.Fatalf("%+v %v", out, err)
 	}
 	state, browser = s.trip(t, ctx, f, p.ID, PurposeSignIn, "")
@@ -250,7 +266,7 @@ func TestTheAdminLinkOpensThePanelFromAnywhere(t *testing.T) {
 		t.Fatalf("this session works from anywhere: %v", err)
 	}
 	// One account, one second factor: the console asks for it now too, and the admin cannot turn it off.
-	if again, err := s.PasswordSignIn(ctx, email, testPassword, ""); err != nil || again.State != stepFactor {
+	if again, err := s.PasswordSignIn(ctx, email, testPassword, Waiting{}); err != nil || again.State != stepFactor {
 		t.Fatalf("%+v %v", again, err)
 	}
 	if _, err = s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET locked_until=now()+interval '1 hour' WHERE user_id=$1`, id); err != nil {
@@ -367,5 +383,72 @@ func TestAnAdminInvitesIntoATeam(t *testing.T) {
 	used, err := s.UseLink(ctx, LinkUse{Token: token(t, out.URL), Name: "Lisa", Password: testPassword})
 	if err != nil || used.JoinedTeam == nil || used.JoinedTeam.ID != team {
 		t.Fatalf("%+v %v", used, err)
+	}
+}
+
+func TestAnUnconfirmedAddressMakesAndTellsNothing(t *testing.T) {
+	s, ctx := testService(t)
+	f := newIssuer(t)
+	p := s.provider(t, ctx, f, false, true)
+	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	_, taken := s.account(t, ctx)
+	for _, email := range []string{taken, address("free")} {
+		for _, claims := range []map[string]any{{}, {"email_verified": false}} {
+			claims["sub"], claims["email"] = "unconfirmed-"+email, email
+			f.claims = claims
+			state, browser := s.trip(t, ctx, f, p.ID, PurposeSignIn, "")
+			if out, err := s.FinishProvider(ctx, p.ID, "code", state, browser, ""); err != ErrEmailUnconfirmed || out.Session != nil {
+				t.Fatalf("%s: %+v %v", email, out, err)
+			}
+		}
+	}
+	// The address from the userinfo answer is not confirmed by a word in the ID token.
+	f.userinfo = f.URL + "/userinfo"
+	s.known = nil
+	f.claims = map[string]any{"sub": "split", "email_verified": true}
+	f.info = map[string]any{"sub": "split", "email": taken}
+	state, browser := s.trip(t, ctx, f, p.ID, PurposeSignIn, "")
+	if _, err := s.FinishProvider(ctx, p.ID, "code", state, browser, ""); err != ErrEmailUnconfirmed {
+		t.Fatalf("two answers mixed: %v", err)
+	}
+}
+
+func TestAProviderSwitchedOffMeanwhileSignsNobodyIn(t *testing.T) {
+	s, ctx := testService(t)
+	f := newIssuer(t)
+	p := s.provider(t, ctx, f, false, true)
+	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	email := address("late")
+	f.claims = map[string]any{"sub": "subject-" + email, "email": email, "email_verified": true}
+	state, browser := s.trip(t, ctx, f, p.ID, PurposeSignIn, "")
+	f.asked = func() {
+		if _, err := s.Store.Pool().Exec(context.Background(), `UPDATE paperboat.sign_in_providers SET enabled=false WHERE id=$1`, p.ID); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := s.FinishProvider(ctx, p.ID, "code", state, browser, ""); err != ErrNotFound {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestASuspendedTeamInvitesNobody(t *testing.T) {
+	s, ctx := testService(t)
+	admin, operator := s.admin(t, ctx)
+	f := newIssuer(t)
+	p := s.provider(t, ctx, f, false, false)
+	team, email := "team-"+operator[len(operator)-12:], address("invited")
+	if _, err := s.Teams.Create(ctx, admin, teams.CreateRequest{TeamID: team, OperationID: "create-" + team}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Invite(ctx, operator, email, team, "member"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.teams SET suspended=true WHERE team_id=$1`, team); err != nil {
+		t.Fatal(err)
+	}
+	f.claims = map[string]any{"sub": "subject-" + email, "email": email, "email_verified": true}
+	state, browser := s.trip(t, ctx, f, p.ID, PurposeSignIn, "")
+	if _, err := s.FinishProvider(ctx, p.ID, "code", state, browser, ""); !errors.Is(err, auth.ErrRegistrationsOff) {
+		t.Fatalf("%v", err)
 	}
 }

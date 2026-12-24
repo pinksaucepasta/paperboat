@@ -85,9 +85,6 @@ func (s *Service) Register(ctx context.Context, name string, redirects []string)
 	})
 }
 
-// refusedSchemes run or show something in the browser that opens them.
-var refusedSchemes = []string{"javascript", "data", "intent", "vbscript", "blob", "file", "about", "filesystem", "view-source", "ws", "wss", "ftp"}
-
 func validRedirect(address string) bool {
 	u, err := url.Parse(address)
 	if err != nil || len(address) > maxAddress || u.Scheme == "" || u.Fragment != "" || u.User != nil || strings.ContainsFunc(address, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) {
@@ -99,7 +96,8 @@ func validRedirect(address string) bool {
 	case "http":
 		return loopback(u)
 	}
-	return u.Opaque == "" && !slices.Contains(refusedSchemes, u.Scheme)
+	// An app's own scheme is a domain name turned around (RFC 8252, 7.1): nothing a browser or a system runs has a dot.
+	return u.Opaque == "" && strings.Contains(u.Scheme, ".")
 }
 
 func loopback(u *url.URL) bool {
@@ -269,6 +267,11 @@ func (s *Service) Exchange(ctx context.Context, clientID, code, redirect, verifi
 		if !live || client != clientID || asked != redirect || len(verifier) < 43 || len(verifier) > 128 ||
 			subtle.ConstantTimeCompare([]byte(base64.RawURLEncoding.EncodeToString(sum[:])), []byte(challenge)) != 1 {
 			return errGrant
+		}
+		if err = signinrules.CheckAddress(ctx, tx); errors.Is(err, signinrules.ErrAddress) {
+			return &Error{Code: "invalid_grant", Description: "this server does not allow signing in from this network"}
+		} else if err != nil {
+			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE agent_consents SET used_at=now() WHERE id=$1`, id); err != nil {
 			return err

@@ -789,9 +789,6 @@ func New(opts Options) (*App, error) {
 	teamService.ConfigureMail(opts.Config.Mail, mailEnabled)
 	teamService.ConfigurePolicy(opts.Config.WorkspacePolicy)
 	operatorActions := operatoractions.NewService(store)
-	if ownAccounts {
-		operatorActions.UseOwnAccounts()
-	}
 	operatorActions.ConfigureMail(opts.Config.Mail, mailEnabled)
 	abuseReports := abusereports.New(store)
 	abuseReports.ConfigureMail(opts.Config.Mail, mailEnabled)
@@ -862,6 +859,7 @@ func New(opts Options) (*App, error) {
 		signIn = &signin.Service{Store: store, Auth: authService, Devices: deviceAuthService, Operators: operatorAuthService, Teams: teamService, Key: opts.Config.Secrets.EncryptionKey, Mail: opts.Config.Mail,
 			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, HTTP: signin.ProviderClient()}
 		operatorAuthService.Changed = signIn.OperatorChangedTx
+		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
 		teamService.UseLinks()
 		apiTokens.UseOwnAccounts()
 		parts.Features = append(parts.Features, serverfeature.OwnAccounts)

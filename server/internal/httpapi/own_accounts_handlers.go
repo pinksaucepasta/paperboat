@@ -40,6 +40,7 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrFactorRequired:      {409, "This server requires the second factor for your account."},
 	signin.ErrProviderRefused:     {401, "The sign-in provider did not confirm who you are. Try again."},
 	signin.ErrEmailTaken:          {409, "This address has an account already. Sign in with its password once, then the provider is connected."},
+	signin.ErrEmailUnconfirmed:    {403, "The provider does not say that your e-mail address is confirmed. Confirm it there, or ask this server's admin to trust the provider's addresses."},
 	signin.ErrAccountExists:       {409, "This address has an account already."},
 	signin.ErrProviderInUse:       {409, "This account at the provider belongs to somebody else here."},
 	signin.ErrLastMethod:          {409, "This is your only way to sign in. Set a password or connect another provider first."},
@@ -206,11 +207,19 @@ func registerOwnAccountSignIn(open openRoute, opts Options) {
 		var in struct {
 			Email    string `json:"email"`
 			Password string `json:"password"`
+			Connect  bool   `json:"connect_provider"`
 		}
 		if !operatorSecretBody(w, r, 4096, &in) || in.Email == "" || len(in.Email) > 320 || in.Password == "" {
 			return signin.ErrInvalid
 		}
-		out, err := s.PasswordSignIn(r.Context(), in.Email, in.Password, opts.Auth.SessionCookie(r))
+		var waiting signin.Waiting
+		if in.Connect {
+			waiting = signin.Waiting{Cookie: opts.Auth.SessionCookie(r), CSRF: r.Header.Get(auth.CSRFHeaderName)}
+			if waiting.CSRF == "" {
+				return auth.ErrCSRF
+			}
+		}
+		out, err := s.PasswordSignIn(r.Context(), in.Email, in.Password, waiting)
 		if err != nil {
 			return err
 		}
@@ -298,7 +307,7 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		if err != nil {
 			return err
 		}
-		out, err := s.VerifyFactor(r.Context(), opts.Auth.SessionCookie(r), code)
+		out, err := s.VerifyFactor(r.Context(), opts.Auth.SessionCookie(r), r.Header.Get(auth.CSRFHeaderName), code)
 		if err != nil {
 			return err
 		}
@@ -385,6 +394,9 @@ func registerOwnAccountProviders(open openRoute, opts Options) {
 		if !operatorSecretBody(w, r, 1024, &in) {
 			return signin.ErrInvalid
 		}
+		if in.Purpose == signin.PurposeAdminPanel && r.Header.Get("Origin") != s.AdminOrigin {
+			return signin.ErrForbidden
+		}
 		userID := ""
 		if in.Purpose == signin.PurposeConnect {
 			var err error
@@ -424,6 +436,9 @@ func registerOwnAccountProviders(open openRoute, opts Options) {
 		}
 		if err != nil {
 			return err
+		}
+		if out.Operator != nil && r.Header.Get("Origin") != s.AdminOrigin {
+			return signin.ErrForbidden
 		}
 		signInStep(w, opts, out)
 		return nil

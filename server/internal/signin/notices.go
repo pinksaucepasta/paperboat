@@ -2,6 +2,7 @@ package signin
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,7 +23,7 @@ func (s *Service) mailTx(ctx context.Context, tx *db.Tx, to string, m mail) erro
 
 // NoticeTx tells a person that how they sign in changed: by mail, or in the console when there is no mail server or the
 // address is not confirmed.
-func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string) error {
+func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error {
 	var email string
 	var confirmed bool
 	if err := tx.QueryRow(ctx, `SELECT primary_email,email_verified FROM users WHERE id=$1`, userID).Scan(&email, &confirmed); err != nil {
@@ -33,6 +34,9 @@ func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string) 
 		from = " from " + ip
 	}
 	when := "This happened on " + transactionalmail.Time(time.Now()) + from + "."
+	if len(more) > 0 {
+		when += " " + strings.Join(more, " ")
+	}
 	const otherwise = "If this was not you, set a new password and sign out everywhere else, or ask the admin of your server."
 	if s.Mail.Enabled() && confirmed {
 		return s.mailTx(ctx, tx, email, mail{what, transactionalmail.Content{Heading: what, Paragraphs: []string{when, otherwise},
@@ -62,7 +66,7 @@ func resetMail(url string, byAdmin bool) mail {
 		first = "An admin of your server made this link so that you can set a new password."
 	}
 	return mail{"Set a new Paperboat password", transactionalmail.Content{Heading: "Set a new password",
-		Paragraphs: []string{first, "The link works once, for 20 minutes. Using it signs you out everywhere.", "If you did not ask for it, do nothing: your password stays."},
+		Paragraphs: []string{first, "The link works once, for 20 minutes. Using it signs you out everywhere and disconnects your AI agents.", "If you did not ask for it, do nothing: your password stays."},
 		Button:     &transactionalmail.Button{Label: "Set a new password", URL: url}, Why: "You got this because this address has a Paperboat account."}}
 }
 

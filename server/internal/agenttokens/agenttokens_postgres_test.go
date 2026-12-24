@@ -15,11 +15,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
 func TestRedirectAddresses(t *testing.T) {
 	for address, want := range map[string]bool{
-		"https://agent.example.test/callback": true, "http://127.0.0.1:1234/cb": true, "http://localhost/cb": true, "http://[::1]:9/cb": true, "editor://agent/callback": true,
+		"https://agent.example.test/callback": true, "http://127.0.0.1:1234/cb": true, "http://localhost/cb": true, "http://[::1]:9/cb": true, "com.example.editor:/callback": true, "com.example.editor://agent/callback": true, "editor://agent/callback": false, "smb://x/y": false, "ms-settings://x": false,
 		"http://agent.example.test/cb": false, "javascript:alert(1)": false, "javascript://x/%0aalert(1)": false, "data:text/html,x": false, "intent://x/#Intent;end": false, "intent://x/y": false, "https://agent.example.test/#x": false,
 		"https://user@agent.example.test/": false, "/callback": false, "": false, "editor:x": false,
 	} {
@@ -96,7 +97,7 @@ func TestAnAgentGetsTokensOnce(t *testing.T) {
 		}
 		return u.Query().Get("code")
 	}
-	const app = "editor:///agent/callback"
+	const app = "com.example.editor:/callback"
 	appClient, err := s.Register(ctx, "An app", []string{app})
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +122,21 @@ func TestAnAgentGetsTokensOnce(t *testing.T) {
 	c := code()
 	_, err = s.Exchange(ctx, client, c, redirect, strings.Repeat("w", 43))
 	refused("another verifier", err)
+	narrow := signinrules.Default()
+	narrow.SignInRanges = []string{"198.51.100.0/24"}
+	rule := func(r signinrules.Rules) {
+		t.Helper()
+		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return signinrules.Store(ctx, tx, r, "test") }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM paperboat.installation_settings WHERE name='sign_in'`)
+	}()
+	rule(narrow)
+	_, err = s.Exchange(ctx, client, c, redirect, verifier)
+	refused("from outside the allowed networks", err)
+	rule(signinrules.Default())
 	first, err := s.Exchange(ctx, client, c, redirect, verifier)
 	if err != nil {
 		t.Fatal(err)

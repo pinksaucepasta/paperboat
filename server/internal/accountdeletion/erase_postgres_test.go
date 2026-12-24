@@ -174,6 +174,8 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	ownedAlone := f.seedTeam(u, "Solo team")
 	inOther := f.seedTeam(other, "Other team", u.ID)
 	f.exec(`INSERT INTO transactional_mail_outbox(mail_id,payload,state) VALUES($1,jsonb_build_object('to',jsonb_build_array($2::text)),'failed')`, "mail_"+u.ID, u.PrimaryEmail)
+	tagged := strings.Replace(u.PrimaryEmail, "@", "+tag@", 1)
+	f.exec(`INSERT INTO sign_in_links(token_hash,kind,email,mailed,created_by,expires_at) VALUES(sha256(convert_to($1,'UTF8')),'confirm_email',$1,true,'sign-up',now()+interval '1 hour')`, tagged)
 	if pv, err := f.svc.Preview(t.Context(), u, time.Now()); err != nil || pv.EnvVaults != 2 {
 		t.Fatalf("preview ENV scopes = %d (err %v), want the personal and the team-workspace layer", pv.EnvVaults, err)
 	}
@@ -219,6 +221,9 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	}
 	if got := f.count(`SELECT count(*) FROM audit_events WHERE actor_type='deleted_user' AND actor_email IS NULL AND actor_user_id IS NULL`); got == 0 {
 		t.Error("the anonymized audit event is missing")
+	}
+	if n := f.count(`SELECT count(*) FROM sign_in_links WHERE email=$1`, tagged); n != 0 {
+		t.Error("a sign-in link to another form of the address is still there")
 	}
 	var status, email string
 	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT status, primary_email FROM users WHERE id=$1`, u.ID).Scan(&status, &email); err != nil {

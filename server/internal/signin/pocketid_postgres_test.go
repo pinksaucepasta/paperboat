@@ -157,11 +157,15 @@ func TestPocketID(t *testing.T) {
 	if err != ErrEmailTaken || waiting.Session == nil {
 		t.Fatalf("the address of an account there is: %+v %v", waiting, err)
 	}
-	if _, err = s.PasswordSignIn(ctx, taken, testPassword, waiting.Session.Token); err != nil {
+	if _, err = s.PasswordSignIn(ctx, taken, testPassword, waitingFor(waiting)); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := console(same); err != nil || out.Session.UserID != id {
 		t.Fatalf("connected by the password: %+v %v", out, err)
+	}
+
+	if _, err = console(pocket.person(address("unconfirmed"), false)); err != ErrEmailUnconfirmed {
+		t.Fatalf("an address nobody confirmed: %v", err)
 	}
 
 	in.ClientSecret, in.Registrations = nil, false
@@ -171,7 +175,7 @@ func TestPocketID(t *testing.T) {
 	if _, err = console(pocket.person(address("stranger"), true)); !errors.Is(err, auth.ErrRegistrationsOff) {
 		t.Fatalf("no new accounts: %v", err)
 	}
-	if out, err := console(lisa); err != nil || out.State != StateSignedIn {
+	if out, err := console(lisa); err != nil || out.Session.UserID != first.Session.UserID {
 		t.Fatalf("who has an account still comes in: %+v %v", out, err)
 	}
 }

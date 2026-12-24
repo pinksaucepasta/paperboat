@@ -91,11 +91,15 @@ type Service struct {
 	audit       *audit.Writer
 	mail        config.TransactionalMail
 	mailEnabled bool
-	ownAccounts bool
+	// changed ends the sign-ins of an account and tells its person; set on a server with its own accounts.
+	changed func(ctx context.Context, tx *db.Tx, userID string) error
 }
 
-// UseOwnAccounts: whoever joins the admin panel is an account of this server already.
-func (s *Service) UseOwnAccounts() { s.ownAccounts = true }
+// UseOwnAccounts: whoever joins the admin panel is an account of this server already. changed ends an account's sign-ins after
+// its second factor was reset.
+func (s *Service) UseOwnAccounts(changed func(ctx context.Context, tx *db.Tx, userID string) error) {
+	s.changed = changed
+}
 
 func NewService(store *db.DB) *Service { return &Service{store: store, audit: audit.NewWriter(store)} }
 
@@ -387,6 +391,7 @@ func revokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) 
 		// A server with its own accounts.
 		{`DELETE FROM pending_sign_ins WHERE user_id=$1`, false},
 		{`DELETE FROM sign_in_links WHERE user_id=$1`, false},
+		{`DELETE FROM sign_in_provider_trips WHERE user_id=$1`, false},
 		{`DELETE FROM agent_tokens WHERE user_id=$1`, false},
 		{`DELETE FROM agent_consents WHERE user_id=$1`, false},
 	} {
@@ -398,7 +403,7 @@ func revokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) 
 			return err
 		}
 	}
-	return nil
+	return operatorauth.EndSessionsTx(ctx, tx, target)
 }
 
 // sessionsRevokeAction ends all of the account's sessions and tokens and leaves the account usable: it can sign

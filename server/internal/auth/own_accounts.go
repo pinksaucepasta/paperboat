@@ -155,7 +155,7 @@ func (s *DeviceService) EndSignInTx(ctx context.Context, tx *db.Tx, userID, id s
 }
 
 // EndSignInsTx ends every sign-in of the person but the browser keep: other browsers with the links they opened, pb, the
-// phone app, the admin panel, and sign-ins that are not finished. Joined computers, API tokens and agents stay; they are
+// phone app, and what could still become a sign-in: unfinished ones, open links, trips to a provider. Joined computers, API tokens and agents stay; they are
 // listed and ended on their own pages.
 func (s *DeviceService) EndSignInsTx(ctx context.Context, tx *db.Tx, userID, keep string) error {
 	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL`, userID, keep); err != nil {
@@ -163,6 +163,8 @@ func (s *DeviceService) EndSignInsTx(ctx context.Context, tx *db.Tx, userID, kee
 	}
 	for _, query := range []string{
 		`DELETE FROM pending_sign_ins WHERE user_id=$1`,
+		`DELETE FROM sign_in_links WHERE user_id=$1`,
+		`DELETE FROM sign_in_provider_trips WHERE user_id=$1`,
 		`UPDATE device_grants SET state='denied',denied_at=now(),version=version+1 WHERE user_id=$1 AND state='approved'`,
 	} {
 		if _, err := tx.Exec(ctx, query, userID); err != nil {

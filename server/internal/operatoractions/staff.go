@@ -62,7 +62,7 @@ func (s *Service) staffAction(ctx context.Context, tx *db.Tx, actor, kind, targe
 	switch kind {
 	case "operator_create":
 		var invitation operatorauth.Invitation
-		if s.ownAccounts {
+		if s.changed != nil {
 			if invitation, err = operatorauth.InviteAccountTx(ctx, tx, in.Email, in.Role); err == nil {
 				*out = Result{ResourceID: invitation.OperatorID, State: "active"}
 			}
@@ -78,7 +78,13 @@ func (s *Service) staffAction(ctx context.Context, tx *db.Tx, actor, kind, targe
 			*out = Result{ResourceID: target, State: state}
 		}
 	case "operator_mfa_reset":
-		if err = operatorauth.ResetMFATx(ctx, tx, actor, target); err == nil {
+		if err = operatorauth.ResetMFATx(ctx, tx, actor, target); err == nil && s.changed != nil {
+			var userID string
+			if err = tx.QueryRow(ctx, `SELECT user_id FROM operator_accounts WHERE id=$1`, target).Scan(&userID); err == nil {
+				err = s.changed(ctx, tx, userID)
+			}
+		}
+		if err == nil {
 			*out = Result{ResourceID: target, State: "mfa_reset"}
 		}
 	case "operator_sessions_revoke":

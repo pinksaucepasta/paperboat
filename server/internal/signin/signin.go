@@ -43,6 +43,7 @@ const (
 	ErrFactorRequired   Error = "second_factor_required"
 	ErrProviderRefused  Error = "provider_refused"
 	ErrEmailTaken       Error = "email_belongs_to_account"
+	ErrEmailUnconfirmed Error = "provider_email_unconfirmed"
 	ErrAccountExists    Error = "account_exists"
 	ErrProviderInUse    Error = "provider_in_use"
 	ErrLastMethod       Error = "last_sign_in_method"
@@ -222,6 +223,45 @@ func (s *Service) failTx(ctx context.Context, tx *db.Tx, userID, what string) (l
 
 func (s *Service) eventTx(ctx context.Context, tx *db.Tx, userID, event string, metadata map[string]any) error {
 	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: event, ResourceType: "user", ResourceID: userID, Metadata: metadata})
+}
+
+// confirmAddressTx is for somebody who opened a link in the mailbox of the account's address. The first time, everything that
+// could sign in before goes: whoever made the account need not be who has the mailbox.
+func (s *Service) confirmAddressTx(ctx context.Context, tx *db.Tx, userID string) (*auth.JoinedTeam, error) {
+	var confirmed bool
+	if err := tx.QueryRow(ctx, `SELECT email_verified FROM users WHERE id=$1`, userID).Scan(&confirmed); err != nil || confirmed {
+		return nil, err
+	}
+	if err := credentials.People.RemoveFactor(ctx, tx, userID); err != nil {
+		return nil, err
+	}
+	for _, query := range []string{
+		`DELETE FROM user_identities WHERE user_id=$1`,
+		`UPDATE api_tokens SET revoked_at=now(),revoked_by='address_confirmed' WHERE account_id=$1 AND revoked_at IS NULL`,
+		`UPDATE recipes SET revoked_at=now(),revoked_by='address_confirmed' WHERE account_id=$1 AND revoked_at IS NULL`,
+		`UPDATE cli_client_sessions SET state='revoked',revoked_at=now(),revocation_reason='address_confirmed',version=version+1 WHERE user_id=$1 AND state='active' AND (api_token_id IS NOT NULL OR recipe_id IS NOT NULL)`,
+	} {
+		if _, err := tx.Exec(ctx, query, userID); err != nil {
+			return nil, err
+		}
+	}
+	if err := endAgentsTx(ctx, tx, userID); err != nil {
+		return nil, err
+	}
+	if err := s.endSignInsTx(ctx, tx, userID, ""); err != nil {
+		return nil, err
+	}
+	return auth.ConfirmAddressTx(ctx, tx, userID)
+}
+
+// endAgentsTx ends the tokens of the person's AI agents. Whoever gets back into an account with a new password ends them; an
+// ordinary change of the password keeps them.
+func endAgentsTx(ctx context.Context, tx *db.Tx, userID string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM agent_tokens WHERE user_id=$1`, userID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM agent_consents WHERE user_id=$1`, userID)
+	return err
 }
 
 func (s *Service) endSignInsTx(ctx context.Context, tx *db.Tx, userID, keep string) error {

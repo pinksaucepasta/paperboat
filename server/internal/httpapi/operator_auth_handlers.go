@@ -28,6 +28,10 @@ func clearOperatorCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: operatorSessionCookie, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 }
 func operatorOriginAllowed(r *http.Request, opts Options) bool {
+	if opts.SignIn != nil { // on a server with its own accounts the console shares the admin panel's domain, not its rights
+		from := r.Header.Values("Origin")
+		return len(from) == 0 && !unsafeMethod(r.Method) || len(from) == 1 && from[0] == opts.SignIn.AdminOrigin
+	}
 	origin := r.Header.Get("Origin")
 	if origin == "" {
 		return true

@@ -145,6 +145,13 @@ func (s *Service) useLink(ctx context.Context, use linkUse) (Outcome, error) {
 		if now.userID != use.userID || now.teamID != use.teamID {
 			return signinlinks.ErrInvalid
 		}
+		// Ending the person's sign-ins ends their open links too, so a link that no wrong password can keep is used up first.
+		mayStay := use.Kind == signinlinks.Invitation || use.Kind == signinlinks.ConfirmEmail
+		if !mayStay {
+			if err = signinlinks.TakeTx(ctx, tx, use.Token); err != nil {
+				return err
+			}
+		}
 		switch use.Kind {
 		case signinlinks.Invitation:
 			out, wrong, err = s.useInvitationTx(ctx, tx, use)
@@ -163,7 +170,7 @@ func (s *Service) useLink(ctx context.Context, use linkUse) (Outcome, error) {
 		default:
 			err = signinlinks.ErrInvalid
 		}
-		if err != nil || wrong {
+		if err != nil || wrong || !mayStay {
 			return err
 		}
 		return signinlinks.TakeTx(ctx, tx, use.Token)
@@ -183,7 +190,7 @@ func (s *Service) useInvitationTx(ctx context.Context, tx *db.Tx, use linkUse) (
 			return Outcome{}, true, err
 		}
 		if use.link.Mailed {
-			if _, err = auth.ConfirmAddressTx(ctx, tx, userID); err != nil {
+			if _, err = s.confirmAddressTx(ctx, tx, userID); err != nil {
 				return Outcome{}, false, err
 			}
 		}
@@ -230,7 +237,7 @@ func (s *Service) useResetTx(ctx context.Context, tx *db.Tx, use linkUse) (Outco
 	var joined *auth.JoinedTeam
 	var err error
 	if use.link.Mailed {
-		if joined, err = auth.ConfirmAddressTx(ctx, tx, use.userID); err != nil {
+		if joined, err = s.confirmAddressTx(ctx, tx, use.userID); err != nil {
 			return Outcome{}, err
 		}
 	}
@@ -243,7 +250,13 @@ func (s *Service) newPasswordTx(ctx context.Context, tx *db.Tx, userID, hash str
 	if err := credentials.People.SetPassword(ctx, tx, userID, hash); err != nil {
 		return err
 	}
+	if err := credentials.People.DropNext(ctx, tx, userID); err != nil {
+		return err
+	}
 	if err := s.endSignInsTx(ctx, tx, userID, ""); err != nil {
+		return err
+	}
+	if err := endAgentsTx(ctx, tx, userID); err != nil {
 		return err
 	}
 	if err := s.eventTx(ctx, tx, userID, "user.password_reset", nil); err != nil {

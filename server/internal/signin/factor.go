@@ -33,13 +33,16 @@ func (s *Service) spendCodeTx(ctx context.Context, tx *db.Tx, userID, code strin
 }
 
 // VerifyFactor completes the sign-in in cookie with a code.
-func (s *Service) VerifyFactor(ctx context.Context, cookie, code string) (Outcome, error) {
+func (s *Service) VerifyFactor(ctx context.Context, cookie, csrf, code string) (Outcome, error) {
 	var out Outcome
 	var right bool
 	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out, right = Outcome{}, false
 		w, err := takeWaitingTx(ctx, tx, cookie, stepFactor)
 		if err != nil {
+			return err
+		}
+		if err = w.checkCSRF(csrf); err != nil {
 			return err
 		}
 		if err = s.Auth.MaySignInTx(ctx, tx, w.userID); err != nil {
