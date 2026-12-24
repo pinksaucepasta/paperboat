@@ -28,7 +28,6 @@ type SharedTLSListener struct {
 	routes                 *DataCarrierRouteRegistry
 	httpsHostname          func(string) bool
 	admittedHTTPSHostname  func(string) bool
-	leaseHTTPSAuthority    func(context.Context, string) error
 	infrastructureHostname string
 	carrierTunnelHostname  string // set before Accept runs (WrapTLSListener)
 	ctx                    context.Context
@@ -106,8 +105,7 @@ func (h *holdSet) acquire(name string, known bool) (release func(), ok bool) {
 	}, true
 }
 
-// carrierAuthorityWait bounds the wait for the server to confirm a name whose carrier is attached here after
-// its first lookup timed out or did not list it yet.
+// carrierAuthorityWait bounds the wait for a name with a route here that is not authorized yet.
 const carrierAuthorityWait = 10 * time.Second
 
 // takeoverHoldMax, takeoverHoldPerName and takeoverHoldReserve size the TLS holds: 256 at once, at most 16 per
@@ -131,9 +129,9 @@ func (l *SharedTLSListener) ServeUnknownNamesWithPage(config *tls.Config) {
 	l.unknown = config
 }
 
-func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, leaseHTTPSAuthority func(context.Context, string) error, observe func(context.Context, string, error)) *SharedTLSListener {
+func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, observe func(context.Context, string, error)) *SharedTLSListener {
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, leaseHTTPSAuthority: leaseHTTPSAuthority, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), http3Held: newHoldSet(http3HoldMax, takeoverHoldPerName, 0), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,
+	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), http3Held: newHoldSet(http3HoldMax, takeoverHoldPerName, 0), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,
 		handshakes: addrlimit.New(addressHandshakeRate, addrlimit.Rate{}, 0),
 		closedLog:  rate.NewLimiter(1, 10)}
 	l.hello, l.cancelHello = context.WithCancel(ctx)
@@ -245,8 +243,8 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	if !authorizedHTTPS && !infrastructureHTTPS {
-		// A stopped tunnel no holder took above gets TLS for its 502 page (G-17), at once instead of a 404.
-		if l.tunnelOffline(host) || l.awaitAdmission(conn, host, hostInDecisions(decisions, host), adm.awaitsAuthority()) {
+		// A stopped tunnel no holder took above gets TLS for its "machine offline" page (G-17), at once instead of a 404.
+		if l.tunnelOffline(host) || l.awaitAdmission(conn, host, hostInDecisions(decisions, host), https) {
 			authorizedHTTPS = true
 		} else {
 			if l.holdableName != nil && l.holdableName(host) {
@@ -254,12 +252,12 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 				if hooks != nil && hooks.Forwarder != nil {
 					holders = len(hooks.Forwarder.Holders(host))
 				}
-				logUnserved("tls_not_found", host, "forwarded", forwarded, "carrier_route", https, "decisions", len(decisions), "authority", adm.authority, "holders", holders, "sync_age_ms", syncAge(l.authority), "ms", time.Since(began).Milliseconds())
+				logUnserved("tls_not_found", host, "forwarded", forwarded, "carrier_route", https, "decisions", len(decisions), "holders", holders, "sync_age_ms", syncAge(l.authority), "ms", time.Since(began).Milliseconds())
 			}
 			if l.unknown != nil {
 				if !forwarded && forwarderStarting(hooks) {
 					serveStartingPage(replay, l.unknown)
-				} else if adm.lookupFailed() {
+				} else if l.httpsHostname(host) {
 					serveLookupFailedPage(replay, l.unknown)
 				} else {
 					serveNotFoundPage(replay, l.unknown, l.browser, host)
@@ -276,25 +274,23 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 	}
 }
 
-// awaitAdmission waits, within the takeover grace, for host to be authorized for HTTPS: admitted by its attached
-// carrier, or a public temporary tunnel whose attachment the server confirms with a current ingress decision (the same two
-// ways dispatch authorizes a name; the first only covers restricted routes). A name whose carrier is attached here
-// and whose server lookup timed out or whose decision is not published yet (carrierHere) waits up to
-// carrierAuthorityWait outside a takeover too: the lookup can outlast the 2 s dispatch bound on a far edge (12-03
-// us-west-1, authority=timeout), and the server lists a new temporary tunnel only after this edge reported its carrier (anvit
-// 2026-12-15 04:00Z, authority=denied). Any other answer (denied without a carrier, withheld, unavailable) is final.
-func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, carrierHere bool) bool {
+// awaitAdmission waits, within the takeover grace, for host to be authorized for HTTPS: a restricted route admitted by its
+// attached carrier, or a public one served here with a current ingress decision. A name with a route here (routed) waits up
+// to carrierAuthorityWait outside a takeover too: a lookup can outlast the 2 s dispatch bound on a far edge (12-03
+// us-west-1), and a carrier that just dropped comes back.
+func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, routed bool) bool {
 	grace := time.Duration(0)
 	if l.routeGrace != nil {
 		grace = l.routeGrace()
 	}
-	if carrierHere {
-		grace = max(grace, carrierAuthorityWait)
+	takeover := grace > 0
+	if routed {
+		grace, known = max(grace, carrierAuthorityWait), true
 	}
-	if grace <= 0 || !known && !carrierHere && (l.holdableName == nil || !l.holdableName(host)) {
+	if grace <= 0 || !known && (l.holdableName == nil || !l.holdableName(host)) {
 		return false
 	}
-	release, ok := l.held.acquire(host, known || carrierHere)
+	release, ok := l.held.acquire(host, known)
 	if !ok {
 		return false
 	}
@@ -311,15 +307,9 @@ func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, ca
 		case <-ctx.Done():
 		}
 	}()
-	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) {
-		err := l.leaseDecision(ctx, host)
-		if err == nil {
-			break
-		}
-		if carrierHere && !errors.Is(err, control.ErrLeasePending) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
-			// A final answer ends the wait: a takedown or an asleep owner is served its page over TLS, as dispatch
-			// does; a denial or a withdrawn carrier is refused now, not at the bound.
-			return l.withheldOrOffline(host)
+	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) && !l.servedPublicly(ctx, host) {
+		if !takeover && !l.httpsHostname(host) {
+			return false // its route is gone
 		}
 		select {
 		case <-ctx.Done():
@@ -361,34 +351,21 @@ func hostInDecisions(decisions []connectorprotocol.IngressDecision, host string)
 	return false
 }
 
-// leaseDecision is nil when the public temporary tunnel's exact authority refreshes and the current snapshot holds its valid
-// http decision; otherwise why not (ErrLeasePending while the snapshot lacks it).
-func (l *SharedTLSListener) leaseDecision(ctx context.Context, host string) error {
-	if l.leaseHTTPSAuthority == nil {
-		return connectorprotocol.ErrIngressDenied
-	}
-	if err := l.leaseHTTPSAuthority(ctx, host); err != nil {
-		return err
+// servedPublicly reports whether host's route is attached here and the current snapshot holds its valid http decision.
+func (l *SharedTLSListener) servedPublicly(ctx context.Context, host string) bool {
+	if !l.httpsHostname(host) {
+		return false
 	}
 	decisions, err := l.authority.SnapshotForHost(ctx, host)
 	if err != nil {
-		return err
+		return false
 	}
 	for _, decision := range decisions {
 		if decision.Binding.Protocol == "http" && decision.Binding.Hostname == host {
-			return decision.Validate(time.Now().UTC())
+			return decision.Validate(time.Now().UTC()) == nil
 		}
 	}
-	return control.ErrLeasePending
-}
-
-// withheldOrOffline: host gets TLS for its takedown or "machine offline" page (resolveHost's rule).
-func (l *SharedTLSListener) withheldOrOffline(host string) bool {
-	if taken, ok := l.authority.(interface{ Withheld(string) bool }); ok && taken.Withheld(host) {
-		return true
-	}
-	offline, ok := l.authority.(interface{ OwnerOffline(string) bool })
-	return ok && offline.OwnerOffline(host)
+	return false
 }
 
 // tunnelOffline: host is a tunnel the server lists as stopped serving (IngressAuthority.TunnelOffline).
@@ -466,17 +443,10 @@ func serveNotFoundPage(conn net.Conn, config *tls.Config, browser *BrowserAccess
 	})
 }
 
-// lookupFailed: the server gave no answer about a name whose carrier is attached here (the control plane did not
-// answer or timed out, its answer was unreadable, or the decision was still not published after the wait). Only a
-// denial says the name is not served; anything else is answered as our failure, never as "does not exist", and the
-// control client reports it (ControlFailure, once per streak). Prior art: cloudflared answers 503 when it has no rule
-// for a request, never 404 (ingress/origin_service.go), and ngrok-go's GetHost treats only ERR_NGROK_706 as "does
-// not exist", every other answer as a failure (privatedial/client.go).
-func (a hostAdmission) lookupFailed() bool {
-	return a.https && a.authority != "" && a.authority != "ok" && a.authority != "denied"
-}
-
-// serveLookupFailedPage answers one connection with a 503 that reloads itself, bounded like serveNotFoundPage.
+// serveLookupFailedPage answers one connection for a name this node has a route for but no answer about from the server (it
+// did not answer, or the decision was still not published after the wait) with a 503 that reloads itself, never as "does
+// not exist". Prior art: cloudflared answers 503 when it has no rule for a request, never 404 (ingress/origin_service.go),
+// and ngrok-go's GetHost treats only ERR_NGROK_706 as "does not exist" (privatedial/client.go).
 func serveLookupFailedPage(conn net.Conn, config *tls.Config) {
 	serveBrandedPage(conn, config, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Connection", "close")

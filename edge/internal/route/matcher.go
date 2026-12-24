@@ -79,8 +79,8 @@ type RouteRule struct {
 	EdgeProcessEpoch           string
 	EdgeFailureDomain          string
 	Kind                       Kind
-	// Leased is a temporary tunnel: the runtime carriers of its owner's machine hold it, not a connector.
-	Leased              bool
+	// Temporary is a tunnel that ends with its lease: search engines are told not to index it.
+	Temporary           bool
 	MatchType           string
 	Hostname            string
 	WildcardSuffix      string

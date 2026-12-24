@@ -1,13 +1,13 @@
 package edgehttp
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"sort"
@@ -24,13 +24,7 @@ import (
 
 const (
 	defaultDataCarrierRouteOpenTimeout = 10 * time.Second
-	maximumDataCarrierProbeHeader      = 64 << 10
 )
-
-type originProbeStatusError struct{ status int }
-
-func (e originProbeStatusError) Error() string         { return "origin readiness request failed" }
-func (e originProbeStatusError) DiagnosticStatus() int { return e.status }
 
 var (
 	ErrDataCarrierRouteInvalid     = errors.New("invalid durable data-carrier route")
@@ -82,9 +76,8 @@ type ReplicaState struct {
 	FailureDomain string
 	Latency       time.Duration
 	Capacity      uint32
-	// Engine marks an agent's runtime carrier serving its tunnel routes (PLAN 3a step 4). Like a
-	// public endpoint (temporary tunnel) stream, a public tunnel stream on it carries no ingress decision
-	// preface: the agent has no connector bootstrap authority to check one against.
+	// Engine marks an agent's runtime carrier serving its tunnel routes (PLAN 3a step 4). A public
+	// tunnel stream on it carries no ingress decision preface: the agent has no connector bootstrap authority to check one against.
 	Engine bool
 }
 
@@ -385,28 +378,12 @@ func (r *DataCarrierRouteRegistry) Len() int {
 	return len(r.byKey)
 }
 
-// EngineReplicas counts the attached carriers that serve their tunnel routes as an agent's runtime carrier.
-func (r *DataCarrierRouteRegistry) EngineReplicas() int {
-	if r == nil {
-		return 0
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	count := 0
-	for _, entry := range r.byKey {
-		if entry.state.Engine {
-			count++
-		}
-	}
-	return count
-}
-
 func carrierRouteIdentityKey(identity datacarrier.Identity) string {
 	return strings.Join([]string{identity.AccountID, identity.HostID, identity.TunnelID, identity.ConnectorID, identity.SessionID, fmt.Sprint(identity.ProcessGeneration), fmt.Sprint(identity.Generation)}, "\x00")
 }
 
-// entriesFor lists the route's eligible carriers best first; a draining carrier (its host sent
-// goaway, e.g. the worker a handover replaced) sorts after every live one.
+// entriesFor lists the route's eligible carriers best first; one at its stream capacity (it is busy, not gone: an open
+// waits for a free stream) and then a draining one (its host sent goaway, e.g. the worker a handover replaced) sort last.
 func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID string) ([]*dataCarrierRouteEntry, error) {
 	if r == nil || rule.Kind != route.TunnelHTTPSWSS && rule.Kind != route.TunnelTCP && rule.Kind != route.TunnelUDP && rule.Kind != route.TunnelTLS && rule.Kind != route.TunnelPrivateTCP || rule.AccountID == "" || rule.HostID == "" || rule.TunnelID == "" || rule.ConnectorID == "" || rule.ConnectorSessionID == "" || rule.ConnectorProcessGeneration == 0 || rule.ConfigGeneration == 0 {
 		return nil, ErrDataCarrierRouteInvalid
@@ -426,7 +403,7 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 			}
 			continue
 		}
-		if !readyRouteReplica(entry, rule) || uint32(entry.server.ActiveStreams()) >= entry.state.Capacity {
+		if !readyRouteReplica(entry, rule) {
 			continue
 		}
 		eligible = append(eligible, entry)
@@ -434,13 +411,17 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 	if len(eligible) == 0 {
 		return nil, ErrDataCarrierRouteUnavailable
 	}
-	draining := make(map[*dataCarrierRouteEntry]bool, len(eligible))
+	last := make(map[*dataCarrierRouteEntry]int, len(eligible))
 	for _, entry := range eligible {
-		draining[entry] = entry.server.DrainingNow()
+		if entry.server.DrainingNow() {
+			last[entry] = 2
+		} else if uint32(entry.server.ActiveStreams()) >= entry.state.Capacity {
+			last[entry] = 1
+		}
 	}
 	sort.Slice(eligible, func(i, j int) bool {
-		if draining[eligible[i]] != draining[eligible[j]] {
-			return !draining[eligible[i]]
+		if last[eligible[i]] != last[eligible[j]] {
+			return last[eligible[i]] < last[eligible[j]]
 		}
 		return replicaLess(eligible[i], eligible[j], requestID)
 	})
@@ -467,7 +448,7 @@ func (r *DataCarrierRouteRegistry) entryForExactAssignment(rule route.RouteRule)
 	if entry == nil {
 		return nil, fmt.Errorf("%w: exact carrier missing for %s (host %s session %s)", ErrDataCarrierRouteUnavailable, rule.RouteID, rule.HostID, rule.ConnectorSessionID)
 	}
-	if entry.identity != identity || entry.server == nil || !entry.state.Ready || entry.state.Generation != rule.ConfigGeneration || uint32(entry.server.ActiveStreams()) >= entry.state.Capacity {
+	if entry.identity != identity || entry.server == nil || !entry.state.Ready || entry.state.Generation != rule.ConfigGeneration {
 		return nil, fmt.Errorf("%w: exact carrier is not ready", ErrDataCarrierRouteUnavailable)
 	}
 	select {
@@ -522,18 +503,6 @@ func replicaTieScore(requestID, failureDomain string) uint64 {
 	return binary.BigEndian.Uint64(digest[:8])
 }
 
-// OpenRouteStream opens the canonical connector-v1 StreamOpen through one
-// healthy replica for the immutable route/config tuple. The opaque route
-// target is never interpreted locally.
-func (r *DataCarrierRouteRegistry) OpenRouteStream(ctx context.Context, rule route.RouteRule, requestID string) (io.ReadWriteCloser, error) {
-	if ctx == nil || requestID == "" || connectorprotocol.ValidateIdentifier(requestID) != nil {
-		return nil, ErrDataCarrierRouteInvalid
-	}
-	openContext, cancel := context.WithTimeout(ctx, defaultDataCarrierRouteOpenTimeout)
-	defer cancel()
-	return r.openWithTimeout(openContext, ctx, rule, requestID)
-}
-
 // routeEntries lists the carriers for one request, best first. A browser or native decision names the
 // rule's own connector session (IngressDecision.Authorize), so such a request opens only on that session.
 func (r *DataCarrierRouteRegistry) routeEntries(ctx context.Context, rule route.RouteRule, requestID string) ([]*dataCarrierRouteEntry, error) {
@@ -559,82 +528,28 @@ func servedRule(rule route.RouteRule, entry *dataCarrierRouteEntry) route.RouteR
 	return rule
 }
 
-// OpenPrivateTCPStream is the non-HTTP access-only carrier seam. Unlike
-// public HTTP replica selection, it resolves the exact connector/session and
-// assignment authorized by the private-access grant.
-func (r *DataCarrierRouteRegistry) OpenPrivateTCPStream(ctx context.Context, rule route.RouteRule, requestID string) (io.ReadWriteCloser, error) {
-	if ctx == nil || requestID == "" || connectorprotocol.ValidateIdentifier(requestID) != nil || rule.Kind != route.TunnelPrivateTCP || rule.AccessMode != "private" || rule.Protocol != "private_tcp" {
-		return nil, ErrDataCarrierRouteInvalid
-	}
-	openContext, cancel := context.WithTimeout(ctx, defaultDataCarrierRouteOpenTimeout)
-	defer cancel()
-	return r.openExactAssignmentWithTimeout(openContext, ctx, rule, requestID)
-}
-
-// ProbeRoutes performs a bounded HTTP request through each staged route. It
+// ProbeRoutes asks the machine through each staged route's carrier whether it serves the route. It
 // deliberately uses the carrier stream and does not dial OriginAddress.
 func (r *DataCarrierRouteRegistry) ProbeRoutes(ctx context.Context, rules []route.RouteRule) error {
 	if ctx == nil {
 		return ErrDataCarrierRouteInvalid
 	}
-	if r.ingressAuthority != nil {
-		for _, rule := range rules {
-			probe, cancel := context.WithTimeout(ctx, defaultDataCarrierRouteOpenTimeout)
-			stream, err := r.openExactAssignmentWithTimeout(probe, probe, rule, "request_"+uuid.NewString(), "connector_ready")
-			if err == nil {
-				var ack [1]byte
-				_, err = io.ReadFull(stream, ack[:])
-				if err == nil && ack[0] != 1 {
-					err = ErrDataCarrierRouteUnavailable
-				}
-				if closeErr := stream.Close(); !expectedPrivateStreamClose(closeErr) {
-					err = errors.Join(err, closeErr)
-				}
+	for _, rule := range rules {
+		probe, cancel := context.WithTimeout(ctx, defaultDataCarrierRouteOpenTimeout)
+		stream, err := r.openExactAssignmentWithTimeout(probe, probe, rule, "request_"+uuid.NewString(), "connector_ready")
+		if err == nil {
+			var ack [1]byte
+			_, err = io.ReadFull(stream, ack[:])
+			if err == nil && ack[0] != 1 {
+				err = ErrDataCarrierRouteUnavailable
 			}
-			cancel()
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	ordered := append([]route.RouteRule(nil), rules...)
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ID < ordered[j].ID })
-	for _, rule := range ordered {
-		probeContext, cancel := context.WithTimeout(ctx, defaultDataCarrierRouteOpenTimeout)
-		requestID := "request_" + uuid.NewString()
-		stream, err := r.openExactAssignmentWithTimeout(probeContext, probeContext, rule, requestID)
-		if err != nil {
-			cancel()
-			return err
-		}
-		host := rule.Hostname
-		if rule.HostOverride != "" {
-			host = rule.HostOverride
-		}
-		_, writeErr := io.WriteString(stream, "GET / HTTP/1.1\r\nHost: "+host+"\r\nConnection: close\r\n\r\n")
-		var response *http.Response
-		if writeErr == nil {
-			var readErr error
-			response, readErr = http.ReadResponse(bufio.NewReader(io.LimitReader(stream, maximumDataCarrierProbeHeader)), &http.Request{Method: http.MethodGet})
-			writeErr = readErr
-			if writeErr == nil && response.StatusCode >= 500 {
-				writeErr = originProbeStatusError{status: response.StatusCode}
-			}
-		}
-		// Readiness consumes headers only. Close the carrier before the HTTP
-		// body: net/http may otherwise drain an indefinitely stalled origin.
-		if closeErr := stream.Close(); !expectedPrivateStreamClose(closeErr) {
-			writeErr = errors.Join(writeErr, closeErr)
-		}
-		if response != nil && response.Body != nil {
-			if closeErr := response.Body.Close(); !expectedPrivateStreamClose(closeErr) {
-				writeErr = errors.Join(writeErr, closeErr)
+			if closeErr := stream.Close(); !expectedPrivateStreamClose(closeErr) {
+				err = errors.Join(err, closeErr)
 			}
 		}
 		cancel()
-		if writeErr != nil {
-			return writeErr
+		if err != nil {
+			return err
 		}
 	}
 	return nil
@@ -714,13 +629,16 @@ func carrierRouteID(rule route.RouteRule) string {
 // authenticated carrier. The route match is read from Policy's context, so a
 // request cannot choose a different connector by editing its Host header.
 type DataCarrierRouteTransport struct {
-	registry *DataCarrierRouteRegistry
-	openWait time.Duration
+	registry      *DataCarrierRouteRegistry
+	openWait      time.Duration
+	firstByteWait time.Duration
 }
 
 type DataCarrierRouteTransportConfig struct {
 	Registry          *DataCarrierRouteRegistry
 	StreamOpenTimeout time.Duration
+	// ResponseHeaderTimeout bounds the app's time to first byte; zero is originFirstByteTimeout.
+	ResponseHeaderTimeout time.Duration
 }
 
 func NewDataCarrierRouteTransport(config DataCarrierRouteTransportConfig) (*DataCarrierRouteTransport, error) {
@@ -730,10 +648,13 @@ func NewDataCarrierRouteTransport(config DataCarrierRouteTransportConfig) (*Data
 	if config.StreamOpenTimeout == 0 {
 		config.StreamOpenTimeout = defaultDataCarrierRouteOpenTimeout
 	}
-	if config.StreamOpenTimeout <= 0 || config.StreamOpenTimeout > time.Minute {
+	if config.ResponseHeaderTimeout == 0 {
+		config.ResponseHeaderTimeout = originFirstByteTimeout
+	}
+	if config.StreamOpenTimeout <= 0 || config.StreamOpenTimeout > time.Minute || config.ResponseHeaderTimeout < 0 {
 		return nil, ErrDataCarrierRouteInvalid
 	}
-	return &DataCarrierRouteTransport{registry: config.Registry, openWait: config.StreamOpenTimeout}, nil
+	return &DataCarrierRouteTransport{registry: config.Registry, openWait: config.StreamOpenTimeout, firstByteWait: config.ResponseHeaderTimeout}, nil
 }
 
 func (t *DataCarrierRouteTransport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -753,64 +674,40 @@ func (t *DataCarrierRouteTransport) RoundTrip(request *http.Request) (*http.Resp
 		// to public forwarding.
 		return nil, ErrDataCarrierRouteInvalid
 	}
-	requestID := requestIDFor(request)
+	host := request.Host
+	if match.Rule.HostOverride != "" {
+		host = match.Rule.HostOverride
+	}
+	var avoid *datacarrier.Server
+	for {
+		server, response, err := t.roundTripOnce(request, match.Rule, host, avoid)
+		if err == nil || request.Context().Err() != nil || server == nil {
+			return response, err
+		}
+		// A replayable request whose carrier went before any answer goes once more, to another carrier when there is one. A
+		// slow app is not asked again, nor a restricted request: its authority names one carrier session.
+		retry := avoid == nil && match.Rule.AccessMode == "public" && replayableRequest(request) && !errors.Is(err, ErrDataCarrierLeaseResponseHeaderTimeout)
+		logCarrierRequestFailure(request, match.Rule.RouteID, server, true, retry, err)
+		if !retry {
+			return nil, err
+		}
+		avoid = server
+	}
+}
+
+// roundTripOnce sends request over one carrier of rule and names it; nil when no carrier took the request.
+func (t *DataCarrierRouteTransport) roundTripOnce(request *http.Request, rule route.RouteRule, host string, avoid *datacarrier.Server) (*datacarrier.Server, *http.Response, error) {
 	openContext, cancel := context.WithTimeout(request.Context(), t.openWait)
 	defer cancel()
-	stream, err := t.registry.openWithTimeout(openContext, request.Context(), match.Rule, requestID)
+	stream, entry, err := t.registry.openWithTimeout(openContext, request.Context(), rule, requestIDFor(request), requestSupportReference(request), avoid)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := request.Clone(request.Context())
-	originalBody := out.Body
-	var closeRequestOnce sync.Once
-	var closeRequestErr error
-	closeRequestBody := func() error {
-		closeRequestOnce.Do(func() {
-			if originalBody != nil {
-				closeRequestErr = originalBody.Close()
-			}
-		})
-		return closeRequestErr
-	}
-	var upload *requestUploadBody
-	if originalBody != nil {
-		upload = &requestUploadBody{body: originalBody, closeBody: closeRequestBody}
-		out.Body = upload
-	}
-	stopCancel := context.AfterFunc(request.Context(), func() { _ = closeRequestBody(); _ = stream.Close() })
-	out.RequestURI = ""
-	out.URL.Scheme = ""
-	out.URL.Host = ""
-	if match.Rule.HostOverride != "" {
-		out.Host = match.Rule.HostOverride
-	}
-	writeDone := make(chan error, 1)
-	go func() {
-		writeErr := upload.preserve(out.Write(stream))
-		if closeErr := closeRequestBody(); closeErr != nil && !expectedPrivateStreamClose(closeErr) {
-			writeErr = errors.Join(writeErr, closeErr)
-		}
-		if writeErr != nil {
-			_ = stream.Close()
-		}
-		writeDone <- writeErr
-	}()
-	responseReader := bufio.NewReader(&boundedLeaseResponseHeaderReader{reader: stream, maximum: maximumDataCarrierProbeHeader})
-	response, err := readFinalHTTPResponse(responseReader, out)
+	response, err := exchangeOnCarrier(request, stream, request.Context(), nil, host, t.firstByteWait)
 	if err != nil {
-		stopCancel()
-		closeErr := stream.Close()
-		requestCloseErr := closeRequestBody()
-		writeErr := <-writeDone
-		return nil, errors.Join(ErrDataCarrierRouteTransport, err, request.Context().Err(), closeErr, requestCloseErr, writeErr)
+		err = errors.Join(ErrDataCarrierRouteTransport, err)
 	}
-	response.Request = request
-	if response.StatusCode == http.StatusSwitchingProtocols {
-		response.Body = &dataCarrierRouteUpgradeBody{reader: responseReader, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody}
-	} else {
-		response.Body = &dataCarrierLeaseResponseBody{body: response.Body, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody}
-	}
-	return response, nil
+	return entry.server, response, err
 }
 
 // dataCarrierRouteUpgradeBody retains the response reader because it may
@@ -864,9 +761,10 @@ func (b *dataCarrierRouteUpgradeBody) Close() error {
 	return b.err
 }
 
-func (r *DataCarrierRouteRegistry) openWithTimeout(openCtx, lifetimeCtx context.Context, rule route.RouteRule, requestID string) (io.ReadWriteCloser, error) {
+// openWithTimeout opens request's stream on the best carrier of rule, avoid (a carrier that just failed) last.
+func (r *DataCarrierRouteRegistry) openWithTimeout(openCtx, lifetimeCtx context.Context, rule route.RouteRule, requestID, reference string, avoid *datacarrier.Server) (io.ReadWriteCloser, *dataCarrierRouteEntry, error) {
 	if openCtx == nil || lifetimeCtx == nil {
-		return nil, ErrDataCarrierRouteInvalid
+		return nil, nil, ErrDataCarrierRouteInvalid
 	}
 	entries, err := r.routeEntries(openCtx, rule, requestID)
 	if errors.Is(err, ErrDataCarrierRouteUnavailable) && r.lost.recent(tunnelLossKey(rule.AccountID, rule.TunnelID)) {
@@ -877,29 +775,36 @@ func (r *DataCarrierRouteRegistry) openWithTimeout(openCtx, lifetimeCtx context.
 		})
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// A carrier whose open fails has sent nothing, so any request retries once on the next replica,
-	// as temporary tunnel does (tunnel_carrier_failover.go roundTripCandidates).
+	if len(entries) > 1 && avoid != nil && entries[0].server == avoid {
+		entries[0], entries[1] = entries[1], entries[0]
+	}
+	// A carrier whose open fails has sent nothing, so any request retries once on the next replica.
 	for index, entry := range entries[:min(len(entries), 2)] {
 		last := index == len(entries)-1 || index == 1
-		stream, err := r.openOnEntry(openCtx, lifetimeCtx, entry, rule, requestID, last)
-		if err == nil || last || openCtx.Err() != nil || !errors.Is(err, ErrDataCarrierRouteTransport) {
-			return stream, err
+		stream, err := r.openOnEntry(openCtx, lifetimeCtx, entry, rule, requestID, reference, last)
+		if err == nil {
+			return stream, entry, nil
+		}
+		retry := !last && openCtx.Err() == nil && errors.Is(err, ErrDataCarrierRouteTransport)
+		slog.Warn("tunnel_carrier_open_failed", "route_id", rule.RouteID, "session_id", entry.identity.SessionID, "carrier_closed", serverDone(entry.server), "retry", retry)
+		if !retry {
+			return nil, nil, err
 		}
 	}
-	return nil, ErrDataCarrierRouteUnavailable
+	return nil, nil, ErrDataCarrierRouteUnavailable
 }
 
 // openOnEntry opens one stream on entry. Only the last candidate opens on a draining carrier: a host
 // that sent goaway still serves until it closes (datacarrier.Server.OpenLastResortStream).
-func (r *DataCarrierRouteRegistry) openOnEntry(openCtx, lifetimeCtx context.Context, entry *dataCarrierRouteEntry, rule route.RouteRule, requestID string, last bool) (io.ReadWriteCloser, error) {
+func (r *DataCarrierRouteRegistry) openOnEntry(openCtx, lifetimeCtx context.Context, entry *dataCarrierRouteEntry, rule route.RouteRule, requestID, reference string, last bool) (io.ReadWriteCloser, error) {
 	open := connectorprotocol.StreamOpen{
 		Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion,
 		AccountID: entry.identity.AccountID, TunnelID: entry.identity.TunnelID, ConnectorID: entry.identity.ConnectorID,
 		SessionID: entry.identity.SessionID, ProcessGeneration: entry.identity.ProcessGeneration,
 		Generation: entry.identity.Generation, RouteID: carrierRouteID(rule), RequestID: requestID,
-		Kind: routeStreamKind(openCtx, entry, rule),
+		Kind: routeStreamKind(openCtx, entry, rule), SupportReference: reference,
 	}
 	decision, err := r.ingressDecision(openCtx, servedRule(rule, entry), open)
 	if err != nil {
@@ -961,11 +866,6 @@ func (r *DataCarrierRouteRegistry) openExactAssignmentWithTimeout(openCtx, lifet
 	r.recordOpenLatency(entry, time.Since(started))
 	return stream, nil
 }
-
-var _ interface {
-	ProbeRoutes(context.Context, []route.RouteRule) error
-	OpenRouteStream(context.Context, route.RouteRule, string) (io.ReadWriteCloser, error)
-} = (*DataCarrierRouteRegistry)(nil)
 
 func hasNativeIngressDecision(ctx context.Context, match route.RouteMatch) bool {
 	d, ok := ctx.Value(privateIngressDecisionKey{}).(connectorprotocol.IngressDecision)

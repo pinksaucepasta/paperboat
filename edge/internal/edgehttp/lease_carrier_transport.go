@@ -1,7 +1,6 @@
 package edgehttp
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -21,7 +20,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 )
 
 var (
@@ -45,7 +43,7 @@ const (
 
 var errLeaseRouteReplaced = errors.New("tunnel carrier route replaced before response headers")
 
-// DataCarrierLeaseRoute describes one ready canonical tunnel route bound to
+// DataCarrierLeaseRoute describes one ready machine runtime route bound to
 // one authenticated edge carrier. Identity is copied from Server when the
 // route is attached and is never accepted as a mutable authorization token.
 type DataCarrierLeaseRoute struct {
@@ -55,8 +53,6 @@ type DataCarrierLeaseRoute struct {
 	Revision                             uint64
 	Identity                             datacarrier.Identity
 	Server                               *datacarrier.Server
-	TunnelID                             string // the temporary tunnel; Identity.TunnelID names its carrier
-	AccessMode                           string
 	EdgeNodeID                           string
 	EdgeProcessEpoch                     string
 	EdgeCarrierServerSPKISHA256          string
@@ -72,20 +68,11 @@ type DataCarrierLeaseRoute struct {
 type DataCarrierLeaseRegistryConfig struct {
 	BaseDomain   string
 	ProcessEpoch string
-	// HostRoute names the route id a public hostname the registry holds no route for is admitted on:
-	// a self-hosted edge publishes a temporary tunnel under the account's own domain while its carrier attaches
-	// under the platform name. Empty when the host is not admitted.
-	HostRoute func(host string) string
-	// AliasHosts lists the public hostnames HostRoute admits (an alias of a temporary tunnel, held under the route's name):
-	// HeldHosts announces each one whose route has a live carrier here, like the route's own name.
-	AliasHosts func() []string
 }
 
 type DataCarrierLeaseRegistry struct {
 	baseDomain   string
 	processEpoch string
-	hostRoute    func(host string) string
-	aliasHosts   func() []string
 	done         chan struct{}
 	closeOnce    sync.Once
 	mu           sync.RWMutex
@@ -123,7 +110,7 @@ func NewDataCarrierLeaseRegistry(config DataCarrierLeaseRegistryConfig) (*DataCa
 		return nil, ErrDataCarrierLeaseRegistryInvalid
 	}
 	return &DataCarrierLeaseRegistry{
-		baseDomain: baseDomain, processEpoch: config.ProcessEpoch, hostRoute: config.HostRoute, aliasHosts: config.AliasHosts,
+		baseDomain: baseDomain, processEpoch: config.ProcessEpoch,
 		done: make(chan struct{}), byRoute: make(map[string]*dataCarrierLeaseRouteEntry),
 		byHost: make(map[string]*dataCarrierLeaseRouteEntry), standby: make(map[string][]*dataCarrierLeaseRouteEntry),
 	}, nil
@@ -204,8 +191,6 @@ func (r *DataCarrierLeaseRegistry) AttachAdmission(admission datacarrier.Expecte
 	return r.Attach(DataCarrierLeaseRoute{
 		RouteID: admission.RouteID, Hostname: admission.Hostname, Kind: admission.RouteKind,
 		Revision: admission.RouteRevision, Identity: admission.Identity, Server: server,
-		TunnelID:                             admission.TunnelID,
-		AccessMode:                           admission.AccessMode,
 		EdgeNodeID:                           admission.EdgeNodeID,
 		EdgeProcessEpoch:                     admission.EdgeProcessEpoch,
 		EdgeCarrierServerSPKISHA256:          admission.EdgeCarrierServerSPKISHA256,
@@ -218,12 +203,7 @@ func (r *DataCarrierLeaseRegistry) AttachAdmission(admission datacarrier.Expecte
 }
 
 func (r *DataCarrierLeaseRegistry) validateRoute(route DataCarrierLeaseRoute) (DataCarrierLeaseRoute, error) {
-	leased := route.Kind == runtimewire.TunnelRouteKind
-	if route.Server == nil || connectorprotocol.ValidateIdentifier(route.RouteID) != nil || route.Revision == 0 || !leased && route.Kind != runtimewire.RouteKind {
-		return DataCarrierLeaseRoute{}, ErrDataCarrierLeaseRegistryInvalid
-	}
-	if leased && route.AccessMode != datacarrier.AccessPublic && route.AccessMode != datacarrier.AccessPrivate && route.AccessMode != datacarrier.AccessTeam ||
-		!leased && (route.AccessMode != "" || route.AttachmentGeneration == 0) {
+	if route.Server == nil || connectorprotocol.ValidateIdentifier(route.RouteID) != nil || route.Revision == 0 || route.Kind != runtimewire.RouteKind || route.AttachmentGeneration == 0 {
 		return DataCarrierLeaseRoute{}, ErrDataCarrierLeaseRegistryInvalid
 	}
 	if connectorprotocol.ValidateOpaqueEpoch(route.EdgeProcessEpoch) != nil || route.EdgeProcessEpoch != r.processEpoch {
@@ -242,12 +222,6 @@ func (r *DataCarrierLeaseRegistry) validateRoute(route DataCarrierLeaseRoute) (D
 	}
 	route.Hostname = host
 	route.Identity = identity
-	// A temporary tunnel's route has no session of its own: the agent's runtime carrier and the server's assignment
-	// generation fence it.
-	if leased && route.AttachmentGeneration != 0 && (connectorprotocol.ValidateIdentifier(route.TunnelID) != nil || route.ConfigContentHash == "" || route.Endpoint == "" || !route.ExpiresAt.After(time.Now().UTC()) ||
-		route.MachineIdentityPublicKey == "" || route.MachineIdentityThumbprint == "") {
-		return DataCarrierLeaseRoute{}, ErrDataCarrierLeaseRegistryInvalid
-	}
 	return route, nil
 }
 
@@ -345,7 +319,7 @@ func (r *DataCarrierLeaseRegistry) acquire(host string) (DataCarrierLeaseRoute, 
 	}
 	normalized := normalizeLeaseCarrierHost(host)
 	r.mu.RLock()
-	entry, ok := r.lookupHostLocked(normalized)
+	entry, ok := r.byHost[normalized]
 	if !ok {
 		r.mu.RUnlock()
 		return DataCarrierLeaseRoute{}, nil, false
@@ -357,30 +331,16 @@ func (r *DataCarrierLeaseRegistry) acquire(host string) (DataCarrierLeaseRoute, 
 }
 
 // HeldHosts lists the hostnames whose carrier is attached here and still live: what this node serves, which a node
-// mesh announces to its peers (a visitor who reaches another node is forwarded here). A temporary tunnel alias the server
-// admitted on a route with a live carrier here is held exactly like the route's own name.
+// mesh announces to its peers (a visitor who reaches another node is forwarded here).
 func (r *DataCarrierLeaseRegistry) HeldHosts() []string {
 	if r == nil {
 		return nil
-	}
-	var aliases []string
-	if r.aliasHosts != nil {
-		aliases = r.aliasHosts()
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	hosts := make([]string, 0, len(r.byHost))
 	for host, entry := range r.byHost {
 		if heldLeaseEntry(entry) {
-			hosts = append(hosts, host)
-		}
-	}
-	for _, alias := range aliases {
-		host := normalizeLeaseCarrierHost(alias)
-		if r.byHost[host] != nil || nodemesh.ValidKey(host) != nil {
-			continue // its own name (counted above) or one the wire cannot carry
-		}
-		if entry, ok := r.lookupHostLocked(host); ok && heldLeaseEntry(entry) {
 			hosts = append(hosts, host)
 		}
 	}
@@ -395,7 +355,7 @@ func (r *DataCarrierLeaseRegistry) Moved(host string) bool {
 
 func heldLeaseEntry(entry *dataCarrierLeaseRouteEntry) bool {
 	route := entry.route
-	if route.Server == nil || route.Server.Moved() || route.Kind != runtimewire.TunnelRouteKind && route.Kind != runtimewire.RouteKind {
+	if route.Server == nil || route.Server.Moved() {
 		return false
 	}
 	select {
@@ -412,7 +372,7 @@ func (r *DataCarrierLeaseRegistry) Lookup(host string) (DataCarrierLeaseRoute, b
 	}
 	normalized := normalizeLeaseCarrierHost(host)
 	r.mu.RLock()
-	entry, ok := r.lookupHostLocked(normalized)
+	entry, ok := r.byHost[normalized]
 	if !ok {
 		r.mu.RUnlock()
 		return DataCarrierLeaseRoute{}, false
@@ -517,7 +477,7 @@ func (r *DataCarrierLeaseRegistry) Close() error {
 }
 
 func sameDataCarrierLeaseRoute(left, right DataCarrierLeaseRoute) bool {
-	return left.RouteID == right.RouteID && left.Hostname == right.Hostname && left.Kind == right.Kind && left.Revision == right.Revision && left.Identity == right.Identity && left.Server == right.Server && left.TunnelID == right.TunnelID && left.AccessMode == right.AccessMode && left.EdgeNodeID == right.EdgeNodeID && left.EdgeProcessEpoch == right.EdgeProcessEpoch && left.AttachmentGeneration == right.AttachmentGeneration && left.ConfigContentHash == right.ConfigContentHash && left.Endpoint == right.Endpoint && left.ExpiresAt.Equal(right.ExpiresAt) && left.MachineIdentityPublicKey == right.MachineIdentityPublicKey && left.MachineIdentityThumbprint == right.MachineIdentityThumbprint
+	return left.RouteID == right.RouteID && left.Hostname == right.Hostname && left.Kind == right.Kind && left.Revision == right.Revision && left.Identity == right.Identity && left.Server == right.Server && left.EdgeNodeID == right.EdgeNodeID && left.EdgeProcessEpoch == right.EdgeProcessEpoch && left.AttachmentGeneration == right.AttachmentGeneration && left.ConfigContentHash == right.ConfigContentHash && left.Endpoint == right.Endpoint && left.ExpiresAt.Equal(right.ExpiresAt) && left.MachineIdentityPublicKey == right.MachineIdentityPublicKey && left.MachineIdentityThumbprint == right.MachineIdentityThumbprint
 }
 
 // redialedDataCarrierLeaseRoute is the same registration (route, session, generations) arriving on another
@@ -540,7 +500,7 @@ func redialedDataCarrierLeaseRoute(old, next DataCarrierLeaseRoute) bool {
 func newerDataCarrierLeaseRoute(old, next DataCarrierLeaseRoute) bool {
 	if next.RouteID != old.RouteID || next.Hostname != old.Hostname || next.Kind != old.Kind ||
 		next.Identity.AccountID != old.Identity.AccountID || next.Identity.HostID != old.Identity.HostID ||
-		next.Identity.TunnelID != old.Identity.TunnelID || next.Identity.ConnectorID != old.Identity.ConnectorID || next.TunnelID != old.TunnelID || next.AccessMode != old.AccessMode || next.EdgeNodeID != old.EdgeNodeID {
+		next.Identity.TunnelID != old.Identity.TunnelID || next.Identity.ConnectorID != old.Identity.ConnectorID || next.EdgeNodeID != old.EdgeNodeID {
 		return false
 	}
 	if next.AttachmentGeneration != 0 && old.AttachmentGeneration != 0 && next.AttachmentGeneration < old.AttachmentGeneration {
@@ -597,12 +557,9 @@ func leaseHostInBaseDomain(host, base string) bool {
 // edge Server. It is a streaming RoundTripper: request and response bodies
 // stay on the carrier stream and cancellation closes the stream immediately.
 type DataCarrierLeaseTransport struct {
-	registry         *DataCarrierLeaseRegistry
-	openWait         time.Duration
-	firstByteWait    time.Duration
-	ingressRegistry  *DataCarrierRouteRegistry
-	publicAuthority  func(context.Context, DataCarrierLeaseRoute) (connectorprotocol.IngressDecision, error)
-	privateAuthority func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error)
+	registry      *DataCarrierLeaseRegistry
+	openWait      time.Duration
+	firstByteWait time.Duration
 }
 
 type DataCarrierLeaseTransportConfig struct {
@@ -610,9 +567,6 @@ type DataCarrierLeaseTransportConfig struct {
 	StreamOpenTimeout time.Duration
 	// ResponseHeaderTimeout bounds the app's time to first byte; zero is originFirstByteTimeout.
 	ResponseHeaderTimeout time.Duration
-	IngressRegistry       *DataCarrierRouteRegistry
-	PublicAuthority       func(context.Context, DataCarrierLeaseRoute) (connectorprotocol.IngressDecision, error)
-	PrivateAuthority      func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error)
 }
 
 func NewDataCarrierLeaseTransport(config DataCarrierLeaseTransportConfig) (*DataCarrierLeaseTransport, error) {
@@ -628,7 +582,7 @@ func NewDataCarrierLeaseTransport(config DataCarrierLeaseTransportConfig) (*Data
 	if config.StreamOpenTimeout <= 0 || config.StreamOpenTimeout > time.Minute || config.ResponseHeaderTimeout < 0 {
 		return nil, ErrDataCarrierLeaseRegistryInvalid
 	}
-	return &DataCarrierLeaseTransport{registry: config.Registry, openWait: config.StreamOpenTimeout, firstByteWait: config.ResponseHeaderTimeout, ingressRegistry: config.IngressRegistry, publicAuthority: config.PublicAuthority, privateAuthority: config.PrivateAuthority}, nil
+	return &DataCarrierLeaseTransport{registry: config.Registry, openWait: config.StreamOpenTimeout, firstByteWait: config.ResponseHeaderTimeout}, nil
 }
 
 func (t *DataCarrierLeaseTransport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -658,28 +612,20 @@ func (t *DataCarrierLeaseTransport) RoundTrip(request *http.Request) (*http.Resp
 
 // roundTripRoute sends request over one carrier of its route. sent reports whether request bytes
 // may have reached the host; last lets it use a carrier whose host is draining.
+// A runtime stream (the console's browser terminal) is carried as it is: it is neither counted against the edge allowance nor
+// slowed down. Terminal traffic is tiny and a slowed terminal is a broken product.
 func (t *DataCarrierLeaseTransport) roundTripRoute(request *http.Request, host string, route DataCarrierLeaseRoute, revoked <-chan struct{}, last bool) (_ *http.Response, sent bool, _ error) {
-	decision, browser := request.Context().Value(browserDecisionKey{}).(connectorprotocol.IngressDecision)
-	privateRequest, private := request.Context().Value(privateAccessRequestContextKey{}).(connectorprotocol.PrivateAccessRequest)
-	if private && (route.AccessMode != "private" || privateRequest.Validate(time.Time{}) != nil || !privateAccessRouteMatches(privateRequest, leaseRouteMatch(route))) {
-		return nil, sent, ErrDataCarrierLeaseTransport
-	}
-	restricted := route.AccessMode == "private" || route.AccessMode == "team"
-	if restricted && !private && (!browser || decision.Binding.Audience != route.AccessMode || decision.Binding.PublicationID != route.TunnelID || decision.Binding.Hostname != route.Hostname || decision.Binding.RouteGeneration < route.Revision) {
-		return nil, sent, ErrDataCarrierLeaseTransport
-	}
-	if !restricted && (browser || private) || browser && private {
-		return nil, sent, ErrDataCarrierLeaseTransport
-	}
 	lease, err := runtimeadmission.Admit(request.Context(), time.Time{}, revoked)
 	if err != nil {
-		return nil, sent, err
+		return nil, false, err
 	}
-	lifetimeContext := lease.Context()
-	lifetimeCancel := context.CancelFunc(lease.Close)
-
-	openContext, cancelOpen := context.WithTimeout(lifetimeContext, t.openWait)
-	open := connectorprotocol.StreamOpen{
+	openContext, cancelOpen := context.WithTimeout(lease.Context(), t.openWait)
+	defer cancelOpen()
+	openStream := route.Server.OpenStreamWithLifetime
+	if last {
+		openStream = route.Server.OpenLastResortStream
+	}
+	stream, err := openStream(openContext, lease.Context(), connectorprotocol.StreamOpen{
 		Protocol:          connectorprotocol.ProtocolName,
 		Version:           connectorprotocol.ProtocolVersion,
 		AccountID:         route.Identity.AccountID,
@@ -692,172 +638,23 @@ func (t *DataCarrierLeaseTransport) roundTripRoute(request *http.Request, host s
 		RequestID:         requestIDFor(request),
 		Kind:              leaseStreamKind(request),
 		SupportReference:  requestSupportReference(request),
-	}
-	if restricted && !private {
-		open.Kind = "http_browser"
-		if decision.Revalidate(decision, open, route.EdgeNodeID, route.EdgeProcessEpoch, time.Now().UTC()) != nil {
-			cancelOpen()
-			stopLeaseStreamLifetime(lifetimeCancel)
-			return nil, sent, ErrDataCarrierLeaseTransport
-		}
-		// The carrier registry independently checks the exact local admission.
-		// Supply its bounded metadata only after validating current browser
-		// authority; the target still verifies the full decision on the stream.
-		openContext = datacarrier.WithPrivateAccessDecision(openContext, datacarrier.PrivateAccessDecision{
-			Allowed: true, ExpiresAt: decision.ExpiresAt,
-			ResourceID: route.TunnelID, RouteID: route.RouteID,
-			CarrierSessionID: route.Identity.SessionID, RouteGeneration: route.Revision,
-			ProcessGeneration: route.Identity.ProcessGeneration, ConfigGeneration: route.Identity.Generation,
-			Protocol: "http",
-		})
-	}
-	if private {
-		var ok bool
-		decision, ok = request.Context().Value(privateIngressDecisionKey{}).(connectorprotocol.IngressDecision)
-		if ok && decision.NativeAuthorization != nil && decision.NativeAuthorization.Request == privateRequest && t.privateAuthority != nil {
-			var err error
-			decision, err = t.privateAuthority(openContext, decision)
-			if err != nil {
-				cancelOpen()
-				stopLeaseStreamLifetime(lifetimeCancel)
-				return nil, sent, errors.Join(ErrDataCarrierLeaseTransport, err)
-			}
-		}
-		if !ok || decision.NativeAuthorization == nil || decision.NativeAuthorization.Request != privateRequest || decision.Binding.PublicationID != route.TunnelID || decision.Revalidate(decision, open, route.EdgeNodeID, route.EdgeProcessEpoch, time.Now().UTC()) != nil {
-			cancelOpen()
-			stopLeaseStreamLifetime(lifetimeCancel)
-			return nil, sent, ErrDataCarrierLeaseTransport
-		}
-		openContext = datacarrier.WithPrivateAccessDecision(openContext, datacarrier.PrivateAccessDecision{Allowed: true, ExpiresAt: decision.ExpiresAt, ResourceID: privateRequest.ResourceID, RouteID: privateRequest.RouteID, CarrierSessionID: privateRequest.CarrierSessionID, RouteGeneration: privateRequest.RouteGeneration, ProcessGeneration: privateRequest.ProcessGeneration, ConfigGeneration: privateRequest.ConfigGeneration, Protocol: privateRequest.Protocol})
-	}
-	if !restricted && t.publicAuthority != nil {
-		var err error
-		decision, err = t.publicAuthority(openContext, route)
-		if err != nil || decision.Binding.PublicationID != route.TunnelID || decision.Binding.Hostname != route.Hostname || decision.Binding.RouteGeneration < route.Revision || decision.Binding.Audience != "public" || decision.Authorize(decision, open, route.EdgeNodeID, route.EdgeProcessEpoch, time.Now().UTC()) != nil {
-			cancelOpen()
-			stopLeaseStreamLifetime(lifetimeCancel)
-			return nil, sent, errors.Join(ErrDataCarrierLeaseTransport, err)
-		}
-	}
-	var ingressLease *IngressLease
-	if (browser || private || !restricted && t.publicAuthority != nil) && t.ingressRegistry != nil {
-		var err error
-		if private {
-			ingressLease, err = t.ingressRegistry.AcquireAdmittedIngress(openContext, decision)
-		} else {
-			ingressLease, err = t.ingressRegistry.AcquireIngress(openContext, decision)
-		}
-		if err != nil {
-			cancelOpen()
-			stopLeaseStreamLifetime(lifetimeCancel)
-			return nil, sent, err
-		}
-		defer func() {
-			if ingressLease != nil {
-				ingressLease.Release()
-			}
-		}()
-	}
-	openStream := route.Server.OpenStreamWithLifetime
-	if last {
-		openStream = route.Server.OpenLastResortStream
-	}
-	stream, err := openStream(openContext, lifetimeContext, open)
-	cancelOpen()
+	})
 	if err != nil {
-		stopLeaseStreamLifetime(lifetimeCancel)
+		lease.Close()
 		if t.routeReplaced(request, host, route) {
-			return nil, sent, errors.Join(ErrDataCarrierLeaseTransport, errLeaseRouteReplaced, err)
+			return nil, false, errors.Join(ErrDataCarrierLeaseTransport, errLeaseRouteReplaced, err)
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, sent, err
+			return nil, false, err
 		}
-		return nil, sent, errors.Join(ErrDataCarrierLeaseTransport, err)
+		return nil, false, errors.Join(ErrDataCarrierLeaseTransport, err)
 	}
-	if restricted && !private {
-		if err := connectorprotocol.WriteIngressDecision(stream, decision, time.Now().UTC()); err != nil {
-			_ = stream.Close()
-			stopLeaseStreamLifetime(lifetimeCancel)
-			return nil, sent, err
-		}
-	}
-	var application io.ReadWriteCloser = stream
-	if ingressLease != nil {
-		application = ingressLease.Wrap(lifetimeContext, stream)
-		ingressLease = nil
-	}
-	// A runtime stream (the console's browser terminal) is carried as it is: it is neither counted against the edge allowance nor
-	// slowed down. Terminal traffic is tiny and a slowed terminal is a broken product.
-	out := request.Clone(request.Context())
-	originalBody := out.Body
-	var closeRequestOnce sync.Once
-	var closeRequestErr error
-	closeRequestBody := func() error {
-		closeRequestOnce.Do(func() {
-			if originalBody != nil {
-				closeRequestErr = originalBody.Close()
-			}
-		})
-		return closeRequestErr
-	}
-	var upload *requestUploadBody
-	if originalBody != nil {
-		upload = &requestUploadBody{body: originalBody, closeBody: closeRequestBody}
-		out.Body = upload
-	}
-	stopCancel := context.AfterFunc(lease.Context(), func() { _ = closeRequestBody(); _ = application.Close() })
-	out.RequestURI = ""
-	out.URL.Scheme = ""
-	out.URL.Host = ""
-	out.Host = route.Hostname
-	headerContext, cancelHeader := context.WithCancel(request.Context())
-	headerWait := &responseHeaderWait{timeout: t.firstByteWait, cancel: cancelHeader}
-	if request.Body == nil || request.Body == http.NoBody {
-		headerWait.start()
-	}
-	writeDone := make(chan error, 1)
-	sent = true
-	go func() {
-		writeErr := upload.preserve(out.Write(application))
-		// The origin cannot answer a large upload before it has the whole body,
-		// so the response-header budget starts when the request is written.
-		headerWait.start()
-		if closeErr := closeRequestBody(); closeErr != nil && !expectedPrivateStreamClose(closeErr) {
-			writeErr = errors.Join(writeErr, closeErr)
-		}
-		if writeErr != nil {
-			_ = application.Close()
-		}
-		writeDone <- writeErr
-	}()
-	stopHeader := context.AfterFunc(headerContext, func() { _ = application.Close() })
-	headerReader := &boundedLeaseResponseHeaderReader{reader: application, maximum: dataCarrierLeaseMaxResponseHeader}
-	responseReader := bufio.NewReader(headerReader)
-	response, err := readFinalHTTPResponse(responseReader, out)
-	headerTimedOut := headerWait.finish()
-	stopHeader()
-	cancelHeader()
+	response, err := exchangeOnCarrier(request, stream, lease.Context(), lease.Close, route.Hostname, t.firstByteWait)
 	if err != nil {
-		stopCancel()
-		stopLeaseStreamLifetime(lifetimeCancel)
-		_ = application.Close()
-		requestCloseErr := closeRequestBody()
-		writeErr := <-writeDone
 		if t.routeReplaced(request, host, route) {
-			return nil, sent, errors.Join(ErrDataCarrierLeaseTransport, errLeaseRouteReplaced, err, writeErr, requestCloseErr)
+			err = errors.Join(errLeaseRouteReplaced, err)
 		}
-		if headerTimedOut {
-			return nil, sent, errors.Join(ErrDataCarrierLeaseTransport, err, &dataCarrierLeaseResponseHeaderTimeoutError{timeout: t.firstByteWait}, writeErr, requestCloseErr)
-		}
-		return nil, sent, errors.Join(ErrDataCarrierLeaseTransport, err, request.Context().Err(), writeErr, requestCloseErr)
-	}
-	response.Request = request
-	if response.StatusCode == http.StatusSwitchingProtocols {
-		// ReverseProxy bridges upgraded connections only when the response body
-		// is writable. Keep the buffered reader for bytes arriving with the 101.
-		response.Body = &dataCarrierRouteUpgradeBody{reader: responseReader, stream: application, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody, lifetimeCancel: lifetimeCancel}
-	} else {
-		response.Body = &dataCarrierLeaseResponseBody{body: response.Body, stream: application, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody, lifetimeCancel: lifetimeCancel}
+		return nil, true, errors.Join(ErrDataCarrierLeaseTransport, err)
 	}
 	return response, true, nil
 }

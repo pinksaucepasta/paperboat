@@ -5,7 +5,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 	edgeruntime "github.com/pinksaucepasta/paperboat/edge/internal/runtime"
 )
 
@@ -40,27 +39,4 @@ func (c *trackedCarrierComponent) Done() <-chan error {
 		return source.Done()
 	}
 	return nil
-}
-
-// leaseReadiness answers a host's route state from the endpoint registry first, then the fallback.
-type leaseReadiness struct {
-	Canonical interface {
-		RouteState(string) (string, string, string, bool)
-		Lookup(string) (edgehttp.DataCarrierLeaseRoute, bool)
-	}
-	Fallback interface {
-		RouteState(string) (string, string, string, bool)
-	}
-}
-
-func (r leaseReadiness) RouteState(host string) (string, string, string, bool) {
-	if r.Canonical != nil {
-		if _, ok := r.Canonical.Lookup(host); ok {
-			return r.Canonical.RouteState(host)
-		}
-	}
-	if r.Fallback != nil {
-		return r.Fallback.RouteState(host)
-	}
-	return "", "", "", false
 }

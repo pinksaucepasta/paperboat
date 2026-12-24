@@ -127,11 +127,6 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 		wantScopes = []string{"inbox:size"}
 	case "inbox_hold":
 		wantScopes = []string{"inbox:hold"}
-	case "tunnel_launch":
-		if parsed.OwnerSessionKind != "local_lease" && parsed.OwnerSessionKind != "foreground" && parsed.OwnerSessionKind != "lazy_runtime" {
-			return admission.Claims{}, invalid()
-		}
-		wantScopes = []string{"tunnel:launch"}
 	default:
 		return admission.Claims{}, invalid()
 	}
@@ -144,12 +139,9 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 			return admission.Claims{}, invalid()
 		}
 	}
-	// tunnel_launch is a control-plane-to-host credential. It may originate
-	// from a browser or a CLI request, so it binds the authenticated user and
-	// operation but deliberately has no CLI client-session claim. Interactive
-	// terminal and transfer credentials remain client-session bound.
-	// The inbox and tunnel_create credentials are control-plane-to-host credentials too: a console request, no CLI session.
-	requiresClientSession := parsed.CredentialClass != "tunnel_launch" && parsed.CredentialClass != "tunnel_create" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
+	// The inbox and tunnel_create credentials are control-plane-to-host credentials: they bind the authenticated user but,
+	// coming from a console request, no CLI client session. Interactive terminal and transfer credentials bind one.
+	requiresClientSession := parsed.CredentialClass != "tunnel_create" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
 	if parsed.CredentialClass == "browser_terminal_operation" {
 		digest, e := base64url.Decode(parsed.BrowserPublicKeySHA256)
 		if e != nil || len(digest) != 32 || parsed.BrowserAttachmentID == "" || parsed.SessionID == "" || parsed.ExpectedGeneration < 1 || parsed.PolicyGeneration < 1 || parsed.CLIClientSessionID != "" || parsed.SourceMachineID != "" || parsed.AccountID != parsed.UserID || parsed.Subject != parsed.UserID {

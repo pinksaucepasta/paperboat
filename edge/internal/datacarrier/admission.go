@@ -15,8 +15,6 @@ import (
 	"sync"
 	"time"
 
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
-
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -70,34 +68,20 @@ type ExpectedAdmission struct {
 }
 
 func (a ExpectedAdmission) Validate(now time.Time, nodeID string) error {
-	// An endpoint route (PLAN 3a) rides on the agent's runtime carrier: runtime schema and identity, its own route,
-	// tunnel and access mode.
-	runtime, endpoint := a.runtimeRoute(), a.EndpointRoute()
-	if !runtime && !endpoint {
+	if !a.runtimeRoute() {
 		return fmt.Errorf("%w: schema or kind is invalid", ErrAdmissionNotExpected)
 	}
 	if nodeID == "" || a.EdgeNodeID != nodeID || connectorprotocol.ValidateIdentifier(a.EdgeNodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(a.EdgeProcessEpoch) != nil {
 		return fmt.Errorf("%w: edge node binding is invalid", ErrAdmissionNotExpected)
 	}
-	identifiers := map[string]string{"route_id": a.RouteID}
-	if endpoint {
-		identifiers["tunnel_id"] = a.TunnelID
-	} else if a.AccessMode != "" || a.TunnelID != "" {
-		return ErrAdmissionNotExpected
-	}
-	for name, value := range identifiers {
-		if value == "" || connectorprotocol.ValidateIdentifier(value) != nil {
-			return fmt.Errorf("%w: %s is invalid", ErrAdmissionNotExpected, name)
-		}
+	if connectorprotocol.ValidateIdentifier(a.RouteID) != nil {
+		return fmt.Errorf("%w: route_id is invalid", ErrAdmissionNotExpected)
 	}
 	if err := a.Identity.Validate(); err != nil {
 		return fmt.Errorf("%w: carrier identity is invalid", ErrAdmissionNotExpected)
 	}
 	if a.InstallationGeneration == 0 || a.ConfigGeneration == 0 || a.RouteRevision == 0 || a.AttachmentGeneration == 0 {
 		return fmt.Errorf("%w: generations must be positive", ErrAdmissionNotExpected)
-	}
-	if endpoint && a.AccessMode != AccessPublic && a.AccessMode != AccessPrivate && a.AccessMode != AccessTeam {
-		return fmt.Errorf("%w: access mode is invalid", ErrAdmissionNotExpected)
 	}
 	if !validAdmissionHost(a.Hostname) {
 		return fmt.Errorf("%w: route binding is invalid", ErrAdmissionNotExpected)
@@ -126,11 +110,6 @@ func (a ExpectedAdmission) Validate(now time.Time, nodeID string) error {
 	return nil
 }
 
-// EndpointRoute reports whether the admission is an endpoint route on an agent's runtime carrier.
-func (a ExpectedAdmission) EndpointRoute() bool {
-	return a.Schema == runtimewire.Schema && a.RouteKind == runtimewire.TunnelRouteKind
-}
-
 func (a ExpectedAdmission) identityEqual(other ExpectedAdmission) bool {
 	return a.Identity == other.Identity && a.MachineIdentityPublicKey == other.MachineIdentityPublicKey && a.MachineIdentityThumbprint == other.MachineIdentityThumbprint
 }
@@ -145,13 +124,11 @@ func (a ExpectedAdmission) exactEqual(other ExpectedAdmission) bool {
 		a.EdgeProcessEpoch == other.EdgeProcessEpoch &&
 		a.EdgeCarrierServerSPKISHA256 == other.EdgeCarrierServerSPKISHA256 &&
 		a.EdgeCarrierServerCertificateChainPEM == other.EdgeCarrierServerCertificateChainPEM &&
-		a.TunnelID == other.TunnelID &&
 		a.Identity == other.Identity &&
 		a.InstallationGeneration == other.InstallationGeneration &&
 		a.ConfigGeneration == other.ConfigGeneration &&
 		a.ConfigContentHash == other.ConfigContentHash &&
 		a.RouteID == other.RouteID &&
-		a.AccessMode == other.AccessMode &&
 		a.RouteKind == other.RouteKind &&
 		a.Hostname == other.Hostname &&
 		a.RouteRevision == other.RouteRevision &&
@@ -406,22 +383,6 @@ func (r *ExpectedAdmissionRegistry) Remove(admission ExpectedAdmission) error {
 	return nil
 }
 
-// Expects reports whether an unexpired admission names host: the server has admitted that
-// route here, whether or not its carrier has attached it yet.
-func (r *ExpectedAdmissionRegistry) Expects(host string, now time.Time) bool {
-	if r == nil || host == "" {
-		return false
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	for _, admission := range r.byKey {
-		if admission.Hostname == host && now.Before(admission.ExpiresAt) {
-			return true
-		}
-	}
-	return false
-}
-
 func (r *ExpectedAdmissionRegistry) Snapshot() []ExpectedAdmission {
 	if r == nil {
 		return nil
@@ -608,49 +569,10 @@ func (r *ExpectedAdmissionRegistry) AuthorizeStream(ctx context.Context, identit
 	}
 	for _, admission := range candidates {
 		if admission.Admitted && admission.Identity == identity && admission.RouteID == open.RouteID {
-			if admission.EndpointRoute() && admission.AccessMode != AccessPublic {
-				decision, ok := PrivateAccessDecisionFromContext(ctx)
-				if !ok || !decision.Allowed || decision.ExpiresAt.IsZero() || !decision.ExpiresAt.After(now) || decision.ResourceID != admission.TunnelID || decision.RouteID != admission.RouteID || decision.CarrierSessionID != admission.Identity.SessionID || decision.RouteGeneration != admission.RouteRevision || decision.ProcessGeneration != admission.Identity.ProcessGeneration || decision.ConfigGeneration != admission.Identity.Generation || decision.Protocol != "http" && decision.Protocol != "tcp" {
-					return ErrRouteDenied
-				}
-			}
 			return nil
 		}
 	}
 	return ErrAdmissionNotExpected
-}
-
-// PrivateAccessDecision is the bounded, server-authorized metadata required
-// to open a private stream. It contains no grant or proof bytes. The edge
-// transport places it in the request context only after validating the
-// control-plane response; stream admission rechecks every binding field.
-type PrivateAccessDecision struct {
-	Allowed           bool
-	ExpiresAt         time.Time
-	ResourceID        string
-	RouteID           string
-	CarrierSessionID  string
-	RouteGeneration   uint64
-	ProcessGeneration uint64
-	ConfigGeneration  uint64
-	Protocol          string
-}
-
-type privateAccessDecisionContextKey struct{}
-
-func WithPrivateAccessDecision(ctx context.Context, decision PrivateAccessDecision) context.Context {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return context.WithValue(ctx, privateAccessDecisionContextKey{}, decision)
-}
-
-func PrivateAccessDecisionFromContext(ctx context.Context) (PrivateAccessDecision, bool) {
-	if ctx == nil {
-		return PrivateAccessDecision{}, false
-	}
-	decision, ok := ctx.Value(privateAccessDecisionContextKey{}).(PrivateAccessDecision)
-	return decision, ok
 }
 
 func (r *ExpectedAdmissionRegistry) Close() error {

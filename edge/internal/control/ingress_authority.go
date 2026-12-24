@@ -2,11 +2,8 @@ package control
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math/rand/v2"
 	"net/netip"
 	"slices"
@@ -31,7 +28,7 @@ type IngressAuthority struct {
 	ProcessEpoch string
 	// OnThrottled, when set, receives every applied snapshot's throttle list (the edge's byte limiter follows it).
 	OnThrottled   func([]connectorprotocol.IngressThrottle)
-	mu            sync.RWMutex // AdmitsLease, asked on every missed request, only reads
+	mu            sync.RWMutex // TunnelOffline, asked on every missed request, only reads
 	decisions     []connectorprotocol.IngressDecision
 	byHost        map[string][]int                             // indexes into decisions by hostname: a request finds its decisions without walking (or copying) all of them
 	throttled     map[string]connectorprotocol.IngressThrottle // hostnames whose workspace used its fair-use bandwidth, from the same fetch
@@ -40,8 +37,7 @@ type IngressAuthority struct {
 	listed        map[string][]string                          // hostname -> public routes whose owner saved a list of people (IngressIPRule.ListedRoutes)
 	freeRequests  map[string]bool                              // hostnames a Free account owns (request rates apply), from the same fetch
 	navGated      map[string]bool                              // public Free hostnames whose browser page loads need sign-in, from the same fetch
-	offline       map[string]bool                              // tunnel hostnames whose owner machine is asleep, from the same fetch
-	tunnelOffline map[string]bool                              // tunnel hostnames whose machine stopped serving them, from the same fetch
+	offline       map[string]bool                              // tunnel hostnames whose machine does not serve them, from the same fetch
 	unavailable   map[string]bool                              // hostnames the server withheld for its own failure, from the same fetch
 	http01        map[string]connectorprotocol.HTTP01Response  // by token, from the same fetch
 	entry         string                                       // this edge's region, from the same fetch
@@ -58,59 +54,14 @@ type IngressAuthority struct {
 	wake          chan struct{}
 	stop          context.CancelFunc
 	done          chan struct{}
-	leaseMisses   map[leaseAuthorityKey]*leaseMiss
 	lastForced    time.Time // when the last forced fetch was sent, for the global rate limit
-	asked         time.Time // when the fetch whose answer is held was sent
 }
 
-// leaseMiss is one refresh for a publication the edge has not heard of; done closes when it ends.
-// maximumLeaseMisses bounds the remembered unknown tunnel names: a visitor chooses them, so the table is an abuse bound on
-// what any client can make the edge ask the server, not a limit on the node's temporary tunnels.
-const maximumLeaseMisses = 4096
-
-type leaseMiss struct {
-	at     time.Time // when its fetch answered
-	first  time.Time // the first miss of this publication in the current run of misses
-	done   chan struct{}
-	streak int   // consecutive misses for this publication; each one doubles how long the next is not rechecked
-	err    error // set before done closes when the fetch failed without an answer: waiters ask again, never deny
-}
-
-// leaseRecheck is how long a temporary tunnel miss is remembered; from the third miss of the same publication on it doubles,
-// up to leaseMissMaxStreak (0.5 s, 0.5 s, 1 s, 2 s): the server issues a temporary tunnel's decision a moment after its
-// carrier attaches here (first attach or a takeover), so a late decision is still found quickly, and a name that never
-// comes back stops costing fetches. It is also the least time between the starts of two forced fetches for all
-// publications together: one fetch answers every name, so held connections of many names must not each cause their own;
-// a forced refresh asked sooner waits for the next fetch instead of reading an older answer.
-// leasePendingWindow is how long misses of one publication are answered as pending (the TLS listener's
-// carrierAuthorityWait): a decision still not listed after it is refused, and a miss not asked again for that long is
-// forgotten.
-const (
-	leaseRecheck       = 500 * time.Millisecond
-	leaseMissMaxStreak = 3
-	leasePendingWindow = 10 * time.Second
-)
-
-func (a *IngressAuthority) leaseMissTTL(streak int) time.Duration {
-	return leaseRecheck << max(0, min(streak, leaseMissMaxStreak)-1)
-}
-
-// ErrLeasePending is a fetched answer that lists no decision at all for the name of a temporary tunnel whose carrier is
-// attached here. The server publishes that decision only after this edge's own report of the attached route
-// (tunnel_routes observed_ready), so it is still a denial for a request, but the TLS listener waits for it (bounded by
-// leasePendingWindow).
-var ErrLeasePending = fmt.Errorf("%w: temporary tunnel decision not published yet", connectorprotocol.ErrIngressDenied)
+// forcedFetchGap is the least time between the starts of two forced fetches: one fetch answers every name.
+const forcedFetchGap = 500 * time.Millisecond
 
 // ingressRetryMaximum bounds the backoff between failed refreshes.
 const ingressRetryMaximum = 30 * time.Second
-
-// A miss is scoped to the exact locally admitted publication and carrier.
-// Negative checks share the existing refresh lifetime and snapshot bound.
-type leaseAuthorityKey struct {
-	publication, hostname string
-	revision              uint64
-	open                  connectorprotocol.StreamOpen
-}
 
 // Invalidate fences snapshots fetched before a newly acknowledged route
 // becomes locally selectable: the next read refreshes first.
@@ -121,7 +72,6 @@ func (a *IngressAuthority) Invalidate() {
 	a.mu.Lock()
 	a.invalidated = true
 	a.invalidations++
-	a.leaseMisses = nil
 	a.mu.Unlock()
 }
 
@@ -344,7 +294,7 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 			}
 		}
 		if force {
-			if wait := time.Until(a.lastForced.Add(leaseRecheck)); wait > 0 {
+			if wait := time.Until(a.lastForced.Add(forcedFetchGap)); wait > 0 {
 				a.mu.Unlock()
 				timer := time.NewTimer(wait)
 				select {
@@ -360,7 +310,6 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 		done := make(chan struct{})
 		a.inflight = done
 		generation := a.invalidations
-		sent := time.Now()
 		a.mu.Unlock()
 		// The fetch is shared, so it keeps its own bound, never the starting caller's: a 2 s public TCP reconcile
 		// cancelled 2-3 s answers and counted a control failure for every waiter (server deploys 2026-11-12 19:54Z).
@@ -370,9 +319,6 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 			cancel()
 			a.mu.Lock()
 			a.recordLocked(time.Now().UTC(), snapshot, err, generation == a.invalidations)
-			if err == nil && a.lastErr == nil {
-				a.asked = sent
-			}
 			a.inflight = nil
 			close(done)
 			a.mu.Unlock()
@@ -438,13 +384,8 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 		a.blocked[b.Hostname] = b.Legal
 	}
 	a.offline = make(map[string]bool, len(snapshot.Offline))
-	a.tunnelOffline = make(map[string]bool)
 	for _, o := range snapshot.Offline {
-		if o.Tunnel {
-			a.tunnelOffline[o.Hostname] = true
-		} else {
-			a.offline[o.Hostname] = true
-		}
+		a.offline[o.Hostname] = true
 	}
 	a.unavailable = make(map[string]bool, len(snapshot.Unavailable))
 	for _, u := range snapshot.Unavailable {
@@ -608,61 +549,6 @@ func (a *IngressAuthority) ResolveDecision(ctx context.Context, candidate connec
 	return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
 }
 
-// AdmitsLease reports whether the held snapshot still admits a temporary tunnel publication on hostname (an ephemeral
-// decision that has not lapsed; a public one is renewed locally until a newer snapshot ends it). It is how the edge
-// tells an app that lost its carrier for a moment from a name the server never admitted. Only decisions issued to
-// this edge count: a temporary tunnel another edge serves is answered 404 here as before.
-func (a *IngressAuthority) AdmitsLease(hostname string) bool {
-	_, ok := a.leaseDecision(hostname)
-	return ok
-}
-
-// LeaseRouteID is the route the held snapshot admits a temporary tunnel publication on hostname on, or "": the
-// edge serves a temporary tunnel published under the account's own domain on the route its carrier attached under
-// the platform name.
-func (a *IngressAuthority) LeaseRouteID(hostname string) string {
-	d, _ := a.leaseDecision(hostname)
-	return d.Binding.RouteID
-}
-
-func (a *IngressAuthority) leaseDecision(hostname string) (connectorprotocol.IngressDecision, bool) {
-	if a == nil || hostname == "" {
-		return connectorprotocol.IngressDecision{}, false
-	}
-	now := time.Now()
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	for _, i := range a.hostIndexesLocked(hostname) {
-		d := a.decisions[i]
-		if d.Binding.Hostname == hostname && a.admitsLeaseLocked(d, now) {
-			return d, true
-		}
-	}
-	return connectorprotocol.IngressDecision{}, false
-}
-
-func (a *IngressAuthority) admitsLeaseLocked(d connectorprotocol.IngressDecision, now time.Time) bool {
-	return d.EdgeNodeID == a.NodeID && d.Binding.Lifecycle == connectorprotocol.TunnelEphemeral && (d.Binding.Audience == "public" || now.Before(d.ExpiresAt))
-}
-
-// LeaseHostnames lists the hostnames of the temporary tunnel publications the held snapshot admits on this edge (the ones
-// AdmitsLease accepts): the names a visitor may ask this node for, an account's own domain alias among them.
-func (a *IngressAuthority) LeaseHostnames() []string {
-	if a == nil {
-		return nil
-	}
-	now := time.Now()
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	var hosts []string
-	for _, d := range a.decisions {
-		if d.Binding.Hostname != "" && a.admitsLeaseLocked(d, now) {
-			hosts = append(hosts, d.Binding.Hostname)
-		}
-	}
-	return hosts
-}
-
 // RouteListed reports whether the last server snapshot marks this public route of hostname as one whose owner saved a
 // list of people; an empty routeID asks for any route of the hostname.
 func (a *IngressAuthority) RouteListed(hostname, routeID string) bool {
@@ -697,28 +583,16 @@ func (a *IngressAuthority) NavigationGated(hostname string) bool {
 	return a.navGated[hostname]
 }
 
-// OwnerOffline reports whether the last server snapshot lists the tunnel hostname as active with its owner
-// machine offline or asleep: its lease persists and it returns on the same URL, so the request gets the
-// "machine offline" page (503) instead of a 404.
-func (a *IngressAuthority) OwnerOffline(hostname string) bool {
-	if a == nil {
-		return false
-	}
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.offline[hostname]
-}
-
-// TunnelOffline reports whether the last server snapshot lists hostname as an active tunnel whose machine stopped
-// serving it: an edge with no holder to forward it to gives it TLS and the 502 upstream_unavailable page. Unlike
-// OwnerOffline it never stops a forward: a holder whose carrier came back (newer than this snapshot) still serves it.
+// TunnelOffline reports whether the last server snapshot lists hostname as an active tunnel whose machine is offline,
+// asleep or stopped serving it: an edge with no holder to forward it to gives it TLS and the "machine offline" page. It
+// never stops a forward: a holder whose carrier came back (newer than this snapshot) still serves it.
 func (a *IngressAuthority) TunnelOffline(hostname string) bool {
 	if a == nil {
 		return false
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.tunnelOffline[hostname]
+	return a.offline[hostname]
 }
 
 // Withheld reports whether the last server snapshot withheld the hostname: an operator took it down, or the server
@@ -757,7 +631,7 @@ func (a *IngressAuthority) Resolve(ctx context.Context, r route.RouteRule) (conn
 	if a == nil || a.Client == nil || ctx == nil {
 		return connectorprotocol.IngressDecision{}, ErrControlInvalid
 	}
-	decisions, err := a.Snapshot(ctx)
+	decisions, err := a.snapshotFor(ctx, false, r.Hostname)
 	if err != nil {
 		return connectorprotocol.IngressDecision{}, err
 	}
@@ -781,190 +655,6 @@ func (a *IngressAuthority) Resolve(ctx context.Context, r route.RouteRule) (conn
 		return connectorprotocol.IngressDecision{}, err
 	}
 	return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
-}
-
-// ResolveLease matches the ready local carrier against a current server
-// publication. A hostname alone cannot supply accounting or forwarding authority.
-func (a *IngressAuthority) ResolveLease(ctx context.Context, publication, hostname string, revision uint64, open connectorprotocol.StreamOpen) (connectorprotocol.IngressDecision, error) {
-	if a == nil || a.Client == nil || ctx == nil || connectorprotocol.ValidateIdentifier(publication) != nil || len(hostname) == 0 || len(hostname) > 253 || revision == 0 || open.Validate() != nil {
-		if a != nil && hostname != "" {
-			logLeaseResolve(hostname, "invalid", "publication", connectorprotocol.ValidateIdentifier(publication) == nil, "revision", revision, "open", open.Validate() == nil)
-		}
-		return connectorprotocol.IngressDecision{}, ErrControlInvalid
-	}
-	decisions, err := a.snapshotFor(ctx, false, hostname)
-	if err != nil {
-		return connectorprotocol.IngressDecision{}, err
-	}
-	// Like Resolve: a route update publishes the newer decision before the carrier reports the new revision,
-	// so the exact one wins and a newer one of the same publication serves meanwhile (never an older one).
-	selectDecision := func(decisions []connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, bool) {
-		for _, newer := range []bool{false, true} {
-			for _, d := range decisions {
-				generation := d.Binding.RouteGeneration == revision || newer && d.Binding.RouteGeneration > revision
-				if d.Binding.Lifecycle == connectorprotocol.TunnelEphemeral && d.Binding.Audience == "public" && d.Binding.PublicationID == publication && d.Binding.Hostname == hostname && generation && d.Authorize(d, open, a.NodeID, a.ProcessEpoch, time.Now().UTC()) == nil {
-					return d, true
-				}
-			}
-		}
-		return connectorprotocol.IngressDecision{}, false
-	}
-	if d, ok := selectDecision(decisions); ok {
-		return d, nil
-	}
-	// Taken down by an operator: refuse with the typed reason, without the readiness refresh
-	// below (nothing about origin readiness can change it).
-	if err := a.withheldError(hostname); err != nil {
-		return connectorprotocol.IngressDecision{}, err
-	}
-	// A snapshot read before origin readiness may legitimately omit a now-ready
-	// local publication. Refresh that authority once; do not retry HTTP traffic.
-	keyOpen := open
-	keyOpen.RequestID = ""
-	key := leaseAuthorityKey{publication: publication, hostname: hostname, revision: revision, open: keyOpen}
-	a.mu.Lock()
-	arrival := time.Now()
-	now := arrival.UTC()
-	for k, miss := range a.leaseMisses {
-		if !miss.at.IsZero() && now.Sub(miss.at) >= leasePendingWindow {
-			delete(a.leaseMisses, k)
-		}
-	}
-	streak, first := 0, now
-	if miss, checked := a.leaseMisses[key]; checked && !miss.at.IsZero() && now.Sub(miss.at) >= a.leaseMissTTL(miss.streak) {
-		streak, first = miss.streak+1, miss.first // stale: recheck, but wait longer next time
-	} else if checked {
-		a.mu.Unlock()
-		// Another request is refreshing for this publication: share its answer, never a second fetch.
-		select {
-		case <-miss.done:
-		case <-ctx.Done():
-			return connectorprotocol.IngressDecision{}, ctx.Err()
-		}
-		if decisions, err = a.snapshotFor(ctx, false, hostname); err == nil {
-			if d, ok := selectDecision(decisions); ok {
-				return d, nil
-			}
-		} else if miss.err == nil {
-			return connectorprotocol.IngressDecision{}, err
-		}
-		// The fetcher left before the answer (its 2 s bound ran out, or its client went): that is no answer, and a denial
-		// was a 404 for the first visitors of a new temporary tunnel (anvit 2026-12-14 07:40Z). Its entry is gone, so asking again
-		// joins the still-running fetch under this caller's own bound: the answer, or this caller's own timeout.
-		if miss.err != nil {
-			logLeaseResolve(hostname, "shared_miss", "fetch_failed", true)
-			if err := ctx.Err(); err != nil {
-				return connectorprotocol.IngressDecision{}, err
-			}
-			return a.ResolveLease(ctx, publication, hostname, revision, open)
-		}
-		logLeaseResolve(hostname, "shared_miss", "held", len(decisions))
-		if err := a.withheldError(hostname); err != nil {
-			return connectorprotocol.IngressDecision{}, err
-		}
-		return connectorprotocol.IngressDecision{}, a.absentError(decisions, hostname, miss.first)
-	}
-	if len(a.leaseMisses) >= maximumLeaseMisses {
-		a.mu.Unlock()
-		return connectorprotocol.IngressDecision{}, ErrControlUnavailable
-	}
-	if a.leaseMisses == nil {
-		a.leaseMisses = make(map[leaseAuthorityKey]*leaseMiss)
-	}
-	miss := &leaseMiss{done: make(chan struct{}), streak: streak, first: first}
-	a.leaseMisses[key] = miss
-	a.mu.Unlock()
-	defer close(miss.done)
-	// Only a fetched-and-absent answer is remembered; found or failed, the next arrival asks again.
-	forget := func(err error) {
-		a.mu.Lock()
-		miss.err = err
-		if a.leaseMisses[key] == miss {
-			delete(a.leaseMisses, key)
-		}
-		a.mu.Unlock()
-	}
-	decisions, err = a.snapshotFor(ctx, true, hostname)
-	if _, ok := selectDecision(decisions); err == nil && !ok && a.synced() {
-		a.mu.RLock()
-		early := a.asked.Before(arrival)
-		a.mu.RUnlock()
-		if early {
-			// The forced refresh joined a fetch sent before this request arrived, maybe before the decision was
-			// published: not an answer for it (anvit 2026-12-15 04:00Z: miss listed=5 in 35 ms, then a 404). Ask again.
-			decisions, err = a.snapshotFor(ctx, true, hostname)
-		}
-	}
-	if _, ok := selectDecision(decisions); err == nil && !ok && !a.synced() {
-		err = ErrControlUnavailable // the fetch failed and the held set answered: no answer, so not remembered as a miss
-	}
-	if err != nil {
-		logLeaseResolve(hostname, "fetch_failed")
-		forget(err)
-		return connectorprotocol.IngressDecision{}, err
-	}
-	a.mu.Lock()
-	miss.at = time.Now().UTC()
-	a.mu.Unlock()
-	if d, ok := selectDecision(decisions); ok {
-		forget(nil)
-		return d, nil
-	}
-	// Present but not this carrier's (another process, route generation or identity) versus not listed at all.
-	logLeaseResolve(hostname, "miss", "listed", len(decisions))
-	if err := a.withheldError(hostname); err != nil {
-		return connectorprotocol.IngressDecision{}, err
-	}
-	return connectorprotocol.IngressDecision{}, a.absentError(decisions, hostname, first)
-}
-
-// absentError is why a temporary tunnel miss is not served: unavailable when the last fetch failed and the held snapshot answered
-// instead; a denial when a decision for the name is listed but not this carrier's (another publication, generation,
-// identity or audience), or when nothing has been listed for leasePendingWindow; otherwise pending.
-func (a *IngressAuthority) absentError(decisions []connectorprotocol.IngressDecision, hostname string, first time.Time) error {
-	if !a.synced() {
-		return ErrControlUnavailable
-	}
-	for _, d := range decisions {
-		if d.Binding.Hostname == hostname {
-			return connectorprotocol.ErrIngressDenied
-		}
-	}
-	if time.Since(first) >= leasePendingWindow {
-		return connectorprotocol.ErrIngressDenied
-	}
-	return ErrLeasePending
-}
-
-// synced: the last refresh answered (the held set is the server's latest answer, not kept through a failure).
-func (a *IngressAuthority) synced() bool {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.outOfSync.IsZero() && a.lastErr == nil
-}
-
-var leaseResolveLines struct {
-	sync.Mutex
-	second int64
-	lines  int
-}
-
-// logLeaseResolve says why an exact tunnel authority lookup did not find its decision; at most 20 lines a second,
-// the name only as a digest.
-func logLeaseResolve(hostname, outcome string, attrs ...any) {
-	now := time.Now().Unix()
-	leaseResolveLines.Lock()
-	if leaseResolveLines.second != now {
-		leaseResolveLines.second, leaseResolveLines.lines = now, 0
-	}
-	leaseResolveLines.lines++
-	over := leaseResolveLines.lines > 20
-	leaseResolveLines.Unlock()
-	if over {
-		return
-	}
-	digest := sha256.Sum256([]byte(hostname))
-	slog.Info("tunnel_resolve", append([]any{"name", hex.EncodeToString(digest[:6]), "outcome", outcome}, attrs...)...)
 }
 
 // addressRule is one hostname's owner IP lists, parsed.

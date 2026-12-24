@@ -21,8 +21,7 @@ import (
 )
 
 // RuntimeCarrierWorker owns the admissions of agents' runtime carriers and their routes: the
-// runtime route (Routes) and the endpoint routes riding on the same carrier (Endpoints, the temporary tunnel
-// registry, PLAN 3a). A successful
+// runtime route (Routes). It also holds the request that names changed tunnel routes (watchTunnelChanges). A successful
 // complete pull replaces authority; a failed pull preserves admitted carriers until explicit withdrawal.
 // Runtime endpoints authenticate the forwarded helper credential themselves.
 type RuntimeCarrierWorker struct {
@@ -33,42 +32,23 @@ type RuntimeCarrierWorker struct {
 	// that tunnel (and no other) after h2 and h3.
 	CarrierTunnelHost  string
 	Routes             *edgehttp.DataCarrierLeaseRegistry
-	Endpoints          *edgehttp.DataCarrierLeaseRegistry
 	BrowserTerminalHub *edgehttp.BrowserTerminalHub
 	Interval           time.Duration
-	// EndpointInterval is the pause before the first held endpoint pull, the shortest gap after a pull that
-	// answered at once with nothing new, and the pause between checks while paused after a failure; zero disables the endpoint
-	// pull (endpoint routes then follow full pulls). Once the worker holds a cursor the pull is held at the
-	// server (EndpointWait) and answered the moment a route is written, so a new tunnel route
-	// reaches every edge together (PLAN 3a).
-	EndpointInterval time.Duration
-	// EndpointWait is how long the server may hold a delta pull with nothing new (zero: endpointWait).
-	EndpointWait time.Duration
-	// EndpointFullInterval: how often the endpoint pull takes the full set instead of deltas (zero:
-	// endpointFullInterval, the server's admission lifetime).
-	EndpointFullInterval time.Duration
-	Timeout              time.Duration
+	// ChangesInterval is the shortest gap between two tunnel change requests when the server answers at once with nothing
+	// new (it does not hold, or is draining); zero disables them, and changed routes then wait for the RouteWorker's
+	// own interval.
+	ChangesInterval time.Duration
+	Timeout         time.Duration
 	// Ready, when set, holds every pull and report until the server has recorded this process
 	// as ready (NodeWorker.Ready): it refuses them from an unready node.
 	Ready <-chan struct{}
-	// OnTunnelsChanged, when set, runs when an endpoint pull reports a tunnel assignment change this
-	// worker has not seen: tunnel routes are pulled by the RouteWorker, which would otherwise wait for
-	// its control interval.
+	// OnTunnelsChanged, when set, runs when tunnel routes of this edge changed: the RouteWorker pulls them, and would
+	// otherwise wait for its control interval.
 	OnTunnelsChanged func()
-	tunnelsChangedAt string
-	// runtimeSet and endpointSet are the latest runtime and endpoint admissions; only the worker
-	// goroutine touches them. endpointPause stops fast pulls until the next full pull after one
-	// fails (for example on a server that does not serve them yet).
+	// runtimeSet is the latest runtime admissions; only the worker goroutine touches it.
 	runtimeSet []runtimewire.Admission
 	// runtimeCursor is the server's cursor of the last runtime answer ("" asks for the full set).
 	runtimeCursor string
-	endpointSet   []runtimewire.Admission
-	endpointPause bool
-	// endpointCursor is the server's cursor of the last endpoint answer; endpointFullAt when the last
-	// full endpoint set arrived; endpointExpiry the expiry the installed endpoint admissions carry.
-	endpointCursor string
-	endpointFullAt time.Time
-	endpointExpiry time.Time
 	// OnPull, when set, is told of the first successful runtime pull and of every change in the
 	// number of admissions it returned, so a refused carrier can be placed against what the edge held.
 	OnPull func(pull uint64, admissions, previous int)
@@ -83,21 +63,20 @@ type RuntimeCarrierWorker struct {
 	// request has finished.
 	pullWake chan struct{}
 	pullDone chan struct{}
-	// pulled is closed after the first successful runtime pull and the first successful endpoint pull (Pulled).
-	pulled          chan struct{}
-	endpointsPulled bool
-	closed          bool
+	// pulled is closed after the first successful runtime pull (Pulled).
+	pulled chan struct{}
+	closed bool
 	// failedPull is set by a failed runtime pull (a control outage); the first successful one after it opens a
 	// reconnect grace until graceUntil. In it a held route the answer merely omits stays, but never longer than
 	// reconnectGrace after it was first omitted (omittedAt), however often the grace reopens; graceConfirm pulls
 	// again then, so only a route still omitted is detached (make-before-break). A route the server removes
-	// explicitly (an endpoint delta's Removed, in explicitRemoved) or admits with another identity or revision
+	// explicitly (a delta's Removed, in explicitRemoved) or admits with another identity or revision
 	// is detached at once (worker goroutine only).
 	failedPull      bool
 	graceUntil      time.Time
 	graceConfirm    <-chan time.Time
 	omittedAt       map[string]time.Time
-	explicitRemoved map[string]struct{}
+	explicitRemoved []string
 	// reported is what the server stored of the last reports, by route; the next one holds only what differs. fullReportAt
 	// is when everything was last sent, reportedAt when anything was (worker goroutine only).
 	reported                 map[string]runtimewire.Observation
@@ -117,9 +96,8 @@ const (
 // (staging drill F21-17, L42).
 var reconnectGrace = 15 * time.Second
 
-// Pulled is closed once the first runtime pull AND the first endpoint pull installed this process's admissions
-// (temporary tunnels and endpoint tunnels ride the endpoint pull): a replacement process takes over from the one it
-// replaces only after that, so it never denies a route it simply has not loaded yet.
+// Pulled is closed once the first runtime pull installed this process's admissions: a replacement process takes over
+// from the one it replaces only after that, so it never denies a route it simply has not loaded yet.
 func (w *RuntimeCarrierWorker) Pulled() <-chan struct{} {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -129,11 +107,8 @@ func (w *RuntimeCarrierWorker) Pulled() <-chan struct{} {
 	return w.pulled
 }
 
-// markPulled closes Pulled once both first pulls are applied. Only the worker's own goroutine calls it.
+// markPulled closes Pulled once the first pull is applied. Only the worker's own goroutine calls it.
 func (w *RuntimeCarrierWorker) markPulled() {
-	if w.pulls == 0 || !w.endpointsPulled {
-		return
-	}
 	w.Pulled() // makes the channel
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -173,7 +148,7 @@ func (w *RuntimeCarrierWorker) RequestPull() <-chan struct{} {
 }
 
 func (w *RuntimeCarrierWorker) Start(ctx context.Context) error {
-	if ctx == nil || w.Source == nil || w.Expected == nil || w.Routes == nil || w.Endpoints == nil || w.Interval <= 0 || w.Timeout <= 0 || w.Interval > 5*time.Minute || w.Timeout > time.Minute {
+	if ctx == nil || w.Source == nil || w.Expected == nil || w.Routes == nil || w.Interval <= 0 || w.Timeout <= 0 || w.Interval > 5*time.Minute || w.Timeout > time.Minute {
 		return ErrProcessInvalid
 	}
 	if err := ctx.Err(); err != nil {
@@ -203,34 +178,20 @@ func (w *RuntimeCarrierWorker) Start(ctx context.Context) error {
 			}
 		}
 		w.reconcile(run, nil)
-		w.reconcileEndpoints(run) // the first endpoint set is part of being warm, not a tick away
+		if w.ChangesInterval > 0 && w.OnTunnelsChanged != nil {
+			watched := make(chan struct{})
+			go func() { defer safego.Report(); defer close(watched); w.watchTunnelChanges(run) }()
+			defer func() { <-watched }()
+		}
 		var lastMissPull time.Time
 		ticker := time.NewTicker(w.Interval)
 		defer ticker.Stop()
-		// One endpoint pull is in flight at a time and its answer is applied here, so the worker's state stays
-		// with this goroutine while the server holds the pull.
-		results := make(chan endpointPull, 1)
-		fastTimer := time.NewTimer(w.EndpointInterval)
-		defer fastTimer.Stop()
-		fast := fastTimer.C
-		if w.EndpointInterval <= 0 {
-			fast = nil
-		}
 		for {
 			select {
 			case <-run.Done():
 				return
 			case <-ticker.C:
 				w.reconcile(run, nil)
-			case <-fast:
-				if w.endpointPause { // a failed pull waits for the next runtime pull
-					fastTimer.Reset(w.EndpointInterval)
-					continue
-				}
-				since, wait := w.nextEndpointPull()
-				go func() { results <- w.pullEndpoints(run, since, wait) }()
-			case pull := <-results:
-				fastTimer.Reset(w.applyEndpointPull(run, pull))
 			case <-w.wake:
 				w.observe(run)
 			case <-w.graceConfirm:
@@ -260,26 +221,8 @@ func (w *RuntimeCarrierWorker) Start(ctx context.Context) error {
 	return nil
 }
 
-// registry is where an admission's route lives.
-func (w *RuntimeCarrierWorker) registry(a datacarrier.ExpectedAdmission) *edgehttp.DataCarrierLeaseRegistry {
-	if a.EndpointRoute() {
-		return w.Endpoints
-	}
-	return w.Routes
-}
-
-// routes is every route this worker owns.
-func (w *RuntimeCarrierWorker) routes() []edgehttp.DataCarrierLeaseRoute {
-	out := w.Routes.Snapshot()
-	return append(out, w.Endpoints.Snapshot()...)
-}
-
 func (w *RuntimeCarrierWorker) detachRoute(r edgehttp.DataCarrierLeaseRoute, log *removalLog, reason string) {
-	log.add(r.RouteID, r.TunnelID, reason)
-	if r.Kind == runtimewire.TunnelRouteKind {
-		_ = w.Endpoints.Detach(r.RouteID, r.Identity, r.Revision)
-		return
-	}
+	log.add(r.RouteID, r.Identity.TunnelID, reason)
 	_ = w.Routes.Detach(r.RouteID, r.Identity, r.Revision)
 	if w.BrowserTerminalHub != nil {
 		w.BrowserTerminalHub.DeactivateRoute(r.RouteID, edgehttp.BrowserTerminalRouteFence{Identity: r.Identity, Revision: r.Revision, AttachmentGeneration: r.AttachmentGeneration})
@@ -287,9 +230,9 @@ func (w *RuntimeCarrierWorker) detachRoute(r edgehttp.DataCarrierLeaseRoute, log
 }
 
 func (w *RuntimeCarrierWorker) detachAdmission(a datacarrier.ExpectedAdmission, server *datacarrier.Server, log *removalLog, reason string) {
-	log.add(a.RouteID, a.TunnelID, reason)
-	_ = w.registry(a).DetachAdmission(a, server)
-	if w.BrowserTerminalHub != nil && !a.EndpointRoute() {
+	log.add(a.RouteID, a.Identity.TunnelID, reason)
+	_ = w.Routes.DetachAdmission(a, server)
+	if w.BrowserTerminalHub != nil {
 		w.BrowserTerminalHub.DeactivateRoute(a.RouteID, browserTerminalFence(a))
 	}
 }
@@ -329,11 +272,13 @@ func (w *RuntimeCarrierWorker) reconcile(parent context.Context, pulled func()) 
 		}
 	}
 	if err == nil {
-		// Endpoint routes come only from the endpoint pull (endpoint deltas); this one is runtime.
-		update.Admissions = slices.DeleteFunc(update.Admissions, func(a runtimewire.Admission) bool { return a.EndpointID != "" })
-		w.runtimeSet, _ = mergeEndpointUpdate(w.runtimeSet, update)
+		if !update.Complete {
+			w.explicitRemoved = update.Removed
+		}
+		next := mergeAdmissions(w.runtimeSet, update)
+		logAdmissionRemovals(w.runtimeSet, next, update)
+		w.runtimeSet = next
 		w.runtimeCursor = update.Cursor
-		w.endpointPause = false
 		if err = w.install(); err != nil {
 			return err
 		}
@@ -350,134 +295,45 @@ func (w *RuntimeCarrierWorker) reconcile(parent context.Context, pulled func()) 
 	return err
 }
 
-// endpointFullInterval is how often the endpoint pull asks for the full set instead of deltas: the
-// safety net for changes no delta reports (a lease lapsing, a carrier going stale). It equals the
-// server's admission lifetime, which every delta renews.
-const endpointFullInterval = 2 * time.Minute
+// tunnelChangesWait is how long the server may hold a tunnel change request that has nothing to report: long enough that
+// an idle edge makes ~2 requests a minute.
+const tunnelChangesWait = runtimewire.MaximumChangeWaitMilliseconds * time.Millisecond
 
-// endpointRenewStep: a delta's later expiry is installed once it moved this far, not on every poll.
-const endpointRenewStep = 30 * time.Second
-
-// endpointWait is how long the server may hold a delta endpoint pull that has nothing new: below the server's
-// bound (runtimewire.MaximumEndpointWaitMilliseconds) and long enough that an idle edge makes ~2 requests a minute.
-const endpointWait = 25 * time.Second
-
-// endpointPull is the answer to one endpoint pull and how long it took.
-type endpointPull struct {
-	update  control.EndpointUpdate
-	err     error
-	elapsed time.Duration
-	done    time.Time
-}
-
-// nextEndpointPull is what the next endpoint pull asks for: the cursor to continue from ("" when the full set
-// is due, which the server answers at once) and how long the server may hold it.
-func (w *RuntimeCarrierWorker) nextEndpointPull() (since string, wait time.Duration) {
-	since, full := w.endpointCursor, w.EndpointFullInterval
-	if full <= 0 {
-		full = endpointFullInterval
-	}
-	if time.Since(w.endpointFullAt) >= full {
-		since = ""
-	}
-	if since == "" {
-		return "", 0
-	}
-	if wait = w.EndpointWait; wait <= 0 {
-		wait = endpointWait
-	}
-	return since, wait
-}
-
-// pullEndpoints asks the server for the endpoint routes; the request is bounded by the wait plus the control
-// timeout. It reads no worker state, so it may run beside the worker's loop.
-func (w *RuntimeCarrierWorker) pullEndpoints(parent context.Context, since string, wait time.Duration) endpointPull {
-	ctx, cancel := context.WithTimeout(parent, wait+w.Timeout)
-	defer cancel()
-	started := time.Now()
-	update, err := w.Source.EndpointAdmissions(ctx, w.Expected.NodeID(), w.Expected.ProcessEpoch(), since, wait)
-	return endpointPull{update, err, time.Since(started), time.Now()}
-}
-
-// reconcileEndpoints pulls and applies the endpoint routes once, without waiting at the server.
-func (w *RuntimeCarrierWorker) reconcileEndpoints(parent context.Context) {
-	since, _ := w.nextEndpointPull()
-	w.applyEndpointPull(parent, w.pullEndpoints(parent, since, 0))
-}
-
-// applyEndpointPull installs an endpoint answer and returns how long to pause before the next pull. A failed
-// pull keeps the last good set and pauses endpoint pulls until the next runtime pull (once per Interval at
-// most, so a failing server is not hammered); a pull that came back at once with nothing new waits out EndpointInterval (a
-// server that does not hold, or is draining); anything else is pulled again right away.
-func (w *RuntimeCarrierWorker) applyEndpointPull(parent context.Context, pull endpointPull) time.Duration {
-	if waited := time.Since(pull.done); waited > time.Second {
-		// The answer waited for this loop (a synchronous runtime pull or observation): new routes wait with it.
-		slog.Warn("endpoint_pull_applied_late", "waited_ms", waited.Milliseconds())
-	}
-	if pull.err != nil {
-		observeWorkerFailure(parent, w.Reporter, "endpoint_admission", pull.err)
-		// A paused endpoint pull delays every new route until the next runtime pull: say so (tunnel create timing).
-		slog.Warn("endpoint_pull_paused", "error", pull.err.Error(), "elapsed_ms", pull.elapsed.Milliseconds())
-		w.endpointPause = true
-		return w.EndpointInterval
-	}
-	news, failure := w.applyEndpoints(parent, pull.update)
-	observeWorkerFailure(parent, w.Reporter, "endpoint_admission", failure)
-	switch {
-	case failure != nil:
-		return w.EndpointInterval
-	case !news && pull.elapsed < w.EndpointInterval:
-		return w.EndpointInterval - pull.elapsed
-	}
-	return 0
-}
-
-// applyEndpoints merges an endpoint answer into the installed set. news reports a changed set or a tunnel
-// assignment change this worker had not seen.
-func (w *RuntimeCarrierWorker) applyEndpoints(parent context.Context, update control.EndpointUpdate) (news bool, failure error) {
-	next, expiry := mergeEndpointUpdate(w.endpointSet, update)
-	if !update.Complete && len(update.Removed) > 0 {
-		if w.explicitRemoved == nil {
-			w.explicitRemoved = map[string]struct{}{}
+// watchTunnelChanges keeps one request at the server that is answered the moment a tunnel route of this edge changes, so a
+// new tunnel is served on every edge together. After a failure it asks again an Interval later, so a failing server is
+// not hammered; an answer with nothing new that came at once waits out ChangesInterval.
+func (w *RuntimeCarrierWorker) watchTunnelChanges(ctx context.Context) {
+	for since := ""; ctx.Err() == nil; {
+		wait := tunnelChangesWait
+		if since == "" {
+			wait = 0
 		}
-		for _, id := range update.Removed {
-			w.explicitRemoved[id] = struct{}{}
-		}
-	}
-	logEndpointRemovals(w.endpointSet, next, update)
-	if update.Complete {
-		w.endpointFullAt = time.Now()
-	}
-	w.endpointCursor = update.Cursor
-	if update.TunnelsChangedAt != "" && update.TunnelsChangedAt != w.tunnelsChangedAt {
-		w.tunnelsChangedAt = update.TunnelsChangedAt
-		news = true
-		slog.Info("endpoint_tunnels_changed", "changed_at", update.TunnelsChangedAt)
-		if w.OnTunnelsChanged != nil {
+		started := time.Now()
+		request, cancel := context.WithTimeout(ctx, wait+w.Timeout)
+		changes, err := w.Source.TunnelChanges(request, w.Expected.NodeID(), w.Expected.ProcessEpoch(), since, wait)
+		cancel()
+		observeWorkerFailure(ctx, w.Reporter, "tunnel_changes", err)
+		pause := time.Duration(0)
+		switch {
+		case err != nil:
+			pause = w.Interval
+		case changes.Everything || len(changes.RouteIDs) > 0:
+			since = changes.Cursor
+			slog.Info("tunnel_routes_changed", "routes", len(changes.RouteIDs), "everything", changes.Everything)
 			w.OnTunnelsChanged()
+		default:
+			since = changes.Cursor
+			pause = w.ChangesInterval - time.Since(started)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
 		}
 	}
-	w.endpointsPulled = true
-	defer w.markPulled()
-	changed := !endpointSetEqual(w.endpointSet, next)
-	if !changed && expiry.Sub(w.endpointExpiry) < endpointRenewStep {
-		w.explicitRemoved = nil
-		return news, nil
-	}
-	w.endpointSet, w.endpointExpiry = next, expiry
-	if err := w.install(); err != nil {
-		return news || changed, err
-	}
-	if changed {
-		w.withdraw()
-		w.observe(parent)
-	}
-	return news || changed, nil
 }
 
-// mergeEndpointUpdate applies a full set or a delta to the current endpoint admissions (sorted by
-// route id) and returns the result with the expiry its admissions carry.
-func mergeEndpointUpdate(current []runtimewire.Admission, update control.EndpointUpdate) ([]runtimewire.Admission, time.Time) {
+// mergeAdmissions applies a full set or a delta to the current admissions, sorted by route id.
+func mergeAdmissions(current []runtimewire.Admission, update control.AdmissionUpdate) []runtimewire.Admission {
 	byRoute := map[string]runtimewire.Admission{}
 	if !update.Complete {
 		for _, a := range current {
@@ -491,18 +347,14 @@ func mergeEndpointUpdate(current []runtimewire.Admission, update control.Endpoin
 		byRoute[a.Binding.RouteID] = a
 	}
 	next := make([]runtimewire.Admission, 0, len(byRoute))
-	var expiry time.Time
 	for _, a := range byRoute {
 		if !update.Complete {
 			a.ExpiresAt = update.ExpiresAt
 		}
-		if expiry.IsZero() || a.ExpiresAt.Before(expiry) {
-			expiry = a.ExpiresAt
-		}
 		next = append(next, a)
 	}
 	sort.Slice(next, func(i, j int) bool { return next[i].Binding.RouteID < next[j].Binding.RouteID })
-	return next, expiry
+	return next
 }
 
 // detachReason names why a held route is detached: no longer expected, or expected with another admission.
@@ -513,9 +365,9 @@ func detachReason(expected bool) string {
 	return "not_expected"
 }
 
-// logEndpointRemovals logs each endpoint route of current that next drops: one the server answered
+// logAdmissionRemovals logs each route of current that next drops: one the server answered
 // as removed (a delta) or one missing from a full set.
-func logEndpointRemovals(current, next []runtimewire.Admission, update control.EndpointUpdate) {
+func logAdmissionRemovals(current, next []runtimewire.Admission, update control.AdmissionUpdate) {
 	kept := make(map[string]bool, len(next))
 	for _, a := range next {
 		kept[a.Binding.RouteID] = true
@@ -524,39 +376,25 @@ func logEndpointRemovals(current, next []runtimewire.Admission, update control.E
 	if update.Complete {
 		reason = "absent_from_full_set"
 	}
-	removed := removalLog{msg: "endpoint_route_removed"}
+	removed := removalLog{msg: "runtime_admission_removed"}
 	for _, a := range current {
 		if !kept[a.Binding.RouteID] {
-			removed.add(a.Binding.RouteID, a.EndpointID, reason)
+			removed.add(a.Binding.RouteID, a.Binding.TunnelID, reason)
 		}
 	}
 	removed.flush()
 }
 
-func endpointSetEqual(a, b []runtimewire.Admission) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i].Binding != b[i].Binding || a[i].AttachmentGeneration != b[i].AttachmentGeneration || a[i].Hostname != b[i].Hostname || a[i].RouteKind != b[i].RouteKind || a[i].RouteRevision != b[i].RouteRevision || a[i].EndpointID != b[i].EndpointID || a[i].AccessMode != b[i].AccessMode || a[i].Draining != b[i].Draining {
-			return false
-		}
-	}
-	return true
-}
-
-// install makes the expected admissions the latest runtime and endpoint sets.
+// install makes the expected admissions the latest runtime set.
 func (w *RuntimeCarrierWorker) install() error {
 	now := time.Now().UTC()
-	expected := make([]datacarrier.ExpectedAdmission, 0, len(w.runtimeSet)+len(w.endpointSet))
-	for _, set := range [][]runtimewire.Admission{w.runtimeSet, w.endpointSet} {
-		for _, value := range set {
-			a, err := control.ExpectedRuntimeAdmissionOnNode(value, w.Expected.NodeID(), w.Expected.ProcessEpoch(), w.CarrierTunnelHost, now)
-			if err != nil {
-				return err
-			}
-			expected = append(expected, a)
+	expected := make([]datacarrier.ExpectedAdmission, 0, len(w.runtimeSet))
+	for _, value := range w.runtimeSet {
+		a, err := control.ExpectedRuntimeAdmissionOnNode(value, w.Expected.NodeID(), w.Expected.ProcessEpoch(), w.CarrierTunnelHost, now)
+		if err != nil {
+			return err
 		}
+		expected = append(expected, a)
 	}
 	return w.Expected.Replace(w.keepOmitted(expected, now), now)
 }
@@ -586,7 +424,7 @@ func (w *RuntimeCarrierWorker) keepOmitted(expected []datacarrier.ExpectedAdmiss
 		if _, ok := listed[a.RouteID]; ok {
 			continue
 		}
-		if _, ok := explicit[a.RouteID]; ok {
+		if slices.Contains(explicit, a.RouteID) {
 			continue
 		}
 		first, seen := w.omittedAt[a.RouteID]
@@ -599,7 +437,7 @@ func (w *RuntimeCarrierWorker) keepOmitted(expected []datacarrier.ExpectedAdmiss
 		omitted[a.RouteID] = first
 		listed[a.RouteID] = struct{}{}
 		expected = append(expected, a)
-		held.add(a.RouteID, a.TunnelID, "omitted_after_reconnect")
+		held.add(a.RouteID, a.Identity.TunnelID, "omitted_after_reconnect")
 		if w.graceConfirm == nil {
 			w.graceConfirm = time.After(reconnectGrace - now.Sub(first))
 		}
@@ -618,7 +456,7 @@ func (w *RuntimeCarrierWorker) withdraw() {
 			allowed[a.RouteID] = a
 		}
 	}
-	for _, r := range w.routes() {
+	for _, r := range w.Routes.Snapshot() {
 		a, ok := allowed[r.RouteID]
 		if !ok || a.Identity != r.Identity || a.AttachmentGeneration != r.AttachmentGeneration || a.RouteRevision != r.Revision {
 			// A route a newer attachment of the same machine took over stays until that carrier
@@ -631,7 +469,7 @@ func (w *RuntimeCarrierWorker) withdraw() {
 	}
 }
 
-// observe reports the carriers and endpoint routes whose state is not what the server stored last. It used to send all of
+// observe reports the carriers whose state is not what the server stored last. It used to send all of
 // them on every tick and every change, 0.17 of the 0.85 database cores that 7,500 resting machines cost.
 func (w *RuntimeCarrierWorker) observe(parent context.Context) (failure error) {
 	defer func() { observeWorkerFailure(parent, w.Reporter, "runtime_observation", failure) }()
@@ -640,7 +478,7 @@ func (w *RuntimeCarrierWorker) observe(parent context.Context) (failure error) {
 	kept := map[string]runtimewire.Observation{}
 	observations := make([]runtimewire.Observation, 0)
 	for _, a := range w.Expected.Snapshot() {
-		r, ok := w.registry(a).Route(a.RouteID)
+		r, ok := w.Routes.Route(a.RouteID)
 		ready := ok && r.Identity == a.Identity && r.AttachmentGeneration == a.AttachmentGeneration && r.Revision == a.RouteRevision
 		if ready {
 			select {
@@ -724,7 +562,7 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 				previous := a
 				previous.ExpiresAt = next.ExpiresAt
 				if runtimeAdmissionEqual(previous, next) {
-					if err := w.registry(next).AttachAdmission(next, server); err == nil {
+					if err := w.Routes.AttachAdmission(next, server); err == nil {
 						attached[key] = next
 						continue
 					} else {
@@ -741,10 +579,10 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 		detached.flush()
 		for key, a := range desired {
 			if _, ok := attached[key]; !ok {
-				if err := w.registry(a).AttachAdmission(a, server); err != nil {
+				if err := w.Routes.AttachAdmission(a, server); err != nil {
 					logRuntimeAttachFailure(a, err)
 				} else {
-					if w.BrowserTerminalHub != nil && !a.EndpointRoute() {
+					if w.BrowserTerminalHub != nil {
 						if err := w.BrowserTerminalHub.ActivateRoute(a.RouteID, browserTerminalFence(a)); err != nil {
 							_ = w.Routes.DetachAdmission(a, server)
 							continue
@@ -833,9 +671,6 @@ func (w *RuntimeCarrierWorker) Shutdown(ctx context.Context) error {
 	// Clear authorization first to prevent a live carrier reattaching during stop.
 	admissions := w.Expected.Snapshot()
 	_ = w.Expected.Close()
-	for _, r := range w.Endpoints.Snapshot() {
-		_ = w.Endpoints.Detach(r.RouteID, r.Identity, r.Revision)
-	}
 	err := w.Routes.Close()
 	if w.BrowserTerminalHub != nil {
 		err = errors.Join(err, w.BrowserTerminalHub.Close())

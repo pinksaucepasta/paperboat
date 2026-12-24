@@ -27,7 +27,7 @@ type Kind string
 const (
 	HelperHTTPSWSS Kind = "runtime_https_wss"
 	// TunnelHTTPSWSS is the web route of every tunnel. Its target is an opaque authenticated carrier binding,
-	// never a host-local origin address; RouteRule.Leased says which carriers hold it.
+	// never a host-local origin address.
 	TunnelHTTPSWSS Kind = "tunnel_http_wss"
 	// TunnelTCP is selected by its server-reserved public port and must never
 	// enter the HTTP hostname matcher.

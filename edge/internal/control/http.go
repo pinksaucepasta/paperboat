@@ -331,6 +331,7 @@ type routeAssignmentWire struct {
 	OriginScheme               string                  `json:"origin_scheme"`
 	AccessMode                 string                  `json:"access_mode"`
 	ViewerPolicyGeneration     uint64                  `json:"viewer_policy_generation"`
+	Temporary                  bool                    `json:"temporary"`
 	OriginAddress              string                  `json:"origin_address"`
 	PreserveHost               bool                    `json:"preserve_host"`
 	HostOverride               string                  `json:"host_override"`
@@ -469,7 +470,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 			MatchHostname: wire.MatchHostname, WildcardSuffix: wire.WildcardSuffix, PathPrefix: wire.PathPrefix,
 			Priority: wire.Priority, Protocol: wire.Protocol, OriginScheme: wire.OriginScheme, AccessMode: wire.AccessMode,
 			PublicTCPListenerID: wire.PublicTCPListenerID, PublicTCPPort: wire.PublicTCPPort, Entry: wire.Entry,
-			ViewerPolicyGeneration: wire.ViewerPolicyGeneration, OriginAddress: originAddress,
+			ViewerPolicyGeneration: wire.ViewerPolicyGeneration, Temporary: wire.Temporary, OriginAddress: originAddress,
 			PreserveHost: wire.PreserveHost, HostOverride: wire.HostOverride, RewriteRules: wire.RewriteRules, DomainBindings: append([]DomainBinding(nil), wire.DomainBindings...), State: wire.State,
 			DesiredState: wire.DesiredState, ObservedState: wire.ObservedState, TargetHost: wire.Target.Host,
 			TargetPort: wire.Target.Port, TargetRouteID: wire.Target.RouteID,
@@ -660,7 +661,7 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 		httpClient = c.onDemand
 	} else if path == ingressDecisionsPath {
 		httpClient = c.ingress
-	} else if path == runtimewire.EdgeEndpointPullPath {
+	} else if path == runtimewire.EdgeTunnelChangesPath {
 		httpClient = c.longPoll
 	}
 	var response *http.Response

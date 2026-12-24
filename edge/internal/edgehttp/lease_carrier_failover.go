@@ -2,10 +2,7 @@ package edgehttp
 
 import (
 	"errors"
-	"log/slog"
 	"net/http"
-
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 // A route has at most two carriers here: the current one and, for a moment after a worker
@@ -14,7 +11,6 @@ import (
 // before any response is retried once on the other, the way net/http replays a GET on a broken
 // reused connection (net/http/request.go isReplayable) and ngrok swaps a reconnected session in
 // before the old one closes (ngrok-go internal/tunnel/client/reconnecting.go swapRaw).
-// retryLeaseTransport (policy.go) separately retries a request once on the route as it then is.
 
 // leaseCandidate is one carrier of a route with the channel closed when it is withdrawn.
 type leaseCandidate struct {
@@ -22,7 +18,7 @@ type leaseCandidate struct {
 	revoked <-chan struct{}
 }
 
-// retireLocked ends the entry next replaces. An endpoint or runtime route the same machine's newer
+// retireLocked ends the entry next replaces. A route the same machine's newer
 // carrier took over becomes the standby, so its open streams (a held browser terminal, pb update)
 // finish instead of being cut; anything else is withdrawn at once.
 func (r *DataCarrierLeaseRegistry) retireLocked(old *dataCarrierLeaseRouteEntry, next DataCarrierLeaseRoute) {
@@ -136,48 +132,19 @@ func (r *DataCarrierLeaseRegistry) candidates(host string) []leaseCandidate {
 
 // roundTripCandidates sends request on the first candidate and retries once on the second when
 // the first failed before the request was sent, or, for a replayable request, before any
-// response arrived. A slow origin (response header timeout) is not retried, nor a browser or
-// private request: its authority names one carrier session.
+// response arrived. A slow origin (response header timeout) is not retried.
 func (t *DataCarrierLeaseTransport) roundTripCandidates(request *http.Request, host string, candidates []leaseCandidate) (*http.Response, error) {
-	_, browser := request.Context().Value(browserDecisionKey{}).(connectorprotocol.IngressDecision)
-	_, private := request.Context().Value(privateAccessRequestContextKey{}).(connectorprotocol.PrivateAccessRequest)
-	if browser || private {
-		candidates = candidates[:1]
-	}
 	for index, candidate := range candidates {
 		last := index == len(candidates)-1
 		response, sent, err := t.roundTripRoute(request, host, candidate.route, candidate.revoked, last)
 		if err == nil || request.Context().Err() != nil {
 			return response, err
 		}
-		var slow *dataCarrierLeaseResponseHeaderTimeoutError
-		retry := !last && (!sent || retryableLeaseRequest(request)) && !errors.As(err, &slow)
-		logLeaseRequestFailure(request, candidate.route, sent, retry, err)
+		retry := !last && (!sent || replayableRequest(request)) && !errors.Is(err, ErrDataCarrierLeaseResponseHeaderTimeout)
+		logCarrierRequestFailure(request, candidate.route.RouteID, candidate.route.Server, sent, retry, err)
 		if !retry {
 			return response, err
 		}
 	}
 	return nil, ErrDataCarrierLeaseTransport
-}
-
-// logLeaseRequestFailure names the hop where one request failed: the carrier stream open, or
-// forwarding over it, and the carrier's state. Bounded fields only; never headers or bodies.
-func logLeaseRequestFailure(request *http.Request, route DataCarrierLeaseRoute, sent, retry bool, err error) {
-	stage := "open"
-	if sent {
-		stage = "forward"
-	}
-	closed := false
-	select {
-	case <-route.Server.Done():
-		closed = true
-	default:
-	}
-	cause := err.Error()
-	if len(cause) > 200 {
-		cause = cause[:200]
-	}
-	slog.Warn("tunnel_carrier_request_failed", "route_id", route.RouteID, "session_id", route.Identity.SessionID,
-		"process_generation", route.Identity.ProcessGeneration, "stage", stage, "method", request.Method,
-		"carrier_closed", closed, "carrier_draining", route.Server.DrainingNow(), "retry", retry, "error", cause)
 }

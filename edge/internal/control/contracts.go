@@ -76,9 +76,11 @@ type RouteAssignment struct {
 	OriginScheme               string `json:"origin_scheme,omitempty"`
 	AccessMode                 string `json:"access_mode,omitempty"`
 	ViewerPolicyGeneration     uint64 `json:"viewer_policy_generation,omitempty"`
-	OriginAddress              string `json:"origin_address,omitempty"`
-	PreserveHost               bool   `json:"preserve_host,omitempty"`
-	HostOverride               string `json:"host_override,omitempty"`
+	// Temporary: the tunnel ends with its lease.
+	Temporary     bool   `json:"temporary,omitempty"`
+	OriginAddress string `json:"origin_address,omitempty"`
+	PreserveHost  bool   `json:"preserve_host,omitempty"`
+	HostOverride  string `json:"host_override,omitempty"`
 	// RewriteRules are the route's header, path and redirect rules (protocol http), applied at the edge.
 	RewriteRules              *tunnelrouterules.Rules `json:"rewrite_rules,omitempty"`
 	DomainBindings            []DomainBinding         `json:"domain_bindings,omitempty"`

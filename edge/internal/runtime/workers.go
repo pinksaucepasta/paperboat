@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"reflect"
@@ -525,7 +524,6 @@ type RouteWorker struct {
 // synthetic control-plane ping.
 type RouteCarrier interface {
 	ProbeRoutes(context.Context, []route.RouteRule) error
-	OpenRouteStream(context.Context, route.RouteRule, string) (io.ReadWriteCloser, error)
 }
 
 // PrivateRouteCarrier is the optional access-only probe boundary. Private TCP
@@ -1312,7 +1310,7 @@ func CanonicalRouteRules(assignments []control.RouteAssignment) []route.RouteRul
 			Kind: route.Kind(assignment.Kind), MatchType: assignment.MatchType, Hostname: hostname,
 			WildcardSuffix: assignment.WildcardSuffix, PathPrefix: assignment.PathPrefix, Priority: assignment.Priority,
 			Target: assignment.RouteID, Protocol: assignment.Protocol, OriginScheme: assignment.OriginScheme,
-			AccessMode:   assignment.AccessMode,
+			AccessMode: assignment.AccessMode, Temporary: assignment.Temporary,
 			PreserveHost: assignment.PreserveHost, HostOverride: assignment.HostOverride, RewriteRules: edgeRewriteRules(assignment),
 			DesiredState: assignment.DesiredState, ObservedState: observedState, Reason: assignment.RouteReason,
 		}
@@ -1966,6 +1964,7 @@ func canonicalRouteHash(assignments []control.RouteAssignment) [sha256.Size]byte
 		OriginScheme               string                  `json:"origin_scheme"`
 		AccessMode                 string                  `json:"access_mode"`
 		ViewerPolicyGeneration     uint64                  `json:"viewer_policy_generation"`
+		Temporary                  bool                    `json:"temporary"`
 		PreserveHost               bool                    `json:"preserve_host"`
 		HostOverride               string                  `json:"host_override"`
 		TargetRouteID              string                  `json:"target_route_id"`
@@ -1989,7 +1988,7 @@ func canonicalRouteHash(assignments []control.RouteAssignment) [sha256.Size]byte
 			MatchHostname: assignment.MatchHostname, WildcardSuffix: assignment.WildcardSuffix,
 			PathPrefix: assignment.PathPrefix, Priority: assignment.Priority, Protocol: assignment.Protocol,
 			OriginScheme: assignment.OriginScheme, PreserveHost: assignment.PreserveHost, HostOverride: assignment.HostOverride,
-			AccessMode: assignment.AccessMode, ViewerPolicyGeneration: assignment.ViewerPolicyGeneration,
+			AccessMode: assignment.AccessMode, ViewerPolicyGeneration: assignment.ViewerPolicyGeneration, Temporary: assignment.Temporary,
 			DomainBindings: canonicalDomainBindings(assignment.DomainBindings),
 			TargetRouteID:  assignment.TargetRouteID, TargetConnectorSessionID: assignment.TargetConnectorSessionID,
 			TargetConnectorProcessGen: assignment.TargetConnectorProcessGen, TargetConfigGeneration: assignment.TargetConfigGeneration,
