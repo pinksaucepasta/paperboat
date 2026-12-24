@@ -94,15 +94,17 @@ const trayCutsAgreed = 2 * time.Minute
 func (f *trayFeed) askedAboutCuts(ctx context.Context) bool {
 	text := f.deps.cuts(ctx)
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	agreed := f.deps.now().Sub(f.cutsTold) < trayCutsAgreed
+	now := f.deps.now()
+	ask := text != "" && now.Sub(f.cutsTold) >= trayCutsAgreed
 	f.cutsTold = time.Time{}
-	if text == "" || agreed {
-		return false
+	if ask {
+		f.cutsTold = now
 	}
-	f.cutsTold = f.deps.now()
-	f.notify("Update now?", text+" Choose Update again to go ahead.", "")
-	return true
+	f.mu.Unlock() // notify takes it
+	if ask {
+		f.notify("Update now?", text+" Choose Update again to go ahead.", "")
+	}
+	return ask
 }
 
 func (f *trayFeed) act(ctx context.Context, id, target string) error {
