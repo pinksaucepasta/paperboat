@@ -78,6 +78,9 @@ func TestConfigAssignmentOwnershipConcurrencyAndMachineConsent(t *testing.T) {
 	if err != nil || accepted.ConsentState != "accepted" {
 		t.Fatalf("reaccepted = %#v, %v", accepted, err)
 	}
+	if err := service.Clear(ctx, userA, machineID, 0); !errors.Is(err, ErrAssignmentInvalid) {
+		t.Fatalf("clear without a version: %v", err)
+	}
 	if err := service.Clear(ctx, userA, machineID, assignment.Version); !errors.Is(err, ErrAssignmentConflict) {
 		t.Fatalf("stale clear error = %v", err)
 	}

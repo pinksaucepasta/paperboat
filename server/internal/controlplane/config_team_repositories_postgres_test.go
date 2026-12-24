@@ -336,6 +336,22 @@ func TestTeamConfigRepositoryFromConnectingToRemoving(t *testing.T) {
 		t.Fatal(err)
 	}
 	works("back on the rule")
+
+	// A conflict of the team's repository asks for the sign-in, but not where signing in would not help.
+	conflicts := NewConfigConflictService(store, nil, nil)
+	resolve := func(when string, want error) {
+		t.Helper()
+		if _, err := conflicts.Request(ctx, member, environment, 1, ConfigConflictResolution{Path: ".bashrc", ConflictRevision: strings.Repeat("a", 64), ExpectedRemoteRevision: "head", Scope: "path", Action: "keep_remote"}); !errors.Is(err, want) {
+			t.Errorf("a conflict, %s: %v", when, err)
+		}
+	}
+	resolve("no sign-in needed", ErrConfigConflictResolutionStale)
+	exec(`UPDATE paperboat.teams SET sso_required=true WHERE team_id=$1`, team)
+	exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-interval '2 hours' WHERE team_id=$1 AND account_id=$2`, team, member)
+	resolve("sign-in due", workspace.ErrSSORequired)
+	exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, team)
+	resolve("sign-in due in a suspended team", ErrAssignmentForbidden)
+	exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL,sso_required=false WHERE team_id=$1`, team)
 	exec(`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1 AND resource_id=$2`, team, machine)
 	refused("the machine left the team", nil)
 	exec(`UPDATE paperboat.team_resource_bindings SET active=true WHERE team_id=$1 AND resource_id=$2`, team, machine)
