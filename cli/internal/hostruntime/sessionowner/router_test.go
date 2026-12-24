@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -494,6 +495,64 @@ func TestRouterOpensNewTerminalsBesideASessionTwoOwnersHold(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// An owner that hangs still runs its shells. A create under one of their IDs once started a second, empty shell at the
+// active owner, and the running one was no longer shown.
+func TestRouterHungOwnerKeepsItsTerminal(t *testing.T) {
+	oldManager, oldWorkspace, shell := newRouterTestManager(t)
+	activeManager, activeWorkspace, _ := newRouterTestManager(t)
+	oldGeneration, activeGeneration := generation(25), generation(26)
+	active := authenticatedRouterOwner(t, activeGeneration, activeManager, activeWorkspace, shell)
+	old := authenticatedRouterOwner(t, oldGeneration, oldManager, oldWorkspace, shell)
+	var hangs atomic.Bool
+	call := old.Call
+	old.Call = func(ctx context.Context, op string, body json.RawMessage) (json.RawMessage, error) {
+		if hangs.Load() {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return call(ctx, op, body)
+	}
+	owners := map[string]Owner{oldGeneration: old, activeGeneration: active}
+	router, err := NewRouter(activeGeneration, owners, 8, ensureRouterOwner(owners))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := router.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := session.CreateRequest{ID: "running", Name: "running", Command: routerShellCommand(shell, oldWorkspace, "exec sleep 60")}
+	if _, err := oldManager.Create(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if listed := remote.List(); len(listed) != 1 {
+		t.Fatalf("listed %#v, %v", listed, remote.LastError())
+	}
+	hangs.Store(true)
+	request.Command = routerShellCommand(shell, activeWorkspace, "exec sleep 60")
+	// The second attempt meets the pause after a failed answer instead of the hang itself.
+	for range 2 {
+		if _, err := remote.Create(t.Context(), request); !errors.Is(err, session.ErrOwnerUnavailable) {
+			t.Fatalf("create under the ID of a running terminal: %v", err)
+		}
+	}
+	if got := activeManager.List(); len(got) != 0 {
+		t.Fatalf("a second shell was started: %#v", got)
+	}
+	fresh := request
+	fresh.ID, fresh.Name = "fresh", "fresh"
+	if _, err := remote.Create(t.Context(), fresh); err != nil {
+		t.Fatalf("a new terminal was refused: %v", err)
+	}
+	hangs.Store(false)
+	router.mu.Lock()
+	router.unavailable[oldGeneration] = time.Now().Add(-time.Second)
+	router.mu.Unlock()
+	if _, err := remote.AttachLive(request.ID, "attachment"); err != nil {
+		t.Fatalf("the running terminal did not come back: %v", err)
 	}
 }
 

@@ -207,6 +207,7 @@ type routerImage struct {
 	snapshots []session.Snapshot
 	byID      map[string]routedSession
 	counts    map[string]uint64
+	hung      map[string]bool // generations whose owner did not answer; byID keeps what they were last known to hold
 }
 
 func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, error) {
@@ -220,6 +221,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		snapshots: make([]session.Snapshot, 0),
 		byID:      make(map[string]routedSession),
 		counts:    make(map[string]uint64),
+		hung:      make(map[string]bool),
 	}
 	generations := sortedOwnerKeys(owners)
 	for _, generation := range generations {
@@ -251,8 +253,18 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 				// A hung owner is temporarily removed from routing, never killed:
 				// its shells may still be running. Retry health after the cooldown.
 				r.mu.Lock()
-				if !time.Now().Before(r.unavailable[generation]) {
+				cooling := time.Now().Before(r.unavailable[generation])
+				if !cooling {
 					r.unavailable[generation] = time.Now().Add(ownerRetryInterval)
+				}
+				// Only an owner that could not start has lost its shells; one that hangs keeps its terminals' IDs.
+				if cooling || errors.Is(err, context.DeadlineExceeded) {
+					image.hung[generation] = true
+					for id, routed := range r.sessions {
+						if _, exists := image.byID[id]; !exists && routed.generation == generation {
+							image.byID[id] = routed
+						}
+					}
 				}
 				r.mu.Unlock()
 				continue
@@ -399,6 +411,10 @@ func (r *Router) create(ctx context.Context, body json.RawMessage) (json.RawMess
 	image, err := r.inspect(ctx, false)
 	if err != nil {
 		return nil, err
+	}
+	if routed, exists := image.byID[args.Request.ID]; exists && image.hung[routed.generation] {
+		// A second, empty shell under this ID would hide the one that still runs there.
+		return nil, ownerUnavailable("owner of session did not answer")
 	}
 	for _, snapshot := range image.snapshots {
 		if snapshot.Name == args.Request.Name {
