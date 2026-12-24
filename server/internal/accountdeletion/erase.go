@@ -107,6 +107,7 @@ var eraseSteps = []struct{ name, query string }{
 
 	{"GitHub native links", `DELETE FROM github_native_links WHERE user_id=$1`},
 	{"GitHub repository provisioning", `DELETE FROM github_repo_provisioning_attempts WHERE user_id=$1`},
+	{"GitHub accounts", `DELETE FROM github_accounts WHERE user_id=$1`},
 	{"GitHub OAuth tokens", `DELETE FROM github_oauth_tokens WHERE user_id=$1`},
 
 	// Usage history: its names and what late reports are matched to go here, in a few rows. Without them no page shows the

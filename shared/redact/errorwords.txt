@@ -1448,6 +1448,7 @@ connect_status
 connect_timeout
 connect_timeout_ms
 connected
+connected_account_id
 connected_at
 connectex
 connecting
@@ -2555,6 +2556,7 @@ factory
 fail
 fail-closed
 failed
+failed_accounts
 failed_at
 failed_count
 failed_records
@@ -2851,6 +2853,8 @@ gid
 git
 git_for_windows
 github
+github_account_not_found
+github_accounts
 github_app_not_installed
 github_app_private_key
 github_client_id
@@ -2866,6 +2870,7 @@ github_link_used
 github_not_connected
 github_oauth_failed
 github_oauth_tokens
+github_reconnect_required
 github_required
 github_scope_denied
 github_unavailable
@@ -3710,6 +3715,7 @@ last_sent_at
 last_sequence
 last_serving_edge
 last_used_at
+last_validated_at
 late
 latency
 latency_ms
@@ -7779,7 +7785,6 @@ surrounding
 suspended
 sustained_improvement
 switch
-switch_account
 switched
 switching
 symbolic
@@ -7791,6 +7796,7 @@ sync_parent
 sync_revision
 sync_revision_floor
 sync_uncertain
+syncs
 syntax
 sys_vendor
 syscall

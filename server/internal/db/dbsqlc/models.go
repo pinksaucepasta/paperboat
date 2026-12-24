@@ -1766,6 +1766,20 @@ type FlowIngestHour struct {
 	Dropped     int64
 }
 
+type GithubAccount struct {
+	AccountID              int64
+	UserID                 string
+	Login                  string
+	TokenCiphertext        []byte
+	RefreshTokenCiphertext []byte
+	Scopes                 []string
+	ExpiresAt              sql.NullTime
+	RefreshExpiresAt       sql.NullTime
+	LastValidatedAt        time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+}
+
 type GithubNativeLink struct {
 	ID              string
 	UserID          string
