@@ -388,6 +388,10 @@ function read(w: World, url: URL, session: string): unknown {
       return paged("items", w.nodes.filter((n) => !q("region") || n.region_id === q("region")), url, (n) => n.id)
     case "server-nodes":
       return paged("nodes", w.mainServers, url, (n) => n.id)
+    case "main-servers": {
+      const part = (machine_id: string, name: string, kind: "database" | "console"): S["MainServer"] => ({ machine_id, name, parts: [kind], version: versions[0], address: "203.0.113.20", last_report_at: ago(4000), silent: false, disks: [], certificates: [], problems: 0 })
+      return { machines: w.size === "none" ? [] : [part("m_db", "db-1", "database"), part("m_web", "web-1", "console")], elsewhere: [] } satisfies S["MainServers"]
+    }
     case "selfhost": {
       if (id === "install-options") return { installer_url: "https://get.example.test/selfhost", node_domain: "nodes.example.test", server_flags: ["--preview-domain", "tunnels.example.test"], claim_port: 7277, inbound: { relay: [], edge: [], both: [] } } satisfies S["SelfhostInstallOptions"]
       const rows = w.installations.filter((i) => !q("region") || i.region === q("region"))
@@ -697,16 +701,9 @@ export function startFixture(port: number) {
 
 const seen = Date.now() - 20_000
 const watched = [
-  { id: "machines", title: "Our servers", note: "3 of 4 fine", open: 1, rows: [
-    { name: "Server", seen, note: "Processor 12%, memory 41%, disk 70%", ok: true },
-    { name: "Database", seen, note: "Processor 4%, memory 38%, disk 82%", ok: true },
-    { name: "Console", seen, note: "Processor 9%, memory 55%", ok: true },
-    { name: "Frankfurt", seen: seen - 6 * minute, note: "Not answering", ok: false },
-  ] },
   { id: "site", title: "Site and sign-in checks", note: "All fine", open: 0, rows: [{ name: "Website", seen, note: "Answers in 180 ms", ok: true }] },
   { id: "github", title: "Tests and GitHub issues", note: "Tests fail on main", open: 1, rows: [{ name: "Tests", seen: seen - 9 * minute, note: "Red since 3 h", ok: false }] },
   { id: "errors", title: "Errors and crashes", note: "Nothing new", open: 0, rows: [{ name: "Error tracking", seen: seen - 3 * minute, note: "3 seen today", ok: true }] },
-  { id: "backups", title: "Backups", note: "All fine", open: 0, rows: [{ name: "Last backup", seen: seen - 3 * hour, note: "", ok: true }] },
 ]
 const statusParts = [
   { id: "console", name: "Console", state: "operational", units: [] },

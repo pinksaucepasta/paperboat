@@ -21,11 +21,7 @@ func (f fakeStatusNodes) ListStatusNodes(context.Context) ([]controlplane.Status
 }
 
 func (f fakeStatusNodes) ListStatusMachines(context.Context) ([]controlplane.StatusMachine, error) {
-	return []controlplane.StatusMachine{{ID: "eu-1", Name: "Europe", Nodes: []string{"eu-1"}, AgeSeconds: 30, Usage: []byte(`{"memory":40}`)}}, nil
-}
-
-func (fakeStatusNodes) StatusCounts(context.Context) (map[string]int64, error) {
-	return map[string]int64{"unsent_mail": 2}, nil
+	return []controlplane.StatusMachine{{Nodes: []string{"eu-1"}, AgeSeconds: 30}, {Nodes: []string{"us-1", "us-2"}, AgeSeconds: 600}}, nil
 }
 
 func TestStatusNodesRouteNeedsItsOwnToken(t *testing.T) {
@@ -40,23 +36,23 @@ func TestStatusNodesRouteNeedsItsOwnToken(t *testing.T) {
 		return w
 	}
 	mux := http.NewServeMux()
-	registerStatusNodesRoute(mux, token, fakeStatusNodes{nodes: []controlplane.StatusNode{{ID: "eu-1", Role: "relay", Host: "h.example.test", TCPPort: 443}}}, fakeStatusNodes{})
+	registerStatusNodesRoute(mux, token, fakeStatusNodes{nodes: []controlplane.StatusNode{{ID: "eu-1", Role: "relay", Host: "h.example.test", TCPPort: 443}}})
 	for _, bad := range []string{"", "Bearer ", "Bearer wrong", "Bearer " + token + "x", "Basic " + token} {
 		if w := get(mux, bad); w.Code != http.StatusUnauthorized {
 			t.Fatalf("auth %q: %d", bad, w.Code)
 		}
 	}
 	w := get(mux, "Bearer "+token)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"eu-1"`) || !strings.Contains(w.Body.String(), `"usage":{"memory":40}`) || !strings.Contains(w.Body.String(), `"counts":{"unsent_mail":2}`) || w.Header().Get("Cache-Control") != "no-store" {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"eu-1"`) || !strings.Contains(w.Body.String(), `"quiet":["us-1","us-2"]`) || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("authorized: %d %s", w.Code, w.Body.String())
 	}
 	failing := http.NewServeMux()
-	registerStatusNodesRoute(failing, token, fakeStatusNodes{err: errors.New("db down")}, fakeStatusNodes{})
+	registerStatusNodesRoute(failing, token, fakeStatusNodes{err: errors.New("db down")})
 	if w := get(failing, "Bearer "+token); w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "db down") {
 		t.Fatalf("failure: %d %s", w.Code, w.Body.String())
 	}
 	none := http.NewServeMux() // no token configured: the route does not exist
-	registerStatusNodesRoute(none, "", fakeStatusNodes{}, fakeStatusNodes{})
+	registerStatusNodesRoute(none, "", fakeStatusNodes{})
 	if w := get(none, "Bearer "+token); w.Code != http.StatusNotFound {
 		t.Fatalf("unconfigured: %d", w.Code)
 	}

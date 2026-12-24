@@ -11,7 +11,7 @@ import { ApiError, useApiQuery, useCan, useFeature, type Data, type Schemas } fr
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
 import { fullestDisk } from "@/lib/main-servers"
-import { useOpenProblems, useProblems } from "@/lib/problems"
+import { useOpenProblems } from "@/lib/problems"
 import { cn } from "@/lib/utils"
 
 /** The first page: whether the service works now, and how many there are of everything. Each line opens its page. */
@@ -33,11 +33,10 @@ const whole = "min-w-0 rounded-sm font-medium wrap-anywhere outline-none after:a
 const shownProblems = 3
 
 function NewestProblems() {
-  const { open, query, unconnected } = useOpenProblems()
+  const { open, query } = useOpenProblems()
   // A server that does not look at its own installation has no list to show.
   if (query.error instanceof ApiError && query.error.code === "not_on_this_server") return null
   if (query.isError && !query.data) return <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
-  if (unconnected) return <p className="text-sm text-muted-foreground">This panel is not connected to the status service yet.</p>
   return (
     <Panel title={open?.length ? count(open.length, "open problem", "open problems") : "Problems"}>
       <ul className="border-t border-divider" data-open-problems={open?.length}>
@@ -96,8 +95,8 @@ const load = (m: MainServers["machines"][number]) =>
     .filter(Boolean)
     .join(", ")
 
-/** A self-hosted server's parts, each with the load of the machine it runs on. */
-function ownParts(own: MainServers, server: Part, mail: Part): Part[] {
+/** The server's own parts, each with the load of the machine it runs on. */
+function serviceParts(own: MainServers, server: Part, mail: Part): Part[] {
   const on = (part: "server" | "database" | "console" | "storage", name: string): Part | undefined => {
     const m = own.machines.find((machine) => machine.parts.includes(part))
     if (!m) return undefined
@@ -116,26 +115,14 @@ function ownParts(own: MainServers, server: Part, mail: Part): Part[] {
 function Service() {
   const status = useApiQuery<Data<"/v1/admin/status">>(["server-status"], "/v1/admin/status", 60_000)
   const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", "items", 60_000)
-  const watched = useFeature("status_page")
-  const problems = useProblems().data
-  const machines = problems?.configured ? (problems.watched.find((w) => w.id === "machines")?.rows ?? []) : []
-  const own = useApiQuery<Data<"/v1/admin/main-servers">>(["main-servers"], watched ? null : "/v1/admin/main-servers", 30_000)
-  const failed = [status, regions, ...(watched ? [] : [own])].find((q) => q.isError && !q.data)
+  const mains = useApiQuery<MainServers>(["main-servers"], "/v1/admin/main-servers", 30_000)
+  const failed = [status, regions, mains].find((q) => q.isError && !q.data)
   if (failed) return <ErrorBlock what="the service" error={failed.error!} retry={() => failed.refetch()} />
   const ready = status.data?.readiness === "ready"
-  const watchedPart = (name: string): Part[] => machines.filter((r) => r.name === name).map((r) => ({ key: name, name, note: r.note, href: "/regions", state: r.ok ? "Running" : "Has a problem", tone: r.ok ? "ok" : "now" }))
   const mailOff = status.data?.configuration?.mail_mode === "off"
-  const mail: Part = { key: "mail", name: "Mail", note: mailOff ? "No mail server is set" : undefined, href: watched ? "/announcements" : "/settings?tab=file", state: mailOff ? "Off" : "Running", tone: mailOff ? "later" : "ok" }
-  const server: Part = { key: "server", name: "Server", note: status.data?.build.version, href: watched ? "/regions" : "/servers", state: ready ? "Running" : "Not ready", tone: ready ? "ok" : "now" }
-  const parts: Part[] | undefined =
-    status.data && regions.data && (watched || own.data)
-      ? [
-          ...(own.data && !watched
-            ? ownParts(own.data, server, mail)
-            : [server, ...watchedPart("Database"), ...watchedPart("Console"), ...(mailOff ? [mail] : [])]),
-          ...regions.data.map(regionPart),
-        ]
-      : undefined
+  const mail: Part = { key: "mail", name: "Mail", note: mailOff ? "No mail server is set" : undefined, href: "/settings", state: mailOff ? "Off" : "Running", tone: mailOff ? "later" : "ok" }
+  const server: Part = { key: "server", name: "Server", note: status.data?.build.version, href: "/servers", state: ready ? "Running" : "Not ready", tone: ready ? "ok" : "now" }
+  const parts: Part[] | undefined = status.data && regions.data && mains.data ? [...serviceParts(mains.data, server, mail), ...regions.data.map(regionPart)] : undefined
   return (
     <Panel title="Service">
       <ul className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-service={parts?.length}>

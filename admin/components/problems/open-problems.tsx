@@ -40,6 +40,7 @@ export function OpenProblems() {
   if (data && !data.configured)
     return (
       <>
+        <InstallationProblems />
         <p className="text-sm text-muted-foreground">This panel is not connected to the status service yet.</p>
         <StuckWork />
       </>
