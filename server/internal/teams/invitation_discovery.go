@@ -20,6 +20,7 @@ type InvitationSummary struct {
 	CreatedBy      string     `json:"created_by"`
 	DisplayName    string     `json:"display_name"`
 	CreatedByEmail string     `json:"created_by_email"`
+	CreatedByName  string     `json:"created_by_name"`
 	CreatedAt      time.Time  `json:"created_at"`
 }
 
@@ -64,14 +65,14 @@ func (s *Service) invitationInventory(ctx context.Context, account, team, id, q,
 	if err := s.db.SQL().QueryRowContext(ctx, "SELECT count(*)"+predicate, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT i.invitation_id,i.team_id,coalesce(i.recipient_account,''),coalesce(i.recipient_email,invitee.primary_email,''),i.expires_at,t.generation,i.created_by,i.role,coalesce(invitee.display_name,''),creator.primary_email,i.created_at,(SELECT max(accepted_at) FROM transactional_mail_outbox WHERE invitation_id=i.invitation_id),coalesce((SELECT CASE state WHEN 'cancelled' THEN 'failed' WHEN 'recorded' THEN 'sent' ELSE state END FROM transactional_mail_outbox WHERE mail_id=i.latest_mail_id),'unconfigured'),CASE WHEN i.accepted_at IS NOT NULL THEN 'accepted' WHEN i.cancelled_at IS NOT NULL THEN 'cancelled' WHEN i.expires_at<=now() THEN 'expired' ELSE 'pending' END`+predicate+` ORDER BY i.expires_at DESC,i.invitation_id DESC LIMIT $7 OFFSET $8`, append(args, limit, offset)...)
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT i.invitation_id,i.team_id,coalesce(i.recipient_account,''),coalesce(i.recipient_email,invitee.primary_email,''),i.expires_at,t.generation,i.created_by,i.role,coalesce(invitee.display_name,''),creator.primary_email,creator.display_name,i.created_at,(SELECT max(accepted_at) FROM transactional_mail_outbox WHERE invitation_id=i.invitation_id),coalesce((SELECT CASE state WHEN 'cancelled' THEN 'failed' ELSE state END FROM transactional_mail_outbox WHERE mail_id=i.latest_mail_id),'unconfigured'),CASE WHEN i.accepted_at IS NOT NULL THEN 'accepted' WHEN i.cancelled_at IS NOT NULL THEN 'cancelled' WHEN i.expires_at<=now() THEN 'expired' ELSE 'pending' END`+predicate+` ORDER BY i.expires_at DESC,i.invitation_id DESC LIMIT $7 OFFSET $8`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
 	items := []InvitationSummary{}
 	for rows.Next() {
 		var v InvitationSummary
-		if err = rows.Scan(&v.InvitationID, &v.TeamID, &v.AccountID, &v.Email, &v.ExpiresAt, &v.Generation, &v.CreatedBy, &v.Role, &v.DisplayName, &v.CreatedByEmail, &v.CreatedAt, &v.LastSentAt, &v.DeliveryState, &v.State); err != nil {
+		if err = rows.Scan(&v.InvitationID, &v.TeamID, &v.AccountID, &v.Email, &v.ExpiresAt, &v.Generation, &v.CreatedBy, &v.Role, &v.DisplayName, &v.CreatedByEmail, &v.CreatedByName, &v.CreatedAt, &v.LastSentAt, &v.DeliveryState, &v.State); err != nil {
 			return nil, 0, errors.Join(err, rows.Close())
 		}
 		items = append(items, v)
@@ -141,7 +142,7 @@ func (s *Service) DeclineInvitation(ctx context.Context, account, id string, req
 		if err = advance(ctx, tx, team); err != nil {
 			return err
 		}
-		if err = AuditTx(ctx, tx, account, team, "invitation_declined", request.OperationID, nil); err != nil {
+		if err = AuditTx(ctx, tx, account, team, "invitation.declined", request.OperationID, nil); err != nil {
 			return err
 		}
 		result = Invitation{InvitationID: id, TeamID: team, AccountID: account}

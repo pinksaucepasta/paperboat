@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -29,17 +30,23 @@ type NodeNames struct {
 	Domain string
 	// RuntimeBaseDomain is the edges' runtime_base_domain, in the Publisher's zone; "" publishes no tunnel names.
 	RuntimeBaseDomain string
-	Publisher         interface {
-		Publish(context.Context, tunnelcert.DesiredAddressPublication) error
-		Reconcile(context.Context, tunnelcert.DesiredAddressPublication) error
-	}
+	Publisher         namePublisher
+	// TunnelBaseDomain is the domain tunnels are named under, in the TunnelPublisher's zone; "" publishes no region names.
+	TunnelBaseDomain string
+	TunnelPublisher  namePublisher
 	// Served waits until the zone's own nameservers answer a published name (AuthoritativeServed); nil skips the wait.
 	Served func(ctx context.Context, name string, addresses []string) error
+}
+
+type namePublisher interface {
+	Publish(context.Context, tunnelcert.DesiredAddressPublication) error
+	Reconcile(context.Context, tunnelcert.DesiredAddressPublication) error
 }
 
 const (
 	nodeNameOwner   = "selfhost_node:"
 	tunnelNameOwner = "selfhost_node_tunnel:" // + the first label of the node's NodeName, as nodeNameOwner
+	regionNameOwner = "tunnel_region:"        // + the region's label in tunnel addresses
 )
 
 // TunnelHostSQL is the SQL expression for the carrier-tunnel name NodeNames published and DNS serves for the
@@ -127,7 +134,7 @@ ORDER BY p.updated_at NULLS FIRST LIMIT 16`)
 			errs = errors.Join(errs, err)
 		}
 	}
-	return errors.Join(errs, n.syncTunnelNames(ctx))
+	return errors.Join(errs, n.syncTunnelNames(ctx), n.syncRegionNames(ctx))
 }
 
 // syncTunnelNames does what Sync does for the tunnel names: every node with an active global edge installation wants
@@ -164,15 +171,73 @@ func (n *NodeNames) syncTunnelNames(ctx context.Context) error {
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	if _, err = n.DB.Pool().Exec(ctx, `DELETE FROM paperboat.edge_dns_publications WHERE owner_id LIKE 'selfhost\_node\_tunnel:%'
-AND state='verified' AND desired_addresses='[]'::jsonb AND provider_records='[]'::jsonb AND hostname<>ALL($1::text[])`, hosts); err != nil {
+	return errors.Join(errs, n.syncOwned(ctx, n.Publisher, tunnelNameOwner, hosts, owners, addresses))
+}
+
+// syncRegionNames does the same for the regions TCP and UDP tunnels come in on: <region>.<TunnelBaseDomain> lists the serving
+// edges of each of Paperboat's regions and of each region of a workspace's own edges, from the first edge that serves there.
+// A down, draining or removed edge leaves; the last one stays listed, because without the record the wildcard above would answer
+// with edges where the tunnel's number can be a stranger's. The name goes with the region, once
+// nobody holds a number there any more. Run on every tick: nobody adds a record by hand.
+func (n *NodeNames) syncRegionNames(ctx context.Context) error {
+	if n.TunnelBaseDomain == "" {
+		return nil
+	}
+	rows, err := n.DB.Pool().Query(ctx, `WITH edges AS (
+ SELECT s.region AS label,s.id AS node FROM `+edgeset.ServingNodes+` s
+ UNION SELECT paperboat.tunnel_region_label_v1(p.scope_kind,p.scope_id,n.region,true),n.id FROM paperboat.selfhost_pool_policies p
+ JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active' AND i.scope_kind<>'global'
+ JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL
+ WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND paperboat.selfhost_node_usable_v1(i.id,p.scope_kind,p.scope_id) AND n.state='ready' AND n.ready AND n.drain_deadline IS NULL
+  AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL
+), serving AS (
+ SELECT replace(e.label,'_','-')||'.'||$1::text AS host,to_jsonb((array_agg(DISTINCT a.ip COLLATE "C"))[1:$2::int]) AS addresses FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
+ CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip) WHERE a.ip IS NOT NULL GROUP BY 1
+), regions AS (
+ SELECT replace(o.id,'_','-')||'.'||$1::text AS host FROM paperboat.operator_regions o
+ UNION SELECT paperboat.tunnel_region_label_v1(p.scope_kind,p.scope_id,n.region,true)||'.'||$1::text FROM paperboat.selfhost_pool_policies p
+ JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active' AND i.scope_kind<>'global'
+ JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND paperboat.selfhost_node_usable_v1(i.id,p.scope_kind,p.scope_id)
+ -- a region somebody gave up, while one of its numbers is in use or held for its last owner: old addresses still name it
+ UNION SELECT (CASE WHEN c.pool LIKE '%:%' THEN paperboat.tunnel_region_label_v1(split_part(c.pool,':',1),split_part(c.pool,':',2),split_part(c.pool,':',3),true)
+  ELSE replace(c.pool,'_','-') END)||'.'||$1::text FROM paperboat.tunnel_public_ports c WHERE c.pool<>'-' AND c.pool NOT LIKE '%:')
+SELECT r.host,coalesce(s.addresses,published.desired_addresses) FROM regions r LEFT JOIN serving s ON s.host=r.host
+LEFT JOIN paperboat.edge_dns_publications published ON published.hostname=r.host AND published.owner_id LIKE 'tunnel\_region:%'
+WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.host`, n.TunnelBaseDomain, tunnelcert.MaxDesiredAddressRecords)
+	if err != nil {
 		return err
 	}
-	rows, err = n.DB.Pool().Query(ctx, `WITH w AS (SELECT * FROM unnest($1::text[],$2::text[],$3::jsonb[]) AS w(host,owner,addresses))
+	hosts, owners, addresses := []string{}, []string{}, []string{}
+	for rows.Next() {
+		var host string
+		var raw []byte
+		if err = rows.Scan(&host, &raw); err != nil {
+			rows.Close()
+			return err
+		}
+		label, _, _ := strings.Cut(host, ".")
+		hosts, owners, addresses = append(hosts, host), append(owners, regionNameOwner+label), append(addresses, string(raw))
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	return n.syncOwned(ctx, n.TunnelPublisher, regionNameOwner, hosts, owners, addresses)
+}
+
+// syncOwned publishes hosts at their addresses (JSON lists) under their owner ids, which all start with prefix, and withdraws
+// every other name of that prefix; a withdrawn one's row is deleted once the withdrawal is verified.
+func (n *NodeNames) syncOwned(ctx context.Context, publisher namePublisher, prefix string, hosts, owners, addresses []string) error {
+	pattern := strings.ReplaceAll(prefix, "_", `\_`) + "%"
+	if _, err := n.DB.Pool().Exec(ctx, `DELETE FROM paperboat.edge_dns_publications WHERE owner_id LIKE $2
+AND state='verified' AND desired_addresses='[]'::jsonb AND provider_records='[]'::jsonb AND hostname<>ALL($1::text[])`, hosts, pattern); err != nil {
+		return err
+	}
+	rows, err := n.DB.Pool().Query(ctx, `WITH w AS (SELECT * FROM unnest($1::text[],$2::text[],$3::jsonb[]) AS w(host,owner,addresses))
 SELECT coalesce(w.host,p.hostname),coalesce(w.owner,p.owner_id),coalesce(w.addresses,'[]'::jsonb) FROM w
-FULL JOIN (SELECT * FROM paperboat.edge_dns_publications WHERE owner_id LIKE 'selfhost\_node\_tunnel:%') p ON p.hostname=w.host
+FULL JOIN (SELECT * FROM paperboat.edge_dns_publications WHERE owner_id LIKE $4) p ON p.hostname=w.host
 WHERE p.hostname IS NULL OR p.state<>'verified' OR p.desired_addresses<>coalesce(w.addresses,'[]'::jsonb)
-ORDER BY p.updated_at NULLS FIRST LIMIT 16`, hosts, owners, addresses)
+ORDER BY p.updated_at NULLS FIRST LIMIT 16`, hosts, owners, addresses, pattern)
 	if err != nil {
 		return err
 	}
@@ -193,8 +258,9 @@ ORDER BY p.updated_at NULLS FIRST LIMIT 16`, hosts, owners, addresses)
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	var errs error
 	for _, d := range wanted {
-		if err = n.Publisher.Reconcile(ctx, d); err != nil && !tunnelcert.WaitingForDNS(err) {
+		if err = publisher.Reconcile(ctx, d); err != nil && !tunnelcert.WaitingForDNS(err) {
 			errs = errors.Join(errs, err)
 		}
 	}
@@ -215,7 +281,7 @@ func (s *Service) nodeAddresses(ctx context.Context, scope Scope, i Inspection, 
 		}
 	}
 	dialed, err := netip.ParseAddrPort(claimAddress)
-	if err != nil || !dialed.Addr().Unmap().Is4() || !s.ingressIP(dialed.Addr()) {
+	if err != nil || !dialed.Addr().Unmap().Is4() || !s.ingressFor(scope.Kind)(dialed.Addr()) {
 		return nil, nil, ErrNodeAddress
 	}
 	v4 := dialed.Addr().Unmap()

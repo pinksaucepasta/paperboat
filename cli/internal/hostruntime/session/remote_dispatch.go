@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"io"
 )
 
@@ -44,11 +45,12 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 		var args struct {
 			Request            CreateRequest
 			ManagedEnvironment []string
+			Record             *recordings.StartRequest
 		}
 		if err := decodeRemoteRequest(body, &args); err != nil {
 			return nil, ErrInvalidSession
 		}
-		v0, err := m.Create(WithLaunchEnvironment(ctx, args.ManagedEnvironment), args.Request)
+		v0, err := m.Create(recordings.WithRequest(WithLaunchEnvironment(ctx, args.ManagedEnvironment), args.Record), args.Request)
 		if err != nil {
 			return nil, err
 		}
@@ -506,11 +508,12 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 		var args struct {
 			Sessionid          string
 			ManagedEnvironment []string
+			Record             *recordings.StartRequest
 		}
 		if err := decodeRemoteRequest(body, &args); err != nil {
 			return nil, ErrInvalidSession
 		}
-		v0, err := m.RestartContext(WithLaunchEnvironment(ctx, args.ManagedEnvironment), args.Sessionid)
+		v0, err := m.RestartContext(recordings.WithRequest(WithLaunchEnvironment(ctx, args.ManagedEnvironment), args.Record), args.Sessionid)
 		if err != nil {
 			return nil, err
 		}

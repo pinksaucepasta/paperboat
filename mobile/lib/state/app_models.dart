@@ -36,6 +36,7 @@ class AppModels {
     files = FilesModel(core, haptics, settings);
     machines = MachinesModel(core, () => workspace.current?.id);
     cert = CertModel(core);
+    machines.addListener(_domainChanged);
     terminals = TerminalHub(core);
     workspace = WorkspaceModel(core)..onSwitched = _switched;
     _events = core.events.listen(_onEvent);
@@ -121,6 +122,16 @@ class AppModels {
       core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
     );
     unawaited(loadDeviceName());
+    unawaited(loadFeatures());
+  }
+
+  /// Reads what the server has; what is shown stays when it cannot be read.
+  Future<void> loadFeatures() async {
+    final starts = session.starts;
+    try {
+      final names = await core.serverFeatures();
+      if (starts == session.starts) session.setFeatures(names);
+    } catch (_) {}
   }
 
   /// Reads this device's name, which the console can change too. The one shown stays when it cannot be read.
@@ -131,6 +142,16 @@ class AppModels {
       // Not the answer for an account that is no longer the one in use.
       if (starts == session.starts) session.setDeviceName(name);
     } catch (_) {}
+  }
+
+  /// Each domain has its own certificate: another one's state says nothing about the names shown now.
+  String? _certDomain;
+  void _domainChanged() {
+    final domain = machines.localDomain;
+    if (domain == null || domain == _certDomain) return;
+    _certDomain = domain;
+    cert.savedAs = null;
+    unawaited(cert.refresh());
   }
 
   /// Everything a workspace holds: loaded on sign-in and again after a switch.
@@ -206,6 +227,7 @@ class AppModels {
     if (session.phase != SessionPhase.signedIn) return;
     unawaited(machines.load(silent: true));
     unawaited(loadDeviceName());
+    unawaited(loadFeatures());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
     unawaited(cert.refresh());
@@ -235,12 +257,14 @@ class AppModels {
         session.setUpdateRequired(true);
       case final NetworkEvent e:
         session.setOnline(e.online);
+      case final MaintenanceEvent e:
+        session.setMaintenance(e);
       case final DataChangedEvent e:
         if (e.kinds.contains('machines')) {
           unawaited(machines.load(silent: true));
         }
         if (e.kinds.contains('files')) unawaited(files.loadShared());
-        if (e.kinds.any(const {'terminals', 'previews', 'tunnels'}.contains)) {
+        if (e.kinds.any(const {'terminals', 'tunnels'}.contains)) {
           lists.refresh(e.kinds);
         }
       case final WorkspaceEvent e:

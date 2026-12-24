@@ -193,7 +193,6 @@ class FakeCore implements Core {
 
   /// What the console's lists hold; the list calls filter and page them like the server does.
   var terminals = <TerminalRow>[];
-  var previews = <PreviewLink>[];
   var tunnels = <TunnelLink>[];
 
   /// Overrides the workspace the lists name in their replies (a reply that crossed a switch).
@@ -360,7 +359,6 @@ class FakeCore implements Core {
 
   /// What the device kept of each list's first page from an earlier run.
   Paged<TerminalRow>? keptTerminalPage;
-  Paged<PreviewLink>? keptPreviewPage;
   Paged<TunnelLink>? keptTunnelPage;
 
   @override
@@ -370,14 +368,10 @@ class FakeCore implements Core {
   }) async => keptTerminalPage;
 
   @override
-  Future<Paged<PreviewLink>?> keptPreviews({
+  Future<Paged<TunnelLink>?> keptTunnels({
     String? machineId,
-    String state = 'active',
-  }) async => keptPreviewPage;
-
-  @override
-  Future<Paged<TunnelLink>?> keptTunnels({String? machineId}) async =>
-      keptTunnelPage;
+    bool ended = false,
+  }) async => keptTunnelPage;
 
   /// What the device kept of the machine list from an earlier run.
   MachineList? kept;
@@ -536,39 +530,25 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<Paged<PreviewLink>> previewsList({
-    String? machineId,
-    String state = 'active',
-    String q = '',
-    int limit = 50,
-    String? cursor,
-  }) async {
-    calls.add('previews.list ${machineId ?? '*'} $state "$q" ${cursor ?? ''}');
-    return _page(
-      [
-        for (final p in previews)
-          if ((machineId == null || p.machineId == machineId) &&
-              (p.state == 'ended') == (state == 'ended') &&
-              _matches(q, [p.url, p.target]))
-            p,
-      ],
-      limit,
-      int.tryParse(cursor ?? '') ?? 0,
-    );
-  }
-
-  @override
   Future<Paged<TunnelLink>> tunnelsList({
     String? machineId,
+    bool ended = false,
     String q = '',
     int limit = 50,
     String? cursor,
   }) async {
-    calls.add('tunnels.list ${machineId ?? '*'} "$q" ${cursor ?? ''}');
+    calls.add(
+      'tunnels.list ${machineId ?? '*'}${ended ? ' ended' : ''} "$q" ${cursor ?? ''}',
+    );
     return _page(
       [
         for (final t in tunnels)
-          if (_matches(q, [t.name, t.url])) t,
+          if ((t.state == 'ended') == ended &&
+              (machineId == null ||
+                  t.machineId.isEmpty ||
+                  t.machineId == machineId) &&
+              _matches(q, [t.name, t.url, t.target]))
+            t,
       ],
       limit,
       int.tryParse(cursor ?? '') ?? 0,
@@ -608,6 +588,11 @@ class FakeCore implements Core {
 
   @override
   Future<String> consoleUrl() async => consoleAddress;
+
+  Set<String> features = {'billing', 'config_sync'};
+
+  @override
+  Future<Set<String>> serverFeatures() async => features;
 
   @override
   Future<TerminalOpen> terminalOpen(

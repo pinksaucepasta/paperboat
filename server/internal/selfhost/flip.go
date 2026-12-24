@@ -130,7 +130,8 @@ func retargetDomains(ctx context.Context, tx *db.Tx, kind, id, endpoint, host st
 		domainTable, resourceColumn = "paperboat.tunnel_domains", "tunnel_id"
 	}
 	type domain struct{ id, hostname, provider string }
-	rows, err := tx.Query(ctx, `SELECT id,hostname,dns_provider FROM `+domainTable+` WHERE `+resourceColumn+`=$1 AND deleted_at IS NULL FOR UPDATE`, id)
+	where := resourceColumn + `=$1 AND deleted_at IS NULL`
+	rows, err := tx.Query(ctx, `SELECT id,hostname,dns_provider FROM `+domainTable+` WHERE `+where+` FOR UPDATE`, id)
 	if err != nil {
 		return err
 	}
@@ -151,16 +152,21 @@ func retargetDomains(ctx context.Context, tx *db.Tx, kind, id, endpoint, host st
 		targets = []string{target}
 	}
 	for _, d := range domains {
-		records, marshalErr := json.Marshal(publicationdns.Records(targets, d.hostname, d.provider))
-		if marshalErr != nil {
-			return marshalErr
-		}
-		// Ownership comes from the hostname's workspace domain, so a move keeps it verified.
-		if _, err = tx.Exec(ctx, `UPDATE `+domainTable+` SET dns_target=$2,expected_records=$3::jsonb,
-            conflict_state='clear',quarantine_until=NULL,observed_records='[]'::jsonb,
-            generation=generation+1,updated_at=now() WHERE id=$1 AND (dns_target<>$2 OR expected_records<>$3::jsonb)`, d.id, target, records); err != nil {
+		if err = retargetDomain(ctx, tx, domainTable, d.id, d.hostname, d.provider, target, targets); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func retargetDomain(ctx context.Context, tx *db.Tx, domainTable, id, hostname, provider, target string, targets []string) error {
+	records, err := json.Marshal(publicationdns.Records(targets, hostname, provider))
+	if err != nil {
+		return err
+	}
+	// Ownership comes from the hostname's workspace domain, so a move keeps it verified.
+	_, err = tx.Exec(ctx, `UPDATE `+domainTable+` SET dns_target=$2,expected_records=$3::jsonb,
+            conflict_state='clear',quarantine_until=NULL,observed_records='[]'::jsonb,
+            generation=generation+1,updated_at=now() WHERE id=$1 AND (dns_target<>$2 OR expected_records<>$3::jsonb)`, id, target, records)
+	return err
 }

@@ -36,6 +36,7 @@ pb [environment] [new] [flags]
       --json                           print machine-readable JSON
       --name string                    name for the fresh terminal session
       --no-customization               ignore local shortcuts, command defaults, and TUI preferences
+      --record                         record this terminal, or do not open it
       --server string                  paperboat-server base URL override
       --session string                 attach an existing terminal session by name or ID
       --status-bar string              status bar for this attach: auto, on, or off
@@ -59,7 +60,7 @@ pb [environment] [new] [flags]
 * [pb discover](pb_discover.md)	 - Find hosts on a machine's network to publish
 * [pb doctor](pb_doctor.md)	 - Find out what is wrong and repair it
 * [pb domain](pb_domain.md)	 - Add your own domains to the workspace
-* [pb edge](pb_edge.md)	 - Inspect the regions tunnels and previews are served from
+* [pb edge](pb_edge.md)	 - Inspect the regions tunnels are served from
 * [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 * [pb environments](pb_environments.md)	 - List enrolled machines available to this account
 * [pb exec](pb_exec.md)	 - Run one command on a machine
@@ -76,7 +77,7 @@ pb [environment] [new] [flags]
 * [pb ping](pb_ping.md)	 - Measure authenticated connectivity to a machine
 * [pb policy](pb_policy.md)	 - Read, test and change the workspace access policy
 * [pb port](pb_port.md)	 - Set a machine's front desk
-* [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
+* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 * [pb recipe](pb_recipe.md)	 - Create and manage recipes that pair and set up machines
 * [pb recordings](pb_recordings.md)	 - List and replay terminal recordings
 * [pb relay](pb_relay.md)	 - List the relays your connections may use
@@ -97,7 +98,7 @@ pb [environment] [new] [flags]
 * [pb trust](pb_trust.md)	 - Set up browser HTTPS for local services (shows the certificate prompt again)
 * [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
 * [pb uninstall](pb_uninstall.md)	 - Completely remove Paperboat from this machine
-* [pb update](pb_update.md)	 - Update pb from the signed Paperboat release
+* [pb update](pb_update.md)	 - Update pb to the version your server runs
 * [pb version](pb_version.md)	 - Print the pb version
 * [pb wait](pb_wait.md)	 - Wait for a machine readiness condition
 * [pb wake](pb_wake.md)	 - Wake a published LAN host with Wake-on-LAN

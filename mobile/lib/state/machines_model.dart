@@ -86,6 +86,8 @@ class MachinesModel extends ChangeNotifier {
       if (epoch != _epoch || errorCode(e) == 'conflict') return;
       // Offline at start: the machines the device kept stay (the offline banner says why they may be old).
       if (_fromKept && state == LoadState.ready) return;
+      // Maintenance is said across the top; the list stays, also after a pull to refresh.
+      if (errorCode(e) == 'maintenance' && state == LoadState.ready) return;
       if (!silent || state != LoadState.ready) {
         state = LoadState.failed;
         error = errorText(e);

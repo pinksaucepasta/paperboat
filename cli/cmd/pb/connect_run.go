@@ -29,12 +29,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/paste"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/statusbar"
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -43,6 +45,7 @@ func addConnectFlags(command *cobra.Command) {
 	command.Flags().String("name", "", "name for the fresh terminal session")
 	command.Flags().String("session", "", "attach an existing terminal session by name or ID")
 	command.Flags().Bool("debug", false, "show the pb versions used by this terminal session")
+	addRecordFlag(command)
 	addStatusBarFlags(command)
 }
 
@@ -77,8 +80,8 @@ func validateConnectInvocation(command *cobra.Command) error {
 	return nil
 }
 
-func actionConnect(c *command.Context) error {
-	return actionConnectTarget(c, "")
+func actionConnect(cobraCommand *cobra.Command, c *command.Context) error {
+	return actionConnectTarget(cobraCommand, c, "")
 }
 
 func localTerminalTarget() (string, string, error) {
@@ -93,11 +96,11 @@ func localTerminalTarget() (string, string, error) {
 	return machineID, cwd, nil
 }
 
-func actionConnectTarget(c *command.Context, requested string) error {
-	return actionConnectTargetInDirectory(c, requested, "")
+func actionConnectTarget(cobraCommand *cobra.Command, c *command.Context, requested string) error {
+	return actionConnectTargetInDirectory(cobraCommand, c, requested, "")
 }
 
-func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) error {
+func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Context, requested, cwd string) error {
 	machineRef := strings.TrimSpace(requested)
 	if machineRef == "" {
 		machineRef = c.Args().First()
@@ -137,7 +140,8 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 	c = &ownedCommand
 	// Keys typed while the connection is made (including the control-plane lookups below) are held raw, so Enter stays
 	// CR; session.Run delivers them once the shell attaches. A cooked tty turned the early ones into LF (X-26).
-	defer session.HoldInput()()
+	releaseInput := selector.HoldInput()
+	defer func() { releaseInput() }()
 	d, err := buildDeps(c)
 	if err != nil {
 		return err
@@ -220,7 +224,16 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 	}
 	var info resolver.ConnectInfo
 	var launchWarned sync.Once
+	record := c.Bool("record")
 	recordLaunchWarning := func(codes []string) {
+		if slices.Contains(codes, resolver.TerminalRecordingFromHere) {
+			const notice = "● REC · this terminal was already running: the recording starts here"
+			if useStatusBar {
+				bar.Notice(notice)
+			} else {
+				fmt.Fprint(os.Stderr, "\r\n["+notice+"]\r\n")
+			}
+		}
 		if slices.Contains(codes, resolver.TerminalInputUnconfirmed) {
 			notice := "Your last keys may not have reached " + info.Machine + "; check before retyping"
 			if useStatusBar {
@@ -281,7 +294,7 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 	} else {
 		// Create the durable session and fetch its connection descriptor in
 		// one round trip; the idempotency key binds descriptor retries.
-		createSession = &resolver.TerminalSessionCreate{Name: sessionName, IdempotencyKey: newIdempotencyKey(), CWD: cwd}
+		createSession = &resolver.TerminalSessionCreate{Name: sessionName, IdempotencyKey: newIdempotencyKey(), CWD: cwd, Record: record}
 		terminalSessionName = sessionName
 	}
 	bar.SetIdentity(machineRef, terminalSessionName)
@@ -376,73 +389,101 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 	}
 	createdSessionID, createdMachineID := "", ""
 	offlineSessionID := "" // an offline session is named only once its dial succeeds, so a retry mints another
-	for attempt := 0; attempt <= d.cfg.Connect.DialRetries; attempt++ {
-		resolveRequest := resolver.ConnectRequest{Machine: machineRef, Credential: cred, TerminalSessionID: terminalSessionID, CreateTerminalSession: createSession}
-		if target.kind == environmentUserMachine && resolvedMachine.ID != "" && resolvedMachine.InstallationGeneration > 0 {
-			resolveRequest.ResolvedMachine = &resolver.ResolvedMachine{ID: resolvedMachine.ID, Name: resolvedMachine.Alias, State: resolvedMachine.State, Generation: uint64(resolvedMachine.InstallationGeneration), EnvironmentID: resolvedMachine.EnvironmentID}
-		}
-		info, err = resolveWhileProbing(ctx, d.resolver, resolveRequest, probe)
-		if err == nil {
-			if createSession != nil && info.TerminalSession != nil {
-				created := info.TerminalSession
-				if terminalSessionID == "" {
-					if info.Terminal != nil && info.Terminal.Auth.Offline { // the server never heard of an offline session
-						offlineSessionID = created.ID
-					} else {
-						terminalSessionID = created.ID
-						createdSessionID, createdMachineID = created.ID, info.MachineID
+	// open runs the dial loop; final is a failure to return as it is.
+	open := func() (final bool, err error) {
+		for attempt := 0; attempt <= d.cfg.Connect.DialRetries; attempt++ {
+			resolveRequest := resolver.ConnectRequest{Machine: machineRef, Credential: cred, TerminalSessionID: terminalSessionID, CreateTerminalSession: createSession}
+			if target.kind == environmentUserMachine && resolvedMachine.ID != "" && resolvedMachine.InstallationGeneration > 0 {
+				resolveRequest.ResolvedMachine = &resolver.ResolvedMachine{ID: resolvedMachine.ID, Name: resolvedMachine.Alias, State: resolvedMachine.State, Generation: uint64(resolvedMachine.InstallationGeneration), EnvironmentID: resolvedMachine.EnvironmentID}
+			}
+			info, err = resolveWhileProbing(ctx, d.resolver, resolveRequest, probe)
+			if err == nil {
+				if createSession != nil && info.TerminalSession != nil {
+					created := info.TerminalSession
+					if terminalSessionID == "" {
+						if info.Terminal != nil && info.Terminal.Auth.Offline { // the server never heard of an offline session
+							offlineSessionID = created.ID
+						} else {
+							terminalSessionID = created.ID
+							createdSessionID, createdMachineID = created.ID, info.MachineID
+						}
+					}
+					if created.Name != "" && created.Name != terminalSessionName {
+						terminalSessionName = created.Name
+						bar.SetIdentity(machineRef, terminalSessionName)
+					}
+					if created.EvictedSession != nil {
+						fmt.Fprintf(os.Stderr, "Session limit reached; removed least-recent session %q (%s).\n", created.EvictedSession.Name, created.EvictedSession.State)
 					}
 				}
-				if created.Name != "" && created.Name != terminalSessionName {
-					terminalSessionName = created.Name
-					bar.SetIdentity(machineRef, terminalSessionName)
+				if info.Terminal != nil {
+					info.Terminal.Debug = c.Bool("debug")
+					info.Terminal.RestartIfNotRunning = true
+					info.Terminal.Record = record
+					info.Terminal.ReplayHistory = true
+					info.Terminal.SequenceSink = recordTerminalSequence
+					info.Terminal.ReplayGapSink = recordReplayGap
+					info.Terminal.LaunchWarningSink = recordLaunchWarning
+					info.Terminal.Env = forwardedTerminalEnv(config.TerminalEnv)
+					info.Terminal.Cols, info.Terminal.Rows = remoteSize()
+					info.Terminal.InputOwner = inputOwner
+					info.Terminal.SessionName = terminalSessionName
 				}
-				if created.EvictedSession != nil {
-					fmt.Fprintf(os.Stderr, "Session limit reached; removed least-recent session %q (%s).\n", created.EvictedSession.Name, created.EvictedSession.State)
+				// File transfer is prepared once the terminal is attached and never holds the prompt: its lease costs three
+				// server round trips and its policy check dials the host, which would take the peer's handshake turn first.
+				if conn, err = d.tunnel.Dial(ctx, info); err == nil {
+					pendingTransfer = startTransfer(info)
 				}
 			}
-			if info.Terminal != nil {
-				info.Terminal.Debug = c.Bool("debug")
-				info.Terminal.RestartIfNotRunning = true
-				info.Terminal.ReplayHistory = true
-				info.Terminal.SequenceSink = recordTerminalSequence
-				info.Terminal.ReplayGapSink = recordReplayGap
-				info.Terminal.LaunchWarningSink = recordLaunchWarning
-				info.Terminal.Env = forwardedTerminalEnv(config.TerminalEnv)
-				info.Terminal.Cols, info.Terminal.Rows = remoteSize()
-				info.Terminal.InputOwner = inputOwner
+			if err == nil {
+				if offlineSessionID != "" {
+					terminalSessionID = offlineSessionID
+				}
+				break
 			}
-			// File transfer is prepared once the terminal is attached and never holds the prompt: its lease costs three
-			// server round trips and its policy check dials the host, which would take the peer's handshake turn first.
-			if conn, err = d.tunnel.Dial(ctx, info); err == nil {
-				pendingTransfer = startTransfer(info)
+			if errors.Is(err, api.ErrUnauthenticated) {
+				return true, err
+			}
+			if execRecordingRefusal(err) != "" {
+				return false, err
+			}
+			// An older target's refusal is permanent: name it now instead of retrying until the dial budget ends.
+			err = explainMachineVersionSkew(ctx, backend, resolvedMachine, backend.Workspace(), err)
+			if attempt == d.cfg.Connect.DialRetries || !retryableInitialConnectError(err) {
+				break
+			}
+			if useStatusBar {
+				bar.SetConnection("reconnecting")
+				bar.Loading("Retrying connection")
+			} else {
+				fmt.Fprintf(os.Stderr, "Connection attempt %d failed; refreshing the descriptor\n", attempt+1)
+			}
+			select {
+			case <-ctx.Done():
+				return true, errors.Join(ctx.Err(), err)
+			case <-time.After(initialRetryDelay(attempt+1, d.cfg.Connect.DialRetrySeconds)):
 			}
 		}
-		if err == nil {
-			if offlineSessionID != "" {
-				terminalSessionID = offlineSessionID
-			}
-			break
+		return false, err
+	}
+	final, err := open()
+	err = openRecorded(cobraCommand, backend, info.MachineID, err, func() {
+		// The refused session holds no shell; the server would start one in it, unrecorded, while the key is set up.
+		if createdSessionID != "" {
+			reportTerminalAuxFailure(ctx, "cleanup", "terminal_session_failed", removeAbandonedSession(backend, createdMachineID, createdSessionID))
+			terminalSessionID, createdSessionID = "", ""
+			createSession.IdempotencyKey = newIdempotencyKey()
 		}
-		if errors.Is(err, api.ErrUnauthenticated) {
-			return err
-		}
-		// An older target's refusal is permanent: name it now instead of retrying until the dial budget ends.
-		err = explainMachineVersionSkew(ctx, backend, resolvedMachine, backend.Workspace(), err)
-		if attempt == d.cfg.Connect.DialRetries || !retryableInitialConnectError(err) {
-			break
-		}
-		if useStatusBar {
-			bar.SetConnection("reconnecting")
-			bar.Loading("Retrying connection")
-		} else {
-			fmt.Fprintf(os.Stderr, "Connection attempt %d failed; refreshing the descriptor\n", attempt+1)
-		}
-		select {
-		case <-ctx.Done():
-			return errors.Join(ctx.Err(), err)
-		case <-time.After(initialRetryDelay(attempt+1, d.cfg.Connect.DialRetrySeconds)):
-		}
+		releaseInput() // a vault password is typed, not held for the shell
+		releaseInput = func() {}
+	}, func() error {
+		releaseInput()
+		releaseInput = selector.HoldInput()
+		final, err = open()
+		return err
+	})
+	if final {
+		return err
 	}
 	if err != nil {
 		if useStatusBar {
@@ -455,6 +496,9 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 		var skew *machineVersionSkewError
 		if errors.As(err, &skew) {
 			return err
+		}
+		if refused, ok := err.(execCommandFailure); ok {
+			return refused
 		}
 		name := resolvedMachine.Alias
 		if name == "" {
@@ -558,6 +602,7 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 		target.Env = forwardedTerminalEnv(config.TerminalEnv)
 		target.Cols, target.Rows = remoteSize()
 		target.InputOwner = inputOwner
+		target.SessionName = terminalSessionName
 	}
 	// resolveFresh asks Paperboat for a grant to this terminal's machine, waiting for its route (seconds right after a
 	// machine update).
@@ -644,6 +689,9 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 		notice := "Recording stopped"
 		if recording {
 			notice = "● REC · your team records this session"
+			if record {
+				notice = "● REC · this terminal is recorded"
+			}
 		}
 		if useStatusBar {
 			bar.SetRecording(recording)
@@ -814,6 +862,12 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 			_, _ = fmt.Fprint(os.Stdout, "\x1b[r\x1b[2J\x1b[H")
 		}
 	}
+	if rc, ok := conn.(*tunnel.ReconnectingConn); ok && record {
+		if err != nil {
+			_ = bar.Close() // its last paint must not land on the line below
+		}
+		printRecorded(os.Stderr, rc.RecordingID())
+	}
 	if err != nil {
 		return err
 	}
@@ -971,9 +1025,9 @@ func friendlyAPIError(err error) string {
 	switch apiErr.Code {
 	case "team_subscription_required":
 		return "An active team subscription is required. " + teamSubscriptionRecovery + " No resource was created."
-	case "team_suspended":
+	case "team_suspended", serverfeature.MissingCode:
 		return apiErr.Error()
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached", "account_deletion_console_only", "transfer_too_large", "team_limit",
+	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
 		"invalid_recipe", "invalid_recipe_reach", "unknown_vault", "unknown_repository", "vault_key_missing", "recipe_name_taken", "recipe_token_taken",
 		"confirmation_required", "recipe_invalid", "recipe_expired", "recipe_replaced", "recipe_full", "recipe_machine_exists", "recipe_session_used", "vault_in_use", "vault_name_taken":
 		// The authored message plus the vetted billing or console link from the response (apiErrorMessageFor).
@@ -982,7 +1036,7 @@ func friendlyAPIError(err error) string {
 		"team_sso_required", "directory_managed", "invitation_domain_not_verified":
 		return api.PublicMessage(apiErr.Code)
 	case "edge_policy_transition_required":
-		return "A public preview takes a list of emails or domains as it runs; to make it private or team-only, change its access first."
+		return "A public tunnel takes a list of emails or domains as it runs; to make it private or team-only, change its access first."
 	case "credits_exhausted":
 		return "credits are exhausted; top up credits in Paperboat, then retry"
 	case "entitlement_lost", "payment_required":
@@ -1071,6 +1125,11 @@ type terminalSessionCloser interface {
 	CloseUserMachineTerminalSession(ctx context.Context, machineID, sessionID string) (api.TerminalSessionCloseResult, error)
 }
 
+type terminalSessionRemover interface {
+	terminalSessionCloser
+	DeleteUserMachineTerminalSession(ctx context.Context, machineID, sessionID string) error
+}
+
 // closeAbandonedSession closes the session this connect created when it never attached (for
 // example the machine refused it at its terminal ceiling), so the server does not keep a live row
 // the user never got. The server also reconciles such rows with the host; this is the prompt path.
@@ -1081,6 +1140,16 @@ func closeAbandonedSession(closer terminalSessionCloser, machineID, sessionID st
 		return fmt.Errorf("close the terminal session that did not attach: %w", err)
 	}
 	return nil
+}
+
+// removeAbandonedSession closes such a session and deletes it, so its name is free again.
+func removeAbandonedSession(client terminalSessionRemover, machineID, sessionID string) error {
+	if err := closeAbandonedSession(client, machineID, sessionID); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return client.DeleteUserMachineTerminalSession(ctx, machineID, sessionID)
 }
 
 // resumeConnectInfo is the descriptor of a redial that re-attaches the terminal under the access session it holds, with

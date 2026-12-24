@@ -21,7 +21,7 @@ func tunnelCobraCommandV1() *cobra.Command {
 		root.AddCommand(tunnelStateCommand(action))
 	}
 	root.AddCommand(tunnelRouteCommand(), tunnelDomainCommand())
-	root.AddCommand(tunnelPolicyCommand(), ipRulesCommand("tunnel"), linkAccessCommand("tunnel"))
+	root.AddCommand(tunnelPolicyCommand(), ipRulesCommand("tunnel"), linkAccessCommand("tunnel"), accessKeyCommand("tunnel"))
 	return root
 }
 

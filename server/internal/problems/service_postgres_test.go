@@ -1,0 +1,194 @@
+package problems
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
+)
+
+func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := db.Migrate(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	run := strings.ReplaceAll(uuid.NewString(), "-", "")
+	machine, watcher, operator, address := "box-"+run, "watch-"+run, "opr_"+run, run+"@example.test"
+	execute := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.Pool().Exec(context.Background(), query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove := func() {
+		execute(`DELETE FROM paperboat.installation_machines WHERE machine_id IN ($1,$2)`, machine, watcher)
+		execute(`DELETE FROM paperboat.installation_problems`)
+		execute(`DELETE FROM paperboat.installation_health`)
+		execute(`DELETE FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE 'installation-problems:%'`)
+		execute(`DELETE FROM paperboat.operator_accounts WHERE id=$1`, operator)
+	}
+	t.Cleanup(remove)
+	keys := map[string]ed25519.PrivateKey{}
+	for id, parts := range map[string][]string{machine: {"server", "database"}, watcher: {"watcher"}} {
+		public, private, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[id] = private
+		execute(`INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key) VALUES($1,$1,$2,$3)`, id, parts, []byte(public))
+	}
+	execute(`INSERT INTO paperboat.operator_accounts(id,email,password_hash) VALUES($1,$2,'x')`, operator, address)
+
+	at := time.Now().UTC()
+	service := &Service{Store: store, Audit: audit.NewWriter(store), DatabaseDSN: dsn, Now: func() time.Time { return at },
+		Mail:         config.TransactionalMail{SMTPHost: "smtp.example.test", SMTPPort: 587, SMTPUsername: "sender", From: "Paperboat <mail@example.test>", ConsoleOrigin: "https://console.example.test"},
+		MailPassword: "not-a-real-password"}
+	request := func(id string, report installation.Report) (*http.Request, []byte) {
+		t.Helper()
+		body, err := json.Marshal(report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, installation.ReportPath, bytes.NewReader(body))
+		installation.Sign(req, id, keys[id], body)
+		return req, body
+	}
+	full := installation.Report{Version: "2026.12.30", MemoryBytes: 8 << 30, MemoryUsedBytes: 1 << 30, Disks: []installation.Disk{{Path: "/", UsedBytes: 95, Bytes: 100}}}
+
+	// The signature is the only credential: an unknown machine, another key and a repeated report are refused.
+	req, body := request(machine, full)
+	if answer, err := service.Report(ctx, req, body); err != nil || answer.Watch != nil {
+		t.Fatalf("report: %+v %v", answer, err)
+	}
+	if _, err := service.Report(ctx, req, body); !errors.Is(err, ErrStale) {
+		t.Fatalf("the same report again: %v", err)
+	}
+	keys["nobody"] = keys[machine]
+	req, body = request("nobody", full)
+	if _, err := service.Report(ctx, req, body); !errors.Is(err, installation.ErrSignature) {
+		t.Fatalf("unknown machine: %v", err)
+	}
+	req, body = request(watcher, installation.Report{Version: "2026.12.30"})
+	installation.Sign(req, watcher, keys[machine], body)
+	if _, err := service.Report(ctx, req, body); !errors.Is(err, installation.ErrSignature) {
+		t.Fatalf("another machine's key: %v", err)
+	}
+	req, body = request(watcher, installation.Report{Version: "2026.12.30"})
+	answer, err := service.Report(ctx, req, body)
+	if err != nil || answer.Watch == nil || answer.Watch.Mail.Password != "not-a-real-password" || !slices.Contains(answer.Watch.To, address) {
+		t.Fatalf("watcher: %+v %v", answer.Watch, err)
+	}
+	req, body = request(watcher, installation.Report{Version: "2026.12.30", Disks: []installation.Disk{{Path: "/", UsedBytes: 2, Bytes: 1}}})
+	if _, err := service.Report(ctx, req, body); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an impossible disk: %v", err)
+	}
+
+	mails := func() int {
+		t.Helper()
+		var n int
+		if err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE 'installation-problems:%' AND payload::text LIKE '%'||$1||'%'`, address).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	check := func() {
+		t.Helper()
+		if err := service.Check(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mine := func(list []Entry) (out []Entry) {
+		for _, e := range list {
+			if strings.HasPrefix(e.Title, machine) {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	// A full database disk is not a problem until it has lasted three minutes.
+	check()
+	list, err := service.List(ctx)
+	if err != nil || len(mine(list.Open)) != 0 || !list.Mail {
+		t.Fatalf("at once: %+v %v", list, err)
+	}
+	before := mails()
+	at = at.Add(3 * time.Minute)
+	time.Sleep(1100 * time.Millisecond) // a report is stored only when signed in a later second
+	req, body = request(machine, full)
+	if _, err := service.Report(ctx, req, body); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	check()
+	list, err = service.List(ctx)
+	open := mine(list.Open)
+	if err != nil || len(open) != 1 || open[0].Level != Now || open[0].Title != machine+" disk is 95% full" {
+		t.Fatalf("after three minutes: %+v %v", list.Open, err)
+	}
+	if got := mails() - before; got != 1 {
+		t.Fatalf("mails for it: %d", got)
+	}
+	servers, err := service.MainServers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(servers.Machines, func(m MainServer) bool { return m.ID == machine })
+	if i < 0 || servers.Machines[i].Problems != 1 || servers.Machines[i].Silent || servers.Machines[i].Version != "2026.12.30" || len(servers.Machines[i].Disks) != 1 {
+		t.Fatalf("main servers: %+v", servers.Machines)
+	}
+	if len(servers.Elsewhere) != 0 {
+		t.Fatalf("the database is one of the installation's machines: %+v", servers.Elsewhere)
+	}
+	muted, err := service.Mute(ctx, operator, open[0].ID, 2)
+	if err != nil || muted.MutedUntil == nil {
+		t.Fatalf("mute: %+v %v", muted, err)
+	}
+	if muted, err = service.Mute(ctx, operator, open[0].ID, 0); err != nil || muted.MutedUntil != nil {
+		t.Fatalf("unmute: %+v %v", muted, err)
+	}
+	if _, err = service.Mute(ctx, operator, "prb_none", 1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("mute of nothing: %v", err)
+	}
+	if _, err = service.Mute(ctx, operator, open[0].ID, 721); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("mute too long: %v", err)
+	}
+	// With room again it is fixed.
+	time.Sleep(1100 * time.Millisecond)
+	full.Disks[0].UsedBytes = 10
+	req, body = request(machine, full)
+	if _, err := service.Report(ctx, req, body); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	list, err = service.List(ctx)
+	if err != nil || len(mine(list.Open)) != 0 || len(mine(list.Fixed)) != 1 {
+		t.Fatalf("fixed: %+v %v", list, err)
+	}
+}

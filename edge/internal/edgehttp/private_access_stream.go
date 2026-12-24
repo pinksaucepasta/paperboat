@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
+	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -54,6 +55,8 @@ type PrivateAccessStreamBridgeConfig struct {
 	// zero means no limit (F21-37).
 	IdleTimeout time.Duration
 	Clock       func() time.Time
+	// Maintenance ends every stream when it goes on.
+	Maintenance *maintenance.State
 }
 
 type PrivateAccessStreamBridge struct {
@@ -65,6 +68,7 @@ type PrivateAccessStreamBridge struct {
 	openTimeout      time.Duration
 	idleTimeout      time.Duration
 	clock            func() time.Time
+	maintenance      *maintenance.State
 }
 
 func NewPrivateAccessStreamBridge(config PrivateAccessStreamBridgeConfig) (*PrivateAccessStreamBridge, error) {
@@ -86,7 +90,7 @@ func NewPrivateAccessStreamBridge(config PrivateAccessStreamBridgeConfig) (*Priv
 	if config.Clock == nil {
 		config.Clock = func() time.Time { return time.Now().UTC() }
 	}
-	return &PrivateAccessStreamBridge{onFailure: config.OnFailure, authorizer: config.Authorizer, target: config.Target, maximum: config.MaximumStreams, authorizeTimeout: config.AuthorizeTimeout, openTimeout: config.OpenTimeout, idleTimeout: config.IdleTimeout, clock: config.Clock}, nil
+	return &PrivateAccessStreamBridge{onFailure: config.OnFailure, authorizer: config.Authorizer, target: config.Target, maximum: config.MaximumStreams, authorizeTimeout: config.AuthorizeTimeout, openTimeout: config.OpenTimeout, idleTimeout: config.IdleTimeout, clock: config.Clock, maintenance: config.Maintenance}, nil
 }
 
 func (b *PrivateAccessStreamBridge) Serve(ctx context.Context, server *datacarrier.Server) error {
@@ -136,6 +140,8 @@ func (b *PrivateAccessStreamBridge) serveStream(parent context.Context, stream *
 	if stream == nil {
 		return ErrPrivateAccessStreamInvalid
 	}
+	parent, cancelParent := b.maintenance.Serving(parent)
+	defer cancelParent()
 	closeDone := make(chan struct{})
 	stopClose := context.AfterFunc(parent, func() { defer close(closeDone); _ = stream.Close() })
 	defer func() {

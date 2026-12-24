@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // Steps the daemon runs at start or in the background that report into the daemon's step tracker
@@ -32,7 +33,7 @@ const stepRecovery = "Paperboat retries this on its own. If it keeps failing, ch
 // stepRootCauses are the health items every step depends on: while one is shown, a step failing because of it
 // is not shown again (tailscale Warnable.DependsOn). It also keeps control_plane_unavailable the only item
 // during a server outage, which the updater's gate relies on (UpdateProbe.ControlPlaneUnavailableOnly).
-var stepRootCauses = []string{"control_plane_unavailable", NetworkDownCode, "authentication_required"}
+var stepRootCauses = []string{"control_plane_unavailable", maintenance.Code, NetworkDownCode, "authentication_required"}
 
 // applySteps adds one error health item per failing step, named and with its cause. A healthy daemon adds none.
 func applySteps(snapshot *localapi.Snapshot, steps *health.Registry) {

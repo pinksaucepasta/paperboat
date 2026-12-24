@@ -60,7 +60,7 @@ func installLinuxSystemTrust(ctx context.Context, trustDirectory, trustBundle st
 }
 
 func installLinuxSystemTrustAt(ctx context.Context, trustDirectory, trustBundle string, certificate *x509.Certificate, certificatePEM []byte, requiredUID uint32, run linuxTrustRunner) error {
-	path := linuxOwnedTrustPath(trustDirectory, localTrustDomain(certificate))
+	path := linuxOwnedTrustPath(trustDirectory, localRootName)
 	if err := writeLinuxSystemTrustFile(path, certificatePEM, requiredUID); err != nil {
 		return err
 	}
@@ -170,7 +170,7 @@ func removeLocalTrust(ctx context.Context, _ Config, certificatePEM []byte) erro
 	if err != nil {
 		return err
 	}
-	root := ownedRoot{suffix: localTrustDomain(certificate), pem: certificatePEM, certificate: certificate}
+	root := ownedRoot{suffix: localRootName, pem: certificatePEM, certificate: certificate}
 	return removeLinuxTrustFiles(ctx, []ownedRoot{root}, linuxSystemTrustDirectory, false, runLinuxTrust)
 }
 

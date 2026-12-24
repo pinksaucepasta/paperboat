@@ -48,12 +48,17 @@ func TestCarriersValidAgreesWithTheRowCheckOnPostgres(t *testing.T) {
 				}
 			}
 			for _, ready := range []bool{false, true} {
-				var one, set bool
-				if err := tx.QueryRowContext(f.ctx, `SELECT paperboat.runtime_carrier_valid($1,$2,$3,$4),$1 IN (SELECT paperboat.runtime_carriers_valid($2,$3,$4))`, f.route, f.node, "epoch_endpoint", ready).Scan(&one, &set); err != nil {
+				var one, set, named, other bool
+				if err := tx.QueryRowContext(f.ctx, `SELECT paperboat.runtime_carrier_valid($1,$2,$3,$4),$1 IN (SELECT paperboat.runtime_carriers_valid($2,$3,$4)),
+ $1 IN (SELECT paperboat.runtime_carriers_valid($2,$3,$4,ARRAY[$5,'another'])),$1 IN (SELECT paperboat.runtime_carriers_valid($2,$3,$4,ARRAY['another']))`,
+					f.route, f.node, "epoch_endpoint", ready, f.machine).Scan(&one, &set, &named, &other); err != nil {
 					t.Fatal(err)
 				}
 				if one != set {
 					t.Errorf("require_ready %v: the row check says %v, the set %v", ready, one, set)
+				}
+				if named != one || other {
+					t.Errorf("require_ready %v: the row check says %v, the set for its machine %v, for another machine %v", ready, one, named, other)
 				}
 				if !ready && one != step.valid {
 					t.Errorf("valid = %v, want %v", one, step.valid)

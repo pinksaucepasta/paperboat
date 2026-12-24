@@ -48,7 +48,7 @@ export function WorkspacePicker({
             <span className="min-w-0 flex-1 truncate-x font-medium trim-cap">{workspace.name}</span>
             {workspace.kind === "team" && (
               <span className={cn("text-xs trim-cap", brand ? "text-white/75" : "text-muted-foreground")}>
-                {workspace.approve_new_machines && workspace.role === "member"
+                {workspace.approve_new_machines && workspace.role !== "owner" && workspace.role !== "admin"
                   ? "Needs an owner or admin to accept"
                   : (roleLabels[workspace.role] ?? workspace.role)}
               </span>

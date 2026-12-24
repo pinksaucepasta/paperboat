@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/spf13/cobra"
 )
 
@@ -277,6 +278,11 @@ func teamInviteCommand() *cobra.Command {
 		jsonOutput, _ := c.Flags().GetBool("json")
 		if jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(invite)
+		}
+		// The invitation stands either way, so a failed look-up only costs the hint.
+		if configuration, configErr := client.ClientConfiguration(c.Context()); configErr == nil && !slices.Contains(configuration.Features, serverfeature.Mail) {
+			_, err = fmt.Fprintf(c.OutOrStdout(), "Invited %s to %s as member; invitation %s expires %s.\nThis server sends no email. Send them this link yourself: %s/team\nThey sign in with that address and accept there.\n", invite.Email, invite.TeamID, invite.InvitationID, invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00"), strings.TrimRight(configuration.ConsoleURL, "/"))
+			return err
 		}
 		if invite.Resent {
 			_, err = fmt.Fprintf(c.OutOrStdout(), "Invitation re-sent to %s; invitation %s now expires %s.\n", email, invite.InvitationID, invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00"))

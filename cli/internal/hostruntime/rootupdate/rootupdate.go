@@ -14,9 +14,9 @@
 //     either fails, it restores pb.previous, marks the version bad (never installed again automatically) and restarts.
 //     Every update (automatic, `pb update`, a supplied build) confirms through this one function.
 //
-// No caller can supply a URL or a version: the release source is the binary's own build
-// (buildinfo.ReleaseRepository) and the installed binary is the running executable. The one caller-supplied input is
-// ApplySupplied's file path (`pb update --from`, root or administrator only): the file is copied from one opened
+// Which version is installed: the one this computer's server names (server_version.go), and only when our signed list has it.
+// No caller can supply a URL: the release source is the binary's own build (buildinfo.ReleaseRepository) and the installed
+// binary is the running executable. The caller-supplied inputs are the administrator's: Join's version and ApplySupplied's file path (`pb update --from`, root or administrator only): the file is copied from one opened
 // handle, and every later check and the install use that copy. The sessions child is never stopped by an update, so
 // terminals survive; the connection drops for a few seconds.
 package rootupdate
@@ -47,6 +47,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/releaseeligibility"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/shared/clientupdate"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
@@ -62,8 +63,11 @@ const (
 	defaultStabilityPoll   = 250 * time.Millisecond
 	installWait            = 5 * time.Second // how long ConfirmOrRollback waits for Run to install the updater
 	manualTimeout          = 15 * time.Minute
-	restartDelay           = time.Second // lets the admin answer to OpUpdateNow reach the CLI before the restart
-	readyCallTimeout       = 10 * time.Second
+	// checkInterval: a check asks this computer's own server one cached answer, and the release server only when that names
+	// a newer version. It bounds how late a raised minimum is noticed.
+	checkInterval    = time.Hour
+	restartDelay     = time.Second // lets the admin answer to OpUpdateNow reach the CLI before the restart
+	readyCallTimeout = 10 * time.Second
 	// rollbackStarts: the start of a pending update at which EarlyStart restores the previous binary (the first
 	// start is the new binary's own; a second one means it stopped before ConfirmOrRollback finished).
 	rollbackStarts = 2
@@ -85,10 +89,10 @@ var (
 	ErrRestoreFailed = errors.New("the previous version could not be restored")
 )
 
-// Source discovers and fetches the signed release (TUFSource in production).
+// Source finds one version in our signed list and fetches it (TUFSource in production).
 type Source interface {
-	Resolve(context.Context) (Release, bool, error)
-	ResolveManual(context.Context) (Release, bool, error)
+	Resolve(ctx context.Context, version string) (Release, bool, error)
+	ResolveManual(ctx context.Context, version string) (Release, bool, error)
 	Fetch(context.Context, Release) (io.ReadCloser, error)
 }
 
@@ -102,6 +106,10 @@ type Deps struct {
 	Binary string
 	// MachineID is the machine's ID from the host child's identity; "" when signed out. Used for rollout cohorts.
 	MachineID func(context.Context) (string, error)
+	// Server is the server this computer is registered with (root/install.json), and AskServer reads its public update policy:
+	// the version it names and the oldest it accepts.
+	Server    func() string
+	AskServer func(ctx context.Context, server string) (clientupdate.Policy, error)
 	// Eligible reports a running, signed-in machine whose service the owner did not disable (host child running and
 	// signed in, paperboatd enabled at boot). The automatic updater acts only then (user decision 2026-12-07); nil
 	// means never. `pb update` (Now) works regardless.
@@ -122,6 +130,10 @@ type Deps struct {
 	// RestartBlocked says why Restart could not bring the new binary up (hostinstall.UpdateRestartBlocked: a disabled
 	// Windows service); an install is refused before anything changes. nil: Restart always can.
 	RestartBlocked func(context.Context) error
+
+	// Belongs reports whether this computer is registered with a server, signed in or not. An error (the host child does not
+	// answer) is not a no: Join refuses then.
+	Belongs func(context.Context) (bool, error)
 
 	// Test seams.
 	NewSource func(machineID string) (Source, error)
@@ -160,8 +172,10 @@ type Deps struct {
 type Updater struct {
 	deps      Deps
 	mu        sync.Mutex
-	available atomic.Value // string: newest signed version seen by the last check
-	scheduler atomic.Pointer[autoupdate.Scheduler]
+	available atomic.Value // string: the signed version the server names, when it is newer than the running one
+	// unavailable is why the version the server names cannot be installed (unavailable*), held what an automatic update waits for.
+	unavailable, held atomic.Value
+	scheduler         atomic.Pointer[autoupdate.Scheduler]
 	// stuckReader: a supplied-file reader the update gave up on is still blocked in its file system (snapshotSupplied).
 	stuckReader atomic.Bool
 }
@@ -243,14 +257,25 @@ func Run(ctx context.Context, deps Deps) error {
 	return updater.Run(ctx)
 }
 
-// Now is OpUpdateNow: check for the signed release now and apply it. On success paperboatd restarts (Deps.Restart)
+// Now is OpUpdateNow: go up to the version the server names. On success paperboatd restarts (Deps.Restart)
 // shortly after the answer is returned.
-func Now(ctx context.Context) (json.RawMessage, error) {
+func Now(ctx context.Context) (json.RawMessage, error) { return running(ctx, (*Updater).Now) }
+
+// ToServer is OpToServerVersion and Join OpJoinVersion (see the methods).
+func ToServer(ctx context.Context, agreed string) (json.RawMessage, error) {
+	return running(ctx, func(u *Updater, ctx context.Context) (json.RawMessage, error) { return u.ToServer(ctx, agreed) })
+}
+
+func Join(ctx context.Context, version string) (json.RawMessage, error) {
+	return running(ctx, func(u *Updater, ctx context.Context) (json.RawMessage, error) { return u.Join(ctx, version) })
+}
+
+func running(ctx context.Context, run func(*Updater, context.Context) (json.RawMessage, error)) (json.RawMessage, error) {
 	updater := current.Load()
 	if updater == nil {
 		return nil, ErrNotRunning
 	}
-	return updater.Now(ctx)
+	return run(updater, ctx)
 }
 
 // State is OpUpdateState.
@@ -358,7 +383,7 @@ func (u *Updater) Run(ctx context.Context) error {
 	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return err
 	}
-	scheduler, err := autoupdate.New(autoupdate.Config{Check: u.automaticCheck, Now: u.deps.Now, NextCheck: u.nextCheck})
+	scheduler, err := autoupdate.New(autoupdate.Config{Check: u.automaticCheck, Interval: checkInterval, RetryLimit: checkInterval, Now: u.deps.Now, NextCheck: u.nextCheck})
 	if err != nil {
 		return err
 	}
@@ -415,21 +440,42 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 	if err != nil {
 		return autoupdate.Result{}, err
 	}
+	word, err := u.askServer(ctx)
+	if err != nil {
+		return autoupdate.Result{}, err
+	}
+	if word.Version == "" || compareVersion(word.Version, version) <= 0 {
+		// Also a server that went back: this computer never goes down by itself.
+		u.forgetAvailable()
+		return autoupdate.Result{Version: version}, u.endWindow(due, "no update available", settings, version)
+	}
+	// Below the server's minimum pb updates at once, whatever the setting and the window say.
+	below, overdue := word.below(version, u.deps.Now())
 	source, err := u.deps.NewSource(machineID)
 	if err != nil {
 		return autoupdate.Result{}, err
 	}
-	release, found, err := source.Resolve(ctx)
+	resolve := source.Resolve
+	if below {
+		resolve = source.ResolveManual // no cohort delay
+	}
+	release, found, err := resolved(ctx, resolve, word.Version)
+	if reason := unavailableReason(err); reason != "" {
+		u.forgetAvailable()
+		u.unavailable.Store(reason)
+		return autoupdate.Result{Version: version}, u.endWindow(due, err.Error(), settings, version)
+	}
 	if err != nil {
 		return autoupdate.Result{}, err
 	}
-	if !found || compareVersion(release.Version, version) <= 0 {
-		u.available.Store("")
+	if !found {
+		u.forgetAvailable()
 		return autoupdate.Result{Version: version}, u.endWindow(due, "no update available", settings, version)
 	}
 	u.available.Store(release.Version)
+	u.unavailable.Store("")
 	pruneBad(release.Version)
-	if !due { // also automatic updates off: Due is never true then
+	if !due && !below { // also automatic updates off: Due is never true then
 		return autoupdate.Result{Version: version}, nil
 	}
 	if bad, err := isBad(release.Version); err != nil {
@@ -438,24 +484,35 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		u.deps.Log.Info("automatic update skipped: this version failed its health check here", "version", release.Version)
 		return autoupdate.Result{Version: version}, u.endWindow(due, "the newer version failed its health check here", settings, version)
 	}
-	if idle, reason := u.waitIdle(ctx); !idle {
-		u.record(Outcome{Result: "waiting", From: version, To: release.Version, Error: "waited " + u.deps.BusyLimit.String() + " for an open " + reason + " to end"})
-		return autoupdate.Result{Version: version, Deferred: true}, nil
+	if !overdue {
+		if idle, reason := u.waitIdle(ctx); !idle {
+			u.record(Outcome{Result: "waiting", From: version, To: release.Version, Error: "waited " + u.deps.BusyLimit.String() + " for an open " + reason + " to end"})
+			return autoupdate.Result{Version: version, Deferred: true}, nil
+		}
 	}
-	if still, err := u.windowStillDue(version); err != nil || !still {
-		return autoupdate.Result{Version: version}, err
+	if !below {
+		if still, err := u.windowStillDue(version); err != nil || !still {
+			return autoupdate.Result{Version: version}, err
+		}
 	}
 	// Checked again after the download, under settingsLock through the swap (install). The download and verify take
 	// minutes after waitIdle, so the host child is asked once more right before the swap (win-diff-3 F1b).
 	// No drain fence as pre-L9 had: work admitted between this check and the restart (about restartDelay) is not cut,
 	// because paperboatd's restart retires the old host child instead of killing it (L15 handover, fix/l15-handover:
 	// TestPaperboatdUpdaterRestartRetiresTheHostChild), so that work finishes in the old generation.
-	outcome, err := u.apply(ctx, source, release, func() (bool, error) {
+	outcome, err := u.apply(ctx, source, release, overdue, func() (bool, error) {
+		if overdue {
+			return true, nil
+		}
 		if busy, reason, err := u.deps.Busy(ctx); err == nil && busy {
 			if reason == "" {
 				reason = "session" // as waitIdle says it
 			}
+			u.held.Store(reason)
 			return false, &busyAtSwapError{reason: reason}
+		}
+		if below {
+			return true, nil
 		}
 		return u.windowStillDue(version)
 	})
@@ -474,6 +531,13 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		return autoupdate.Result{}, err
 	}
 	return autoupdate.Result{Version: outcome.To, Updated: true}, nil
+}
+
+// forgetAvailable: no newer version waits here (any more).
+func (u *Updater) forgetAvailable() {
+	u.available.Store("")
+	u.unavailable.Store("")
+	u.held.Store("")
 }
 
 // busyAtSwapError: the host child became busy while the automatic update downloaded; the window stays pending.
@@ -535,11 +599,13 @@ func (u *Updater) waitIdle(ctx context.Context) (bool, string) {
 	for {
 		busy, reason, err := u.deps.Busy(ctx)
 		if err != nil || !busy {
+			u.held.Store("")
 			return true, ""
 		}
 		if reason == "" {
 			reason = "session"
 		}
+		u.held.Store(reason)
 		if !u.deps.Now().Before(deadline) {
 			return false, reason
 		}
@@ -553,46 +619,19 @@ func (u *Updater) waitIdle(ctx context.Context) (bool, string) {
 	}
 }
 
-// Now applies the newest signed release (cohort delay bypassed, like `pb update`), without waiting for idle: the
-// user asked, and terminals survive the restart.
+// Now goes up to the version the server names (cohort delay bypassed, like `pb update`), without waiting for idle: the
+// user asked, and terminals survive the restart. It never goes down (ToServer).
 func (u *Updater) Now(ctx context.Context) (json.RawMessage, error) {
-	if err := u.deps.Supported(); err != nil {
+	ctx, cancel, source, err := u.startManual(ctx)
+	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, manualTimeout)
 	defer cancel()
-	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
-		return nil, err
-	}
-	machineID := u.machineID(ctx)
-	if machineID == "" {
-		id, err := cohortID()
-		if err != nil {
-			return nil, err
-		}
-		machineID = id
-	}
-	source, err := u.deps.NewSource(machineID)
+	word, err := u.askServer(ctx)
 	if err != nil {
 		return nil, err
 	}
-	release, found, err := source.ResolveManual(ctx)
-	if err != nil {
-		u.record(Outcome{Result: "failed", From: u.deps.Version, Error: err.Error()})
-		return nil, err
-	}
-	if !found || compareVersion(release.Version, u.deps.Version) <= 0 {
-		u.available.Store("")
-		outcome := Outcome{Result: "up_to_date", From: u.deps.Version, At: u.now()}
-		return json.Marshal(outcome)
-	}
-	u.available.Store(release.Version)
-	pruneBad(release.Version)
-	outcome, err := u.apply(ctx, source, release, nil)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(outcome)
+	return u.upTo(ctx, source, word)
 }
 
 func validRelease(release Release) error {
@@ -604,13 +643,17 @@ func validRelease(release Release) error {
 
 // candidate is a staged, fully verified binary: version is what it reports (a release version, or the label of a
 // supplied build) and sha256 is the digest of the staged bytes.
-type candidate struct{ staged, version, sha256, source string }
+// overdue: the version it replaces is refused by the server already, so open transfers do not hold the swap.
+type candidate struct {
+	staged, version, sha256, source string
+	overdue                         bool
+}
 
 // sourceSupplied marks an update installed from a file the administrator supplied.
 const sourceSupplied = "supplied"
 
 // apply installs a signed release: stage and verify the download, then install. stillDue is install's.
-func (u *Updater) apply(ctx context.Context, source Source, release Release, stillDue func() (bool, error)) (Outcome, error) {
+func (u *Updater) apply(ctx context.Context, source Source, release Release, overdue bool, stillDue func() (bool, error)) (Outcome, error) {
 	return u.install(ctx, release.Version, stillDue, func(binary string) (candidate, error) {
 		if err := validRelease(release); err != nil {
 			return candidate{}, err
@@ -623,7 +666,7 @@ func (u *Updater) apply(ctx context.Context, source Source, release Release, sti
 			os.Remove(staged)
 			return candidate{}, err
 		}
-		return candidate{staged: staged, version: release.Version, sha256: release.SHA256}, nil
+		return candidate{staged: staged, version: release.Version, sha256: release.SHA256, overdue: overdue}, nil
 	})
 }
 
@@ -710,6 +753,10 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 		}
 	}
 	abortDrain, err := DrainForSwap(ctx, u.deps.Gate, from, to, digest, func(note string) { u.deps.Log.Info(note) })
+	if next.overdue && ctx.Err() == nil && errors.Is(err, ErrGateDrainTimeout) {
+		u.deps.Log.Warn("the server no longer accepts this version; updating without waiting longer for open transfers", "reason", err)
+		err = nil
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -1114,9 +1161,10 @@ func (u *Updater) State() (json.RawMessage, error) {
 			state.NextMaintenance = settings.NextMaintenance(u.deps.Now().In(time.Local))
 		}
 	}
-	if available, ok := u.available.Load().(string); ok {
-		state.Available = available
-	}
+	state.Available, state.Held = loaded(&u.available), loaded(&u.held)
+	word, _ := keptWord(u.server())
+	state.ServerVersion = word.Version
+	state.State = u.stateWord(state, word)
 	if scheduler := u.scheduler.Load(); scheduler != nil {
 		observed := scheduler.Snapshot()
 		state.LastCheck, state.NextCheck, state.LastFailure = observed.CheckedAt, observed.NextCheckAt, observed.Failure

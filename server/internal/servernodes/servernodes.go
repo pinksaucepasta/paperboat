@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -23,6 +24,10 @@ const (
 type Node struct {
 	ID, Region, Version, Commit string
 	StartedAt                   time.Time
+	// Maintenance, when set, is what this node says about maintenance mode (maintenance.State.Mark), and MaintenanceChanged
+	// closes when that changes: the node then beats at once.
+	Maintenance        func() string
+	MaintenanceChanged func() <-chan struct{}
 }
 
 // Status is one node as any node's panel sees it.
@@ -48,14 +53,17 @@ var ErrDraining = errors.New("this server node is draining")
 // node's beat does not advance last_seen_at: the drain is then dated by the last beat before it, which is what
 // Resume measures (a node that has beaten since the drain has seen it and is shutting down).
 func Heartbeat(ctx context.Context, d *db.DB, n Node) error {
-	var state string
-	err := d.Pool().QueryRow(ctx, `INSERT INTO paperboat.control_server_nodes (id, region, version, commit, started_at, last_seen_at)
-VALUES ($1,$2,$3,$4,$5,now())
+	var state, maintenance string
+	if n.Maintenance != nil {
+		maintenance = n.Maintenance()
+	}
+	err := d.Pool().QueryRow(ctx, `INSERT INTO paperboat.control_server_nodes (id, region, version, commit, started_at, maintenance, last_seen_at)
+VALUES ($1,$2,$3,$4,$5,$6,now())
 ON CONFLICT (id) DO UPDATE SET region=excluded.region, version=excluded.version, commit=excluded.commit,
-  started_at=excluded.started_at,
+  started_at=excluded.started_at, maintenance=excluded.maintenance,
   last_seen_at=CASE WHEN control_server_nodes.state='draining' THEN control_server_nodes.last_seen_at ELSE now() END
 WHERE control_server_nodes.state <> 'removed'
-RETURNING state`, n.ID, n.Region, n.Version, n.Commit, n.StartedAt).Scan(&state)
+RETURNING state`, n.ID, n.Region, n.Version, n.Commit, n.StartedAt, maintenance).Scan(&state)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return ErrRemoved
@@ -116,6 +124,10 @@ func Run(ctx context.Context, d *db.DB, n Node, result func(error), drained func
 	defer ticker.Stop()
 	var drainOnce sync.Once
 	for {
+		var changed <-chan struct{}
+		if n.MaintenanceChanged != nil {
+			changed = n.MaintenanceChanged()
+		}
 		beat, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err := Heartbeat(beat, d, n)
 		cancel()
@@ -133,6 +145,7 @@ func Run(ctx context.Context, d *db.DB, n Node, result func(error), drained func
 		select {
 		case <-ctx.Done():
 			return
+		case <-changed:
 		case <-ticker.C:
 		}
 	}
@@ -146,8 +159,8 @@ var (
 // Drain takes a node out of the region map and its region's DNS at once (no new clients); it keeps serving
 // the connections it holds. Remove also refuses its heartbeat, so it cannot rejoin. The row is kept, so the
 // region's DNS is still reconciled (to empty) after its last node leaves; the slot can be enrolled again.
-func Drain(ctx context.Context, d *db.DB, id string) (Status, error) {
-	return setState(ctx, d, id, "draining", "active", "registered")
+func Drain(ctx context.Context, d *db.DB, actor, id string) (Status, error) {
+	return setState(ctx, d, actor, id, "node.draining", "draining", "active", "registered")
 }
 
 // ResumeWindow is how long after its last beat before the drain a node can still be resumed: its next beat is
@@ -162,12 +175,10 @@ var ErrStale = errors.New("server node already saw the drain")
 // Resume cancels a drain: the node goes back to active, so the region map and DNS list it again and its next beat
 // reports no drain. It only works in the first ResumeWindow after the drain; a node's process exits as soon as
 // a beat reports the drain, and nothing can undo that.
-func Resume(ctx context.Context, d *db.DB, id string) (Status, error) {
-	var s Status
-	err := d.Pool().QueryRow(ctx, `UPDATE paperboat.control_server_nodes SET state='active'
+func Resume(ctx context.Context, d *db.DB, actor, id string) (Status, error) {
+	s, err := change(ctx, d, actor, "node.resumed", `UPDATE paperboat.control_server_nodes SET state='active'
 WHERE id=$1 AND state='draining' AND last_seen_at > now() - make_interval(secs => $2)
-RETURNING id, region, state, coalesce(public_address, ''), version, commit, started_at, last_seen_at`, id, ResumeWindow.Seconds()).
-		Scan(&s.ID, &s.Region, &s.State, &s.PublicAddress, &s.Version, &s.Commit, &s.StartedAt, &s.LastSeenAt)
+RETURNING id, region, state, coalesce(public_address, ''), version, commit, started_at, last_seen_at`, id, ResumeWindow.Seconds())
 	if err == nil {
 		return s, nil
 	}
@@ -187,15 +198,30 @@ RETURNING id, region, state, coalesce(public_address, ''), version, commit, star
 	return Status{}, ErrState
 }
 
-func Remove(ctx context.Context, d *db.DB, id string) (Status, error) {
-	return setState(ctx, d, id, "removed", "active", "registered", "draining")
+func Remove(ctx context.Context, d *db.DB, actor, id string) (Status, error) {
+	return setState(ctx, d, actor, id, "node.removed", "removed", "active", "registered", "draining")
 }
 
-func setState(ctx context.Context, d *db.DB, id, to string, from ...string) (Status, error) {
-	var s Status
-	err := d.Pool().QueryRow(ctx, `UPDATE paperboat.control_server_nodes SET state=$2 WHERE id=$1 AND state = ANY($3)
-RETURNING id, region, state, coalesce(public_address, ''), version, commit, started_at, last_seen_at`, id, to, from).
-		Scan(&s.ID, &s.Region, &s.State, &s.PublicAddress, &s.Version, &s.Commit, &s.StartedAt, &s.LastSeenAt)
+// change runs one update of a node and writes its event with it.
+func change(ctx context.Context, d *db.DB, actor, event, update string, args ...any) (s Status, err error) {
+	err = d.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := tx.QueryRow(ctx, update, args...).
+			Scan(&s.ID, &s.Region, &s.State, &s.PublicAddress, &s.Version, &s.Commit, &s.StartedAt, &s.LastSeenAt); err != nil {
+			return err
+		}
+		return record(ctx, tx, audit.Event{ActorUserID: actor, EventType: event, ResourceID: s.ID})
+	})
+	return s, err
+}
+
+func record(ctx context.Context, tx *db.Tx, event audit.Event) error {
+	event.ActorType, event.ResourceType, event.TargetName = audit.ActorAdmin, "node", event.ResourceID
+	return audit.NewWriter(nil).WriteTx(ctx, tx, event)
+}
+
+func setState(ctx context.Context, d *db.DB, actor, id, event, to string, from ...string) (Status, error) {
+	s, err := change(ctx, d, actor, event, `UPDATE paperboat.control_server_nodes SET state=$2 WHERE id=$1 AND state = ANY($3)
+RETURNING id, region, state, coalesce(public_address, ''), version, commit, started_at, last_seen_at`, id, to, from)
 	if err == nil {
 		return s, nil
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // The tray feed's tests drive the real trayFeed with fake outside effects (trayFeedDeps) and read what it sends as the
@@ -426,9 +427,9 @@ func TestTrayFeedUnknownActionIsReportedNotIgnored(t *testing.T) {
 func TestTrayFeedUpdateRunsUpdateNowAndShowsUpdatingWhileItRuns(t *testing.T) {
 	f, fake, out := readyFeed(t)
 	f.setState(func(s *tray.State) {
-		s.Update = &tray.Update{Version: "2026.12.17.0", Available: "2026.12.18.0", Supported: true}
+		s.Update = &tray.Update{Version: "2026.12.17.0", Available: "2026.12.18.0", State: "waiting", Supported: true}
 	})
-	fake.updateState = `{"version":"2026.12.17.0","available":"2026.12.18.0","supported":true}` // what each status read after the call finds
+	fake.updateState = `{"version":"2026.12.17.0","available":"2026.12.18.0","state":"waiting","supported":true}` // what each status read after the call finds
 	started, release := make(chan struct{}), make(chan struct{})
 	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
 		if request.Op == adminapi.OpUpdateNow {
@@ -446,7 +447,7 @@ func TestTrayFeedUpdateRunsUpdateNowAndShowsUpdatingWhileItRuns(t *testing.T) {
 	}
 	close(release)
 	<-done
-	if text := out.menuText(t); strings.Contains(text, "Updating to") || !strings.Contains(text, "Update to 2026.12.18.0  <update>") {
+	if text := out.menuText(t); strings.Contains(text, "Updating to") || !strings.Contains(text, "Update waiting: 2026.12.18.0  <update>") {
 		t.Fatalf("menu after the update call returned:\n%s", text)
 	}
 	if got := fake.ops(); !slices.Equal(got, []adminapi.Op{adminapi.OpUpdateNow}) {
@@ -459,7 +460,9 @@ func TestTrayFeedUpdateRunsUpdateNowAndShowsUpdatingWhileItRuns(t *testing.T) {
 
 func TestTrayFeedAFailedUpdateStopsShowingUpdating(t *testing.T) {
 	f, fake, out := readyFeed(t)
-	f.setState(func(s *tray.State) { s.Update = &tray.Update{Available: "2026.12.18.0", Supported: true} })
+	f.setState(func(s *tray.State) {
+		s.Update = &tray.Update{Available: "2026.12.18.0", State: "waiting", Supported: true}
+	})
 	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
 		return request.Op == adminapi.OpUpdateNow, adminapi.Response{}, errors.New("download failed")
 	}
@@ -489,8 +492,10 @@ func TestTrayFeedAutoUpdateTogglesTheUpdateSettings(t *testing.T) {
 
 func TestTrayFeedARoleRefusalTurnsTheControlsOffSoTheMenuShowsStatusOnly(t *testing.T) {
 	f, fake, out := readyFeed(t)
-	f.update(func(s *tray.State) { s.Update = &tray.Update{Available: "2026.12.18.0", Supported: true} }) // sends the menu
-	fake.loginUser = "owner-account"                                                                      // the account paperboatd belongs to is not this one
+	f.update(func(s *tray.State) {
+		s.Update = &tray.Update{Available: "2026.12.18.0", State: "waiting", Supported: true}
+	}) // sends the menu
+	fake.loginUser = "owner-account" // the account paperboatd belongs to is not this one
 	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
 		if request.Op == adminapi.OpOnline {
 			return true, adminapi.Response{}, &adminapi.RoleError{Need: adminapi.RoleUser, LoginUser: "owner-account", Message: "Paperboat on this computer is used by owner-account"}
@@ -615,15 +620,26 @@ func TestTraySSHCommandSuitsWhatTheMachineListsAndSSHDomain(t *testing.T) {
 		domain  string
 		want    string
 	}{
-		"before the SSH setup":  {localapi.MachineStatus{Alias: "Build-Box"}, "", "pb ssh Build-Box"},
-		"user and port":         {localapi.MachineStatus{Alias: "Build-Box", SSHUser: "dev", SSHPort: 2222}, "pb.example.test", "ssh -p 2222 dev@build-box.pb.example.test"},
-		"default port 22":       {localapi.MachineStatus{Alias: "Box", SSHUser: "dev", SSHPort: 22}, "pb.example.test", "ssh dev@box.pb.example.test"},
-		"no port listed":        {localapi.MachineStatus{Alias: "Box", SSHUser: "dev"}, "pb.example.test", "ssh dev@box.pb.example.test"},
-		"no user listed":        {localapi.MachineStatus{Alias: "Box", SSHPort: 2200}, "pb.example.test", "ssh -p 2200 box.pb.example.test"},
-		"domain is lower-cased": {localapi.MachineStatus{Alias: "BOX"}, "PB.Example.TEST", "ssh box.pb.example.test"},
+		"before the SSH setup": {localapi.MachineStatus{Alias: "Build-Box"}, "", "pb ssh Build-Box"},
+		"user and port":        {localapi.MachineStatus{Alias: "Build-Box", SSHUser: "dev", SSHPort: 2222}, "pb.example.test", "ssh -p 2222 dev@build-box.pb.example.test"},
+		"default port 22":      {localapi.MachineStatus{Alias: "Box", SSHUser: "dev", SSHPort: 22}, "pb.example.test", "ssh dev@box.pb.example.test"},
+		"no port listed":       {localapi.MachineStatus{Alias: "Box", SSHUser: "dev"}, "pb.example.test", "ssh dev@box.pb.example.test"},
+		"no user listed":       {localapi.MachineStatus{Alias: "Box", SSHPort: 2200}, "pb.example.test", "ssh -p 2200 box.pb.example.test"},
+		"name is lower-cased":  {localapi.MachineStatus{Alias: "BOX"}, "pb.example.test", "ssh box.pb.example.test"},
 	} {
-		if got := traySSHCommand(test.machine, test.domain); got != test.want {
+		names, _ := sshnames.New(test.domain, []string{test.domain})
+		if got := traySSHCommand(test.machine, names); got != test.want {
 			t.Errorf("%s: %q, want %q", name, got, test.want)
+		}
+	}
+	names, err := sshnames.New("pb.example.test", []string{"pb.example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names = names.WithOwn("home.example.org", []string{"box"})
+	for alias, want := range map[string]string{"Box": "ssh box.home.example.org", "other": "ssh other.pb.example.test"} {
+		if got := traySSHCommand(localapi.MachineStatus{Alias: alias}, names); got != want {
+			t.Errorf("with the workspace's own domain: %q, want %q", got, want)
 		}
 	}
 }

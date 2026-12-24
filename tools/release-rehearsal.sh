@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Release rehearsal (deploy/README.md "Release deploy"): the whole deploy/release.py flow on one throwaway CircleCI machine
 # (tools/ci-job.sh job `release`; tools/circle-test.sh release). Everything is built here and gone with the job:
-# PostgreSQL, pbh built from this commit running the server as production does (`pbh install --server`, systemd, its own
+# PostgreSQL, pbh built from this commit running the server as production does (`pbh apply`, systemd, its own
 # Caddy with the internal CA, PAPERBOAT_ENV=production), three stand-in edge+relay "regions" (india, eu, us; containers
 # replaced the way pbh install replaces them) and a two-slot console. Three runs, each checked:
-#   1. the good build, with every vantage forced red once pbh routes 5% to it: release.py aborts pbh, which sends every
+#   1. the good build, with the checks forced red once pbh routes 5% to it: release.py aborts pbh, which sends every
 #      request back to the current server and stops the new one (`Paperboat-Route: next` reached the new one first)
 #   2. the good build: every step green; while pbh upgrades, `Paperboat-Route: next` reaches the new server, about 5%
 #      of new clients are placed on it, sticky by cookie; at the end the new server alone serves
@@ -12,8 +12,8 @@
 # India is a real relay+edge node: pbh from this commit in a throwaway systemd host on this machine, reached over ssh,
 # updated by release.py's own regions step (pbh install --relay-image --edge-image); EU and US are stand-ins.
 # Across all three runs a watcher asks the API every 0.2 s: every answer must be 200 (no gap at any switch).
-# Stand-ins, not production code: the regions' install command, the vantages (the API check of status_report.py --check
-# plus a broken-region flag), the WorkOS/Cloudflare/object-store secrets (never called here) and the console slot swap
+# Stand-ins, not production code: the regions' install command, the direct checks (the API check of status_report.py --check
+# plus a broken-region flag; its nodes are not in the database, so deploy/direct_checks.py itself runs only in its own test), the WorkOS/Cloudflare/object-store secrets (never called here) and the console slot swap
 # (the same swap-then-check-then-fall-back as tools/console-prod.sh, which needs the GitHub console build and a real host).
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,7 +27,7 @@ proxy_image="caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5
 
 step "images (server from $commit) and pbh"
 build_server() { docker build -q -t "$1" --build-arg PAPERBOAT_VERSION="$2" --build-arg PAPERBOAT_COMMIT="$commit" \
-  -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
+  --build-arg PAPERBOAT_DEFAULT_RELEASE_BASE_URL="https://get.$domain" -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
 build_server paperboat-server:new 2026.01.01.2
 build_server paperboat-server:current 2026.01.01.1 # its own version, so an answer names the server that gave it
 for role in relay edge; do # the real images: India runs them under pbh; the stand-in regions only need the labels
@@ -37,12 +37,21 @@ for role in relay edge; do # the real images: India runs them under pbh; the sta
     "$role" "$(printf '0%.0s' {1..40})" | docker build -q -t "rehearsal-$role:old" - >/dev/null
 done
 gobin=$("$repo/tools/go-ensure.sh"); export PATH=$gobin:$PATH GOTOOLCHAIN=local
+# The current server comes the way a release's does: from a registry, by the digest in the image list beside pbh.
+docker run -d --name rh-registry -p 127.0.0.1:5000:5000 registry:2 >/dev/null
+current=127.0.0.1:5000/paperboat-server:current
+docker tag paperboat-server:current "$current"
+for _ in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:5000/v2/ 2>/dev/null && break; sleep 1; done
+docker push -q "$current" >/dev/null
+current_digest=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$current" | sed -n 's#^127.0.0.1:5000/.*@##p' | head -n1)
+[[ "$current_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "the registry gave no digest: $current_digest"
+printf '{"version":"2026.01.01.1","images":{"server":"%s@%s","caddy":"%s"}}\n' "$current" "$current_digest" "$proxy_image" > /tmp/images.json
 (cd "$repo/helper" && CGO_ENABLED=0 go build -trimpath -o /tmp/pbh -ldflags "-X main.version=2026.01.01.1 -X main.commit=$commit \
-  -X main.defaultServerImage=paperboat-server:current -X main.defaultProxyImage=$proxy_image \
   -X main.defaultAddressURL=https://$api/selfhost/address -X main.defaultReleaseURL=https://get.$domain/tuf" ./cmd/pbh)
 sudo install -D -m 0755 /tmp/pbh /usr/local/lib/paperboat-selfhost/pbh && sudo install -m 0755 /tmp/pbh /usr/local/bin/pbh
+sudo install -m 0644 /tmp/images.json /usr/local/lib/paperboat-selfhost/images.json
 
-step "stack: PostgreSQL, then pbh install --server"
+step "stack: PostgreSQL, then pbh apply"
 rm -rf "$work"; mkdir -p "$work"/{secrets,probe,console}; chmod 700 "$work"; cd "$work"
 cp "$repo"/tools/probe/status_report.py probe/
 pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
@@ -56,6 +65,7 @@ command -v psql >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y
 printf '127.0.0.1 %s get.%s\n' "$api" "$domain" | sudo tee -a /etc/hosts >/dev/null
 # The server's one settings file: plain settings, secrets inline and as NAME_FILE (pbh copies them owner-only).
 cat > server.env <<EOF
+PAPERBOAT_PARTS=server
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_OPERATOR_EMAIL=ops@$domain
 PAPERBOAT_DATABASE_DSN_FILE=$work/secrets/db
@@ -70,11 +80,12 @@ PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true
 PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=$work/secrets/access
 PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=$work/secrets/secret
 EOF
-chmod 600 server.env
-sudo pbh install --server --env-file "$work/server.env" --tls internal || fail "pbh install --server"
+sudo install -D -m 0600 server.env /etc/paperboat/paperboat.env && rm server.env
+sudo pbh apply --tls internal || fail "pbh apply"
 sudo cp "$pbh_state/server/internal-ca.crt" /usr/local/share/ca-certificates/release-rehearsal.crt && sudo update-ca-certificates >/dev/null
 version() { curl -fsS "$@" "https://$api/v1/server-version" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["version"])'; }
 [ "$(version)" = 2026.01.01.1 ] || fail "the current server does not answer through pbh's Caddy"
+sudo grep -qF "\"$current@$current_digest\"" "$pbh_state/server.json" || fail "pbh did not run the server its image list names by digest"
 ( while [ ! -e "$work/watch-stop" ]; do curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 "https://$api/v1/server-version"; sleep 0.2; done > "$work/watch.txt" ) &
 watcher=$!
 
@@ -103,18 +114,16 @@ cat > probe/status.json <<EOF
  "net_urls": ["https://$api/healthz", "https://$api/readyz"],
  "checks": [{"unit": "api", "kind": "http", "url": "https://$api/readyz"}]}
 EOF
-cat > vantage.sh <<EOF
+cat > checks.sh <<EOF
 #!/bin/sh
-# vantage <self>: the API checks, and no other region broken
-self=\$1; shift
-(cd $work/probe && STATUS_PROBE_CONFIG=status.json python3 status_report.py --check "\$@") || exit 1
-for f in $work/broken-*; do [ -e "\$f" ] && [ "\$f" != "$work/broken-\$self" ] && { echo "\$f"; exit 1; }; done
-[ "\$self" = india ] || ssh rh-india 'systemctl is-active --quiet paperboat-selfhost.service' || { echo "india: pbh is not active"; exit 1; }
-exit 0
+# the API checks, no region broken, and India's pbh running
+(cd $work/probe && STATUS_PROBE_CONFIG=status.json python3 status_report.py --check) || exit 1
+for f in $work/broken-*; do [ -e "\$f" ] && { echo "\$f"; exit 1; }; done
+ssh rh-india 'systemctl is-active --quiet paperboat-selfhost.service' || { echo "india: pbh is not active"; exit 1; }
 EOF
 cat > region.sh <<EOF
 #!/bin/sh
-# region <name> <relay> <edge>: replaces the region's containers; break-<name> makes its new version break the others' view
+# region <name> <relay> <edge>: replaces the region's containers; break-<name> makes its new version break the checks
 set -eu
 r=\$1; relay=\$2; edge=\$3
 [ "\$r" = india ] && exec ssh rh-india "pbh install --relay-image \$relay --edge-image \$edge" # the real node
@@ -139,7 +148,7 @@ cat > pgbackrest.sh <<'EOF'
 #!/bin/sh
 case "$*" in *info*) printf '[{"status":{"code":0,"message":"ok"},"backup":[{"timestamp":{"stop":%s}}]}]\n' "$(date +%s)" ;; esac
 EOF
-chmod +x vantage.sh region.sh console.sh pgbackrest.sh
+chmod +x checks.sh region.sh console.sh pgbackrest.sh
 mkdir -p console/a && echo previous > console/a/index.html && echo a > console/slot && ./console.sh previous >/dev/null
 for r in eu us; do ./region.sh $r rehearsal-relay:old rehearsal-edge:old; done
 
@@ -154,10 +163,10 @@ cfg = {"require_main": False, "server_host": "local", "directory": work, "api_ho
        "pgbackrest": f"{work}/pgbackrest.sh",
        "sql": "docker exec -i rh-postgres psql -U paperboat -XAt -d paperboat",
        "console": f"{work}/console.sh {{commit}}", "upgrade_steps": "5,50", "upgrade_hold_seconds": 40,
-       "canary_machines": [], "region_seconds": 20, "settle_seconds": 20, "interval": 10, "state_dir": f"{work}/release-state",
-       "vantages": [{"name": n, "host": "local", "check": f"{work}/vantage.sh {n}"} for n in ("india", "eu", "us")],
-       "regions": [{"name": "india", "host": "rh-india", "vantage": "india", "revision": "sudo -n " + revision, "images": india}] +
-                  [{"name": n, "host": "local", "vantage": n, "revision": revision,
+       "region_seconds": 20, "interval": 10, "state_dir": f"{work}/release-state",
+       "checks": f"{work}/checks.sh",
+       "regions": [{"name": "india", "host": "rh-india", "revision": "sudo -n " + revision, "images": india}] +
+                  [{"name": n, "host": "local", "revision": revision,
                     "images": f"docker ps -a --filter name=rh-{n}- --format '{{{{.Names}}}} {{{{.Image}}}}'",
                     "install": f"{work}/region.sh {n} {{relay}} {{edge}}"} for n in ("eu", "us")]}
 open(f"{work}/release.json", "w").write(json.dumps(cfg, indent=1))
@@ -166,8 +175,8 @@ EOF
 release() { # release <log> <server image>: exit status of deploy/release.py
   local rc=0
   python3 -u "$repo/deploy/release.py" --config release.json --commit "$commit" --server-image "$2" \
-    --relay-image rehearsal-relay:new --edge-image rehearsal-edge:new --pb-dir /nonexistent 2>&1 | grep -v 'rotated json files' | tee "$1" || true
-  rc=$(python3 -c "import json,sys; s=json.load(open('release-state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==6 else 1)")
+    --relay-image rehearsal-relay:new --edge-image rehearsal-edge:new 2>&1 | grep -v 'rotated json files' | tee "$1" || true
+  rc=$(python3 -c "import json,sys; s=json.load(open('release-state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==5 else 1)")
   return "$rc"
 }
 image_of() { docker ps -a --filter "name=^$1\$" --format '{{.Image}}'; }
@@ -179,7 +188,7 @@ split() { for _ in $(seq 900); do sudo grep -q 'lb_policy cookie' "$pbh_state/se
 servers() { docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | grep -- '-server-' | sort || true; }
 steps() { python3 -c "import json; print(json.dumps(json.load(open('release-state/$commit.json'))['steps']))"; }
 
-step "run 1: every vantage red during the 5% step, rolled back"
+step "run 1: the checks red during the 5% step, rolled back"
 ( split; for _ in $(seq 10); do version -H 'Paperboat-Route: next'; done > next-red.txt; touch broken-server ) &
 breaker=$!
 release run-red.log paperboat-server:new && fail "a red check passed"
@@ -187,8 +196,8 @@ wait $breaker || true; rm -f broken-server
 steps | grep -q '"server": "red: .*rolled back"' || fail "run 1 did not stop at server with a rollback: $(steps)"
 grep -qx 2026.01.01.2 next-red.txt || fail "run 1: Paperboat-Route: next did not reach the new server: $(sort next-red.txt | uniq -c)"
 grep -q 'update --abort\|stopped by pbh update --abort' run-red.log || fail "run 1: pbh was not asked to stop"
-[ "$(serving)" = paperboat-server:current ] || fail "run 1 left $(serving) serving"
-[ "$(servers | wc -l)" = 1 ] && servers | grep -q ' paperboat-server:current$' || fail "run 1 left these servers: $(servers)"
+[ "$(serving)" = "$current" ] || fail "run 1 left $(serving) serving"
+[ "$(servers | wc -l)" = 1 ] && servers | grep -qF " $current" || fail "run 1 left these servers: $(servers)"
 sudo grep -q lb_policy "$pbh_state/server/Caddyfile" && fail "run 1 left an upgrade route"
 [ "$(version)" = 2026.01.01.1 ] || fail "run 1: the current server does not answer"
 grep -q 'paperboat-backup restore' run-red.log || fail "run 1 did not print the restore advice"

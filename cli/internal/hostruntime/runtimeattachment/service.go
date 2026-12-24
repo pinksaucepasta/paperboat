@@ -52,6 +52,8 @@ type Config struct {
 	// Wake makes the next poll tick run an attachment round at once: a preview or private route changed (their
 	// machine events). Without it a healthy carrier asks again only every healthyRecheck.
 	Wake <-chan struct{}
+	// EdgesChanged says that Paperboat's edges changed: a round follows within edgesChangedSpread.
+	EdgesChanged <-chan struct{}
 }
 
 type Service struct {
@@ -176,6 +178,7 @@ type admission struct {
 	Schema         string                    `json:"schema"`
 	Binding        binding                   `json:"binding"`
 	EdgeEndpoints  []string                  `json:"edge_endpoints"`
+	EdgeAddress    string                    `json:"edge_address,omitempty"`
 	Hostname       string                    `json:"hostname"`
 	RouteKind      string                    `json:"route_kind"`
 	ExpiresAt      time.Time                 `json:"expires_at"`
@@ -195,6 +198,7 @@ type admissionBinding struct {
 	Schema        string    `json:"schema"`
 	Binding       binding   `json:"binding"`
 	EdgeEndpoints []string  `json:"edge_endpoints"`
+	EdgeAddress   string    `json:"edge_address,omitempty"`
 	Hostname      string    `json:"hostname"`
 	RouteKind     string    `json:"route_kind"`
 	ExpiresAt     time.Time `json:"expires_at"`
@@ -434,12 +438,17 @@ func (s *Service) run(ctx context.Context) {
 			pacer.wake()
 		default:
 		}
+		select {
+		case <-s.config.EdgesChanged:
+			pacer.within(time.Now(), edgesChangedSpread)
+		default:
+		}
 		if s.leaving.Load() || !pacer.due(time.Now(), carrierLost(lives, publisherKey)) {
 			return nil
 		}
 		checkCtx, cancelCheck := context.WithTimeout(ctx, attachmentCheckTimeout)
 		defer cancelCheck()
-		wantedCount := 0
+		var wanted map[string]bool // the carriers the server lists
 		response, err := s.fetch(checkCtx, "", "")
 		var probeErr error
 		if err == nil && len(response.EdgeCandidates) != 0 && (s.lastProbe.IsZero() || time.Since(s.lastProbe) >= 30*time.Second) {
@@ -490,12 +499,11 @@ func (s *Service) run(ctx context.Context) {
 			s.answeredOnce.Do(func() { close(s.answered) })
 			ordered := response.carriers()
 			noTerminalEdge = response.TerminalEdgeNodeIDs != nil && len(response.TerminalEdgeNodeIDs) == 0
-			wanted := make(map[string]bool, len(ordered))
+			wanted = make(map[string]bool, len(ordered))
 			for _, admission := range ordered {
 				key := carrierKey(admission)
 				wanted[key] = true
 			}
-			wantedCount = len(wanted)
 			for key, item := range lives {
 				if carrierRetired(item.active.Pool().State() == connector.DataCarrierPoolReady, wanted[key], len(lives)) {
 					diagnosticlog.TryInfo("runtime carrier retired", "wanted", wanted[key], "pool_state", string(item.active.Pool().State()))
@@ -609,7 +617,7 @@ func (s *Service) run(ctx context.Context) {
 			refusedSince = time.Time{}
 		}
 		switch now := time.Now(); {
-		case err == nil && wantedCount > 0 && len(lives) == wantedCount && carriersReady(lives, publisherKey, noTerminalEdge):
+		case err == nil && len(lives) <= maxHeldCarriers && holdsAll(lives, wanted) && carriersReady(lives, publisherKey, noTerminalEdge):
 			pacer.healthy(now, now.Add(serverclock.Until(expiresAt)))
 		case !answered || anyDraining(lives): // a draining edge's replacement may be listed any second
 			pacer.unhealthy(time.Time{})
@@ -631,6 +639,17 @@ func (s *Service) run(ctx context.Context) {
 	})
 	defer stopPoll()
 	<-ctx.Done()
+}
+
+// holdsAll reports whether every listed carrier is up. One the server no longer lists (its edge finishes the open streams
+// after a move) is not waited for: counted, it kept a healthy machine asking every few seconds until the drain ended.
+func holdsAll(lives map[string]*live, wanted map[string]bool) bool {
+	for key := range wanted {
+		if lives[key] == nil {
+			return false
+		}
+	}
+	return len(wanted) != 0
 }
 
 // carriersReady reports whether every connected carrier is ready and one of them publishes from a
@@ -827,7 +846,7 @@ func (s *Service) post(ctx context.Context, endpointPath, op string, request any
 }
 
 func (a admission) primary() admissionBinding {
-	return admissionBinding{Schema: a.Schema, Binding: a.Binding, EdgeEndpoints: a.EdgeEndpoints, Hostname: a.Hostname, RouteKind: a.RouteKind, ExpiresAt: a.ExpiresAt}
+	return admissionBinding{Schema: a.Schema, Binding: a.Binding, EdgeEndpoints: a.EdgeEndpoints, EdgeAddress: a.EdgeAddress, Hostname: a.Hostname, RouteKind: a.RouteKind, ExpiresAt: a.ExpiresAt}
 }
 
 // carriers is every carrier the server admitted: the primary, the backup, then the rest.
@@ -851,7 +870,7 @@ func carrierKey(a admissionBinding) string {
 
 func (s *Service) connect(ctx context.Context, a admissionBinding, key string, terminal bool) (*live, error) {
 	b := a.Binding
-	carrier, err := s.sessions.AcquireRuntimeCarrier(ctx, preview.RuntimeCarrierAdmission{AccountID: b.AccountID, MachineID: b.HostID, MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, TunnelID: b.TunnelID, ConnectorID: b.ConnectorID, SessionID: b.SessionID, ProcessGeneration: b.ProcessGeneration, ConfigGeneration: b.ConfigGeneration, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch, EdgeCarrierServerSPKISHA256: b.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: b.EdgeCarrierServerCertificateChainPEM, EdgeEndpoints: a.EdgeEndpoints, ExpiresAt: a.ExpiresAt})
+	carrier, err := s.sessions.AcquireRuntimeCarrier(ctx, preview.RuntimeCarrierAdmission{AccountID: b.AccountID, MachineID: b.HostID, MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, TunnelID: b.TunnelID, ConnectorID: b.ConnectorID, SessionID: b.SessionID, ProcessGeneration: b.ProcessGeneration, ConfigGeneration: b.ConfigGeneration, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch, EdgeCarrierServerSPKISHA256: b.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: b.EdgeCarrierServerCertificateChainPEM, EdgeEndpoints: a.EdgeEndpoints, EdgeAddress: a.EdgeAddress, ExpiresAt: a.ExpiresAt})
 	if err != nil {
 		return nil, carrierFailure(err)
 	}

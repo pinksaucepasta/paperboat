@@ -131,6 +131,7 @@ func tunnelEdgeRouteJSON(row dbsqlc.ListTunnelEdgeRouteAssignmentsForNodeV1Row) 
 		"protocol":                     row.Protocol,
 		"public_tcp_listener_id":       nullableTunnelEdgeText(row.PublicTcpListenerID),
 		"public_tcp_port":              nullableTunnelEdgeInt32(row.PublicTcpPort),
+		"entry":                        row.Entry,
 		"origin_scheme":                row.OriginScheme,
 		"preserve_host":                row.PreserveHost,
 		"host_override":                nullableTunnelEdgeText(row.HostOverride),

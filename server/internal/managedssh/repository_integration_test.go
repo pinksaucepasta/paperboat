@@ -126,7 +126,7 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 		states string
 	}{{0, "active,pending"}, {time.Minute, "active,pending"}, {CAPropagation, "retiring,active"}, {CAPropagation + time.Minute, "retiring,active"}, {CAPropagation + testCertificates.Validity + time.Minute, "active"}, {CAPropagation + testCertificates.Validity + 2*time.Minute, "active,pending"}}
 	for _, step := range steps {
-		cas, err := service.RotateUserCA(ctx, userA, now.Add(step.at))
+		cas, err := service.RotateUserCA(ctx, "", userA, now.Add(step.at))
 		states := make([]string, len(cas))
 		for index, ca := range cas {
 			states[index] = ca.State
@@ -134,6 +134,10 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 		if err != nil || strings.Join(states, ",") != step.states {
 			t.Fatalf("rotation at +%s: states=%v error=%v", step.at, states, err)
 		}
+	}
+	var told int64
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic='machine_access'`, userA).Scan(&told); err != nil || told < 4 {
+		t.Fatalf("the owner's machines were told of %d of 4 rotation steps: %v", told, err)
 	}
 	rotated, err := service.TrustedUserCAs(ctx, UserCAsRequest{ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 1, Now: now})
 	if err != nil || len(rotated.Keys) != 2 || slices.Contains(rotated.Keys, trusted[0]) || rotated.Version <= set.Version {

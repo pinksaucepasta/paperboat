@@ -2,7 +2,7 @@
 .TH "PB-PREVIEW-STOP" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-preview-stop - Stop a temporary preview
+pb-preview-stop - Stop a temporary tunnel
 
 
 .SH SYNOPSIS
@@ -10,8 +10,8 @@ pb-preview-stop - Stop a temporary preview
 
 
 .SH DESCRIPTION
-Stop one temporary preview, selected by its ID or name, and withdraw its published access. Other
-previews and durable tunnels are not affected. The command prints the stopped preview, or with
+Stop one temporary tunnel, selected by its ID or name: its address stops answering. Other
+tunnels are not affected. The command prints the stopped tunnel, or with
 --json the stopped resource. pb preview delete does the same.
 
 .PP
@@ -24,7 +24,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--json\fP[=false]
-	print the stopped canonical preview resource as JSON
+	print the stopped tunnel as JSON
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS

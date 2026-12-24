@@ -175,3 +175,17 @@ func TestIncludedTrafficOnOwnEdgesAndWithoutAnAmount(t *testing.T) {
 		}
 	}
 }
+
+// A server without billing shows the traffic and says nothing about an included amount.
+func TestUsageWithoutBillingSaysNothingAboutIt(t *testing.T) {
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/usage" {
+			_, _ = io.WriteString(w, usageAnswer)
+			return
+		}
+		refuse(w, http.StatusNotFound, "not_on_this_server")
+	})
+	if reply := usageOf(t, c); reply.Included != nil || reply.IncludedError != "" || reply.Traffic == nil {
+		t.Fatalf("no billing = %+v", reply)
+	}
+}

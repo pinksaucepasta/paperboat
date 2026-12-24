@@ -4,12 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"regexp"
 	"slices"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // PLAN F21-13 (#16): a signed machine or helper proof with a nonce is used once. The nonce is
@@ -19,7 +18,9 @@ import (
 // idempotency store answers it), but the same proof with another key or none is a replay. The proof
 // does not sign the key, so letting any key skip the reservation let a captured proof be replayed.
 // A proof without a nonce is refused. Every verifier of a machine or helper proof uses this one
-// implementation (controlplane and the machine-control renewal).
+// implementation (controlplane and the machine-control renewal). The table is unlogged (migration 744): a database crash
+// empties it, and proof_nonces_since with it, so proofs signed before the crash are refused instead of accepted twice. A
+// proof from a clock that runs ahead can look newer than the crash; refusing those too would refuse every machine for a minute.
 
 type idempotencyKeyCtx struct{}
 
@@ -30,9 +31,13 @@ func WithResendableRequest(ctx context.Context, idempotencyKey string) context.C
 
 var proofNoncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
 
+// ErrProofBeforeRecord refuses a proof signed before the used nonces are known (a database crash forgot them). It is no
+// rejection of the signer: callers answer 503 as for any other database failure, and the retry carries a new proof.
+var ErrProofBeforeRecord = errors.New("signed proof is older than the record of used proofs; send the request again")
+
 // ReserveProofNonce records signer's nonce until expires. It reports false for a missing or malformed nonce
 // or one seen before (a replay), unless the earlier use carried the same Idempotency-Key.
-func (d *DB) ReserveProofNonce(ctx context.Context, signer, nonce, method string, expires time.Time) (bool, error) {
+func (d *DB) ReserveProofNonce(ctx context.Context, signer, nonce, method string, issued, expires time.Time) (bool, error) {
 	if nonce == "" {
 		return false, nil
 	}
@@ -53,14 +58,17 @@ func (d *DB) ReserveProofNonce(ctx context.Context, signer, nonce, method string
 		// rows are one statement: every signed request of every machine waited for two commits.
 		values = []string{nonce + "#" + hex.EncodeToString(sum[:]), nonce}
 	}
-	rows, err := d.pool.Query(ctx, `INSERT INTO paperboat.proof_nonces(signer,nonce,expires_at) SELECT $1,v,$3 FROM unnest($2::text[]) WITH ORDINALITY AS u(v,n) ORDER BY n
- ON CONFLICT DO NOTHING RETURNING nonce`, signer, values, expires)
-	if err != nil {
+	var known bool
+	var inserted []string
+	if err := d.pool.QueryRow(ctx, `WITH record AS (SELECT since FROM paperboat.proof_nonces_since),
+ started AS (INSERT INTO paperboat.proof_nonces_since(only_row,since) SELECT true,now() WHERE NOT EXISTS(SELECT 1 FROM record) ON CONFLICT DO NOTHING),
+ used AS (INSERT INTO paperboat.proof_nonces(signer,nonce,expires_at) SELECT $1,v,$3 FROM unnest($2::text[]) WITH ORDINALITY AS u(v,n) WHERE $4>=(SELECT since FROM record) ORDER BY n
+ ON CONFLICT DO NOTHING RETURNING nonce)
+ SELECT coalesce($4::timestamptz>=(SELECT since FROM record),false),ARRAY(SELECT nonce FROM used)`, signer, values, expires, issued).Scan(&known, &inserted); err != nil {
 		return false, err
 	}
-	inserted, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return false, err
+	if !known {
+		return false, ErrProofBeforeRecord
 	}
 	firstUse := slices.Contains(inserted, nonce)
 	keySeenBefore := key != "" && !slices.Contains(inserted, values[0])

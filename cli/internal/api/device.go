@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -118,15 +119,28 @@ func publicCallOptions(hc *http.Client) clientapi.CallOptions {
 				versionErr := &ErrIncompatibleVersion{Required: safeRequiredProtocol(required), Message: apiErrorMessage("incompatible_client_version", resp.StatusCode)}
 				return &clientapi.CallFailure{Message: versionErr.Error(), Err: errors.Join(versionErr, cause)}
 			}
-			return &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: apiErrorMessageFor(env.Error.Code, resp.StatusCode, env.Error.Details), ServerMessage: BoundedServerMessage(env.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, env.Error.SupportReference, requestSupportReference), Details: env.Error.Details, RetryAfter: retryAfter(resp.Header), cause: cause}
+			return &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: apiErrorMessageFor(env.Error.Code, resp.StatusCode, env.Error.Details), ServerMessage: BoundedServerMessage(env.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, env.Error.SupportReference, requestSupportReference), Details: env.Error.Details, RetryAfter: retryAfter(resp.Header), Needed: neededPath(resp.Request.URL.Path), cause: cause}
 		},
 	}
 	return options
 }
 
+// DeviceLoginWait is how long the server may hold a sign-in poll while the approval is pending: it answers the
+// approval at once. It stays below the sign-in client's 15 s timeout.
+const DeviceLoginWait = 10 * time.Second
+
+// DeviceLoginDelay is the wait before the next sign-in poll after one that took this long: none after a held poll
+// longer than the server's interval, so an approval is never left waiting between two polls.
+func DeviceLoginDelay(interval, took time.Duration) time.Duration {
+	if took < DeviceLoginWait {
+		return interval
+	}
+	return max(0, interval-took)
+}
+
 func PollDeviceLogin(ctx context.Context, baseURL, deviceCode string, hc *http.Client) (out clientapi.TokenSet, err error) {
 	err = retryBusy(ctx, func() error {
-		return publicCall(ctx, baseURL, "/v1/auth/device/token", map[string]string{"client_id": ClientID, "device_code": deviceCode}, "", &out, hc)
+		return publicCall(ctx, baseURL, "/v1/auth/device/token", map[string]any{"client_id": ClientID, "device_code": deviceCode, "wait_seconds": int(DeviceLoginWait / time.Second)}, "", &out, hc)
 	})
 	return
 }

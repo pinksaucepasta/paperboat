@@ -39,6 +39,11 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	extension, err := filepath.Glob("../../ee/routes/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, extension...)
 	var lines []string
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
@@ -98,8 +103,12 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 			continue
 		}
 		for method := range methods {
-			if operations[method] == nil {
+			operation, _ := operations[method].(map[string]any)
+			if operation == nil {
 				t.Errorf("openapi missing registered operation %s %s", strings.ToUpper(method), path)
+			}
+			if operation["x-planned"] != nil {
+				t.Errorf("%s %s is registered: delete its x-planned from docs/openapi.json", strings.ToUpper(method), path)
 			}
 		}
 	}
@@ -142,26 +151,33 @@ func TestEveryOpenAPIPathHasARoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	var source strings.Builder
-	for _, root := range []string{"..", "../../cmd"} {
-		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return err
-			}
-			data, err := os.ReadFile(path)
-			source.Write(data)
+	err = filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
+		data, err := os.ReadFile(path)
+		source.Write(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	code := source.String()
-	for path := range doc.Paths {
+	for path, item := range doc.Paths {
+		if planned(item) {
+			continue
+		}
 		parent := path[:strings.LastIndex(path, "/")]
 		if !strings.Contains(code, path) && !strings.Contains(code, parent+`/"+`) {
 			t.Errorf("openapi documents %s but no server code registers it; delete it from docs/openapi.json or add the route", path)
 		}
 	}
+}
+
+// planned reports a documented path that no code serves yet: x-planned names the work that brings it, so that the pages can be
+// written against it now. The server answers it like any endpoint it lacks (NotOnThisServer).
+func planned(item json.RawMessage) bool {
+	return bytes.Contains(item, []byte(`"x-planned"`))
 }
 
 func rejectDuplicateJSONKeys(raw []byte) error {
@@ -331,6 +347,7 @@ func TestOpenAPIFreezesPreviewTunnelV1Endpoints(t *testing.T) {
 		"/v1/previews/{preview_id}/readiness":   {"post"},
 		"/v1/previews/{preview_id}/events":      {"get"},
 		"/v1/tunnels":                           {"get", "post"},
+		"/v1/publications":                      {"get"},
 		"/v1/tunnels/{tunnel_id}":               {"get", "patch", "delete"},
 		"/v1/tunnels/{tunnel_id}/pause":         {"post"},
 		"/v1/tunnels/{tunnel_id}/resume":        {"post"},
@@ -823,8 +840,6 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/previews":                                                 {"get"},
 		"/v1/previews/{preview_id}":                                    {"delete"},
 		"/v1/admin/mint/signing-keys/{key_id}/revoke":                  {"post"},
-		"/v1/admin/edge/usage-keys":                                    {"post"},
-		"/v1/admin/edge/usage-keys/{key_id}/revoke":                    {"post"},
 		"/v1/admin/control-operations/{operation_id}/recover":          {"post"},
 		"/v1/admin/transactional-mails/{mail_id}/redrive":              {"post"},
 		"/v1/admin/billing/workspace-operations/{operation_id}/retire": {"post"},

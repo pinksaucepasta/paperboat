@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -21,6 +22,27 @@ type UpdateRequest struct {
 	ID            string `json:"id"`
 	TargetVersion string `json:"target_version"`
 	State         string `json:"state"`
+}
+
+// ServerRun is what a workspace's own server is to run now, and whether pbh still has to do its part of a port check.
+type ServerRun struct {
+	Tunnels    bool `json:"tunnels"`
+	Relay      bool `json:"relay"`
+	CheckPorts bool `json:"check_ports"`
+}
+
+// NodeCheck answers a check-in: the update to run, if any, and what to run (nil on a machine Paperboat runs).
+type NodeCheck struct {
+	Update *UpdateRequest `json:"update"`
+	Run    *ServerRun     `json:"run"`
+}
+
+// PortReport is pbh's part of a port check: whether a test connection from outside reached the range of public ports ("open",
+// "closed", empty when it could not be tried), and the host firewall that lacks pbh's rules.
+type PortReport struct {
+	TCPRange string `json:"tcp_range"`
+	UDPRange string `json:"udp_range"`
+	Firewall string `json:"firewall"`
 }
 
 // ErrUpdateRequired means this pbh is below its update floor (HTTP 426); the ResponseError's Message says why and how to update.
@@ -46,27 +68,48 @@ func OpenUpdateNode(dir string) (*UpdateNode, error) {
 	return nil, fmt.Errorf("no claimed component to check updates with: %w", lastErr)
 }
 
-// ControlURL is the server this node is registered with; it also serves releases and their signed metadata.
+// ControlURL is the server this node is registered with.
 func (u *UpdateNode) ControlURL() string { return strings.TrimRight(u.node.url, "/") }
 
-// DownloadClient trusts the same server as the node, with a timeout for a whole bundle.
-func (u *UpdateNode) DownloadClient() *http.Client {
-	return &http.Client{Transport: u.node.http.Transport, Timeout: 10 * time.Minute, CheckRedirect: u.node.http.CheckRedirect}
-}
-
-// Check reports this pbh's version and returns the update to run, if any. It is called once a minute for as long as
-// pbh runs, so each call is its own request under its own support reference: the server stores few occurrences per
-// reference, and one process-long reference would stop being stored after a few failures.
-func (u *UpdateNode) Check(ctx context.Context, version string) (*UpdateRequest, error) {
-	ctx = reporting.WithSupportReference(ctx, reporting.Reference())
+// ServerVersion is the release the node's server runs.
+func (u *UpdateNode) ServerVersion(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.ControlURL()+"/v1/server-version", nil)
+	if err != nil {
+		return "", err
+	}
+	response, err := u.node.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", ResponseError{Step: "ask for the server's version", Status: response.StatusCode}
+	}
 	var out struct {
 		Data struct {
-			Update *UpdateRequest `json:"update"`
+			Version string `json:"version"`
 		} `json:"data"`
 	}
-	status, body, reference, err := u.post(ctx, "/v1/selfhost/update/check", map[string]string{"version": version})
+	if err := json.NewDecoder(io.LimitReader(response.Body, 16<<10)).Decode(&out); err != nil {
+		return "", errors.New("the server's version answer is invalid")
+	}
+	return out.Data.Version, nil
+}
+
+// Check reports this pbh's version, and on a machine Paperboat runs its usage, and returns what the server wants of it. It is called once a minute for as long as
+// pbh runs, so each call is its own request under its own support reference: the server stores few occurrences per
+// reference, and one process-long reference would stop being stored after a few failures.
+func (u *UpdateNode) Check(ctx context.Context, version string, usage *nodemetrics.HostUsage) (NodeCheck, error) {
+	ctx = reporting.WithSupportReference(ctx, reporting.Reference())
+	var out struct {
+		Data NodeCheck `json:"data"`
+	}
+	status, body, reference, err := u.post(ctx, "/v1/selfhost/update/check", struct {
+		Version string                 `json:"version"`
+		Usage   *nodemetrics.HostUsage `json:"usage,omitempty"`
+	}{version, usage})
 	if err != nil {
-		return nil, err
+		return NodeCheck{}, err
 	}
 	switch {
 	case status == http.StatusUpgradeRequired:
@@ -79,14 +122,14 @@ func (u *UpdateNode) Check(ctx context.Context, version string) (*UpdateRequest,
 		if refusal.Error.Message == "" { // a proxy's or empty answer: still say what to do
 			refusal.Error.Message = ErrUpdateRequired.Error() + ": run `pbh update`"
 		}
-		return nil, ResponseError{Step: "check for an update", Status: status, SupportReference: reference, Message: refusal.Error.Message}
+		return NodeCheck{}, ResponseError{Step: "check for an update", Status: status, SupportReference: reference, Message: refusal.Error.Message}
 	case status != http.StatusOK:
-		return nil, ResponseError{Step: "check for an update", Status: status, SupportReference: reference}
+		return NodeCheck{}, ResponseError{Step: "check for an update", Status: status, SupportReference: reference}
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, errors.New("update check response is invalid")
+		return NodeCheck{}, errors.New("update check response is invalid")
 	}
-	return out.Data.Update, nil
+	return out.Data, nil
 }
 
 // Report records one step of the running update, with the exact failure and its support reference, which is also
@@ -99,6 +142,20 @@ func (u *UpdateNode) Report(ctx context.Context, id, state, detail, supportRefer
 	}
 	if status != http.StatusNoContent {
 		return ResponseError{Step: "report the update", Status: status, SupportReference: reference}
+	}
+	return nil
+}
+
+// ReportPorts sends this host's part of a port check; the server looks at the other ports before it answers.
+func (u *UpdateNode) ReportPorts(ctx context.Context, report PortReport) error {
+	ctx = reporting.WithSupportReference(ctx, reporting.Reference())
+	u.node.http.Timeout = 30 * time.Second
+	status, _, reference, err := u.post(ctx, "/v1/selfhost/port-report", report)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusNoContent {
+		return ResponseError{Step: "report the ports", Status: status, SupportReference: reference}
 	}
 	return nil
 }

@@ -9,11 +9,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// A launch check reads mail_mode to find a server left in record-only mode, where no mail is sent.
+// A launch check reads mail_mode to find a server that sends no mail because it has no mail server.
 func TestOperatorStatusReportsMailMode(t *testing.T) {
-	for want, recordOnly := range map[string]bool{"normal": false, "record_only": true} {
+	for want, mail := range map[string]config.TransactionalMail{"off": {}, "normal": {SMTPHost: "smtp.example.test"}} {
 		cfg := config.Default()
-		cfg.Mail.RecordOnly = recordOnly
+		cfg.Mail = mail
 		rec := httptest.NewRecorder()
 		operatorStatus(Options{Config: cfg}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/admin/status", nil))
 		var body struct {
@@ -22,7 +22,7 @@ func TestOperatorStatusReportsMailMode(t *testing.T) {
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK || body.Data.Configuration["mail_mode"] != want {
-			t.Fatalf("record_only=%v: code=%d err=%v mail_mode=%v", recordOnly, rec.Code, err, body.Data.Configuration["mail_mode"])
+			t.Fatalf("want %s: code=%d err=%v mail_mode=%v", want, rec.Code, err, body.Data.Configuration["mail_mode"])
 		}
 	}
 }

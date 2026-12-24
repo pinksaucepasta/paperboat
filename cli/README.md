@@ -269,6 +269,8 @@ pb demo --status-bar=off
 pb demo --status-bar-fullscreen=show --status-bar-theme=mono
 ```
 
+`--record` on `pb connect`, `pb new` and `pb session attach` records the terminal from its first output, or opens nothing.
+
 Terminal attachments use the native peer path chosen by the connection engine.
 `pb ping` reports the observed direct or relay path.
 
@@ -416,7 +418,7 @@ allow attaching to another person's terminal.
 
 A personal owner can share and withdraw their machine. Sharing creates no use grants.
 A team can require owner/admin approval for machines its members add
-(`pb team machine approval TEAM on|off`, on by default): a shared or newly added machine
+(`approve_new_machines` in the team's access policy, `true` by default): a shared or newly added machine
 then waits in `pb team machine requests TEAM` until an owner or admin runs
 `pb team machine approve` or `decline`. Owners and admins add machines directly either way.
 Read the current team generation with `pb team get` before each mutation:

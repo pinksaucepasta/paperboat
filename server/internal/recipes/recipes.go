@@ -92,25 +92,26 @@ type MachineRef struct {
 	Online bool   `json:"online"`
 }
 
-// Recipe is one stored recipe as the API shows it. CreatedBy is "user:<email>".
+// Recipe is one stored recipe as the API shows it. CreatedBy is "user:<email>", CreatedByName what they are called.
 type Recipe struct {
-	ID          string
-	TokenID     string
-	AccountID   string
-	Workspace   workspace.Scope
-	Name        string
-	Revision    int
-	Source      string
-	Recipe      recipe.Recipe
-	CreatedBy   string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	ExpiresAt   time.Time
-	LastUsedAt  *time.Time
-	RotatedAt   *time.Time
-	RevokedAt   *time.Time
-	Machines    int
-	MaxMachines int
+	ID            string
+	TokenID       string
+	AccountID     string
+	Workspace     workspace.Scope
+	Name          string
+	Revision      int
+	Source        string
+	Recipe        recipe.Recipe
+	CreatedBy     string
+	CreatedByName string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ExpiresAt     time.Time
+	LastUsedAt    *time.Time
+	RotatedAt     *time.Time
+	RevokedAt     *time.Time
+	Machines      int
+	MaxMachines   int
 	// PublicKey is the token's X25519 public key, to wrap vault keys to without the token.
 	PublicKey []byte
 }

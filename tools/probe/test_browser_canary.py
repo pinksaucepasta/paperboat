@@ -13,7 +13,6 @@ _state = tempfile.TemporaryDirectory()
 os.environ["CANARY_STATE"] = _state.name
 import browser_canary as bc  # noqa: E402
 import canary  # noqa: E402
-import progress  # noqa: E402
 
 EDGE, OTHER = "192.0.2.1", "192.0.2.2"
 TUNNEL = "https://tunnel.example.test/"
@@ -340,7 +339,6 @@ class Recording(unittest.TestCase):
         self.assertEqual((status["red"], status["browser_red"]), (False, True))
         self.assertEqual(status["last"]["group"], "access")
         self.assertEqual(status["updated"], "2026-11-30T05:00:00Z")
-        self.assertTrue(canary.health_payload(status)["red"])  # the admin panel still shows it
 
     def test_an_access_run_does_not_retire_a_browser_failure_and_the_reverse(self):
         status, _ = canary.advance({}, run("browser", [BAD]))
@@ -363,18 +361,10 @@ class Recording(unittest.TestCase):
         self.assertEqual(status["browser_last"]["steps"], [BAD])
 
     def test_its_history_is_its_own(self):
-        with tempfile.TemporaryDirectory() as d, patch.object(canary, "STATE", Path(d)), patch.object(canary, "push_health"):
+        with tempfile.TemporaryDirectory() as d, patch.object(canary, "STATE", Path(d)):
             canary.record(run("browser", [BAD]), lambda message: None)
             self.assertTrue((Path(d) / "browser-history.jsonl").exists())
             self.assertFalse((Path(d) / "history.jsonl").exists())
-
-    def test_progress_page_shows_a_browser_failure_beside_a_green_access_canary(self):
-        status, _ = canary.advance({}, run("access", [{"step": "tunnel", "ok": True}]))
-        status, _ = canary.advance(status, run("browser", [BAD]))
-        line = progress.canary_line({"status": status, "history": []}, progress.ist("2026-11-30T05:01:00Z"))
-        self.assertIn("browser RED", line)
-        self.assertIn(BAD["step"], line)
-        self.assertIn("canary red", line)
 
 
 class Collect(unittest.TestCase):

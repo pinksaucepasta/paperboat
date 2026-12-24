@@ -55,6 +55,7 @@ type Server struct {
 	draining                                             bool
 	startDrained                                         bool // drained by DrainBeforeServe: Serve may still start
 	drainTimer                                           *time.Timer
+	maintenance                                          bool // SetMaintenance
 	deadline                                             time.Time
 	listener                                             *quic.Listener
 	transport                                            *quic.Transport
@@ -451,7 +452,7 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	if s.draining && (p.key.IsZero() || !now.Before(s.deadline)) {
 		return ErrDraining
 	}
-	if s.handedOver(g.AccountID, now) {
+	if s.maintenance || s.handedOver(g.AccountID, now) {
 		return ErrDraining
 	}
 	id := g.AccountID + "\x00" + g.EndpointID

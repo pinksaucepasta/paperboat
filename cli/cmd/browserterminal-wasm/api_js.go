@@ -75,7 +75,7 @@ func apiConnect(_ js.Value, args []js.Value) any {
 		zero(identity.PrivateKey)
 		return errorObject("connection_failed", "The encrypted connection could not be started.")
 	}
-	connection := &browserTerminal{id: id, identity: identity, callback: args[2], config: config, writes: newTerminalWriterQueue(), fileRequests: make(map[string]chan protocol.Frame), calls: make(map[string]pendingCall), machineRanges: make(map[uint32]*machineRange), fileDone: make(chan struct{})}
+	connection := &browserTerminal{id: id, identity: identity, callback: args[2], config: config, writes: newTerminalWriterQueue(), fileRequests: make(map[string]chan protocol.Frame), calls: make(map[string]pendingCall), machineRanges: make(map[uint32]*machineRange), uploadWrites: make(chan terminalWrite), fileDone: make(chan struct{})}
 	browserRuntime.Lock()
 	browserRuntime.connections[id] = connection
 	browserRuntime.Unlock()

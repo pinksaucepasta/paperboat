@@ -7,16 +7,16 @@ package dbsqlc
 
 import (
 	"context"
-	"time"
 )
 
 const insertAuditEvent = `-- name: InsertAuditEvent :exec
 INSERT INTO audit_events
 	(id, actor_user_id, actor_type, event_type, resource_type, resource_id, idempotency_key, metadata, created_at,
-	 actor_token_id, result, reason, client_ip, user_agent)
+	 actor_token_id, result, reason, client_ip, user_agent, note, activity_target_name, targets, changes)
 VALUES
 	($1, nullif($2, ''), $3, $4, $5, $6, nullif($7, ''), $8::jsonb, now(),
-	 nullif($9, ''), $10, nullif($11, ''), nullif($12, ''), nullif($13, ''))
+	 nullif($9, ''), $10, nullif($11, ''), nullif($12, ''), nullif($13, ''),
+	 nullif($14, ''), nullif($15, ''), nullif($16::text, '')::jsonb, nullif($17::text, '')::jsonb)
 ON CONFLICT (event_type, resource_type, resource_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL
 DO NOTHING
@@ -36,6 +36,10 @@ type InsertAuditEventParams struct {
 	Reason         interface{}
 	ClientIp       interface{}
 	UserAgent      interface{}
+	Note           interface{}
+	TargetName     interface{}
+	Targets        string
+	Changes        string
 }
 
 func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventParams) error {
@@ -53,71 +57,10 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 		arg.Reason,
 		arg.ClientIp,
 		arg.UserAgent,
+		arg.Note,
+		arg.TargetName,
+		arg.Targets,
+		arg.Changes,
 	)
 	return err
-}
-
-const listAuditEvents = `-- name: ListAuditEvents :many
-SELECT id, coalesce(actor_user_id, '') AS actor_user_id, actor_type, event_type, resource_type, resource_id,
-       coalesce(idempotency_key, '') AS idempotency_key, metadata, created_at
-FROM audit_events
-WHERE ($1 = '' OR resource_type = $1)
-  AND ($2 = '' OR resource_id = $2)
-  AND ($3 = '' OR actor_user_id = $3)
-ORDER BY created_at DESC
-LIMIT $4
-`
-
-type ListAuditEventsParams struct {
-	ResourceType interface{}
-	ResourceID   interface{}
-	ActorUserID  interface{}
-	RowLimit     int32
-}
-
-type ListAuditEventsRow struct {
-	ID             string
-	ActorUserID    string
-	ActorType      string
-	EventType      string
-	ResourceType   string
-	ResourceID     string
-	IdempotencyKey string
-	Metadata       []byte
-	CreatedAt      time.Time
-}
-
-func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error) {
-	rows, err := q.db.Query(ctx, listAuditEvents,
-		arg.ResourceType,
-		arg.ResourceID,
-		arg.ActorUserID,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListAuditEventsRow
-	for rows.Next() {
-		var i ListAuditEventsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ActorUserID,
-			&i.ActorType,
-			&i.EventType,
-			&i.ResourceType,
-			&i.ResourceID,
-			&i.IdempotencyKey,
-			&i.Metadata,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }

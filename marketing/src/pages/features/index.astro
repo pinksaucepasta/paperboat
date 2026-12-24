@@ -8,10 +8,9 @@ import Page from "../../layouts/Page.astro"
 import PageHero from "../../components/PageHero.astro"
 import NightEnd from "../../components/NightEnd.astro"
 import Icon from "../../components/Icon.astro"
-import Upcoming from "../../components/Upcoming.astro"
 import { featureGroups, features, useCases, type Feature } from "../../features"
 import { breadcrumbSchema } from "../../schema"
-import { localDomain, previewDomain } from "../../site"
+import { localDomain, tunnelDomain } from "../../site"
 
 const groups = {
   "Work on your machines": {
@@ -24,14 +23,14 @@ const groups = {
   "Put things online": {
     key: "online",
     title: "Put things online.",
-    line: "A link for what you're building, a permanent address for what you run, on servers you choose.",
-    order: [["previews", 2], ["tunnels", 1], ["self-hosting", 3]],
+    line: "A link for what you're building, a lasting address for what you run, on our servers or yours.",
+    order: [["tunnels", 2], ["self-hosting", 1]],
   },
   "Set up and share": {
     key: "setup",
     title: "Set up and share.",
     line: "Secrets, config and access, the same on every machine and every teammate.",
-    order: [["recipes", 2], ["env", 1], ["teams", 1], ["console", 2], ["config-sync", 3]],
+    order: [["recipes", 2], ["env", 1], ["teams", 1], ["console", 2], ["config-sync", 2], ["mcp", 1]],
   },
 } as const
 
@@ -47,7 +46,7 @@ const useCaseTints: Record<string, string> = { "ai-agents": "#dfe7ff", teams: "#
 const useCaseIcons: Record<string, string> = { "ai-agents": "robot", teams: "users-three", homelab: "house-line" }
 const termArt = [
   '<span class="dim">you@laptop $</span> pb connect studio',
-  '<span class="ok">↳ reattached</span> npm run dev',
+  '<span class="ok">reattached</span> npm run dev',
   'ready on :3000 <span class="dim">· still running</span>',
 ].join("\n")
 const recArt = ['<span class="dim">02:51</span> systemctl restart api', '<span class="dim">02:53</span> <span class="ok">● api.service active</span>'].join("\n")
@@ -56,7 +55,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 
 <Page
   title="Features | Paperboat"
-  description="Terminals, SSH, files, private addresses, previews, tunnels, secrets, recipes and recordings, in one install."
+  description="Terminals, SSH, files, private addresses, tunnels, secrets, recipes and MCP for AI agents, in one install."
   schema={[breadcrumbSchema(Astro.site, [["Features", "/features/"]])]}
 >
   <div class="d-page">
@@ -147,11 +146,11 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                           <pre class="d-mono" set:html={recArt} />
                         </div>
                       )}
-                      {slug === "previews" && (
+                      {slug === "tunnels" && (
                         <div class="art browser-art">
                           <div class="url-bar d-mono">
                             <Icon name="lock-simple" size={11} />
-                            quiet-river-4821.{previewDomain}
+                            quiet-river-4821.{tunnelDomain}
                           </div>
                           <ul class="reqs d-mono">
                             <li><span class="ok2">200</span><span>GET /</span><span class="ms">38 ms</span></li>
@@ -161,23 +160,9 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                         </div>
                       )}
                       {slug === "self-hosting" && (
-                        <div class="art hosts">
-                          {[
-                            ["Relay", "relay.example.com", "carries encrypted traffic when a direct path fails"],
-                            ["Edge", "edge.example.com", "serves your previews and tunnels"],
-                          ].map(([name, host, line]) => (
-                            <div class="host">
-                              <span class="host-icon">
-                                <Icon name="hard-drives" size={16} />
-                              </span>
-                              <div>
-                                <b>{name}</b>
-                                <code class="d-mono">{host}</code>
-                                <span>{line}</span>
-                              </div>
-                              <span class="yours d-mono">yours</span>
-                            </div>
-                          ))}
+                        <div class="art mini">
+                          <div class="row d-mono"><span>your region</span><em class="good">online</em></div>
+                          <div class="row d-mono"><span>counted on your plan</span><em>0 GB</em></div>
                         </div>
                       )}
                       {slug === "recipes" && (
@@ -245,10 +230,10 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                           <div class="row d-mono"><span>studio · Inbox</span><em class="good">delivered</em></div>
                         </div>
                       )}
-                      {slug === "tunnels" && (
+                      {slug === "mcp" && (
                         <div class="art mini">
-                          <div class="row d-mono"><span>api.example.com</span><em class="good">live</em></div>
-                          <div class="row d-mono"><span>port 8080</span><em>HTTPS</em></div>
+                          <div class="row d-mono"><span>exec · studio</span><em class="good">done</em></div>
+                          <div class="row d-mono"><span>delete a tunnel</span><em>asks you</em></div>
                         </div>
                       )}
                       {slug === "env" && (
@@ -281,8 +266,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
       })
     }
 
-    <div class="wrap next"><div class="next-frame"><Upcoming /></div></div>
-
     <section class="wrap block uses-block" aria-labelledby="uses-title">
       <div class="d-head">
         <h2 class="d-title" id="uses-title">Put together for you.</h2>
@@ -311,15 +294,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 </Page>
 
 <style>
-  .next {
-    padding-top: var(--s6);
-  }
 
-  .next-frame {
-    border: 0.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-  }
 
   /* Under the hero text, on the wash itself: every feature by name, in its group, linking to its page. */
   .all {
@@ -418,10 +393,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
     .span-2 {
       grid-column: span 2;
     }
-
-    .span-3 {
-      grid-column: span 3;
-    }
   }
 
   .cell a {
@@ -486,25 +457,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 
   .dollar {
     color: #9a9ca3;
-  }
-
-  /* Wide cells put the picture beside the text. */
-  @media (min-width: 900px) {
-    .span-3 a {
-      display: grid;
-      grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-      grid-template-rows: 1fr auto;
-      column-gap: var(--s7);
-    }
-
-    .span-3 .art {
-      grid-row: span 2;
-      align-self: center;
-    }
-
-    .span-3 .cmd {
-      align-self: end;
-    }
   }
 
   /* The small pictures. */
@@ -657,65 +609,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 
   .warn2 {
     color: #b45309;
-  }
-
-  .hosts {
-    display: grid;
-    gap: var(--s2);
-  }
-
-  @media (min-width: 620px) {
-    .hosts {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-
-  .host {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    padding: 14px;
-    border: 0.5px solid var(--rule);
-    border-radius: 10px;
-    background: var(--ground);
-  }
-
-  .host div {
-    display: grid;
-    gap: 2px;
-    flex: 1;
-    min-width: 0;
-  }
-
-  .host b {
-    font-size: var(--text-small);
-    color: var(--ink);
-  }
-
-  .host code {
-    color: #3d4047;
-  }
-
-  .host div span {
-    color: var(--fog);
-  }
-
-  .host-icon {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: #fff1e3;
-    color: #b45309;
-  }
-
-  .yours {
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: #e2f4ea;
-    color: #127a45;
   }
 
   .fleet {

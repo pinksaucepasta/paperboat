@@ -218,11 +218,13 @@ assignment, approval, and runtime API bodies remain JSON.
   Changing targets, path rules, repository bindings, mode, warning revision, adoption, or re-enabling a revoked assignment creates
   a new identity. Personal targets belong to the authenticated account. `POST .../approve` binds approval
   to the exact currently observed pull revision and assignment version; stale revisions fail.
-- `GET|PUT|DELETE /v1/teams/{team_id}/config-default` exposes the owner/admin-managed
-  default pull repository identity. `GET|PUT|DELETE /v1/config-sync/team-default-adoption`
-  exposes the current account's single explicit adoption. Adoption succeeds only when the
-  active member has independently connected the same provider repository. Defaults never
-  contain credentials or push targets, and PB membership changes do not revoke provider access.
+- `GET /v1/teams/{team_id}/config-repositories` and `PUT|DELETE .../{repository_id}` are the GitHub repositories a team
+  gave its machines: owners and admins, console session only. PUT checks with GitHub that the person administers the
+  repository in an installation of the App, and connects it or repairs a connection that ended (`state: "ended"`).
+  Which machines use one is only the policy's `config_sync`. The server then reads it with an installation token for
+  that one repository, contents read only, made per request; no member needs a GitHub connection, and the connection
+  stays when the person who made it leaves. Machines only pull: another mode answers `409 repository_read_only`.
+  With `"allow_other_repository": false` in the rule, another repository answers `409 repository_not_allowed`.
 - `POST /v1/config-sync/environments/{environment_id}/conflict-resolutions` accepts
   native user bearer authentication with `machines:connect`; browser sessions still
   require a trusted Origin and CSRF. The adjacent `/force` route uses the same
@@ -343,6 +345,25 @@ ENV injection default on; a deny rule in the machine's home access policy turns 
 (for its owner too). Turning an incoming service off does not disable outgoing access, and it
 never replaces exact-resource authorization, revocation or readiness.
 
+### Tunnels and previews as one list
+
+- `GET /v1/publications` (`workspace`, `q`, `state=live|paused|ended`, `owner`, `machine_id`, `cursor`,
+  `limit`) returns the workspace's tunnels and previews together, told apart by `kind`. Each row is exactly what
+  `GET /v1/tunnels` or `GET /v1/previews` returns to the same person, and needs both `tunnels:read` and `previews:read`.
+  What runs comes first, newest first, then paused tunnels; ended previews and tunnels past their time limit are listed
+  only with `state=ended`. `counts` says how many are live, paused and ended under the other filters.
+
+### A new tunnel's address
+
+- `POST /v1/tunnels` and `POST /v1/machines/{machine_id}/tunnels` take an optional `subdomain`: the label the address starts
+  with. It is refused with `subdomain_taken`, `subdomain_reserved` or `invalid_subdomain`, and with `address_not_available`
+  where the workspace serves tunnels on its own edges and for a TCP or UDP tunnel, whose address is `<region>.<base>:<port>` (on own edges `<region>.<domain>:<port>` while DNS has the region's record, else `<ip>:<port>`).
+- Both take an optional `udp_origin` beside a public `tcp` origin: one tunnel with a TCP and a UDP route at one address and one
+  public port number. Both routes are created, or neither.
+- `GET /v1/tunnels/subdomain-availability` (`subdomain`, `protocol=http|tcp|udp`, `workspace`) says whether a new tunnel can
+  have the label (limited like address changes) and names the `domain` the address is under. An empty `subdomain` asks only for
+  that domain. Clients show this domain and never build an address themselves.
+
 ### Preview Leases
 
 - `POST /v1/previews` creates one durable `preview_lease` plus a resumable create
@@ -432,6 +453,10 @@ regions. The managed hostname is always admitted; a custom alias is admitted
 only while its exact domain binding is ownership-verified with certificate
 strategy `none`. The origin presents and owns the certificate. Wildcards,
 missing SNI, HTTP paths/headers, and edge HTTP authentication do not apply.
+
+A public `tcp` or `udp` route takes no domain binding: `POST /v1/tunnels/{id}/domains` answers 400 `hostname_not_available` with
+the address that works. A tunnel of such ports answers `stable_endpoint` as `host:port`. The port belongs to the tunnel until its
+route is deleted, whatever edge serves it and however often it is paused.
 
 - HTTPS origins use system CA and hostname verification by default. `custom_ca` trusts
   the route's own CA: `ca_pem`, PEM CA certificates (at most 8, 16 KiB), validated on write. Optional
@@ -567,7 +592,8 @@ for diagnostics. The response
 is `{data: {schema: "paperboat.runtime-carrier/v1", binding, attachment_generation,
 config_content_hash, edge_endpoints, hostname, route_kind, route_revision,
 expires_at, backup, edge_candidates, active_edge_node_id,
-active_edge_process_epoch}}` (plus `endpoints_served` and `tunnel_endpoints_served` when every
+active_edge_process_epoch}}` (plus `edge_address`, where the server verified that a workspace's own edge answers: it is dialed
+before the host of `edge_endpoints`, which TLS verifies; and `endpoints_served` and `tunnel_endpoints_served` when every
 edge of the attachment serves endpoint and tunnel routes on these carriers). `backup` is a second complete admission when a
 separate eligible failure domain exists. Candidates are bounded to 32 and
 carry probe addresses only; the carrier still authenticates its exact edge.
@@ -674,8 +700,7 @@ unredeemed tickets it may; they lapse after 30 seconds) and `unauthenticated` (4
 ended). A caller never retries a 404 or 409 in a loop.
 
 Code admission is bounded to 120 attempts/minute and the shared-terminal viewer cap of
-unexpired guest identities per terminal (`billing.limits.viewers_per_shared_terminal`,
-default 50), serialized in PostgreSQL across server processes. Rate limits return
+unexpired guest identities per terminal (the plan's, 50 to start with), serialized in PostgreSQL across server processes. Rate limits return
 429 with `Retry-After: 60`; capacity returns 409 with guidance to reset access.
 Normal code expiry choices support a small collaboration session through a full
 workday, with an explicit 24-hour maximum rather than permanent guest authority.
@@ -745,8 +770,14 @@ and pool-policy responses remain bounded atomic documents.
 installation in `data`, with no query parameters. Absent or invisible records
 return 404. The separate operator detail route only reads global installations.
 
-Self-hosted network enrollment and removal manage a scoped installation. Removal revokes
-that installation's runtime authority and scope eligibility. It retires the physical node
+A workspace's own server is one machine with both roles, each an installation: `GET /v1/selfhost/servers`,
+`GET|PATCH|DELETE /v1/selfhost/servers/{serverID}`, and `POST .../update` and `.../port-check`. `PATCH` takes `id`, `name`,
+`tunnels` and `relay`; a role that is turned off drains first and pbh stops it at `until`. `POST /v1/selfhost/joins` with
+`region`, `id` and `name` returns the install line once: its token is stored as a hash, is for one server and one hour, and
+`GET /v1/selfhost/joins/{joinID}` follows it. pbh uses it at `POST /v1/selfhost/join`, where the right of whoever made it is
+checked again. All but the last need a browser session.
+
+Removing a server revokes its installations' runtime authority and scope eligibility. It retires the physical node
 and signing keys only when no active installation still owns that node. The current scoped
 installation model does not expose an independent pairing detach operation.
 

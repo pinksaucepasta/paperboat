@@ -24,7 +24,7 @@ func TestRecordingKeyRequestFirstKeyAndRefusals(t *testing.T) {
 	none := wire.KeyState{Viewers: []wire.Viewer{{AccountID: "owner", SharingPublicKey: viewer.PublicKey().Bytes()}}}
 
 	for _, reset := range []bool{true, false} {
-		if _, err := recordingKeyRequest(reset, "team_1", none, keys); err == nil || !strings.Contains(err.Error(), "created when the first recording starts in the console") {
+		if _, err := recordingKeyRequest(reset, "team_1", none, keys); err == nil || !strings.Contains(err.Error(), "created when the first recording starts") {
 			t.Fatalf("reset=%v with no key: %v", reset, err)
 		}
 	}

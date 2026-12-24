@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,7 +44,21 @@ type state struct {
 	Claim           *ClaimRequest `json:"claim,omitempty"`
 	Receipt         *Receipt      `json:"receipt,omitempty"`
 	RuntimeReady    bool          `json:"runtime_ready"`
+	// Off are the installed capabilities its owner turned off (SetRoles): claimed, but not run.
+	Off []string `json:"off,omitempty"`
 }
+
+// runs reports whether capability is installed and not turned off.
+func (s state) runs(capability string) bool {
+	return !slices.Contains(s.Off, capability) && s.installs(capability)
+}
+
+func (s state) installs(capability string) bool {
+	return slices.ContainsFunc(s.Config.Components, func(c Component) bool { return c.Capability == capability })
+}
+
+// ErrClaimed means the installation belongs to someone already.
+var ErrClaimed = errors.New("installation is already claimed; manage it in the dashboard")
 
 func validateConfig(c Config) error {
 	if strings.TrimSpace(c.Name) == "" || c.Name != strings.TrimSpace(c.Name) || len(c.Name) > 80 || strings.ContainsAny(c.Name, "\r\n\x00") {
@@ -60,7 +75,7 @@ func validateConfig(c Config) error {
 		return errors.New("claim listen port must be a number from 1 to 65535")
 	}
 	// The claim listener and the edge's and relay's loopback listeners share the node's TCP ports with the components.
-	reserved := map[int]bool{edgeports.EdgeHealth: true, edgeports.EdgePrivateHTTPS: true, edgeports.RelayHealth: true, edgeports.RelayTunnel: true}
+	reserved := map[int]bool{edgeports.EdgeHealth: true, edgeports.EdgePrivateHTTPS: true, edgeports.RelayHealth: true, edgeports.RelayTunnel: true, edgeports.LocalHTTPS: true}
 	if n, err := strconv.Atoi(claimPort); err == nil {
 		reserved[n] = true
 	}
@@ -203,7 +218,7 @@ func CreateCode(dir string) (code, address string, expiry time.Time, err error) 
 		return
 	}
 	if s.Claim != nil {
-		return "", "", time.Time{}, errors.New("installation is already claimed; manage it in the dashboard")
+		return "", "", time.Time{}, ErrClaimed
 	}
 	secret := make([]byte, 32)
 	if _, err = rand.Read(secret); err != nil {

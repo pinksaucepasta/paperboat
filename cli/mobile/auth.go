@@ -278,6 +278,9 @@ func (c *Core) signInStart(a arguments) (any, error) {
 	if refused := versionFailure("Paperboat could not start sign-in", err); refused != nil {
 		return nil, refused
 	}
+	if old := c.tooOld(err); old != nil {
+		return nil, old
+	}
 	if err != nil {
 		return nil, failure("network", "Paperboat could not start sign-in. Check the connection and try again.", err)
 	}
@@ -330,9 +333,13 @@ func (c *Core) signInWait(arguments) (any, error) {
 		if !serverclock.Now().Before(pending.expires) {
 			return nil, failure("expired", "The sign-in code expired before it was approved. Start again for a new code.", nil)
 		}
+		asked := time.Now()
 		tokens, err := api.PollDeviceLogin(pending.ctx, c.issuer, pending.authorization.DeviceCode, c.http)
 		if err == nil {
 			return c.finishSignIn(pending, tokens.AccessToken, tokens.RefreshToken, tokens.TokenType, tokens.CLIClientSessionID, tokens.MachineID, tokens.ExpiresIn)
+		}
+		if old := c.tooOld(err); old != nil {
+			return nil, old
 		}
 		var refused *api.APIError
 		switch {
@@ -350,7 +357,7 @@ func (c *Core) signInWait(arguments) (any, error) {
 		}
 		select {
 		case <-pending.ctx.Done():
-		case <-time.After(interval):
+		case <-time.After(api.DeviceLoginDelay(interval, time.Since(asked))):
 		}
 	}
 }
@@ -370,6 +377,9 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	profile, err := auth.CompleteLogin(ctx, auth.LoginCompletion{Store: c.store, Client: api.New(c.issuer, credential, c.http), Issuer: c.issuer, Credential: credential, SessionID: sessionID, MachineID: machineID, AllowAccountChange: true})
 	if refused := versionFailure("This phone was approved but could not finish signing in", err); refused != nil {
 		return nil, refused
+	}
+	if old := c.tooOld(err); old != nil {
+		return nil, old
 	}
 	if err != nil {
 		return nil, failure("network", "This phone was approved but could not finish signing in. Try again.", err)

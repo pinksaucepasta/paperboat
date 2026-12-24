@@ -403,7 +403,11 @@ func (m *OwnerSessionLeaseManager) sweepLocked(now time.Time) {
 				m.closeEntryLocked(entry, now)
 			}
 		}
-		if !entry.closed && !entry.lease.ExpiresAt.After(now) && !m.refreshFromHandoverLocked(entry, now) {
+		limit := entry.lease.ExpiresAt
+		if entry.lease.Background && entry.attached {
+			limit = limit.Add(backgroundOwnerGrace)
+		}
+		if !entry.closed && !limit.After(now) && !m.refreshFromHandoverLocked(entry, now) {
 			m.closeEntryLocked(entry, now)
 			m.forgetHandoverLocked(entry, now)
 		}

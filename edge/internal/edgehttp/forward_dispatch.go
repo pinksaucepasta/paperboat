@@ -78,8 +78,9 @@ func (l *SharedTLSListener) Inject(conn net.Conn, visitor net.Addr) error {
 }
 
 // forwardVisitor passes the visitor to the node that holds host. It reports whether it took ownership of the
-// connection; false (no forwarding, no holder) leaves the visitor to the local paths.
-func (l *SharedTLSListener) forwardVisitor(hooks *ForwardHooks, conn, replay net.Conn, host string) bool {
+// connection; false (no forwarding, no holder) leaves the visitor to the local paths. servedHere: this node can still
+// serve host itself, and does when no holder takes the visitor.
+func (l *SharedTLSListener) forwardVisitor(hooks *ForwardHooks, conn, replay net.Conn, host string, servedHere bool) bool {
 	if hooks == nil || hooks.Forwarder == nil {
 		return false
 	}
@@ -101,8 +102,17 @@ func (l *SharedTLSListener) forwardVisitor(hooks *ForwardHooks, conn, replay net
 	// drain (the mesh ends it, not the listener).
 	go func() {
 		defer safego.Report()
-		defer conn.Close()
+		owned := true
+		defer func() {
+			if owned {
+				_ = conn.Close()
+			}
+		}()
 		if err := hooks.Forwarder.Forward(l.ctx, replay, host); err != nil {
+			if servedHere && l.Inject(replay, conn.RemoteAddr()) == nil {
+				owned = false
+				return
+			}
 			l.forwardFailed(replay, host, err)
 		}
 	}()
@@ -298,7 +308,7 @@ func authorityOutcome(err error) string {
 // ServerName is the SNI of a visitor's ClientHello, by the listener's own inspection. It reads memory only, so it
 // does not depend on the listener's context: a draining listener must still be able to tell draining from not-held.
 func (l *SharedTLSListener) ServerName(hello []byte) (string, error) {
-	_, info, err := inspectClientHello(context.Background(), &helloBytesConn{r: bytes.NewReader(hello)}, l.infrastructureHostname, false)
+	_, info, err := inspectClientHello(context.Background(), &helloBytesConn{r: bytes.NewReader(hello)}, l.infrastructureHostname)
 	return info.host, err
 }
 

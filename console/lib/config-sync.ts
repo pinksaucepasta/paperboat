@@ -1,7 +1,7 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { api, apiAction, ApiError, type Data, type Schemas } from "@/lib/api"
+import { api, apiAction, type Data, type Schemas } from "@/lib/api"
 import { cursorPage } from "@/lib/cursor-pages"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -22,7 +22,7 @@ export type ConfigEnvironment = {
   state: string
   mode?: "bidirectional" | "pull_only" | "push_only" | "disabled" | string
   repository_name?: string
-  /** Who chose the repository: machine, tag_rule, recipe or team_default (sourceLabels). */
+  /** Who chose the repository: machine, tag_rule, recipe or team (sourceLabels). */
   source?: string
   repository_id?: string
   assignment_version?: number
@@ -51,7 +51,7 @@ const readStatus = (raw: StatusPage) => ({
 
 /**
  * One page of a workspace's machines' sync, searched and filtered by the server (`machine` is one machine's row). A team
- * lists the machines that adopted its default; Personal, your own that didn't.
+ * lists the machines on its repositories; Personal, your own that aren't.
  */
 export const configStatusQuery = (options: { workspace: string; q?: string; state?: string; machine?: string; page?: number }) =>
   queryOptions({
@@ -136,9 +136,18 @@ const errors: Record<string, string> = {
   credential_expired: "Repository access expired",
   network_error: "Couldn’t reach the repository",
   provider_outcome_uncertain: "Couldn’t confirm the last sync",
+  repository_not_allowed: "Repository not allowed",
   repository_unreachable: "The repository is gone or GitHub no longer gives access",
 }
 const errorLabel = (code: string) => errors[code] ?? "Couldn’t sync"
+
+/** What the machine's page says about an error the policy or the team's connection causes, and who fixes it. */
+export function errorDetail({ error_code, adopted_team_id }: Pick<ConfigEnvironment, "error_code" | "adopted_team_id">) {
+  if (error_code === "repository_not_allowed")
+    return "The team’s access policy does not let this machine use this repository. Run pb config sync apply on it."
+  if (error_code === "repository_unreachable" && adopted_team_id)
+    return "The team’s GitHub connection for this repository ended. An owner or admin connects it again."
+}
 
 /**
  * A machine's sync in a few words, whether it's fine, and whether it's a problem (conflicts,
@@ -237,14 +246,14 @@ export const forceConfig = (environment: ConfigEnvironment, action: ForceAction)
 
 export type ConfigRepository = Schemas["ConfigRepository"]
 export const configRepositoriesPageSize = 20
-/** Your connected repositories; listed in a team workspace, each says whether it is that team's default. */
-export const configRepositoriesQuery = (page: number, workspace = "personal") =>
+/** Your connected repositories; one a team's connection reads carries its `team_id`. */
+export const configRepositoriesQuery = (page: number) =>
   queryOptions({
-    queryKey: queryKeys.configRepositories(page, workspace),
+    queryKey: queryKeys.configRepositories(page),
     queryFn: ({ signal }) =>
       api<Data<"/v1/config-repositories">>(
         `config-repositories?${new URLSearchParams({
-          workspace,
+          workspace: "personal",
           limit: String(configRepositoriesPageSize),
           offset: String((page - 1) * configRepositoriesPageSize),
         })}`,
@@ -272,54 +281,28 @@ export const connectRepository = (body: {
 export const disconnectRepository = (id: string) =>
   apiAction(`config-repositories/${encodeURIComponent(id)}?workspace=personal`, { method: "DELETE" })
 
-/** A team's default repository (admins set it) and this account's adoption of it. */
-export type TeamConfigDefault = Schemas["ConfigTeamDefault"]
-export type ConfigAdoption = Schemas["ConfigTeamDefaultAdoption"]
-/**
- * The team's default, or null when it has none (the server answers 404 then, as for a team you may not read). Null is
- * data, not an error: a refetch after Remove must replace the old default, and a failed query keeps its last data, so
- * the removed default stayed on screen and every further Remove was refused.
- */
-export async function readTeamConfigDefault(teamId: string, signal?: AbortSignal): Promise<TeamConfigDefault | null> {
-  try {
-    return await api<TeamConfigDefault>(
-      `teams/${encodeURIComponent(teamId)}/config-default?workspace=${encodeURIComponent(teamId)}`,
-      { signal },
-    )
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null
-    throw error
-  }
-}
-export const teamConfigDefaultQuery = (teamId: string) =>
+/** A GitHub repository the team connected, read through the team's own connection. */
+export type TeamRepository = Schemas["TeamConfigRepository"]
+const teamRepositories = (teamId: string) => `teams/${encodeURIComponent(teamId)}/config-repositories`
+export const teamRepositoriesQuery = (teamId: string) =>
   queryOptions({
-    queryKey: queryKeys.teamConfigDefault(teamId),
-    queryFn: ({ signal }) => readTeamConfigDefault(teamId, signal),
-    retry: false,
+    queryKey: ["config-sync", "team-repositories", teamId] as const,
+    queryFn: ({ signal }) => api<{ items: TeamRepository[] }>(teamRepositories(teamId), { signal }),
   })
-export const setTeamConfigDefault = (teamId: string, repositoryId: string, expectedVersion: number) =>
-  api<TeamConfigDefault>(`teams/${encodeURIComponent(teamId)}/config-default?workspace=${encodeURIComponent(teamId)}`, {
-    method: "PUT",
-    headers: json,
-    body: JSON.stringify({ repository_id: repositoryId, expected_version: expectedVersion }),
-  })
-export const clearTeamConfigDefault = (teamId: string, expectedVersion: number) =>
-  apiAction(
-    `teams/${encodeURIComponent(teamId)}/config-default?${new URLSearchParams({ workspace: teamId, expected_version: String(expectedVersion) })}`,
-    { method: "DELETE" },
-  )
-export const configAdoptionQuery = queryOptions({
-  queryKey: ["config-sync", "adoption"] as const,
-  queryFn: ({ signal }) => api<ConfigAdoption>("config-sync/team-default-adoption?workspace=personal", { signal }),
-  retry: false,
-})
-export const adoptTeamDefault = (teamId: string, version: number) =>
-  api<ConfigAdoption>(`config-sync/team-default-adoption?workspace=${encodeURIComponent(teamId)}`, {
-    method: "PUT",
-    headers: json,
-    body: JSON.stringify({ team_id: teamId, default_version: version }),
-  })
-export const unadoptTeamDefault = () => apiAction("config-sync/team-default-adoption?workspace=personal", { method: "DELETE" })
+/** Connects a repository by GitHub's id, or repairs an ended connection. */
+export const connectTeamRepository = (teamId: string, repositoryId: string) =>
+  apiAction(`${teamRepositories(teamId)}/${encodeURIComponent(repositoryId)}`, { method: "PUT" })
+export const removeTeamRepository = (teamId: string, repositoryId: string) =>
+  apiAction(`${teamRepositories(teamId)}/${encodeURIComponent(repositoryId)}`, { method: "DELETE" })
+
+/** The `config_sync` rule that gives every machine this repository, ready to paste into the policy file. */
+export const configSyncRule = (repository: Pick<TeamRepository, "url" | "default_branch">) =>
+  JSON.stringify({ dst: ["machine:*"], repository: repository.url, branch: repository.default_branch })
+
+export const machinesStop = (count: number) =>
+  count === 0
+    ? "No machine syncs this repository yet."
+    : `${count} ${count === 1 ? "machine stops" : "machines stop"} syncing this repository. Files already on them stay.`
 
 /** The workspace policy `config_sync` rule that picks a machine's repository (none: nothing matched). */
 export type ConfigMachineRule = Schemas["ConfigMachineRule"]
@@ -339,5 +322,5 @@ export const sourceLabels: Record<string, string> = {
   machine: "This machine",
   tag_rule: "Policy rule",
   recipe: "Recipe",
-  team_default: "Team default",
+  team: "Team",
 }

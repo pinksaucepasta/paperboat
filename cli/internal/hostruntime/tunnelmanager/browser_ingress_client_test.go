@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,5 +128,40 @@ func testBrowserIngressMachineProofRefreshAndExactBinding(t *testing.T, native b
 				t.Fatal("accepted invalid authority")
 			}
 		})
+	}
+}
+
+// The server's answer to one access key serves that key's streams for its own life; a person's grant is asked about each time.
+func TestBrowserIngressKeepsTheAnswerToAnAccessKey(t *testing.T) {
+	for grant, asks := range map[string]int32{"accesskey_1": 1, "grant-1": 3} {
+		original, open := browserDecisionFixture(time.Now())
+		original.GrantID = grant
+		var asked atomic.Int32
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			asked.Add(1)
+			current := original
+			current.IssuedAt = time.Now()
+			current.ExpiresAt = current.IssuedAt.Add(10 * time.Second)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": current})
+		}))
+		lookup, err := NewBrowserIngressAuthority(server.URL, &browserTestAuth{}, server.Client().Transport)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			if _, err := lookup(context.Background(), open, original); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if asked.Load() != asks {
+			t.Errorf("%s: the server was asked %d times, want %d", grant, asked.Load(), asks)
+		}
+		moved := original
+		moved.PolicyGeneration++ // who can open the link changed: the kept answer is not for this decision
+		if _, err := lookup(context.Background(), open, moved); err == nil || asked.Load() != asks+1 {
+			t.Errorf("%s: a changed decision was answered %v after %d asks", grant, err, asked.Load())
+		}
+		server.Close()
 	}
 }

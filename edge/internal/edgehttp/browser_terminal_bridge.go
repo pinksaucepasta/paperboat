@@ -99,8 +99,8 @@ func (p *Policy) serveBrowserTerminal(w http.ResponseWriter, request *http.Reque
 
 	// Typing and terminal output are not counted against the allowance and never slowed by it; only the workspace's terminal cap paces
 	// them (terminalPacing). The edge cannot see inside the terminal's end-to-end encrypted stream, so the file transfers are the records
-	// the browser marked (browserTerminalFileDiscriminator): those count toward the allowance under this attachment and are slowed by it
-	// past the allowance. The plan limit (open browser terminals) is counted by the control plane.
+	// the browser marked (browserTerminalFileDiscriminator), and everything the machine sends a counted channel (an Inbox download):
+	// those are not under the terminal cap, count toward the allowance under this attachment and are slowed by it past the allowance. The plan limit (open browser terminals) is counted by the control plane.
 	fileBytes := p.terminalFileUsage(ctx, match, admission)
 	upstreamURL := (&url.URL{Scheme: "wss", Host: host, Path: "/v1/browser-terminal"}).String()
 	upstreamHeader := make(http.Header)
@@ -142,7 +142,7 @@ func (p *Policy) serveBrowserTerminal(w http.ResponseWriter, request *http.Reque
 			sent = reason.CloseCode()
 		}
 		return reason, typed
-	}, terminalPacing{throttles: p.config.Throttles, host: host, fileHost: "files:" + host, fileBytes: fileBytes})
+	}, terminalPacing{throttles: p.config.Throttles, host: host, fileHost: "files:" + host, fileBytes: fileBytes, counted: admission.Counted})
 	logBrowserTerminalEnd(ctx, ended, sent)
 	if !moved { // the end of a drain is expected, not an edge failure
 		p.observeBrowserTerminal(ctx, ended)
@@ -298,7 +298,7 @@ func bridgeBrowserTerminal(ctx context.Context, browser, upstream *websocket.Con
 			// Wait for the writer: a browser that stops reading (a frozen or sleeping page) holds the host back
 			// through TCP instead of ending the terminal.
 			select {
-			case toBrowser <- terminalFrame{payload: message}:
+			case toBrowser <- terminalFrame{payload: message, file: pace.counted}:
 			case <-ctx.Done():
 				return
 			}
@@ -448,13 +448,7 @@ func (p *Policy) observeBrowserTerminal(ctx context.Context, err error) {
 // terminalFileUsage returns what records n bytes of this terminal's file transfers under its attachment, the usage authority the server
 // recorded when it admitted the ticket (nil when the edge has no meter or the attachment, environment or route is unknown).
 func (p *Policy) terminalFileUsage(ctx context.Context, match route.RouteMatch, admission control.BrowserTerminalAdmission) func(int) {
-	environment := match.Rule.Environment
-	if environment == "" && p.config.HelperAccess != nil {
-		// A runtime route's rule carries no environment; the server-signed host credential of this admission names the machine's one.
-		if claims, err := p.config.HelperAccess.VerifyHelperAccess(ctx, admission.Credential); err == nil {
-			environment = claims.EnvironmentID
-		}
-	}
+	environment := admission.EnvironmentID
 	if p.config.RuntimeUsage == nil || admission.AttachmentID == "" || environment == "" {
 		return nil
 	}
