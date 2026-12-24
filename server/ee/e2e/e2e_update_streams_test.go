@@ -121,6 +121,43 @@ func TestE2EUpdateStreams(t *testing.T) { updateStreams(t, false) }
 // session (every two minutes) of the first computer must still reach the worker it has its streams on.
 func TestE2EUpdateIdleStreams(t *testing.T) { updateStreams(t, true) }
 
+// holdStreams opens the named streams of e2eHeldStreams from client to machine and waits until they answer; stop ends them
+// and returns what each saw.
+func (e *e2eCore) holdStreams(client, machine, every string, names []string) (stop func() (map[string]heldStream, error)) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	e.t.Cleanup(cancel)
+	var printed, failed strings.Builder
+	holding := exec.CommandContext(ctx, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt",
+		e.ctr(client), "python3", "-c", e2eHeldStreams, machine, every)
+	holding.Stdout, holding.Stderr = &printed, &failed
+	if err := holding.Start(); err != nil {
+		e.t.Fatal(err)
+	}
+	held := make(chan error, 1)
+	go func() { held <- holding.Wait() }()
+	stop = func() (map[string]heldStream, error) {
+		if _, err := e.docker(client, "touch", "/tmp/streams.stop"); err != nil {
+			return nil, err
+		}
+		err := <-held
+		var streams map[string]heldStream
+		if json.Unmarshal([]byte(printed.String()), &streams) != nil || len(streams) != len(names) {
+			return nil, fmt.Errorf("the open streams reported %q %s: %v", lastBytes(printed.String(), 600), lastBytes(failed.String(), 600), err)
+		}
+		return streams, nil
+	}
+	e.step(strings.Join(names, ", ")+" answer", func() error {
+		err := waitFor(60*time.Second, func() error { _, err := e.docker(client, "test", "-e", "/tmp/streams.ready"); return err })
+		if err != nil {
+			streams, stopErr := stop()
+			return fmt.Errorf("%w; %+v %v", err, streams, stopErr)
+		}
+		time.Sleep(10 * time.Second)
+		return nil
+	})
+	return stop
+}
+
 func updateStreams(t *testing.T, idle bool) {
 	const updated, client, other = "e2e-a", "e2e-b", "e2e-t"
 	machines, every, names := []string{updated, client}, "0.05", []string{"terminal", "ssh", "exec"}
@@ -157,37 +194,7 @@ func updateStreams(t *testing.T, idle bool) {
 	}
 	e.step("the machine answers through the relay", func() error { return waitFor(90*time.Second, relayed) })
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
-	var printed, failed strings.Builder
-	holding := exec.CommandContext(ctx, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt",
-		e.ctr(client), "python3", "-c", e2eHeldStreams, updated, every)
-	holding.Stdout, holding.Stderr = &printed, &failed
-	if err := holding.Start(); err != nil {
-		t.Fatal(err)
-	}
-	held := make(chan error, 1)
-	go func() { held <- holding.Wait() }()
-	stop := func() (map[string]heldStream, error) {
-		if _, err := e.docker(client, "touch", "/tmp/streams.stop"); err != nil {
-			return nil, err
-		}
-		err := <-held
-		var streams map[string]heldStream
-		if json.Unmarshal([]byte(printed.String()), &streams) != nil || len(streams) != len(names) {
-			return nil, fmt.Errorf("the open streams reported %q %s: %v", lastBytes(printed.String(), 600), lastBytes(failed.String(), 600), err)
-		}
-		return streams, nil
-	}
-	e.step(strings.Join(names, ", ")+" answer", func() error {
-		err := waitFor(60*time.Second, func() error { _, err := e.docker(client, "test", "-e", "/tmp/streams.ready"); return err })
-		if err != nil {
-			streams, stopErr := stop()
-			return fmt.Errorf("%w; %+v %v", err, streams, stopErr)
-		}
-		time.Sleep(10 * time.Second)
-		return nil
-	})
+	stop := e.holdStreams(client, updated, every, names)
 	workers := func(when string) {
 		out, err := e.docker(updated, "ps", "-eo", "pid,ppid,lstart,args", "--sort=start_time")
 		var lines []string
