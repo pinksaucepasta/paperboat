@@ -530,7 +530,7 @@ try {
   await screen("9-servers")
 
   // 8. A server's panel: its own firewall blocks two ports.
-  await row("ny-1").getByRole("button").click()
+  await row("ny-1").getByRole("button", { name: "Old laptop" }).click()
   await dialog.getByRole("heading", { name: "Old laptop" }).waitFor(slow)
   const closed = await text(dialog.locator("[data-closed]"))
   check(
@@ -549,7 +549,7 @@ try {
   state.own = true
   state.servers = state.servers.filter((v) => v.id !== "ny-1")
   await page.reload()
-  await row("fra-1").getByRole("button").click()
+  await row("fra-1").getByRole("button", { name: "Frankfurt" }).click()
   await dialog.getByRole("heading", { name: "Frankfurt" }).waitFor(slow)
   await screen("11-panel")
   await dialog.getByRole("switch", { name: "Relay" }).click()
