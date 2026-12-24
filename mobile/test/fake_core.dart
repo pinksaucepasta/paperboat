@@ -68,7 +68,6 @@ final studio = Machine(
   version: '2026.12.21-4f9c2a1b7d3e6f8091a2b3c4d5e6f708192a3b4c',
   workspaceRoot: '/home/ada/projects/clients/northwind/website-redesign',
   enrolledAt: DateTime.now().subtract(const Duration(days: 40)),
-  publicIdentityKey: 'mF2pQ7xK9vR4tL8wZ1nB6cD3gH5jS0aE+uYiOqPfTlM=',
 );
 
 const longCommit = '4f9c2a1b7d3e6f8091a2b3c4d5e6f708192a3b4c';
