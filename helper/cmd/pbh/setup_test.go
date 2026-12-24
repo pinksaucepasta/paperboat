@@ -72,7 +72,7 @@ func (a *answers) asker() asker {
 		secret: func(title, _ string) (string, error) { return a.next(title) },
 		out:    io.Discard,
 		nameServers: func(_ context.Context, name string) ([]*net.NS, error) {
-			if name == "example.com" {
+			if name == "example.com." {
 				return []*net.NS{{Host: "ada.ns.cloudflare.com."}}, nil
 			}
 			return nil, &net.DNSError{IsNotFound: true}

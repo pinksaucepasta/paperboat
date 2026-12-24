@@ -362,6 +362,9 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 	if kind == "global" {
 		actorType = audit.ActorAdmin
 	}
+	if actor == "" { // a main machine sets up its own node
+		actorType = audit.ActorSystem
+	}
 	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: event, ResourceType: "selfhost_installation", ResourceID: id, TargetName: name, Changes: changes,
 		Metadata: map[string]any{"node_id": node, "name": name, "capability": capability, "scope_kind": kind, "scope_id": scope, "endpoint_host": host, "dns_addresses": json.RawMessage(addresses)}})
 }

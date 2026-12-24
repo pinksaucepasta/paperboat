@@ -202,6 +202,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 	case "check-host":
 		fs := flag.NewFlagSet("check-host", flag.ContinueOnError)
 		addJoinFlags(fs)
+		ca := fs.String("control-ca", "", "CA certificate file for a private control plane (default: public roots)")
 		if done, err := parseFlags(fs, args[1:], out); done {
 			return err
 		}
@@ -217,7 +218,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 			return err
 		}
 		if strings.HasPrefix(token, containers.MainCodePrefix) {
-			parts, err := containers.CodeParts(ctx, api, "", token)
+			parts, err := containers.CodeParts(ctx, api, *ca, token)
 			if err != nil {
 				return joinError(err)
 			}

@@ -55,10 +55,11 @@ check_host() {
 # A new server needs to know where it belongs: the console's install line (PAPERBOAT_JOIN and --api) says it, and Paperboat's own
 # nodes name what they run (--relay, --edge or --both). An existing installation keeps what it has.
 check_arguments() {
-  components=0 api='' previous=''
+  components=0 api='' control_ca='' previous=''
   for arg in "$@"; do
     case $arg in --relay|--edge|--both) components=$((components + 1)) ;; esac
     [ "$previous" != --api ] || api=$arg
+    [ "$previous" != --control-ca ] || control_ca=$arg
     previous=$arg
   done
   # Both or neither, each with its value.
@@ -277,7 +278,7 @@ main() {
   resolve_version
   download_and_verify
   # pbh owns the supported-host policy and asks whether the install line can still be used; refuse before privileged changes.
-  if [ -n "$join" ]; then "$work/pbh" check-host --api "$api" --join-file "$work/join"; else "$work/pbh" check-host; fi
+  if [ -n "$join" ]; then "$work/pbh" check-host --api "$api" --join-file "$work/join" ${control_ca:+--control-ca "$control_ca"}; else "$work/pbh" check-host; fi
   ensure_docker
   install_pbh "$@"
 }

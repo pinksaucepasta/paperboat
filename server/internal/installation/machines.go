@@ -51,8 +51,8 @@ const (
 var (
 	ErrParts           = errors.New("name the parts the machine runs, each once; the file storage only runs beside the server")
 	ErrRunsElsewhere   = errors.New("another machine runs this part")
-	ErrRunsServer      = errors.New("this machine runs the server")
-	ErrMachineNotFound = errors.New("machine not found")
+	ErrRunsServer      = selfhost.ErrMachineRunsServer
+	ErrMachineNotFound = selfhost.ErrMachineNotFound
 	ErrMachine         = errors.New("the machine's description is invalid")
 
 	errCodeUnknown = &selfhost.JoinError{Code: "join_unknown", Message: "This install line is not valid. " + joinAgain}
@@ -286,6 +286,14 @@ func (m *Machines) node(ctx context.Context, tx *db.Tx, id string, parts []strin
 	if !slices.Contains(parts, string(installation.Node)) {
 		return nil, nil
 	}
+	// The region stays once the node is there.
+	var bound string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(node_region,'') FROM paperboat.installation_machines WHERE machine_id=$1 AND node_public_key IS NOT NULL`, id).Scan(&bound); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if bound != "" {
+		region = bound
+	}
 	if region == "" {
 		err := tx.QueryRow(ctx, `SELECT id FROM paperboat.operator_regions WHERE enabled ORDER BY created_at,id LIMIT 1`).Scan(&region)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -294,10 +302,10 @@ func (m *Machines) node(ctx context.Context, tx *db.Tx, id string, parts []strin
 			return nil, err
 		}
 	}
-	node := &Node{Region: region, PreviewDomain: m.PreviewDomain, TunnelDomain: m.TunnelDomain, RuntimeDomain: m.RuntimeDomain}
-	if m.Nodes.Names != nil {
-		node.EndpointHost = m.Nodes.Names.NodeName(region, id[len(id)-8:])
+	if _, err := tx.Exec(ctx, `UPDATE paperboat.installation_machines SET node_region=$2 WHERE machine_id=$1`, id, region); err != nil {
+		return nil, err
 	}
+	node := &Node{Region: region, PreviewDomain: m.PreviewDomain, TunnelDomain: m.TunnelDomain, RuntimeDomain: m.RuntimeDomain, EndpointHost: m.Nodes.MachineHost(region, id)}
 	return node, nil
 }
 
@@ -317,61 +325,25 @@ func (m *Machines) Signer(ctx context.Context, r *http.Request, body []byte) (id
 	return id, parts, installation.Verify(r, body, key, m.Now())
 }
 
-// ClaimRequest is a joined machine whose node waits to be claimed: where and with which code.
-type ClaimRequest struct {
-	Address string `json:"address"`
-	Code    string `json:"code"`
-}
-
-// ClaimNode claims the node of the machine that sent r for everyone on this server.
+// ClaimNode claims the node of the machine that sent r with its claim code, for everyone on this server.
 func (m *Machines) ClaimNode(ctx context.Context, r *http.Request, body []byte) error {
-	id, parts, err := m.Signer(ctx, r, body)
+	id, _, err := m.Signer(ctx, r, body)
 	if err != nil {
 		return err
 	}
-	var in ClaimRequest
-	if json.Unmarshal(body, &in) != nil || !slices.Contains(parts, string(installation.Node)) {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(body, &in) != nil || in.Code == "" {
 		return ErrMachine
 	}
-	key, err := m.Nodes.ClaimGlobal(ctx, in.Address, in.Code)
-	if err != nil {
-		return err
+	if err = m.Nodes.ClaimMachine(ctx, id, in.Code); errors.Is(err, selfhost.ErrMachineNotFound) {
+		return ErrMachine // it runs no node, or was removed meanwhile
 	}
-	_, err = m.Store.Pool().Exec(ctx, `UPDATE paperboat.installation_machines SET node_public_key=$2 WHERE machine_id=$1`, id, key)
 	return err
 }
 
 // Remove takes a machine out of the installation: its node is removed and its signature is good for nothing from now on.
 func (m *Machines) Remove(ctx context.Context, operator, id string) error {
-	var parts, nodes []string
-	err := m.Store.Pool().QueryRow(ctx, `SELECT parts,ARRAY(SELECT i.id FROM paperboat.selfhost_installations i
- WHERE i.installation_public_key=m.node_public_key AND i.scope_kind='global' AND i.state='active' ORDER BY i.id) FROM paperboat.installation_machines m WHERE machine_id=$1`, id).Scan(&parts, &nodes)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrMachineNotFound
-	}
-	if err != nil {
-		return err
-	}
-	if slices.Contains(parts, string(installation.Server)) {
-		return ErrRunsServer
-	}
-	for _, node := range nodes {
-		if err := m.Nodes.RemoveScoped(ctx, operator, node, true); err != nil {
-			return fmt.Errorf("remove the machine's node: %w", err)
-		}
-	}
-	return m.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := lockMachines(ctx, tx); err != nil {
-			return err
-		}
-		var name string
-		err := tx.QueryRow(ctx, `DELETE FROM paperboat.installation_machines WHERE machine_id=$1 AND NOT 'server'=ANY(parts) RETURNING name`, id).Scan(&name)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrMachineNotFound
-		}
-		if err != nil {
-			return err
-		}
-		return m.record(ctx, tx, operator, "main_server.removed", id, name)
-	})
+	return m.Nodes.RemoveMachine(ctx, operator, id)
 }

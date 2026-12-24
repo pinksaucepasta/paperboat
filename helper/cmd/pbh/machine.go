@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
@@ -67,6 +65,12 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 	}
 	runsNode := slices.Contains(in.parts, installation.Node)
 	missing := m.Missing(in.parts)
+	if known != nil && runsNode && !ready && in.address != "" && in.address != m.Address {
+		missing = in.parts // the server claims the node where the machine said it is: say it again
+	}
+	if in.address == "" && len(missing) == 0 {
+		in.address = m.Address
+	}
 	if in.address == "" && (len(missing) > 0 || runsNode && !ready) {
 		if in.address, err = publicAddress(ctx); err != nil {
 			return fmt.Errorf("%w: %w", commandError("this machine's address could not be found out: set "+installation.Address+" in "+settingsPath+" and run pbh apply again"), err)
@@ -88,7 +92,7 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 		if m, err = containers.JoinInstallation(ctx, in.dir, m, in.code, name, in.address, version); err != nil {
 			return joinError(err)
 		}
-		if missing = m.Missing(in.parts); len(missing) > 0 {
+		if missing := m.Missing(in.parts); len(missing) > 0 {
 			return commandError(fmt.Sprintf("the install line does not add %s, which %s names", partNames(missing), installation.PartsHere))
 		}
 		fmt.Fprintf(out, "This machine is known to %s as %s.\n", in.server, name)
@@ -173,8 +177,7 @@ func setUpNode(ctx context.Context, in machineInstall, m containers.Machine, out
 	if err := setupHostNetwork(ctx, execCommander, defaultHostPaths(in.dir), out, c); err != nil {
 		return err
 	}
-	address := net.JoinHostPort(in.address, strconv.Itoa(edgeports.Claim)) // the node's name exists only once it is claimed
-	return completeJoin(ctx, func(ctx context.Context, _, code string) error { return m.ClaimNode(ctx, in.dir, address, code) }, in.dir,
+	return completeJoin(ctx, func(ctx context.Context, _, code string) error { return m.ClaimNode(ctx, in.dir, code) }, in.dir,
 		"The node of this machine is added. The admin panel shows it under Main servers.", out)
 }
 
