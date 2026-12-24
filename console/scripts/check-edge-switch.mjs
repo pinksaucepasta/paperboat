@@ -19,8 +19,8 @@ const now = "2026-11-18T12:00:00Z"
 const region = (id, name) => ({ id, name, status: "ready" })
 // Own regions: display names differ from the IDs the pair and the servers carry.
 const regions = () => [
-  { id: "home", name: "Main site", machines: 1, ready: state.down === "none" ? 1 : 0 },
-  { id: "lab", name: "Backup site", machines: 1, ready: state.down === "both" ? 0 : 1 },
+  { id: "home", name: "Main site", node_prefix: "home", machines: 1, ready: state.down === "none" ? 1 : 0 },
+  { id: "lab", name: "Backup site", node_prefix: "lab", machines: 1, ready: state.down === "both" ? 0 : 1 },
 ]
 const ownPair = () => ({
   kind: "self_hosted",

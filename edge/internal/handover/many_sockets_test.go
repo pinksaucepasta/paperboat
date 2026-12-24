@@ -43,7 +43,7 @@ func runOldWithManySockets(dir string) {
 		panic(err)
 	}
 	released := make(chan struct{})
-	if _, err := handover.Offer(dir, "epoch_many", nil, func() { close(released) }); err != nil {
+	if _, err := handover.Offer(dir, "epoch_many", nil, func() { close(released) }, nil); err != nil {
 		panic(err)
 	}
 	os.Stdout.WriteString("ready\n")

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -71,23 +72,48 @@ type Join struct {
 	Ports *ServerPorts `json:"ports,omitempty"`
 }
 
-// CreateJoin makes the token for a new server id called name in region, and returns it: it cannot be read again.
-func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, region, id, name string, operator bool) (out Join, token string, err error) {
+var nodePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+
+// fullNodeID is the region part of the address (NodePrefix), "-" and the node ID that was typed.
+func fullNodeID(prefix, node string) (string, error) {
+	id := prefix + "-" + node
+	switch {
+	case !nodePattern.MatchString(node):
+		return "", invalidRegion("The node ID takes lowercase letters, digits and dashes, and does not begin or end with a dash.")
+	case node == prefix || strings.HasPrefix(node, prefix+"-"):
+		return "", invalidRegion("The address begins with %q already. Type only the node ID, without the region.", prefix+"-")
+	case len(id) > regionSlugMax:
+		return "", invalidRegion("%q is longer than %d characters. Choose a shorter node ID.", id, regionSlugMax)
+	}
+	return id, nil
+}
+
+// CreateJoin makes the token for a new server called name in region, and returns it: it cannot be read again. node is the node
+// ID as typed: the server is stored under fullNodeID, which stays when the region gets another name.
+func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, region, node, name string, operator bool) (out Join, token string, err error) {
 	name = strings.TrimSpace(name)
-	if err = validServerLabels(id, name); err != nil {
-		return out, "", err
+	if !validLabel(name, serverNameMax) {
+		return out, "", errServerName
 	}
 	if scope, err = s.nodeScope(ctx, actor, scope, true, operator); err != nil {
 		return out, "", err
 	}
 	out = Join{JoinID: "join_" + randomIdentity(), ExpiresAt: s.now().UTC().Add(joinLifetime)}
 	token = joinPrefix + randomToken(32)
-	if operator && s.Names != nil && !s.Names.ownName(s.Names.NodeName(id)) {
-		return Join{}, "", invalidRegion("The ID %q can’t be the name of a node. Choose another.", id)
-	}
 	err = s.withRegionTx(ctx, actor, scope, func(tx *sql.Tx) error {
-		if err := s.joinRegion(ctx, tx, scope, region); err != nil {
+		regionName, err := s.joinRegion(ctx, tx, scope, region)
+		if err != nil {
 			return err
+		}
+		if !operator {
+			regionName = "" // as Region.NodePrefix
+		}
+		id, err := fullNodeID(NodePrefix(region, regionName), node)
+		if err != nil {
+			return err
+		}
+		if operator && s.Names != nil && !s.Names.ownName(s.Names.NodeName(id)) {
+			return invalidRegion("A node can’t have the address %s. Choose another node ID.", s.Names.NodeName(id))
 		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_join_tokens WHERE scope_kind=$1 AND scope_id=$2 AND expires_at<now()-interval '1 day'`, scope.Kind, scope.ID); err != nil {
 			return err
@@ -257,7 +283,7 @@ func lineIDFree(find finder, scope Scope, id string) error {
 		return nil
 	}
 	if err == nil {
-		err = &regionError{message: fmt.Sprintf("An install command for the ID %q is still open. Use that one, wait until it expires (one hour), or choose another ID.", id), base: ErrServerExists}
+		err = &regionError{message: fmt.Sprintf("An install command for %q is still open. Use that one, wait until it expires (one hour), or choose another node ID.", id), base: ErrServerExists}
 	}
 	return err
 }
@@ -269,7 +295,7 @@ func (s *Service) nodeNameFree(ctx context.Context, tx *sql.Tx, scope Scope, id 
 	}
 	err := s.hostFree(ctx, tx, s.Names.NodeName(id), []byte{})
 	if errors.Is(err, errMachineName) {
-		err = &regionError{message: fmt.Sprintf("Another node still has the name %s. Choose another ID.", s.Names.NodeName(id)), base: ErrServerExists}
+		err = &regionError{message: fmt.Sprintf("Another node still has the address %s. Choose another node ID.", s.Names.NodeName(id)), base: ErrServerExists}
 	}
 	return err
 }
@@ -517,23 +543,22 @@ func addServer(ctx context.Context, tx *sql.Tx, key []byte, scope Scope, slug, n
 	return server, err
 }
 
-// joinRegion reports why no server can be added to region of scope now; nil: it can. It runs under the scope lock.
-func (s *Service) joinRegion(ctx context.Context, tx *sql.Tx, scope Scope, region string) error {
+// joinRegion is the display name of region, or why no server can be added to it now. It runs under the scope lock.
+func (s *Service) joinRegion(ctx context.Context, tx *sql.Tx, scope Scope, region string) (name string, err error) {
 	if scope.Kind != "global" {
-		known, _, err := regionKnown(ctx, tx, scope, region)
+		known, name, err := regionKnown(ctx, tx, scope, region)
 		if err == nil && !known {
 			err = ErrRegionNotFound
 		}
-		return err
+		return name, err
 	}
-	var name string
 	var enabled bool
-	err := tx.QueryRowContext(ctx, `SELECT display_name,enabled FROM paperboat.operator_regions WHERE id=$1`, region).Scan(&name, &enabled)
+	err = tx.QueryRowContext(ctx, `SELECT display_name,enabled FROM paperboat.operator_regions WHERE id=$1`, region).Scan(&name, &enabled)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrRegionNotFound
+		return "", ErrRegionNotFound
 	}
 	if err == nil && !enabled {
 		err = invalidRegion("%s is turned off. Turn it on in the admin panel under Regions, then add the node.", name)
 	}
-	return err
+	return name, err
 }

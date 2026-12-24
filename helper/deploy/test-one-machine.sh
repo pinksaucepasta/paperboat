@@ -468,9 +468,9 @@ echo "$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' pb-te
 open() { sudo curl -fsS --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://$1.$domain/${2:-}"; } # as a visitor: by its name alone
 all_open() { # every name leads here and has a certificate that everybody trusts
   local name code
-  for name in api app admin files; do until_record "$name" "$here" "the name does not lead here"; done
+  for name in api app admin s3; do until_record "$name" "$here" "the name does not lead here"; done
   [ "$(open app)" = page-console:1 ] && [ "$(open admin)" = page-admin:1 ] || fail "app. shows '$(open app)' and admin. shows '$(open admin)'"
-  open api healthz >/dev/null && open files healthz >/dev/null || fail "api. or files. does not open under its name"
+  open api healthz >/dev/null && open s3 healthz >/dev/null || fail "api. or s3. does not open under its name"
   for _ in $(seq 60); do # nobody has this tunnel: only the edge's certificate counts
     code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://nobody.tunnel.$domain/" 2>"$work/tunnel") && return 0
     sleep 3

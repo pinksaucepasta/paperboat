@@ -13170,6 +13170,7 @@
         "required": [
           "id",
           "display_name",
+          "node_prefix",
           "enabled",
           "revision",
           "updated_at",
@@ -13184,6 +13185,10 @@
           },
           "display_name": {
             "type": "string"
+          },
+          "node_prefix": {
+            "type": "string",
+            "description": "The region part of a new node's address: <node_prefix>-<node ID>.<domain>. Made from the region's name, or from its ID when the name cannot be part of an address."
           },
           "enabled": {
             "type": "boolean"
@@ -13576,6 +13581,7 @@
         "required": [
           "id",
           "name",
+          "node_prefix",
           "machines",
           "ready"
         ],
@@ -13589,6 +13595,10 @@
             "type": "string",
             "maxLength": 63,
             "description": "The display name the owner gave the region (console only, renameable); the slug while an implicit region has not been named."
+          },
+          "node_prefix": {
+            "type": "string",
+            "description": "The region part of a new node's ID, <node_prefix>-<node ID>: the region's ID."
           },
           "machines": {
             "type": "integer",
@@ -24734,7 +24744,7 @@
         "additionalProperties": false,
         "required": [
           "region",
-          "id",
+          "node_id",
           "name"
         ],
         "properties": {
@@ -24742,11 +24752,12 @@
             "type": "string",
             "maxLength": 63
           },
-          "id": {
+          "node_id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 40,
-            "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$"
+            "maxLength": 38,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "description": "The node ID as the person types it, without the region (mumbai-1). The region's node_prefix, a dash and it are the node's full ID, at most 40 characters, which stays when the region is renamed. A node for everyone has it as its address."
           },
           "name": {
             "type": "string",

@@ -214,3 +214,15 @@ func TestNodeName(t *testing.T) {
 		t.Error("a name of another domain")
 	}
 }
+
+func TestNodePrefix(t *testing.T) {
+	for _, c := range [][3]string{
+		{"in", "India", "india"}, {"eu", "Europe", "europe"}, {"us", "US", "us"}, {"us", "US East", "us-east"}, {"za", "Zürich", "zurich"},
+		{"in", "भारत", "in"}, {"jp", "Japan 日本", "jp"}, {"b2", "2nd floor", "b2"}, {"x", "—", "x"}, {"old_one", "", "old-one"},
+		{"uk", "United Kingdom and Ireland", "united-kingdom-and-irela"},
+	} {
+		if got := NodePrefix(c[0], c[1]); got != c[2] {
+			t.Errorf("region %s, %q: %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}

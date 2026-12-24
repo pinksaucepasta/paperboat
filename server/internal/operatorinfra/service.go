@@ -55,6 +55,7 @@ func NewService(store *db.DB, encryptionKey string) *Service {
 type Region struct {
 	ID          string    `json:"id"`
 	DisplayName string    `json:"display_name"`
+	NodePrefix  string    `json:"node_prefix"` // selfhost.NodePrefix
 	Enabled     bool      `json:"enabled"`
 	Revision    int64     `json:"revision"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -155,6 +156,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 			if err != nil {
 				return mapErr(err)
 			}
+			out.NodePrefix = selfhost.NodePrefix(out.ID, out.DisplayName)
 			return nil
 		}
 		var enabled bool
@@ -170,7 +172,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 		}
 		event.TargetName = name
 		if in.Action == "replace" {
-			out = Region{ID: in.ID, DisplayName: name, Enabled: enabled, Revision: revision}
+			out = Region{ID: in.ID, DisplayName: name, NodePrefix: selfhost.NodePrefix(in.ID, name), Enabled: enabled, Revision: revision}
 			return tx.QueryRow(ctx, `SELECT updated_at FROM operator_regions WHERE id=$1`, in.ID).Scan(&out.UpdatedAt)
 		}
 		switch in.Action {
@@ -188,6 +190,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 		if err := tx.QueryRow(ctx, `UPDATE operator_regions SET display_name=$2,enabled=$3,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING id,display_name,enabled,revision,updated_at`, in.ID, name, enabled).Scan(&out.ID, &out.DisplayName, &out.Enabled, &out.Revision, &out.UpdatedAt); err != nil {
 			return err
 		}
+		out.NodePrefix = selfhost.NodePrefix(out.ID, out.DisplayName)
 		if in.Action == "disable" {
 			_, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes n SET state='draining',ready=false,drain_deadline=coalesce(drain_deadline,now()+interval '30 seconds'),operator_revision=operator_revision+1,version=version+1,updated_at=now() FROM managed_node_authority m WHERE m.node_id=n.id AND m.region_id=$1 AND m.retired_at IS NULL AND n.state<>'retired'`, in.ID)
 			return err
@@ -367,6 +370,7 @@ func (s *Service) ListRegions(ctx context.Context, actor, after string, limit in
 				rows.Close()
 				return errors.Join(err, rows.Err())
 			}
+			v.NodePrefix = selfhost.NodePrefix(v.ID, v.DisplayName)
 			if len(out.Items) == limit {
 				out.NextAfter = out.Items[len(out.Items)-1].ID
 				break

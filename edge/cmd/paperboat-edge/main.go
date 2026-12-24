@@ -214,6 +214,7 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	defer stop()
 	if inheritance != nil {
 		service.Handover.SetSilent(true) // the serving process reports until it releases
+		service.Handover.PauseCertificates()
 		// The server sends each certificate once per epoch, so the serving process hands its over;
 		// the routes' first reconcile needs them (the test host, 2026-11-05: "TLS certificate is not available").
 		report := service.Handover.ImportCertificates(processCtx, inheritance.Certificates)
@@ -239,7 +240,7 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	}
 	go reporter.LogUnconfigured(serving, slog.New(slog.NewJSONHandler(os.Stderr, nil)), "paperboat-edge", reporting.UnconfiguredLogInterval)
 	released := make(chan struct{})
-	stopOffer, err := handover.Offer(handoverDir, service.Handover.Epoch, service.Handover.ExportCertificates, func() { close(released) })
+	stopOffer, err := handover.Offer(handoverDir, service.Handover.Epoch, service.Handover.ExportCertificates, func() { close(released) }, service.Handover.ResumeCertificates)
 	if err != nil {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
@@ -307,6 +308,7 @@ func takeOver(ctx context.Context, service *edgeruntime.Service, inheritance *ha
 		return err
 	}
 	service.Handover.SetSilent(false)
+	service.Handover.ResumeCertificates()
 	return nil
 }
 
@@ -863,7 +865,11 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	service := edgeruntime.New(cfg, state, telemetryLifecycle, assembly, carrierTrustLifetime, telemetryReady{lifecycle: telemetryLifecycle})
 	service.Reporter = reporter
 	service.Handover = edgeruntime.Handover{Epoch: processEpoch, Drain: assembly.Drain, MoveTerminals: browserTerminalHub.HandOver, SetSilent: client.SetSilent, Warm: edgeruntime.AllClosed(runtimeWorker.Pulled(), ingressAuthority.Warm(), routeWorker.Admitted()),
-		ExportCertificates: certificateRegistry.ExportEncoded,
+		ExportCertificates: func() ([][]byte, error) {
+			certificateWorker.Pause()
+			return certificateRegistry.ExportEncoded()
+		},
+		PauseCertificates: certificateWorker.Pause, ResumeCertificates: certificateWorker.Resume,
 		ImportCertificates: func(ctx context.Context, records [][]byte) tlscert.ImportReport {
 			return certificateRegistry.ImportEncoded(ctx, cfg.NodeID, processEpoch, records)
 		}}

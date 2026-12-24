@@ -49,7 +49,7 @@ func runOld(dir string) {
 	server := &http.Server{Handler: drainer.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "old") }))}
 	go func() { _ = server.Serve(l) }()
 	released := make(chan struct{})
-	if _, err := handover.Offer(dir, "epoch_handover", nil, func() { close(released) }); err != nil {
+	if _, err := handover.Offer(dir, "epoch_handover", nil, func() { close(released) }, nil); err != nil {
 		panic(err)
 	}
 	os.Stdout.WriteString(l.Addr().String() + " " + udp.LocalAddr().String() + "\n")

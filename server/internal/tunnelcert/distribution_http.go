@@ -568,6 +568,16 @@ func (h *DistributionHub) handleAck(w http.ResponseWriter, r *http.Request) {
 		writeDistributionError(w, r, http.StatusConflict, "certificate_distribution_conflict")
 		return
 	}
+	if input.Action == "activate" && input.Status == "failed" {
+		// The edge does not hold what an earlier answer said it had staged. That answer would stand for an hour, and every
+		// new try would only ask for the same activation: forget it, so that the next try sends the certificate again.
+		stage := input
+		stage.Action = "stage"
+		if err := h.store.Forget(r.Context(), distributionStoreKey(distributionAckKey(stage))); err != nil {
+			writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_store_failed")
+			return
+		}
+	}
 	completed, err := h.store.Complete(r.Context(), key, input.Status, input.Code, h.now().UTC())
 	if err != nil {
 		writeDistributionError(w, r, http.StatusServiceUnavailable, "certificate_distribution_store_failed")

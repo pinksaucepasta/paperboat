@@ -190,7 +190,7 @@ func (e *e2eCore) addOwnNode(api e2eAPI, own string) (address, server string, er
 	if _, err = api(http.MethodPost, "/v1/selfhost/regions", map[string]any{"id": "home", "name": "Home"}); err != nil {
 		return "", "", err
 	}
-	join, err := api(http.MethodPost, "/v1/selfhost/joins", map[string]any{"region": "home", "id": "home-1", "name": own})
+	join, err := api(http.MethodPost, "/v1/selfhost/joins", map[string]any{"region": "home", "node_id": "1", "name": own})
 	if err != nil {
 		return "", "", err
 	}

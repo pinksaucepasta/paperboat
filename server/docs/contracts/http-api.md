@@ -755,7 +755,9 @@ return 404.
 A workspace's own server is one machine with both roles, each an installation: `GET /v1/selfhost/servers`,
 `GET|PATCH|DELETE /v1/selfhost/servers/{serverID}`, and `POST .../update` and `.../port-check`. `PATCH` takes `id`, `name`,
 `tunnels` and `relay`; a role that is turned off drains first and pbh stops it at `until`. `POST /v1/selfhost/joins` with
-`region`, `id` and `name` returns the install command once: its token is stored as a hash, is for one server and one hour, and
+`region`, `node_id` and `name` returns the install command once. `node_id` is without the region (`mumbai-1`): the region's
+`node_prefix`, a dash and it are the full ID (`eu-mumbai-1`), which stays when the
+region is renamed. The command's token is stored as a hash, is for one server and one hour, and
 `GET /v1/selfhost/joins/{joinID}` follows it. pbh uses it at `POST /v1/selfhost/join`, where the right of whoever made it is
 checked again. All but the last need a browser session.
 

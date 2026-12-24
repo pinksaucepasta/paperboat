@@ -124,7 +124,7 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, 
 	write("POST", "/joins", h.serverRoute(201, func(w http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
 		var in struct {
 			Region string `json:"region"`
-			ID     string `json:"id"`
+			NodeID string `json:"node_id"`
 			Name   string `json:"name"`
 		}
 		body, err := selfhostRead(w, r)
@@ -134,7 +134,7 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, 
 		if err != nil {
 			return nil, err
 		}
-		join, token, err := h.Service.CreateJoin(r.Context(), actor, scope, in.Region, in.ID, in.Name, at.operator)
+		join, token, err := h.Service.CreateJoin(r.Context(), actor, scope, in.Region, in.NodeID, in.Name, at.operator)
 		// The token is in the environment: a command line can be read by everyone on the server.
 		return struct {
 			selfhost.Join
