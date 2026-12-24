@@ -98,7 +98,7 @@ pb [environment] [new] [flags]
 * [pb trust](pb_trust.md)	 - Set up browser HTTPS for local services (shows the certificate prompt again)
 * [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
 * [pb uninstall](pb_uninstall.md)	 - Completely remove Paperboat from this machine
-* [pb update](pb_update.md)	 - Update pb from the signed Paperboat release
+* [pb update](pb_update.md)	 - Update pb to the version your server runs
 * [pb version](pb_version.md)	 - Print the pb version
 * [pb wait](pb_wait.md)	 - Wait for a machine readiness condition
 * [pb wake](pb_wake.md)	 - Wake a published LAN host with Wake-on-LAN

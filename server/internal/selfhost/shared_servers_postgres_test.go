@@ -50,10 +50,16 @@ func (f *sharedFixture) add(id, ip string) string {
 	if err := f.join(newServer(f.t, "eu"), token); err != nil {
 		f.t.Fatal(err)
 	}
-	server := f.one(`SELECT server_id FROM paperboat.selfhost_servers WHERE scope_id=$1 AND slug=$2`, f.owner, id)
+	server := f.one(`SELECT server_id FROM paperboat.selfhost_servers WHERE scope_id=$1 AND slug=$2`, f.bob, id)
+	f.serves(server, ip)
+	return server
+}
+
+// serves makes the nodes of server healthy.
+func (f *sharedFixture) serves(server, ip string) {
+	f.t.Helper()
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=now()+interval '10 minutes',registry_expires_at=now()+interval '1 hour',public_ingress_ipv4=$2::inet,public_ingress_verified_at=now()
  WHERE id IN (SELECT node_id FROM paperboat.selfhost_installations WHERE server_id=$1)`, server, ip)
-	return server
 }
 
 func (f *sharedFixture) one(query string, args ...any) (out string) {
@@ -499,7 +505,11 @@ func TestSharingNeverPutsOneNumberOnANodeTwice(t *testing.T) {
 	bob := f.owner
 	f.owner = f.lisa
 	f.region("Mine", "eu")
-	f.add("lisas-1", "93.184.216.36")
+	_, token := f.token("lisas-1")
+	if err := f.join(newServer(t, "eu"), token); err != nil {
+		t.Fatal(err)
+	}
+	f.serves(f.one(`SELECT server_id FROM paperboat.selfhost_servers WHERE scope_id=$1`, f.lisa), "93.184.216.36")
 	f.owner = bob
 	f.useOwnRegion(f.lisa)
 	if err := f.tunnel(f.lisa, "lisas", 21001); err != nil {
