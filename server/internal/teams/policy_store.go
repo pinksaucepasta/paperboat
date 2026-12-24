@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -86,7 +87,7 @@ func digest(source []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// DefaultAccess is who can open a new preview or tunnel of the workspace when its creator does not choose: the policy
+// DefaultAccess is who can open a new tunnel of the workspace when its creator does not choose: the policy
 // file's default_access, public when it sets none. A stored file that cannot be read is an error, never public.
 func DefaultAccess(ctx context.Context, database *db.DB, w Workspace) (policy.DefaultAccess, error) {
 	col, key := w.column()
@@ -127,18 +128,40 @@ func DefaultAccessTx(ctx context.Context, tx *db.Tx, account string, teamIDs []s
 		}
 		if out[team], err = parseDefaultAccess(source); err != nil {
 			// One unreadable file must not hide every workspace; the forms then start from private.
-			out[team] = policy.DefaultAccess{Previews: policy.AccessPrivate, Tunnels: policy.AccessPrivate}
+			out[team] = policy.DefaultAccess{Tunnels: policy.AccessPrivate}
 		}
 	}
 	return out, rows.Err()
 }
 
+// RecordingSharingTx is who the workspace's recordings may be shared with: the policy file's recording_sharing. A stored
+// file that cannot be read shares nothing.
+func RecordingSharingTx(ctx context.Context, tx *db.Tx, w Workspace) (string, error) {
+	col, key := w.column()
+	var source string
+	err := tx.QueryRow(ctx, `SELECT source FROM workspace_policies WHERE `+col+`=$1`, key).Scan(&source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return policy.Document{}.RecordingShares(), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	d, errs := policy.Parse([]byte(source))
+	if len(errs) > 0 {
+		return policy.RecordingSharingOff, nil
+	}
+	return d.RecordingShares(), nil
+}
+
 // emptyPolicy is version 1 of a workspace that has none yet.
-const emptyPolicy = "{\n  \"rules\": []\n}\n"
+const emptyPolicy = "{\n" + defaultAccessLine + "  \"rules\": []\n}\n"
+
+// defaultAccessLine says what holds without it, so that people find where to change it.
+const defaultAccessLine = "  \"default_access\": {\"tunnels\": \"public\"},\n"
 
 // teamDefaultPolicy is a new team's version 1: owners and admins use the team ENV, as before
 // the policy owned it (the owner keeps it regardless, by the owner guardrail).
-const teamDefaultPolicy = "{\n  \"rules\": [\n    {\"src\": [\"role:admin\"], \"dst\": [\"env:team\"], \"allow\": [\"env_read\", \"env_write\"]}\n  ]\n}\n"
+const teamDefaultPolicy = "{\n  \"allow_private_access\": false,\n  \"approve_new_machines\": true,\n" + defaultAccessLine + "  \"rules\": [\n    {\"src\": [\"role:admin\"], \"dst\": [\"env:team\"], \"allow\": [\"env_read\", \"env_write\"]}\n  ]\n}\n"
 
 // policyTx returns the workspace's current policy, creating version 1 when it has none (a
 // personal workspace; teams get theirs when created). Lock must be held.
@@ -181,16 +204,16 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	var rows pgx.Rows
 	var err error
 	if w.TeamID != "" {
-		rows, err = tx.Query(ctx, `SELECT m.account_id,u.primary_email,CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND m.active ORDER BY m.account_id`, w.TeamID)
+		rows, err = tx.Query(ctx, `SELECT m.account_id,u.primary_email,u.display_name,CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND m.active ORDER BY m.account_id`, w.TeamID)
 	} else {
-		rows, err = tx.Query(ctx, `SELECT id,primary_email,'owner' FROM users WHERE id=$1`, w.Owner)
+		rows, err = tx.Query(ctx, `SELECT id,primary_email,display_name,'owner' FROM users WHERE id=$1`, w.Owner)
 	}
 	if err != nil {
 		return inv, err
 	}
 	for rows.Next() {
 		var m policy.Member
-		if err = rows.Scan(&m.AccountID, &m.Email, &m.Role); err != nil {
+		if err = rows.Scan(&m.AccountID, &m.Email, &m.Name, &m.Role); err != nil {
 			rows.Close()
 			return inv, err
 		}
@@ -200,6 +223,63 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	if err = rows.Err(); err != nil {
 		return inv, err
 	}
+	return inv, policyObjectsTx(ctx, tx, w, &inv)
+}
+
+// policyInventoryForTx is policyInventoryTx for a decision about the stored file source and a few accounts, without the
+// team's whole member list: its members are accounts, those source names, and the owners of the workspace's machines,
+// services, tunnels. Every other member differs from the next only by role, so one member stands for all of
+// a role: others has their number by the policy label of the one ("user:..."). With nil accounts it reads every member.
+func policyInventoryForTx(ctx context.Context, tx *db.Tx, w Workspace, source string, accounts []string) (inv policy.Inventory, others map[string]int, err error) {
+	named, ok := policy.NamedAccounts([]byte(source))
+	if w.TeamID == "" || !ok || accounts == nil {
+		inv, err = policyInventoryTx(ctx, tx, w)
+		return inv, nil, err
+	}
+	inv = policy.Inventory{Team: true, TeamID: w.TeamID}
+	if err = policyObjectsTx(ctx, tx, w, &inv); err != nil {
+		return inv, nil, err
+	}
+	named = append(named, accounts...)
+	for _, m := range inv.Machines {
+		named = append(named, m.PersonalOwner)
+	}
+	for _, s := range inv.Services {
+		named = append(named, s.Publisher)
+	}
+	for _, r := range inv.Resources {
+		named = append(named, r.Owner)
+	}
+	slices.Sort(named)
+	named = slices.Compact(named) // once each: a team has thousands of tunnels and few owners
+	rows, err := tx.Query(ctx, `WITH members AS (
+ SELECT m.account_id,CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END AS role,m.account_id=ANY($2::text[]) AS named
+ FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.active)
+SELECT m.account_id,u.primary_email,m.role,0 FROM members m JOIN users u ON u.id=m.account_id WHERE m.named
+UNION ALL SELECT '*'||role,'*'||role,role,count(*)::int FROM members WHERE NOT named GROUP BY role ORDER BY 1`, w.TeamID, named)
+	if err != nil {
+		return inv, nil, err
+	}
+	defer rows.Close()
+	others = map[string]int{}
+	for rows.Next() {
+		var m policy.Member
+		var alike int
+		if err = rows.Scan(&m.AccountID, &m.Email, &m.Role, &alike); err != nil {
+			return inv, nil, err
+		}
+		inv.Members = append(inv.Members, m)
+		if alike > 0 {
+			others["user:"+m.Email] = alike
+		}
+	}
+	return inv, others, rows.Err()
+}
+
+// policyObjectsTx fills in what a policy of w names besides members.
+func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.Inventory) error {
+	var rows pgx.Rows
+	var err error
 	if w.TeamID != "" {
 		// A shared personal machine's own policy can turn a service off there for everyone (Machine.Off).
 		rows, err = tx.Query(ctx, `SELECT m.id,m.alias,CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE '' END,
@@ -210,19 +290,19 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 		rows, err = tx.Query(ctx, `SELECT id,alias,user_id,'{}'::text[] FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NULL ORDER BY id`, w.Owner)
 	}
 	if err != nil {
-		return inv, err
+		return err
 	}
 	for rows.Next() {
 		var m policy.Machine
 		if err = rows.Scan(&m.ID, &m.Alias, &m.PersonalOwner, &m.Off); err != nil {
 			rows.Close()
-			return inv, err
+			return err
 		}
 		inv.Machines = append(inv.Machines, m)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return inv, err
+		return err
 	}
 	// Services published on those machines, for service: rules (a name list per machine: scope machine only).
 	if w.TeamID != "" {
@@ -233,32 +313,32 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 		 JOIN machine_port_names n ON n.machine_id=m.id AND n.scope='machine' WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
 	}
 	if err != nil {
-		return inv, err
+		return err
 	}
 	for rows.Next() {
 		var s policy.Service
 		if err = rows.Scan(&s.ID, &s.Name, &s.MachineID, &s.Kind, &s.Port, &s.Target, &s.Publisher); err != nil {
 			rows.Close()
-			return inv, err
+			return err
 		}
 		inv.Services = append(inv.Services, s)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return inv, err
+		return err
 	}
 	// Unpublished services a deny still names: the deny holds for their port or target (policy.Service.Gone).
 	col, key := w.column()
 	rows, err = tx.Query(ctx, `SELECT DISTINCT r.target_id,r.service_machine,r.service_kind,coalesce(r.service_port,0),coalesce(r.service_target,'') FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id
 	 WHERE w.`+col+`=$1 AND r.deny AND r.target_kind='service' AND r.service_machine IS NOT NULL AND NOT EXISTS(SELECT 1 FROM machine_port_names n WHERE n.id=r.target_id) ORDER BY 1`, key)
 	if err != nil {
-		return inv, err
+		return err
 	}
 	for rows.Next() {
 		s := policy.Service{Gone: true}
 		if err = rows.Scan(&s.ID, &s.MachineID, &s.Kind, &s.Port, &s.Target); err != nil {
 			rows.Close()
-			return inv, err
+			return err
 		}
 		if slices.ContainsFunc(inv.Machines, func(m policy.Machine) bool { return m.ID == s.MachineID }) {
 			inv.Services = append(inv.Services, s)
@@ -266,28 +346,23 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil || w.TeamID == "" {
-		return inv, err
+		return err
 	}
-	// Previews and tunnels bound to the team, for inspect/replay rules (a preview is named by its ID). A preview made
-	// permanent stays while its tunnel does: the rules that name it apply to the tunnel (migration 667).
-	rows, err = tx.Query(ctx, `SELECT 'preview',p.id,'',coalesce(p.owner_machine_id,''),p.account_id,'' FROM team_resource_bindings b JOIN preview_leases p ON p.id=b.resource_id
-	   WHERE b.team_id=$1 AND b.resource_kind='preview' AND b.active AND p.terminal_state='active'
-	 UNION SELECT 'preview',h.preview_id,'',coalesce(t.created_by_host_id,''),t.account_id,'' FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id JOIN preview_handovers h ON h.tunnel_id=t.id
-	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL
-	 UNION ALL SELECT 'tunnel',t.id,t.name,coalesce(t.created_by_host_id,''),t.account_id,coalesce((SELECT h.preview_id FROM preview_handovers h WHERE h.tunnel_id=t.id),'') FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
-	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL ORDER BY 1,2`, w.TeamID)
+	// Tunnels bound to the team, for inspect/replay rules.
+	rows, err = tx.Query(ctx, `SELECT t.id,t.name,t.created_by_host_id,t.account_id FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
+	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL AND `+endpoints.UnlapsedTunnel+` ORDER BY t.id`, w.TeamID)
 	if err != nil {
-		return inv, err
+		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var r policy.Resource
-		if err = rows.Scan(&r.Kind, &r.ID, &r.Name, &r.MachineID, &r.Owner, &r.MadeFrom); err != nil {
-			return inv, err
+		if err = rows.Scan(&r.ID, &r.Name, &r.MachineID, &r.Owner); err != nil {
+			return err
 		}
 		inv.Resources = append(inv.Resources, r)
 	}
-	return inv, rows.Err()
+	return rows.Err()
 }
 
 // storeRowsTx replaces the enforcement rows of a policy. A service: rule also stores what the service was then.
@@ -371,6 +446,10 @@ type policySave struct {
 	// confirmed skips the access-change confirmation: system rewrites (renames, removals) and
 	// the simple view's own edits, which the user made explicitly.
 	confirmed bool
+	// inv and others are policyInventoryForTx's answer, when source was edited against that; without them the save reads
+	// every member, which the confirmation's change list needs.
+	inv    *policy.Inventory
+	others map[string]int
 }
 
 // compileForSave validates a file being saved. A system rewrite (a machine unshared, a member
@@ -396,7 +475,7 @@ func refreshPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, actor string) 
 	if err != nil {
 		return err
 	}
-	inv, err := policyInventoryTx(ctx, tx, w)
+	inv, others, err := policyInventoryForTx(ctx, tx, w, cur.source, []string{})
 	if err != nil {
 		return err
 	}
@@ -404,7 +483,7 @@ func refreshPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, actor string) 
 	if in, err := policy.Internalize(ext, inv); err != nil || string(in) == cur.source {
 		return err
 	}
-	_, _, err = savePolicyTx(ctx, tx, w, config.WorkspacePolicy{}, policySave{actor: actor, source: ext, message: "Removed machines or members that left the workspace", kind: "rewritten", confirmed: true})
+	_, _, err = savePolicyTx(ctx, tx, w, config.WorkspacePolicy{}, policySave{actor: actor, source: ext, message: "Removed machines or members that left the workspace", kind: "rewritten", confirmed: true, inv: &inv, others: others})
 	return err
 }
 
@@ -418,8 +497,10 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	if in.expected != 0 && in.expected != cur.version {
 		return cur, nil, ErrPolicyConflict
 	}
-	inv, err := policyInventoryTx(ctx, tx, w)
-	if err != nil {
+	inv := policy.Inventory{}
+	if in.inv != nil {
+		inv = *in.inv
+	} else if inv, err = policyInventoryTx(ctx, tx, w); err != nil {
 		return cur, nil, err
 	}
 	next, errs := compileForSave(in, inv, cfg.Limits())
@@ -444,14 +525,7 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	if digest(in.source) == cur.digest {
 		return cur, nil, nil
 	}
-	gained, lost := 0, 0
-	for _, c := range changes {
-		if c.Change == "gained" {
-			gained++
-		} else {
-			lost++
-		}
-	}
+	gained, lost := changeCounts(changes, in.others)
 	next0 := cur
 	next0.version, next0.source, next0.digest, next0.message = cur.version+1, string(in.source), digest(in.source), in.message
 	next0.updatedBy, next0.apiToken, next0.recipe = in.actor, "", in.recipe
@@ -476,14 +550,18 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
  SELECT paperboat.refresh_machine_switches(coalesce(ids, '{}')), paperboat.publish_machine_topic(coalesce(ids, '{}'), 'config') FROM home`, w.TeamID, w.Owner); err != nil {
 		return cur, nil, err
 	}
-	// Previews the policy no longer allows stop now, like terminal sessions do (the lease change wakes the machine,
-	// which stops serving them). Stopping one stays the owner's even with previews denied; starting one does not.
-	if _, err = tx.Exec(ctx, `UPDATE preview_leases p SET allocation_state='released', edge_state='released', terminal_state='stopped', stopped_at=now()
- FROM live_user_machines m WHERE m.id=p.owner_machine_id AND p.terminal_state='active'
+	// Temporary tunnels the policy no longer allows stop now, like terminal sessions do (the ended lease wakes the machine,
+	// which stops serving them). Stopping one stays the owner's even with tunnels denied; starting one does not.
+	var denied []string
+	if err = tx.QueryRow(ctx, `SELECT coalesce(array_agg(l.tunnel_id ORDER BY l.tunnel_id),'{}') FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id JOIN live_user_machines m ON m.id=l.owner_machine_id
+ WHERE l.end_reason IS NULL
   AND CASE WHEN $1::text = '' THEN m.user_id=$2 AND m.owner_team_id IS NULL ELSE m.owner_team_id=$1 OR EXISTS(SELECT 1
    FROM team_resource_bindings b WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active) END
-  AND p.owner_session_kind <> 'lazy_runtime' -- lazy previews are private access (machine_service_authorities), not previews
-  AND NOT paperboat.machine_capability_allowed(p.account_id, p.owner_machine_id, 'preview_manage')`, w.TeamID, w.Owner); err != nil {
+  AND l.owner_session_kind <> 'lazy_runtime' -- these are private access (machine_service_authorities), not tunnels somebody opened
+  AND NOT paperboat.machine_capability_allowed(t.account_id, l.owner_machine_id, 'tunnel_manage')`, w.TeamID, w.Owner).Scan(&denied); err != nil {
+		return cur, nil, err
+	}
+	if _, err = endpoints.EndLeasesTx(ctx, tx, denied, "stopped", time.Now().UTC()); err != nil {
 		return cur, nil, err
 	}
 	err = tx.QueryRow(ctx, `UPDATE workspace_policies SET version=$2,source=$3,digest=$4,allow_private_access=$8,updated_at=now(),updated_by=nullif($5,''),updated_with_recipe=nullif($6,''),message=$7 WHERE id=$1 RETURNING updated_at`,
@@ -503,10 +581,13 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	event := "policy." + map[string]string{"saved": "updated", "restored": "restored", "rewritten": "rewritten"}[in.kind]
 	metadata := map[string]any{"version": next0.version, "gained": gained, "lost": lost, "recipe": in.recipe}
 	if w.TeamID == "" {
-		err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: in.actor, ActorType: audit.ActorUser, EventType: "personal." + event, ResourceType: "workspace_policy", ResourceID: w.Owner, IdempotencyKey: "policy:" + w.Owner + ":" + fmt.Sprint(next0.version), Metadata: metadata})
+		err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: in.actor, ActorType: audit.ActorUser, EventType: event, ResourceType: "workspace_policy", ResourceID: w.Owner, IdempotencyKey: "policy:" + w.Owner + ":" + fmt.Sprint(next0.version), Metadata: metadata})
 		return next0, changes, err
 	}
 	if err = advance(ctx, tx, w.TeamID); err != nil {
+		return cur, nil, err
+	}
+	if err = storeTeamSettingsTx(ctx, tx, w.TeamID, next); err != nil {
 		return cur, nil, err
 	}
 	if err = envAccessChangedTx(ctx, tx, w.TeamID, changes); err != nil {
@@ -518,6 +599,31 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	}
 	err = AuditTx(ctx, tx, in.actor, w.TeamID, event, "policy:"+w.TeamID+":"+fmt.Sprint(next0.version), metadata)
 	return next0, changes, err
+}
+
+// storeTeamSettingsTx keeps the file's approve_new_machines and recording_start on the team row, where every list of
+// teams and the machines' recording policy read them. The team's machines learn of a change right away.
+func storeTeamSettingsTx(ctx context.Context, tx *db.Tx, team string, next policy.Compiled) error {
+	tag, err := tx.Exec(ctx, `UPDATE teams SET approve_new_machines=$2,recording_admins_only=$3
+ WHERE team_id=$1 AND (approve_new_machines,recording_admins_only) IS DISTINCT FROM ($2,$3)`, team, next.ApproveNewMachines, next.RecordingAdminsOnly)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `SELECT paperboat.publish_team_recording_policy(ARRAY[$1::text])`, team)
+	return err
+}
+
+// changeCounts counts access gained and lost; others has how many members a change stands for (policyInventoryForTx).
+func changeCounts(changes []policy.Change, others map[string]int) (gained, lost int) {
+	for _, c := range changes {
+		n := max(1, others[c.Subject])
+		if c.Change == "gained" {
+			gained += n
+		} else {
+			lost += n
+		}
+	}
+	return gained, lost
 }
 
 // recordingEntitlementTx refuses allow rules for session recordings in a team without the Teams plan (a system

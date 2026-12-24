@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 )
@@ -191,7 +192,7 @@ func (r *Router) Call(ctx context.Context, op string, body json.RawMessage) (jso
 		return r.forwardBySession(ctx, op, body)
 	case "Snapshot", "SnapshotAtGeneration":
 		return r.snapshot(ctx, op, body)
-	case "ActiveWriters", "DetachAttachment", "WaitNextAttachment", "IssueResume", "ResumeAttachment", "BrowserScreenAttachment", "BrowserReplayAttachment", "Detach", "DetachParticipantAtGeneration", "AttachmentOwnedBy", "Next", "WaitNext", "Acknowledge", "AcknowledgeAtGeneration", "AttachmentStatus", "Write", "Interrupt", "InputSequence", "WriteStream", "QueryInput", "Resize", "ResizeParticipantAtGeneration", "ActivateParticipantAtGeneration", "Signal", "Clear", "ClearAtGeneration", "Close", "CloseAtGeneration", "StartRecording", "StopRecording":
+	case "ActiveWriters", "DetachAttachment", "WaitNextAttachment", "IssueResume", "ResumeAttachment", "BrowserScreenAttachment", "BrowserReplayAttachment", "History", "Detach", "DetachParticipantAtGeneration", "AttachmentOwnedBy", "Next", "WaitNext", "Acknowledge", "AcknowledgeAtGeneration", "AttachmentStatus", "Write", "Interrupt", "InputSequence", "WriteStream", "QueryInput", "Resize", "ResizeParticipantAtGeneration", "ActivateParticipantAtGeneration", "Signal", "Clear", "ClearAtGeneration", "Close", "CloseAtGeneration", "StartRecording", "StopRecording":
 		return r.forwardBySession(ctx, op, body)
 	default:
 		return nil, session.ErrInvalidSession
@@ -373,6 +374,7 @@ func (r *Router) create(ctx context.Context, body json.RawMessage) (json.RawMess
 	var args struct {
 		Request            session.CreateRequest
 		ManagedEnvironment []string
+		Record             *recordings.StartRequest
 	}
 	if err := decodeRemote(body, &args); err != nil {
 		return nil, session.ErrInvalidSession

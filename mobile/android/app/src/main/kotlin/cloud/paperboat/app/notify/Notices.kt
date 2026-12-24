@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.R
 import cloud.paperboat.app.core.CoreHolder
+import cloud.paperboat.app.core.SavedFiles
 import cloud.paperboat.app.vpn.VpnExit
 import cloud.paperboat.app.vpn.VpnNotification
 import cloud.paperboat.app.vpn.VpnStatus
@@ -46,12 +47,14 @@ object Notices {
         app = context.applicationContext
         channels(app)
         CoreHolder.addListener(listener)
+        SavedFiles.start(app, announce = false) // what a killed process or a missing folder left in the app
     }
 
     internal fun onEvent(app: Context, event: JSONObject) {
         when (event.optString("type")) {
             "transfers" -> Transfers.onProgress(app, event)
             "transfer" -> Transfers.onEvent(app, event)
+            "inbox" -> SavedFiles.start(app, announce = true)
             // The screen goes to sign-in by itself; with the VPN on or the app in the background, only this tells why.
             "session" -> if (!event.optBoolean("signedIn", true)) {
                 // Its Connect cannot work signed out; a running VPN's own notification goes with the service.

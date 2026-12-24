@@ -65,7 +65,7 @@ const testUUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 // The programs' own record IDs, error codes and Go names are what a report is debugged by.
 func TestErrorTextNeverEatsOurIDsErrorCodesOrGoNames(t *testing.T) {
 	for _, kept := range []string{
-		"machine_" + testUUID, "preview_" + testUUID, "route_" + testUUID, "support_" + testUUID, "request_" + testUUID,
+		"machine_" + testUUID, "tunnel_" + testUUID, "route_" + testUUID, "support_" + testUUID, "request_" + testUUID,
 		"correlation_" + testUUID, "tunnel_" + testUUID, "rte_tunnel_" + testUUID + "_default",
 		"operation_0123456789abcdef0123456789abcdef",
 		"billing_unavailable", "runtime_carrier_stale", "operator_unavailable", "connection_refused",

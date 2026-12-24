@@ -72,9 +72,13 @@ func TestPostgresVaultTeamTenThousandMembers(t *testing.T) {
 			defer wg.Done()
 			for i := range work {
 				raw := passwordVaultFixture(t, issuer, members[i], 1, make([]byte, 32))
-				// Parallel first vaults conflict under serializable isolation; a real client retries.
+				// Parallel first vaults conflict under serializable isolation, and with the other packages' tests beside them
+				// they can fill PostgreSQL's pool of such conflicts (53200); a real client retries.
+				retry := func(err error) bool {
+					return err != nil && (strings.Contains(err.Error(), "40001") || strings.Contains(err.Error(), "53200"))
+				}
 				_, err := service.PutPasswordVault(ctx, members[i], raw)
-				for attempt := 0; err != nil && strings.Contains(err.Error(), "40001") && attempt < 50; attempt++ {
+				for attempt := 0; retry(err) && attempt < 50; attempt++ {
 					time.Sleep(time.Duration(attempt+1) * 5 * time.Millisecond)
 					_, err = service.PutPasswordVault(ctx, members[i], raw)
 				}

@@ -12,11 +12,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// A machine's previews and tunnels open in the browser only as https URLs (console urlOf): a bare host gets https, and
+// A machine's tunnels open in the browser only as https URLs (console urlOf): a bare host gets https, and
 // any other scheme or a URL with credentials is dropped rather than handed to Android.
 func TestPublicURLOpensOnlyHTTPS(t *testing.T) {
 	for endpoint, want := range map[string]string{
-		"app-1.preview.example.test":         "https://app-1.preview.example.test",
+		"app-1.tunnel.example.test":          "https://app-1.tunnel.example.test",
 		"https://tun.example.test/path":      "https://tun.example.test/path",
 		"  https://tun.example.test  ":       "https://tun.example.test",
 		"http://tun.example.test":            "",
@@ -127,5 +127,23 @@ func TestRenameMachine(t *testing.T) {
 		if _, err := c.Call("machine.rename", `{"machineId":"mch_1","name":"`+test.name+`"}`); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s = %v, want %q", test.code, err, test.want)
 		}
+	}
+}
+
+// A server without something the app cannot work without is told to update; other missing things are not.
+func TestAMissingEndpointAsksForAServerUpdateOnlyWhereTheAppCannotGoOn(t *testing.T) {
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/client/update-policy" {
+			_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.client-update-policy/v1","revision":0,"minimum_version":"","reason":"","server_version":"2026.12.23.3"}}`)
+			return
+		}
+		refuse(w, http.StatusNotFound, "not_on_this_server")
+	})
+	_, err := c.Call("machines.list", `{}`)
+	if err == nil || !strings.Contains(err.Error(), `"server_too_old"`) || !strings.Contains(err.Error(), c.issuer+" (version 2026.12.23.3)") {
+		t.Fatalf("machines.list = %v", err)
+	}
+	if code := callCode(c, "server.features", `{}`); code != "not_on_this_server" {
+		t.Fatalf("server.features = %q", code)
 	}
 }

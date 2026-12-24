@@ -21,12 +21,12 @@ func TestWorkspaceDefaultAccessPostgres(t *testing.T) {
 		}
 		return got
 	}
-	public := policy.DefaultAccess{Previews: "public", Tunnels: "public"}
+	public := policy.DefaultAccess{Tunnels: "public"}
 	if read(team) != public || read(personal) != public {
 		t.Fatalf("no policy: team %+v, personal %+v", read(team), read(personal))
 	}
-	f.save(`{"default_access": {"previews": "private", "tunnels": "team"}}`)
-	want := policy.DefaultAccess{Previews: "private", Tunnels: "team"}
+	f.save(`{"default_access": {"tunnels": "team"}}`)
+	want := policy.DefaultAccess{Tunnels: "team"}
 	if read(team) != want || read(personal) != public {
 		t.Fatalf("saved: team %+v, personal %+v", read(team), read(personal))
 	}
@@ -44,7 +44,7 @@ func TestWorkspaceDefaultAccessPostgres(t *testing.T) {
 	if got, err := DefaultAccess(f.ctx, f.store, team); err == nil {
 		t.Fatalf("an unreadable policy answered %+v", got)
 	}
-	if got, err := all(); err != nil || got[f.team] != (policy.DefaultAccess{Previews: "private", Tunnels: "private"}) {
+	if got, err := all(); err != nil || got[f.team] != (policy.DefaultAccess{Tunnels: "private"}) {
 		t.Fatalf("workspace list with an unreadable policy: %+v, %v", got, err)
 	}
 }

@@ -73,6 +73,7 @@ type ManagerConfig struct {
 }
 
 type Manager struct {
+	archives          *archiveBudget
 	writerOnce        sync.Once
 	output            *outputWriter
 	admission         sync.RWMutex
@@ -107,6 +108,7 @@ type managedSession struct {
 	lifecycle        *Lifecycle
 	persistedState   State // Last successfully committed lifecycle state; guarded by opMu.
 	history          *history.History
+	archive          *terminalArchive // older output for the owner, see terminal_archive.go
 	fanout           *Fanout
 	inputs           *InputJournal
 	process          PTYProcess
@@ -129,6 +131,7 @@ type managedSession struct {
 	identification    identificationTracker
 	screen            *xterm.Terminal
 	continuation      screenContinuation
+	questions         terminalQuestions
 	participants      map[string]Participant
 	recordings        *recordings.Service
 	resumes           map[string]*attachmentResume // in memory only, guarded by opMu
@@ -253,7 +256,7 @@ func NewManager(config ManagerConfig) (*Manager, error) {
 	if config.HistoryBytes < 1 || config.AttachmentBytes < 1 || config.TerminationTimeout <= 0 || config.TerminationGrace < 0 || config.TerminationGrace > config.TerminationTimeout || config.MaxSessions < 1 || config.MaxAttachments < 1 || config.MaxInputDecisions < 1 || config.RecoveryExitSignal != "runtime_restart" && config.RecoveryExitSignal != "machine_reboot" {
 		return nil, ErrInvalidSession
 	}
-	manager := &Manager{config: config, sessions: make(map[string]*managedSession), names: make(map[string]string), creating: make(map[string]string)}
+	manager := &Manager{config: config, sessions: make(map[string]*managedSession), names: make(map[string]string), creating: make(map[string]string), archives: newArchiveBudget()}
 	if config.Store != nil {
 		if err := manager.recover(context.Background()); err != nil {
 			return nil, err
@@ -361,26 +364,33 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (Snapshot, 
 		m.mu.Unlock()
 	}()
 	retained, _ := history.New(m.config.HistoryBytes)
-	session := &managedSession{id: id, name: request.Name, command: request.Command, lifecycle: NewLifecycle(), persistedState: Creating, history: retained, fanout: NewFanout(), participants: make(map[string]Participant), recordings: m.config.Recordings, sizes: newWindowSizes(), screen: xterm.New(xterm.WithCols(int(request.Command.Dimensions.Columns)), xterm.WithRows(int(request.Command.Dimensions.Rows)), xterm.WithScrollback(browserScreenScrollbackLines))}
+	session := &managedSession{id: id, name: request.Name, command: request.Command, lifecycle: NewLifecycle(), persistedState: Creating, history: retained, archive: &terminalArchive{budget: m.archives}, fanout: NewFanout(), participants: make(map[string]Participant), recordings: m.config.Recordings, sizes: newWindowSizes()}
+	session.startScreen()
 	// This session remains private until launch and persistence succeed.
 	session.opMu.Lock()
 	defer session.opMu.Unlock()
 	setSessionSupportReference(session, supportref.FromContext(ctx))
+	recording, err := m.prepareShellRecording(ctx, id)
+	if err != nil {
+		return Snapshot{}, err
+	}
 	process, err := m.launch(ctx, request.Command)
 	if err != nil {
+		m.abortShellRecording(recording)
 		_ = session.lifecycle.Transition(Closed)
 		return Snapshot{}, err
 	}
-	err = session.lifecycle.Transition(Running)
+	err = errors.Join(session.lifecycle.Transition(Running), m.activateShellRecording(recording, request.Command.Dimensions))
 	if err == nil && m.config.Store != nil { // one synced record: the answer waits for it, a shell that died with the host needs none
 		err = classifySessionFailure("lifecycle", m.config.Store.CreateSession(ctx, session.storeRecordLocked()))
 		session.persistedState = Running
 	}
-	if err != nil { // the shell runs but has no record: end it (CloseIO alone leaves one that ignores the hangup running)
+	if err != nil { // the shell runs without its record or recording: end it (CloseIO alone leaves one that ignores the hangup running)
 		terminateCtx, cancel := context.WithTimeout(context.Background(), m.config.TerminationTimeout)
 		_, terminateErr := process.Terminate(terminateCtx, 0)
 		cancel()
 		observeSessionFailure(session, "lifecycle", terminateErr)
+		m.endRecording(id)
 		return Snapshot{}, errors.Join(err, classifySessionFailure("lifecycle", terminateErr))
 	}
 	_, generation := session.lifecycle.Snapshot()

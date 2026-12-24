@@ -25,7 +25,13 @@ export type MachineSource = "direct" | "recipe"
  * server; only the page on screen is loaded and refreshed. Revoked machines appear only when the
  * Status filter asks for them (the server's default leaves them out).
  */
-export const machineListQuery = (workspace: string, text: string, filters: Filters, page: number, source?: MachineSource) =>
+export const machineListQuery = (
+  workspace: string,
+  text: string,
+  filters: Filters,
+  page: number,
+  source?: MachineSource,
+) =>
   queryOptions({
     queryKey: queryKeys.machineList(workspace, text, filters, page, source),
     queryFn: async ({ signal, client, queryKey }) =>

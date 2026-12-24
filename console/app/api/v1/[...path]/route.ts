@@ -3,8 +3,11 @@ import {
   controlPlaneFetch,
   csrfCredentials,
   isSameOrigin,
+  RefusedByMaintenance,
   relayCookies,
 } from "@/lib/server/control-plane"
+import { maintenanceFrom } from "@/lib/maintenance"
+import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { withDeadline } from "@/lib/deadline"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 
@@ -17,11 +20,18 @@ type Context = { params: Promise<{ path: string[] }> }
 
 const segment = /^[A-Za-z0-9_.:@~-]{1,256}$/
 /**
- * Joining a terminal with a code has no account behind it: the control plane authenticates
- * these two writes by the console origin and the terminal's own guest cookie, not a session or
- * CSRF token. Only these exact routes skip the session-backed CSRF step.
+ * Joining a terminal with a code and opening a shared recording may have no account behind them: the
+ * control plane authenticates these writes by the console origin and the terminal's own guest cookie or
+ * the share, not a session or CSRF token. Only these exact routes skip the session-backed CSRF step.
  */
-const guestWrites = /^terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)$/
+const guestWrites =
+  /^(terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)|recording-shares\/[A-Za-z0-9_-]{1,64}\/open)$/
+/**
+ * Signing in to a server with its own accounts: these writes may come before there is a session, so they pass without a
+ * CSRF token when there is none. The control plane checks the console origin, and counts tries per visitor address.
+ */
+const signInWrites =
+  /^auth\/(password\/(sign-in|sign-up|forgot)|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
 const forwardedRequestHeaders = ["accept", "content-type", "idempotency-key", "if-match", "last-event-id"]
 const forwardedResponseHeaders = [
   "support-reference",
@@ -78,6 +88,10 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
   }
   let cookie = request.headers.get("cookie") ?? ""
   let issued: Response | undefined
+  const signingIn = unsafe && signInWrites.test(path.join("/"))
+  // The server limits sign-in tries and applies its address rules by the visitor's address, not the console's.
+  if (unsafe)
+    for (const [name, value] of Object.entries(consoleClientIpHeaders(request.headers))) headers.set(name, value)
   if (unsafe && guestWrites.test(path.join("/"))) {
     headers.set("origin", consoleOrigin())
   } else if (unsafe) {
@@ -85,14 +99,17 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
     try {
       csrf = await csrfCredentials(cookie)
     } catch (error) {
+      if (error instanceof RefusedByMaintenance) return answer(error.answer, reference)
       reportOutage("relay-csrf", error, reference)
       return refuse(503, "unavailable", "Paperboat is temporarily unavailable.")
     }
     outageOver("relay-csrf")
-    if (!csrf) return problem(401, "unauthenticated", "Authentication is required.", reference)
-    cookie = csrf.cookie
-    issued = csrf.issued
-    headers.set("x-csrf-token", csrf.token)
+    if (!csrf && !signingIn) return problem(401, "unauthenticated", "Authentication is required.", reference)
+    if (csrf) {
+      cookie = csrf.cookie
+      issued = csrf.issued
+      headers.set("x-csrf-token", csrf.token)
+    }
     headers.set("origin", consoleOrigin())
   }
   if (cookie) headers.set("cookie", cookie)
@@ -136,8 +153,18 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
     return problem(503, "unavailable", "Paperboat is temporarily unavailable.", reference)
   }
   outageOver("relay-upstream")
-  logFailure(reference, upstream.status, request.method, path, upstream.headers.get("request-id"))
+  // Maintenance is switched on by us, not a failure.
+  if (!(await maintenanceFrom(upstream)))
+    logFailure(reference, upstream.status, request.method, path, upstream.headers.get("request-id"))
 
+  const response = answer(upstream, reference)
+  if (issued) relayCookies(issued, response)
+  relayCookies(upstream, response)
+  return response
+}
+
+/** The control plane's answer for the browser: its status, its body and the headers a page needs. */
+function answer(upstream: Response, reference: string): Response {
   const responseHeaders = new Headers({ "cache-control": "no-store", "support-reference": reference })
   for (const name of forwardedResponseHeaders) {
     const value = upstream.headers.get(name)
@@ -145,10 +172,7 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
   }
   // fetch() hands over the decoded body; a compressed upstream's length would cut it short.
   if (upstream.headers.get("content-encoding")) responseHeaders.delete("content-length")
-  const response = new Response(upstream.body, { status: upstream.status, headers: responseHeaders })
-  if (issued) relayCookies(issued, response)
-  relayCookies(upstream, response)
-  return response
+  return new Response(upstream.body, { status: upstream.status, headers: responseHeaders })
 }
 
 function problem(status: number, code: string, message: string, reference: string): Response {

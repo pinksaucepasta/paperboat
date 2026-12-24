@@ -52,7 +52,10 @@ export function AllowanceBar({ fair, split }: { fair: Fair; split?: Split["byPat
           />
         ))
       ) : (
-        <div className={cn("rounded-full", fair.throttled ? "bg-warning" : "bg-primary")} style={{ width: `${fair.share * 100}%` }} />
+        <div
+          className={cn("rounded-full", fair.throttled ? "bg-warning" : "bg-primary")}
+          style={{ width: `${fair.share * 100}%` }}
+        />
       )}
     </div>
   )

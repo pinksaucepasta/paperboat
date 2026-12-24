@@ -67,7 +67,7 @@ func (s *Server) SetPeerContacts(contacts map[key.NodePublic]PeerContact) error 
 	b.mu.Lock()
 	var moved []key.NodePublic
 	for k, n := range b.clients {
-		if !slices.Equal(n.Endpoints, contacts[k].Endpoints) {
+		if next := contacts[k].Endpoints; !slices.Equal(n.Endpoints, next) && !slices.Equal(b.peerProcesses[k].held, next) {
 			moved = append(moved, k)
 		}
 	}
@@ -82,11 +82,12 @@ func (s *Server) SetPeerContacts(contacts map[key.NodePublic]PeerContact) error 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	next := make(map[key.NodePublic]PeerContact, len(contacts))
+	previous := b.contacts
 	for k, c := range contacts {
-		c.Endpoints = slices.Clone(c.Endpoints)
+		c.Endpoints = b.holdEndpointsLocked(k, previous[k].Endpoints, slices.Clone(c.Endpoints))
 		next[k] = c
 	}
-	previous := b.contacts
+	maps.DeleteFunc(b.peerProcesses, func(k key.NodePublic, _ peerProcess) bool { _, ok := next[k]; return !ok })
 	b.contacts = next // addClientLocked reads the new endpoints from here
 	changed := false
 	for k, c := range next {
@@ -178,13 +179,11 @@ func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) er
 	s.peerReadyMu.Unlock()
 	relay := make(chan error, 1)
 	// The handshake outlives the dial (bounded), but not the Server: Close cancels it.
-	closing := s.closingContext()
-	if closing.Err() != nil {
+	if !s.startBackground() {
 		return net.ErrClosed
 	}
-	meowCtx, stopMeow := context.WithTimeout(closing, backgroundMeow)
+	meowCtx, stopMeow := context.WithTimeout(s.closingContext(), backgroundMeow)
 	left := make(chan struct{})
-	s.background.Add(1)
 	go func() {
 		defer s.background.Done()
 		defer stopMeow()
@@ -194,6 +193,8 @@ func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) er
 	sent := (<-chan struct{})(left)
 	sendBound := time.NewTimer(relayConnectTimeout)
 	defer sendBound.Stop()
+	unanswered := time.NewTimer(heldContactWait)
+	defer unanswered.Stop()
 	direct := s.pingDirect(ctx, peer)
 	directAnswered := false
 	var hold <-chan time.Time // runs once a direct answer is waiting for a new handshake's acknowledgment
@@ -230,6 +231,11 @@ func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) er
 		case <-sendBound.C:
 			sent = nil
 			startHold()
+			continue
+		case <-unanswered.C:
+			if !directAnswered {
+				s.lb.installHeld(peer)
+			}
 			continue
 		case <-hold:
 			diagnosticlog.TryInfo("native underlay session", "stage", "ready_by_direct")

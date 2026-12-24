@@ -14,7 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/udplink"
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -147,7 +147,7 @@ func TestVPNRefusesUDP(t *testing.T) {
 		t.Fatalf("a port listed since: %q %v", got, err)
 	}
 	x.mu.Lock()
-	x.refuse = preview.ErrPrivateTCPAccessForbidden
+	x.refuse = tunnellease.ErrPrivateTCPAccessForbidden
 	x.mu.Unlock()
 	before := len(x.openedPorts())
 	for range 5 {

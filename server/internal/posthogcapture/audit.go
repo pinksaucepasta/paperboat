@@ -12,22 +12,22 @@ import (
 // auditEvents maps the committed audit-log event types that matter for product analytics to the PostHog event and
 // labels they become. The log is the one place every account, machine, team and feature creation already passes.
 var auditEvents = map[string]Event{
-	"auth.login":                       {Name: "signed_in"},
-	"machine.setup":                    {Name: "machine_enrolled", Props: map[string]string{"via": "cli"}},
-	"user_machine.enrollment_approved": {Name: "machine_enrolled", Props: map[string]string{"via": "console"}},
-	"team.create":                      {Name: "team_created"},
-	"preview.created":                  {Name: "feature_used", Props: map[string]string{"feature": "preview"}},
-	"tunnel.created":                   {Name: "feature_used", Props: map[string]string{"feature": "tunnel"}},
-	"environment.vault.created":        {Name: "feature_used", Props: map[string]string{"feature": "env"}},
-	"recipe.created":                   {Name: "feature_used", Props: map[string]string{"feature": "recipe"}},
-	"billing.plan_changed":             {Name: "plan_changed"}, // Stripe reconcile (workspace_service.go)
-	"operator.plan_grant":              {Name: "plan_changed"},
-	"operator.plan_revoke":             {Name: "plan_changed"},
+	"user.signed_in":   {Name: "signed_in"},
+	"machine.set_up":   {Name: "machine_enrolled", Props: map[string]string{"via": "cli"}},
+	"machine.added":    {Name: "machine_enrolled", Props: map[string]string{"via": "console"}},
+	"team.created":     {Name: "team_created"},
+	"tunnel.started":   {Name: "feature_used", Props: map[string]string{"feature": "tunnel"}},
+	"tunnel.created":   {Name: "feature_used", Props: map[string]string{"feature": "tunnel"}},
+	"vault.created":    {Name: "feature_used", Props: map[string]string{"feature": "env"}},
+	"recipe.created":   {Name: "feature_used", Props: map[string]string{"feature": "recipe"}},
+	"plan.changed":     {Name: "plan_changed"}, // Stripe reconcile (workspace_service.go)
+	"plan.granted":     {Name: "plan_changed"},
+	"plan.grant_ended": {Name: "plan_changed"},
 }
 
 // planEvents name a billing workspace ("personal:<account>" or "team:<id>"), not an actor: the account that
 // owns the plan is the one the event is about.
-var planEvents = []string{"billing.plan_changed", "operator.plan_grant", "operator.plan_revoke"}
+var planEvents = []string{"plan.changed", "plan.granted", "plan.grant_ended"}
 
 const (
 	tailPage   = 200

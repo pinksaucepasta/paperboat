@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Throwaway test servers only: signs one fixed test user in without WorkOS, so the Paperboat app (or pb) can be tested
 # against a server that has no identity provider. It seeds the user and a signed-in browser session in the
-# test database, as TestE2EServe does (server/internal/app/e2e_postgres_test.go), then approves a device code
+# test database, as TestE2EServe does (server/ee/e2e/e2e_postgres_test.go), then approves a device code
 # through the server's own route (POST /v1/auth/device/requests/{code}/approve), as the console's approval page
 # does. Never compiled into the server, pb or the app.
 #

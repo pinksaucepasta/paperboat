@@ -22,12 +22,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -63,29 +63,28 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 	exec(`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, member)
 	exec(`INSERT INTO billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',4,now()-interval '1 hour',now()+interval '1 hour')`, "bw-"+team, team)
-	// The team's policy lets the owner alone use terminals and manage previews and tunnels, so the member's lists have none.
+	// The team's policy lets the owner alone use terminals and manage tunnels, so the member's lists have none.
 	exec(`INSERT INTO workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:test')`, team)
 	exec(`INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
- SELECT p.id,n,false,'account',$2,'all_machines','',a,int4range(1,65536) FROM workspace_policies p CROSS JOIN unnest(ARRAY['terminal','preview_manage','tunnel_manage']) WITH ORDINALITY AS x(a,n) WHERE p.team_id=$1`, team, owner)
+ SELECT p.id,n,false,'account',$2,'all_machines','',a,int4range(1,65536) FROM workspace_policies p CROSS JOIN unnest(ARRAY['terminal','tunnel_manage']) WITH ORDINALITY AS x(a,n) WHERE p.team_id=$1`, team, owner)
 
 	// seed adds one of every type owned by account, in its Personal workspace or in team; every name starts with "nd".
 	seed := func(account, team, tag string) map[string]string {
 		name, sum := "nd"+tag+x, sha256.Sum256([]byte(tag+x))
-		id := map[string]string{"machine": "mch_" + tag + x, "terminal": "trm_" + tag + x, "preview": "prv_" + tag + x, "tunnel": "tun_" + tag + x,
+		id := map[string]string{"machine": "mch_" + tag + x, "terminal": "trm_" + tag + x, "temporary": "prv_" + tag + x, "tunnel": "tun_" + tag + x,
 			"domain": "wsd_" + tag + x, "port_name": "pn_" + tag + x, "recipe": "rcp_" + tag + x, "api_token": "apitok_" + tag + x,
 			"recording": "rec_" + hex.EncodeToString(sum[:4]) + "-0000-0000-0000-" + hex.EncodeToString(sum[4:10])}
 		exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities,owner_team_id)
- VALUES($1,$2,$1,$3,'linux','amd64','/w','online','occupied',true,ARRAY['terminal_host','preview_launch'],ARRAY['terminal_host','preview_launch'],nullif($4,''))`, id["machine"], account, name, team)
+ VALUES($1,$2,$1,$3,'linux','amd64','/w','online','occupied',true,ARRAY['terminal_host','tunnel_host'],ARRAY['terminal_host','tunnel_host'],nullif($4,''))`, id["machine"], account, name, team)
 		if team != "" {
 			exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, id["machine"], account)
 		}
 		exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,runtime_state) VALUES($1,$2,$3,nullif($4,''),$5,'running')`, id["terminal"], id["machine"], account, team, name)
-		exec(`INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline,owner_team_id)
- VALUES($1,$2,$3,$3,$4,'owner_session_'||$1,'foreground','http','127.0.0.1:3000','private',now()+interval '10 minutes',nullif($5,''))`, id["preview"], "https://"+name+".preview.example.test", account, id["machine"], team)
+		testutil.LeasedTunnel{ID: id["temporary"], Host: name + "t.tunnel.example.test", Account: account, Team: team, Machine: id["machine"], AccessMode: "private"}.Insert(t, store.SQL())
 		exec(`INSERT INTO tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id) VALUES($1,$2,$3,'private',$4,$5,$6,$2,nullif($7,''))`,
 			id["tunnel"], account, name, testutil.EndpointID(id["tunnel"]), "https://"+testutil.EndpointLabel(testutil.EndpointID(id["tunnel"]))+".tunnel.example.test", id["machine"], team)
-		if team != "" { // as creating them in a team does (previewtunnelstore)
-			exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'preview',$2,$4),($1,'tunnel',$3,$4)`, team, id["preview"], id["tunnel"], account)
+		if team != "" { // as creating them in a team does (tunnelstore)
+			exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'tunnel',$2,$4),($1,'tunnel',$3,$4)`, team, id["temporary"], id["tunnel"], account)
 		}
 		exec(`INSERT INTO workspace_domains(id,account_id,owner_team_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,nullif($3,''),$4,'x','verified',$2)`, id["domain"], account, team, name+".example.test")
 		exec(`INSERT INTO machine_port_names(id,scope,name,port,owner_account_id,owner_team_id,created_by) VALUES($1,'all_machines',$2,3000,CASE WHEN $4='' THEN $3 END,nullif($4,''),$3)`, id["port_name"], name, account, team)
@@ -109,16 +108,17 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previewStore, err := previewtunnelstore.New(store)
+	leaseStore, err := tunnelstore.New(store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cursorKey := sha256.Sum256([]byte("search-test"))
-	previews, err := previewv1.NewService(previewStore, previewv1.Config{EndpointDomain: "preview.example.test", CursorKey: cursorKey[:]})
+	tunnelRepository, err := tunnelv1.NewRepository(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tunnelRepository, err := tunnelv1.NewRepository(store)
+	leaseStore.ConfigureLeaseDomains(tunnelRepository)
+	leases, err := tunnellease.NewService(leaseStore, tunnellease.Config{EndpointDomain: "tunnel.example.test", Tunnels: tunnelRepository})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 	}
 	accounts := auth.NewService(store, writer, nil, []string{"test-search-key"}, false)
 	handler := NewRouter(Options{Config: cfg, Auth: accounts, Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
-		PreviewLeases: previews, Tunnels: tunnels, Domains: workspacedomain.New(store, workspacedomain.Config{ChallengeZone: "acme.example.test", RoutingBase: "tunnel.example.test"}),
+		TunnelLeases: leases, Tunnels: tunnels, Domains: workspacedomain.New(store, workspacedomain.Config{ChallengeZone: "acme.example.test", RoutingBase: "tunnel.example.test"}),
 		MachineServices: machineservices.New(store, "local.example.test"), Recordings: recordings.New(store, cfg.Recordings, signer, "https://api.example.test"),
 		Recipes: recipes.New(store, writer, nil), APITokens: apitokens.New(store, writer, cfg.APITokens, "test-encryption-key-0123456789abcdef"), Teams: teams.NewService(store),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
@@ -181,7 +181,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		return w.Code, found, more, w.Body.String()
 	}
 
-	types := []string{"machine", "terminal", "preview", "tunnel", "domain", "port_name", "recording", "recipe", "api_token", "member"}
+	types := []string{"machine", "terminal", "tunnel", "domain", "port_name", "recording", "recipe", "api_token", "member"}
 	if _, found, _, _ := get(owner, "workspace=personal&q=ND-PHONE"); len(found) != 1 || !slices.Equal(found["machine"], []string{phone}) {
 		t.Errorf("the owner's phone is found as %v, want one of the machines", found)
 	}
@@ -206,11 +206,15 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 			if kind == "machine" {
 				want = append(want, phone) // offline, so after the computer
 			}
+			team := []string{shared[kind]}
+			if kind == "tunnel" {
+				want, team = append(want, personal["temporary"]), append(team, shared["temporary"])
+			}
 			if !slices.Equal(mine[kind], want) {
 				t.Errorf("the owner finds %v in Personal, want %v", mine[kind], want)
 			}
-			if !slices.Equal(ours[kind], []string{shared[kind]}) {
-				t.Errorf("the owner finds %v in the team, want %s", ours[kind], shared[kind])
+			if !slices.Equal(ours[kind], team) {
+				t.Errorf("the owner finds %v in the team, want %s", ours[kind], team)
 			}
 			if theirs[kind] != nil {
 				t.Errorf("another account finds %v", theirs[kind])
@@ -221,8 +225,8 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		})
 	}
 	// What a plain member's own lists leave out, search leaves out: another person's token, terminal and recipe, and
-	// the previews, tunnels and service names the policy keeps from them.
-	for _, kind := range []string{"api_token", "terminal", "preview", "tunnel", "recipe", "port_name"} {
+	// the tunnels and service names the policy keeps from them.
+	for _, kind := range []string{"api_token", "terminal", "tunnel", "recipe", "port_name"} {
 		if others[kind] != nil {
 			t.Errorf("a member finds another person's %s: %v", kind, others[kind])
 		}
@@ -243,7 +247,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 			t.Errorf("%q = %d, want 400", query, code)
 		}
 	}
-	if _, found, _, body := get(owner, "workspace=personal&type=machine,port_name,preview"); len(found) != 3 || !strings.Contains(body, `"address":"https://ndp`+x+`.preview.example.test"`) {
+	if _, found, _, body := get(owner, "workspace=personal&type=machine,port_name,tunnel"); len(found) != 3 || !strings.Contains(body, `"address":"https://ndp`+x+`t.tunnel.example.test"`) {
 		t.Fatalf("types without text = %v %s", found, body)
 	}
 	// Bounded per type, one type wider.

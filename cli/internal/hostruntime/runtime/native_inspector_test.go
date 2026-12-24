@@ -25,7 +25,7 @@ func TestNativeInspectorDispatchBoundedGrantAndMethod(t *testing.T) {
 				w.Header().Set("Cache-Control", "no-store")
 				_, _ = w.Write([]byte("sanitized"))
 			})}}
-			header, err := streamauth.NewNativePrivate("credential_test", "inspector", "stream_test", "grant_test", time.Now().Add(time.Minute), 4096, []byte(`{"resource_kind":"preview","resource_id":"preview_test","route_id":"preview_test","action":"inspect"}`))
+			header, err := streamauth.NewNativePrivate("credential_test", "inspector", "stream_test", "grant_test", time.Now().Add(time.Minute), 4096, []byte(`{"resource_kind":"tunnel","resource_id":"tunnel_test","route_id":"tunnel_test","action":"inspect"}`))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -25,6 +25,7 @@ Future<void> openTerminal(
   Machine machine, {
   String? sessionId,
   String name = '',
+  bool named = false,
   bool newSession = false,
 }) async {
   final lists = AppScope.of(context).lists;
@@ -34,6 +35,7 @@ Future<void> openTerminal(
         machineId: machine.id,
         sessionId: sessionId,
         name: name,
+        named: named,
         newSession: newSession,
       ),
     ),
@@ -202,8 +204,11 @@ Future<void> runMachineAction(
       await showRenameMachine(context, machine);
     case MachineAction.changeIcon:
       await showMachineIconSheet(context, machine);
-    case MachineAction.copyName:
-      final name = machine.dnsName ?? machine.address;
-      if (name != null) copyText(context, name, 'name');
+    case MachineAction.copyAddress:
+      copyText(context, machine.dnsName!, 'address');
+    case MachineAction.copyComputerIp:
+      copyText(context, machine.localAddress!, 'computer IP');
+    case MachineAction.copyPhoneIp:
+      copyText(context, machine.address!, 'phone IP');
   }
 }

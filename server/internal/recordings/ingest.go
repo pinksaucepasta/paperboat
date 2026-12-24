@@ -35,21 +35,25 @@ func ApplyReportTx(ctx context.Context, tx *db.Tx, machineID, event string, r re
 			kind = recording.KindTerminal
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO session_recordings(id, team_id, machine_id, machine_name, session_id, trigger, started_by, key_generation, accounts, started_at,
- kind, command_sealed, run_as)
- VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, '')) ON CONFLICT (id) DO NOTHING`,
+ kind, command_sealed, run_as, name_sealed, key_sealed)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15) ON CONFLICT (id) DO NOTHING`,
 			r.RecordingID, team, machineID, name, r.SessionID, r.Trigger, startedBy, r.KeyGeneration, nonNil(r.Accounts), r.StartedAt,
-			kind, r.CommandSealed, r.RunAs)
+			kind, r.CommandSealed, r.RunAs, r.NameSealed, r.KeySealed)
 		return err
 	case recording.KindStopped:
-		// Only an exec recording keeps an exit code.
+		// Only an exec recording keeps an exit code, and only a terminal's title changes while it is recorded.
 		_, err := tx.Exec(ctx, `UPDATE session_recordings SET state = 'ended', ended_at = $3, end_reason = $4, bytes = $5, segments = $6,
  accounts = ARRAY(SELECT DISTINCT a FROM unnest(accounts || $7::text[]) a ORDER BY a LIMIT 64),
- exit_code = CASE WHEN kind = 'exec' THEN coalesce($8, exit_code) END
- WHERE id = $1 AND machine_id = $2 AND state = 'recording'`, r.RecordingID, machineID, r.EndedAt, r.Reason, r.Bytes, r.Segments, nonNil(r.Accounts), r.ExitCode)
+ exit_code = CASE WHEN kind = 'exec' THEN coalesce($8, exit_code) END,
+ command_sealed = CASE WHEN kind = 'exec' THEN command_sealed ELSE coalesce($9, command_sealed) END
+ WHERE id = $1 AND machine_id = $2 AND state = 'recording'`, r.RecordingID, machineID, r.EndedAt, r.Reason, r.Bytes, r.Segments, nonNil(r.Accounts), r.ExitCode, r.CommandSealed)
 		return err
 	case recording.KindDeleted:
+		if _, err := tx.Exec(ctx, `DELETE FROM recording_shares WHERE recording_id = $1 AND machine_id = $2`, r.RecordingID, machineID); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `UPDATE session_recordings SET state = 'deleted', deleted_at = now(),
- command_sealed = CASE WHEN archived_segments > 0 THEN command_sealed END WHERE id = $1 AND machine_id = $2 AND state <> 'deleted'`, r.RecordingID, machineID)
+ command_sealed = CASE WHEN archived_segments > 0 THEN command_sealed END, name_sealed = CASE WHEN archived_segments > 0 THEN name_sealed END WHERE id = $1 AND machine_id = $2 AND state <> 'deleted'`, r.RecordingID, machineID)
 		return err
 	}
 	return recording.ErrInvalidReport

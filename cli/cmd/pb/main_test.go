@@ -278,7 +278,7 @@ func TestDoctorCommandAndOutputContract(t *testing.T) {
 	}
 	var output bytes.Buffer
 	renderDoctorReport(&output, report, doctorRenderOptions{})
-	for _, expected := range []string{"! 1 problem needs your attention", "! Machines       The active Paperboat path uses a regional relay.", "→ Direct connectivity is retried automatically."} {
+	for _, expected := range []string{"! 1 problem needs your attention", "! Machines       The active Paperboat path uses a regional relay.", "Direct connectivity is retried automatically."} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("doctor output %q does not contain %q", output.String(), expected)
 		}
@@ -492,7 +492,6 @@ func TestGroupsExecuteDeclaredFlagsIntoActions(t *testing.T) {
 		wantStrings map[string]string
 		wantBools   map[string]bool
 	}{
-		{name: "auth login json", source: authCobraCommand, child: "login", args: []string{"login", "--json"}, wantBools: map[string]bool{"json": true}},
 		{name: "auth status json", source: authCobraCommand, child: "status", args: []string{"status", "--json"}, wantBools: map[string]bool{"json": true}},
 		{name: "config show json", source: configCobraCommand, child: "show", args: []string{"show", "--json"}, wantBools: map[string]bool{"json": true}},
 	}

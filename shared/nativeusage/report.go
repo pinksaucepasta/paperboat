@@ -5,7 +5,8 @@ package nativeusage
 
 import "time"
 
-// Report is an absolute counter for one authorized stream, UTC minute and observed path.
+// Report is an absolute counter for one authorized stream, UTC minute and observed path. Upload is what the peer sent to
+// the machine, download what the machine sent back.
 type Report struct {
 	AccessSessionID string    `json:"access_session_id"`
 	StreamID        string    `json:"stream_id"`

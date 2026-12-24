@@ -228,12 +228,12 @@ func TestInspectorPublicForwardingSurvivesCapturePressure(t *testing.T) {
 			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { raw, _ := io.ReadAll(r.Body); _, _ = w.Write(raw) }))
 			defer origin.Close()
 			store, registry := inspector.NewStore(), inspector.NewRegistry()
-			if err := store.SetPolicy("preview_pressure", inspector.ResourcePolicy{Enabled: mode != "disabled"}); err != nil {
+			if err := store.SetPolicy("tunnel_pressure", inspector.ResourcePolicy{Enabled: mode != "disabled"}); err != nil {
 				t.Fatal(err)
 			}
 			if mode == "queue_full" {
 				for i := 0; i < inspector.WorkQueueResourceMax; i++ {
-					p, err := store.TryBegin("preview_pressure")
+					p, err := store.TryBegin("tunnel_pressure")
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -244,7 +244,7 @@ func TestInspectorPublicForwardingSurvivesCapturePressure(t *testing.T) {
 			defer transport.CloseIdleConnections()
 			f := OriginStreamForwarder{Transport: transport, Inspector: store, Registry: registry}
 			route := inspectorTestRoute(origin.Listener.Addr().String())
-			identity := CaptureIdentity{ResourceID: "preview_pressure", ResourceGeneration: 1, RouteGeneration: 1, TargetGeneration: 1, ExpiresAt: time.Now().Add(time.Minute)}
+			identity := CaptureIdentity{ResourceID: "tunnel_pressure", ResourceGeneration: 1, RouteGeneration: 1, TargetGeneration: 1, ExpiresAt: time.Now().Add(time.Minute)}
 			server, client := net.Pipe()
 			defer client.Close()
 			done := make(chan error, 1)

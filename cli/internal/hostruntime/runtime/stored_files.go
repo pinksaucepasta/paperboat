@@ -80,7 +80,11 @@ func (c *storedFileControl) Start(ctx context.Context) error {
 				failures = 0
 				streak.Succeed(run)
 			}
-			if !c.events.Wait(run, interval) {
+			wait := c.events.Wait
+			if err != nil {
+				wait = c.events.Retry
+			}
+			if !wait(run, interval) {
 				return
 			}
 		}

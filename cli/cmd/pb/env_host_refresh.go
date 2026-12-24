@@ -42,7 +42,7 @@ func (e *envHostRefreshFailure) recovery() string {
 			return "Activate Team Billing for the selected Team source, then run `pb env resume`."
 		}
 		if rejected.Status == 401 {
-			return "Sign in again to the same account with `pb auth login`, then run `pb env resume`."
+			return "Sign in again to the same account with `pb login`, then run `pb env resume`."
 		}
 		if rejected.Status == 403 {
 			return "Restore the required recipient and source permissions for this account, then run `pb env resume`. No machine gained access."

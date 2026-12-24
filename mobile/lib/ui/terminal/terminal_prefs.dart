@@ -78,7 +78,11 @@ class TerminalPrefs extends ChangeNotifier {
     );
     p._volumeKeys = await store.read(_volumeKeysKey) != 'off';
     final theme = await store.read(_themeKey);
-    p._themeId = terminalThemes.any((t) => t.id == theme) ? theme : null;
+    p._ownTheme =
+        theme == automaticTheme || terminalThemes.any((t) => t.id == theme)
+        ? theme
+        : null;
+    p._accountTheme = await store.read(_accountThemeKey) ?? automaticTheme;
     p._extraKeys = _parseKeys(await store.read(_extraKeysKey));
     final scale = double.tryParse(await store.read(_keyScaleKey) ?? '');
     p._keyScale = (scale ?? 1.0).clamp(minKeyScale, maxKeyScale);
@@ -93,6 +97,7 @@ class TerminalPrefs extends ChangeNotifier {
   static const _extraKeysKey = 'terminal.extraKeys';
   static const _keyScaleKey = 'terminal.keyScale';
   static const _themeKey = 'terminal.theme';
+  static const _accountThemeKey = 'terminal.accountTheme';
 
   /// How much taller or shorter than 44 dp the key rows are (Termux's terminal-toolbar-height scale factor,
   /// TermuxPropertyConstants.java:263-266).
@@ -104,7 +109,8 @@ class TerminalPrefs extends ChangeNotifier {
   bool _volumeKeys = true;
   List<ExtraKeyDef> _extraKeys = defaultExtraKeys;
   double _keyScale = 1.0;
-  String? _themeId;
+  String? _ownTheme;
+  String _accountTheme = automaticTheme;
 
   BellPrefs get bell => _bell;
 
@@ -115,14 +121,27 @@ class TerminalPrefs extends ChangeNotifier {
       jsonEncode([for (final k in _extraKeys) k.toJson()]) == _defaultJson;
   double get keyScale => _keyScale;
 
-  /// The chosen theme's id; null is Automatic (Paperboat Dark or Light to suit the app, as the console does).
-  String? get themeId => _themeId;
+  /// The theme picked on this phone; null without one, and then the account's default applies.
+  String? get ownTheme => _ownTheme;
 
-  void setTheme(String? id) {
-    if (id == _themeId) return;
-    _themeId = id;
+  /// The account's default as last read, so a terminal opens in it before the server answers.
+  String get accountTheme => _accountTheme;
+
+  /// The theme in use: a theme's id, or [automaticTheme] (Paperboat Dark or Light to suit the app, as the console does).
+  String get themeId => _ownTheme ?? _accountTheme;
+
+  void setOwnTheme(String? id) {
+    if (id == _ownTheme) return;
+    _ownTheme = id;
     notifyListeners();
     _save(_themeKey, id ?? '');
+  }
+
+  void setAccountTheme(String id) {
+    if (id == _accountTheme) return;
+    _accountTheme = id;
+    notifyListeners();
+    _save(_accountThemeKey, id);
   }
 
   void setKeyScale(double scale) {

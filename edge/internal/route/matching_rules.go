@@ -125,7 +125,7 @@ func chooseRuleFrom(rules []RouteRule, index *ruleIndex, host, requestPath strin
 		}
 	}
 	var best routeCandidate
-	found := false
+	found, tied := false, false // tied: another rule is as good as best, so neither may win
 	for _, rule := range order {
 		if !routeAccepting(rule) {
 			continue
@@ -141,13 +141,16 @@ func chooseRuleFrom(rules []RouteRule, index *ruleIndex, host, requestPath strin
 		}
 		comparison := compareCandidates(candidate, best)
 		if comparison > 0 {
-			best = candidate
+			best, tied = candidate, false
 		} else if comparison == 0 {
-			return RouteRule{}, ErrMatchConflict
+			tied = true
 		}
 	}
 	if !found {
 		return RouteRule{}, ErrNoMatch
+	}
+	if tied || best.rule.Refused {
+		return RouteRule{}, ErrMatchConflict
 	}
 	return best.rule, nil
 }
@@ -263,6 +266,6 @@ func attachmentToRule(a Attachment) RouteRule {
 		wildcardSuffix = strings.TrimPrefix(hostname, "*.")
 		hostname = ""
 	}
-	state := a.PreviewState
-	return RouteRule{ID: a.ID, Revision: a.Revision, Generation: generation, Environment: a.Environment, Node: a.Node, Kind: a.Kind, MatchType: matchType, Hostname: hostname, WildcardSuffix: wildcardSuffix, PathPrefix: a.PathPrefix, Priority: a.Priority, Target: a.Target, Protocol: a.Protocol, OriginScheme: a.OriginScheme, PreserveHost: a.PreserveHost, HostOverride: a.HostOverride, DesiredState: a.DesiredState, ObservedState: state, Reason: a.PreviewReason}
+	state := a.State
+	return RouteRule{ID: a.ID, Revision: a.Revision, Generation: generation, Environment: a.Environment, Node: a.Node, Kind: a.Kind, MatchType: matchType, Hostname: hostname, WildcardSuffix: wildcardSuffix, PathPrefix: a.PathPrefix, Priority: a.Priority, Target: a.Target, Protocol: a.Protocol, OriginScheme: a.OriginScheme, PreserveHost: a.PreserveHost, HostOverride: a.HostOverride, DesiredState: a.DesiredState, ObservedState: state, Reason: a.Reason}
 }

@@ -1,7 +1,9 @@
-// Package workspacedomain owns the domains a workspace adds once and then uses for any tunnel or preview
+// Package workspacedomain owns the domains a workspace adds once and then uses for any tunnel
 // hostname under them (ngrok reserved domains, Vercel team domains). A domain is verified once by its
 // _acme-challenge CNAME, which also delegates DNS-01 for one wildcard certificate (the domain and *.domain)
-// that every hostname under it reuses. Tunnel and preview hostnames point at the workspace domain.
+// that every hostname under it reuses. Tunnel hostnames point at the workspace domain.
+// A domain for private access (PurposePrivate) instead names the workspace's machines on its own computers and phones; it never
+// has a tunnel or a certificate here (private.go).
 package workspacedomain
 
 import (
@@ -12,6 +14,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
+	"log/slog"
 	"net"
 	"regexp"
 	"slices"
@@ -19,6 +23,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
@@ -35,26 +40,36 @@ var (
 	ErrConflict        = errors.New("domain is verified in another workspace")
 	ErrNotFound        = errors.New("domain not found")
 	ErrForbidden       = errors.New("only team owners and admins add or remove team domains")
-	ErrInUse           = errors.New("domain is used by tunnels or previews")
+	ErrInUse           = errors.New("domain is used by tunnels")
 	ErrNotCovered      = errors.New("hostname is not under a domain of this workspace")
 	ErrNotVerified     = errors.New("domain is not verified yet")
 	ErrUnavailable     = errors.New("workspace domains are not configured on this server")
+	ErrInvalidPurpose  = errors.New("domain purpose is invalid")
+	ErrOtherPurpose    = errors.New("domain is already added for the other purpose")
+	ErrPrivateExists   = errors.New("workspace already has a private domain")
 )
 
 // Config is the server configuration the DNS instructions come from.
 type Config struct {
 	ChallengeZone string // Paperboat-owned zone the _acme-challenge CNAMEs point into
 	RoutingBase   string // the platform tunnel wildcard base the routing CNAME points into
+	// LocalDomain and SSHEndings are the names every machine already has; a private domain is neither above nor below one.
+	LocalDomain string
+	SSHEndings  []string
 }
 
 type Service struct {
 	db  *db.DB
 	cfg Config
 	now func() time.Time
+	// lookup answers CheckPrivateName, nameChecks bounds how many run at once; tests replace both.
+	lookup     DNSLookup
+	nameChecks []chan struct{}
+	laneSeed   maphash.Seed
 }
 
 func New(database *db.DB, cfg Config) *Service {
-	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }}
+	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, lookup: SystemDNS, nameChecks: newNameCheckLanes(), laneSeed: maphash.MakeSeed()}
 }
 
 // Record is one DNS record the user adds at their provider.
@@ -62,7 +77,7 @@ type Record struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Value    string `json:"value"`
-	Purpose  string `json:"purpose"` // verification, routing or apex_routing
+	Purpose  string `json:"purpose"` // verification, routing, region_routing, apex_routing or private_access
 	Required bool   `json:"required"`
 	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending or RecordNotChecked.
 	Status         string   `json:"record_status"`
@@ -72,11 +87,11 @@ type Record struct {
 	Addresses []string `json:"addresses,omitempty"`
 }
 
-// Use is a tunnel or preview hostname under the domain.
+// Use is a tunnel hostname under the domain.
 type Use struct {
-	Kind             string `json:"kind"` // tunnel or preview
+	Kind             string `json:"kind"` // tunnel
 	ID               string `json:"id"`
-	Name             string `json:"name"` // tunnel name or preview address
+	Name             string `json:"name"` // tunnel name
 	Hostname         string `json:"hostname"`
 	DomainBindingID  string `json:"domain_binding_id"`
 	CertificateState string `json:"certificate_state"`
@@ -91,7 +106,8 @@ type View struct {
 	ID          string   `json:"id"`
 	Hostname    string   `json:"hostname"`
 	Workspace   string   `json:"workspace"`
-	State       string   `json:"state"` // pending_dns, verified, failed
+	Purpose     string   `json:"purpose"` // PurposeTunnels or PurposePrivate
+	State       string   `json:"state"`   // pending_dns, verified, failed
 	Records     []Record `json:"records"`
 	Observed    []string `json:"observed_records"`
 	DNSHealth   string   `json:"dns_health"` // HealthHealthy, HealthWrongAddress, HealthMissing or HealthChecking
@@ -100,12 +116,12 @@ type View struct {
 	VerifiedAt  *string  `json:"verified_at,omitempty"`
 	DNSFailure  *Failure `json:"dns_failure,omitempty"`
 	Certificate struct {
-		State     string   `json:"state"` // pending, ready, failed
+		State     string   `json:"state"` // pending, ready, failed; not_applicable for a private domain
 		ExpiresAt *string  `json:"expires_at,omitempty"`
 		Failure   *Failure `json:"failure,omitempty"`
 	} `json:"certificate"`
 	UsedBy []Use `json:"used_by"`
-	// UsedByOthers counts the uses by tunnels and previews the viewer cannot see.
+	// UsedByOthers counts the uses by tunnels the viewer cannot see.
 	UsedByOthers int    `json:"used_by_others"`
 	CreatedAt    string `json:"created_at"`
 }
@@ -169,13 +185,22 @@ func requireManager(ctx context.Context, tx *db.Tx, account string, ws workspace
 
 // Add claims hostname for the selected workspace. A hostname another workspace added but never verified is
 // taken over: only a verified domain blocks a claim, so nobody can squat a domain they do not control.
-func (s *Service) Add(ctx context.Context, account, actor, raw string) (View, error) {
+func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) (View, error) {
 	if s.cfg.ChallengeZone == "" || s.cfg.RoutingBase == "" {
 		return View{}, ErrUnavailable
 	}
 	hostname, err := NormalizeHostname(raw)
 	if err != nil {
 		return View{}, err
+	}
+	switch purpose {
+	case PurposeTunnels:
+	case PurposePrivate:
+		if err := s.checkPrivate(hostname); err != nil {
+			return View{}, err
+		}
+	default:
+		return View{}, ErrInvalidPurpose
 	}
 	ws := scopeOf(ctx)
 	if err := workspace.Validate(ctx, s.db, account, ws); err != nil {
@@ -205,11 +230,20 @@ func (s *Service) Add(ctx context.Context, account, actor, raw string) (View, er
 		case err == nil:
 			sameWorkspace := existing.OwnerTeamID == team && (team.Valid || existing.AccountID == account)
 			if sameWorkspace {
+				if existing.Purpose != purpose {
+					return ErrOtherPurpose
+				}
 				row = existing
 				return nil
 			}
-			if existing.OwnershipState == "verified" {
+			// A private domain is in use on computers while a lost record is checked again.
+			if existing.OwnershipState == "verified" || existing.Purpose == PurposePrivate && existing.VerifiedAt.Valid {
 				return ErrConflict
+			}
+			// The workspace that loses it reads so in its own log, without who took it.
+			if err := auditDomain(ctx, tx, audit.Event{EventType: "domain.removed", ResourceID: existing.ID,
+				Reason: "Another workspace added the domain while it was not verified here."}); err != nil {
+				return err
 			}
 			if _, err := q.DeleteWorkspaceDomain(ctx, existing.ID); err != nil {
 				return err
@@ -217,9 +251,20 @@ func (s *Service) Add(ctx context.Context, account, actor, raw string) (View, er
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
+		if purpose == PurposePrivate {
+			if held, err := q.GetPrivateWorkspaceDomain(ctx, scopeKey(account, team)); err == nil {
+				return &PrivateExistsError{Hostname: held.Hostname}
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
 		row, err = q.CreateWorkspaceDomain(ctx, dbsqlc.CreateWorkspaceDomainParams{ID: id, AccountID: account, OwnerTeamID: team,
-			Hostname: hostname, ChallengeReference: scopeKey(account, team), CreatedByActorID: actor, Now: s.now()})
-		return err
+			Hostname: hostname, ChallengeReference: scopeKey(account, team), Purpose: purpose, CreatedByActorID: actor, Now: s.now()})
+		if err != nil {
+			return err
+		}
+		return auditDomain(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "domain.added", ResourceID: row.ID,
+			Metadata: map[string]any{"purpose": purpose}})
 	})
 	if err != nil {
 		return View{}, err
@@ -294,7 +339,7 @@ type InUseError struct{ Uses []Use }
 func (e *InUseError) Error() string { return ErrInUse.Error() }
 func (e *InUseError) Unwrap() error { return ErrInUse }
 
-// Remove deletes a domain no tunnel or preview uses. Its certificate copies live with those hostnames, so a
+// Remove deletes a domain no tunnel uses. Its certificate copies live with those hostnames, so a
 // domain in use is refused with the list of uses instead of breaking them.
 func (s *Service) Remove(ctx context.Context, account, id string) error {
 	row, ws, err := s.get(ctx, account, id)
@@ -316,6 +361,9 @@ func (s *Service) Remove(ctx context.Context, account, id string) error {
 		if len(uses[row.ID]) > 0 {
 			return &InUseError{Uses: uses[row.ID]}
 		}
+		if err := auditDomain(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "domain.removed", ResourceID: row.ID}); err != nil {
+			return err
+		}
 		n, err := tx.Queries().DeleteWorkspaceDomain(ctx, row.ID)
 		if err == nil && n == 0 {
 			return ErrNotFound
@@ -324,7 +372,14 @@ func (s *Service) Remove(ctx context.Context, account, id string) error {
 	})
 }
 
-// Covering is the verified workspace domain a tunnel or preview hostname lives under, looked up inside the
+// auditDomain writes event about the domain ResourceID names. The database reads its workspace and hostname from the row, so
+// the row must exist.
+func auditDomain(ctx context.Context, tx *db.Tx, event audit.Event) error {
+	event.ResourceType = "workspace_domain"
+	return audit.NewWriter(nil).WriteTx(ctx, tx, event)
+}
+
+// Covering is the verified workspace domain a tunnel hostname lives under, looked up inside the
 // caller's transaction (FOR SHARE, so the domain cannot be removed before the hostname commits). The hostname
 // is the domain itself, one label under it, or the one-label wildcard *.domain: what its certificate covers.
 func Covering(ctx context.Context, tx *db.Tx, account string, team sql.NullString, hostname string) (dbsqlc.WorkspaceDomain, error) {
@@ -342,7 +397,7 @@ func Covering(ctx context.Context, tx *db.Tx, account string, team sql.NullStrin
 	if err != nil {
 		return row, err
 	}
-	if strings.HasPrefix(hostname, "*.") && row.Hostname != base {
+	if row.Purpose != PurposeTunnels || strings.HasPrefix(hostname, "*.") && row.Hostname != base {
 		return row, ErrNotCovered
 	}
 	// Lock, then read the state again: a lapse committed after the lookup must refuse the binding.
@@ -354,6 +409,14 @@ func Covering(ctx context.Context, tx *db.Tx, account string, team sql.NullStrin
 	}
 	if row.OwnershipState != "verified" {
 		return row, ErrNotVerified
+	}
+	// A name another workspace verified as a domain of its own is that workspace's, also when it is one label under this one.
+	var others bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.workspace_domains WHERE hostname=$1 AND id<>$2 AND ownership_state='verified')`, base, row.ID).Scan(&others); err != nil {
+		return row, err
+	}
+	if others {
+		return row, ErrNotCovered
 	}
 	return row, nil
 }
@@ -371,7 +434,7 @@ func listUses(ctx context.Context, q *dbsqlc.Queries, ids []string) (map[string]
 	return out, nil
 }
 
-// hideUnseen leaves out of uses the team tunnels and previews account cannot see, and returns how many per domain. Whoever
+// hideUnseen leaves out of uses the team tunnels account cannot see, and returns how many per domain. Whoever
 // reads the team's policy sees all.
 func (s *Service) hideUnseen(ctx context.Context, account, team string, uses map[string][]Use) (map[string]int, error) {
 	hidden := map[string]int{}
@@ -384,9 +447,7 @@ func (s *Service) hideUnseen(ctx context.Context, account, team string, uses map
 		if all, err = teams.ReadsPolicyTx(ctx, tx, account, team); err != nil || all {
 			return err
 		}
-		return tx.QueryRow(ctx, `SELECT coalesce(array_agg(id), '{}') FROM (
- SELECT paperboat.manageable_tunnel_ids($1,true,$2,'','','','',NULL,NULL,NULL) AS id
- UNION ALL SELECT paperboat.manageable_preview_ids($1,true,$2,'','','','',NULL,NULL,NULL)) s`, account, team).Scan(&seen)
+		return tx.QueryRow(ctx, `SELECT coalesce(array_agg(id), '{}') FROM paperboat.listed_tunnel_ids($1,true,$2,'','','','','',NULL,NULL,NULL) AS id`, account, team).Scan(&seen)
 	})
 	if err != nil || all {
 		return hidden, err
@@ -425,6 +486,7 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 		return nil, err
 	}
 	out := make([]View, 0, len(rows))
+	waiting := []string{} // for a region's record: its owner may be adding it right now
 	for _, r := range rows {
 		records, err := s.Records(ctx, r, apex[r.ID])
 		if err != nil {
@@ -436,19 +498,32 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 		}
 		v.UsedByOthers = hidden[r.ID]
 		out = append(out, v)
+		if slices.ContainsFunc(v.Records, func(r Record) bool {
+			return (r.Purpose == regionRouting || r.Purpose == privateRouting) && r.Status != RecordVerified
+		}) {
+			waiting = append(waiting, r.ID)
+		}
+	}
+	if len(waiting) > 0 {
+		if err := s.db.Queries().WatchWorkspaceDomains(ctx, dbsqlc.WatchWorkspaceDomainsParams{Ids: waiting, Now: s.now(), RetrySeconds: dnsRetryMin.Seconds()}); err != nil {
+			slog.WarnContext(ctx, "domains lacking a record are not checked sooner", "error", err)
+		}
 	}
 	return out, nil
 }
 
 // Records are the DNS records to add: the verification CNAME (required) and the routing records to the
 // workspace's edges, for every name under the domain and for the domain itself, required only when a tunnel
-// or preview uses the domain itself (apexUsed).
+// uses the domain itself (apexUsed).
 func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexUsed bool) ([]Record, error) {
+	if row.Purpose == PurposePrivate {
+		return s.privateRecords(row)
+	}
 	challenge, err := tunnelcert.WorkspaceChallengeTarget(row.ChallengeReference, row.Hostname, s.cfg.ChallengeZone)
 	if err != nil {
 		return nil, err
 	}
-	records := []Record{{Name: "_acme-challenge." + row.Hostname, Type: "CNAME", Value: challenge, Purpose: "verification", Required: true}}
+	records := []Record{{Name: verificationName(row), Type: "CNAME", Value: challenge, Purpose: "verification", Required: true}}
 	targets, err := s.Targets(ctx, row)
 	if err != nil {
 		return nil, err
@@ -456,10 +531,34 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 	for _, target := range targets {
 		records = append(records, Record{Name: "*." + row.Hostname, Type: publicationdns.DomainRecordType(target, "*."+row.Hostname, "generic"), Value: target, Purpose: "routing", Required: true})
 	}
+	regions, err := s.regionRecords(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	records = append(records, regions...)
 	for _, target := range targets {
 		records = append(records, Record{Name: row.Hostname, Type: publicationdns.DomainRecordType(target, row.Hostname, "generic"), Value: target, Purpose: "apex_routing", Required: apexUsed})
 	}
 	return records, nil
+}
+
+// regionRecords send each region of the workspace's own edges its TCP and UDP visitors straight, at <region>.<domain>: the wildcard is
+// one answer for every region. Until DNS has one, that region's address is a server's IP address (paperboat.tunnel_region_host_v1).
+// None for a name a web tunnel has.
+func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]Record, error) {
+	kind, id := "account", row.AccountID
+	if row.OwnerTeamID.Valid {
+		kind, id = "team", row.OwnerTeamID.String
+	}
+	rows, err := s.db.Pool().Query(ctx, `SELECT rtrim(replace(id,'_','-'),'-')||'.'||$3::text,paperboat.tunnel_region_label_v1($1,$2,id,true)||'.'||$4::text
+ FROM paperboat.own_tunnel_regions_v1($1,$2) WHERE NOT paperboat.tunnel_region_name_taken_v1(rtrim(replace(id,'_','-'),'-')||'.'||$3::text) ORDER BY rank`, kind, id, row.Hostname, s.cfg.RoutingBase)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Record, error) {
+		record := Record{Type: "CNAME", Purpose: regionRouting}
+		return record, r.Scan(&record.Name, &record.Value)
+	})
 }
 
 // Targets are where the domain's names point: RoutingTarget for managed edges, or the addresses of the
@@ -488,7 +587,7 @@ func RoutingTarget(base string) string {
 }
 
 func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
-	v := View{ID: r.ID, Hostname: r.Hostname, Workspace: "personal", Records: records, UsedBy: []Use{}, CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339)}
+	v := View{ID: r.ID, Hostname: r.Hostname, Workspace: "personal", Purpose: r.Purpose, Records: records, UsedBy: []Use{}, CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339)}
 	if r.OwnerTeamID.Valid {
 		v.Workspace = r.OwnerTeamID.String
 	}
@@ -514,28 +613,32 @@ func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
 	v.CheckedAt, v.VerifiedAt = stamp(r.DnsLastCheckedAt), stamp(r.VerifiedAt)
 	v.NextCheckAt = r.DnsNextCheckAt.UTC().Format(time.RFC3339)
 	if r.DnsFailureCode.Valid && r.OwnershipState != "verified" {
-		v.DNSFailure = &Failure{Code: r.DnsFailureCode.String, Message: dnsFailureMessage(r.DnsFailureCode.String, r.Hostname)}
+		v.DNSFailure = &Failure{Code: r.DnsFailureCode.String, Message: dnsFailureMessage(r.DnsFailureCode.String, verificationName(r))}
 	}
 	v.Certificate.State = r.CertificateState
+	if r.Purpose == PurposePrivate {
+		v.Certificate.State = "not_applicable" // each computer and phone has its own
+	}
 	v.Certificate.ExpiresAt = stamp(r.CertificateExpiresAt)
 	if r.CertificateFailureCode.Valid {
-		v.Certificate.Failure = &Failure{Code: r.CertificateFailureCode.String, Message: certificateFailureMessage(r.CertificateFailureCode.String)}
+		v.Certificate.Failure = &Failure{Code: r.CertificateFailureCode.String, Message: CertificateFailureMessage(r.CertificateFailureCode.String)}
 	}
 	return v
 }
 
-func dnsFailureMessage(code, hostname string) string {
+func dnsFailureMessage(code, name string) string {
 	switch code {
 	case "dns_not_found":
-		return fmt.Sprintf("No CNAME at _acme-challenge.%s yet. Add the verification record; new records can take a few minutes to appear.", hostname)
+		return fmt.Sprintf("No CNAME at %s yet. Add the verification record; new records can take a few minutes to appear.", name)
 	case "wrong_record":
-		return fmt.Sprintf("_acme-challenge.%s points somewhere else. Change it to the verification value shown.", hostname)
+		return fmt.Sprintf("%s points somewhere else. Change it to the verification value shown.", name)
 	default:
 		return "DNS could not be checked. Paperboat checks again automatically."
 	}
 }
 
-func certificateFailureMessage(code string) string {
+// CertificateFailureMessage is the plain reason behind a certificate failure code.
+func CertificateFailureMessage(code string) string {
 	switch code {
 	case "caa_blocked":
 		return "A CAA record on the domain does not allow Let's Encrypt. Add letsencrypt.org to it or remove it."
@@ -543,8 +646,12 @@ func certificateFailureMessage(code string) string {
 		return "Let's Encrypt is rate limiting this domain. Paperboat retries automatically."
 	case "dns_challenge_pending", "dns_challenge_unavailable":
 		return "The certificate check could not read the verification record. Keep the _acme-challenge CNAME in place; Paperboat retries."
+	case "workspace_certificate_pending":
+		return "The domain's certificate is not ready yet. Paperboat retries automatically."
+	case "edge_certificate_not_ready", "edge_certificate_distribution_unavailable":
+		return "The certificate could not be sent to every region yet. Paperboat retries automatically."
 	default:
-		return "The certificate could not be issued yet. Paperboat retries automatically."
+		return "Getting a certificate failed. Paperboat retries automatically."
 	}
 }
 

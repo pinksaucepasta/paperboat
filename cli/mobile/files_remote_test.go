@@ -736,14 +736,32 @@ func TestTransferModeReadsAndChanges(t *testing.T) {
 	}
 }
 
+func TestTerminalThemeReadsAndChangesTheAccountDefault(t *testing.T) {
+	var patched atomic.Value
+	patched.Store("")
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			body, _ := io.ReadAll(r.Body)
+			patched.Store(string(body))
+		}
+		_, _ = io.WriteString(w, `{"data":{"file_transfer_mode":"automatic","env_names_listable":true,"terminal_theme":"nord"}}`)
+	})
+	if out := call(t, c, "terminal.theme", `{}`); out["id"] != "nord" {
+		t.Fatalf("terminal.theme = %v", out)
+	}
+	if out := call(t, c, "terminal.setTheme", `{"id":"dracula"}`); out["id"] != "dracula" || patched.Load() != `{"terminal_theme":"dracula"}` {
+		t.Fatalf("terminal.setTheme = %v, sent %s", out, patched.Load())
+	}
+}
+
 func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	deadline := now.Add(8 * time.Hour)
-	lease := api.PreviewLease{
-		Schema: api.PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_01", AccountID: "acct_me", ActorID: "acct_me",
-		OwnerMachineID: "mch_1", OwnerSessionID: "console_01", OwnerSessionKind: "foreground", Target: api.PreviewLeaseTarget{Scheme: "file", Address: "0123456789abcdef"},
-		AccessMode: "private", Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), UserDeadline: &deadline,
-		State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now,
+	lease := api.TunnelLease{
+		ID: "prv_01", AccountID: "acct_me", ActorID: "acct_me",
+		OwnerMachineID: "mch_1", OwnerSessionID: "console_01", OwnerSessionKind: "foreground", Target: api.TunnelTarget{Scheme: "file", Address: "0123456789abcdef"},
+		AccessMode: "private", Endpoint: "https://quiet-river-7.tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), UserDeadline: &deadline,
+		State: "connecting", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzAx:1"`,
 	}
 	var refusal atomic.Value
 	refusal.Store("")
@@ -752,7 +770,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/mch_1/inbox/0123456789abcdef/share":
 			if code := refusal.Load().(string); code != "" {
-				status := map[string]int{"file_too_large": 413, "machine_offline": 409, "insufficient_scope": 403, "inbox_file_not_found": 404}[code]
+				status := map[string]int{"file_too_large": 413, "machine_offline": 409, "insufficient_scope": 403, "inbox_file_not_found": 404, "not_on_this_server": 404}[code]
 				refuse(w, status, code)
 				return
 			}
@@ -765,21 +783,21 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 				t.Errorf("share body = %+v key %q (%v)", body, r.Header.Get("Idempotency-Key"), err)
 			}
 			w.WriteHeader(http.StatusAccepted)
-			_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.preview-tunnel/v1","kind":"operation","id":"op_01","resource_kind":"preview_lease","resource_id":"prv_01","phase":"connecting","state":"running","progress":1,"retrying":false,"correlation_id":"correlation_01","created_at":"2026-08-30T12:00:00Z","updated_at":"2026-08-30T12:00:00Z"}}`)
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/previews/prv_01":
+			_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.tunnel/v1","kind":"operation","id":"op_01","resource_kind":"tunnel","resource_id":"prv_01","phase":"connecting","state":"running","progress":1,"retrying":false,"correlation_id":"correlation_01","created_at":"2026-08-30T12:00:00Z","updated_at":"2026-08-30T12:00:00Z"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tunnels/prv_01":
 			current := lease
 			if gets.Add(1) > 1 {
-				current.State, current.AllocationState, current.EdgeState, current.OriginState = "ready", "ready", "ready", "ready"
+				current.State = "ready"
 			}
 			data, _ := json.Marshal(current)
-			w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2XzAx:1"`) // GetPreviewLease needs the lease's strong ETag (prv_01)
+			w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzAx:1"`) // GetTunnelLease needs the lease's strong ETag (prv_01)
 			_, _ = io.WriteString(w, `{"data":`+string(data)+`}`)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 	})
 	out := call(t, c, "machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"private","lifetimeHours":8}`)
-	if out["url"] != "https://quiet-river-7.preview.example.test" || out["accessMode"] != "private" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
+	if out["url"] != "https://quiet-river-7.tunnel.example.test" || out["accessMode"] != "private" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
 		t.Fatalf("machines.inboxShare = %v after %d reads", out, gets.Load())
 	}
 	for code, want := range map[string][2]string{
@@ -787,6 +805,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		"machine_offline":      {"machine_offline", "offline"},
 		"insufficient_scope":   {"forbidden", "sign in again"}, // an app signed in before inbox:share
 		"inbox_file_not_found": {"not_found", "removed"},
+		"not_on_this_server":   {"not_on_this_server", "does not have this"},
 	} {
 		refusal.Store(code)
 		_, err := c.Call("machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"public","lifetimeHours":1}`)

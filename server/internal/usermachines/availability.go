@@ -123,7 +123,7 @@ func (s *Service) SetAvailabilityPolicy(ctx context.Context, userID, userMachine
 		if s.audit == nil {
 			return nil
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.availability_policy_updated", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "user_machine.availability_policy_updated:" + userMachineID + ":" + idempotencyKey, Metadata: map[string]any{"mode": mode, "version": expectedVersion + 1}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.sleep_settings_changed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "machine.sleep_settings_changed:" + userMachineID + ":" + idempotencyKey, Metadata: map[string]any{"mode": mode, "version": expectedVersion + 1}})
 	})
 	return result, err
 }

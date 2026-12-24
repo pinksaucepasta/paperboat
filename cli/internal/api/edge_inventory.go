@@ -23,7 +23,7 @@ type HostedEdgePage struct {
 	ObservedAt time.Time    `json:"observed_at"`
 }
 
-// ListHostedEdges lists the regions Paperboat serves tunnels and previews from.
+// ListHostedEdges lists the regions Paperboat serves tunnels from.
 func (c *Client) ListHostedEdges(ctx context.Context) (HostedEdgePage, error) {
 	return c.listHostedRegions(ctx, "/v1/edges", "edge")
 }

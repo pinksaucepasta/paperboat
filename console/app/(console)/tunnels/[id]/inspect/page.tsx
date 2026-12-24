@@ -14,5 +14,5 @@ export default function Page({ params }: PageProps<"/tunnels/[id]/inspect">) {
 
 async function Inspect({ params }: Pick<PageProps<"/tunnels/[id]/inspect">, "params">) {
   const { id } = await params
-  return <InspectorPage kind="tunnel" id={id} />
+  return <InspectorPage id={id} />
 }

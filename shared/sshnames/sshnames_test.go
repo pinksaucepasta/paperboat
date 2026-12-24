@@ -59,3 +59,47 @@ func TestUnsafeEndingsAreRefused(t *testing.T) {
 		t.Errorf("a canonical ending without a dot: err=%v", err)
 	}
 }
+
+// The workspace's own domain is an ending only for the machines given with it: every other name under it is the user's.
+func TestTheOwnDomainNamesOnlyItsMachines(t *testing.T) {
+	names, err := New("boats.example.test", []string{"box.test", "boats.example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names = names.WithOwn("home.example.org", []string{"homelab", "not.one", "bad name", "*"})
+	if domain, machines := names.Own(); domain != "home.example.org" || !slices.Equal(machines, []string{"homelab"}) {
+		t.Fatalf("own %q %q", domain, machines)
+	}
+	if slices.Contains(names.All(), "home.example.org") {
+		t.Fatal("the own domain stands among the endings of every name")
+	}
+	for host, want := range map[string]string{
+		"HomeLab.home.example.org": "homelab", "nas.homelab.home.example.org": "nas.homelab", "homelab.box.test": "homelab",
+		"www.home.example.org": "", "home.example.org": "", "nas.www.home.example.org": "",
+	} {
+		if got, ok := names.Cut(host); got != want || ok != (want != "") {
+			t.Errorf("Cut(%q) = %q %v, want %q", host, got, ok, want)
+		}
+	}
+	for host, want := range map[string]string{"nas.homelab.boats.example.test": "nas.homelab.home.example.org", "other.boats.example.test": "other.box.test"} {
+		if got := names.ShownHost(host); got != want {
+			t.Errorf("ShownHost(%q) = %q, want %q", host, got, want)
+		}
+	}
+	for host, want := range map[string]string{"3000.homelab.boats.example.test": "3000.homelab.home.example.org", "other.boats.example.test": "other.boats.example.test"} {
+		if got := names.OwnHost(host); got != want {
+			t.Errorf("OwnHost(%q) = %q, want %q", host, got, want)
+		}
+	}
+	if got := names.Hosts("other"); !slices.Equal(got, []string{"other.box.test", "other.boats.example.test"}) {
+		t.Errorf("Hosts of a machine without it: %q", got)
+	}
+	if domain, _ := names.Without(func(ending string) bool { return ending == "home.example.org" }).Own(); domain != "" {
+		t.Error("Without kept the own domain")
+	}
+	for _, domain := range []string{"", "org", "co.uk", "sub.box.test", "example.test", "box.test", "Home.example.org", "x y"} {
+		if own, _ := names.WithOwn(domain, []string{"homelab"}).Own(); own == domain && domain != "" {
+			t.Errorf("own domain %q accepted", domain)
+		}
+	}
+}

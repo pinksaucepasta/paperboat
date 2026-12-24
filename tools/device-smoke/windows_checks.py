@@ -11,11 +11,11 @@ results/windows-<UTC>.json. Checks that need a fixture the run was not given are
 Not ported (they need Git, systemd/launchd, sudo or a signal on the device, or a gate an external driver releases):
 install_lifecycle, pairing_lifecycle's uninstall flows, ssh-other-user (the managed sshd reads one key file, no passwords),
 config_sync, and the gated
-preview_lifecycle/session replay and cross checks. config-sync-lifecycle and config-commands' repository rows keep Git on this
+temporary_lifecycle/session replay and cross checks. config-sync-lifecycle and config-commands' repository rows keep Git on this
 controller (pb itself needs none): it needs git, python3 and, for its SSH repository row, an sshd on this
 controller's 127.0.0.1:22, TCP forwarding (ssh -R) on the device and an elevated SSH session there (it stops and
-starts the config worker's service). preview-protocols and tunnel-protocols are probed from this
-controller (preview_protocol_client.go, as smoke.sh does). The origins of the survival, failure and protocol checks
+starts the config worker's service). temporary-protocols and tunnel-protocols are probed from this
+controller (lease_protocol_client.go, as smoke.sh does). The origins of the survival, failure and protocol checks
 run here and are reached from the device through an ssh -R forward; the service is Paperboat. ssh-tools runs scp and sftp only (Windows has no
 rsync). terminal-matrix-1/-2 skip the rows that cut the network (it would cut this controller's SSH) and the echo
 latency row. access-machine, private-address and private-https run with the device as the client only (the origin on a
@@ -49,6 +49,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from urllib.parse import urlsplit
 
 import dev_targets
 import install_path
@@ -67,8 +68,7 @@ def checks(args):
     table = {
         'account-inventory': (['account_inventory.py'], []),
         'command-rows': (['command_rows.py', args.machine, '--peer', args.peer], ['--machine', '--peer']),
-        'local-access-settings': (['local_access_settings.py'], []),
-        'team-commands': (['team_commands.py', '--team', team], ['--team']),
+        'team-commands': (['team_commands.py', '--team', team, '--mail-domain', urlsplit(os.environ.get('SMOKE_MAIL_URL', '')).hostname or ''], ['--team', 'SMOKE_MAIL_URL']),
         'team-machines': (['team_machines.py', team], ['--team']),
         'team-lifecycle': (['team_lifecycle.py', '--team', team], ['--team']),
         'team-roles': (['team_lifecycle.py', '--roles', '--team', team], ['--team']),
@@ -135,19 +135,19 @@ def checks(args):
     table['tunnel-public-protocols'] = (['tunnel_public_protocols.py'], [])
     table['tunnel-private-access'] = (['tunnel_private_access_windows.py', args.peer], ['--peer'])
     for mode in ('foreground', 'background'):
-        table['preview-' + mode] = (['preview_lifecycle.py', '--mode', mode], [])
-    table['preview-protocols'] = (['preview_protocols.py', args.machine], [])
-    table['tunnel-protocols'] = (['preview_protocols.py', args.machine, '--tunnel'], [])
+        table['temporary-' + mode] = (['temporary_lifecycle.py', '--mode', mode], [])
+    table['temporary-protocols'] = (['temporary_protocols.py', args.machine], [])
+    table['tunnel-protocols'] = (['temporary_protocols.py', args.machine, '--tunnel'], [])
     table['terminal-entry'] = (['terminal_entry.py', args.peer], ['--peer'])  # C038, C046
     table['network-drop'] = (['network_drop.py', args.peer], ['--peer'])
     table['net-blip'] = (['net_blip.py', args.peer], ['--peer'])  # F21-48: a 5 min block of pb.exe's traffic, about 7 min
     table['transfer-modes'] = (['transfer_modes_windows.py', args.peer], ['--peer', 'TARGET_CMD'])  # F22-01; TARGET_CMD: see its docstring
     table['usage-categories'] = (['usage_categories.py', args.peer], ['--peer', 'PB_SMOKE_API_CMD'])  # F13-02; see its docstring
     table['path-display'] = (['path_display.py', args.peer], ['--peer'])
-    for name in ('preview_survival', 'tunnel_survival', 'tunnel_failures', 'tunnel_transfer', 'network_inventory'):
+    for name in ('temporary_survival', 'tunnel_survival', 'tunnel_failures', 'tunnel_transfer', 'network_inventory'):
         table[name.replace('_', '-')] = ([name + '.py'], [])
     for name in ('manage', 'inspect', 'access'):
-        table['preview-' + name] = (['preview_%s.py' % name, args.machine], [])
+        table['temporary-' + name] = (['temporary_%s.py' % name, args.machine], [])
     for name in ('rename', 'settings', 'availability', 'capabilities'):
         table['machine-' + name] = (['machine_lifecycle.py', name], [])
     # Interactive: its approval link is echoed to stderr while it waits for a browser approval.
@@ -226,7 +226,7 @@ def checks(args):
     table['send-self'] = (['send_self.py', args.machine], ['--machine'])
     table['workspace-switch'] = (['workspace_lifecycle.py'], ['--empty_team'])  # PAPERBOAT_SMOKE_TEAM = --empty-team
     table['config-sync-lifecycle'] = (['config_sync_lifecycle.py', args.machine], ['--machine'])  # about 15 min
-    table['config-team-default'] = (['config_team_default.py', team, args.config_repository or ''], ['--team', '--config_repository'])
+    table['config-team-rule'] = (['config_team_rule.py', team], ['--team'])
     # Logs the device out and in again; the link is approved here in headless Chromium with the stored console session.
     table['auth-lifecycle'] = (['auth_lifecycle_approved.py', 'windows', peer], ['--peer', 'STATE', 'PW_CHROMIUM'])
     return table
@@ -309,7 +309,7 @@ def verdict(returncode, stdout):
         if isinstance(record, dict) and 'status' in record:
             statuses.append(record['status'])
     statuses += [line.split()[1] for line in stdout.splitlines() if line.startswith('RESULT ')]  # policy_team.py
-    # team_two_account.py, config_team_default.py and the policy checks print one `PASS name` / `FAIL name` line a step
+    # team_two_account.py, config_team_rule.py and the policy checks print one `PASS name` / `FAIL name` line a step
     statuses += [line[:4] for line in stdout.splitlines() if line.startswith(('PASS ', 'FAIL '))]
     return 'PASS' if returncode == 0 and statuses and set(statuses) == {'PASS'} else 'FAIL'
 
@@ -340,7 +340,7 @@ def failure_detail(returncode, stdout, stderr):
 
 
 def protocol_gate(probe):
-    """The external half of preview_protocols.py: probe its URL from here and release the gate it waits on.
+    """The external half of temporary_protocols.py: probe its URL from here and release the gate it waits on.
 
     Returns the probe's output, which joins the check's own (its PASS line counts in the verdict)."""
     def release(line):
@@ -348,7 +348,7 @@ def protocol_gate(probe):
             phase = json.loads(line)
         except ValueError:
             return ''
-        if not isinstance(phase, dict) or phase.get('state') != 'preview_protocol_required':
+        if not isinstance(phase, dict) or phase.get('state') != 'temporary_protocol_required':
             return ''
         done = subprocess.run([str(probe), '--url', phase['url'], '--marker', phase['marker']], capture_output=True,
                               text=True, timeout=170, stdin=subprocess.DEVNULL)
@@ -358,7 +358,7 @@ def protocol_gate(probe):
 
 
 def browser_gate(line):
-    """The independent browser of preview_lifecycle.py: fetch its URL from here, release the gate only if the page
+    """The independent browser of temporary_lifecycle.py: fetch its URL from here, release the gate only if the page
     holds the marker. Returns '' (nothing to add to the check's output)."""
     try:
         state = json.loads(line)
@@ -467,16 +467,16 @@ def run_check(check, argv, args, device):
                 '{server}': json.loads((device.runtime_dir() / 'machine-registration.json').read_text())['server_url'],
                 '{version}': device.run([device.pb_exe, '--version']).stdout.strip().splitlines()[0]})
         on_state = None
-        if argv[0] == 'preview_protocols.py':  # built before the check starts: its gate waits only 180 s
+        if argv[0] == 'temporary_protocols.py':  # built before the check starts: its gate waits only 180 s
             probe = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='pb-protocol-probe-'))) / 'client'
-            if (HERE / 'preview-protocol-client').is_file():  # built elsewhere for hosts that must not compile
-                probe.write_bytes((HERE / 'preview-protocol-client').read_bytes())
+            if (HERE / 'lease-protocol-client').is_file():  # built elsewhere for hosts that must not compile
+                probe.write_bytes((HERE / 'lease-protocol-client').read_bytes())
                 probe.chmod(0o700)
             else:
-                subprocess.run(['go', 'build', '-o', str(probe), str(HERE / 'preview_protocol_client.go')], cwd=HERE.parent.parent,
+                subprocess.run(['go', 'build', '-o', str(probe), str(HERE / 'lease_protocol_client.go')], cwd=HERE.parent.parent,
                                check=True, capture_output=True, timeout=900, env=dict(os.environ, GOMAXPROCS='2', GOFLAGS='-p=2'))
             on_state = protocol_gate(probe)
-        if argv[0] == 'preview_lifecycle.py':
+        if argv[0] == 'temporary_lifecycle.py':
             on_state = browser_gate
         if argv[0] == 'session_lifecycle.py' and 'cross' in argv:
             on_state = terminal_gate(environment)
@@ -530,8 +530,6 @@ def build_parser():
     parser.add_argument('--suspend-cmd', help='team-suspension: controller command that runs SQL from stdin on the server database')
     parser.add_argument('--sso-team', help='team-identity-commands: a team the device account owns, with SSO and a directory group')
     parser.add_argument('--empty-team', help='workspace-switch: a team of the device account without machines')
-    parser.add_argument('--config-repository', default=dev_targets.smoke_value('SMOKE_CONFIG_REPO'),
-                        help='config-team-default: a GitHub config repository connected to the account (default: SMOKE_CONFIG_REPO)')
     parser.add_argument('--pair-repo-shell', help='config-sync-pair: shell prefix of the host that serves the repository')
     parser.add_argument('--pair-repo-addr', help='config-sync-pair: that host as the controller and the peer reach it')
     parser.add_argument('--pair-peer-shell', help='config-sync-pair: shell prefix of the Unix peer')

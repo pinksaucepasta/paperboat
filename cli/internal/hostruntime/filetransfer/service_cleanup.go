@@ -3,6 +3,7 @@ package filetransfer
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -13,15 +14,9 @@ import (
 
 // CleanupExpired removes transfer records and content after their independent retention deadline.
 func (s *Service) CleanupExpired(ctx context.Context) error {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
-		var refusal *Error
-		if errors.As(err, &refusal) && (refusal.Code == ResourceLimit || refusal.Code == UpdateInProgress) {
-			return nil
-		}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	defer releaseMutation()
 	now := s.config.Now()
 	transfers, err := s.config.Store.ExpiredFileTransfers(ctx, now)
 	if err != nil {
@@ -29,6 +24,13 @@ func (s *Service) CleanupExpired(ctx context.Context) error {
 	}
 	var result error
 	expired := make([]store.FileTransfer, 0, len(transfers))
+	// Held until the records are expired: a writer that got its file in between would renew the lease of a deleted one.
+	var held []*os.File
+	defer func() {
+		for _, file := range held {
+			_ = file.Close()
+		}
+	}()
 	for _, transfer := range transfers {
 		batchLock := s.lock("batch:" + transfer.BatchID)
 		batchLock.Lock()
@@ -40,6 +42,17 @@ func (s *Service) CleanupExpired(ctx context.Context) error {
 		}
 		transferLock := s.lock(transfer.ID)
 		transferLock.Lock()
+		if file, openErr := openSpoolFile(s.partialPath(transfer.ID), true); openErr == nil {
+			locked, lockErr := tryLockSpoolFile(file)
+			if !locked { // the worker an update replaced still writes it; its next commit renews the lease
+				result = errors.Join(result, lockErr, file.Close())
+				s.cancels.Delete(transfer.ID)
+				transferLock.Unlock()
+				batchLock.Unlock()
+				continue
+			}
+			held = append(held, file)
+		}
 		current, getErr := s.config.Store.FileTransfer(ctx, transfer.ID)
 		if getErr != nil {
 			if errors.Is(getErr, store.ErrNotFound) {
@@ -93,7 +106,7 @@ func (s *Service) HeldDeliveries(ctx context.Context) ([]operationrevocation.Hel
 	return s.config.Store.HeldFileTransfers(ctx)
 }
 
-// EndHeld deletes deliveries nobody can collect any more. During an update the files go with the next cleanup.
+// EndHeld deletes deliveries nobody can collect any more.
 func (s *Service) EndHeld(ctx context.Context, ended []operationrevocation.HeldDelivery) error {
 	if len(ended) == 0 {
 		return nil

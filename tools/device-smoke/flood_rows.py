@@ -28,7 +28,7 @@ PYGET = "import sys, urllib.request, urllib.error\ntry:\n    print(urllib.reques
 PYBODY = "import sys, urllib.request\nprint(urllib.request.urlopen(sys.argv[1], timeout=20).read().decode())\n"
 ORIGIN_PORT = '9319'
 RECOVER = 30
-BYSTANDER_BOUND = 20  # seconds a fresh preview may take to serve while another address floods
+BYSTANDER_BOUND = 20  # seconds a fresh temporary tunnel may take to serve while another address floods
 FLOOD_SECONDS = 25
 
 # runs on observer B: python3 - URL SECONDS
@@ -200,12 +200,12 @@ def main():
             during.append(fetch([], url))
             if bystander is None and len(during) == 4:
                 # a bystander's NEW publication while the flood runs: created, then served to a third address within the normal bound
-                made = good('preview', ORIGIN_PORT, '--background', '--ttl', '30m', timeout=200)
-                preview_id = made.get('id') or (made.get('preview') or {}).get('id')
-                cleanup.append(lambda: machine.pb('preview', 'stop', preview_id, '--json'))
-                preview_url = find_url(made)
+                made = good('tunnel', ORIGIN_PORT, '--background', '--ttl', '30m', timeout=200)
+                temporary_id = made.get('id')
+                cleanup.append(lambda: machine.pb('tunnel', 'delete', temporary_id, '--json'))
+                temporary_url = find_url(made)
                 started = time.time()
-                while time.time() - started < BYSTANDER_BOUND and fetch([], preview_url) != 200:
+                while time.time() - started < BYSTANDER_BOUND and fetch([], temporary_url) != 200:
                     time.sleep(1)
                 bystander = round(time.time() - started, 1)
             time.sleep(1)
@@ -217,7 +217,7 @@ def main():
         counts = report['counts']
         step('the flooding address is refused 429 edge_rate_limited with Retry-After, after getting its burst',
              report['page'].get('status') == 429 and report['page'].get('error') == 'edge_rate_limited' and report['page'].get('retry_after'), '%s %s' % (counts, report['page']))
-        step('a new preview made during the flood is served to another address within %d s' % BYSTANDER_BOUND, bystander is not None and bystander < BYSTANDER_BOUND, '%s s' % bystander)
+        step('a new temporary tunnel made during the flood is served to another address within %d s' % BYSTANDER_BOUND, bystander is not None and bystander < BYSTANDER_BOUND, '%s s' % bystander)
         step('another address is served every time during the flood', during and all(code == 200 for code in during), during)
         page, api = report['page'], report['api']
         step('a browser gets a page, an API client problem+json',

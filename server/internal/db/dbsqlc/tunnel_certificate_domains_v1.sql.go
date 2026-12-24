@@ -12,14 +12,13 @@ import (
 )
 
 const getExactTunnelCertificateDomainForEdgeV1 = `-- name: GetExactTunnelCertificateDomainForEdgeV1 :one
-SELECT d.id, d.account_id, d.tunnel_id, d.route_id, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.quarantine_until, d.certificate_retry_at, d.certificate_failure_attempts, d.workspace_domain_id
+SELECT d.id, d.account_id, d.tunnel_id, d.route_id, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.quarantine_until, d.certificate_retry_at, d.certificate_failure_attempts, d.workspace_domain_id, d.home_route_id
 FROM tunnel_domains AS d
 WHERE d.match_type = 'exact'
   AND d.hostname = $1
   AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
   AND d.conflict_state = 'clear'
-  AND d.certificate_state = 'ready'
-  AND d.certificate_reference IS NOT NULL
+  AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)
   AND d.deleted_at IS NULL
   AND EXISTS (
     SELECT 1
@@ -75,134 +74,13 @@ func (q *Queries) GetExactTunnelCertificateDomainForEdgeV1(ctx context.Context, 
 		&i.CertificateRetryAt,
 		&i.CertificateFailureAttempts,
 		&i.WorkspaceDomainID,
+		&i.HomeRouteID,
 	)
 	return i, err
 }
 
-const listDuePreviewCertificateDomainsV1 = `-- name: ListDuePreviewCertificateDomainsV1 :many
-SELECT d.id, d.account_id, d.preview_id, d.preview_generation, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.quarantine_until, d.workspace_domain_id
-FROM preview_domains AS d
-JOIN preview_leases AS lease
-  ON lease.id = d.preview_id AND lease.account_id = d.account_id
-WHERE d.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
-  AND d.conflict_state = 'clear'
-  AND (d.certificate_failure_code IS NULL OR d.certificate_renewal_attempted_at IS NULL OR d.certificate_renewal_attempted_at <= $1::timestamptz - interval '1 minute')
-  AND lease.terminal_state = 'active'
-  AND NOT EXISTS (SELECT 1 FROM preview_handovers h WHERE h.preview_id = lease.id) -- its tunnel renews the certificate now
-  AND (lease.owner_session_kind<>'lazy_runtime' OR EXISTS (SELECT 1 FROM lazy_access_policies policy WHERE policy.account_id=lease.account_id AND policy.machine_id=lease.owner_machine_id AND lease.endpoint='https://'||policy.hostname AND policy.target_scheme=lease.target_scheme AND policy.target_address=lease.target_address AND policy.access_mode=lease.access_mode AND policy.deleted_at IS NULL))
-  AND lease.generation = d.preview_generation
-  AND lease.lease_deadline > $1
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $1)
-  AND (
-    d.certificate_state IN ('pending','issuing','renewing','failed')
-    OR d.certificate_expires_at <= $1::timestamptz
-    -- The workspace domain renewed: this hostname serves a copy of the certificate it replaced.
-    OR EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.certificate_expires_at<>d.certificate_expires_at)
-    OR (
-      d.certificate_state = 'ready'
-      AND EXISTS (
-        SELECT 1
-        FROM tunnel_certificate_records AS cert
-        WHERE cert.domain_id = d.id
-          AND cert.account_id = d.account_id
-          AND cert.target_kind = 'preview_lease'
-          AND cert.preview_id = d.preview_id
-          AND cert.preview_generation = d.preview_generation
-          AND cert.certificate_reference = d.certificate_reference
-          AND cert.leaf_hostname IS NULL
-          AND cert.state = 'active'
-          AND cert.expires_at > $1
-          AND EXISTS (
-            SELECT 1
-            FROM preview_routes AS attachment
-            WHERE attachment.account_id = d.account_id
-              AND attachment.preview_id = d.preview_id
-              AND attachment.lease_generation > 0 AND attachment.lease_generation <= d.preview_generation
-              AND attachment.owner_session_id=lease.owner_session_id AND attachment.host_id=lease.owner_machine_id
-              AND attachment.state = 'ready'
-              AND attachment.edge_ready
-              AND attachment.expires_at > $1
-              AND NOT EXISTS (
-                SELECT 1
-                FROM tunnel_certificate_edge_distributions AS edge_cert
-                WHERE edge_cert.certificate_id = cert.id
-                  AND edge_cert.edge_node_id = attachment.edge_node_id
-                  AND edge_cert.edge_process_epoch = attachment.edge_process_epoch
-                  AND edge_cert.edge_assignment_generation = attachment.attachment_generation
-                  AND edge_cert.observed_certificate_generation = cert.certificate_generation
-                  AND edge_cert.state = 'active'
-                  AND edge_cert.updated_at >= cert.updated_at
-              )
-          )
-      )
-    )
-  )
-ORDER BY d.certificate_expires_at NULLS FIRST, d.id
-LIMIT $2
-`
-
-type ListDuePreviewCertificateDomainsV1Params struct {
-	Now      time.Time
-	RowLimit int32
-}
-
-// Preview domains are lease-bound aliases, so their certificate worker uses
-// the same DNS/certificate/distribution due rules as durable domains while
-// retaining the preview target fence. Lease identity and expiry are resolved
-// separately by the worker before issuance.
-func (q *Queries) ListDuePreviewCertificateDomainsV1(ctx context.Context, arg ListDuePreviewCertificateDomainsV1Params) ([]PreviewDomain, error) {
-	rows, err := q.db.Query(ctx, listDuePreviewCertificateDomainsV1, arg.Now, arg.RowLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PreviewDomain
-	for rows.Next() {
-		var i PreviewDomain
-		if err := rows.Scan(
-			&i.ID,
-			&i.AccountID,
-			&i.PreviewID,
-			&i.PreviewGeneration,
-			&i.Hostname,
-			&i.MatchType,
-			&i.OwnershipChallengeReference,
-			&i.DnsTarget,
-			&i.ObservedRecords,
-			&i.DnsProvider,
-			&i.ExpectedRecords,
-			&i.DnsLastCheckedAt,
-			&i.DnsNextCheckAt,
-			&i.DnsTtlSeconds,
-			&i.VerificationAttempts,
-			&i.CertificateStrategy,
-			&i.CertificateReference,
-			&i.CertificateState,
-			&i.CertificateExpiresAt,
-			&i.CertificateRenewalAttemptedAt,
-			&i.CertificateFailureCode,
-			&i.CaaState,
-			&i.ConflictState,
-			&i.Generation,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.DeletedAt,
-			&i.QuarantineUntil,
-			&i.WorkspaceDomainID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listDueTunnelCertificateDomainsV1 = `-- name: ListDueTunnelCertificateDomainsV1 :many
-SELECT d.id, d.account_id, d.tunnel_id, d.route_id, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.quarantine_until, d.certificate_retry_at, d.certificate_failure_attempts, d.workspace_domain_id
+SELECT d.id, d.account_id, d.tunnel_id, d.route_id, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.quarantine_until, d.certificate_retry_at, d.certificate_failure_attempts, d.workspace_domain_id, d.home_route_id
 FROM tunnel_domains AS d
 WHERE d.deleted_at IS NULL
   AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
@@ -211,9 +89,10 @@ WHERE d.deleted_at IS NULL
   -- A first certificate is issued only once every live edge holding the route serves its current generation, so
   -- it reaches both edges of the pair and domain.create (what ` + "`" + `domain add --wait` + "`" + ` polls) ends when either answers.
   -- Filtered here, not skipped by the worker, so waiting domains never fill the batch.
-  AND (d.certificate_reference IS NOT NULL OR coalesce((SELECT bool_and(er.revision=r.generation
+  -- The route of a temporary tunnel has the tunnel's id and a revision of its own.
+  AND (d.certificate_reference IS NOT NULL OR coalesce((SELECT bool_and((er.tunnel_route_id IS NULL OR er.revision=r.generation)
     AND paperboat.endpoint_route_ready(er.id,$1::timestamptz,true))
-    FROM tunnel_routes r JOIN endpoint_routes er ON er.tunnel_route_id=r.id WHERE r.id=d.route_id),false))
+    FROM tunnel_routes r JOIN endpoint_routes er ON er.tunnel_route_id=r.id OR er.id=r.tunnel_id WHERE r.id=d.route_id),false))
   AND (
     d.certificate_state IN ('issuing','renewing','failed')
     OR d.certificate_expires_at <= $1::timestamptz
@@ -299,115 +178,7 @@ func (q *Queries) ListDueTunnelCertificateDomainsV1(ctx context.Context, arg Lis
 			&i.CertificateRetryAt,
 			&i.CertificateFailureAttempts,
 			&i.WorkspaceDomainID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOnDemandPreviewDomainsForEdgeV1 = `-- name: ListOnDemandPreviewDomainsForEdgeV1 :many
-SELECT d.id, d.account_id, d.preview_id, d.preview_generation, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.quarantine_until, d.workspace_domain_id
-FROM preview_domains AS d
-JOIN preview_leases AS lease
-  ON lease.id = d.preview_id AND lease.account_id = d.account_id
-JOIN preview_routes AS a
-  ON a.account_id = d.account_id AND a.preview_id = d.preview_id
- AND a.lease_generation > 0 AND a.lease_generation <= d.preview_generation
- AND a.owner_session_id=lease.owner_session_id AND a.host_id=lease.owner_machine_id
-WHERE d.certificate_strategy = 'on_demand_leaf'
-  AND d.match_type = 'one_label_wildcard'
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
-  AND d.conflict_state = 'clear'
-  AND d.certificate_state = 'ready'
-  AND d.certificate_reference IS NOT NULL
-  AND d.deleted_at IS NULL
-  AND lease.terminal_state = 'active'
-  AND (lease.owner_session_kind<>'lazy_runtime' OR EXISTS (SELECT 1 FROM lazy_access_policies policy WHERE policy.account_id=lease.account_id AND policy.machine_id=lease.owner_machine_id AND lease.endpoint='https://'||policy.hostname AND policy.target_scheme=lease.target_scheme AND policy.target_address=lease.target_address AND policy.access_mode=lease.access_mode AND policy.deleted_at IS NULL))
-  AND lease.generation = d.preview_generation
-  AND lease.lease_deadline > $1
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $1)
-  AND a.edge_node_id = $2
-  AND a.edge_process_epoch = $3
-  AND a.state = 'ready'
-  AND a.edge_ready
-  AND a.expires_at > $1
-  AND EXISTS (
-    SELECT 1
-    FROM tunnel_certificate_records AS cert
-    WHERE cert.domain_id = d.id
-      AND cert.account_id = d.account_id
-      AND cert.target_kind = 'preview_lease'
-      AND cert.preview_id = d.preview_id
-      AND cert.preview_generation = d.preview_generation
-      AND cert.certificate_reference = d.certificate_reference
-      AND cert.leaf_hostname IS NULL
-      AND cert.state = 'active'
-      AND cert.expires_at > $1
-  )
-ORDER BY d.id
-LIMIT $4
-`
-
-type ListOnDemandPreviewDomainsForEdgeV1Params struct {
-	Now              time.Time
-	EdgeNodeID       string
-	EdgeProcessEpoch string
-	RowLimit         int32
-}
-
-// Authenticated first-SNI requests may issue an exact leaf only when the
-// verified preview wildcard parent and this edge's current ready attachment
-// are both present. A preview lease never falls back to a wildcard parent for
-// a matcher-marked exact name.
-func (q *Queries) ListOnDemandPreviewDomainsForEdgeV1(ctx context.Context, arg ListOnDemandPreviewDomainsForEdgeV1Params) ([]PreviewDomain, error) {
-	rows, err := q.db.Query(ctx, listOnDemandPreviewDomainsForEdgeV1,
-		arg.Now,
-		arg.EdgeNodeID,
-		arg.EdgeProcessEpoch,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PreviewDomain
-	for rows.Next() {
-		var i PreviewDomain
-		if err := rows.Scan(
-			&i.ID,
-			&i.AccountID,
-			&i.PreviewID,
-			&i.PreviewGeneration,
-			&i.Hostname,
-			&i.MatchType,
-			&i.OwnershipChallengeReference,
-			&i.DnsTarget,
-			&i.ObservedRecords,
-			&i.DnsProvider,
-			&i.ExpectedRecords,
-			&i.DnsLastCheckedAt,
-			&i.DnsNextCheckAt,
-			&i.DnsTtlSeconds,
-			&i.VerificationAttempts,
-			&i.CertificateStrategy,
-			&i.CertificateReference,
-			&i.CertificateState,
-			&i.CertificateExpiresAt,
-			&i.CertificateRenewalAttemptedAt,
-			&i.CertificateFailureCode,
-			&i.CaaState,
-			&i.ConflictState,
-			&i.Generation,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.DeletedAt,
-			&i.QuarantineUntil,
-			&i.WorkspaceDomainID,
+			&i.HomeRouteID,
 		); err != nil {
 			return nil, err
 		}
@@ -420,14 +191,13 @@ func (q *Queries) ListOnDemandPreviewDomainsForEdgeV1(ctx context.Context, arg L
 }
 
 const listOnDemandWildcardDomainsForEdgeV1 = `-- name: ListOnDemandWildcardDomainsForEdgeV1 :many
-SELECT d.id, d.account_id, d.tunnel_id, d.route_id, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.quarantine_until, d.certificate_retry_at, d.certificate_failure_attempts, d.workspace_domain_id
+SELECT d.id, d.account_id, d.tunnel_id, d.route_id, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.quarantine_until, d.certificate_retry_at, d.certificate_failure_attempts, d.workspace_domain_id, d.home_route_id
 FROM tunnel_domains AS d
 WHERE d.certificate_strategy = 'on_demand_leaf'
   AND d.match_type = 'one_label_wildcard'
   AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
   AND d.conflict_state = 'clear'
-  AND d.certificate_state = 'ready'
-  AND d.certificate_reference IS NOT NULL
+  AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)
   AND d.deleted_at IS NULL
   AND EXISTS (
     SELECT 1
@@ -496,73 +266,8 @@ func (q *Queries) ListOnDemandWildcardDomainsForEdgeV1(ctx context.Context, arg 
 			&i.CertificateRetryAt,
 			&i.CertificateFailureAttempts,
 			&i.WorkspaceDomainID,
+			&i.HomeRouteID,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listReadyPreviewCertificateEdgesV1 = `-- name: ListReadyPreviewCertificateEdgesV1 :many
-SELECT a.edge_node_id, a.edge_process_epoch, a.attachment_generation
-FROM preview_routes AS a
-JOIN preview_leases AS lease
-  ON lease.id = a.preview_id AND lease.account_id = a.account_id
-JOIN preview_domains AS d
-  ON d.preview_id = lease.id AND d.account_id = lease.account_id
-JOIN control_tunnel_nodes n ON n.id=a.edge_node_id AND n.process_epoch=a.edge_process_epoch
-JOIN user_machines m ON m.id=a.host_id AND m.id=lease.owner_machine_id AND m.user_id=lease.account_id
-WHERE d.id = $1
-  AND a.state IN ('pending','admitted','edge_ready','ready')
-  AND a.lease_generation>0 AND a.lease_generation<=lease.generation
-  AND a.owner_session_id=lease.owner_session_id
-  AND a.machine_identity_public_key=m.public_identity_key
-  AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.seat_state='occupied'
-  AND m.state NOT IN ('pending','revoked','deleted')
-  AND n.ready AND n.state='ready' AND n.drain_deadline IS NULL
-  AND n.last_heartbeat_at>$2::timestamptz-interval '15 seconds'
-  AND n.registry_expires_at>$2
-  AND n.roles @> ARRAY['edge']::text[]
-  AND paperboat.node_preview_eligible(n.id,lease.account_id,lease.id)
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.deleted_at IS NULL
-  AND (paperboat.workspace_edge_mode(lease.account_id,lease.owner_team_id)='managed-only' OR paperboat.selfhost_publication_hostname_allowed(d.hostname))
-  AND a.expires_at > $2
-  AND lease.terminal_state = 'active'
-  AND (lease.owner_session_kind<>'lazy_runtime' OR EXISTS (SELECT 1 FROM lazy_access_policies policy WHERE policy.account_id=lease.account_id AND policy.machine_id=lease.owner_machine_id AND lease.endpoint='https://'||policy.hostname AND policy.target_scheme=lease.target_scheme AND policy.target_address=lease.target_address AND policy.access_mode=lease.access_mode AND policy.deleted_at IS NULL))
-  AND lease.generation = d.preview_generation
-  AND lease.lease_deadline > $2
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $2)
-ORDER BY a.edge_node_id, a.edge_process_epoch, a.attachment_generation
-`
-
-type ListReadyPreviewCertificateEdgesV1Params struct {
-	DomainID string
-	Now      time.Time
-}
-
-type ListReadyPreviewCertificateEdgesV1Row struct {
-	EdgeNodeID           string
-	EdgeProcessEpoch     string
-	AttachmentGeneration int64
-}
-
-// Current ready preview route tuples are the distribution targets for a
-// preview certificate. The attachment generation is used as the assignment
-// fence because preview carriers do not have durable route assignments.
-func (q *Queries) ListReadyPreviewCertificateEdgesV1(ctx context.Context, arg ListReadyPreviewCertificateEdgesV1Params) ([]ListReadyPreviewCertificateEdgesV1Row, error) {
-	rows, err := q.db.Query(ctx, listReadyPreviewCertificateEdgesV1, arg.DomainID, arg.Now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListReadyPreviewCertificateEdgesV1Row
-	for rows.Next() {
-		var i ListReadyPreviewCertificateEdgesV1Row
-		if err := rows.Scan(&i.EdgeNodeID, &i.EdgeProcessEpoch, &i.AttachmentGeneration); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -591,8 +296,7 @@ type ListReadyTunnelCertificateEdgesV1Row struct {
 	AssignmentGeneration int64
 }
 
-// The edges serving a domain's route on either path: connector assignments and the endpoint engine's
-// assignments (tunnel_route_ready_edges_v1). A domain on the engine has no connector session.
+// The edges serving a domain's route (tunnel_route_ready_edges_v1).
 // Live edges only: a first certificate is all-or-nothing, so a draining, stale or restarted edge must not fail it.
 func (q *Queries) ListReadyTunnelCertificateEdgesV1(ctx context.Context, domainID string) ([]ListReadyTunnelCertificateEdgesV1Row, error) {
 	rows, err := q.db.Query(ctx, listReadyTunnelCertificateEdgesV1, domainID)
@@ -627,7 +331,7 @@ WHERE id = $4
   AND generation = $5
   AND workspace_domain_verified(workspace_domain_id)
   AND deleted_at IS NULL
-RETURNING id, account_id, tunnel_id, route_id, hostname, match_type, ownership_challenge_reference, dns_target, observed_records, certificate_strategy, certificate_reference, certificate_state, certificate_expires_at, certificate_renewal_attempted_at, certificate_failure_code, caa_state, conflict_state, generation, created_at, updated_at, deleted_at, dns_provider, expected_records, dns_last_checked_at, dns_next_check_at, dns_ttl_seconds, verification_attempts, quarantine_until, certificate_retry_at, certificate_failure_attempts, workspace_domain_id
+RETURNING id, account_id, tunnel_id, route_id, hostname, match_type, ownership_challenge_reference, dns_target, observed_records, certificate_strategy, certificate_reference, certificate_state, certificate_expires_at, certificate_renewal_attempted_at, certificate_failure_code, caa_state, conflict_state, generation, created_at, updated_at, deleted_at, dns_provider, expected_records, dns_last_checked_at, dns_next_check_at, dns_ttl_seconds, verification_attempts, quarantine_until, certificate_retry_at, certificate_failure_attempts, workspace_domain_id, home_route_id
 `
 
 type MarkTunnelDomainCertificateFailureV1Params struct {
@@ -679,6 +383,7 @@ func (q *Queries) MarkTunnelDomainCertificateFailureV1(ctx context.Context, arg 
 		&i.CertificateRetryAt,
 		&i.CertificateFailureAttempts,
 		&i.WorkspaceDomainID,
+		&i.HomeRouteID,
 	)
 	return i, err
 }
@@ -700,7 +405,7 @@ WHERE id = $4
   AND workspace_domain_verified(workspace_domain_id)
   AND conflict_state = 'clear'
   AND deleted_at IS NULL
-RETURNING id, account_id, tunnel_id, route_id, hostname, match_type, ownership_challenge_reference, dns_target, observed_records, certificate_strategy, certificate_reference, certificate_state, certificate_expires_at, certificate_renewal_attempted_at, certificate_failure_code, caa_state, conflict_state, generation, created_at, updated_at, deleted_at, dns_provider, expected_records, dns_last_checked_at, dns_next_check_at, dns_ttl_seconds, verification_attempts, quarantine_until, certificate_retry_at, certificate_failure_attempts, workspace_domain_id
+RETURNING id, account_id, tunnel_id, route_id, hostname, match_type, ownership_challenge_reference, dns_target, observed_records, certificate_strategy, certificate_reference, certificate_state, certificate_expires_at, certificate_renewal_attempted_at, certificate_failure_code, caa_state, conflict_state, generation, created_at, updated_at, deleted_at, dns_provider, expected_records, dns_last_checked_at, dns_next_check_at, dns_ttl_seconds, verification_attempts, quarantine_until, certificate_retry_at, certificate_failure_attempts, workspace_domain_id, home_route_id
 `
 
 type MarkTunnelDomainCertificateReadyV1Params struct {
@@ -752,6 +457,7 @@ func (q *Queries) MarkTunnelDomainCertificateReadyV1(ctx context.Context, arg Ma
 		&i.CertificateRetryAt,
 		&i.CertificateFailureAttempts,
 		&i.WorkspaceDomainID,
+		&i.HomeRouteID,
 	)
 	return i, err
 }

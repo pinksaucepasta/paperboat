@@ -25,6 +25,7 @@ test("the failed page shows only a real support reference, never text a link put
 test("a refusal asks to quote the reference only when a real one is shown", async () => {
   for (const reason of ["account_banned", "ip_blocked"]) {
     expect(await html({ reason, ref: reference })).toContain("Quote the reference below")
-    for (const ref of [undefined, "support_abc-123"]) expect(await html({ reason, ref })).not.toMatch(/quote the reference/i)
+    for (const ref of [undefined, "support_abc-123"])
+      expect(await html({ reason, ref })).not.toMatch(/quote the reference/i)
   }
 })

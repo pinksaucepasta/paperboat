@@ -1,5 +1,7 @@
 "use client"
 
+import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
 import { ArrowSquareOutIcon, CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -30,10 +32,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+} from "@/components/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { ErrorMessage } from "@/components/error-reference"
@@ -43,10 +45,11 @@ import { ErrorMessage } from "@/components/error-reference"
  * sign-in, exemptions) and directory sync (which groups give which role). Setting up the identity
  * provider happens in WorkOS's Admin Portal, opened from here; it returns to this tab.
  */
-export function TeamSecurity({ team, emails }: { team: Team; emails: Map<string, string> }) {
+export function TeamSecurity({ team, names }: { team: Team; names: Map<string, string> }) {
   const identity = useApiQuery(identityQuery(team.team_id))
   if (identity.isPending) return <SecuritySkeleton />
-  if (identity.isError) return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
+  if (identity.isError)
+    return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
   const data = identity.data
   const needs = (what: string, addon: string) => (
     <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
@@ -61,7 +64,7 @@ export function TeamSecurity({ team, emails }: { team: Team; emails: Map<string,
       {data.sso_addon ? (
         <>
           <Domains team={team} identity={data} />
-          <SingleSignOn team={team} identity={data} emails={emails} />
+          <SingleSignOn team={team} identity={data} names={names} />
         </>
       ) : (
         needs("Single sign-on", "SSO")
@@ -115,29 +118,52 @@ function State({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 }
 
 const ready = (state: string) => state === "active" || state === "verified" || state === "linked"
-const domainStates: Record<string, string> = { verified: "Verified", pending: "Waiting for DNS", failed: "Couldn’t be verified" }
+const domainStates: Record<string, string> = {
+  verified: "Verified",
+  pending: "Waiting for DNS",
+  failed: "Couldn’t be verified",
+}
 
 function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
   const domains = identity.sso.domains
   return (
     <Section
-      title="Domains"
-      info={{
-        title: "Verified domains",
-        body: "People with an email at a verified domain sign in through your identity provider.",
-      }}
-      action={identity.can_manage && <PortalButton team={team} intent="domain_verification">Verify a domain</PortalButton>}
+      title="Email domains"
+      action={
+        identity.can_manage && (
+          <PortalButton team={team} intent="domain_verification">
+            Verify a domain
+          </PortalButton>
+        )
+      }
     >
+      <EmailDomainsAbout />
       {domains.length ? (
         domains.map((domain) => (
-          <Row key={domain.domain} label={domain.domain}>
-            <State ok={ready(domain.state)}>{domainStates[domain.state] ?? "Not verified"}</State>
+          <Row
+            key={domain.domain}
+            label={
+              <span className="flex items-center gap-2">
+                {domain.domain}
+                {ready(domain.state) && <HoverTip label="Verified" content={<StatusDot online letters="small" />} />}
+              </span>
+            }
+          >
+            {!ready(domain.state) && <State ok={false}>{domainStates[domain.state] ?? "Not verified"}</State>}
           </Row>
         ))
       ) : (
         <p className="py-3 text-sm text-muted-foreground">No verified domains yet.</p>
       )}
     </Section>
+  )
+}
+
+function EmailDomainsAbout() {
+  return (
+    <p className="border-b border-divider py-3 text-sm text-muted-foreground">
+      They decide who signs in through your company’s identity provider. They are not addresses for tunnels.
+    </p>
   )
 }
 
@@ -151,7 +177,8 @@ function SecuritySkeleton() {
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
   return (
     <div className="flex flex-col gap-10">
-      <Section title="Domains">
+      <Section title="Email domains">
+        <EmailDomainsAbout />
         <div className="flex min-h-11 items-center border-b border-divider py-1">{value}</div>
       </Section>
       <Section title="Single sign-on">
@@ -178,7 +205,7 @@ const sessionLabel = (seconds: number) =>
     ? `${seconds / (24 * hour)} ${seconds === 24 * hour ? "day" : "days"}`
     : `${seconds / hour} ${seconds === hour ? "hour" : "hours"}`
 
-function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamIdentity; emails: Map<string, string> }) {
+function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
   const save = useSaveIdentity(team)
   const sso = identity.sso
   const [review, setReview] = useState<SsoReview>()
@@ -202,15 +229,27 @@ function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamId
   return (
     <Section
       title="Single sign-on"
-      action={identity.can_manage && <PortalButton team={team} intent="sso">{connected ? "Edit SSO" : "Set up SSO"}</PortalButton>}
+      action={
+        identity.can_manage && (
+          <PortalButton team={team} intent="sso">
+            {connected ? "Edit SSO" : "Set up SSO"}
+          </PortalButton>
+        )
+      }
     >
       <Row label="Identity provider">
         {sso.connections.length ? (
-          <State ok={connected}>
-            {sso.connections
-              .map((connection) => providerName(connection.type) + (connection.state === "active" ? "" : " (not active)"))
-              .join(", ")}
-          </State>
+          <span className="flex flex-wrap items-center gap-x-3">
+            {sso.connections.map((connection, index) => (
+              <span key={index} className="flex items-center gap-2">
+                {providerName(connection.type)}
+                <HoverTip
+                  label={connection.state === "active" ? "Active" : "Not active"}
+                  content={<StatusDot online={connection.state === "active"} />}
+                />
+              </span>
+            ))}
+          </span>
         ) : (
           <span className="text-muted-foreground">Not set up</span>
         )}
@@ -249,7 +288,7 @@ function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamId
           <ErrorMessage error={change.error} />
         </p>
       )}
-      <Exemptions team={team} identity={identity} emails={emails} />
+      <Exemptions team={team} identity={identity} names={names} />
 
       <AlertDialog open={Boolean(review)} onOpenChange={(open) => !open && setReview(undefined)}>
         <AlertDialogContent>
@@ -263,7 +302,7 @@ function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamId
           <ul className="max-h-48 overflow-y-auto text-sm">
             {review?.members.map((member) => (
               <li key={member.account_id} className="py-0.5">
-                {member.email}
+                {names.get(member.account_id) ?? member.email}
               </li>
             ))}
           </ul>
@@ -300,7 +339,7 @@ function Toggle({
 }
 
 /** Up to `exempt_max` members may still sign in without SSO (break-glass access). */
-function Exemptions({ team, identity, emails }: { team: Team; identity: TeamIdentity; emails: Map<string, string> }) {
+function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
   const save = useSaveIdentity(team)
   const exempt = identity.sso.exempt
   const change = useMutation({
@@ -308,14 +347,15 @@ function Exemptions({ team, identity, emails }: { team: Team; identity: TeamIden
     onSuccess: save,
   })
   const others = team.members.filter((member) => member.active && !exempt.includes(member.account_id))
-  const name = (account: string) => emails.get(account) ?? team.members.find((m) => m.account_id === account)?.display_name ?? account
+  const name = (account: string) => names.get(account) ?? account
   return (
     <div className="flex flex-col gap-2 border-b border-divider py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <div className="flex flex-1 basis-60 flex-col gap-0.5">
           <span>Exempt from SSO</span>
           <span className="text-xs text-muted-foreground">
-            Up to {identity.sso.exempt_max} members who can still sign in without SSO, for when the identity provider is down.
+            Up to {identity.sso.exempt_max} members who can still sign in without SSO, for when the identity provider is
+            down.
           </span>
         </div>
         {identity.can_manage && exempt.length < identity.sso.exempt_max && others.length > 0 && (
@@ -339,7 +379,7 @@ function Exemptions({ team, identity, emails }: { team: Team; identity: TeamIden
         <div key={account} className="flex items-center justify-between gap-4 pl-1">
           <span>{name(account)}</span>
           {identity.can_manage && (
-            <Button variant="ghost" size="sm" disabled={change.isPending} onClick={() => change.mutate({ account, on: false })}>
+            <Button variant="ghost" disabled={change.isPending} onClick={() => change.mutate({ account, on: false })}>
               Remove
             </Button>
           )}
@@ -386,13 +426,19 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
       ) : (
         <>
           <Row label="Directory">
-            <State ok={!directory.error && ready(directory.directory.state)}>
-              {providerName(directory.directory.type)} · {directory.users}{" "}
-              {directory.users === 1 ? "person" : "people"}
-            </State>
+            <span className="flex items-center gap-2">
+              {providerName(directory.directory.type)}
+              <HoverTip
+                label={!directory.error && ready(directory.directory.state) ? "Connected" : "Not connected"}
+                content={<StatusDot online={!directory.error && ready(directory.directory.state)} warn />}
+              />
+              · {directory.users} {directory.users === 1 ? "person" : "people"}
+            </span>
           </Row>
           <Row label="Last sync">{directory.synced_at ? time.dateTime(directory.synced_at) : "Not yet"}</Row>
-          {directory.error && <p className="border-b border-divider py-3 text-sm text-destructive">{directory.error}</p>}
+          {directory.error && (
+            <p className="border-b border-divider py-3 text-sm text-destructive">{directory.error}</p>
+          )}
           <Toggle
             label="Only people in mapped groups"
             description="Only members of a group below that gives a role join the team."
@@ -409,7 +455,10 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
                   value={group.role}
                   disabled={!identity.can_manage || change.isPending}
                   onChange={(event) =>
-                    change.mutate({ roles: { ...current, [group.id]: event.target.value }, mappedOnly: directory.mapped_only })
+                    change.mutate({
+                      roles: { ...current, [group.id]: event.target.value },
+                      mappedOnly: directory.mapped_only,
+                    })
                   }
                 >
                   <option value="">No role</option>

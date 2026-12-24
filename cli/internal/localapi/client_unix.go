@@ -658,8 +658,7 @@ func (c *Client) RelayInventory(ctx context.Context) (RelayInventory, error) {
 	return inventory, nil
 }
 
-// OpenConnections reports the SSH-family streams and access forwards the daemon carries now. An
-// older daemon does not know the route and answers not_found.
+// OpenConnections reports the SSH-family streams and access forwards from this computer that the daemon carries now.
 func (c *Client) OpenConnections(ctx context.Context) (OpenConnections, error) {
 	var result OpenConnections
 	if err := c.getJSON(ctx, "/v1/connections", &result); err != nil {

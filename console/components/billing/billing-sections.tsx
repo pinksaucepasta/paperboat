@@ -23,8 +23,8 @@ import {
 } from "@/lib/billing"
 import { formatBytes } from "@/lib/format"
 import { Row, Section } from "@/components/section"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/button"
+import { Input } from "@/components/input"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
@@ -71,7 +71,13 @@ export function Seats({ workspace, billing }: { workspace: Workspace; billing: B
       return refresh()
     },
   })
-  const live = billingLive.seats && billing.can_manage
+  const live = billingLive.seats
+  if (!billing.can_manage)
+    return (
+      <Section title="Seats">
+        <Row label="Seats">{`${bought} · ${used} used`}</Row>
+      </Section>
+    )
   // Granted seats are fixed by the grant; changing them needs a subscription.
   if (billing.granted)
     return (
@@ -87,7 +93,7 @@ export function Seats({ workspace, billing }: { workspace: Workspace; billing: B
         <span className="flex items-center gap-2">
           <Button
             variant="outline"
-            size="icon-sm"
+            size="icon-lg"
             aria-label="Remove a seat"
             disabled={!live || quantity <= Math.max(1, used)}
             title={live ? undefined : notLiveTitle}
@@ -100,7 +106,7 @@ export function Seats({ workspace, billing }: { workspace: Workspace; billing: B
           </span>
           <Button
             variant="outline"
-            size="icon-sm"
+            size="icon-lg"
             aria-label="Add a seat"
             disabled={!live}
             title={live ? undefined : notLiveTitle}
@@ -206,8 +212,8 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
     },
   })
   // Top-ups extend a paid plan's allowance; Free upgrades first (server: 409 paid_plan_required).
-  if (!billing.product_code || billing.granted || planEnded(billing, time.now)) return null
-  const live = billingLive.topups && Boolean(product) && billing.can_manage
+  if (!billing.can_manage || !billing.product_code || billing.granted || planEnded(billing, time.now)) return null
+  const live = billingLive.topups && Boolean(product)
   // The server gives each top-up its own expiry; before the first one, the month's end.
   const expiry = billing.topups?.at(-1)?.expires_at ?? allowanceWindow(billing).end
   const expires = expiry && time.date(expiry, "date")
@@ -225,7 +231,7 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
         <span className="flex items-center gap-2">
           <Button
             variant="outline"
-            size="icon-sm"
+            size="icon-lg"
             aria-label="100 GB less"
             disabled={units <= 1}
             onClick={() => setUnits(units - 1)}
@@ -250,7 +256,7 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
           </label>
           <Button
             variant="outline"
-            size="icon-sm"
+            size="icon-lg"
             aria-label="100 GB more"
             disabled={units >= max}
             onClick={() => setUnits(units + 1)}

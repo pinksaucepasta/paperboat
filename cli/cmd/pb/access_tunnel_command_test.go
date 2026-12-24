@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/spf13/cobra"
 )
 
@@ -378,14 +378,14 @@ func TestLocalAccessTunnelClientHeartbeatMapsOKAndGone(t *testing.T) {
 }
 
 func TestAccessTunnelHeartbeatIntervalLeavesTwoMissedBeatsBeforeTheTTL(t *testing.T) {
-	if 3*preview.PrivateTCPAccessHeartbeatInterval > preview.PrivateTCPAccessHeartbeatTTL {
-		t.Fatalf("interval %v and TTL %v: a live command could be reaped after one missed beat", preview.PrivateTCPAccessHeartbeatInterval, preview.PrivateTCPAccessHeartbeatTTL)
+	if 3*tunnellease.PrivateTCPAccessHeartbeatInterval > tunnellease.PrivateTCPAccessHeartbeatTTL {
+		t.Fatalf("interval %v and TTL %v: a live command could be reaped after one missed beat", tunnellease.PrivateTCPAccessHeartbeatInterval, tunnellease.PrivateTCPAccessHeartbeatTTL)
 	}
 }
 
-// Preview owner sessions and private tunnel access read hostd's endpoint with one loader; the access copy once
-// accepted port 0, which the preview copy refused.
-func TestLocalRuntimeEndpointIsReadOneWayForPreviewAndAccess(t *testing.T) {
+// Temporary tunnel owner sessions and private tunnel access read hostd's endpoint with one loader; the access copy once
+// accepted port 0, which the temporary tunnel copy refused.
+func TestLocalRuntimeEndpointIsReadOneWayForTemporaryAndAccess(t *testing.T) {
 	for _, test := range []struct {
 		listen string
 		valid  bool
@@ -398,12 +398,12 @@ func TestLocalRuntimeEndpointIsReadOneWayForPreviewAndAccess(t *testing.T) {
 		atomicfiletest.WriteOwnerOnly(t, filepath.Join(runtimeDir, "worker-local.json"), []byte(`{"schema":"paperboat.worker-local/v1","listen_address":"`+test.listen+`"}`))
 		atomicfiletest.WriteOwnerOnly(t, filepath.Join(runtimeDir, "local-control-token"), []byte("local-token\n"))
 		_, accessErr := newProductionAccessTunnelRuntime()
-		_, previewErr := newProductionPreviewOwnerSessionClient()
-		if test.valid && (accessErr != nil || previewErr != nil) {
-			t.Fatalf("%s: access=%v preview=%v", test.listen, accessErr, previewErr)
+		_, temporaryErr := newProductionTemporaryOwnerSessionClient()
+		if test.valid && (accessErr != nil || temporaryErr != nil) {
+			t.Fatalf("%s: access=%v temporary tunnel=%v", test.listen, accessErr, temporaryErr)
 		}
-		if !test.valid && (!errors.Is(accessErr, ErrAccessTunnelUnavailable) || !errors.Is(previewErr, ErrPreviewOwnerSessionUnavailable)) {
-			t.Fatalf("%s accepted: access=%v preview=%v", test.listen, accessErr, previewErr)
+		if !test.valid && (!errors.Is(accessErr, ErrAccessTunnelUnavailable) || !errors.Is(temporaryErr, ErrTemporaryOwnerSessionUnavailable)) {
+			t.Fatalf("%s accepted: access=%v temporary tunnel=%v", test.listen, accessErr, temporaryErr)
 		}
 	}
 }

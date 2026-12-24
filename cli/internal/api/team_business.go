@@ -18,23 +18,36 @@ type ActivityEvent struct {
 	OccurredAt time.Time `json:"occurred_at"`
 	Workspace  string    `json:"workspace"`
 	Action     string    `json:"action"`
+	Area       string    `json:"area"`
+	Phrase     string    `json:"phrase"`
 	Actor      struct {
 		Kind    string `json:"kind"`
 		ID      string `json:"id"`
 		Email   string `json:"email,omitempty"`
 		TokenID string `json:"token_id,omitempty"`
 	} `json:"actor"`
-	Target struct {
-		Kind string `json:"kind"`
-		ID   string `json:"id"`
-		Name string `json:"name,omitempty"`
-	} `json:"target"`
-	Result    string         `json:"result"`
-	Reason    string         `json:"reason,omitempty"`
-	IP        string         `json:"ip,omitempty"`
-	UserAgent string         `json:"user_agent,omitempty"`
-	RequestID string         `json:"request_id,omitempty"`
-	Details   map[string]any `json:"details"`
+	Target    ActivityTarget   `json:"target"`
+	Targets   []ActivityTarget `json:"targets,omitempty"`
+	Changes   []ActivityChange `json:"changes,omitempty"`
+	Result    string           `json:"result"`
+	Reason    string           `json:"reason,omitempty"`
+	IP        string           `json:"ip,omitempty"`
+	UserAgent string           `json:"user_agent,omitempty"`
+	RequestID string           `json:"request_id,omitempty"`
+	Details   map[string]any   `json:"details"`
+}
+
+type ActivityTarget struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// ActivityChange is one setting an event changed.
+type ActivityChange struct {
+	Field  string `json:"field"`
+	Before any    `json:"before"`
+	After  any    `json:"after"`
 }
 
 type ActivityPage struct {
@@ -51,7 +64,7 @@ func (c *Client) Activity(ctx context.Context, workspace string, filters url.Val
 	return out, err
 }
 
-// ExportActivity streams a team's audit log export (format csv or json) into w.
+// ExportActivity streams a team's audit log export (format csv or jsonl) into w.
 func (c *Client) ExportActivity(ctx context.Context, workspace, format string, filters url.Values, w io.Writer) error {
 	query := cloneValues(filters)
 	query.Set("workspace", workspace)

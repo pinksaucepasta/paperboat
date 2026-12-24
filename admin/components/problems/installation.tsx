@@ -1,0 +1,123 @@
+"use client"
+
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { ErrorBlock } from "@/components/error-block"
+import { errorToastOf } from "@/components/error-reference"
+import { OneLine } from "@/components/one-line"
+import { Panel } from "@/components/page"
+import { ActionMenu } from "@/components/row-menu"
+import { Time } from "@/components/time"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
+import { useNow } from "@/lib/use-now"
+import { cn } from "@/lib/utils"
+
+type Problems = Data<"/v1/admin/problems">
+type Problem = Schemas["InstallationProblem"]
+
+const levels = { now: "bg-destructive", today: "bg-warning", later: "bg-muted-foreground/35" }
+const row = "flex min-h-12 items-center gap-3 border-b border-divider py-2 text-sm"
+
+/** What the server itself finds wrong with its own installation; nothing where the server does not look. */
+export function InstallationProblems() {
+  const query = useApiQuery<Problems>(["installation-problems"], "/v1/admin/problems", 30_000)
+  if (query.error instanceof ApiError && query.error.code === "not_on_this_server") return null
+  const data = query.data
+  return (
+    <>
+      <Panel title="This installation">
+        {query.isError && !data ? (
+          <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
+        ) : (
+          <>
+            {data && !data.mail && <p className="text-sm text-muted-foreground">Mail is off, so nobody is told.</p>}
+            <ul className="border-t border-divider" data-installation-problems={data?.open.length}>
+              {!data && (
+                <li className={row}>
+                  <Skeleton className="h-8 w-72 max-w-full" />
+                </li>
+              )}
+              {data?.open.map((problem) => (
+                <Open key={problem.problem_id} problem={problem} />
+              ))}
+              {data?.open.length === 0 && (
+                <li className={cn(row, "text-muted-foreground")}>Nothing is wrong right now.</li>
+              )}
+            </ul>
+          </>
+        )}
+      </Panel>
+      {data && data.fixed.length > 0 && (
+        <Panel title="Fixed">
+          <ul className="border-t border-divider">
+            {data.fixed.map((problem) => (
+              <li key={problem.problem_id} className={row}>
+                <span className="size-2 shrink-0 rounded-full bg-success" aria-hidden />
+                <What problem={problem} />
+                {problem.ended && (
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    <Time iso={problem.ended} relative />
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+    </>
+  )
+}
+
+function What({ problem }: { problem: Problem }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <OneLine>
+        <span className="font-medium">{problem.title}</span>{" "}
+        <span className="text-xs text-muted-foreground">{problem.detail}</span>
+      </OneLine>
+    </span>
+  )
+}
+
+/** A link of the server's own page only: never another address. */
+const openPage = (link: string | undefined) =>
+  link?.startsWith("/") && !link.startsWith("//") ? [{ key: "open", label: "Open", href: link }] : []
+
+function Open({ problem }: { problem: Problem }) {
+  const client = useQueryClient()
+  const now = useNow()
+  const muted = Boolean(problem.muted_until && Date.parse(problem.muted_until) > now)
+  const mute = useMutation({
+    mutationFn: (hours: number) =>
+      operatorAction(
+        "POST",
+        `/v1/admin/problems/${encodeURIComponent(problem.problem_id)}/mute`,
+        { target: problem.problem_id, key: crypto.randomUUID() },
+        { hours },
+      ),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["installation-problems"] }),
+    onError: errorToastOf,
+  })
+  return (
+    <li className={row} data-level={problem.level}>
+      <span className={cn("size-2 shrink-0 rounded-full", levels[problem.level])} aria-hidden />
+      <What problem={problem} />
+      <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+        <Time iso={problem.since} relative />
+        {muted && ", no mails"}
+      </span>
+      <ActionMenu
+        label={`Actions for ${problem.title}`}
+        actions={[
+          ...openPage(problem.link),
+          ...(muted
+            ? [{ key: "unmute", label: "Send mails again", onSelect: () => mute.mutate(0) }]
+            : [
+                { key: "day", label: "Say nothing for a day", onSelect: () => mute.mutate(24) },
+                { key: "week", label: "Say nothing for a week", onSelect: () => mute.mutate(168) },
+              ]),
+        ]}
+      />
+    </li>
+  )
+}

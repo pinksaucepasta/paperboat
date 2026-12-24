@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,14 +20,18 @@ import java.io.File
 class DeviceSaveTest {
     private val context = RuntimeEnvironment.getApplication()
 
+    @Before
+    fun newStorage() = useNewStorage()
+
     private fun received(name: String, text: String) = File(context.filesDir, "Inbox").apply { mkdirs() }.resolve(name).apply { writeText(text) }
 
     @Test
     @Config(sdk = [28])
     fun aReceivedFileIsCopiedToDownloadsAndATakenNameGetsANumber() {
         val save = DeviceSave(context)
-        assertEquals(mapOf("name" to "notes.txt", "folder" to "Downloads/Paperboat"), save.save(received("notes.txt", "one")))
-        assertEquals("notes (2).txt", save.save(received("notes.txt", "two"))["name"])
+        val first = save.save(received("notes.txt", "one"))
+        assertEquals("notes.txt" to "Downloads/Paperboat", first.name to first.folder)
+        assertEquals("notes (2).txt", save.save(received("notes.txt", "two")).name)
         @Suppress("DEPRECATION")
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Paperboat")
         assertEquals("one", File(dir, "notes.txt").readText())

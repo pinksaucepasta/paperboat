@@ -14,16 +14,32 @@ import type { Env } from "../lib/types.ts"
 const DSN = "https://publickey@errors.example.test/7"
 let db: D1Database
 let dispose: () => Promise<void>
-const env = (extra: Partial<Env> = {}) => ({ DB: db, PROBE_KEYS: JSON.stringify({ device: "k-device" }), ADMIN_TOKEN: "admin-secret", SENTRY_DSN: DSN, RELEASE: "abc123", ...extra }) as Env
+const env = (extra: Partial<Env> = {}) =>
+  ({
+    DB: db,
+    PROBE_KEYS: JSON.stringify({ device: "k-device" }),
+    ADMIN_TOKEN: "admin-secret",
+    SENTRY_DSN: DSN,
+    RELEASE: "abc123",
+    ...extra,
+  }) as Env
 const realFetch = globalThis.fetch
 let sent: { url: string; auth: string; body: string }[] = []
 let other: (url: string) => Promise<Response>
 
 before(async () => {
-  const p = await getPlatformProxy<{ DB: D1Database }>({ configPath: new URL("../dev/wrangler.jsonc", import.meta.url).pathname, persist: { path: mkdtempSync(join(tmpdir(), "status-report-")) } })
+  const p = await getPlatformProxy<{ DB: D1Database }>({
+    configPath: new URL("../dev/wrangler.jsonc", import.meta.url).pathname,
+    persist: { path: mkdtempSync(join(tmpdir(), "status-report-")) },
+  })
   db = p.env.DB
   dispose = p.dispose
-  for (const stmt of readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/^--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean)) await db.prepare(stmt).run()
+  for (const stmt of readFileSync(new URL("../schema.sql", import.meta.url), "utf8")
+    .replace(/^--.*$/gm, "")
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await db.prepare(stmt).run()
 })
 after(async () => {
   globalThis.fetch = realFetch
@@ -36,18 +52,30 @@ beforeEach(async () => {
   globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) => {
     const url = String(input)
     if (url.startsWith("https://errors.example.test/")) {
-      sent.push({ url, auth: String((init?.headers as Record<string, string>)["x-sentry-auth"]), body: String(init?.body) })
+      sent.push({
+        url,
+        auth: String((init?.headers as Record<string, string>)["x-sentry-auth"]),
+        body: String(init?.body),
+      })
       return new Response("{}")
     }
     return other(url)
   }) as typeof fetch
   armReporting(env())
-  for (const site of ["status-site", "status-api", "status-node-row", "status-cron-vantage", "status-evaluate"]) await failureOver(site)
+  for (const site of ["status-site", "status-api", "status-node-row", "status-cron-vantage", "status-evaluate"])
+    await failureOver(site)
 })
 
 test("the DSN becomes a store URL and a key; anything else reports nothing", () => {
   assert.deepEqual(parseDsn(DSN), { url: "https://errors.example.test/api/7/store/", key: "publickey" })
-  for (const bad of [undefined, "", "http://k@errors.example.test/7", "https://errors.example.test/7", "https://k@errors.example.test/x"]) assert.equal(parseDsn(bad), null)
+  for (const bad of [
+    undefined,
+    "",
+    "http://k@errors.example.test/7",
+    "https://errors.example.test/7",
+    "https://k@errors.example.test/x",
+  ])
+    assert.equal(parseDsn(bad), null)
 })
 
 test("one event per streak: the first failure is sent, the rest are not, a success re-arms it", async () => {
@@ -60,7 +88,10 @@ test("one event per streak: the first failure is sent, the rest are not, a succe
 
 test("an event holds the site, the error type and frames, and no cause text, release aside", async () => {
   const secret = "https://token-ABC123@db.internal.example.test/private?key=hunter2"
-  await reportFailure("status-site", Object.assign(new TypeError(`fetch ${secret} failed`), { cause: new Error(secret) }))
+  await reportFailure(
+    "status-site",
+    Object.assign(new TypeError(`fetch ${secret} failed`), { cause: new Error(secret) }),
+  )
   assert.equal(sent.length, 1)
   const { url, auth, body } = sent[0]
   assert.equal(url, "https://errors.example.test/api/7/store/")
@@ -71,12 +102,24 @@ test("an event holds the site, the error type and frames, and no cause text, rel
   assert.deepEqual(event.tags, { site: "status-site", component: "status" })
   assert.equal(event.exception.values[0].type, "TypeError")
   assert.equal(event.exception.values[0].value, "status-site failed")
-  assert.ok(event.exception.values[0].stacktrace.frames.some((f: { filename: string }) => f.filename === "report.test.ts"), "frames carry file:line")
+  assert.ok(
+    event.exception.values[0].stacktrace.frames.some((f: { filename: string }) => f.filename === "report.test.ts"),
+    "frames carry file:line",
+  )
 })
 
 test("frames are oldest first with only the file's last path part", () => {
-  const frames = framesOf("Error: x\n    at inner (file:///opt/app/lib/a.ts:10:5)\n    at async outer (/opt/app/lib/b.ts?v=1:20:7)\n    at /opt/c.js:3:1")
-  assert.deepEqual(frames.map((f) => [f.function, f.filename, f.lineno]), [[undefined, "c.js", 3], ["outer", "b.ts", 20], ["inner", "a.ts", 10]])
+  const frames = framesOf(
+    "Error: x\n    at inner (file:///opt/app/lib/a.ts:10:5)\n    at async outer (/opt/app/lib/b.ts?v=1:20:7)\n    at /opt/c.js:3:1",
+  )
+  assert.deepEqual(
+    frames.map((f) => [f.function, f.filename, f.lineno]),
+    [
+      [undefined, "c.js", 3],
+      ["outer", "b.ts", 20],
+      ["inner", "a.ts", 10],
+    ],
+  )
 })
 
 test("without a DSN nothing is sent and nothing throws", async () => {
@@ -87,7 +130,14 @@ test("without a DSN nothing is sent and nothing throws", async () => {
 
 test("a cron vantage that fails is reported once across minutes, and the tick still completes", async () => {
   other = () => Promise.resolve(new Response("ok"))
-  const failingWrite = { prepare: (sql: string) => { if (/INTO reports/.test(sql)) throw new Error("db down"); return db.prepare(sql) }, batch: (s: D1PreparedStatement[]) => db.batch(s), exec: (q: string) => db.exec(q) } as unknown as D1Database
+  const failingWrite = {
+    prepare: (sql: string) => {
+      if (/INTO reports/.test(sql)) throw new Error("db down")
+      return db.prepare(sql)
+    },
+    batch: (s: D1PreparedStatement[]) => db.batch(s),
+    exec: (q: string) => db.exec(q),
+  } as unknown as D1Database
   const e = env({ NET_CHECK_URL: "https://net.example.test/", DB: failingWrite })
   await tick(e, Date.UTC(2026, 11, 15, 12, 0, 0))
   await tick(e, Date.UTC(2026, 11, 15, 12, 1, 0))
@@ -113,7 +163,11 @@ test("an exception in the API is a 500 'internal error' and at most one event pe
   const ctx = { waitUntil: (p: Promise<unknown>) => void waited.push(p) }
   for (let i = 0; i < 3; i++) {
     const request = new Request("https://status.example.test/api/page")
-    Object.defineProperty(request, "url", { get() { throw new Error("secret-url-text") } })
+    Object.defineProperty(request, "url", {
+      get() {
+        throw new Error("secret-url-text")
+      },
+    })
     const res = await handle(request, env(), ctx)
     assert.equal(res.status, 500)
     assert.deepEqual(await res.json(), { error: "internal error" })
@@ -140,6 +194,10 @@ test("what this isolate remembers is trusted for a minute only: another isolate 
   assert.equal(sent.length, 1)
   const real = Date.now
   Date.now = () => real() + 61_000
-  try { await reportFailure("status-site", new Error("a")) } finally { Date.now = real }
+  try {
+    await reportFailure("status-site", new Error("a"))
+  } finally {
+    Date.now = real
+  }
   assert.equal(sent.length, 2)
 })

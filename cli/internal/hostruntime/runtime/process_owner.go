@@ -10,10 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
@@ -215,6 +218,27 @@ func (o *ProcessOwner) openWork(ctx context.Context) (ownerOpenSSH, error) {
 		return ownerOpenSSH{}, ErrHostInvalid
 	}
 	return result, nil
+}
+
+// Whois asks the active worker who the open connection from address to an app belongs to; the zero visitor is nobody.
+func (o *ProcessOwner) Whois(ctx context.Context, network string, address netip.AddrPort) (appidentity.Visitor, error) {
+	var who appidentity.Visitor
+	query := url.Values{"network": {network}, "address": {address.String()}}
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://"+o.listen+ownerWhoisPath+"?"+query.Encode(), nil)
+	if err != nil {
+		return who, err
+	}
+	req.Header.Set("X-Paperboat-Owner-Capability", base64.RawURLEncoding.EncodeToString(o.token))
+	//paperboat:allow-source-policy default-http owner=process-owner reason=socket-timeout-bounds-loopback-call
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return who, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 || json.NewDecoder(http.MaxBytesReader(nil, res.Body, 16<<10)).Decode(&who) != nil {
+		return appidentity.Visitor{}, ErrHostInvalid
+	}
+	return who, nil
 }
 
 // Diagnostics asks the active worker for one diagnostic item. A worker from before this route answers 404, which is

@@ -178,6 +178,9 @@ func pairCommand() *cobra.Command {
 				if strings.TrimSpace(token) == "" && strings.TrimSpace(tokenFile) == "" {
 					return localArgumentError("fresh pairing requires --enrollment-token or --enrollment-token-file")
 				}
+				if err := takeServerVersion(command.Context(), command.ErrOrStderr(), serverURL); err != nil {
+					return err
+				}
 			}
 			publicIdentityKey := base64.RawURLEncoding.EncodeToString(identityStore.Current().Public())
 			if !fresh && registration.PublicIdentityKey != publicIdentityKey {
@@ -307,10 +310,11 @@ func setupCommand() *cobra.Command {
 			if err != nil && signInCredentialsMissing(err) {
 				// Signed out (a reset, a revoked computer): sign in here instead of stopping (user decision 12-07), then
 				// set up as asked. A sign-in whose approval already added this computer has nothing left to set up.
-				if err = setupSignInFirst(command); err != nil {
+				added := setupComputerAdded(ctx)
+				if err = setupSignInFirst(command, !added); err != nil {
 					return err
 				}
-				if setupComputerAdded(ctx) {
+				if !added && setupComputerAdded(ctx) {
 					return setupDoneBySignIn(command, jsonOutput)
 				}
 				client, err = installDependenciesOf(ctx.Context).setupBackend(ctx)
@@ -657,12 +661,21 @@ func registeredSSHTarget(machine api.UserMachine, generation int64) api.MachineS
 // Tailscale ("Zoë's_Build.local" becomes zoes-build).
 func hostMachineName(host string) string { return machinename.FromHostname(host) }
 
-// setupSignInFirst runs pb login with this command's global options and output.
-func setupSignInFirst(command *cobra.Command) error {
+// setupSignInFirst runs pb login with this command's global options and output. On a computer that is not added yet,
+// login also gets setup's --name and --ssh-port, so the machine it adds has them.
+func setupSignInFirst(command *cobra.Command, addsComputer bool) error {
 	args := []string{"login"}
-	for _, name := range []string{"config", "server", "workspace"} {
-		if value, err := command.Flags().GetString(name); err == nil && value != "" {
-			args = append(args, "--"+name, value)
+	names := []string{"config", "server", "workspace"}
+	if addsComputer {
+		names = append(names, "name")
+		// On Windows setup sets --ssh-port itself, to the OpenSSH it prepared.
+		if runtime.GOOS != "windows" {
+			names = append(names, "ssh-port")
+		}
+	}
+	for _, name := range names {
+		if flag := command.Flags().Lookup(name); flag != nil && flag.Changed && flag.Value.String() != "" {
+			args = append(args, "--"+name, flag.Value.String())
 		}
 	}
 	// Never --json: setup's own JSON result is what its caller reads; the sign-in link goes to stderr.
@@ -688,22 +701,12 @@ func setupComputerAdded(ctx *command.Context) bool {
 	return err == nil && machineID != ""
 }
 
-// setupDoneBySignIn reports a setup the sign-in already completed, and names the options it did not apply.
+// setupDoneBySignIn reports a setup the sign-in already completed.
 func setupDoneBySignIn(command *cobra.Command, jsonOutput bool) error {
-	unapplied := []string{}
-	for _, name := range []string{"name", "ssh-port"} {
-		if flag := command.Flags().Lookup(name); flag != nil && flag.Changed {
-			unapplied = append(unapplied, "--"+name)
-		}
-	}
 	if jsonOutput {
-		return writeCLIJSON(command.OutOrStdout(), map[string]any{"set_up": true, "added_by_sign_in": true, "not_applied": unapplied})
+		return writeCLIJSON(command.OutOrStdout(), map[string]any{"set_up": true, "added_by_sign_in": true})
 	}
-	message := "This computer was added when you signed in; setup is complete."
-	if len(unapplied) > 0 {
-		message += " Not applied: " + strings.Join(unapplied, ", ") + "; rename it with pb machine rename if needed."
-	}
-	_, err := fmt.Fprintln(command.OutOrStdout(), message)
+	_, err := fmt.Fprintln(command.OutOrStdout(), "This computer was added when you signed in; setup is complete.")
 	return err
 }
 

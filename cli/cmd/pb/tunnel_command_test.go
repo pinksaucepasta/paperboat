@@ -83,7 +83,7 @@ func TestTunnelCommandSurfaceIsExplicitAndSecretSafe(t *testing.T) {
 			t.Fatalf("missing %v", path)
 		}
 	}
-	wantRoot := []string{"access", "address", "create", "delete", "doctor", "domain", "extend", "inspect", "ip-rules", "list", "logs", "pause", "policy", "rename", "replay", "resume", "route", "show", "status"}
+	wantRoot := []string{"access", "address", "create", "delete", "doctor", "domain", "extend", "inspect", "ip-rules", "key", "list", "logs", "make-permanent", "pause", "policy", "rename", "replay", "resume", "route", "show", "status"}
 	var gotRoot []string
 	for _, child := range root.Commands() {
 		if !child.Hidden {
@@ -373,19 +373,19 @@ func TestTunnelDoctorBundleRequiresPreviewAndExplicitWrite(t *testing.T) {
 	}
 
 	outputPath := filepath.Join(realCommandTempDir(t), "tunnel-support.json")
-	previewOutput := executeTunnelDoctorJSON(t, deps, "demo", outputPath, false)
+	temporaryOutput := executeTunnelDoctorJSON(t, deps, "demo", outputPath, false)
 	if _, err := os.Stat(outputPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("preview wrote output: %v", err)
 	}
-	if previewOutput.Bundle == nil || previewOutput.Written != nil || previewOutput.Bundle.Path != outputPath || previewOutput.Bundle.SizeBytes == 0 || previewOutput.Bundle.SHA256 == "" || len(previewOutput.Bundle.Manifest.Items) != 2 {
-		t.Fatalf("preview = %#v", previewOutput)
+	if temporaryOutput.Bundle == nil || temporaryOutput.Written != nil || temporaryOutput.Bundle.Path != outputPath || temporaryOutput.Bundle.SizeBytes == 0 || temporaryOutput.Bundle.SHA256 == "" || len(temporaryOutput.Bundle.Manifest.Items) != 2 {
+		t.Fatalf("preview = %#v", temporaryOutput)
 	}
 	writtenOutput := executeTunnelDoctorJSON(t, deps, "demo", outputPath, true)
-	if writtenOutput.Bundle == nil || writtenOutput.Written == nil || writtenOutput.Bundle.SHA256 != previewOutput.Bundle.SHA256 || writtenOutput.Written.SHA256 != previewOutput.Bundle.SHA256 {
+	if writtenOutput.Bundle == nil || writtenOutput.Written == nil || writtenOutput.Bundle.SHA256 != temporaryOutput.Bundle.SHA256 || writtenOutput.Written.SHA256 != temporaryOutput.Bundle.SHA256 {
 		t.Fatalf("written output = %#v", writtenOutput)
 	}
 	written, err := os.ReadFile(outputPath)
-	if err != nil || string(written) != string(mustPreviewBytes(t, deps, health)) {
+	if err != nil || string(written) != string(mustTemporaryBytes(t, deps, health)) {
 		t.Fatalf("written bundle changed: bytes=%d err=%v", len(written), err)
 	}
 	for _, unsafe := range []string{"/Users/alice", "machine_private_1", "doctor-private-secret"} {
@@ -552,7 +552,7 @@ func executeTunnelDoctorJSON(t *testing.T, deps tunnelDependencies, selector, ou
 	return result
 }
 
-func mustPreviewBytes(t *testing.T, deps tunnelDependencies, health api.TunnelHealth) []byte {
+func mustTemporaryBytes(t *testing.T, deps tunnelDependencies, health api.TunnelHealth) []byte {
 	t.Helper()
 	ctx := deps.context(t.Context())
 	builder, preview, err := buildTunnelDoctorBundle(ctx, health, tunnelDoctorBundleDefaultBytes)

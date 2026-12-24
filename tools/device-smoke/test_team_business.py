@@ -37,7 +37,7 @@ class S3StreamFreshness(unittest.TestCase):
             old = root / 'audit/f19/team-team_fixture/2026/11/10/old.ndjson.gz'
             old.parent.mkdir(parents=True)
             with gzip.open(old, 'wt') as output:
-                output.write('{"action":"team.role"}\n')
+                output.write('{"action":"member.role_changed"}\n')
             control = InertStreamControl(root)
             printed = io.StringIO()
             with patch.object(team_business, 'tunnel', return_value=(
@@ -94,7 +94,7 @@ class Parts(unittest.TestCase):
 
 class LogLines(unittest.TestCase):
     """The stream's lines say which log they are from (audit | flow); a flow line is a final allowed or denied connection."""
-    audit = {'logs': ['audit', 'audit'], 'flows': [], 'events': [['e1', 'team.role', 'success']]}
+    audit = {'logs': ['audit', 'audit'], 'flows': [], 'events': [['e1', 'member.role_changed', 'success']]}
     both = {'logs': ['audit', 'flow'], 'flows': [['7', 'exec', 'allowed']], 'events': []}
 
     def test_audit_and_flow_lines_pass(self):

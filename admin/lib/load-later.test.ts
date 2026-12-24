@@ -1,0 +1,45 @@
+import { afterEach, expect, test } from "bun:test"
+import { loadAhead, orReload } from "./load-later"
+
+const real = { window: globalThis.window, sessionStorage: globalThis.sessionStorage }
+afterEach(() => void Object.assign(globalThis, real))
+
+function browser(storage?: Partial<Storage>) {
+  const kept = new Map<string, string>()
+  let reloads = 0
+  Object.assign(globalThis, {
+    window: { location: { reload: () => reloads++ } },
+    sessionStorage: storage ?? {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => kept.set(k, v),
+    },
+  })
+  return () => reloads
+}
+const gone = () => Promise.reject(new Error("file gone"))
+
+test("a part whose file is gone reloads the page once, then says so", async () => {
+  const reloads = browser()
+  expect(await Promise.race([orReload(gone)(), Bun.sleep(5).then(() => "waits")])).toBe("waits")
+  expect(reloads()).toBe(1)
+  await expect(orReload(gone)()).rejects.toThrow("file gone")
+  expect(reloads()).toBe(1)
+})
+
+test("without storage it never reloads, so it cannot loop", async () => {
+  const reloads = browser({
+    getItem: () => {
+      throw new Error("blocked")
+    },
+  })
+  await expect(orReload(gone)()).rejects.toThrow("file gone")
+  expect(reloads()).toBe(0)
+})
+
+test("a part that loads is passed on, and a failed fetch ahead is quiet", async () => {
+  const reloads = browser()
+  expect(await orReload(() => Promise.resolve("part"))()).toBe("part")
+  loadAhead(gone)
+  await Bun.sleep(1)
+  expect(reloads()).toBe(0)
+})

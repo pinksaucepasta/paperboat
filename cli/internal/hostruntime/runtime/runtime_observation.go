@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -27,9 +28,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
@@ -117,9 +119,18 @@ func (s *runtimeObservationService) Start(ctx context.Context) error {
 	return nil
 }
 
-// runtimeObservationHeartbeat is how long an unchanged machine goes between observations (the server needs one to
-// refresh its device records; presence is the held machine-events wait).
-const runtimeObservationHeartbeat = 4 * time.Minute
+// runtimeObservationHeartbeat is how long an unchanged machine goes between observations. Every change is sent at once,
+// what the answer carries has topics that wake it, and presence is the held machine-events wait: this is only the net under
+// those, and what renews the server's leases on the report (shared/machineservices MaximumReportGap).
+const runtimeObservationHeartbeat = time.Hour
+
+// runtimeObservationUnsettled is the wait after an observation the server took only in part, or while ENV observations wait
+// to be sent.
+const runtimeObservationUnsettled = 4 * time.Minute
+
+// servicePlaceCheck is how often a machine whose ports were refused at the sharing limit asks for a place when the ports of
+// the account's machines change.
+const servicePlaceCheck = time.Minute
 
 // runtimeObservationStatePoll is how often the local state an observation carries is compared with the last one sent.
 // The comparison is local; only a difference makes a request.
@@ -165,6 +176,9 @@ func (s *runtimeObservationService) runtimeObservationWait(err error, failures i
 }
 
 func (s *runtimeObservationService) successWait() time.Duration {
+	if s.heartbeat > runtimeObservationUnsettled && s.sender.unsettled.Load() {
+		return runtimeObservationUnsettled
+	}
 	if s.heartbeat > 0 {
 		return s.heartbeat
 	}
@@ -215,6 +229,7 @@ func (s *runtimeObservationService) loop(ctx context.Context, done chan<- struct
 			next.Reset(s.runtimeObservationWait(send(), failures))
 		}
 	}
+	var placeChecked time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -235,7 +250,8 @@ func (s *runtimeObservationService) loop(ctx context.Context, done chan<- struct
 		case <-s.wake:
 			wakeSend()
 		case <-s.servicesWake:
-			if s.sender.machineServicesRefused() {
+			if s.sender.machineServicesRefused() && time.Since(placeChecked) >= servicePlaceCheck {
+				placeChecked = time.Now()
 				wakeSend()
 			}
 		}
@@ -259,6 +275,9 @@ func (s *runtimeObservationService) Shutdown(ctx context.Context) error {
 	case <-done:
 	case <-ctx.Done():
 		waitErr = ctx.Err()
+	}
+	if s.sender.retired.Load() { // the next worker speaks for the machine
+		return waitErr
 	}
 	// The last observation (the goodbye of `pb daemon stop`) is sent even when the caller's context ended: it is
 	// bounded by the service's own timeout, and a machine that never says goodbye shows online until the server's
@@ -327,6 +346,7 @@ type runtimeObservationSender struct {
 	machineServiceGrants                                machineServiceGrants // server authorizations of private machine-service streams
 	sentMu                                              sync.Mutex
 	sentDigest                                          [32]byte
+	unsettled                                           atomic.Bool // the last observation is to be repeated soon (runtimeObservationUnsettled)
 	machineServicesScan                                 []machineservices.Service
 	machineServicesScanErr                              error
 	machineServicesScanAt                               time.Time
@@ -336,10 +356,15 @@ type runtimeObservationSender struct {
 	machineServicesPolicy                               clientapi.MachineServicesPolicy
 	machineServicesPorts, machineServicesUDPPorts       []clientapi.MachineServicePort
 	machineServicesGeneration                           uint64
-	machineServicesLimitShown                           bool      // the service-limit refusal was printed this episode
-	machineServicesLimitOut                             io.Writer // tests; nil is stderr
-	machineServicesNoticeSynced                         bool      // the notice file matches the last response
-	machineServicesNoticePath                           string    // MachineServicesNoticeFile under the state root
+	machineServicesHanded                               machineServicesHandover // the announcement this worker continues; set before it runs
+	machineServicesHandoverPath                         string                  // where the next worker finds it; empty keeps none
+	machineServicesRecorded                             []byte                  // what that file holds, guarded by machineServicesMu
+	machineServicesConflictAt                           time.Time               // the first refusal as stale since the last accepted one, guarded by machineServicesMu
+	retired                                             atomic.Bool             // the next worker took over (Retire)
+	machineServicesLimitShown                           bool                    // the service-limit refusal was printed this episode
+	machineServicesLimitOut                             io.Writer               // tests; nil is stderr
+	machineServicesNoticeSynced                         bool                    // the notice file matches the last response
+	machineServicesNoticePath                           string                  // MachineServicesNoticeFile under the state root
 	endpoint, environmentID, machineID, reporterVersion string
 	reporterSHA256                                      string // of the running executable, computed once at daemon start
 	tokens                                              interface {
@@ -364,9 +389,12 @@ type runtimeObservationSender struct {
 	startedMu              sync.Mutex
 	startedServer          time.Time // lazyStartedAt on the server's clock, fixed once the offset is known
 	serviceScope           string
+	// recorded, when set, is closed once the server took this worker's first report.
+	recorded     chan struct{}
+	recordedOnce sync.Once
 	// carriers is the agent's runtime carrier set; its hubs decide the reported connector_state.
 	carriers interface {
-		Hubs() ([]*preview.DataCarrierPreviewHub, <-chan struct{})
+		Hubs() ([]*tunnellease.DataCarrierLeaseHub, <-chan struct{})
 	}
 	transferPolicy *filetransfer.PolicyStore
 	// terminals is the host's session manager: each observation carries its sessions' states and attachments, so
@@ -399,6 +427,7 @@ type observationSnapshot struct {
 	now    time.Time
 	// terminals are the sessions the body lists, with their states; the server's orders are applied only to these.
 	terminals map[string]session.State
+	services  *clientapi.MachineServicesSnapshot // the port announcement the body carries; nil when it carries none
 }
 
 // snapshot reads the local state an observation carries; the port scan it reuses is at most within old.
@@ -426,6 +455,10 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 	for _, state := range terminalStates {
 		listed[state.ID] = state.State
 	}
+	services := s.machineServicesObservationWithin(ctx, within)
+	if s.leavesMachineServices(time.Now()) {
+		services = nil
+	}
 	body, err := json.Marshal(struct {
 		MachineServices    *clientapi.MachineServicesSnapshot `json:"machine_services,omitempty"`
 		LazyRuntime        *lazyRuntimeObservation            `json:"lazy_runtime,omitempty"`
@@ -439,7 +472,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Update             *runtimeUpdateObservation          `json:"update,omitempty"`
 		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"` // [] too: deletes then settle
 	}{
-		MachineServices:    s.machineServicesObservationWithin(ctx, within),
+		MachineServices:    services,
 		LazyRuntime:        s.lazyRuntimeObservation(),
 		EnvironmentID:      s.environmentID,
 		ResourceID:         s.machineID,
@@ -454,7 +487,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 	if err != nil {
 		return observationSnapshot{}, err
 	}
-	return observationSnapshot{body: body, digest: timelessDigest(body), now: now, terminals: listed}, nil
+	return observationSnapshot{body: body, digest: timelessDigest(body), now: now, terminals: listed, services: services}, nil
 }
 
 // observationChanged reports whether the local state differs from the last observation the server accepted.
@@ -512,8 +545,10 @@ func (s *runtimeObservationSender) send(ctx context.Context) error {
 // sendObservation sends one observation and applies the answer; resendForOrders allows one more send right after
 // terminal session orders changed a session.
 func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendForOrders bool) error {
+	var flushed error
 	if s.layers != nil {
-		s.observeEnvironmentFailure(ctx, 0, s.layers.FlushLayerObservations(ctx))
+		flushed = s.layers.FlushLayerObservations(ctx)
+		s.observeEnvironmentFailure(ctx, 0, flushed)
 	}
 	snapshot, err := s.snapshot(ctx, machineServicesWatchInterval)
 	if err != nil {
@@ -564,13 +599,26 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 		}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		s.applyMachineServicesPolicy(nil)
+		if response.StatusCode == http.StatusConflict && refusedWith(responseBody, machineServicesConflictCode) {
+			s.machineServicesConflict(time.Now())
+		} else {
+			s.applyMachineServicesPolicy(nil)
+		}
 		return runtimeObservationFailure{stage: "control_request", cause: errorreport.HTTPStatusFailure(response), answered: true}
+	}
+	if s.recorded != nil {
+		s.recordedOnce.Do(func() { close(s.recorded) })
 	}
 	s.sentMu.Lock()
 	s.sentDigest = snapshot.digest
 	s.sentMu.Unlock()
+	s.unsettled.Store(flushed != nil || observationRejected(responseBody))
 	s.applyMachineServicesPolicy(responseBody)
+	if machineServicesRejected(responseBody) {
+		s.recordMachineServicesHandover(nil)
+	} else if snapshot.services != nil {
+		s.recordMachineServicesHandover(snapshot.services)
+	}
 	if s.transferPolicy != nil {
 		if err := applyRuntimeTransferPolicy(responseBody, s.transferPolicy); err != nil {
 			return err
@@ -601,6 +649,45 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 		}
 	}
 	return nil
+}
+
+// observationRejected reports whether the server took the observation without one of its parts. Ports refused at the sharing
+// limit are not one: those wait for a place (servicesWake).
+func observationRejected(body []byte) bool {
+	return slices.ContainsFunc(rejectedObservations(body), func(part string) bool { return part != "machine_services" })
+}
+
+// machineServicesRejected reports whether the server took the observation without its port announcement.
+func machineServicesRejected(body []byte) bool {
+	return slices.Contains(rejectedObservations(body), "machine_services")
+}
+
+func rejectedObservations(body []byte) []string {
+	var answer struct {
+		Data struct {
+			Rejections []struct {
+				Observation string `json:"observation"`
+			} `json:"auxiliary_rejections"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &answer) != nil {
+		return nil
+	}
+	parts := make([]string, 0, len(answer.Data.Rejections))
+	for _, rejection := range answer.Data.Rejections {
+		parts = append(parts, rejection.Observation)
+	}
+	return parts
+}
+
+// refusedWith reports whether a failing answer names code.
+func refusedWith(body []byte, code string) bool {
+	var answer struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(body, &answer) == nil && answer.Error.Code == code
 }
 
 type runtimeObservationFailure struct {
@@ -817,16 +904,7 @@ func (s *runtimeObservationSender) updateObservationFrom(now time.Time, availabi
 		if updaterState.Version != "" {
 			currentVersion = updaterState.Version
 		}
-		switch last := updaterState.Last; {
-		case updaterState.Pending != nil && updaterState.Pending.To != "":
-			// Installed and restarting into it; confirmed or rolled back at paperboatd's next start.
-			state, target = "activating", updaterState.Pending.To
-		case last != nil && (last.Result == "failed" || last.Result == "rolled_back"):
-			state, target, errorCode = "failed", currentVersion, "update_failed"
-		case updaterState.Available != "" && updaterState.Available != currentVersion && !slices.Contains(updaterState.Bad, updaterState.Available):
-			// A newer signed release waits for the maintenance window or `pb update` (the server requires its target).
-			state, target = "deferred", updaterState.Available
-		}
+		state, target, errorCode = updateStateOf(*updaterState, currentVersion)
 		return &runtimeUpdateObservation{
 			Schema: "paperboat.update-observation/v1", State: state, CurrentVersion: currentVersion, TargetVersion: target,
 			Channel: channel, OperationID: "update-" + strconv.FormatUint(s.workerGeneration, 10) + "-" + strconv.FormatInt(now.UnixNano(), 10),
@@ -859,6 +937,44 @@ func (s *runtimeObservationSender) updateObservationFrom(now time.Time, availabi
 	}
 }
 
+// updateStateOf is the wire state, target and code of the local updater's state. An update of the named version that failed
+// here outranks its waiting; a newer named version outranks an old failure.
+func updateStateOf(status rootupdate.Status, current string) (state, target, code string) {
+	last := status.Last
+	failed := last != nil && (last.Result == "failed" || last.Result == "rolled_back") && (status.State == "" || last.To == status.Available)
+	switch {
+	case status.Pending != nil && status.Pending.To != "":
+		// Installed and restarting into it; confirmed or rolled back at paperboatd's next start.
+		return "activating", status.Pending.To, ""
+	case failed && releaseindex.IsVersion(last.To):
+		return last.Result, last.To, "update_failed"
+	case failed:
+		return "failed", current, "update_failed"
+	}
+	switch status.State {
+	case "waiting":
+		return "deferred", status.Available, ""
+	case "available":
+		return "deferred", status.Available, updateobservation.AutomaticOff
+	case "needed":
+		return "deferred", status.Available, updateobservation.BelowMinimum
+	case "held":
+		code := updateobservation.WaitingSSH
+		switch status.Held {
+		case localapi.BusyForward:
+			code = updateobservation.WaitingTunnel
+		case localapi.BusyFileTransfer:
+			code = updateobservation.WaitingTransfer
+		}
+		return "deferred", status.Available, code
+	case "withdrawn":
+		return "deferred", status.ServerVersion, updateobservation.VersionWithdrawn
+	case "unknown":
+		return "deferred", status.ServerVersion, updateobservation.VersionUnknown
+	}
+	return "healthy", "", ""
+}
+
 type runtimeDiagnosticsObservation struct {
 	Capabilities       []string  `json:"capabilities"`
 	WorkerGeneration   uint64    `json:"worker_generation"`
@@ -878,7 +994,7 @@ func (s *runtimeObservationSender) runtimeDiagnostics(observedAt time.Time, envi
 	}
 	capabilities := append([]string(nil), s.capabilities...)
 	if len(capabilities) == 0 {
-		capabilities = []string{"file_receive", "preview_launch", "terminal_host", "session_host", "keep_awake"}
+		capabilities = []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "keep_awake"}
 	}
 	if environmentEnabled && !slices.Contains(capabilities, "environment_injection") {
 		capabilities = append(capabilities, "environment_injection")
@@ -918,7 +1034,7 @@ func writeServerHeartbeatReceipt(path string, receipt serverHeartbeatReceipt) er
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return ErrProductionInvalid
 	}
-	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true})
 }
 
 func availabilityObservation(ctx context.Context, source interface {

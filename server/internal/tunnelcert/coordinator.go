@@ -100,17 +100,13 @@ type GenerationIssuanceLock interface {
 }
 
 type StoredCertificate struct {
-	ID                string
-	DomainID          string
-	AccountID         string
-	TunnelID          string
-	TargetKind        TargetKind
-	RouteID           string
-	PreviewID         string
-	PreviewGeneration uint64
-	PreviewState      string
-	PreviewExpiresAt  time.Time
-	Hostname          string
+	ID         string
+	DomainID   string
+	AccountID  string
+	TunnelID   string
+	TargetKind TargetKind
+	RouteID    string
+	Hostname   string
 	// LeafHostname is non-empty only for an exact certificate issued under a
 	// verified wildcard binding.  The primary wildcard certificate keeps this
 	// field empty and remains the domain's projected certificate.
@@ -137,14 +133,12 @@ type StoredCertificate struct {
 func (s StoredCertificate) Target() CertificateTarget {
 	return CertificateTarget{
 		Kind: s.TargetKind, DomainID: s.DomainID, AccountID: s.AccountID,
-		TunnelID: s.TunnelID, RouteID: s.RouteID, PreviewID: s.PreviewID,
-		PreviewGeneration: s.PreviewGeneration, PreviewState: s.PreviewState,
-		PreviewExpiresAt: s.PreviewExpiresAt,
+		TunnelID: s.TunnelID, RouteID: s.RouteID,
 	}
 }
 
 func (s StoredCertificate) View() CertificateView {
-	return CertificateView{Reference: s.CertificateReference, Fingerprint: hex.EncodeToString(s.Fingerprint[:]), State: s.State, DomainGeneration: s.DomainGeneration, CertificateGeneration: s.CertificateGeneration, Issuer: s.Issuer, NotBefore: s.NotBefore, ExpiresAt: s.ExpiresAt, RenewalAt: s.RenewalAt, FailureCode: s.FailureCode, TargetKind: s.TargetKind, RouteID: s.RouteID, PreviewID: s.PreviewID, PreviewGeneration: s.PreviewGeneration}
+	return CertificateView{Reference: s.CertificateReference, Fingerprint: hex.EncodeToString(s.Fingerprint[:]), State: s.State, DomainGeneration: s.DomainGeneration, CertificateGeneration: s.CertificateGeneration, Issuer: s.Issuer, NotBefore: s.NotBefore, ExpiresAt: s.ExpiresAt, RenewalAt: s.RenewalAt, FailureCode: s.FailureCode, TargetKind: s.TargetKind, RouteID: s.RouteID}
 }
 
 // DistributionCertificateSource inspects the latest durable parent namespace
@@ -177,23 +171,6 @@ type CertificateGenerationSource interface {
 type HostnameCertificateStore interface {
 	CurrentForHostname(context.Context, string, string) (StoredCertificate, bool, error)
 	SupersedeOlderForHostname(context.Context, string, string, uint64, time.Time) error
-}
-
-// PreviewCertificateLookup is the target-aware read boundary for preview
-// leases. A preview lookup must include account and lease identity so a
-// reused preview ID or a durable route can never satisfy an SNI request.
-type PreviewCertificateLookup interface {
-	CurrentPreview(context.Context, string, string, string) (StoredCertificate, bool, error)
-	CurrentPreviewForHostname(context.Context, string, string, string, string) (StoredCertificate, bool, error)
-}
-
-// PreviewCertificateRebinder is used in the small renewal gap where an active
-// certificate still carries the previous lease generation. Rebinding changes
-// only the target fence and keeps the certificate material/generation stable.
-type PreviewCertificateRebinder interface {
-	CurrentPreviewForRebind(context.Context, string, string, string, time.Time) (StoredCertificate, bool, error)
-	CurrentPreviewForHostnameRebind(context.Context, string, string, string, string, time.Time) (StoredCertificate, bool, error)
-	RebindPreviewCertificateTarget(context.Context, string, string, string, string, uint64, uint64, time.Time, time.Time) (StoredCertificate, error)
 }
 
 type DistributionTarget struct {
@@ -273,19 +250,6 @@ type CertificateDistributionRollback interface {
 	Revoke(context.Context, StoredCertificate, DistributionTarget) error
 }
 
-type ExpiryAlert struct {
-	DomainID              string
-	Hostname              string
-	CertificateRef        string
-	CertificateGeneration uint64
-	ExpiresAt             time.Time
-	Code                  string
-}
-
-type ExpiryAlertSink interface {
-	Alert(context.Context, ExpiryAlert) error
-}
-
 type OperationCompleter interface {
 	CompleteDomainCreate(context.Context, string, string, uint64) error
 }
@@ -306,37 +270,6 @@ type CertificateDomainRecovery interface {
 	RecoverDomainCertificateReady(context.Context, Domain, StoredCertificate, time.Time) error
 }
 
-// PreviewCertificateDomainCommitter publishes a lease-bound certificate
-// without touching the durable tunnel_domains projection.
-type PreviewCertificateDomainCommitter interface {
-	CommitPreviewDomainCertificateReady(context.Context, string, string, string, uint64, uint64, StoredCertificate, time.Time) error
-}
-
-// PreviewIssuanceAuthority refreshes heartbeat revisions without accepting a
-// different preview owner or verified domain binding after a CA operation.
-type PreviewIssuanceAuthority interface {
-	RefreshPreviewIssuanceTarget(context.Context, Domain, time.Time) (Domain, error)
-}
-
-func (c *Coordinator) RefreshPreviewIssuanceTarget(ctx context.Context, captured Domain, now time.Time) (Domain, error) {
-	source, ok := c.config.Store.(PreviewIssuanceAuthority)
-	if !ok {
-		return Domain{}, ErrInvalid
-	}
-	current, err := source.RefreshPreviewIssuanceTarget(ctx, captured, now)
-	if err != nil {
-		return Domain{}, err
-	}
-	if !samePreviewIssuanceBinding(captured, current) || current.PreviewGeneration < captured.PreviewGeneration || validateActiveTarget(current.Target(), now) != nil {
-		return Domain{}, ErrGenerationConflict
-	}
-	return current, nil
-}
-
-func samePreviewIssuanceBinding(captured, current Domain) bool {
-	return captured.TargetKind == TargetPreviewLease && current.TargetKind == TargetPreviewLease && captured.ID == current.ID && captured.AccountID == current.AccountID && captured.PreviewID == current.PreviewID && captured.PreviewOwnerMachineID != "" && captured.PreviewOwnerMachineID == current.PreviewOwnerMachineID && captured.PreviewOwnerSessionID != "" && captured.PreviewOwnerSessionID == current.PreviewOwnerSessionID && captured.Hostname == current.Hostname && captured.LeafHostname == current.LeafHostname && captured.Generation == current.Generation && captured.Strategy == current.Strategy && captured.ChallengeReference == current.ChallengeReference
-}
-
 type Config struct {
 	Store       CertificateStore
 	Locks       IssuanceLock
@@ -346,10 +279,9 @@ type Config struct {
 	CAA         CAAInspector
 	Delegated   DNS01Delegator
 	Distributor CertificateDistributor
-	Alerts      ExpiryAlertSink
 	Operations  OperationCompleter
 	// WorkspaceCertificates supplies the wildcard certificate of a workspace
-	// domain to the tunnel and preview hostnames under it.
+	// domain to the tunnel hostnames under it.
 	WorkspaceCertificates WorkspaceCertificateSource
 	// AdmitExactLeaf charges new exact-leaf issuance to the verified owner, before any CA work.
 	AdmitExactLeaf         func(context.Context, Domain, time.Time) error
@@ -362,12 +294,6 @@ type Config struct {
 	Now                    func() time.Time
 }
 
-type Coordinator struct {
-	config  Config
-	alertMu sync.Mutex
-	alerted map[string]struct{}
-}
-
 // CurrentCertificate exposes the store snapshot needed by the worker's
 // atomic domain finalization boundary. It returns a defensive store-owned
 // copy and never exposes plaintext certificate material.
@@ -376,17 +302,6 @@ func (c *Coordinator) CurrentCertificate(ctx context.Context, domainID string) (
 		return StoredCertificate{}, false, ErrInvalid
 	}
 	return c.config.Store.Current(ctx, domainID)
-}
-
-// CurrentCertificateForDomain exposes the target-aware lookup used by the
-// certificate worker and preview admission paths. Durable callers retain the
-// historical domain-only lookup; preview callers must resolve through the
-// lease-bound store interface.
-func (c *Coordinator) CurrentCertificateForDomain(ctx context.Context, domain Domain) (StoredCertificate, bool, error) {
-	if c == nil || c.config.Store == nil {
-		return StoredCertificate{}, false, ErrInvalid
-	}
-	return c.currentCertificate(ctx, domain)
 }
 
 func (c *Coordinator) activeDistributionNeeded(ctx context.Context, certificate StoredCertificate, domain Domain) (bool, error) {
@@ -483,20 +398,6 @@ func (c *Coordinator) RecoverDomainCertificateReady(ctx context.Context, domain 
 	return recovery.RecoverDomainCertificateReady(ctx, domain, certificate, now)
 }
 
-// CommitPreviewDomainCertificateReady delegates the preview projection commit
-// to SQLStore. It is intentionally separate from the durable commit boundary:
-// an exact leaf or a preview parent must never advance tunnel_domains.
-func (c *Coordinator) CommitPreviewDomainCertificateReady(ctx context.Context, accountID, domainID, previewID string, previewGeneration, expectedDomainGeneration uint64, certificate StoredCertificate, now time.Time) error {
-	if c == nil || c.config.Store == nil || !validIdentifier(accountID) || !validIdentifier(domainID) || !validIdentifier(previewID) || previewGeneration == 0 || expectedDomainGeneration == 0 || certificate.CertificateGeneration == 0 {
-		return ErrInvalid
-	}
-	committer, ok := c.config.Store.(PreviewCertificateDomainCommitter)
-	if !ok {
-		return fmt.Errorf("%w: atomic preview certificate commit is unavailable", ErrCertificateNotReady)
-	}
-	return committer.CommitPreviewDomainCertificateReady(ctx, accountID, domainID, previewID, previewGeneration, expectedDomainGeneration, certificate, now)
-}
-
 // ReconcileDistributionCleanup performs one bounded durable edge cleanup pass.
 func (c *Coordinator) ReconcileDistributionCleanup(ctx context.Context, limit int) (int, error) {
 	if c == nil || c.config.Distributor == nil || limit < 1 || limit > 500 {
@@ -545,64 +446,6 @@ func (c *Coordinator) ReconcileRevocations(ctx context.Context, limit int) (int,
 	return completed, passErr
 }
 
-// RebindPreviewCertificate reconciles an active preview parent after a lease
-// generation advance. It first updates the durable target fence, then uses
-// the normal bounded edge distribution path. No issuer is called and the
-// certificate generation, ID, fingerprint, and ciphertext remain unchanged.
-// A false result means there was no old-generation active certificate to
-// rebind; the caller may proceed with ordinary issuance.
-func (c *Coordinator) RebindPreviewCertificate(ctx context.Context, domain Domain, now time.Time) (bool, error) {
-	if c == nil || c.config.Store == nil || domain.Target().KindValue() != TargetPreviewLease || domain.PreviewGeneration == 0 {
-		return false, ErrInvalid
-	}
-	rebinder, ok := c.config.Store.(PreviewCertificateRebinder)
-	if !ok {
-		return false, nil
-	}
-	var current StoredCertificate
-	var found bool
-	var err error
-	if domain.LeafHostname == "" {
-		current, found, err = rebinder.CurrentPreviewForRebind(ctx, domain.AccountID, domain.ID, domain.PreviewID, now.UTC())
-	} else {
-		current, found, err = rebinder.CurrentPreviewForHostnameRebind(ctx, domain.AccountID, domain.ID, domain.PreviewID, domain.LeafHostname, now.UTC())
-	}
-	if err != nil || !found {
-		return false, err
-	}
-	if current.State != StateActive {
-		return false, nil
-	}
-	if current.DomainID != domain.ID || current.AccountID != domain.AccountID || current.PreviewID != domain.PreviewID {
-		return false, ErrGenerationConflict
-	}
-	if current.LeafHostname != domain.LeafHostname {
-		return false, ErrGenerationConflict
-	}
-	// A row already carrying the current lease target is not in the renewal
-	// gap. Let Ensure inspect its expiry and either take the healthy fast path or
-	// issue a replacement. Returning true here would make every preview renewal
-	// look like a successful rebind and suppress due issuance indefinitely.
-	if current.Target().Key() == domain.Target().Key() {
-		return false, nil
-	}
-	if current.PreviewGeneration == 0 || current.PreviewGeneration >= domain.PreviewGeneration {
-		return false, ErrGenerationConflict
-	}
-	current, err = rebinder.RebindPreviewCertificateTarget(ctx, current.ID, domain.AccountID, domain.ID, domain.PreviewID, current.PreviewGeneration, domain.PreviewGeneration, domain.PreviewExpiresAt, now.UTC())
-	if err != nil {
-		return false, err
-	}
-	if current.Target().Key() != domain.Target().Key() {
-		return false, ErrGenerationConflict
-	}
-	if len(domain.EdgeTargets) == 0 {
-		return true, fmt.Errorf("%w: no ready preview edge targets", ErrCertificateNotReady)
-	}
-	_, err = c.reconcileActiveDistribution(ctx, current, domain, now.UTC())
-	return true, err
-}
-
 type Result struct {
 	Certificate CertificateView
 	Fallback    bool
@@ -614,6 +457,10 @@ type Result struct {
 	// warning, not an issuance failure that could trigger another certificate.
 	CleanupPending bool
 	CleanupError   error
+}
+
+type Coordinator struct {
+	config Config
 }
 
 func NewCoordinator(config Config) (*Coordinator, error) {
@@ -638,7 +485,7 @@ func NewCoordinator(config Config) (*Coordinator, error) {
 	if config.IssuerName == "" {
 		config.IssuerName = "letsencrypt"
 	}
-	return &Coordinator{config: config, alerted: make(map[string]struct{})}, nil
+	return &Coordinator{config: config}, nil
 }
 
 // WorkspaceCertificateSource opens the current wildcard certificate of a
@@ -707,8 +554,7 @@ func (c *Coordinator) PlanRenewal(ctx context.Context, current StoredCertificate
 
 func (c *Coordinator) recoverDistributionBundle(ctx context.Context, domain Domain, now time.Time) (CertificateBundle, error) {
 	source, ok := c.config.Store.(DistributionCertificateSource)
-	kind := domain.Target().KindValue()
-	if !ok || (kind != TargetDurableRoute && kind != TargetPreviewLease) || domain.LeafHostname != "" {
+	if !ok || domain.Target().KindValue() != TargetDurableRoute || domain.LeafHostname != "" {
 		return CertificateBundle{}, nil
 	}
 	row, found, err := source.LatestDistributionCertificate(ctx, domain.ID)
@@ -718,29 +564,18 @@ func (c *Coordinator) recoverDistributionBundle(ctx context.Context, domain Doma
 	// An active durable certificate the domain never recorded (its commit lost, and every failure mark bumps the
 	// domain generation) is re-staged from its own bundle at the new generation: ordering again on each retry would
 	// burn the CA's duplicate-certificate limit for a domain that already holds a good certificate.
-	unrecordedActive := row.State == StateActive && kind == TargetDurableRoute && row.CertificateReference != domain.CertificateReference
+	unrecordedActive := row.State == StateActive && row.CertificateReference != domain.CertificateReference
 	if row.State != StateStaged && !unrecordedActive {
 		if row.State != StateFailed {
 			return CertificateBundle{}, nil
 		}
 		switch row.FailureCode {
-		case "no_ready_edge_targets":
-		case "edge_stage_failed", "edge_not_ready", "edge_activate_failed", "certificate_activate_failed":
-			if kind != TargetPreviewLease {
-				return CertificateBundle{}, nil
-			}
+		case "no_ready_edge_targets", "edge_stage_failed", "edge_not_ready", "edge_activate_failed", "certificate_activate_failed":
 		default:
 			return CertificateBundle{}, nil
 		}
 	}
-	sameTarget := row.Target().Key() == domain.Target().Key()
-	if kind == TargetPreviewLease {
-		// The leaf is reusable cryptographic material, not a traffic grant.
-		// RefreshPreviewIssuanceTarget already authorizes the exact current
-		// owner; ordinary staging and distribution fence its new lease target.
-		sameTarget = row.TargetKind == TargetPreviewLease && row.PreviewID == domain.PreviewID && row.DomainGeneration == domain.Generation && row.PreviewGeneration > 0 && row.PreviewGeneration <= domain.PreviewGeneration
-	}
-	if row.DomainID != domain.ID || row.AccountID != domain.AccountID || row.TunnelID != domain.TunnelID || !sameTarget || row.Hostname != domain.Hostname || row.LeafHostname != domain.LeafHostname || row.Strategy != domain.Strategy || row.DomainGeneration > domain.Generation {
+	if row.DomainID != domain.ID || row.AccountID != domain.AccountID || row.TunnelID != domain.TunnelID || row.Target().Key() != domain.Target().Key() || row.Hostname != domain.Hostname || row.LeafHostname != domain.LeafHostname || row.Strategy != domain.Strategy || row.DomainGeneration > domain.Generation {
 		return CertificateBundle{}, ErrGenerationConflict
 	}
 	if !row.ExpiresAt.After(now) || !row.RenewalAt.After(now) {
@@ -777,15 +612,8 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 	}
 	domain.EdgeTargets = SortEdgeTargets(domain.EdgeTargets)
 	now := c.config.Now().UTC()
-	if err := validateActiveTarget(domain.Target(), now); err != nil {
+	if err := domain.Target().Validate(); err != nil {
 		return Result{}, err
-	}
-	if domain.Target().KindValue() == TargetPreviewLease {
-		refreshed, err := c.RefreshPreviewIssuanceTarget(ctx, domain, now)
-		if err != nil {
-			return Result{}, err
-		}
-		domain = refreshed
 	}
 	current, found, err := c.currentCertificate(ctx, domain)
 	if err != nil {
@@ -815,9 +643,6 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 			// for that request, and never let a parent fast-path suppress the
 			// exact-leaf issuance/distribution attempt.
 			exactLeafMatches := activeCertificateMatchesDomain(current, domain)
-			if err := c.alertExpiry(ctx, domain, current, now); err != nil {
-				return Result{}, err
-			}
 			if exactLeafMatches && !domain.RenewalDue && current.ExpiresAt.After(now) {
 				needed, err := c.activeDistributionNeeded(ctx, current, domain)
 				if err != nil {
@@ -1045,29 +870,10 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 	}
 	renewalAt := certrenewal.Fallback(leaf)
 	certID := certificateID(domain, certGeneration, identity.Fingerprint)
-	stored := StoredCertificate{ID: certID, DomainID: domain.ID, AccountID: domain.AccountID, TunnelID: domain.TunnelID, TargetKind: domain.TargetKind, RouteID: domain.RouteID, PreviewID: domain.PreviewID, PreviewGeneration: domain.PreviewGeneration, PreviewState: domain.PreviewState, PreviewExpiresAt: domain.PreviewExpiresAt, Hostname: identity.Hostname, LeafHostname: domain.LeafHostname, DomainGeneration: domain.Generation, CertificateGeneration: certGeneration, Strategy: domain.Strategy, State: StateStaged, CertificateReference: "tcert_" + certID, MasterKeyReference: c.config.MasterKeyReference, CertificateCiphertext: certificateCiphertext, PrivateKeyCiphertext: privateKeyCiphertext, Envelope: append([]byte(nil), certificateCiphertext...), Fingerprint: identity.Fingerprint, Issuer: identity.Issuer, NotBefore: identity.NotBefore, ExpiresAt: identity.NotAfter, RenewalAt: renewalAt}
+	stored := StoredCertificate{ID: certID, DomainID: domain.ID, AccountID: domain.AccountID, TunnelID: domain.TunnelID, TargetKind: domain.TargetKind, RouteID: domain.RouteID, Hostname: identity.Hostname, LeafHostname: domain.LeafHostname, DomainGeneration: domain.Generation, CertificateGeneration: certGeneration, Strategy: domain.Strategy, State: StateStaged, CertificateReference: "tcert_" + certID, MasterKeyReference: c.config.MasterKeyReference, CertificateCiphertext: certificateCiphertext, PrivateKeyCiphertext: privateKeyCiphertext, Envelope: append([]byte(nil), certificateCiphertext...), Fingerprint: identity.Fingerprint, Issuer: identity.Issuer, NotBefore: identity.NotBefore, ExpiresAt: identity.NotAfter, RenewalAt: renewalAt}
 	stored.UpdatedAt = now
-	// Keep the already issued leaf in memory across a bounded heartbeat CAS
-	// race. A changed owner/domain binding is rejected by the authority source.
-	capturedDomain := domain
-	for attempt := 0; ; attempt++ {
-		if domain.Target().KindValue() == TargetPreviewLease {
-			refreshed, refreshErr := c.RefreshPreviewIssuanceTarget(ctx, capturedDomain, c.config.Now().UTC())
-			if refreshErr != nil {
-				return Result{}, refreshErr
-			}
-			domain = refreshed
-			stored.PreviewGeneration = domain.PreviewGeneration
-			stored.PreviewExpiresAt = domain.PreviewExpiresAt
-			stored.UpdatedAt = c.config.Now().UTC()
-		}
-		stageErr := c.config.Store.PutStaged(ctx, stored)
-		if stageErr == nil {
-			break
-		}
-		if domain.Target().KindValue() != TargetPreviewLease || !errors.Is(stageErr, ErrGenerationConflict) || attempt >= 2 {
-			return Result{}, stageErr
-		}
+	if err := c.config.Store.PutStaged(ctx, stored); err != nil {
+		return Result{}, err
 	}
 	if len(domain.EdgeTargets) == 0 {
 		return Result{}, c.failStaged(ctx, stored.ID, "no_ready_edge_targets", fmt.Errorf("%w: no ready edge targets", ErrCertificateNotReady), now)
@@ -1077,7 +883,7 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 		request := DistributionRequest{Certificate: stored, Bundle: bundle, Target: DistributionTarget(target)}
 		if err := c.config.Distributor.Stage(ctx, request); err != nil {
 			cause := fmt.Errorf("%w: stage edge %s: %w", ErrDistributionUnavailable, target.NodeID, err)
-			if rollbackErr := c.rollbackStaged(stored, staged, 0); rollbackErr != nil {
+			if rollbackErr := c.rollbackStaged(stored, staged); rollbackErr != nil {
 				cause = errors.Join(cause, rollbackErr)
 			}
 			return Result{}, c.failStaged(ctx, stored.ID, "edge_stage_failed", cause, now)
@@ -1086,19 +892,17 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 	}
 	// One straggler edge must not hold a certificate back from the edges that are ready: it is activated where it is
 	// staged, and the straggler catches up through reconcileActiveDistribution (the worker finds the active
-	// certificate with a missing edge) or fetches it on its first handshake. Only no ready edge fails. A preview
-	// generation is all or nothing: an edge on the old generation next to one on the new would answer differently
-	// (and a revoke of the new one drops the old), so one failing edge retires every staged copy. A durable domain's
-	// first certificate is all or nothing too: its commit ends `domain add --wait`, and an edge without the
+	// certificate with a missing edge) or fetches it on its first handshake. Only no ready edge fails. A
+	// domain's first certificate is all or nothing: its commit ends `domain add --wait`, and an edge without the
 	// certificate would fail that visitor's first request. Renewals stay partial so one dead edge cannot expire it.
-	requireAll := domain.Target().KindValue() == TargetPreviewLease || domain.CertificateReference == ""
+	requireAll := domain.CertificateReference == ""
 	staged, activated, waitErr, activateErr := c.activateReady(ctx, staged, requireAll)
 	if activated == 0 || requireAll && activated < len(staged) {
 		cause, code := activateErr, "edge_activate_failed"
 		if waitErr != nil {
 			cause, code = errors.Join(waitErr, activateErr), "edge_not_ready"
 		}
-		if rollbackErr := c.rollbackStaged(stored, staged, activated); rollbackErr != nil {
+		if rollbackErr := c.rollbackStaged(stored, staged); rollbackErr != nil {
 			cause = errors.Join(cause, rollbackErr)
 		}
 		return Result{}, c.failStaged(ctx, stored.ID, code, cause, now)
@@ -1106,17 +910,12 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 	active, err := c.config.Store.Activate(ctx, stored.ID, domain.Generation, now)
 	if err != nil {
 		cause := fmt.Errorf("%w: activate durable certificate: %w", ErrDistributionUnavailable, err)
-		if rollbackErr := c.rollbackStaged(stored, staged, activated); rollbackErr != nil {
+		if rollbackErr := c.rollbackStaged(stored, staged); rollbackErr != nil {
 			cause = errors.Join(cause, rollbackErr)
 		}
 		return Result{}, c.failStaged(ctx, stored.ID, "certificate_activate_failed", cause, now)
 	}
-	if domain.Target().KindValue() == TargetPreviewLease {
-		// Preview renewal may briefly leave an active row on the previous
-		// generation when an older server is still finishing the transaction.
-		// Surface that row as a stale generation rather than minting a second
-		// certificate. The worker rebinds it before retrying Ensure.
-	} else if domain.LeafHostname != "" {
+	if domain.LeafHostname != "" {
 		leafStore, ok := c.config.Store.(HostnameCertificateStore)
 		if !ok {
 			return Result{}, fmt.Errorf("%w: exact leaf store is unavailable", ErrDistributionUnavailable)
@@ -1157,30 +956,6 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 }
 
 func (c *Coordinator) currentCertificate(ctx context.Context, domain Domain) (StoredCertificate, bool, error) {
-	if domain.Target().KindValue() == TargetPreviewLease {
-		previewStore, ok := c.config.Store.(PreviewCertificateLookup)
-		if !ok {
-			return StoredCertificate{}, false, fmt.Errorf("%w: preview certificate store is unavailable", ErrDistributionUnavailable)
-		}
-		if domain.LeafHostname == "" {
-			current, found, err := previewStore.CurrentPreview(ctx, domain.AccountID, domain.ID, domain.PreviewID)
-			if err != nil || found {
-				return current, found, err
-			}
-			if rebinder, ok := c.config.Store.(PreviewCertificateRebinder); ok {
-				return rebinder.CurrentPreviewForRebind(ctx, domain.AccountID, domain.ID, domain.PreviewID, c.config.Now().UTC())
-			}
-			return current, false, nil
-		}
-		current, found, err := previewStore.CurrentPreviewForHostname(ctx, domain.AccountID, domain.ID, domain.PreviewID, domain.LeafHostname)
-		if err != nil || found {
-			return current, found, err
-		}
-		if rebinder, ok := c.config.Store.(PreviewCertificateRebinder); ok {
-			return rebinder.CurrentPreviewForHostnameRebind(ctx, domain.AccountID, domain.ID, domain.PreviewID, domain.LeafHostname, c.config.Now().UTC())
-		}
-		return current, false, nil
-	}
 	if domain.LeafHostname == "" {
 		return c.config.Store.Current(ctx, domain.ID)
 	}
@@ -1211,10 +986,6 @@ func activeCertificateMatchesDomain(certificate StoredCertificate, domain Domain
 	return certificate.LeafHostname == "" && certificate.Hostname == domain.Hostname && certificate.CertificateReference == domain.CertificateReference
 }
 
-// rollbackStaged removes the copies a failed Ensure staged. A preview lease renews as a new certificate generation every
-// few seconds and the edge treats a revoke of a preview generation as "this preview ended": it also drops the older
-// generation it is serving. A renewal that failed before activation (an edge cut off from control timing out) must not
-// take the served certificate with it, so it only retires its own staged copy (F21-17 recovery, L397).
 // activateReady waits for every staged edge in parallel (one slow edge costs one timeout, not one per edge) and
 // activates the ones that are ready. It returns the requests with the activated ones first, their number, and the
 // errors of the edges that were not ready or failed to activate. With requireAll nothing is activated while an edge
@@ -1258,17 +1029,16 @@ func (c *Coordinator) activateReady(ctx context.Context, staged []DistributionRe
 	return append(ordered, behind...), len(staged) - len(behind), waitErr, activateErr
 }
 
-func (c *Coordinator) rollbackStaged(certificate StoredCertificate, staged []DistributionRequest, activated int) error {
+func (c *Coordinator) rollbackStaged(certificate StoredCertificate, staged []DistributionRequest) error {
 	if len(staged) == 0 {
 		return nil
 	}
 	rollbackCtx, cancel := context.WithTimeout(context.Background(), c.config.DistributionTimeout)
 	defer cancel()
 	var rollbackErr error
-	for i, request := range staged {
+	for _, request := range staged {
 		var err error
-		// The first `activated` staged targets activated; the rest only hold the staged copy.
-		if rollback, ok := c.config.Distributor.(CertificateDistributionRollback); ok && (i < activated || certificate.Target().KindValue() != TargetPreviewLease) {
+		if rollback, ok := c.config.Distributor.(CertificateDistributionRollback); ok {
 			err = rollback.Revoke(rollbackCtx, certificate, request.Target)
 		} else {
 			err = c.config.Distributor.Retire(rollbackCtx, certificate, request.Target)
@@ -1345,42 +1115,6 @@ func boundedRevocationFailure(err error) string {
 	return prefix
 }
 
-func (c *Coordinator) alertExpiry(ctx context.Context, domain Domain, current StoredCertificate, now time.Time) error {
-	if c.config.Alerts == nil || current.State != StateActive {
-		return nil
-	}
-	remaining := current.ExpiresAt.Sub(now)
-	if remaining <= 0 {
-		return c.emitExpiryAlert(ctx, ExpiryAlert{DomainID: domain.ID, Hostname: domain.Hostname, CertificateRef: current.CertificateReference, CertificateGeneration: current.CertificateGeneration, ExpiresAt: current.ExpiresAt, Code: "certificate_expired"})
-	}
-	// Half the margin kept for renewing is gone: renewal has been failing for that long.
-	if remaining <= certrenewal.Margin(current.NotBefore, current.ExpiresAt)/2 {
-		return c.emitExpiryAlert(ctx, ExpiryAlert{DomainID: domain.ID, Hostname: domain.Hostname, CertificateRef: current.CertificateReference, CertificateGeneration: current.CertificateGeneration, ExpiresAt: current.ExpiresAt, Code: "certificate_expiring"})
-	}
-	return nil
-}
-
-func (c *Coordinator) emitExpiryAlert(ctx context.Context, alert ExpiryAlert) error {
-	key := fmt.Sprintf("%s:%d:%s", alert.DomainID, alert.CertificateGeneration, alert.Code)
-	c.alertMu.Lock()
-	if _, exists := c.alerted[key]; exists {
-		c.alertMu.Unlock()
-		return nil
-	}
-	// Reserve before calling the sink so concurrent reconciles cannot emit the
-	// same alert twice.  A failed sink releases the reservation and allows a
-	// later reconciliation to retry delivery.
-	c.alerted[key] = struct{}{}
-	c.alertMu.Unlock()
-	if err := c.config.Alerts.Alert(ctx, alert); err != nil {
-		c.alertMu.Lock()
-		delete(c.alerted, key)
-		c.alertMu.Unlock()
-		return err
-	}
-	return nil
-}
-
 func validateChallenge(domain Domain, challenge DNSChallenge) error {
 	host, wildcard, err := normalizeHostname(domain.Hostname)
 	if err != nil {
@@ -1423,8 +1157,7 @@ func certificateID(domain Domain, generation uint64, fingerprint [sha256.Size]by
 	hash := sha256.New()
 	for _, value := range []string{
 		string(domain.Target().KindValue()), domain.ID, domain.AccountID,
-		domain.TunnelID, domain.RouteID, domain.PreviewID,
-		fmt.Sprint(domain.PreviewGeneration), fmt.Sprint(generation), domain.Hostname,
+		domain.TunnelID, domain.RouteID, fmt.Sprint(generation), domain.Hostname,
 		domain.LeafHostname,
 	} {
 		_, _ = hash.Write([]byte(value))
@@ -1438,27 +1171,10 @@ func certificateID(domain Domain, generation uint64, fingerprint [sha256.Size]by
 // need an explicit state machine without a database.  Production uses the SQL
 // implementation in sql_store.go.
 type MemoryStore struct {
-	mu                 sync.Mutex
-	current            map[string]StoredCertificate
-	leafCurrent        map[string]StoredCertificate
-	previewCurrent     map[string]StoredCertificate
-	previewLeafCurrent map[string]StoredCertificate
-	all                map[string]StoredCertificate
-	previewAuthorities map[string]Domain
-}
-
-func (s *MemoryStore) RefreshPreviewIssuanceTarget(_ context.Context, captured Domain, now time.Time) (Domain, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	current, ok := s.previewAuthorities[captured.ID]
-	if !ok || !samePreviewIssuanceBinding(captured, current) || current.PreviewGeneration < captured.PreviewGeneration || validateActiveTarget(current.Target(), now) != nil {
-		return Domain{}, ErrGenerationConflict
-	}
-	refreshed := captured
-	refreshed.PreviewGeneration = current.PreviewGeneration
-	refreshed.PreviewExpiresAt = current.PreviewExpiresAt
-	refreshed.PreviewState = current.PreviewState
-	return refreshed, nil
+	mu          sync.Mutex
+	current     map[string]StoredCertificate
+	leafCurrent map[string]StoredCertificate
+	all         map[string]StoredCertificate
 }
 
 func (s *MemoryStore) LatestDistributionCertificate(_ context.Context, domainID string) (StoredCertificate, bool, error) {
@@ -1525,75 +1241,11 @@ func (s *MemoryStore) CurrentForHostname(_ context.Context, domainID, hostname s
 	return value, ok, nil
 }
 
-func (s *MemoryStore) CurrentPreview(_ context.Context, accountID, domainID, previewID string) (StoredCertificate, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	value, ok := s.previewCurrent[previewTargetKey(accountID, domainID, previewID)]
-	value.Envelope = append([]byte(nil), value.Envelope...)
-	value.CertificateCiphertext = append([]byte(nil), value.CertificateCiphertext...)
-	value.PrivateKeyCiphertext = append([]byte(nil), value.PrivateKeyCiphertext...)
-	return value, ok, nil
-}
-
-func (s *MemoryStore) CurrentPreviewForHostname(_ context.Context, accountID, domainID, previewID, hostname string) (StoredCertificate, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	value, ok := s.previewLeafCurrent[previewTargetHostnameKey(accountID, domainID, previewID, hostname)]
-	value.Envelope = append([]byte(nil), value.Envelope...)
-	value.CertificateCiphertext = append([]byte(nil), value.CertificateCiphertext...)
-	value.PrivateKeyCiphertext = append([]byte(nil), value.PrivateKeyCiphertext...)
-	return value, ok, nil
-}
-
-func (s *MemoryStore) CurrentPreviewForRebind(_ context.Context, accountID, domainID, previewID string, _ time.Time) (StoredCertificate, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var selected StoredCertificate
-	found := false
-	for _, value := range s.all {
-		if value.AccountID != accountID || value.DomainID != domainID || value.PreviewID != previewID || value.Target().KindValue() != TargetPreviewLease || value.LeafHostname != "" || value.State != StateActive {
-			continue
-		}
-		if !found || value.PreviewGeneration > selected.PreviewGeneration || value.CertificateGeneration > selected.CertificateGeneration {
-			selected, found = value, true
-		}
-	}
-	selected.Envelope = append([]byte(nil), selected.Envelope...)
-	selected.CertificateCiphertext = append([]byte(nil), selected.CertificateCiphertext...)
-	selected.PrivateKeyCiphertext = append([]byte(nil), selected.PrivateKeyCiphertext...)
-	return selected, found, nil
-}
-
-func (s *MemoryStore) CurrentPreviewForHostnameRebind(_ context.Context, accountID, domainID, previewID, hostname string, _ time.Time) (StoredCertificate, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var selected StoredCertificate
-	found := false
-	for _, value := range s.all {
-		if value.AccountID != accountID || value.DomainID != domainID || value.PreviewID != previewID || value.Target().KindValue() != TargetPreviewLease || value.LeafHostname != hostname || value.State != StateActive {
-			continue
-		}
-		if !found || value.PreviewGeneration > selected.PreviewGeneration || value.CertificateGeneration > selected.CertificateGeneration {
-			selected, found = value, true
-		}
-	}
-	selected.Envelope = append([]byte(nil), selected.Envelope...)
-	selected.CertificateCiphertext = append([]byte(nil), selected.CertificateCiphertext...)
-	selected.PrivateKeyCiphertext = append([]byte(nil), selected.PrivateKeyCiphertext...)
-	return selected, found, nil
-}
-
 func (s *MemoryStore) PutStaged(_ context.Context, value StoredCertificate) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := validateActiveTarget(value.Target(), value.UpdatedAt); err != nil {
+	if err := value.Target().Validate(); err != nil {
 		return err
-	}
-	if value.Target().KindValue() == TargetPreviewLease {
-		current, ok := s.previewAuthorities[value.DomainID]
-		if !ok || current.AccountID != value.AccountID || current.PreviewID != value.PreviewID || current.PreviewGeneration != value.PreviewGeneration || current.Generation != value.DomainGeneration || current.Hostname != value.Hostname || validateActiveTarget(current.Target(), value.UpdatedAt) != nil {
-			return ErrGenerationConflict
-		}
 	}
 	if existing, exists := s.all[value.ID]; exists {
 		if existing.DomainID != value.DomainID || existing.AccountID != value.AccountID || existing.TunnelID != value.TunnelID || existing.Target().Key() != value.Target().Key() || existing.Hostname != value.Hostname || existing.LeafHostname != value.LeafHostname || existing.DomainGeneration != value.DomainGeneration || existing.CertificateGeneration != value.CertificateGeneration || existing.Fingerprint != value.Fingerprint || existing.State != StateStaged && existing.State != StateFailed {
@@ -1631,14 +1283,7 @@ func (s *MemoryStore) Activate(_ context.Context, id string, domainGeneration ui
 	value.State = StateActive
 	value.UpdatedAt = now
 	s.all[id] = value
-	if value.Target().KindValue() == TargetPreviewLease {
-		key := previewTargetKey(value.AccountID, value.DomainID, value.PreviewID)
-		if value.LeafHostname == "" {
-			s.previewCurrent[key] = value
-		} else {
-			s.previewLeafCurrent[previewTargetHostnameKey(value.AccountID, value.DomainID, value.PreviewID, value.LeafHostname)] = value
-		}
-	} else if value.LeafHostname == "" {
+	if value.LeafHostname == "" {
 		s.current[value.DomainID] = value
 	} else {
 		s.leafCurrent[domainHostnameKey(value.DomainID, value.LeafHostname)] = value
@@ -1673,37 +1318,6 @@ func (s *MemoryStore) SupersedeOlderForHostname(_ context.Context, domainID, hos
 	return nil
 }
 
-func (s *MemoryStore) RebindPreviewCertificateTarget(_ context.Context, certificateID, accountID, domainID, previewID string, previousGeneration, previewGeneration uint64, expiresAt, now time.Time) (StoredCertificate, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	value, ok := s.all[certificateID]
-	if !ok || value.AccountID != accountID || value.DomainID != domainID || value.PreviewID != previewID || value.Target().KindValue() != TargetPreviewLease || value.PreviewGeneration != previousGeneration || value.State != StateActive && value.State != StateStaged {
-		return StoredCertificate{}, ErrGenerationConflict
-	}
-	if previousGeneration == 0 || previewGeneration == 0 || previousGeneration == previewGeneration || expiresAt.IsZero() || !expiresAt.After(now.UTC()) {
-		return StoredCertificate{}, ErrInvalid
-	}
-	oldParentKey := previewTargetKey(value.AccountID, value.DomainID, value.PreviewID)
-	oldLeafKey := previewTargetHostnameKey(value.AccountID, value.DomainID, value.PreviewID, value.LeafHostname)
-	value.PreviewGeneration = previewGeneration
-	value.PreviewState = "active"
-	value.PreviewExpiresAt = expiresAt.UTC()
-	value.UpdatedAt = now.UTC()
-	s.all[certificateID] = value
-	if value.LeafHostname == "" {
-		if current, exists := s.previewCurrent[oldParentKey]; exists && current.ID == certificateID {
-			delete(s.previewCurrent, oldParentKey)
-		}
-		s.previewCurrent[oldParentKey] = value
-	} else {
-		if current, exists := s.previewLeafCurrent[oldLeafKey]; exists && current.ID == certificateID {
-			delete(s.previewLeafCurrent, oldLeafKey)
-		}
-		s.previewLeafCurrent[previewTargetHostnameKey(value.AccountID, value.DomainID, value.PreviewID, value.LeafHostname)] = value
-	}
-	return value, nil
-}
-
 func (s *MemoryStore) MarkFailed(_ context.Context, id, reason string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1725,18 +1339,7 @@ func (s *MemoryStore) Revoke(_ context.Context, id, reason string, now time.Time
 	}
 	value.State, value.FailureCode, value.RevokedAt, value.UpdatedAt = StateRevoked, reason, &now, now
 	s.all[id] = value
-	if value.Target().KindValue() == TargetPreviewLease {
-		if value.LeafHostname == "" {
-			if current, ok := s.previewCurrent[previewTargetKey(value.AccountID, value.DomainID, value.PreviewID)]; ok && current.ID == value.ID {
-				delete(s.previewCurrent, previewTargetKey(value.AccountID, value.DomainID, value.PreviewID))
-			}
-		} else {
-			key := previewTargetHostnameKey(value.AccountID, value.DomainID, value.PreviewID, value.LeafHostname)
-			if current, ok := s.previewLeafCurrent[key]; ok && current.ID == value.ID {
-				delete(s.previewLeafCurrent, key)
-			}
-		}
-	} else if value.LeafHostname == "" {
+	if value.LeafHostname == "" {
 		if current, ok := s.current[value.DomainID]; ok && current.ID == value.ID {
 			delete(s.current, value.DomainID)
 		}
@@ -1889,13 +1492,6 @@ func (d MemoryDelegator) Prepare(context.Context, Domain) (DNSChallenge, error) 
 	return d.Challenge, d.Err
 }
 
-func (a *MemoryAlerts) Alert(_ context.Context, alert ExpiryAlert) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.Alerts = append(a.Alerts, alert)
-	return nil
-}
-
 func (o *MemoryOperations) CompleteDomainCreate(_ context.Context, accountID, domainID string, generation uint64) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -1941,14 +1537,6 @@ func domainHostnameKey(domainID, hostname string) string {
 	return domainID + "\x00" + strings.ToLower(strings.TrimSuffix(strings.TrimSpace(hostname), "."))
 }
 
-func previewTargetKey(accountID, domainID, previewID string) string {
-	return strings.Join([]string{accountID, domainID, previewID}, "\x00")
-}
-
-func previewTargetHostnameKey(accountID, domainID, previewID, hostname string) string {
-	return previewTargetKey(accountID, domainID, previewID) + "\x00" + strings.ToLower(strings.TrimSuffix(strings.TrimSpace(hostname), "."))
-}
-
 type MemoryCAA struct {
 	Result CAAResult
 	Err    error
@@ -1957,11 +1545,6 @@ type MemoryCAA struct {
 type MemoryDelegator struct {
 	Challenge DNSChallenge
 	Err       error
-}
-
-type MemoryAlerts struct {
-	mu     sync.Mutex
-	Alerts []ExpiryAlert
 }
 
 type MemoryOperations struct {

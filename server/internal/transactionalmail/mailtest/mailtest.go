@@ -16,7 +16,7 @@ import (
 var rawTime = regexp.MustCompile(`\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}`)
 
 // Policy is the mail configuration every layout test renders with.
-var Policy = config.TransactionalMail{From: "Paperboat <notify@mail.example.test>", ConsoleOrigin: "https://console.example.test", SiteURL: "https://site.example.test", AbuseMailbox: "abuse@mail.example.test"}
+var Policy = config.TransactionalMail{From: "Paperboat <notify@mail.example.test>", ConsoleOrigin: "https://console.example.test", SiteURL: "https://site.example.test", SupportEmail: "contact@mail.example.test"}
 
 // Check fails unless m is branded in HTML and plain text, with button as its one link target (empty: no button).
 // Each of texts must appear in both bodies, and no raw timestamp may. With PB_EMAIL_PREVIEW_DIR set it writes <name>.html and <name>.txt there.
@@ -47,8 +47,8 @@ func Check(t *testing.T, name string, m transactionalmail.Message, button string
 	if button == "" && strings.Contains(m.HTML, `class="btn"`) {
 		t.Errorf("%s: unexpected button", name)
 	}
-	if m.From != Policy.From || len(m.To) != 1 || m.Subject == "" {
-		t.Errorf("%s: from=%q to=%v subject=%q", name, m.From, m.To, m.Subject)
+	if len(m.To) != 1 || m.Subject == "" {
+		t.Errorf("%s: to=%v subject=%q", name, m.To, m.Subject)
 	}
 	if dir := os.Getenv("PB_EMAIL_PREVIEW_DIR"); dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -8,9 +8,9 @@ import (
 	"strings"
 )
 
-// Settle applies the uninstall rule for the Paperboat Inbox (~/Paperboat/Inbox) on every platform: an Inbox
-// that holds no user files (empty folders, OS clutter and the Inbox's own markers; see inboxClutter) is removed, and its ~/Paperboat parent with it when
-// that is left empty; an Inbox that holds any file is kept, and returned so uninstall can say so with its path. A
+// Settle applies the uninstall rule for the Paperboat Inbox (DefaultPath) on every platform: an Inbox
+// that holds no user files (empty folders, OS clutter and the Inbox's own markers; see inboxClutter) is removed, and a
+// Mac's ~/Paperboat with it when that is left empty; an Inbox that holds any file is kept, and returned so uninstall can say so with its path. A
 // path that cannot be read is kept (never delete what could not be inspected).
 func Settle(inboxes []string) (kept []string) {
 	for _, path := range inboxes {
@@ -26,9 +26,11 @@ func Settle(inboxes []string) (kept []string) {
 			kept = append(kept, path)
 			continue
 		}
-		// The emptied ~/Paperboat goes too; os.Remove refuses one that is not empty, Lstat skips a link.
-		if parent, err := os.Lstat(filepath.Dir(path)); err == nil && parent.IsDir() {
-			_ = os.Remove(filepath.Dir(path))
+		// The emptied ~/Paperboat goes too, never the user's Downloads or another parent; os.Remove refuses one that is
+		// not empty, Lstat skips a link.
+		dir := filepath.Dir(path)
+		if parent, err := os.Lstat(dir); err == nil && parent.IsDir() && parent.Name() == "Paperboat" {
+			_ = os.Remove(dir)
 		}
 	}
 	return kept

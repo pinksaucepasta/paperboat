@@ -63,9 +63,9 @@ func TestEligibleMachineHonoursAuthorityAvailabilityAndCapabilityOnPostgres(t *t
 		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,owner_team_id,configured_capabilities,observed_capabilities)
  VALUES($1,$2,$1||'_env','inbox-'||substr(md5($1),1,10),'linux','amd64','/workspace',$3,'occupied',$4,$5,$6::text[],$6::text[])`, id, owner, state, online, owner_team, capabilities)
 	}
-	insert(personal, "online", true, nil, "{file_receive,preview_launch}")
+	insert(personal, "online", true, nil, "{file_receive,tunnel_host}")
 	insert(shared, "online", true, team, "{file_receive}")
-	insert(nocap, "online", true, nil, "{preview_launch}")
+	insert(nocap, "online", true, nil, "{tunnel_host}")
 	insert(offline, "offline", false, nil, "{file_receive}")
 
 	dispatcher := &Dispatcher{db: store}

@@ -1,8 +1,191 @@
+diff --git a/dist/renderer.js b/dist/renderer.js
+index 05c9353..af4a27e 100644
+--- a/dist/renderer.js
++++ b/dist/renderer.js
+@@ -404,6 +404,8 @@ export class Renderer {
+         this.cellEdges = null;
+         this.cellTop = null;
+         this.cellBottom = null;
++        this.cellLower = null;
++        this.cellRatio = 1;
+         this.cellBandUsed = [];
+         this.cellEnabled = false;
+         this.cellSuspended = false;
+@@ -412,6 +414,8 @@ export class Renderer {
+         this.container = container;
+         this.gpuWanted = options.renderer === "webgl";
+         this.colorHost = options.colorHost ?? container;
++        // Paperboat: how a character that is not plain ASCII is drawn (console lib/terminal/glyphs.ts).
++        this.styleCell = options.styleCell;
+         this.graphics = new GraphicsLayer(container, options);
+         this.searchLayer = document.createElement("div");
+         this.searchLayer.className = "term-search-layer";
+@@ -470,15 +474,18 @@ export class Renderer {
+         this.prevCursorCol = -1;
+     }
+     /**
+-     * Sizes the live-row color canvas to the grid. Cell edges sit on whole CSS
+-     * pixels, matching where the browser paints DOM cell backgrounds.
++     * Sizes the live-row color canvas to the grid. Paperboat: in device pixels, and only where a cell is a whole number
++     * of them that the browser's layout (in 1/64 pixels) keeps exactly, so the canvas and the cells beside it meet.
+      */
+     syncCellCanvas(viewport) {
+         const rowHeight = viewport?.rowHeight ?? 0;
+         const charWidth = viewport?.charWidth ?? 0;
+-        const enabled = Number.isInteger(rowHeight) &&
++        const dpr = this.container.ownerDocument.defaultView?.devicePixelRatio || 1;
++        const enabled = Number.isInteger(rowHeight * dpr) &&
++            Number.isInteger(rowHeight * 64) &&
+             rowHeight > 0 &&
+-            Number.isFinite(charWidth) &&
++            Number.isInteger(charWidth * dpr) &&
++            Number.isInteger(charWidth * 64) &&
+             charWidth > 0 &&
+             !this.hasImageFlow &&
+             !this.cellSuspended &&
+@@ -491,19 +498,21 @@ export class Renderer {
+             return changed;
+         }
+         if (this.cellEnabled &&
+-            this.cellRowHeight === rowHeight &&
+-            this.cellCharWidth === charWidth)
++            this.cellRowHeight === rowHeight * dpr &&
++            this.cellCharWidth === charWidth * dpr)
+             return false;
+         const edges = new Int32Array(this.cols + 1);
+         for (let col = 0; col <= this.cols; col++)
+-            edges[col] = Math.round(col * charWidth);
++            edges[col] = col * charWidth * dpr;
+         this.releaseCellImage();
+         this.cellEnabled = true;
+-        this.cellRowHeight = rowHeight;
+-        this.cellCharWidth = charWidth;
++        this.cellRowHeight = rowHeight * dpr;
++        this.cellCharWidth = charWidth * dpr;
++        this.cellRatio = dpr;
+         this.cellEdges = edges;
+         this.cellTop = new Uint32Array(this.cols);
+         this.cellBottom = new Uint32Array(this.cols);
++        this.cellLower = new Uint8Array(this.cols);
+         return true;
+     }
+     /** Frees the canvas bitmap and pixel buffer until a row needs them again. */
+@@ -525,8 +534,8 @@ export class Renderer {
+         const height = this.rows * this.cellRowHeight;
+         this.cellCanvas.width = width;
+         this.cellCanvas.height = height;
+-        this.cellCanvas.style.width = `${width}px`;
+-        this.cellCanvas.style.height = `${height}px`;
++        this.cellCanvas.style.width = `${width / this.cellRatio}px`;
++        this.cellCanvas.style.height = `${height / this.cellRatio}px`;
+         this.cellCanvas.hidden = false;
+         this.cellImage = this.cellContext.createImageData(width, height);
+         this.cellPixels = new Uint32Array(this.cellImage.data.buffer);
+@@ -562,6 +571,12 @@ export class Renderer {
+                 const source = line < split ? band : bottomLine;
+                 pixels.copyWithin(band + line * width, source, source + width);
+             }
++            // Both halves of an odd height have its middle line, as in every other block (console lib/terminal/glyphs.ts).
++            const middle = band + (split - 1) * width;
++            for (let col = 0; height % 2 && col < this.cols; col++) {
++                if (this.cellLower[col])
++                    pixels.fill(bottom[col], middle + edges[col], middle + edges[col + 1]);
++            }
+         }
+         this.cellBandUsed[rowIndex] = used;
+         this.cellContext.putImageData(image, 0, 0, 0, rowIndex * height, width, height);
+@@ -603,6 +618,7 @@ export class Renderer {
+         if (canvasTop) {
+             canvasTop.fill(0);
+             canvasBottom.fill(0);
++            this.cellLower.fill(0);
+         }
+         let canvasUsed = false;
+         let canvasText = "";
+@@ -685,6 +701,7 @@ export class Renderer {
+                     flushRun(col);
+                     canvasTop[col] = cp === 0x2584 ? background : foreground;
+                     canvasBottom[col] = cp === 0x2580 ? background : foreground;
++                    this.cellLower[col] = cp === 0x2584 ? 1 : 0;
+                     canvasUsed = true;
+                     const text = cell.chars ?? String.fromCodePoint(cp);
+                     recordText(text, col);
+@@ -780,7 +797,13 @@ export class Renderer {
+                 runStart = col + 2;
+                 continue;
+             }
+-            if (inBounds && cp >= 0x2580 && cp <= 0x259f) {
++            let cellStyle = null;
++            if (this.styleCell && inBounds && cp > 0x7e) {
++                const beside = col + 1 < this.cols ? getCell(col + 1) : null;
++                const room = beside && beside.char <= 32 && !beside.chars ? 2 : 1;
++                cellStyle = this.styleCell(cell.chars ?? String.fromCodePoint(cp), room, this.viewport?.charWidth ?? 0, this.viewport?.rowHeight ?? 0);
++            }
++            if (inBounds && cp >= 0x2580 && cp <= 0x259f && !cellStyle) {
+                 flushRun(col);
+                 const ch = cell.chars ?? String.fromCodePoint(cp);
+                 recordText(ch, col);
+@@ -808,10 +831,10 @@ export class Renderer {
+                 if (ch.length !== 1 || ch.charCodeAt(0) > 0x7e) {
+                     flushRun(col);
+                     const cursor = col === cursorCol;
+-                    const box = BOX_STYLES[cp];
+-                    const boxStyle = box && ch === String.fromCodePoint(cp) ? box : null;
++                    const box = cellStyle ?? BOX_STYLES[cp];
++                    const boxStyle = box && (cellStyle || ch === String.fromCodePoint(cp)) ? box : null;
+                     let className = boxStyle?.className ?? "";
+-                    if (boxStyle && cell.flags & FLAG_BOLD)
++                    if (boxStyle && !cellStyle && cell.flags & FLAG_BOLD)
+                         className += " term-box-bold";
+                     if (cursor)
+                         className += className ? " term-cursor" : "term-cursor";
+diff --git a/dist/search.js b/dist/search.js
+index 24017dc..e7ebb51 100644
+--- a/dist/search.js
++++ b/dist/search.js
+@@ -160,9 +160,10 @@ export class SearchController {
+                 }
+             } while (performance.now() < deadline);
+             this.state.count = this.matches.length;
+-            const reveal = this.revealFirst && this.matches.length > 0;
+-            if (this.matches.length && this.state.activeIndex === -1)
+-                this.state.activeIndex = 0;
++            // The newest match first, as every terminal's search: the scan runs from the oldest line, so it is known at the end.
++            const reveal = done && this.revealFirst && this.matches.length > 0;
++            if (done && this.state.activeIndex === -1)
++                this.state.activeIndex = this.matches.length - 1;
+             if (reveal)
+                 this.revealFirst = false;
+             this.state.searching = !done;
+diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
+index f4a9d5d..1667d0c 100644
+--- a/dist/wterm.d.ts
++++ b/dist/wterm.d.ts
+@@ -30,6 +30,11 @@ export interface WTermOptions {
+      * Falls back to `"dom"` when WebGL2 is unavailable. Defaults to `"dom"`.
+      */
+     renderer?: "dom" | "webgl";
++    /** Paperboat: how a character that is not plain ASCII is drawn: a class and CSS, or null for the font's own. */
++    styleCell?: (text: string, room: 1 | 2, width: number, height: number) => {
++        className: string;
++        style: string;
++    } | null;
+     /** Let in-page agents read and type into this terminal through WebMCP. */
+     webmcp?: boolean | WebMCPOptions;
+     debug?: boolean;
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a9cbde58e122eb289844fee2adcf41a7461506ab 100644
+index 581372e..697497e 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
-@@ -319,6 +319,15 @@ export class WTerm {
+@@ -183,6 +183,7 @@ export class WTerm {
+         this._initialRowsExplicit = options.rows !== undefined;
+         this.wasmUrl = options.wasmUrl;
+         this._rendererOption = options.renderer ?? "dom";
++        this._styleCell = options.styleCell;
+         if (this._rendererOption === "webgl") {
+             element.addEventListener("mousedown", this._onTextNeeded, true);
+             element.addEventListener("wheel", this._onTextNeeded, {
+@@ -319,6 +320,15 @@ export class WTerm {
          this.element.ownerDocument.addEventListener("keydown", this._onModifierChange);
          this.element.ownerDocument.addEventListener("keyup", this._onModifierChange);
          this.element.ownerDocument.defaultView?.addEventListener("blur", this._onWindowBlur);
@@ -18,7 +201,15 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a9cbde58e122eb289844fee2adcf41a7
          this._onBeforePrint = () => this._setPrintMode(true);
          this._onAfterPrint = () => this._setPrintMode(false);
          this.element.ownerDocument.defaultView?.addEventListener("beforeprint", this._onBeforePrint);
-@@ -1476,15 +1485,28 @@ export class WTerm {
+@@ -407,6 +417,7 @@ export class WTerm {
+                 maxImageWidth: this.maxImageWidth,
+                 maxImageHeight: this.maxImageHeight,
+                 renderer: this._rendererOption,
++                styleCell: this._styleCell,
+             });
+             this.renderer.setup(this.cols, this.rows);
+             this.input = new InputHandler(this.element, (data, preserveScroll = false) => this._deliverInput(data, preserveScroll), () => this.bridge, () => this._charWidth > 0 && this._rowHeight > 0
+@@ -1476,15 +1487,28 @@ export class WTerm {
          probe.className = "term-row";
          probe.style.visibility = "hidden";
          probe.style.position = "absolute";
@@ -33,7 +224,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a9cbde58e122eb289844fee2adcf41a7
 -            this.element.style.setProperty("--term-row-height", `${h}px`);
 +            // Paperboat: whole device pixels, so rows meet without seams and the cell canvas (whole CSS pixels) stays on.
 +            const dpr = this.element.ownerDocument.defaultView?.devicePixelRatio || 1;
-+            const rh = Math.ceil(h * dpr) / dpr;
++            const rh = Math.round(h * dpr) / dpr;
 +            this._rowHeight = rh;
 +            this.element.style.setProperty("--term-row-height", `${rh}px`);
          }
@@ -49,7 +240,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a9cbde58e122eb289844fee2adcf41a7
      _measureCharSize() {
          const row = document.createElement("div");
          row.className = "term-row";
-@@ -1493,6 +1515,7 @@ export class WTerm {
+@@ -1493,6 +1517,7 @@ export class WTerm {
          const probe = document.createElement("span");
          // Measure the font itself, not the cell width from an earlier measurement.
          probe.style.width = "auto";
@@ -57,7 +248,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a9cbde58e122eb289844fee2adcf41a7
          probe.textContent = "W";
          row.appendChild(probe);
          const block = document.createElement("span");
-@@ -1501,12 +1524,16 @@ export class WTerm {
+@@ -1501,21 +1526,30 @@ export class WTerm {
          block.textContent = "\u2580";
          row.appendChild(block);
          this._container.appendChild(row);
@@ -69,22 +260,31 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a9cbde58e122eb289844fee2adcf41a7
 -        if (charWidth === 0 || rowHeight === 0)
 +        if (rawCharWidth === 0 || rowHeight === 0)
              return null;
+-        const changed = this._charWidth > 0 &&
+-            (charWidth !== this._charWidth || rowHeight !== this._rowHeight);
 +        // Paperboat: text advances by the same whole device pixels as backgrounds, the cursor and pointer hits.
 +        const dpr = this.element.ownerDocument.defaultView?.devicePixelRatio || 1;
 +        const charWidth = Math.max(1, Math.round(rawCharWidth * dpr)) / dpr;
 +        this.element.style.letterSpacing = `${charWidth - rawCharWidth}px`;
-         const changed = this._charWidth > 0 &&
-             (charWidth !== this._charWidth || rowHeight !== this._rowHeight);
++        const cell = `${charWidth} ${rowHeight} ${dpr}`;
++        const changed = this._cell !== undefined && this._cell !== cell;
++        this._cell = cell;
          this._charWidth = charWidth;
-@@ -1514,6 +1541,7 @@ export class WTerm {
+         this._rowHeight = rowHeight;
          this.element.style.setProperty("--term-cell-width", `${charWidth}px`);
          const drift = blockWidth > 0 ? charWidth - blockWidth : 0;
          this.element.style.setProperty("--term-block-spacing", Math.abs(drift) > 0.01 ? `${drift}px` : "0px");
+-        if (changed && this.renderer)
 +        this._alignGridToDevicePixels();
-         if (changed && this.renderer)
++        if (changed && this.renderer) {
++            // Drawn characters hold the cell's size in pixels.
++            this._setupRenderer();
              this._scheduleRender();
++        }
          return { charWidth, rowHeight };
-@@ -1589,6 +1617,7 @@ export class WTerm {
+     }
+     _setupResizeObserver() {
+@@ -1589,6 +1623,7 @@ export class WTerm {
      }
      _fitAutoResize() {
          const containerRect = this._lastContainerRect;
@@ -92,7 +292,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a9cbde58e122eb289844fee2adcf41a7
          const measured = this._measureCharSize();
          if (!measured || !this.autoResize || !containerRect || this._destroyed)
              return;
-@@ -1646,6 +1675,7 @@ export class WTerm {
+@@ -1646,6 +1681,7 @@ export class WTerm {
          this.element.ownerDocument.removeEventListener("keydown", this._onModifierChange);
          this.element.ownerDocument.removeEventListener("keyup", this._onModifierChange);
          this.element.ownerDocument.defaultView?.removeEventListener("blur", this._onWindowBlur);

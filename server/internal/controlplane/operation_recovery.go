@@ -67,7 +67,7 @@ func (s *OperationRecoveryService) Recover(ctx context.Context, actorID, recover
 		if updated == 0 {
 			return ErrOperationNotDeadLettered
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "control.operation_recovered", ResourceType: "control_operation", ResourceID: operationID, IdempotencyKey: recoveryKey})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "job.retried", ResourceType: "job", ResourceID: operationID, IdempotencyKey: recoveryKey})
 	})
 }
 

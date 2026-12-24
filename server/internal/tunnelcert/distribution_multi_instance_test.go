@@ -78,26 +78,52 @@ func stagedOnOneInstanceAckedOnAnother(t *testing.T, store DistributionActionSto
 	if _, err := first.enqueue(context.Background(), "stage", request); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(distributionPull{EdgeNodeID: identity.NodeID, EdgeProcessEpoch: identity.ProcessEpoch})
-	pull := httptest.NewRequest(http.MethodPost, CertificateDistributionPullPath, strings.NewReader(string(body)))
-	pull.Header.Set("Content-Type", "application/json")
-	pull = pull.WithContext(withDistributionNodeIdentity(context.Background(), identity))
-	recorder := httptest.NewRecorder()
-	second.handlePull(recorder, pull)
-	var page distributionPage
-	if err := json.Unmarshal(recorder.Body.Bytes(), &page); err != nil || recorder.Code != http.StatusOK || len(page.Messages) != 1 {
-		t.Fatalf("pull on the other instance = %d %+v %v", recorder.Code, page, err)
+	pullOne := func() DistributionMessage {
+		t.Helper()
+		body, _ := json.Marshal(distributionPull{EdgeNodeID: identity.NodeID, EdgeProcessEpoch: identity.ProcessEpoch})
+		pull := httptest.NewRequest(http.MethodPost, CertificateDistributionPullPath, strings.NewReader(string(body)))
+		pull.Header.Set("Content-Type", "application/json")
+		pull = pull.WithContext(withDistributionNodeIdentity(context.Background(), identity))
+		recorder := httptest.NewRecorder()
+		second.handlePull(recorder, pull)
+		var page distributionPage
+		if err := json.Unmarshal(recorder.Body.Bytes(), &page); err != nil || recorder.Code != http.StatusOK || len(page.Messages) != 1 {
+			t.Fatalf("pull on the other instance = %d with %d messages, %v", recorder.Code, len(page.Messages), err)
+		}
+		return page.Messages[0]
 	}
-	if !bytes.Equal(page.Messages[0].PrivateKeyPEM, request.Bundle.PrivateKeyPEM) {
+	staged := pullOne()
+	if !bytes.Equal(staged.PrivateKeyPEM, request.Bundle.PrivateKeyPEM) {
 		t.Fatal("the other instance did not deliver the staged key")
 	}
-	if status := trk35HandleDistributionAck(t, second, identity, trk35DistributionAck(page.Messages[0])); status != http.StatusNoContent {
+	if status := trk35HandleDistributionAck(t, second, identity, trk35DistributionAck(staged)); status != http.StatusNoContent {
 		t.Fatalf("ack on the other instance = %d", status)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := first.wait(ctx, distributionKey("stage", request)); err != nil {
 		t.Fatalf("the staging instance did not see the other instance's ack: %v", err)
+	}
+
+	// The edge refuses the activation, because it does not hold the certificate after all: the next try must send the
+	// certificate again. The finished stage stood for an hour, and every try only asked for the same activation.
+	if _, err := first.enqueue(ctx, "activate", request); err != nil {
+		t.Fatal(err)
+	}
+	refusal := trk35DistributionAck(pullOne())
+	refusal.Status, refusal.Code = "failed", "generation_conflict"
+	if status := trk35HandleDistributionAck(t, second, identity, refusal); refusal.Action != "activate" || status != http.StatusNoContent {
+		t.Fatalf("refused %q = %d", refusal.Action, status)
+	}
+	if _, err := first.enqueue(ctx, "stage", request); err != nil {
+		t.Fatal(err)
+	}
+	again := pullOne()
+	if again.Action != "stage" || !bytes.Equal(again.PrivateKeyPEM, request.Bundle.PrivateKeyPEM) {
+		t.Fatalf("after a refused activation the edge got %q, want the certificate again", again.Action)
+	}
+	if status := trk35HandleDistributionAck(t, second, identity, trk35DistributionAck(again)); status != http.StatusNoContent {
+		t.Fatalf("ack of the certificate sent again = %d", status)
 	}
 }
 

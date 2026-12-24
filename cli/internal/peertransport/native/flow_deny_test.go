@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
 
-const flowTestBinding = `{"schema":"paperboat.native-private-target/v1","resource_kind":"tunnel","resource_id":"tunnel_1","resource_generation":1,"route_id":"route_1","route_generation":1,"target_generation":1,"owner_endpoint_id":"machine_1","protocol":"tcp","target_scheme":"tcp","target_address":"127.0.0.1:5432","expires_at":"2030-01-01T00:00:00Z"}`
+const flowTestBinding = `{"schema":"paperboat.native-private-target/v1","resource_kind":"machine_service","resource_id":"machine_1","resource_generation":1,"route_id":"tcp:5432","route_generation":1,"target_generation":1,"owner_endpoint_id":"machine_1","protocol":"tcp","target_scheme":"tcp","target_address":"127.0.0.1:5432","expires_at":"2030-01-01T00:00:00Z","user_id":"user_1","cli_client_session_id":"cli_1","access_session_id":"access_1","installation_generation":1,"boot_id":"boot_1","policy_generation":1,"announcement_generation":1}`
 
 // admitDenied runs one stream with the given raw header through Admit and returns every flow-log refusal it recorded.
 func admitDenied(t *testing.T, raw []byte, authorize func(context.Context, streamauth.Header) (string, error)) []DeniedStream {
@@ -94,14 +95,14 @@ func TestAdmitRecordsOneTypedDenialPerRefusedStream(t *testing.T) {
 
 // A target is logged only when it decodes as a valid binding for its consumer; free-form text never reaches the log.
 func TestFlowTargetDecodesShapeAndProtocol(t *testing.T) {
-	httpBinding := `{"schema":"paperboat.native-private-target/v1","resource_kind":"preview","resource_id":"preview_1","resource_generation":1,"route_id":"route_1","route_generation":1,"target_generation":1,"owner_endpoint_id":"machine_1","protocol":"http","target_scheme":"http","target_address":"127.0.0.1:3000","expires_at":"2000-01-01T00:00:00Z"}`
+	expired := strings.Replace(flowTestBinding, "2030-", "2000-", 1)
 	for _, tc := range []struct {
 		header streamauth.Header
 		want   string
 	}{
 		{streamauth.Header{Consumer: "private_tcp", Target: flowTestBinding}, "5432"},
-		{streamauth.Header{Consumer: "private_http", Target: httpBinding}, "route_1"}, // expired still names its route
-		{streamauth.Header{Consumer: "private_http", Target: flowTestBinding}, ""},    // a tcp binding on an http stream
+		{streamauth.Header{Consumer: "private_tcp", Target: expired}, "5432"},     // expired still names its port
+		{streamauth.Header{Consumer: "private_udp", Target: flowTestBinding}, ""}, // a tcp binding on a udp stream
 		{streamauth.Header{Consumer: "private_tcp", Target: `{"route_id":"` + string(make([]byte, 300)) + `"}`}, ""},
 		{streamauth.Header{Consumer: "ssh", LoginUser: "deploy"}, "deploy"},
 		{streamauth.Header{Consumer: "terminal", Target: flowTestBinding}, ""},

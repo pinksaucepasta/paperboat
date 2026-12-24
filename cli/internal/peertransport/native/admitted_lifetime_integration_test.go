@@ -90,11 +90,11 @@ func testAdmittedNativeLifetime(t *testing.T, personal bool) {
 	for _, authority := range []*tailnet.Authority{ca, sa} {
 		waitNativeScopeRefs(t, authority, 1)
 	}
-	paths := []struct{ consumer, capability string }{{"terminal", "terminal"}, {"exec", "exec"}, {"ssh", "managed_ssh"}, {"file_transfer", "file_transfer"}, {"private_tcp", "private_access"}, {"private_http", "private_access"}, {"config_compare", "config_compare"}, {"inspector", "inspector"}}
+	paths := []struct{ consumer, capability string }{{"terminal", "terminal"}, {"exec", "exec"}, {"ssh", "managed_ssh"}, {"file_transfer", "file_transfer"}, {"private_tcp", "private_access"}, {"config_compare", "config_compare"}, {"inspector", "inspector"}}
 	streams := make([]net.Conn, len(paths))
 	for i, p := range paths {
 		h, e := streamauth.New("operation_"+p.consumer, p.consumer, "stream_"+p.consumer, "credential", time.Unix(expires, 0), 1<<20)
-		if p.consumer == "private_tcp" || p.consumer == "private_http" || p.consumer == "inspector" {
+		if p.consumer == "private_tcp" || p.consumer == "inspector" {
 			h, e = streamauth.NewNativePrivate("operation_"+p.consumer, p.consumer, "stream_"+p.consumer, "credential", time.Unix(expires, 0), 1<<20, []byte(`{}`))
 		}
 		if e != nil {

@@ -44,7 +44,7 @@ func dialSNI(t *testing.T, address, host string) {
 }
 
 func TestHTTPSNameWithoutLocalCarrierIsForwardedToHolder(t *testing.T) {
-	const host = "mild-icy-summit.preview.test"
+	const host = "mild-icy-summit.tunnel.test"
 	holder, _, holderTLS := httpDecisionNode(t, host, true)
 	forwarder, raw, forwarderTLS := httpDecisionNode(t, host, false)
 	dir := &directory{t: t, holders: map[string][]*tcpNode{host: {holder}}}
@@ -66,7 +66,7 @@ func TestHTTPSNameWithoutLocalCarrierIsForwardedToHolder(t *testing.T) {
 }
 
 func TestHTTPSNameWithoutLocalCarrierOrHolderIsServedHere(t *testing.T) {
-	const host = "mild-icy-summit.preview.test"
+	const host = "mild-icy-summit.tunnel.test"
 	forwarder, raw, forwarderTLS := httpDecisionNode(t, host, false)
 	dir := &directory{t: t, holders: map[string][]*tcpNode{}}
 	forwarder.p.SetForwarding(ForwardHooks{Forwarder: dir})
@@ -90,7 +90,7 @@ func TestHTTPSNameWithoutLocalCarrierOrHolderIsServedHere(t *testing.T) {
 
 // A node whose carrier left refuses a forwarded visitor before the ack, so the forwarder tries the live holder.
 func TestHTTPSNameWithoutLocalCarrierIsNotAdmittedForForwarding(t *testing.T) {
-	const host = "mild-icy-summit.preview.test"
+	const host = "mild-icy-summit.tunnel.test"
 	stale, _, staleTLS := httpDecisionNode(t, host, false)
 	live, _, liveTLS := httpDecisionNode(t, host, true)
 	_, _ = stale, live

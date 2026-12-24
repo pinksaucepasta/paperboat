@@ -6,5 +6,7 @@ WHERE (state<>'verified' OR desired_addresses<>'[]'::jsonb OR provider_records<>
  AND owner_id NOT LIKE 'selfhost_node:%' -- paired nodes' own names are published by selfhost.NodeNames
  AND owner_id NOT LIKE 'selfhost_node_tunnel:%' -- and their carrier-tunnel names
  AND owner_id NOT LIKE 'edge_wildcard:%' -- the managed wildcard names are published by the app's edge wildcard sync
+ AND owner_id NOT LIKE 'tunnel_region:%' -- the regions of TCP and UDP tunnels are published by selfhost.NodeNames
+ AND owner_id NOT LIKE 'installation_part:%' -- and so are the names of the installation's own parts
  AND owner_id > sqlc.arg(after_id)::text
 GROUP BY owner_id ORDER BY owner_id LIMIT sqlc.arg(batch_size);

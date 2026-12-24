@@ -19,10 +19,10 @@ const (
 	terminalOrphanBound = 2 * time.Minute
 	terminalOrphanBatch = 32
 	// terminalReprobeAfter is how long the host's last answer about a live session stands on an online machine
-	// before the sweep asks again. It is also what re-checks every session of a machine that was offline and came
-	// back: their last answer is older than this, so the next sweep asks the host (Kubernetes-style level-triggered
-	// reconcile; the host is the source of truth).
-	terminalReprobeAfter = 15 * time.Minute
+	// before the sweep asks again. A session its host no longer lists is asked about at the next sweep: the report that
+	// leaves it out ends its last answer (RecordTerminalStates). The host is the source of truth (Kubernetes-style
+	// level-triggered reconcile).
+	terminalReprobeAfter = terminalReportFresh
 	// terminalUnreachableAfter closes a live session the host has not confirmed for this long (the machine never
 	// came back); it matches the closed-record retention, so the row is then removed 30 days later.
 	terminalUnreachableAfter = 30 * 24 * time.Hour

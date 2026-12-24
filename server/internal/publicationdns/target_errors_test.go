@@ -9,7 +9,7 @@ import (
 
 func TestTargetParseFailureKeepsCauseBehindStaticText(t *testing.T) {
 	const privateCanary = "PUBLICATION_URL_PRIVATE_CANARY"
-	endpoint := "https://operator:" + privateCanary + "@bad host.example/preview"
+	endpoint := "https://operator:" + privateCanary + "@bad host.example/tunnel"
 	_, err := Target(endpoint, "")
 	if err == nil {
 		t.Fatal("malformed endpoint was accepted")

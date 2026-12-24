@@ -29,10 +29,6 @@ type DistributionMessage struct {
 	DomainID              string    `json:"domain_id"`
 	TargetKind            string    `json:"target_kind"`
 	RouteID               string    `json:"route_id"`
-	PreviewID             string    `json:"preview_id"`
-	PreviewGeneration     uint64    `json:"preview_generation"`
-	PreviewState          string    `json:"preview_state"`
-	PreviewExpiresAt      time.Time `json:"preview_expires_at"`
 	Hostname              string    `json:"hostname"`
 	OnDemandLeaf          bool      `json:"on_demand_leaf"`
 	DomainGeneration      uint64    `json:"domain_generation"`
@@ -56,27 +52,23 @@ type DistributionMessage struct {
 
 // DistributionAck is the edge's answer after it has acted on a message.
 type DistributionAck struct {
-	Version               int       `json:"version"`
-	Action                string    `json:"action"`
-	CertificateID         string    `json:"certificate_id"`
-	AccountID             string    `json:"account_id"`
-	TunnelID              string    `json:"tunnel_id"`
-	DomainID              string    `json:"domain_id"`
-	TargetKind            string    `json:"target_kind"`
-	RouteID               string    `json:"route_id"`
-	PreviewID             string    `json:"preview_id"`
-	PreviewGeneration     uint64    `json:"preview_generation"`
-	PreviewState          string    `json:"preview_state"`
-	PreviewExpiresAt      time.Time `json:"preview_expires_at"`
-	Hostname              string    `json:"hostname"`
-	DomainGeneration      uint64    `json:"domain_generation"`
-	CertificateGeneration uint64    `json:"certificate_generation"`
-	EdgeNodeID            string    `json:"edge_node_id"`
-	EdgeProcessEpoch      string    `json:"edge_process_epoch"`
-	AssignmentGeneration  uint64    `json:"assignment_generation"`
-	Fingerprint           string    `json:"fingerprint"`
-	Status                string    `json:"status"`
-	Code                  string    `json:"code,omitempty"`
+	Version               int    `json:"version"`
+	Action                string `json:"action"`
+	CertificateID         string `json:"certificate_id"`
+	AccountID             string `json:"account_id"`
+	TunnelID              string `json:"tunnel_id"`
+	DomainID              string `json:"domain_id"`
+	TargetKind            string `json:"target_kind"`
+	RouteID               string `json:"route_id"`
+	Hostname              string `json:"hostname"`
+	DomainGeneration      uint64 `json:"domain_generation"`
+	CertificateGeneration uint64 `json:"certificate_generation"`
+	EdgeNodeID            string `json:"edge_node_id"`
+	EdgeProcessEpoch      string `json:"edge_process_epoch"`
+	AssignmentGeneration  uint64 `json:"assignment_generation"`
+	Fingerprint           string `json:"fingerprint"`
+	Status                string `json:"status"`
+	Code                  string `json:"code,omitempty"`
 }
 
 type DistributionPull struct {

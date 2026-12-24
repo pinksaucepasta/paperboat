@@ -27,7 +27,12 @@ export function Email({
   // overflow clipping that `truncate` adds.
   // Monospace, so random letters take the same room whichever they are.
   const blurred = <span className="font-mono text-[0.9em] blur-[3px] group-hover/email:blur-[2px]">{standIn}</span>
-  if (!revealable) return <span className={cn("select-none", className)}>{blurred}</span>
+  // Cut without an ellipsis, which would stand sharp beside the blur. tailwind-merge drops a `truncate` given by the
+  // caller when `text-clip` follows it, so its other two parts are named.
+  if (!revealable)
+    return (
+      <span className={cn("select-none", className, "overflow-hidden text-clip whitespace-nowrap")}>{blurred}</span>
+    )
   return (
     <button
       type="button"

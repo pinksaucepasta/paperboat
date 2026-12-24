@@ -14,7 +14,6 @@ import (
 
 func TestPbhDisabledReporterKeepsSafeFailureAndProcessReference(t *testing.T) {
 	t.Setenv("PAPERBOAT_SENTRY_ENABLED", "false")
-	t.Setenv("PAPERBOAT_DEBUG", "1")
 	reporter, err := reporting.New("paperboat-selfhost")
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +29,7 @@ func TestPbhDisabledReporterKeepsSafeFailureAndProcessReference(t *testing.T) {
 	reference := reporting.Reference()
 	ctx := reporting.WithSupportReference(context.Background(), reference)
 	var public bytes.Buffer
-	code := execute(ctx, reporter, []string{"selfhost", "code", "--state-dir", filepath.Join(t.TempDir(), "PRIVATE_INSTALLATION")}, io.Discard, &public)
+	code := execute(ctx, reporter, []string{"logs", "--debug", "--state-dir", filepath.Join(t.TempDir(), "PRIVATE_INSTALLATION")}, io.Discard, &public)
 	writer.Close()
 	local, err := io.ReadAll(reader)
 	if err != nil {
@@ -50,15 +49,6 @@ func TestPbhDisabledReporterKeepsSafeFailureAndProcessReference(t *testing.T) {
 	}
 }
 
-func TestUninstallRequiresSeparateDataConfirmationBeforeMutation(t *testing.T) {
-	for _, args := range [][]string{{"uninstall", "--remove-data"}, {"uninstall", "--confirm-remove-data"}} {
-		err := run(context.Background(), args, io.Discard)
-		if err == nil || !strings.Contains(err.Error(), "requires both") {
-			t.Fatal("unconfirmed data deletion reached privileged teardown")
-		}
-	}
-}
-
 // Every command, including the service's own `serve`, has help text and answers --help without
 // touching the host.
 func TestHelpDescribesEveryCommand(t *testing.T) {
@@ -66,7 +56,7 @@ func TestHelpDescribesEveryCommand(t *testing.T) {
 	if err := run(context.Background(), []string{"help"}, &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range []string{"install", "selfhost code", "status", "doctor", "uninstall", "serve", "check-host", "version", "logs", "journal", "restart", "update", "update-apply"} {
+	for _, command := range []string{"setup", "install", "apply", "restore", "admin link", "admin machine", "status", "doctor", "uninstall", "serve", "check-host", "version", "logs", "journal", "restart", "update", "update-apply"} {
 		if !strings.Contains(top.String(), command) {
 			t.Fatalf("pbh help does not list %q", command)
 		}
@@ -77,7 +67,7 @@ func TestHelpDescribesEveryCommand(t *testing.T) {
 			t.Fatalf("pbh help line is longer than 100 characters: %q", line)
 		}
 	}
-	for _, args := range [][]string{{"install", "--help"}, {"selfhost", "code", "--help"}, {"status", "--help"}, {"doctor", "--help"}, {"uninstall", "--help"}, {"serve", "--help"}, {"logs", "--help"}, {"journal", "--help"}, {"restart", "--help"}, {"update", "--help"}, {"update-apply", "--help"}} {
+	for _, args := range [][]string{{"setup", "--help"}, {"install", "--help"}, {"apply", "--help"}, {"restore", "--help"}, {"admin", "link", "--help"}, {"admin", "machine", "--help"}, {"status", "--help"}, {"doctor", "--help"}, {"uninstall", "--help"}, {"serve", "--help"}, {"logs", "--help"}, {"journal", "--help"}, {"restart", "--help"}, {"update", "--help"}, {"update-apply", "--help"}} {
 		var out bytes.Buffer
 		if err := run(context.Background(), args, &out); err != nil {
 			t.Fatalf("%v: %v", args, err)

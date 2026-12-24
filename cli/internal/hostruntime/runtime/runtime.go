@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"strings"
 	"sync"
 	"time"
+
+	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -557,7 +558,7 @@ func componentDimension(capability string) typedhealth.Dimension {
 		return typedhealth.DimensionConfig
 	case normalized == "route" || strings.Contains(normalized, "route"):
 		return typedhealth.DimensionRoute
-	case normalized == "origin" || strings.Contains(normalized, "origin") || normalized == "target" || strings.Contains(normalized, "preview") || strings.Contains(normalized, "serve"):
+	case normalized == "origin" || strings.Contains(normalized, "origin") || normalized == "target" || strings.Contains(normalized, "lease") || strings.Contains(normalized, "serve"):
 		return typedhealth.DimensionOrigin
 	case normalized == "dns" || strings.Contains(normalized, "dns"):
 		return typedhealth.DimensionDNS
@@ -590,8 +591,8 @@ func metricComponent(capability string) string {
 		return "session"
 	case strings.Contains(normalized, "upload") || strings.Contains(normalized, "transfer"):
 		return "upload"
-	case strings.Contains(normalized, "preview") || strings.Contains(normalized, "target") || strings.Contains(normalized, "serve"):
-		return "preview"
+	case strings.Contains(normalized, "lease") || strings.Contains(normalized, "target") || strings.Contains(normalized, "serve"):
+		return "tunnel"
 	case strings.Contains(normalized, "connector") || strings.Contains(normalized, "edge") || strings.Contains(normalized, "transport") || strings.Contains(normalized, "tunnel") || strings.Contains(normalized, "peer"):
 		return "connector"
 	case strings.Contains(normalized, "update"):

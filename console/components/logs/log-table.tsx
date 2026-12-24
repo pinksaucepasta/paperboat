@@ -4,9 +4,10 @@ import { ClockCounterClockwiseIcon } from "@phosphor-icons/react"
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query"
 import { TableRowsSkeleton, type SkeletonColumn } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/sheet"
+import { ListHead, ListTable } from "@/components/list-table"
 
 export type LogQuery<Page> = UseInfiniteQueryResult<InfiniteData<Page, unknown>>
 
@@ -56,23 +57,21 @@ export function LogTable<Page>({
     )
   return (
     <div className="flex flex-col">
-      <table className="w-full table-fixed text-sm">
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-            {shown.map((column) => (
-              <th key={column.title} className={column.className}>
-                {column.info ? (
-                  <span className="inline-flex items-center gap-1">
-                    <span className="trim-cap">{column.title}</span>
-                    {column.info}
-                  </span>
-                ) : (
-                  column.title
-                )}
-              </th>
-            ))}
-          </tr>
-        </thead>
+      <ListTable>
+        <ListHead>
+          {shown.map((column) => (
+            <th key={column.title} className={column.className}>
+              {column.info ? (
+                <span className="inline-flex items-center gap-1">
+                  <span className="trim-cap">{column.title}</span>
+                  {column.info}
+                </span>
+              ) : (
+                column.title
+              )}
+            </th>
+          ))}
+        </ListHead>
         {query.isPending ? (
           <tbody>
             <TableRowsSkeleton
@@ -93,7 +92,7 @@ export function LogTable<Page>({
             )}
           </tbody>
         )}
-      </table>
+      </ListTable>
       {query.hasNextPage && (
         <Button
           variant="secondary"
@@ -132,7 +131,7 @@ export function LogDrawer({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className="gap-0 overflow-y-auto text-sm sm:max-w-md"
+        className="gap-0 overflow-y-auto text-sm data-[side=right]:w-full sm:max-w-md"
         data-log-drawer
         finalFocus={() =>
           document.querySelector<HTMLElement>(`[data-log-row="${CSS.escape(rowId)}"] button`) ?? undefined

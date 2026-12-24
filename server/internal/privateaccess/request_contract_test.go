@@ -8,9 +8,9 @@ import (
 
 func goldenRequest() Request {
 	return Request{
-		AccountID: "acct_1", ResourceKind: ResourcePreview, ResourceID: "prv_1", RouteID: "route_1", Audience: "paperboat-preview-http",
+		AccountID: "acct_1", ResourceKind: ResourceTunnel, ResourceID: "tunnel_1", RouteID: "tunnel_1", Audience: "paperboat-tunnel-http",
 		MachineID: "machine_1", SessionID: "session_1", InstallationGeneration: 1, ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC),
-		Nonce: "nonce_1", OperationID: "op_1", CarrierSessionID: "carrier_1", RouteGeneration: 2, ProcessGeneration: 3, ConfigGeneration: 4,
+		Nonce: "nonce_1", ConnectorID: "connector_1", CarrierSessionID: "carrier_1", RouteGeneration: 2, ProcessGeneration: 3, ConfigGeneration: 4,
 		SessionGeneration: 5, AssignmentGeneration: 6, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001", Protocol: ProtocolHTTP,
 		Method: "GET", Host: "app.example.test", Path: "/x", IdempotencyKey: "idem_1", RequestID: "req_1", CorrelationID: "cor_1",
 	}
@@ -20,7 +20,7 @@ func goldenRequest() Request {
 // struct does. The constant is sha256 of the JSON document spelled out independently of Go's encoder.
 func TestRequestHashIsByteStable(t *testing.T) {
 	got, err := requestHash(goldenRequest())
-	if err != nil || got != "46bdb986074c46a3a3691fde4acbfca6c88bda6aa591fd511fff964193b9e1f4" {
+	if err != nil || got != "e69c310739c8e1f05fac7d90d7555c362d1affff026ef293d75424556d530c74" {
 		t.Fatalf("request hash = %q, %v", got, err)
 	}
 }
@@ -35,8 +35,7 @@ func TestRequestUsesTheCarrierIdentifierFence(t *testing.T) {
 		"idempotency key over 128 bytes": func(r *Request) { r.IdempotencyKey = strings.Repeat("k", 129) },
 		"idempotency key with slash":     func(r *Request) { r.IdempotencyKey = "a/b" },
 		"request id under 3 bytes":       func(r *Request) { r.RequestID = "ab" },
-		"preview without operation id":   func(r *Request) { r.OperationID = "" },
-		"preview with connector id":      func(r *Request) { r.ConnectorID = "connector_1" },
+		"tunnel without connector id":    func(r *Request) { r.ConnectorID = "" },
 	} {
 		r := goldenRequest()
 		mutate(&r)

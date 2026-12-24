@@ -1,10 +1,39 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { STATE_WORD, ago, byMonth, dayLines, duration, incidentsOn, kindOf, lastDays, overall, shownState, type Component, type Incident, type Payload } from "../src/scripts/model.ts"
+import {
+  STATE_WORD,
+  ago,
+  byMonth,
+  dayLines,
+  duration,
+  incidentsOn,
+  kindOf,
+  lastDays,
+  overall,
+  shownState,
+  type Component,
+  type Incident,
+  type Payload,
+} from "../src/scripts/model.ts"
 
 const NOW = Date.UTC(2026, 10, 18, 12, 0, 0)
-const comp = (state: Component["state"]): Component => ({ id: "api", name: "API", note: "", state, since: 0, units: [], days: [], uptime: null })
-const payload = (components: Component[], over: Partial<Payload> = {}): Payload => ({ now: NOW, at: NOW - 30_000, delayed: false, public: { components, incidents: [], maintenance: [] }, ...over })
+const comp = (state: Component["state"]): Component => ({
+  id: "api",
+  name: "API",
+  note: "",
+  state,
+  since: 0,
+  units: [],
+  days: [],
+  uptime: null,
+})
+const payload = (components: Component[], over: Partial<Payload> = {}): Payload => ({
+  now: NOW,
+  at: NOW - 30_000,
+  delayed: false,
+  public: { components, incidents: [], maintenance: [] },
+  ...over,
+})
 
 test("the banner is never green without data", () => {
   assert.equal(overall(null), "unavailable")
@@ -16,9 +45,21 @@ test("the banner is never green without data", () => {
   assert.equal(overall(payload([comp("operational")])), "operational")
 })
 
-test("a declared open incident over green checks is not \"all operational\"", () => {
+test('a declared open incident over green checks is not "all operational"', () => {
   const p = payload([comp("operational")])
-  p.public!.incidents = [{ id: "i", title: "t", status: "monitoring", components: ["api"], created: 0, updated: 0, resolved: null, impact: "minor", updates: [] }]
+  p.public!.incidents = [
+    {
+      id: "i",
+      title: "t",
+      status: "monitoring",
+      components: ["api"],
+      created: 0,
+      updated: 0,
+      resolved: null,
+      impact: "minor",
+      updates: [],
+    },
+  ]
   assert.equal(overall(p), "incident")
   p.public!.incidents[0].status = "resolved"
   assert.equal(overall(p), "operational")
@@ -43,10 +84,24 @@ test("lastDays always yields 90 days ending today and fills gaps with empty days
 test("day tooltips say what happened and never imply a clean day without data", () => {
   assert.deepEqual(dayLines({ day: "d", up: 0, degraded: 0, down: 0, delayed: 0 }), ["No data for this day"])
   assert.deepEqual(dayLines({ day: "d", up: 1440, degraded: 0, down: 0, delayed: 0 }), ["No downtime recorded"])
-  assert.deepEqual(dayLines({ day: "d", up: 1400, degraded: 12, down: 20, delayed: 8 }), ["20 min major outage", "12 min degraded", "8 min not measured"])
+  assert.deepEqual(dayLines({ day: "d", up: 1400, degraded: 12, down: 20, delayed: 8 }), [
+    "20 min major outage",
+    "12 min degraded",
+    "8 min not measured",
+  ])
 })
 
-const inc = (id: string, created: number, resolved: number | null, components = ["api"]): Incident => ({ id, title: id, status: resolved ? "resolved" : "investigating", components, created, updated: created, resolved, impact: "minor", updates: [] })
+const inc = (id: string, created: number, resolved: number | null, components = ["api"]): Incident => ({
+  id,
+  title: id,
+  status: resolved ? "resolved" : "investigating",
+  components,
+  created,
+  updated: created,
+  resolved,
+  impact: "minor",
+  updates: [],
+})
 
 test("incidents on a day: spans midnight, open incidents run to now, other components excluded", () => {
   const a = inc("a", Date.UTC(2026, 10, 16, 23, 0), Date.UTC(2026, 10, 17, 1, 0))
@@ -60,8 +115,18 @@ test("incidents on a day: spans midnight, open incidents run to now, other compo
 })
 
 test("incidents group by month, newest first", () => {
-  const g = byMonth([inc("x", Date.UTC(2026, 9, 5), 1), inc("y", Date.UTC(2026, 10, 2), 1), inc("z", Date.UTC(2026, 10, 9), 1)])
-  assert.deepEqual(g.map((m) => [m.month, m.items.map((i) => i.id)]), [["2026-11", ["z", "y"]], ["2026-10", ["x"]]])
+  const g = byMonth([
+    inc("x", Date.UTC(2026, 9, 5), 1),
+    inc("y", Date.UTC(2026, 10, 2), 1),
+    inc("z", Date.UTC(2026, 10, 9), 1),
+  ])
+  assert.deepEqual(
+    g.map((m) => [m.month, m.items.map((i) => i.id)]),
+    [
+      ["2026-11", ["z", "y"]],
+      ["2026-10", ["x"]],
+    ],
+  )
 })
 
 test("durations read naturally", () => {

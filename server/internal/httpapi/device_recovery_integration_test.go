@@ -126,14 +126,6 @@ func TestDeviceCancelBeforeAndAfterConsumption(t *testing.T) {
 		})
 	}
 }
-func TestInteractiveEnrollmentTokenEndpointRemoved(t *testing.T) {
-	_, router := newAuthIntegrationRouter(t)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/auth/enrollment/token", bytes.NewBufferString(`{}`)))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("retired enrollment endpoint status=%d", rec.Code)
-	}
-}
 
 func TestDeviceCancelConcurrentWithTokenConsumption(t *testing.T) {
 	store, router := newAuthIntegrationRouter(t)

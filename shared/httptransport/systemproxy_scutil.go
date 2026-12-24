@@ -102,13 +102,13 @@ func withGeneration(result ProxySnapshot) ProxySnapshot {
 	return result
 }
 
-// Paperboat's own machine guard serves one PAC on loopback for private previews (cli/internal/machineguard
-// PreviewPACPort and previewPACPath, kept equal by TestPreviewPACMatchesTheGuard); it must never make pb refuse its
+// Paperboat's own machine guard serves one PAC on loopback for private temporary tunnels (cli/internal/machineguard
+// LeasePACPort and leasePACPath, kept equal by TestLeasePACMatchesTheGuard); it must never make pb refuse its
 // own traffic. Any other PAC, loopback or not, is the user's: a company's local proxy agent
 // may serve its PAC from this computer.
 const (
-	PreviewPACPort = 17391
-	PreviewPACPath = "/proxy.pac"
+	LeasePACPort = 17391
+	LeasePACPath = "/proxy.pac"
 )
 
 // hostdPACPath is the revisioned PAC path of a user's own proxy (Linux, Windows): "/proxy-" and a SHA-256, on any port.
@@ -121,7 +121,7 @@ func IsOwnPAC(raw string) bool {
 	if err != nil || u.Hostname() != "127.0.0.1" || *u != (url.URL{Scheme: "http", Host: u.Host, Path: u.Path}) {
 		return false
 	}
-	return u.Port() == strconv.Itoa(PreviewPACPort) && u.Path == PreviewPACPath || u.Port() != "" && hostdPACPath.MatchString(u.Path)
+	return u.Port() == strconv.Itoa(LeasePACPort) && u.Path == LeasePACPath || u.Port() != "" && hostdPACPath.MatchString(u.Path)
 }
 
 func normalizeNativeExceptions(value string) string {

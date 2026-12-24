@@ -101,3 +101,33 @@ func TestWriteRejectsSymlinkAndWrongOwner(t *testing.T) {
 		t.Fatalf("target changed: %q", data)
 	}
 }
+
+func TestVolatileWriteReplacesTheFileAndLeavesNothingElse(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "state.json")
+	for _, content := range []string{"first", "second"} {
+		if err := Write(path, []byte(content), Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		data, _ := os.ReadFile(path)
+		if err != nil || string(data) != content || info.Mode().Perm() != 0o600 {
+			t.Fatalf("%q %v %v", data, info, err)
+		}
+		if err := errors.Join(Flush(path), Flush(filepath.Join(directory, "gone"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(directory, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(directory, 0o700)
+	if os.Geteuid() != 0 {
+		if err := Write(path, []byte("third"), Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err == nil {
+			t.Fatal("a write into a read-only directory succeeded")
+		}
+	}
+	if entries, err := os.ReadDir(directory); err != nil || len(entries) != 1 {
+		t.Fatalf("left %v %v", entries, err)
+	}
+}

@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 )
 
 // WriteIngressDecision precedes application bytes on every replacement edge
@@ -77,8 +79,6 @@ const (
 	// so both edges logged a control failure) and a slow answer beats a counted failure. The edge keeps serving the
 	// last decisions meanwhile.
 	IngressFetchTimeout = 10 * time.Second
-	TunnelEphemeral     = "ephemeral"
-	TunnelDurable       = "durable"
 )
 
 var ErrIngressDenied = errors.New("connector ingress authority denied")
@@ -108,13 +108,11 @@ type IngressBlock struct {
 	Legal    bool   `json:"legal,omitempty"`
 }
 
-// IngressOffline names the hostname of an active foreground preview whose owner machine is offline or
-// asleep. Its lease persists and it comes back on the same URL, so the edge answers a request for it with the
-// "machine offline" page (503) instead of a 404. Tunnel marks an active tunnel whose machine stopped serving it: it
-// gets the 502 upstream_unavailable page on every edge, never a 404 or "starting". It grants no authority.
+// IngressOffline names a hostname of an active tunnel whose machine is offline or stopped serving it. It comes back on
+// the same URL, so every edge answers a request for it with the "machine offline" page (503), never a 404 or
+// "starting". It grants no authority.
 type IngressOffline struct {
 	Hostname string `json:"hostname"`
-	Tunnel   bool   `json:"tunnel,omitempty"`
 }
 
 // IngressUnavailable names a hostname whose decision the server withheld for its own failure (the route's usage
@@ -155,14 +153,12 @@ func (ingressReadFailure) Error() string { return ErrIngressDenied.Error() }
 
 func (e ingressReadFailure) Unwrap() []error { return []error{ErrIngressDenied, e.cause} }
 
-// IngressBinding is the single v1 tunnel route/target identity shared by both
-// lifecycle modes. It is issued by the server, never inferred from reachability
+// IngressBinding is the single v1 tunnel route/target identity. It is issued by the server, never inferred from reachability
 // or public request headers. Native private HTTP uses the same independently revalidated edge bindings.
 type IngressBinding struct {
 	EnvironmentID           string `json:"environment_id"`
 	AccountID               string `json:"account_id"`
 	TunnelID                string `json:"tunnel_id"`
-	Lifecycle               string `json:"lifecycle"`
 	ResourceGeneration      uint64 `json:"resource_generation"`
 	RouteID                 string `json:"route_id"`
 	RouteGeneration         uint64 `json:"route_generation"`
@@ -186,7 +182,18 @@ type IngressBinding struct {
 	PublicationGeneration   uint64 `json:"publication_generation"`
 	ListenerID              string `json:"listener_id"`
 	PublicPort              uint16 `json:"public_port"`
-	IdleTimeoutMS           int32  `json:"idle_timeout_ms,omitempty"` // udp: how long a silent client keeps its flow
+	// Entry names the region whose edges listen on PublicPort (nodemesh.EntryPort).
+	Entry         string `json:"entry,omitempty"`
+	IdleTimeoutMS int32  `json:"idle_timeout_ms,omitempty"` // udp: how long a silent client keeps its flow
+}
+
+// HTTPOriginScheme reports whether an http route may have this origin: a web server, a Unix socket, or one Inbox file.
+func HTTPOriginScheme(scheme string) bool {
+	switch scheme {
+	case "http", "https", "h2c", "unix", "file":
+		return true
+	}
+	return false
 }
 
 func (b IngressBinding) Validate() error {
@@ -195,7 +202,7 @@ func (b IngressBinding) Validate() error {
 			return ErrIngressDenied
 		}
 	}
-	if (b.Lifecycle != TunnelEphemeral && b.Lifecycle != TunnelDurable) || b.ConnectionMethod != "edge" ||
+	if b.ConnectionMethod != "edge" ||
 		b.ResourceGeneration == 0 || b.RouteGeneration == 0 || b.TargetGeneration == 0 || b.InstallationGeneration == 0 || b.PublicationGeneration == 0 {
 		return ErrIngressDenied
 	}
@@ -225,12 +232,15 @@ func (b IngressBinding) Validate() error {
 	if (b.Protocol == "udp") != (b.OriginScheme == "udp") || (b.Protocol == "udp") != (b.IdleTimeoutMS != 0) || b.IdleTimeoutMS < 0 || b.IdleTimeoutMS > 3_600_000 {
 		return ErrIngressDenied
 	}
+	if b.Entry != "" && (b.Protocol != "tcp" && b.Protocol != "udp" || !nodemesh.ValidEntry(b.Entry)) {
+		return ErrIngressDenied
+	}
 	switch b.Protocol {
 	case "http":
 		if b.ListenerID != "" || b.PublicPort != 0 || !strings.HasPrefix(b.PathPrefix, "/") || strings.ContainsAny(b.PathPrefix, "?#\r\n") {
 			return ErrIngressDenied
 		}
-		if b.OriginScheme != "http" && b.OriginScheme != "https" && b.OriginScheme != "h2c" && b.OriginScheme != "unix" && b.OriginScheme != "file" {
+		if !HTTPOriginScheme(b.OriginScheme) {
 			return ErrIngressDenied
 		}
 	case "tcp", "udp", "tls":
@@ -332,6 +342,9 @@ func (d IngressDecision) Revalidate(authority IngressDecision, open StreamOpen, 
 	return d.authorize(authority, open, edgeNodeID, edgeEpoch, now, true)
 }
 
+// AccessKeyGrantPrefix starts the GrantID of a decision an access key was admitted with.
+const AccessKeyGrantPrefix = "accesskey_"
+
 // SameAccess reports whether next admits exactly what d admits (route, binding, audience, policy, edge, viewer
 // grant) and differs at most in the carrier that serves it: the same machine's successor carrier after a handover,
 // while d's carrier drains its open streams. Never for native authority, whose signature names one carrier session.
@@ -361,7 +374,8 @@ func (d IngressDecision) authorize(authority IngressDecision, open StreamOpen, e
 }
 
 // ValidateNativeAuthorization binds the signed accessor authority to the exact
-// durable publisher assignment. Publisher identity is independently projected.
+// publisher assignment, whose route names the tunnel (the binding's tunnel id is the carrier's). Publisher identity is
+// independently projected.
 func (d IngressDecision) ValidateNativeAuthorization(now time.Time) error {
 	return d.validateNativeAuthorization(now, false)
 }
@@ -377,15 +391,7 @@ func (d IngressDecision) validateNativeAuthorization(now time.Time, admitted boo
 	}
 	q := a.Request
 	b := d.Binding
-	resourceMatches := b.Lifecycle == TunnelDurable && q.ResourceKind == "tunnel" && q.ResourceID == b.TunnelID && q.Audience == "paperboat-tunnel-http"
-	if b.Lifecycle == TunnelEphemeral {
-		resourceMatches = q.ResourceKind == "preview" && q.ResourceID == b.PublicationID && ValidateIdentifier(q.OperationID) == nil && q.Audience == "paperboat-preview-http"
-	}
-	connectorMatches := q.ConnectorID == d.ConnectorID
-	if b.Lifecycle == TunnelEphemeral {
-		connectorMatches = q.ConnectorID == ""
-	}
-	if !resourceMatches || !connectorMatches || b.Audience != "private" || b.Protocol != "http" || q.Protocol != "http" ||
+	if q.ResourceKind != "tunnel" || q.Audience != "paperboat-tunnel-http" || q.ConnectorID != d.ConnectorID || b.Audience != "private" || b.Protocol != "http" || q.Protocol != "http" ||
 		q.AccountID != b.AccountID || q.RouteID != b.RouteID || q.Host != b.Hostname || q.RouteGeneration != b.RouteGeneration ||
 		q.CarrierSessionID != d.SessionID || q.ProcessGeneration != d.ProcessGeneration || q.ConfigGeneration != d.ConfigGeneration || q.AssignmentGeneration != d.AssignmentGeneration ||
 		q.EdgeNodeID != d.EdgeNodeID || q.EdgeProcessEpoch != d.EdgeProcessEpoch || d.PrincipalID != q.MachineID || d.GrantID != q.Nonce || d.GrantGeneration != q.InstallationGeneration || d.MembershipGeneration != 0 || !admitted && d.ExpiresAt.After(q.ExpiresAt) {
@@ -409,7 +415,7 @@ func sameNativeAuthorization(a, b *PrivateAccessOpen) bool {
 // decision id and its issue and expiry times are per-answer values) and returns a version of the
 // whole answer. An edge that sends the version it holds gets only fresh times when nothing else
 // changed (F21-38). Prior art: cloudflared applies remote config only on a version change.
-func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response) string {
+func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response, entry string) string {
 	stable := make([][]byte, len(decisions))
 	order := make([]int, len(decisions))
 	for i, d := range decisions {
@@ -432,7 +438,7 @@ func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, bl
 	sort.Slice(offline, func(a, b int) bool { return offline[a].Hostname < offline[b].Hostname })
 	sort.Slice(unavailable, func(a, b int) bool { return unavailable[a].Hostname < unavailable[b].Hostname })
 	sort.Slice(http01, func(a, b int) bool { return http01[a].Token < http01[b].Token })
-	rest, _ := json.Marshal([]any{throttled, blocked, ipRules, offline, unavailable, http01})
+	rest, _ := json.Marshal([]any{throttled, blocked, ipRules, offline, unavailable, http01, entry})
 	hash.Write(rest)
 	return hex.EncodeToString(hash.Sum(nil))
 }

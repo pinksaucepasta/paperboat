@@ -98,10 +98,11 @@ type Server struct {
 	peerStarts map[key.NodePublic][meowNonceLen]byte
 	// closing ends the background handshakes (awaitRelayOrDirect) when the Server closes; background counts them so
 	// Close returns only after they stopped.
-	closingOnce sync.Once
-	closing     context.Context
-	stopClosing context.CancelFunc
-	background  sync.WaitGroup
+	closingOnce  sync.Once
+	closing      context.Context
+	stopClosing  context.CancelFunc
+	background   sync.WaitGroup
+	backgroundMu sync.Mutex // orders startBackground's count with Close
 	// dropMeowed, when positive, drops that many incoming handshake answers (tests only: a lost relay packet).
 	dropMeowed atomic.Int32
 }
@@ -130,6 +131,18 @@ var probeRetries = []time.Duration{100 * time.Millisecond, 200 * time.Millisecon
 func (s *Server) closingContext() context.Context {
 	s.closingOnce.Do(func() { s.closing, s.stopClosing = context.WithCancel(context.Background()) })
 	return s.closing
+}
+
+// startBackground counts one more background task, which ends with background.Done; false once the Server closes.
+func (s *Server) startBackground() bool {
+	closing := s.closingContext()
+	s.backgroundMu.Lock()
+	defer s.backgroundMu.Unlock()
+	if closing.Err() != nil {
+		return false
+	}
+	s.background.Add(1)
+	return true
 }
 
 // Start installs the explicit identity, allocation and peer policy before networking.
@@ -216,7 +229,7 @@ func (s *Server) Start() error {
 			if s.dropMeowed.Load() > 0 && s.dropMeowed.Add(-1) >= 0 {
 				return true
 			}
-			if nonce, start, ok := meowedNonce(pkt); ok { // pkt is the receiver's buffer: read it before returning
+			if nonce, start, ok := meowedNonce(pkt); ok && nonce != [meowNonceLen]byte{} { // zero: a claim, for the relay (ClaimSessions); pkt is the receiver's buffer: read it before returning
 				go s.meowed(src, regionID, nonce, start)
 			}
 			return true
@@ -229,7 +242,9 @@ func (s *Server) Start() error {
 				// "meowed" is the ack that tells the client it can
 				// start dialing. Disallowed clients get no reply.
 				if lb.onMeow(src, discoPub) {
-					if s.recordPeerStart(src, start) {
+					restarted := s.recordPeerStart(src, start)
+					lb.peerAnsweredAs(src, start)
+					if restarted {
 						lb.forgetPeerPath(src)
 					}
 					// The peer reached us through regionID, so it is a rendezvous both ends hold: answer it there
@@ -412,6 +427,7 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, nonce
 		}
 		restarted := s.notePeerStartLocked(src, start)
 		s.peerReadyMu.Unlock()
+		s.lb.peerAnsweredAs(src, start)
 		if restarted {
 			s.resetRestartedPeer(src)
 		}
@@ -424,6 +440,7 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, nonce
 	w.claimed = true
 	restarted := s.notePeerStartLocked(src, start)
 	s.peerReadyMu.Unlock()
+	s.lb.peerAnsweredAs(src, start)
 	if restarted {
 		s.resetRestartedPeer(src) // before the dial is released, so its first packets handshake at once
 	}
@@ -570,7 +587,7 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 		if !errors.Is(lastSendErr, errRelayConnectBusy) {
 			sent()
 		}
-		if meowFanout(attempt) {
+		if meowFanout(attempt - len(probeRetries) + 1) {
 			// Unanswered where the peer was last known: it may have moved to another relay before its new home
 			// reached us. Ask on every other relay (at most maxRelayRegions); the answer comes back on the peer's
 			// home and is recorded there.
@@ -593,7 +610,12 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 		// whole second: the dial may already be released by a direct answer, and only this handshake's answer tells
 		// a restarted peer's start id before QUIC's 1 s handshake timeout (a test VM q3: a fresh dialer's first send
 		// failed, the answer came 1 s later and the exec lost 1 s).
+		// The first repeats leave as quickly as a probe's: the relay sends one to a crashed peer's new process when the old
+		// one's connection, not timed out yet, stays silent.
 		wait := time.Second
+		if attempt < len(probeRetries) {
+			wait = probeRetries[attempt]
+		}
 		if lastSendErr != nil {
 			wait = relayConnectBackoff
 		}
@@ -689,7 +711,9 @@ func (s *Server) invalidateAuthorizedPeerLocked(peer key.NodePublic) {
 // Close shuts down the server, closing the WireGuard engine and DERP connections.
 func (s *Server) Close() error {
 	s.closingContext()
+	s.backgroundMu.Lock()
 	s.stopClosing() // background handshakes stop sending before the engine goes
+	s.backgroundMu.Unlock()
 	if s.lb == nil {
 		return nil // never started
 	}

@@ -24,7 +24,7 @@ var (
 
 // DurableAdmission is the public, server-issued binding used to admit a
 // connector carrier. It is deliberately separate from ExpectedAdmission:
-// previews are ephemeral owner leases, while one durable connector identity
+// temporary tunnels are ephemeral owner leases, while one durable connector identity
 // may serve many tunnel routes. No bearer, private key, or credential secret
 // is represented here.
 type DurableAdmission struct {
@@ -40,6 +40,13 @@ type DurableAdmission struct {
 	MachineIdentityThumbprint string
 	State                     string
 	ExpiresAt                 time.Time
+	// ServesUntil ends new streams and carriers of a worker that another one of the same machine replaced; zero is no end.
+	ServesUntil time.Time
+}
+
+// serving reports whether the assignment gets new streams.
+func (a DurableAdmission) serving(now time.Time) bool {
+	return (a.State == "staged" || a.State == "active") && (a.ServesUntil.IsZero() || now.Before(a.ServesUntil))
 }
 
 func (a DurableAdmission) Validate(nodeID, processEpoch string, now time.Time) error {
@@ -262,7 +269,7 @@ func (r *DurableAdmissionRegistry) HasIdentity(identity Identity, now time.Time)
 		return false
 	}
 	for _, admission := range entry.byRoute {
-		if admission.State == "staged" || admission.State == "active" {
+		if admission.serving(now) {
 			return true
 		}
 	}
@@ -280,7 +287,7 @@ func (r *DurableAdmissionRegistry) ForIdentity(identity Identity, now time.Time)
 	result := make([]DurableAdmission, 0, len(entry.byRoute))
 	if !r.closed && ok && entry.identity == identity {
 		for _, admission := range entry.byRoute {
-			if admission.State == "staged" || admission.State == "active" {
+			if admission.serving(now) {
 				result = append(result, admission)
 			}
 		}
@@ -308,7 +315,7 @@ func (r *DurableAdmissionRegistry) MachineBinding(identity Identity, now time.Ti
 		return "", "", false
 	}
 	for _, admission := range entry.byRoute {
-		if admission.State == "staged" || admission.State == "active" {
+		if admission.serving(now) {
 			return entry.machineIdentityPublicKey, entry.machineIdentityThumbprint, true
 		}
 	}
@@ -349,7 +356,7 @@ func (r *DurableAdmissionRegistry) PeerBinding(state tls.ConnectionState) (Ident
 		}
 		keyKnown = true
 		for _, admission := range entry.byRoute {
-			if admission.State != "staged" && admission.State != "active" || !admission.ExpiresAt.IsZero() && !admission.ExpiresAt.After(now) {
+			if !admission.serving(now) || !admission.ExpiresAt.IsZero() && !admission.ExpiresAt.After(now) {
 				continue
 			}
 			live = true
@@ -393,10 +400,9 @@ func (r *DurableAdmissionRegistry) AuthorizeStream(ctx context.Context, identity
 	if !ok {
 		return ErrDurableAdmissionMissing
 	}
-	if admission.State != "staged" && admission.State != "active" {
+	if !admission.serving(time.Now()) {
 		return ErrDurableAdmissionMissing
 	}
-
 	return nil
 }
 
@@ -415,7 +421,7 @@ func durableIdentityKey(identity Identity) string {
 	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d", identity.AccountID, identity.HostID, identity.TunnelID, identity.ConnectorID, identity.SessionID, identity.ProcessGeneration, identity.Generation)
 }
 
-// AnyPeerBinding and AnyAuthorizer compose preview and durable authorities
+// AnyPeerBinding and AnyAuthorizer compose tunnel and durable authorities
 // without making either registry understand the other's resource model.
 func AnyPeerBinding(bindings ...PeerBinding) PeerBinding {
 	return func(state tls.ConnectionState) (Identity, error) {

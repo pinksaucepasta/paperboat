@@ -321,9 +321,9 @@ func TestLegacyEdgeRouteJSONProjectsAppliedReadiness(t *testing.T) {
 		EdgeNodeID: sql.NullString{String: "edge_01", Valid: true},
 		Kind:       "runtime_https_wss", PublicHost: "machine.runtime.example.test",
 		TargetHost: "127.0.0.1", TargetPort: 38080,
-		PreviewState: "ready", PreviewReason: "",
+		RouteState: "ready", RouteReason: "",
 	})
-	if got["preview_state"] != "ready" || got["preview_reason"] != "" {
+	if got["route_state"] != "ready" || got["route_reason"] != "" {
 		t.Fatalf("readiness projection = %#v", got)
 	}
 	target, ok := got["target"].(map[string]any)

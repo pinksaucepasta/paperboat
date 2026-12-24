@@ -8,11 +8,11 @@
         "kind": [
           "attachments",
           "connectors",
-          "previews",
           "processes",
           "serves_detached",
           "serves_foreground",
           "sessions",
+          "tunnels",
           "uploads"
         ]
       }
@@ -64,8 +64,8 @@
       "kind": "counter",
       "labels": {
         "kind": [
-          "preview",
-          "runtime"
+          "runtime",
+          "tunnel"
         ],
         "result": [
           "canceled",
@@ -209,11 +209,11 @@
         "component": [
           "auth",
           "connector",
-          "preview",
           "protocol",
           "service",
           "session",
           "storage",
+          "tunnel",
           "update",
           "upload"
         ],
@@ -235,8 +235,8 @@
         "capability": [
           "connector",
           "health",
-          "preview",
           "terminal",
+          "tunnel",
           "update",
           "upload"
         ],
@@ -270,12 +270,12 @@
           "listener_stop",
           "orphan_cleanup",
           "ownership_transfer",
-          "preview_registration",
           "readiness",
           "restart",
           "revoke",
           "selection",
           "source_invalidation",
+          "tunnel_registration",
           "validation"
         ],
         "result": [

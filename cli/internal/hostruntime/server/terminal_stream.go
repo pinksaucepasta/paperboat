@@ -62,17 +62,15 @@ type terminalOutputStream struct {
 	// resumeSecret is handed once to the attach response, never kept by the stream.
 	resumeSecret []byte
 	// recordingID is the recording this stream last told its client about ("" for none), and
-	// pendingRecording a change found by a liveness check, sent before the next output.
-	recordingID      string
-	pendingRecording error
+	// pendingEvent a change found by a liveness check, sent before the next output.
+	recordingID  string
+	pendingEvent error
 }
 
 // participantsInterval bounds how soon a viewer learns that someone joined, left or changed role.
 const participantsInterval = 500 * time.Millisecond
 
-// participantsEvent reports who is attached, the title, the folder and the foreground program when one of them changed
-// since this stream last reported them: viewers learn them from here only, the control plane does not know them. The
-// first call reports the current ones.
+// participantsEvent is changeEvent for a browser's stream, which has no output of its own to look beside.
 func (s *terminalOutputStream) participantsEvent() error {
 	if time.Since(s.participantsCheckedAt) < participantsInterval {
 		return nil
@@ -82,6 +80,13 @@ func (s *terminalOutputStream) participantsEvent() error {
 	if err != nil {
 		return nil
 	}
+	return s.changeEvent(snapshot)
+}
+
+// changeEvent reports a started or stopped recording, else who is attached, the title, the folder and the foreground
+// program when one of them changed since this stream last reported them: viewers learn them from here only, the control
+// plane does not know them. The first call reports the current ones.
+func (s *terminalOutputStream) changeEvent(snapshot session.Snapshot) error {
 	if err := s.recordingEvent(snapshot); err != nil {
 		return err
 	}
@@ -139,6 +144,9 @@ func (d *Dispatcher) OpenStream(ctx context.Context, authorization Authorization
 	}
 	if capability == machinechannel.Capability && outcome.ErrorCode == "" {
 		return d.openMachineStream(authorization, payload, outcome)
+	}
+	if capability == "file-transfer.v1" && outcome.ErrorCode == "" {
+		return d.openBrowserUpload(ctx, authorization, payload)
 	}
 	if capability == "exec.v1" && outcome.ErrorCode == "" {
 		var request execRequest
