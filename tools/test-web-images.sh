@@ -61,7 +61,7 @@ docker run -d --name web-test-db -p 127.0.0.1:5442:5432 -e POSTGRES_PASSWORD=pos
 name=web-test-db
 for _ in $(seq 60); do docker exec web-test-db pg_isready -h 127.0.0.1 -U postgres -d core -q 2>/dev/null && break; sleep 1; done
 console=http://localhost:3100 admin=http://localhost:3200
-server=(--network host --tmpfs /state:mode=1777 -e PAPERBOAT_STATE_DIRECTORY=/state -e PAPERBOAT_ENV=development
+server=(--network host --tmpfs /state:mode=0700 -e PAPERBOAT_STATE_DIRECTORY=/state -e PAPERBOAT_ENV=development
   -e "PAPERBOAT_DATABASE_DSN=postgres://postgres:postgres@127.0.0.1:5442/core?sslmode=disable"
   -e PAPERBOAT_PUBLIC_BASE_URL=http://localhost:8080 -e PAPERBOAT_BROWSER_LOGIN_ORIGIN=$console -e PAPERBOAT_ADMIN_ORIGIN=$admin
   -e PAPERBOAT_OPERATOR_EMAIL=owner@example.test)
