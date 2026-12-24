@@ -203,10 +203,7 @@ func localServer(stateDir, capability string) ([]string, error) {
 	}
 	if capability == "tunnel" {
 		names := c.Hosts()
-		sites, err := AcceptedSites(stateDir)
-		if err != nil {
-			return nil, err
-		}
+		sites, _ := AcceptedSites(stateDir) // the server's service says when they cannot be read; the edge runs without them
 		for _, site := range sites {
 			names = append(names, site.Hosts...)
 		}

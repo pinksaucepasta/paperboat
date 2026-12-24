@@ -171,7 +171,7 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 	} else {
 		fmt.Fprintln(out, "Self-host containers and service removed; protected identity, credentials and configuration retained for reinstall.")
 	}
-	if len(containers.SiteFiles()) > 0 {
+	if left, _ := os.ReadDir(containers.SitesFolder); len(left) > 0 {
 		fmt.Fprintf(out, "The files of your other websites stay in %s; nothing serves them now.\n", containers.SitesFolder)
 	}
 	fmt.Fprintln(out, last)

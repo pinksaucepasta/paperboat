@@ -331,8 +331,8 @@ for _ in $(seq 60); do answers && [ "$(shop)" = shop ] && break; sleep 1; done
 site "api.$domain" bad; refused "Paperboat itself uses the name api.$domain"
 site "https://api.$domain:443" bad; refused "Paperboat itself uses the name api.$domain"
 site "shop.$other" bad; if pbh apply --force --server-image "$second" 2>"$work/refused"; then fail "one name in two files was accepted"; fi
-site "http://plain.$other" bad; refused "a website can only be served over https"
-site "plain.$other:8443" bad; refused "a website can only be served over https"
+site "http://plain.$other" bad; refused "write only the name of the website"
+site "plain.$other:8443" bad; refused "write only the name of the website"
 site "*.$other" bad; refused "is not a whole name"
 sudo rm "$sites/bad.caddy"
 

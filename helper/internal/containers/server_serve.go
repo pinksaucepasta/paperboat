@@ -304,8 +304,7 @@ func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool)
 	if exists && info.Running && info.Owner == s.owner && info.Spec == spec {
 		err := reloadProxy(ctx, name)
 		if err != nil && len(s.sites) > 0 { // they passed the check, and still nothing of theirs may stop Paperboat
-			fmt.Fprintf(s.out, "The HTTPS proxy did not load the websites in %s; they are left out: %s\n", SitesFolder, err)
-			s.sites = nil
+			s.leaveOutSites(ctx, err)
 			return s.route(ctx, r, recreate)
 		}
 		if err == nil || !recreate {
@@ -322,7 +321,29 @@ func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool)
 	if _, err := docker(ctx, withLabel(args, specLabel+"="+spec)...); err != nil {
 		return errors.New("start the HTTPS proxy container failed")
 	}
+	if len(s.sites) == 0 {
+		return nil
+	}
+	select { // a website that only fails when it runs stops the proxy at once
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(2 * time.Second):
+	}
+	if err := s.running(ctx, name, "proxy"); err != nil && ctx.Err() == nil {
+		s.leaveOutSites(ctx, err)
+		return s.route(ctx, r, recreate)
+	}
 	return nil
+}
+
+// leaveOutSites keeps the websites that still pass the check after the proxy did not load them, or none when all of them do.
+func (s *serverRuntime) leaveOutSites(ctx context.Context, err error) {
+	fmt.Fprintf(s.out, "The HTTPS proxy did not load the websites in %s: %s\n", SitesFolder, err)
+	before := len(s.sites)
+	if s.sites = usableSites(ctx, s.dir, s.c, s.out); len(s.sites) >= before {
+		fmt.Fprintln(s.out, "None of them is served until pbh apply or a restart.")
+		s.sites = nil
+	}
 }
 
 func reloadProxy(ctx context.Context, name string, more ...string) error {
@@ -339,7 +360,19 @@ func LoadProxyCertificate(ctx context.Context, dir string) error {
 		return err
 	}
 	// --force: a renewed certificate leaves the configuration as it was.
-	if err := reloadProxy(ctx, serverContainer(installationOwner(dir), "proxy"), "--force"); err != nil {
+	proxy := serverContainer(installationOwner(dir), "proxy")
+	err := reloadProxy(ctx, proxy, "--force")
+	if sites, _ := AcceptedSites(dir); err != nil && len(sites) > 0 { // a website whose own files broke since may not hold it up
+		config, readErr := os.ReadFile(caddyfilePath(dir))
+		if readErr != nil {
+			return readErr
+		}
+		if readErr = os.WriteFile(caddyfilePath(dir), []byte(withoutSites(string(config), sites)), 0o644); readErr != nil {
+			return readErr
+		}
+		err = reloadProxy(ctx, proxy, "--force")
+	}
+	if err != nil {
 		return errors.New("the HTTPS proxy did not load its new certificate (pbh logs proxy)")
 	}
 	return nil

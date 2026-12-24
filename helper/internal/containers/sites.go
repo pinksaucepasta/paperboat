@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -31,7 +32,8 @@ type Site struct {
 	Hosts []string `json:"hosts"`
 }
 
-func sitesPath(dir string) string { return filepath.Join(dir, "server", "sites.json") }
+// SitesFile is the list of the accepted sites.
+func SitesFile(dir string) string { return filepath.Join(dir, "server", "sites.json") }
 
 // SiteFiles are the owner's files, by name.
 func SiteFiles() []string {
@@ -41,7 +43,7 @@ func SiteFiles() []string {
 
 // AcceptedSites are the sites the last pbh apply accepted.
 func AcceptedSites(dir string) ([]Site, error) {
-	data, err := os.ReadFile(sitesPath(dir))
+	data, err := os.ReadFile(SitesFile(dir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -64,7 +66,7 @@ func SaveSites(dir string, sites []Site) error {
 	if err != nil {
 		return err
 	}
-	return WritePrivateFile(sitesPath(dir), data)
+	return WritePrivateFile(SitesFile(dir), data)
 }
 
 // ReadSites reads and checks the owner's files for the proxy of c. The error names every file that cannot be used and why; own are
@@ -149,12 +151,14 @@ func checkSites(ctx context.Context, dir string, c ServerConfig, sites []Site) e
 		web[p.role] = "127.0.0.1:" + p.ports[0]
 	}
 	config := proxyConfig(c, dir, serverRoute{Serving: serverSlots["a"]}, web, sites)
-	if _, err := runCaddy(ctx, c, "validate", config); err != nil {
-		return err
-	}
-	adapted, err := runCaddy(ctx, c, "adapt", config)
-	if err != nil {
-		return err
+	var adapted []byte
+	for _, command := range []string{"validate", "adapt"} {
+		var err error
+		if adapted, err = runCaddy(ctx, c, command, config); errors.Is(err, errNotChecked) {
+			return err
+		} else if err != nil { // its line numbers are those of the whole configuration
+			return errors.New("it does not go together with the rest of the proxy's configuration: " + configLine.ReplaceAllString(err.Error(), ""))
+		}
 	}
 	servers, err := caddyServers(adapted)
 	if err != nil {
@@ -167,32 +171,48 @@ func checkSites(ctx context.Context, dir string, c ServerConfig, sites []Site) e
 	for _, server := range servers {
 		for _, address := range server.Listen {
 			if address != listen {
-				return errors.New("a website can only be served over https on port 443: write its name without http://, a port or bind")
+				return errors.New("write only the name of the website, without http://, a port or bind: it is served over https on port 443")
 			}
 		}
 	}
 	return nil
 }
 
-// usableSites are the accepted sites the proxy can load now. A broken one, whose certificate file is gone for example, is left out.
+var configLine = regexp.MustCompile(`line \d+: `)
+
+// usableSites are the accepted sites the proxy can load now. A broken one, whose certificate file is gone for example, is left out. One
+// that Docker cannot check in time stays: it passed before, and route notices when the proxy does not take it.
 func usableSites(ctx context.Context, dir string, c ServerConfig, out io.Writer) []Site {
 	sites, err := AcceptedSites(dir)
 	if err != nil {
 		fmt.Fprintln(out, "No other website is served:", err)
 		return nil
 	}
-	if len(sites) == 0 || checkSites(ctx, dir, c, sites) == nil {
+	if len(sites) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := checkSites(ctx, dir, c, sites); err == nil || errors.Is(err, errNotChecked) {
 		return sites
 	}
 	var usable []Site
 	for _, site := range sites {
-		if err := checkSites(ctx, dir, c, append(slices.Clone(usable), site)); err != nil {
+		if err := checkSites(ctx, dir, c, append(slices.Clone(usable), site)); err != nil && !errors.Is(err, errNotChecked) {
 			fmt.Fprintf(out, "%s is left out, its websites are not served: %s\n", filepath.Join(SitesFolder, site.File), err)
 			continue
 		}
 		usable = append(usable, site)
 	}
 	return usable
+}
+
+// withoutSites takes sites out of the proxy's configuration as it was written, which holds each one's text as it is.
+func withoutSites(config string, sites []Site) string {
+	for _, site := range sites {
+		config = strings.Replace(config, site.Text, "", 1)
+	}
+	return config
 }
 
 type caddyServer struct {
@@ -218,6 +238,9 @@ func caddyServers(adapted []byte) (map[string]caddyServer, error) {
 	return config.Apps.HTTP.Servers, nil
 }
 
+// errNotChecked: Docker did not run the check, which says nothing about the configuration.
+var errNotChecked = errors.New("it could not be checked")
+
 // runCaddy has the proxy's image adapt or validate config, with the mounts and limits the proxy has and no network. Tests replace it.
 var runCaddy = func(ctx context.Context, c ServerConfig, command, config string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -234,8 +257,8 @@ var runCaddy = func(ctx context.Context, c ServerConfig, command, config string)
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil {
 		line := strings.TrimPrefix(strings.TrimPrefix(said.lastLine(), "Error: "), "adapting config using caddyfile: ")
-		if ctx.Err() != nil || line == "" {
-			return nil, fmt.Errorf("it could not be checked: %w", errors.Join(ctx.Err(), err))
+		if exit := (*exec.ExitError)(nil); ctx.Err() != nil || line == "" || !errors.As(err, &exit) || exit.ExitCode() >= 125 {
+			return nil, fmt.Errorf("%w: %w (%s)", errNotChecked, err, line)
 		}
 		return nil, errors.New(strings.ReplaceAll(line, "/dev/stdin:", "line "))
 	}

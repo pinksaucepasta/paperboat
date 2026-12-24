@@ -104,10 +104,28 @@ func TestABrokenWebsiteIsLeftOutWhenTheProxyStarts(t *testing.T) {
 	if len(sites) != 1 || sites[0].File != "b.caddy" || !strings.Contains(out.String(), "a.caddy is left out") {
 		t.Fatalf("%+v\n%s", sites, out.String())
 	}
-	if err := os.WriteFile(sitesPath(dir), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(SitesFile(dir), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if sites := usableSites(t.Context(), dir, c, io.Discard); sites != nil {
 		t.Errorf("a damaged list gave %+v", sites)
+	}
+	if err := SaveServerConfig(dir, c); err != nil {
+		t.Fatal(err)
+	}
+	if edge, err := localServer(dir, "tunnel"); err != nil || !strings.Contains(strings.Join(edge, " "), " api.pb.example.test") {
+		t.Errorf("a damaged list stops the edge: %v %v", edge, err)
+	}
+	site := Site{File: "b.caddy", Text: "b.example.test {\n}\n"}
+	if err := SaveSites(dir, []Site{site}); err != nil {
+		t.Fatal(err)
+	}
+	runCaddy = func(context.Context, ServerConfig, string, string) ([]byte, error) { return nil, errNotChecked }
+	if sites := usableSites(t.Context(), dir, c, io.Discard); len(sites) != 1 {
+		t.Errorf("Docker did not answer and the website is gone: %+v", sites)
+	}
+	alone := proxyConfig(c, dir, serverRoute{Serving: serverSlots["a"]}, nil, nil)
+	if got := withoutSites(proxyConfig(c, dir, serverRoute{Serving: serverSlots["a"]}, nil, []Site{site}), []Site{site}); got != alone {
+		t.Errorf("without the website:\n%s", got)
 	}
 }
