@@ -5087,6 +5087,7 @@ paperboat-server
 paperboat-tuf
 paperboat_addon
 paperboat_approved_winget
+paperboat_audit_log_days
 paperboat_billing_stripe_tax
 paperboat_certificates_challenge
 paperboat_certificates_enabled
@@ -5154,6 +5155,7 @@ paperboat_maintenance
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
+paperboat_network_log_days
 paperboat_operator_email
 paperboat_pro
 paperboat_relay_admissions_total
