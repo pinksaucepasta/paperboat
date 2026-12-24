@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -31,7 +32,10 @@ import (
 )
 
 const (
-	every          = time.Minute
+	every          = time.Minute     // looks at the machine
+	unchangedEvery = 5 * time.Minute // reports a machine nothing changed on; the server waits SilentReport for it
+	volumesEvery   = 15 * time.Minute
+	usageStep      = 10 // points of percent that are a change
 	requestTimeout = 20 * time.Second
 	answerLimit    = 64 << 10
 )
@@ -60,15 +64,21 @@ func Run(ctx context.Context, o Options) {
 	var sampler nodemetrics.HostSampler
 	log := hourly{out: o.Out}
 	sources := machineSources(o)
+	var sent installation.Report
+	var sentAt time.Time
 	for {
-		report := collect(ctx, o, &sampler, sources, &log)
-		answer, err := send(ctx, o, report)
-		switch {
-		case err != nil:
-			log.print("report to the server failed: " + err.Error())
-		case answer.Watch != nil:
-			if err = watch.keep(*answer.Watch); err != nil {
-				log.print("keep what the watcher needs: " + err.Error())
+		if report := collect(ctx, o, &sampler, sources, &log); time.Since(sentAt) >= unchangedEvery || changed(sent, report) {
+			answer, err := send(ctx, o, report)
+			if err != nil {
+				log.print("report to the server failed: " + err.Error())
+				sentAt = time.Time{}
+			} else {
+				sent, sentAt = report, time.Now()
+			}
+			if answer.Watch != nil {
+				if err = watch.keep(*answer.Watch); err != nil {
+					log.print("keep what the watcher needs: " + err.Error())
+				}
 			}
 		}
 		select {
@@ -77,6 +87,47 @@ func Run(ctx context.Context, o Options) {
 		case <-time.After(every):
 		}
 	}
+}
+
+// changed reports whether the server should hear of now before the next report is due. How full the machine is always moves a little.
+func changed(sent, now installation.Report) bool {
+	before, usageBefore := split(sent)
+	after, usage := split(now)
+	if len(usage) != len(usageBefore) || !reflect.DeepEqual(before, after) {
+		return true
+	}
+	for name, percent := range usage {
+		was, known := usageBefore[name]
+		if !known || max(was-percent, percent-was) >= usageStep {
+			return true
+		}
+	}
+	return false
+}
+
+// split takes the usage out of a report, in percent.
+func split(r installation.Report) (installation.Report, map[string]int) {
+	usage := map[string]int{}
+	share := func(name string, used, of uint64) {
+		if of > 0 {
+			usage[name] = int(100 * float64(used) / float64(of))
+		}
+	}
+	share("memory", r.MemoryUsedBytes, r.MemoryBytes)
+	if r.CPU != nil {
+		usage["cpu"] = *r.CPU
+	}
+	if r.Files != nil {
+		usage["files"] = *r.Files
+	}
+	for _, d := range r.Disks {
+		share("disk:"+d.Path, d.UsedBytes, d.Bytes)
+	}
+	if r.Storage != nil {
+		share("storage", r.Storage.UsedBytes, r.Storage.Bytes)
+	}
+	r.CPU, r.Files, r.MemoryUsedBytes, r.MemoryBytes, r.Disks, r.Storage = nil, nil, 0, 0, nil, nil
+	return r, usage
 }
 
 // hourly prints a message when it is new, and then at most once an hour: a server that is away must not fill the journal.
@@ -104,9 +155,16 @@ type sources struct {
 }
 
 func machineSources(o Options) sources {
+	var volumes []string // Docker is asked rarely: the volumes stay where they are, the certificates in them are read each time
+	var listed time.Time
 	return sources{backupFile: installation.BackupStateFile, certificates: func(ctx context.Context) ([]string, error) {
-		dirs, err := proxyCertificateDirs(ctx)
-		return append(dirs, containers.ProxyCertificateDir(o.StateDir)), err
+		var err error
+		if time.Since(listed) >= volumesEvery {
+			if volumes, err = proxyCertificateDirs(ctx); err == nil {
+				listed = time.Now()
+			}
+		}
+		return append(slices.Clone(volumes), containers.ProxyCertificateDir(o.StateDir)), err
 	},
 		storage: func(ctx context.Context) (uint64, uint64, error) { return containers.StorageUse(ctx, o.StateDir) }}
 }

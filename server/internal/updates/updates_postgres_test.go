@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -317,6 +318,19 @@ func TestARegionGoesBackAsAWhole(t *testing.T) {
 	w.updates("upd-eu-2")
 	w.tick()
 	w.shows("done; Backup updated " + v1 + "; Server updated " + v2 + "; us updated " + v2 + "; eu updated " + v2 + "; Console updated " + v2)
+}
+
+func TestATickWithNothingToDoOnlyReads(t *testing.T) {
+	w := newWorld(t)
+	var statements atomic.Int64
+	w.s.Store.SetQueryObserver(func(ctx context.Context) (context.Context, func(string)) {
+		statements.Add(1)
+		return ctx, func(string) {}
+	})
+	w.tick()
+	if n := statements.Load(); n > 2 { // is there work, and is one planned for now
+		t.Fatalf("a tick with nothing to do ran %d statements", n)
+	}
 }
 
 func TestAMachineThatWasOffIsUpdatedWhenItReturns(t *testing.T) {

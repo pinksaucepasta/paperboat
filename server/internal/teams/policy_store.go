@@ -250,6 +250,8 @@ func policyInventoryForTx(ctx context.Context, tx *db.Tx, w Workspace, source st
 	for _, r := range inv.Resources {
 		named = append(named, r.Owner)
 	}
+	slices.Sort(named)
+	named = slices.Compact(named) // once each: a team has thousands of tunnels and few owners
 	rows, err := tx.Query(ctx, `WITH members AS (
  SELECT m.account_id,CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END AS role,m.account_id=ANY($2::text[]) AS named
  FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.active)

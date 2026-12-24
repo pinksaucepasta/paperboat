@@ -30,29 +30,33 @@ type stored struct {
 	ID, Name, Version, Address string
 	Parts                      []string
 	Joined                     time.Time
-	LastReport                 *time.Time
+	LastReport, Asked          *time.Time // Asked: it asked for work, which every machine does once a minute
 	Report                     installation.Report
 }
 
 func (m stored) runs(part installation.Part) bool { return slices.Contains(m.Parts, string(part)) }
 
-// seen is the last report, or when the machine joined while there is none.
+// seen is when the machine was last heard, or when it joined while there is no report. A machine that asks for work and has not
+// reported for silentReport stopped reporting: then only the report counts.
 func (m stored) seen() time.Time {
-	if m.LastReport != nil {
-		return *m.LastReport
+	if m.LastReport == nil {
+		return m.Joined
 	}
-	return m.Joined
+	if m.Asked != nil && m.Asked.After(*m.LastReport) && m.Asked.Sub(*m.LastReport) <= silentReport {
+		return *m.Asked
+	}
+	return *m.LastReport
 }
 
 func (s *Service) machines(ctx context.Context) ([]stored, error) {
-	rows, err := s.Store.Pool().Query(ctx, `SELECT machine_id,name,version,address,parts,joined_at,last_report_at,report FROM paperboat.installation_machines ORDER BY joined_at,machine_id LIMIT $1`, maxMachines)
+	rows, err := s.Store.Pool().Query(ctx, `SELECT m.machine_id,m.name,m.version,m.address,m.parts,m.joined_at,m.last_report_at,r.checked_at,m.report FROM paperboat.installation_machines m LEFT JOIN paperboat.installation_update_reports r USING (machine_id) ORDER BY m.joined_at,m.machine_id LIMIT $1`, maxMachines)
 	if err != nil {
 		return nil, fmt.Errorf("read the machines: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (stored, error) {
 		var m stored
 		var report []byte
-		if err := row.Scan(&m.ID, &m.Name, &m.Version, &m.Address, &m.Parts, &m.Joined, &m.LastReport, &report); err != nil {
+		if err := row.Scan(&m.ID, &m.Name, &m.Version, &m.Address, &m.Parts, &m.Joined, &m.LastReport, &m.Asked, &report); err != nil {
 			return m, err
 		}
 		return m, json.Unmarshal(report, &m.Report)

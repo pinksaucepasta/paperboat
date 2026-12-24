@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"slices"
 	"strings"
 
 	"golang.org/x/net/publicsuffix"
@@ -38,22 +37,4 @@ func Zone(ctx context.Context, lookup NameServers, name string) (zone string, na
 		}
 	}
 	return "", nil, fmt.Errorf("%w: %s", ErrNoZone, name)
-}
-
-// Find tells which company serves the zone, by its name servers. ok is false for a company Paperboat does not know by them: it
-// can still be one the owner names.
-func Find(nameServers []string) (company Company, ok bool) {
-	for _, server := range nameServers {
-		for _, c := range companies {
-			if slices.ContainsFunc(c.nameServers, func(known string) bool {
-				if strings.HasPrefix(known, ".") {
-					return strings.Contains(server, known)
-				}
-				return server == known || strings.HasSuffix(server, "."+known)
-			}) {
-				return c, true
-			}
-		}
-	}
-	return Company{}, false
 }

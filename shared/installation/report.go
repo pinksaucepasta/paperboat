@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// ReportPath is where the pbh of every machine of the installation reports once a minute, signed (sign.go).
+// ReportPath is where the pbh of every machine of the installation reports what changed within a minute, and every 5 minutes else, signed (sign.go).
 const ReportPath = "/v1/selfhost/installation/report"
 
 // Report is one machine as its pbh sees it.
