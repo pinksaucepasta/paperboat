@@ -106,6 +106,15 @@ const dialog = () => p.getByRole("dialog").last()
 const row = (text) => main().locator("tbody tr").filter({ hasText: text }).first()
 const rows = () => main().locator("tbody tr").count()
 const button = (name, scope = main()) => scope.getByRole("button", { name, exact: true }).first().click()
+// Ctrl K does nothing until the header has hydrated: the key's name (Ctrl K) is rendered only then.
+const searchKey = async () => {
+  await p.waitForFunction(
+    () =>
+      /Mac|iPhone|iPad/.test(navigator.platform) ||
+      [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"),
+  )
+  await p.keyboard.press("Control+k")
+}
 const choose = async (label, option) => {
   await dialog()
     .getByRole("button", { name: new RegExp(`^${label}: `) })
@@ -418,7 +427,7 @@ try {
     expect((await rows()) === 1, "the State filter shows others")
   })
   await step("search opens a machine by name with Ctrl K, and an error by its reference", async () => {
-    await p.keyboard.press("Control+k")
+    await searchKey()
     await dialog().getByPlaceholder("Email, name, id, address or IP").fill("raspberrypi")
     await dialog()
       .getByRole("option", { name: /^raspberrypi tomasz/ })
@@ -1228,7 +1237,7 @@ try {
     }
     for (const typed of ["", "bill", "plan", "money"]) {
       await open("/users")
-      await p.keyboard.press("Control+k")
+      await searchKey()
       await dialog().waitFor()
       await p.keyboard.type(typed)
       await read(`command palette "${typed}"`)
@@ -1240,7 +1249,7 @@ try {
     await open("/users")
     await p.waitForTimeout(3000)
     await p.route(files, (route) => route.abort())
-    await p.keyboard.press("Control+k")
+    await searchKey()
     await dialog().waitFor()
     await p.keyboard.press("Escape")
     await dialog().waitFor({ state: "detached" })
