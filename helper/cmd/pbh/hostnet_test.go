@@ -939,7 +939,7 @@ func TestSetupWithoutUDPBufferSysctlsPrintsANoticeAndKeepsEveryOtherFailureFatal
 	if err := setupHostNetwork(t.Context(), f.run, f.paths, &out, testConfig); err != nil {
 		t.Fatalf("a host without the sysctl failed the install: %v", err)
 	}
-	if !strings.Contains(out.String(), "UDP buffer tuning is unavailable") {
+	if !strings.Contains(out.String(), "net.core.rmem_max is not available here") {
 		t.Errorf("no notice: %q", out.String())
 	}
 	if _, err := os.Stat(f.paths.udp); err == nil {

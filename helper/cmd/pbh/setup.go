@@ -44,17 +44,18 @@ type asker struct {
 	tryDatabase func(ctx context.Context, value string) error
 	addresses   func() []string // of this machine
 	answered    *string         // the answers so far, shown above the next question
+	esc         *string         // what Esc does, for the footer
 }
 
 func terminalAsker(ctx context.Context, out io.Writer) asker {
-	resolver, answered := net.DefaultResolver, new(string)
+	resolver, answered, esc := net.DefaultResolver, new(string), new("stop")
 	return asker{
 		choose: func(title, about, selected string, rows []selector.Item) (string, error) {
-			row, err := selector.Choose(selector.Options{Context: ctx, Header: dimmed(ctx, *answered), Title: title, Subtitle: about, Items: rows, Selected: selected, Output: out, Select: "choose"})
+			row, err := selector.Choose(selector.Options{Context: ctx, Header: dimmed(ctx, *answered), Title: title, Subtitle: about, Items: rows, Selected: selected, Output: out, Select: "choose", Back: *esc})
 			return row.ID, err
 		},
 		text: func(title, about, initial string, good func(string) error) (string, error) {
-			return prompt.Text(prompt.TextOptions{Context: ctx, Header: *answered, Back: "back", Title: title, Description: about, Initial: initial, Output: out, Validate: good})
+			return prompt.Text(prompt.TextOptions{Context: ctx, Header: *answered, Back: *esc, Title: title, Description: about, Initial: initial, Output: out, Validate: good})
 		},
 		tick: func(title string, rows []selector.Item, ticked map[string]bool, refuse func() string) error {
 			shown := func() []selector.Item {
@@ -64,12 +65,12 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 				}
 				return list
 			}
-			_, err := selector.Choose(selector.Options{Context: ctx, Header: dimmed(ctx, *answered), Title: title, Subtitle: "Space ticks, Enter goes on.", Items: shown(), Output: out, Select: "go on",
+			_, err := selector.Choose(selector.Options{Context: ctx, Header: dimmed(ctx, *answered), Title: title, Subtitle: "Space ticks, Enter goes on.", Items: shown(), Output: out, Select: "go on", Back: *esc,
 				Refuse: refuse, Cycle: func(id string, _ int) []selector.Item { ticked[id] = !ticked[id]; return shown() }})
 			return err
 		},
 		secret: func(title, about, wrong string) (string, error) {
-			value, err := prompt.Secret(prompt.SecretOptions{Context: ctx, Header: *answered, Back: "back", Problem: wrong, Title: title, Description: about, Output: out, MaxBytes: containers.MaxServerSecretBytes})
+			value, err := prompt.Secret(prompt.SecretOptions{Context: ctx, Header: *answered, Back: *esc, Problem: wrong, Title: title, Description: about, Output: out, MaxBytes: containers.MaxServerSecretBytes})
 			return strings.TrimSpace(string(value)), err
 		},
 		out:         out,
@@ -92,6 +93,7 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 		},
 		addresses: ownAddresses,
 		answered:  answered,
+		esc:       esc,
 	}
 }
 
@@ -112,6 +114,14 @@ func (a asker) show(asked []question, file *settings.File) {
 		lines = append(lines, fmt.Sprintf("%-22s%s", q.title, q.shown(file)))
 	}
 	*a.answered = strings.Join(lines, "\n")
+	a.goesBack(len(asked) > 0)
+}
+
+// goesBack says whether Esc goes back to something or stops.
+func (a asker) goesBack(back bool) {
+	if a.esc != nil {
+		*a.esc = map[bool]string{true: "back", false: "stop"}[back]
+	}
 }
 
 func leftWithEsc(err error) bool {
@@ -286,6 +296,7 @@ func (a asker) setup(ctx context.Context, file *settings.File) (apply bool, err 
 		if chosen == setUpHere || chosen == saveOnly {
 			return chosen == setUpHere, nil
 		}
+		a.goesBack(true) // to the summary
 		for _, q := range questions {
 			// Another answer to where the parts run may need more: whatever is still open is asked too.
 			if q.id == chosen || (q.here == nil || q.here(file)) && q.answered != nil && !q.answered(file) {
@@ -294,6 +305,7 @@ func (a asker) setup(ctx context.Context, file *settings.File) (apply bool, err 
 				}
 			}
 		}
+		a.goesBack(false)
 	}
 }
 

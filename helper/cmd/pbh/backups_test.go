@@ -242,7 +242,7 @@ func TestSetupAsksUntilThePlaceWorks(t *testing.T) {
 	if file.Get("PAPERBOAT_BACKUP_TO_HOST_KEY") != testHostKey || file.Get("PAPERBOAT_BACKUP_TO_DIR") != "" {
 		t.Errorf("the file:\n%s", file.Text())
 	}
-	if shown := shownBackups(file); shown != "at 0 */6 * * *, kept 7 days, to the SFTP server nas.example.com" {
+	if shown := shownBackups(file); shown != "at 0 */6 * * *, 7 days, SFTP server nas.example.com" {
 		t.Error(shown)
 	}
 	// Never: everything about backups goes. Esc: nothing changes.
