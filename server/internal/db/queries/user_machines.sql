@@ -540,6 +540,11 @@ WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND owner_team_id IS NUL
 SELECT * FROM user_machines
 WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL FOR UPDATE;
 
+-- name: GetUserMachineForRemoval :one
+-- GetUserMachineForUpdate for removing, disconnecting or replacing the machine, which a suspended team's admins still may.
+SELECT * FROM user_machines
+WHERE id = sqlc.arg(id) AND machine_removal_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL FOR UPDATE;
+
 -- name: RenameUserMachine :one
 UPDATE user_machines
 SET alias = sqlc.arg(alias), updated_at = now(), version = version + 1
@@ -914,13 +919,13 @@ SET state = sqlc.arg(state), online = false, seat_state = sqlc.arg(seat_state),
     revoked_at = coalesce(revoked_at, now()), deleted_at = coalesce(deleted_at, now()),
     disconnected_at = CASE WHEN sqlc.arg(state) = 'disconnected' THEN now() ELSE disconnected_at END,
     updated_at = now(), version = version + 1
-WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL;
+WHERE id = sqlc.arg(id) AND machine_removal_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL;
 
 -- name: DeleteUserMachine :execrows
 UPDATE user_machines
 SET state = 'deleted', online = false, seat_state = 'released', deleted_at = now(),
     updated_at = now(), version = version + 1
-WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL;
+WHERE id = sqlc.arg(id) AND machine_removal_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL;
 
 -- name: UpsertUserMachineBandwidthPeriod :one
 INSERT INTO user_machine_bandwidth_periods (

@@ -137,6 +137,39 @@ func TestOneListOpensEveryHostnameOfATunnelPostgres(t *testing.T) {
 	f.want("Only me twice", "4", `SELECT generation::text FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, id)
 }
 
+// A managed route for another hostname is no route of the tunnel's own address, where it would tie with the one that is.
+func TestManagedRoutesServeOnlyTheirOwnHostnamePostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	id, _, host := f.tunnel("managed", "private")
+	other := "managed-" + f.suffix + ".tunnels.example.test"
+	f.exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,path_prefix,priority,origin_scheme,origin_address,desired_state,generation,created_by_actor_id,updated_by_actor_id) VALUES($1,$2,'other','http','managed',$3,'/',100,'http','127.0.0.1:3500','active',1,$4,$4)`, "rte_other_"+f.suffix, id, other, f.owner)
+	f.admits(host, map[string]bool{f.owner: true, f.listed: false})
+}
+
+// A stored path prefix is read as the edge reads it: "/api/" is "/api", and none is "/".
+func TestSignInReadsPathPrefixesAsTheEdgePostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	id, _, host := f.tunnel("prefix", "private")
+	api, whole := "rte_slash_"+f.suffix, "rte_whole_"+f.suffix
+	for route, at := range map[string]struct {
+		prefix   any
+		priority int
+	}{api: {"/api/", 100}, whole: {nil, 50}} { // the lower priority number goes first
+		f.exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,path_prefix,priority,origin_scheme,origin_address,desired_state,generation,created_by_actor_id,updated_by_actor_id) VALUES($1,$2,$1,'http','managed',$3,$4,$5,'http','127.0.0.1:3500','active',1,$6,$6)`, route, id, host, at.prefix, at.priority, f.owner)
+	}
+	for path, want := range map[string]string{"/api": api, "/api/x": api, "/apix": whole, "/": whole} {
+		if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+			got, err := resolveTunnelRequest(ctx, tx, host, path, f.now)
+			if err != nil || got.route != want {
+				t.Errorf("%s goes to %q, %v; want %q", path, got.route, err, want)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A public link limited to people opens to anyone again, on every hostname, by choosing public; a route that serves no
 // website never follows the list.
 func TestChoosingPublicEndsTheListOfEveryHostnamePostgres(t *testing.T) {

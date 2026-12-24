@@ -68,7 +68,7 @@ func (s *Service) replaceMachineTx(ctx context.Context, tx *db.Tx, userID, retir
 	if err := tx.Queries().LockUserMachineAliases(ctx, userID); err != nil {
 		return false, err
 	}
-	retired, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: retiredID, UserID: userID})
+	retired, err := tx.Queries().GetUserMachineForRemoval(ctx, dbsqlc.GetUserMachineForRemovalParams{ID: retiredID, UserID: userID})
 	if errors.Is(err, sql.ErrNoRows) {
 		// Already removed, or not this account's record. Removed by another machine's cutover is an error for
 		// this one; a retry by the machine that replaced it, or an unknown record, stays a no-op.
@@ -94,7 +94,7 @@ func (s *Service) replaceMachineTx(ctx context.Context, tx *db.Tx, userID, retir
 	if onlyRetired && retired.State != "disconnected" && retired.State != "revoked" {
 		return false, nil
 	}
-	replacement, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: replacementID, UserID: userID})
+	replacement, err := tx.Queries().GetUserMachineForRemoval(ctx, dbsqlc.GetUserMachineForRemovalParams{ID: replacementID, UserID: userID})
 	if errors.Is(err, sql.ErrNoRows) && !onlyRetired {
 		return false, ErrNotFound
 	}
@@ -126,7 +126,8 @@ func (s *Service) replaceMachineTx(ctx context.Context, tx *db.Tx, userID, retir
 	// The explicit cutover (pb pair after a reset) keeps the exact name whatever the new record was called; the
 	// implicit host-key path only reclaims a name the new record got as a numbered variant of it.
 	if replacement.Alias != retired.Alias && (!onlyRetired || isNumberedVariant(replacement.Alias, retired.Alias)) {
-		if _, err := tx.Queries().RenameUserMachine(ctx, dbsqlc.RenameUserMachineParams{Alias: retired.Alias, ID: replacement.ID, UserID: userID}); err != nil {
+		// Part of the replacement, on the row locked above: RenameUserMachine would refuse a suspended team's.
+		if _, err := tx.Exec(ctx, `UPDATE paperboat.user_machines SET alias=$2,updated_at=now(),version=version+1 WHERE id=$1`, replacement.ID, retired.Alias); err != nil {
 			return false, err
 		}
 	}

@@ -430,9 +430,46 @@ func TestServicesNeedAWorkingTeamAndItsSSOSignInOnPostgres(t *testing.T) {
 	if _, e = f.publish(f.member, f.teamScope, in); e != nil {
 		t.Errorf("after the SSO sign-in: %v", e)
 	}
-	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by='test' WHERE team_id=$1`, f.team)
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, f.team)
 	refused("suspended team's owner", f.owner, workspace.ErrForbidden)
 	refused("suspended team's admin", f.member, workspace.ErrForbidden)
+}
+
+// The owner and admins of a suspended team manage nothing on its machines, also when no team is selected.
+func TestASuspendedTeamManagesNoMachineOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`UPDATE paperboat.team_members SET role='admin' WHERE team_id=$1 AND account_id=$2`, f.team, f.member)
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true) ON CONFLICT DO NOTHING`, f.team, f.machine, f.owner)
+	app := wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 8080, MachineID: f.machine}
+	desk := wire.FrontDesk{Port: 443, Scheme: "https"}
+	works := func(when string) {
+		t.Helper()
+		for _, actor := range []string{f.owner, f.member} {
+			if _, e := f.publish(actor, f.teamScope, app); e != nil {
+				t.Errorf("%s, publish: %v", when, e)
+			}
+			if e := f.s.SetFrontDesk(f.ctx, actor, f.machine, desk); e != nil {
+				t.Errorf("%s, front desk: %v", when, e)
+			}
+		}
+	}
+	works("a working team")
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, f.team)
+	added, moved := app, app
+	added.Name, moved.Port = "new", 3000
+	for _, actor := range []string{f.owner, f.member} {
+		for what, in := range map[string]wire.ServicePublish{"a new service": added, "a service's update": moved} {
+			if _, e := f.publish(actor, f.personal, in); !errors.Is(e, machineservices.ErrDenied) {
+				t.Errorf("suspended, %s: %v", what, e)
+			}
+		}
+		if e := f.s.SetFrontDesk(f.ctx, actor, f.machine, desk); !errors.Is(e, machineservices.ErrDenied) {
+			t.Errorf("suspended, front desk: %v", e)
+		}
+	}
+	f.exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, f.team)
+	works("the team works again")
 }
 
 // A right to a subnet tells nothing of a host in it that is published as its own service, until a rule gives that too.

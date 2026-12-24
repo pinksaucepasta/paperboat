@@ -427,11 +427,11 @@ for (const { name: view, ...device } of views)
       await shot("access-private")
       await list.getByRole("textbox").fill("ana@example.test")
       await list.getByRole("textbox").press("Enter")
-      const [kept] = await Promise.all([
+      const [listSaved] = await Promise.all([
         written("PUT", /\/browser-access\/policies\/tunnel\/tunnel_p1$/),
         list.getByRole("button", { name: "Save", exact: true }).click(),
       ])
-      pass(`${at}: the list is saved for the tunnel`, kept.postDataJSON().allowed_emails.join() === "ana@example.test")
+      pass(`${at}: the list is saved for the tunnel`, listSaved.postDataJSON().allowed_emails.join() === "ana@example.test")
       await list.getByRole("button", { name: "Save", exact: true }).waitFor({ state: "detached" })
       await access.click()
       await page.getByRole("menuitemradio", { name: /^Only me/ }).click()

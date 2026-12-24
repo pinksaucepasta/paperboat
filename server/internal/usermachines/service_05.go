@@ -962,7 +962,7 @@ func (s *Service) Delete(ctx context.Context, userID, userMachineID string) erro
 // DeleteMachineTx deletes a machine inside the caller's transaction with the same fences, credential
 // cleanup and access-session records as Delete. Host notification stays with RetryPendingRevocations,
 // which picks up the sessions this records as revoked. The caller has read the machine with
-// GetUserMachineForUpdate, which orders it against ENV transactions (they lock the row FOR SHARE).
+// GetUserMachineForRemoval, which orders it against ENV transactions (they lock the row FOR SHARE).
 func (s *Service) DeleteMachineTx(ctx context.Context, tx *db.Tx, userID string, machine dbsqlc.UserMachine) error {
 	return s.revokeUserMachineControlTx(ctx, tx, userID, machine, true)
 }
@@ -1005,7 +1005,7 @@ func (s *Service) revokeUserMachineControl(ctx context.Context, userID, userMach
 	// The lock is taken before the transaction, so the revoke waits for a final-delete batch to commit and then
 	// takes its snapshot, instead of racing it (db.InTxUnderSessionLock).
 	return s.db.InTxUnderSessionLock(ctx, userID, machineRemovalLockSeed, func(ctx context.Context, tx *db.Tx) error {
-		machine, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: userMachineID, UserID: userID})
+		machine, err := tx.Queries().GetUserMachineForRemoval(ctx, dbsqlc.GetUserMachineForRemovalParams{ID: userMachineID, UserID: userID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -1095,7 +1095,7 @@ func (s *Service) RevokeUserSessions(ctx context.Context, userID, reason string)
 // requests update all the time: in the serializable revoke the bumps lost every retry to them (40001, a restored prod
 // dump, 2026-11-20); at READ COMMITTED they wait for the writers' row locks and apply. The serializable revoke then
 // finds no active CLI session and no unrevoked certificate left and writes none of those rows. Invariants:
-//   - the actor may manage the machine and it is not deleted: GetUserMachineForUpdate locks the machine row and checks
+//   - the actor may manage the machine and it is not deleted: GetUserMachineForRemoval locks the machine row and checks
 //     both on its committed state (no machine: nothing here, the serializable revoke reports it);
 //   - every active CLI session and unrevoked certificate of the machine ends: each UPDATE re-checks its locked rows;
 //     one created after this step is revoked by the serializable revoke's cleanup (the same queries);
@@ -1105,7 +1105,7 @@ func (s *Service) RevokeUserSessions(ctx context.Context, userID, reason string)
 // If the serializable revoke then fails, the credentials stay revoked: the safe side, and the user's retry completes it.
 func (s *Service) revokeMachinePeerCredentials(ctx context.Context, userID, userMachineID string) error {
 	return s.db.InReadCommittedTxUnderSessionLock(ctx, userID, machineRemovalLockSeed, func(ctx context.Context, tx *db.Tx) error {
-		machine, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: userMachineID, UserID: userID})
+		machine, err := tx.Queries().GetUserMachineForRemoval(ctx, dbsqlc.GetUserMachineForRemovalParams{ID: userMachineID, UserID: userID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
