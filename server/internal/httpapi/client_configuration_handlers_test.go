@@ -60,7 +60,7 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.SSHEndings = []string{"box." + base}
 			cfg.Tunnel.BaseDomain = "public." + base
 			cfg.RuntimeBaseDomain = "runtime." + base
-			cfg.Mail.AbuseMailbox = "abuse@mail." + base
+			cfg.Mail.SupportEmail = "abuse@mail." + base
 			cfg.Mail.SMTPHost = "smtp." + base
 			cfg.Mail.SiteURL = "https://www." + base
 			w := httptest.NewRecorder()
@@ -80,7 +80,7 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 				"local_access_base_domain": "local." + base,
 				"tunnel_base_domain":       "public." + base,
 				"runtime_base_domain":      "runtime." + base,
-				"abuse_mailbox":            "abuse@mail." + base,
+				"support_email":            "abuse@mail." + base,
 				"privacy_url":              "https://www." + base + "/legal/privacy/",
 			} {
 				if response.Data[field] != want {

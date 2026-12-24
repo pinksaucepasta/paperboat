@@ -15,12 +15,12 @@ const config = (await response.json()).data as {
   local_access_base_domain: string
   ssh_endings: string[]
   tunnel_base_domain: string
-  abuse_mailbox?: string
+  support_email?: string
 }
 
 export const apiBaseUrl = apiUrl
-/** Where abuse is reported by email; undefined when the server publishes none. */
-export const abuseMailbox = config.abuse_mailbox
+/** The one address people write to; undefined when the server publishes none. */
+export const supportEmail = config.support_email
 export const consoleUrl = config.console_url
 /** The status page's address (PAPERBOAT_STATUS_URL, else status.<site domain> for an https site), when this deployment has one. */
 export const statusUrl: string | undefined = resolveStatusUrl(import.meta.env.PAPERBOAT_SITE_URL, import.meta.env.PAPERBOAT_STATUS_URL)
@@ -31,8 +31,6 @@ export const selfhostInstallUrl = `${installerBase}/selfhost`
 export const localDomain = config.local_access_base_domain
 /** The ending to show in a machine's SSH name: the first the server lists. Only for ssh; browser addresses use localDomain. */
 export const sshDomain = config.ssh_endings[0]
-/** Every ending a machine's SSH name works under, the one above first. */
-export const sshEndings = config.ssh_endings
 export const tunnelDomain = config.tunnel_base_domain
 
 /** The public source repository (PAPERBOAT_SOURCE_URL; LICENSE: MIT and AGPL-3.0): footer, nav, home page, security page, schemas. */

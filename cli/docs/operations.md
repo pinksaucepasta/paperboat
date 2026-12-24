@@ -136,20 +136,20 @@ Enrollment derives a stable label, avoids reserved Paperboat command and infrast
 names, and allocates deterministic `-2`, `-3`, and later suffixes under account-scoped
 transaction serialization. Local inventory rejects absent or malformed aliases.
 
-Managed SSH uses the canonical OpenSSH host `<machine>.<local access domain>` (the local access
-domain is the one your Paperboat server publishes, `ppr.boats` on the hosted service; `pb config local-access show` prints it).
+Managed SSH uses the OpenSSH host `<machine>.ppr.bt` on the hosted service: the ending is the first your
+Paperboat server publishes, so a server of your own shows its own.
 A workspace's own private domain is a second name for the same machine: the configuration lists each machine under it by name and
 has no rule for the whole domain, so other hosts of the domain stay yours. SSH aliases are
 handled by the installed Paperboat `ProxyCommand`; they do not depend on local DNS or the
 browser gateway. `pb ssh <machine>` delegates to the system OpenSSH client as
-`<setup-user>@<machine>.<local access domain>`, where the setup user is the operating-system account that
+`<setup-user>@<machine>.ppr.bt`, where the setup user is the operating-system account that
 ran `pb setup`. That registered user is an authorization boundary: an explicit username
 is accepted only when it exactly matches the registered target, and any other username
-fails before the SSH stream opens. The installed `Host *.<local access domain>` configuration uses the
+fails before the SSH stream opens. The installed `Host *.ppr.bt` configuration uses the
 same ProxyCommand, public selector for the credential-store-backed managed identity, and
 strict host-key source for native `ssh`, `scp`, `sftp`, `rsync`, Git-over-SSH, and OpenSSH
 forwarding. Native ecosystem commands should spell the registered user explicitly, for
-example `scp file root@hn.<local access domain>:/tmp/file`.
+example `scp file root@hn.ppr.bt:/tmp/file`.
 
 A machine trusts only the managed-SSH CA set the server signed for it (keys, principal and revoked certificate key
 IDs in one token, verified against the server's JWKS) and refuses an older one than it applied. On Windows the
@@ -172,7 +172,7 @@ Native editors use the installed managed OpenSSH configuration. They must invoke
 system `ssh` client against the canonical host, not replace it with `pb ssh`: editor
 backends need OpenSSH's normal command, dynamic-forwarding, file-operation, and reconnect
 behavior. The daemon owns the `~/.ssh/paperboat_config` include, the per-machine
-`<alias>.<local access domain>` target block, the Paperboat `ProxyCommand`, the managed identity agent,
+`<alias>.ppr.bt` target block, the Paperboat `ProxyCommand`, the managed identity agent,
 and the generation-bound `KnownHostsCommand`.
 
 The setup flow is:
@@ -182,7 +182,7 @@ The setup flow is:
    display name. `pb ssh doctor <machine>` checks OpenSSH parsing, the managed agent,
    current host-key authority, and the native SSH path.
 2. In the editor's native SSH or remote-development connection flow, select
-   `<registered-os-user>@<alias>.<local access domain>`. Keep the editor on its normal system OpenSSH
+   `<registered-os-user>@<alias>.ppr.bt`. Keep the editor on its normal system OpenSSH
    executable so it reads the Paperboat include and preserves OpenSSH forwarding.
 3. Allow the editor to start its remote backend in a task-owned workspace. Verify a
    file create/edit/save/reopen, one editor port-forward, and a reconnect after the

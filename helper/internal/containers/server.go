@@ -441,7 +441,7 @@ log edge_control {
 // host) for the API, forwarded to the server on loopback, and where releases are published (Hosts) for the download host,
 // whose signed release targets come straight from the published origin. Long edge streams outlive a reload, and Caddy
 // drops an idle upstream connection before the server's 60 s idle timeout does (deploy/test_proxy_keepalive.py).
-func caddyfile(c ServerConfig, route serverRoute) string {
+func caddyfile(c ServerConfig, route serverRoute, sites ...Site) string {
 	upstream := strings.ReplaceAll(route.upstream(), "\n", "\n\t")
 	api := importCertificate + "\n\t" + strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
 	global := "admin " + proxyAdmin
@@ -453,7 +453,7 @@ func caddyfile(c ServerConfig, route serverRoute) string {
 		global += "\n\tlocal_certs\n\tskip_install_trust"
 	}
 	automatic := []string{"auto_https"}
-	if c.OverDNS && !publishesReleases() { // the download name is not one of the machine's
+	if c.OverDNS && !publishesReleases() && len(sites) == 0 { // the download name and the owner's sites are not among the machine's
 		automatic = append(automatic, "disable_certs")
 	}
 	if c.BehindEdge {

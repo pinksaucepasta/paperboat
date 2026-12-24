@@ -57,7 +57,7 @@ func (c ServerConfig) ConsoleHost() string {
 func (c ServerConfig) AdminHost() string { return "admin." + c.Domain }
 
 // FilesHost is the name of the file storage pbh runs.
-func (c ServerConfig) FilesHost() string { return "files." + c.Domain }
+func (c ServerConfig) FilesHost() string { return "s3." + c.Domain }
 
 func webContainer(owner, role string, slot int) string {
 	return serverContainer(owner, role+"-"+string(rune('a'+slot)))
@@ -261,6 +261,15 @@ func (c ServerConfig) ProbePath(host string) string {
 		return webProbe
 	}
 	return "/healthz"
+}
+
+// proxyConfig is everything the proxy serves: the server, its pages and storage, and the owner's other websites.
+func proxyConfig(c ServerConfig, dir string, r serverRoute, web map[string]string, sites []Site) string {
+	config := caddyfile(c, r, sites...) + webSites(c, dir, web)
+	for _, site := range sites {
+		config += site.Text
+	}
+	return config
 }
 
 // webSites are the sites of the pages and the file storage in the proxy's configuration.

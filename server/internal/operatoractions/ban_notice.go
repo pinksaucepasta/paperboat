@@ -32,8 +32,8 @@ func (s *Service) noticeBannedTx(ctx context.Context, tx *db.Tx, account, banID,
 
 func bannedMessage(policy config.TransactionalMail, address, subject, reason, banID string) transactionalmail.Message {
 	appeal := "reply to this email"
-	if policy.AbuseMailbox != "" {
-		appeal = "write to " + policy.AbuseMailbox
+	if policy.SupportEmail != "" {
+		appeal = "write to " + policy.SupportEmail
 	}
 	return transactionalmail.Compose(policy, address, "Paperboat: "+subject+" was banned", transactionalmail.Content{
 		Heading: subject + " was banned",

@@ -263,7 +263,7 @@ User rule: before launch, fix what a user would notice or feel; the rest waits h
 
 ### DMCA designated agent — after launch (user 2026-11-19)
 
-- Register the agent at dmca.copyright.gov ($6, 3 years), using the address already on the legal pages and abuse@mail.paperboat.cloud.
+- Register the agent at dmca.copyright.gov ($6, 3 years), using the address already on the legal pages and contact@mail.paperboat.cloud.
 - The form needs a phone number: use a forwarding number (e.g. Google Voice), never a personal mobile. The site shows none.
 - Stripe requires a public support phone (shown on receipts) and will not remove it: swap it for the same forwarding number.
 - Amend the designation when the company is incorporated.

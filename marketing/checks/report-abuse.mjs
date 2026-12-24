@@ -1,6 +1,6 @@
 // Browser check of the abuse report form (W-09): builds the site against a test API, serves it, and drives /report-abuse/.
 //   CHROME=<Chromium> [PW_MODULE=<playwright-core index.mjs>] node checks/report-abuse.mjs      (from marketing/, after `bun install`)
-// The test API answers GET /v1/client-configuration (with the abuse mailbox) and POST /v1/abuse-reports: a link containing
+// The test API answers GET /v1/client-configuration (with the support email) and POST /v1/abuse-reports: a link containing
 // "limited" gets 429 with Retry-After, "broken" gets 503, "invalid" gets 400 naming the field, anything else 202 with an id.
 // Nothing real is contacted, nothing is written to a real server.
 import { createServer } from "node:http"
@@ -9,7 +9,7 @@ import { join, extname } from "node:path"
 import { spawn } from "node:child_process"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
-const mailbox = "abuse@mail.example.test"
+const mailbox = "contact@mail.example.test"
 const received = []
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)))
 
@@ -21,7 +21,7 @@ const api = createServer(async (req, res) => {
   }
   if (req.method === "OPTIONS") return (res.writeHead(204, { ...cors, "access-control-allow-methods": "POST" }), res.end())
   if (req.url === "/v1/client-configuration")
-    return send(200, { data: { console_url: "https://console.example.test", installer_base_url: "https://install.example.test", local_access_base_domain: "local.example.test", ssh_endings: ["ssh.example.test", "local.example.test"], tunnel_base_domain: "tunnel.example.test", abuse_mailbox: mailbox } })
+    return send(200, { data: { console_url: "https://console.example.test", installer_base_url: "https://install.example.test", local_access_base_domain: "local.example.test", ssh_endings: ["ssh.example.test", "local.example.test"], tunnel_base_domain: "tunnel.example.test", support_email: mailbox } })
   if (req.url === "/v1/abuse-reports" && req.method === "POST") {
     let raw = ""
     for await (const chunk of req) raw += chunk
@@ -71,7 +71,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME })
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
 await page.goto(`${origin}/report-abuse/`)
 log((await page.locator("h1").innerText()) === "Report abuse", "the page is headed Report abuse")
-log((await page.locator(`a[href="mailto:${mailbox}"]`).count()) === 1, "it shows the abuse mailbox from the client configuration")
+log((await page.locator(`a[href="mailto:${mailbox}"]`).count()) === 1, "it shows the support email from the client configuration")
 log((await page.locator('footer a[href="/report-abuse/"]').count()) === 1, "the footer links to it")
 const reasons = await page.locator("input[name=reason]").evaluateAll((o) => o.map((x) => x.value))
 log(reasons.join(",") === "phishing,malware,spam,illegal,other", "the reason is a closed list", reasons.join(","))

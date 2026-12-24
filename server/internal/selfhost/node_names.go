@@ -38,6 +38,8 @@ type NodeNames struct {
 	TunnelBaseDomain string
 	// PartNames are the names of the installation's own parts, published at the machine that runs each (installation_machines).
 	PartNames map[installation.Part]string
+	// Reserved are the labels of Paperboat's own names under Domain, which no node takes.
+	Reserved []string
 	// Served waits until the zone's own nameservers answer a published name (AuthoritativeServed); nil skips the wait.
 	Served func(ctx context.Context, name string, addresses []string) error
 }
@@ -67,29 +69,20 @@ func TunnelHostSQL(node string) string {
  ORDER BY d.hostname LIMIT 1),'')`
 }
 
-// NodeName is a global node's DNS name: <region>-<label>.<domain>, for example europe-helsinki-1.example.test.
-func (n *NodeNames) NodeName(region, label string) string {
-	return region + "-" + label + "." + n.Domain
-}
+// NodeName is a global node's DNS name: its ID under the domain, for example europe-helsinki-1.example.test.
+func (n *NodeNames) NodeName(id string) string { return id + "." + n.Domain }
 
 // owns reports whether host is under the domain of the nodes for everyone, where no other node may have a name.
 func (n *NodeNames) owns(host string) bool {
 	return strings.HasSuffix("."+strings.ToLower(host), "."+n.Domain)
 }
 
-// ownName reports whether host is NodeName(region, label) for some label of lowercase letters, digits and dashes.
-func (n *NodeNames) ownName(host, region string) bool {
-	label, ok := strings.CutSuffix(host, "."+n.Domain)
-	label, ok2 := strings.CutPrefix(label, region+"-")
-	if !ok || !ok2 || label == "" || len(region)+1+len(label) > 63 || label[len(label)-1] == '-' {
-		return false
-	}
-	for _, c := range label {
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
-			return false
-		}
-	}
-	return true
+// ownName reports whether host is a name a node may have: NodeName of an ID that also makes a carrier-tunnel name, that a CA takes (no
+// "--" in third place, which is for internationalized names) and that is none of Paperboat's own.
+func (n *NodeNames) ownName(host string) bool {
+	label, _ := strings.CutSuffix(host, "."+n.Domain)
+	name, err := carriertunnel.Host(label, n.Domain)
+	return err == nil && name == host && !slices.Contains(n.Reserved, label) && (len(label) < 4 || label[2:4] != "--")
 }
 
 func nodeNamePublication(host string, addresses []string, at time.Time) tunnelcert.DesiredAddressPublication {
@@ -313,10 +306,8 @@ func (s *Service) nodeAddresses(ctx context.Context, scope Scope, i Inspection, 
 	if s.Names == nil || scope.Kind != "global" {
 		return nil, nil, nil
 	}
-	for _, c := range i.Components {
-		if !s.Names.ownName(i.EndpointHost, c.Region) {
-			return nil, nil, ErrNodeName
-		}
+	if !s.Names.ownName(i.EndpointHost) {
+		return nil, nil, ErrNodeName
 	}
 	dialed, err := netip.ParseAddrPort(claimAddress)
 	if err != nil || !dialed.Addr().Unmap().Is4() || !s.ingressFor(scope.Kind)(dialed.Addr()) {

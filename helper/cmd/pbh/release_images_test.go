@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 )
 
 // TestMain gives every test an image list, as every installed pbh has one.
@@ -16,6 +18,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	releaseImagesFile = filepath.Join(dir, "images.json")
+	containers.SitesFolder = filepath.Join(dir, "sites")
 	list := strings.Replace(imageList(version, "example.test/server:0"+testDigest), `"caddy"`, `"relay":"example.test/relay:0`+testDigest+`","edge":"example.test/edge:0`+testDigest+`","caddy"`, 1)
 	if err := os.WriteFile(releaseImagesFile, []byte(list), 0o600); err != nil {
 		panic(err)

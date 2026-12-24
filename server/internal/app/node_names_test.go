@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -43,5 +44,10 @@ func TestOneDomainInstallPublishesNodeNamesUnderTheDomain(t *testing.T) {
 	names := newNodeNames(nil, cfg, nil)
 	if names == nil || names.Domain != "example.test" {
 		t.Fatalf("node names %+v, want published under example.test", names)
+	}
+	for _, own := range []string{"api", "app", "admin", "s3", "get", "errors", "status", "www", "docs", "mail", "tunnel", "runtime", "local", "challenges"} {
+		if !slices.Contains(names.Reserved, own) {
+			t.Errorf("a node may take the name %s.example.test", own)
+		}
 	}
 }

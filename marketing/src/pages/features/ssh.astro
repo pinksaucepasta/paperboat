@@ -1,7 +1,7 @@
 ---
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
-import { sshDomain, sshEndings } from "../../site"
+import { sshDomain } from "../../site"
 
 const faq = [
   {
@@ -82,7 +82,7 @@ const commands: [string, string][] = [
   <Row id="tools-title" title="Your tools just work" points={["Every machine gets an SSH host name", "VS Code Remote-SSH, Cursor and Zed", "Git, scp, sftp and plain rsync"]}>
     <p>
       Anything that reads your SSH config connects like it would to any other server. Nothing new to learn. A machine answers to
-      {sshEndings.map((ending, i) => <>{i > 0 && (i === sshEndings.length - 1 ? " and " : ", ")}<code>studio.{ending}</code></>)}.
+      <code>studio.{sshDomain}</code>.
     </p>
     <Fragment slot="stage">
       <div class="solo">

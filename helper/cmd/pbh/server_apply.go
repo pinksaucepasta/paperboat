@@ -29,7 +29,10 @@ type serverInstall struct {
 	previous containers.ServerConfig
 	existing bool
 	envFile  envFileChange // what the settings file gives the server
-	upgrade  containers.UpgradeRequest
+	// sites are the owner's other websites; with keepSites those of the last apply stay.
+	sites     []containers.Site
+	keepSites bool
+	upgrade   containers.UpgradeRequest
 	// schemaSkewOK: a schema-skew check passed for going back to this older server (--schema-skew-ok)
 	schemaSkewOK bool
 	// restoring: the names still lead to the old machine, so only the server itself is looked at.
@@ -205,6 +208,11 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	}
 	if err := containers.SaveServerConfig(in.dir, *c); err != nil {
 		return err
+	}
+	if !in.keepSites {
+		if err := containers.SaveSites(in.dir, in.sites); err != nil {
+			return withMessage("the websites in "+containers.SitesFolder+" could not be taken over", err)
+		}
 	}
 	if rollout && in.existing {
 		if err := containers.WriteUpgradeRequest(in.dir, in.upgrade); err != nil {
@@ -449,7 +457,7 @@ func printServerDone(out io.Writer, in serverInstall) {
 type serverFiles map[string][]byte // nil value: the file did not exist
 
 func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, error) {
-	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir), containers.PageSettingsFile(dir, "console"), containers.PageSettingsFile(dir, "admin")}
+	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir), containers.PageSettingsFile(dir, "console"), containers.PageSettingsFile(dir, "admin"), containers.SitesFile(dir)}
 	for name := range secrets {
 		paths = append(paths, filepath.Join(containers.ServerSecretsDir(dir), name))
 	}

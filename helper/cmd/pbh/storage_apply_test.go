@@ -16,7 +16,7 @@ func TestTheServerGetsItsFileStorage(t *testing.T) {
 	if err := addStorage(dir, c, parseSettings(t, ""), true, extra); err != nil || len(extra) != 0 {
 		t.Fatalf("a check: %v %v", err, extra)
 	}
-	if err := addStorage(dir, c, parseSettings(t, ""), false, extra); err != nil || extra["PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT"] != "https://files.boat.example.test" {
+	if err := addStorage(dir, c, parseSettings(t, ""), false, extra); err != nil || extra["PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT"] != "https://s3.boat.example.test" {
 		t.Fatalf("storage here: %v %v", err, extra)
 	}
 	key := extra["PAPERBOAT_DIAGNOSTICS_SECRET_KEY"]

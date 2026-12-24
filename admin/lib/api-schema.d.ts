@@ -11966,9 +11966,9 @@ export interface components {
             machines_url: string;
             /**
              * Format: email
-             * @description Where abuse is reported by email; absent when the server publishes none.
+             * @description The one address people write to (support, abuse, privacy); absent when the server publishes none.
              */
-            abuse_mailbox?: string;
+            support_email?: string;
             /**
              * Format: uri
              * @description The privacy policy page on the server's marketing site; absent when the server has no marketing site address.

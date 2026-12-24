@@ -87,6 +87,7 @@ type serverRuntime struct {
 	journald bool
 	slot     string            // the serving slot
 	web      map[string]string // where the console and the admin panel answer, by role
+	sites    []Site            // the owner's other websites
 	out      io.Writer
 	retiring sync.WaitGroup // the previous server, which ends its open connections beside the new one
 	// restorePoint is when this run's first migration started: the database as it was before it is the point to
@@ -129,6 +130,7 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 	}
 	s := &serverRuntime{dir: dir, c: c, owner: installationOwner(dir), journald: journaldAvailable(ctx), slot: ServingSlot(dir), out: out}
 	s.status("starting", c.Images.Server, "")
+	s.sites = usableSites(ctx, dir, c, out)
 	defer func() {
 		if ctx.Err() != nil {
 			result = nil // a stop requested by systemd (restart, upgrade, uninstall) is not a failure
@@ -289,7 +291,7 @@ func (s *serverRuntime) running(ctx context.Context, name, role string) error {
 // run with this pbh's arguments, or, with recreate, when the reload fails (then requests wait for it to start).
 func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool) error {
 	// In place: the proxy bind-mounts the file's inode.
-	if err := os.WriteFile(caddyfilePath(s.dir), []byte(caddyfile(s.c, r)+webSites(s.c, s.dir, s.web)), 0o644); err != nil {
+	if err := os.WriteFile(caddyfilePath(s.dir), []byte(proxyConfig(s.c, s.dir, r, s.web, s.sites)), 0o644); err != nil {
 		return err
 	}
 	name := serverContainer(s.owner, "proxy")
@@ -301,6 +303,10 @@ func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool)
 	}
 	if exists && info.Running && info.Owner == s.owner && info.Spec == spec {
 		err := reloadProxy(ctx, name)
+		if err != nil && len(s.sites) > 0 { // they passed the check, and still nothing of theirs may stop Paperboat
+			s.leaveOutSites(ctx, err)
+			return s.route(ctx, r, recreate)
+		}
 		if err == nil || !recreate {
 			if err != nil {
 				return errors.New("the HTTPS proxy did not load its new routes (pbh logs proxy)")
@@ -315,7 +321,29 @@ func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool)
 	if _, err := docker(ctx, withLabel(args, specLabel+"="+spec)...); err != nil {
 		return errors.New("start the HTTPS proxy container failed")
 	}
+	if len(s.sites) == 0 {
+		return nil
+	}
+	select { // a website that only fails when it runs stops the proxy at once
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(2 * time.Second):
+	}
+	if err := s.running(ctx, name, "proxy"); err != nil && ctx.Err() == nil {
+		s.leaveOutSites(ctx, err)
+		return s.route(ctx, r, recreate)
+	}
 	return nil
+}
+
+// leaveOutSites keeps the websites that still pass the check after the proxy did not load them, or none when all of them do.
+func (s *serverRuntime) leaveOutSites(ctx context.Context, err error) {
+	fmt.Fprintf(s.out, "The HTTPS proxy did not load the websites in %s: %s\n", SitesFolder, err)
+	before := len(s.sites)
+	if s.sites = usableSites(ctx, s.dir, s.c, s.out); len(s.sites) >= before {
+		fmt.Fprintln(s.out, "None of them is served until pbh apply or a restart.")
+		s.sites = nil
+	}
 }
 
 func reloadProxy(ctx context.Context, name string, more ...string) error {
@@ -332,7 +360,19 @@ func LoadProxyCertificate(ctx context.Context, dir string) error {
 		return err
 	}
 	// --force: a renewed certificate leaves the configuration as it was.
-	if err := reloadProxy(ctx, serverContainer(installationOwner(dir), "proxy"), "--force"); err != nil {
+	proxy := serverContainer(installationOwner(dir), "proxy")
+	err := reloadProxy(ctx, proxy, "--force")
+	if sites, _ := AcceptedSites(dir); err != nil && len(sites) > 0 { // a website whose own files broke since may not hold it up
+		config, readErr := os.ReadFile(caddyfilePath(dir))
+		if readErr != nil {
+			return readErr
+		}
+		if readErr = os.WriteFile(caddyfilePath(dir), []byte(withoutSites(string(config), sites)), 0o644); readErr != nil {
+			return readErr
+		}
+		err = reloadProxy(ctx, proxy, "--force")
+	}
+	if err != nil {
 		return errors.New("the HTTPS proxy did not load its new certificate (pbh logs proxy)")
 	}
 	return nil
@@ -671,7 +711,7 @@ func proxyArgs(dir string, c ServerConfig, owner string, journald bool) []string
 		"--mount", mountBind(caddyfilePath(dir), "/etc/caddy/Caddyfile", true),
 		"--mount", mountBind(ProxyCertificateDir(dir), certificateInContainer, true)}
 	if !c.PagesOnly {
-		args = append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true))
+		args = append(append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true)), sitesMount()...)
 	}
 	args = append(append(args, besideServer()...), proxyEnvironmentArgs(dir)...)
 	args = append(args, ContainerLogging(journald, "proxy").dockerArgs()...)

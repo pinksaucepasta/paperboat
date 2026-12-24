@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -188,7 +189,7 @@ func TestTheLineOfANodeForEveryoneIsRefusedWithWhatToDo(t *testing.T) {
 	wantJoinError(t, f.join(node, token), "join_region_removed")
 }
 
-// A node for everyone gets its name from its line, and stays out while a port is closed: the panel shows which one.
+// A node for everyone gets its name from its ID, and stays out while a port is closed: the panel shows which one.
 func TestANodeForEveryoneWaitsForItsPorts(t *testing.T) {
 	f := newEnrollFixture(t)
 	operator, region := f.operator(), f.globalRegion()
@@ -206,11 +207,11 @@ func TestANodeForEveryoneWaitsForItsPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	target, err := f.service.JoinTarget(t.Context(), token)
-	if err != nil || !f.service.Names.ownName(target.Node.EndpointHost, region) {
+	if err != nil || target.Node.EndpointHost != region+"-1.nodes.example.test" {
 		t.Fatalf("its name: %+v %v", target.Node, err)
 	}
 	node := newServer(t, region)
-	node.host = f.service.Names.NodeName(region, "mine")
+	node.host = f.service.Names.NodeName(region + "-mine")
 	wantJoinError(t, f.join(node, token), "join_refused") // a name of its own choice
 	node.host = target.Node.EndpointHost
 	wantJoinError(t, f.join(node, token), "join_unreachable")
@@ -237,6 +238,70 @@ func TestANodeForEveryoneWaitsForItsPorts(t *testing.T) {
 	}
 	if !slices.Equal(names.published[node.host], []string{"93.184.216.35"}) {
 		t.Fatalf("its record: %v", names.published)
+	}
+}
+
+// The ID of a node for everyone is its public name: it is refused when it is one of Paperboat's own or another node has or will have it, and
+// works again once that node is removed.
+func TestTheIDOfANodeForEveryoneIsItsName(t *testing.T) {
+	f := newEnrollFixture(t)
+	operator, region := f.operator(), f.globalRegion()
+	names := &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}}
+	f.service.Names = &NodeNames{DB: f.service.database, Domain: "nodes.example.test", Publisher: names, Reserved: []string{"api"}}
+	f.service.PortProbeDial = func(context.Context, string, string) (net.Conn, error) { return nil, syscall.ECONNREFUSED }
+	line := func(id string) (string, error) {
+		_, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, id, "Rack", true)
+		return token, err
+	}
+	for _, id := range []string{"api", "machine-1", "xn--1"} {
+		if _, err := line(id); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("the ID %s: %v", id, err)
+		}
+	}
+	// Two at the same moment: one is refused.
+	id := region + "-1"
+	var tokens [2]string
+	var errs [2]error
+	var both sync.WaitGroup
+	for i := range 2 {
+		both.Go(func() { tokens[i], errs[i] = line(id) })
+	}
+	both.Wait()
+	if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs[:]...), ErrServerExists) {
+		t.Fatalf("two install lines for one ID: %v", errs)
+	}
+	add := func(token string) {
+		t.Helper()
+		node := newServer(t, region)
+		node.host = id + ".nodes.example.test"
+		f.t.Cleanup(func() { f.forget(node) })
+		if err := f.join(node, token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(tokens[0] + tokens[1])
+	if _, err := line(id); !errors.Is(err, ErrServerExists) {
+		t.Fatalf("the ID of a node: %v", err)
+	}
+	// With another ID the node keeps its name, so no other gets it.
+	v, _ := f.globalNode(operator, id)
+	renamed := region + "-2"
+	if _, err := f.service.ChangeServer(t.Context(), operator, Scope{}, v.ServerID, ServerChange{ID: &renamed}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := line(id); !errors.Is(err, ErrServerExists) || !strings.Contains(err.Error(), "nodes.example.test") {
+		t.Fatalf("the name of a node with another ID now: %v", err)
+	}
+	if err := f.service.RemoveServer(t.Context(), operator, Scope{}, v.ServerID, true); err != nil {
+		t.Fatal(err)
+	}
+	token, err := line(id)
+	if err != nil {
+		t.Fatalf("the ID of a removed node: %v", err)
+	}
+	clear(names.published)
+	if add(token); !slices.Equal(names.published[id+".nodes.example.test"], []string{"93.184.216.35"}) {
+		t.Fatalf("the record of the new node: %v", names.published)
 	}
 }
 
