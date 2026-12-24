@@ -112,6 +112,27 @@ class Folders(unittest.TestCase):
         wrong = self.judged(lambda: (inbox.rmdir(), inbox.parent.rmdir()), [f'{self.root}/Inbox'])
         self.assertIn('which held no user file', wrong[0])
 
+    # ---- Linux and Windows: the Inbox is ~/Downloads/Paperboat itself, and Downloads is the user's
+    def test_the_inbox_in_downloads_goes_when_empty_and_stays_with_files(self):
+        inbox = self.home / 'Downloads' / 'Paperboat'
+        inbox.mkdir(parents=True)
+        (inbox / '.paperboat-receipts.json').write_text('{}')
+        self.assertIn('left behind although the Inbox held no user file', self.judged(lambda: None)[0])
+        self.assertEqual(self.judged(lambda: shutil.rmtree(inbox)), [])
+        (inbox / 'Inbox').mkdir(parents=True)
+        (inbox / 'Inbox' / 'received.txt').write_text('x')
+        self.assertEqual(I.user_files(self.read()), [f'{inbox}/Inbox/received.txt'])
+        self.assertEqual(self.judged(lambda: None, [str(inbox)]), [])
+        self.assertIn(f'{inbox} held 1 user file(s) and pb uninstall did not say it kept it', self.judged(lambda: None))
+        self.assertIn('is gone after pb uninstall', self.judged(lambda: shutil.rmtree(inbox), [str(inbox)])[0])
+
+    def test_the_windows_inbox_in_downloads(self):
+        root = 'C:\\Users\\a\\Downloads\\Paperboat'
+        kept = {root: {'': ('dir', 0, '-'), 'f.txt': ('file', 1, 'aa')}}
+        self.assertEqual(I.judge(kept, kept, {'c:\\users\\A\\downloads\\paperboat'}), [])
+        self.assertEqual(I.allow_user_data(I.judge(kept, kept, ()), kept),
+                         ([], [f'ignored user data: {root}', f'ignored user data: {root}/f.txt']))
+
     # ---- each class of entry, in both directions
     def removed(self):
         shutil.rmtree(self.home / 'Paperboat')
@@ -206,8 +227,8 @@ class Said(unittest.TestCase):
         self.assertEqual(I.said_kept([sentence]), {'/Users/a b/Paperboat/Inbox'})
         self.assertEqual(I.said_kept(['{"inbox_kept":["C:\\\\Users\\\\a\\\\Paperboat\\\\Inbox"]}']),
                          {'C:\\Users\\a\\Paperboat\\Inbox'})
-        self.assertEqual(I.said_kept(['{"inbox_kept": "/home/a/Paperboat/Inbox"}', '', None]),
-                         {'/home/a/Paperboat/Inbox'})
+        self.assertEqual(I.said_kept(['{"inbox_kept": "/home/a/Downloads/Paperboat"}', '', None]),
+                         {'/home/a/Downloads/Paperboat'})
         self.assertEqual(I.said_kept(['{"inbox_preserved":true}', 'The Paperboat Inbox is kept if it holds files']),
                          set())
 

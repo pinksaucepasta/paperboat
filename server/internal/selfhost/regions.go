@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -55,6 +56,9 @@ type Region struct {
 	ID string `json:"id"`
 	// Name is the display name, or the slug while the region is implicit and unnamed.
 	Name string `json:"name"`
+	// NodePrefix is what stands before "-" and the node ID in the ID of a node added here: the region's ID, never its name, which
+	// an account the node is shared with must not learn.
+	NodePrefix string `json:"node_prefix"`
 	// Machines is the number of distinct machines of the scope enrolled in the region; a machine that runs both a
 	// relay and an edge (two components, two nodes) counts once.
 	Machines int `json:"machines"`
@@ -63,10 +67,11 @@ type Region struct {
 }
 
 // regionNodesSQL (args: scope kind, scope id) is the distinct machines of the scope (one installation key, however many
-// components, each with its own node) per region with their readiness, over non-retired nodes; managed nodes never count.
+// components, each with its own node) per region with their readiness, over non-retired nodes; managed nodes never count, a node
+// another account shares with the scope does.
 const regionNodesSQL = `SELECT coalesce(n.region,'') AS region, i.installation_public_key AS machine, bool_or(` + installationReadySQL + `) AS ready, bool_or(i.claim_complete) AS complete
- FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
- WHERE i.scope_kind=$1 AND i.scope_id=$2 AND i.state='active' AND n.state<>'retired' AND coalesce(n.region,'')<>''
+ FROM paperboat.selfhost_node_scopes u JOIN paperboat.selfhost_installations i ON i.id=u.installation_id JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+ WHERE u.scope_kind=$1 AND u.scope_id=$2 AND i.state='active' AND n.state<>'retired' AND coalesce(n.region,'')<>''
   AND NOT EXISTS(SELECT 1 FROM paperboat.managed_node_authority m WHERE m.node_id=n.id)
  GROUP BY n.region, i.installation_public_key`
 
@@ -79,10 +84,15 @@ SELECT s.slug, coalesce(r.display_name,s.slug), coalesce(c.machines,0), coalesce
  FROM slugs s LEFT JOIN paperboat.selfhost_regions r ON r.scope_kind=$1 AND r.scope_id=$2 AND r.slug=s.slug LEFT JOIN counts c ON c.slug=s.slug
  ORDER BY lower(coalesce(r.display_name,s.slug)), s.slug`
 
+const scopeLockSeed = 1
+
+func (s Scope) lockKey() string { return s.Kind + ":" + s.ID }
+
 // lockScope serializes everything that decides which regions a scope has: enrollment's reservation, region create,
-// rename and delete. The key is the one reserve takes.
+// rename and delete. joinNode takes the
+// same key before its transaction.
 func lockScope(ctx context.Context, tx *sql.Tx, scope Scope) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,1))`, scope.Kind+":"+scope.ID)
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,$2))`, scope.lockKey(), scopeLockSeed)
 	return err
 }
 
@@ -100,6 +110,30 @@ func (s *Service) regionScope(ctx context.Context, actor string, scope Scope, wr
 		return scope, ErrInvalid
 	}
 	return scope, nil
+}
+
+// nodeScope is regionScope for the servers in a region: an operator's are the nodes for everyone.
+func (s *Service) nodeScope(ctx context.Context, actor string, scope Scope, write, operator bool) (Scope, error) {
+	if !operator {
+		return s.regionScope(ctx, actor, scope, write)
+	}
+	if !s.available() || actor == "" {
+		return scope, ErrUnauthorized
+	}
+	return s.authorizeScope(ctx, actor, Scope{Kind: "global"}, write, true)
+}
+
+// seeScope lets actor read what is scope's; anything else is answered as if it were not there. An operator reads the nodes for everyone
+// here, never a customer's.
+func (s *Service) seeScope(ctx context.Context, actor string, scope Scope, operator bool) error {
+	if operator != (scope.Kind == "global") {
+		return ErrServerNotFound
+	}
+	_, err := s.authorizeScope(ctx, actor, scope, false, operator)
+	if errors.Is(err, ErrUnauthorized) {
+		err = ErrServerNotFound
+	}
+	return err
 }
 
 // ListRegions reads the scope's regions: the stored ones and every region its enrolled servers name, by name.
@@ -127,6 +161,7 @@ func listRegions(ctx context.Context, q queryer, scope Scope) (out []Region, ret
 		if err = rows.Scan(&r.ID, &r.Name, &r.Machines, &r.Ready); err != nil {
 			return nil, err
 		}
+		r.NodePrefix = NodePrefix(r.ID, "")
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -177,6 +212,22 @@ func regionSlugBase(name string) string {
 		slug = slug[:regionSlugMax]
 	}
 	return strings.TrimRight(slug, "-")
+}
+
+const nodePrefixMax = 24 // leaves 15 characters for the node ID
+
+var beginsWithLetter = regexp.MustCompile(`^[^A-Za-z0-9]*[A-Za-z]`)
+
+// NodePrefix is the region part of a node's address in region id, before "-" and the node ID: the region's display name as regionSlugBase
+// writes it (India is india), or the region's ID when the name is empty, in another alphabet or begins with a digit.
+func NodePrefix(id, name string) string {
+	plain := norm.NFKD.String(name)
+	other := strings.ContainsFunc(plain, func(r rune) bool { return r > unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsNumber(r)) })
+	if other || !beginsWithLetter.MatchString(plain) {
+		name = id
+	}
+	prefix := regionSlugBase(name)
+	return strings.TrimRight(prefix[:min(len(prefix), nodePrefixMax)], "-")
 }
 
 // uniqueRegionSlug is base, or base-2, base-3 ... the first not in taken.
@@ -281,7 +332,7 @@ func (s *Service) withRegionTx(ctx context.Context, actor string, scope Scope, f
 		return err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("region_write", returnErr, tx.Rollback()) }()
-	if err = lockTeamWrite(ctx, tx, actor, scope); err != nil {
+	if err = lockTeamWrite(findSQL(ctx, tx), actor, scope); err != nil {
 		return err
 	}
 	if err = lockScope(ctx, tx, scope); err != nil {
@@ -293,11 +344,17 @@ func (s *Service) withRegionTx(ctx context.Context, actor string, scope Scope, f
 	return tx.Commit()
 }
 
-// CreateRegion stores a new region named name and returns it, with the slug derived from the name.
-func (s *Service) CreateRegion(ctx context.Context, actor string, scope Scope, name string) (Region, error) {
+// regionIDPattern is an id a person picks: a DNS label that starts with a letter, as it stands in <id>.<their domain>.
+var regionIDPattern = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$`)
+
+// CreateRegion stores a new region named name under the slug id and returns it. Without an id the slug is derived from the name.
+func (s *Service) CreateRegion(ctx context.Context, actor string, scope Scope, name, id string) (Region, error) {
 	name, err := validRegionName(name)
 	if err != nil {
 		return Region{}, err
+	}
+	if id != "" && !regionIDPattern.MatchString(id) {
+		return Region{}, invalidRegion("The ID takes lowercase letters, digits and dashes, at most %d. It starts with a letter and does not end with a dash.", regionSlugMax)
 	}
 	scope, err = s.regionScope(ctx, actor, scope, true)
 	if err != nil {
@@ -319,11 +376,16 @@ func (s *Service) CreateRegion(ctx context.Context, actor string, scope Scope, n
 		if count >= regionLimit {
 			return regionLimitError()
 		}
-		slug := uniqueRegionSlug(regionSlugBase(name), taken.slugs)
+		slug := id
+		if slug == "" {
+			slug = uniqueRegionSlug(regionSlugBase(name), taken.slugs)
+		} else if taken.slugs[slug] {
+			return &regionError{message: fmt.Sprintf("The ID %q is taken. Choose another.", slug), base: ErrRegionExists}
+		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_regions(scope_kind,scope_id,slug,display_name) VALUES($1,$2,$3,$4)`, scope.Kind, scope.ID, slug, name); err != nil {
 			return regionConflict(err, name)
 		}
-		out = Region{ID: slug, Name: name}
+		out = Region{ID: slug, Name: name, NodePrefix: NodePrefix(slug, "")}
 		return nil
 	})
 	return out, err
@@ -339,11 +401,13 @@ func regionConflict(err error, name string) error {
 	return err
 }
 
+const regionKnownSQL = `(EXISTS(SELECT 1 FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3)
+ OR EXISTS(SELECT 1 FROM (` + regionNodesSQL + `) x WHERE region=$3))`
+
 // regionKnown reports whether the scope has the region: a stored row, or a non-retired server of it.
 func regionKnown(ctx context.Context, tx *sql.Tx, scope Scope, slug string) (known bool, name string, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT display_name FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3),$3),
- EXISTS(SELECT 1 FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3)
- OR EXISTS(SELECT 1 FROM (`+regionNodesSQL+`) x WHERE region=$3)`, scope.Kind, scope.ID, slug).Scan(&name, &known)
+ `+regionKnownSQL, scope.Kind, scope.ID, slug).Scan(&name, &known)
 	return known, name, err
 }
 
@@ -399,7 +463,7 @@ ON CONFLICT(scope_kind,scope_id,slug) DO UPDATE SET display_name=excluded.displa
 			return r, nil
 		}
 	}
-	return Region{ID: id, Name: name}, nil
+	return Region{ID: id, Name: name, NodePrefix: NodePrefix(id, "")}, nil
 }
 
 // DeleteRegion removes the stored region id. It refuses while a server of the scope is enrolled in it or a workspace's
@@ -433,7 +497,7 @@ func (s *Service) DeleteRegion(ctx context.Context, actor string, scope Scope, i
 			return err
 		}
 		if machines {
-			return &regionError{message: fmt.Sprintf("%s still has machines. Remove them (or drain and remove them) first, then remove the region.", name), base: ErrRegionInUse}
+			return &regionError{message: fmt.Sprintf("%s still has nodes. Remove them first, then remove the region.", name), base: ErrRegionInUse}
 		}
 		if pairs {
 			return &regionError{message: fmt.Sprintf("Workspaces still use %s. Switch their regions first, then remove it.", name), base: ErrRegionInUse}

@@ -145,5 +145,5 @@ func (c Compiled) WhatCan(account string) []Access {
 // User resolves "user:<email>" to an account ID in this compiled policy's workspace.
 func (c Compiled) User(name string) (string, bool) { return c.x.user(name) }
 
-// Target resolves "machine:<alias>", "preview:<name>", "tunnel:<name>" or "env:team".
+// Target resolves "machine:<alias>", "tunnel:<name>" or "env:team".
 func (c Compiled) Target(name string) (Target, bool) { return c.x.target(name) }

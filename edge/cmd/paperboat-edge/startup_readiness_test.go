@@ -29,7 +29,7 @@ import (
 // certificate distribution paths refuse a process that has not registered
 // (server/internal/tunnelcert/distribution_identity_sql.go), and the runtime, private access and
 // browser access paths refuse one the server has not recorded as ready
-// (server/internal/previewattachment/identity.go verifyPreviewEdgeNodeSQL).
+// (server/internal/carrierauth/identity.go verifyLeaseEdgeNodeSQL).
 type readinessControl struct {
 	t         *testing.T
 	revoked   string
@@ -39,10 +39,12 @@ type readinessControl struct {
 	ready     bool
 	refusals  []string
 	readyPull map[string]bool // ready-gated paths answered after ready
+	// answer, when set, answers every request instead (maintenance_test.go).
+	answer func(http.ResponseWriter, *http.Request)
 }
 
 func readyGated(path string) bool {
-	return path == runtimewire.EdgePullPath || path == runtimewire.EdgeObservePath || path == runtimewire.EdgeEndpointPullPath ||
+	return path == runtimewire.EdgePullPath || path == runtimewire.EdgeObservePath || path == runtimewire.EdgeTunnelChangesPath ||
 		path == control.PrivateAccessCarrierAdmissionsPath || path == control.PrivateAccessGrantAuthorizePath ||
 		path == nodemesh.PeersPath || path == nodemesh.HoldersPath || strings.HasPrefix(path, "/v1/edge/browser-access/")
 }
@@ -56,6 +58,10 @@ func (c *readinessControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(body, &in)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.answer != nil {
+		c.answer(w, r)
+		return
+	}
 	refuse := func() { c.refusals = append(c.refusals, r.URL.Path); w.WriteHeader(http.StatusUnauthorized) }
 	epoch := r.Header.Get("X-Paperboat-Edge-Process-Epoch")
 	switch {
@@ -90,10 +96,12 @@ func (c *readinessControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(`{"version":1,"complete":true,"messages":[]}`)
 	case runtimewire.EdgePullPath:
 		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"admissions":[]}`, runtimewire.Schema))
-	case runtimewire.EdgeEndpointPullPath:
-		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"carriers":[],"cursor":"c1"}`, runtimewire.Schema))
+	case runtimewire.EdgeObservePath:
+		w.WriteHeader(http.StatusNoContent)
+	case runtimewire.EdgeTunnelChangesPath:
+		answer(fmt.Sprintf(`{"schema":%q,"cursor":"c1","everything":false,"route_ids":[]}`, runtimewire.Schema))
 	case control.PrivateAccessCarrierAdmissionsPath:
-		answer(`{"schema":"paperboat.preview-tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`)
+		answer(`{"schema":"paperboat.tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`)
 	case nodemesh.PeersPath:
 		answer(fmt.Sprintf(`{"peers":[],"observed_at":%q}`, time.Now().UTC().Format(time.RFC3339)))
 	case nodemesh.HoldersPath:
@@ -203,9 +211,18 @@ func TestUniqueDualPortSkipsAPortUDPHolds(t *testing.T) {
 // returns once the pulls only a ready node may make have run.
 func startReadinessEdge(t *testing.T) config.Config {
 	t.Helper()
+	cfg, _ := startEdgeAgainst(t, &readinessControl{t: t}, nil)
+	return cfg
+}
+
+// startEdgeAgainst is startReadinessEdge with the caller's control plane; starting, when set, runs while the edge starts.
+func startEdgeAgainst(t *testing.T, fake *readinessControl, starting func(config.Config, config.Deployment)) (config.Config, config.Deployment) {
+	t.Helper()
 	const nodeID = "edge-ready"
 	revoked := `{"jtis":[],"environments":[],"connector_generations":[],"key_ids":[]}`
-	fake := &readinessControl{t: t, revoked: revoked, readyPull: map[string]bool{}}
+	fake.mu.Lock()
+	fake.revoked, fake.readyPull = revoked, map[string]bool{}
+	fake.mu.Unlock()
 	server := httptest.NewTLSServer(fake)
 	t.Cleanup(server.Close)
 
@@ -248,7 +265,6 @@ func startReadinessEdge(t *testing.T) config.Config {
 		"public_https_listen_address":  freePublicHTTPSPort(t),
 		"private_https_listen_address": freePort(t, "tcp"),
 		"public_http_listen_address":   freePort(t, "tcp"),
-		"preview_base_domain":          "preview.example.test",
 		"tunnel_base_domain":           "tunnels.example.test",
 		"runtime_base_domain":          "runtime.example.test",
 		"control_interval":             time.Second,
@@ -272,7 +288,12 @@ func startReadinessEdge(t *testing.T) config.Config {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	if err := service.Start(ctx); err != nil {
+	started := make(chan error, 1)
+	go func() { started <- service.Start(ctx) }()
+	if starting != nil {
+		starting(cfg, loaded)
+	}
+	if err := <-started; err != nil {
 		t.Fatalf("start the edge service: %s: %v", serviceDiagnostic(err), err)
 	}
 	t.Cleanup(func() {
@@ -287,14 +308,14 @@ func startReadinessEdge(t *testing.T) config.Config {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		fake.mu.Lock()
-		done := fake.readyPull[runtimewire.EdgePullPath] && fake.readyPull[runtimewire.EdgeEndpointPullPath] && fake.readyPull[control.PrivateAccessCarrierAdmissionsPath]
+		done := fake.readyPull[runtimewire.EdgePullPath] && fake.readyPull[runtimewire.EdgeTunnelChangesPath] && fake.readyPull[control.PrivateAccessCarrierAdmissionsPath]
 		refusals, pulls := append([]string(nil), fake.refusals...), fmt.Sprint(fake.readyPull)
 		fake.mu.Unlock()
 		if len(refusals) != 0 {
 			t.Fatalf("control refused requests the edge sent before it was ready: %v", refusals)
 		}
 		if done {
-			return cfg
+			return cfg, loaded
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("ready-gated pulls did not run after readiness: %s", pulls)

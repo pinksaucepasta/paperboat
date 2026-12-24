@@ -14,19 +14,25 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/miekg/dns"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
 	dnsRetryMin      = 30 * time.Second
 	dnsRetryMax      = 30 * time.Minute
 	dnsVerifiedEvery = time.Hour
+	dnsPrivateEvery  = 5 * time.Minute // while a verified private domain's names do not answer yet
 	// A domain that stays unproven is checked at the slowest pace until the user asks again (Check).
 	dnsFailedAfter = 8
+	// checkTimeout bounds all lookups of one check of a domain, and checksAtOnce how many domains are checked side by side.
+	checkTimeout = 10 * time.Second
+	checksAtOnce = 8
 )
 
 // DNSLookup returns name's answers of type qtype: the CNAME target (not followed) for dns.TypeCNAME, the
@@ -49,6 +55,7 @@ type WorkerConfig struct {
 	Renewals           *certrenewal.Schedule // nil: the shared fallback only
 	LockTTL            time.Duration
 	MaxLifetime        time.Duration
+	Mail               config.TransactionalMail // zero: no mail server, nothing is mailed
 }
 
 // Worker checks workspace domains' verification CNAMEs and issues their wildcard certificates. It also
@@ -78,21 +85,32 @@ func NewWorker(database *db.DB, cfg Config, wc WorkerConfig) (*Worker, error) {
 	return &Worker{db: database, cfg: cfg, wc: wc, locks: locks, now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
-// Run is one pass: due DNS checks, then due certificates.
-func (w *Worker) Run(ctx context.Context, limit int) error {
+// CheckDNS is one pass of the due DNS checks, a few side by side: a name server that does not answer holds up its own domain only.
+func (w *Worker) CheckDNS(ctx context.Context, limit int) error {
 	now := w.now()
 	rows, err := w.db.Queries().ListDueWorkspaceDomainDNS(ctx, dbsqlc.ListDueWorkspaceDomainDNSParams{Now: now, RowLimit: int32(limit)})
 	if err != nil {
 		return err
 	}
+	var group errgroup.Group
+	group.SetLimit(checksAtOnce)
 	for _, row := range rows {
-		if err := w.checkDNS(ctx, row, now); err != nil {
-			return err
-		}
+		group.Go(func() error {
+			if err := w.checkDNS(ctx, row, now); err != nil {
+				workers.IterationFailure(ctx, "workspace_domain_dns", "dns_check_failed", err)
+			}
+			return nil
+		})
 	}
+	return group.Wait()
+}
+
+// IssueCertificates is one pass of the due certificates. It runs apart from CheckDNS, whose lookups can be slow.
+func (w *Worker) IssueCertificates(ctx context.Context, limit int) error {
 	if w.wc.Issuer == nil {
 		return nil
 	}
+	now := w.now()
 	if sweeper, ok := w.wc.Issuer.(interface{ SweepStaleChallenges(context.Context) error }); ok {
 		if err := sweeper.SweepStaleChallenges(ctx); err != nil {
 			slog.WarnContext(ctx, "stale ACME challenge records were not all removed; retrying at the next sweep", "error", err)
@@ -117,6 +135,14 @@ func (w *Worker) Run(ctx context.Context, limit int) error {
 				return errors.Join(err, markErr)
 			}
 			workers.IterationFailure(ctx, "workspace_domain_certificate", code, err)
+			// An order that outlived its lock may fail after another server renewed: then there is nothing to tell.
+			ends, endsErr := w.db.Queries().GetWorkspaceDomainCertificateExpiry(ctx, row.ID)
+			if endsErr == nil && ends.Time.Equal(row.CertificateExpiresAt.Time) {
+				endsErr = w.tellRenewalFailed(ctx, row, code)
+			}
+			if endsErr != nil {
+				workers.IterationFailure(ctx, "workspace_domain_certificate", "renewal_mail", endsErr)
+			}
 		}
 	}
 	return nil
@@ -165,10 +191,10 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	if err != nil {
 		return err
 	}
-	name := "_acme-challenge." + row.Hostname
-	lookupCtx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	name := verificationName(row)
+	lookupCtx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
 	answers, lookupErr := w.wc.Lookup(lookupCtx, name, dns.TypeCNAME)
-	cancel()
 	got := ""
 	if len(answers) > 0 {
 		got = answers[0]
@@ -193,6 +219,7 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	if state != "verified" {
 		next = now.Add(dnsBackoff(row.VerificationAttempts))
 	}
+	ready := row.PrivateReady
 	// Routing records are observed for the view only; they never change ownership state.
 	// A failure here leaves the routing records pending in the view and the ownership result still applies.
 	if uses, err := listUses(ctx, w.db.Queries(), []string{row.ID}); err != nil {
@@ -200,15 +227,28 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	} else if records, err := (&Service{db: w.db, cfg: w.cfg}).Records(ctx, row, apexInUse(uses[row.ID], row.Hostname)); err != nil {
 		workers.IterationFailure(ctx, "workspace_domain_routing", "routing_records", err)
 	} else {
-		observed = append(observed, observeRouting(ctx, w.wc.Lookup, records)...)
+		var before []string
+		_ = json.Unmarshal(row.ObservedRecords, &before)
+		observed = append(observed, keepRegions(observeRouting(lookupCtx, w.wc.Lookup, records), before, records)...)
+		applyStatus(row, records, observed)
+		ready = privateReady(row, records)
+		if row.Purpose == PurposePrivate && !ready {
+			next = now.Add(min(next.Sub(now), dnsPrivateEvery))
+		}
 	}
 	raw, err := json.Marshal(observed)
 	if err != nil {
 		return err
 	}
+	// Told before the domain is withdrawn and never holding that up: the same check run again makes the same key.
+	if row.Purpose == PurposeTunnels && row.OwnershipState == "verified" && state != "verified" {
+		if err := w.tellVerificationLost(ctx, row, name, want); err != nil {
+			workers.IterationFailure(ctx, "workspace_domain_check", "verification_lost_mail", err)
+		}
+	}
 	return w.db.Queries().ApplyWorkspaceDomainDNSObservation(ctx, dbsqlc.ApplyWorkspaceDomainDNSObservationParams{
 		ID: row.ID, OwnershipState: state, DnsFailureCode: sql.NullString{String: code, Valid: code != ""},
-		ObservedRecords: raw, Now: sql.NullTime{Time: now, Valid: true}, NextCheckAt: next})
+		ObservedRecords: raw, PrivateReady: ready, Now: sql.NullTime{Time: now, Valid: true}, NextCheckAt: next})
 }
 
 func dnsBackoff(attempts int32) time.Duration {
@@ -319,26 +359,6 @@ func certificateFailureCode(err error) string {
 		return "certificate_invalid"
 	default:
 		return "issuer_unavailable"
-	}
-}
-
-func (w *Worker) Worker(interval time.Duration, limit int) workers.Worker {
-	return func(ctx context.Context) error {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			finish := workers.BeginIteration(ctx, interval)
-			err := w.Run(ctx, limit)
-			if err != nil && !errors.Is(err, context.Canceled) {
-				workers.IterationFailure(ctx, "workspace_domains", "worker_iteration_failed", err)
-			}
-			finish(nil)
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-ticker.C:
-			}
-		}
 	}
 }
 

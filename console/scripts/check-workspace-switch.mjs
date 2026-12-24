@@ -1,6 +1,6 @@
 // Browser check: switching workspace switches every page. Each page is opened in Personal and switched to the team Acme in the header;
 // it must then read exactly as if it had been opened in Acme, and never show a Personal row under Acme's name on the way there.
-// Pages of one thing (a machine, tunnel, preview, recording, recipe, vault, region) go to their list instead.
+// Pages of one thing (a machine, tunnel, recording, recipe, vault, region) go to their list instead.
 //   PW_CHROMIUM=<chrome> [PW_MODULE=<playwright-core index.mjs>] [CONSOLE_ORIGIN=<console already started on STUB_PORT>]
 //   [ONLY=<regex of paths>] [JOBS=<pages checked at once, 3>] node scripts/check-workspace-switch.mjs
 // It starts its own control plane: pages-stub.mjs, whose rows are named after the workspace the console asked for. A request that
@@ -10,24 +10,83 @@ import { createServer } from "node:http"
 import { complete, named, schemaOf, server as pages } from "./pages-stub.mjs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
-const listen = (server, port = 0) => new Promise((done) => server.listen(port, "127.0.0.1", () => done(server.address().port)))
+const listen = (server, port = 0) =>
+  new Promise((done) => server.listen(port, "127.0.0.1", () => done(server.address().port)))
 
 // ---- the control plane ---------------------------------------------------------------------------
 const at = new Date(Date.now() - 3_600_000).toISOString()
 const later = new Date(Date.now() + 30 * 86_400_000).toISOString()
 /** Lists pages-stub leaves empty. */
 const extra = {
-  services: () => ({ total: 1, items: [named("Service", { id: "svc1", name: "nas", fqdn: "nas.homelab.boats.example.test", kind: "host", scope: "machine", machine_id: "m1", machine_alias: "homelab", target: "192.168.1.20", ports: "22", address: "127.100.128.7", created_at: at, can_manage: true, reachable_by_you: true })] }),
-  activity: () => ({ retention_days: 90, items: [named("ActivityEvent", { id: "ev1", occurred_at: at, workspace: "w", action: "machine.renamed", area: "machines", phrase: "renamed", actor: { kind: "user", id: "acc_0", email: "ana@example.test" }, target: { kind: "machine", id: "m1", name: "homelab" }, result: "succeeded", details: {} })] }),
-  recipes: () => ({ recipes: [named("RecipeView", { id: "rec1", name: "ci", created_at: at, updated_at: at, expires_at: later })] }),
-  "api-tokens": () => ({ total: 1, active_total: 1, ended_total: 0, api_tokens: [named("ApiToken", { id: "tok1", name: "runner", created_by: "acc_0", created_at: at, expires_at: later })] }),
+  services: () => ({
+    total: 1,
+    items: [
+      named("Service", {
+        id: "svc1",
+        name: "nas",
+        fqdn: "nas.homelab.boats.example.test",
+        kind: "host",
+        scope: "machine",
+        machine_id: "m1",
+        machine_alias: "homelab",
+        target: "192.168.1.20",
+        ports: "22",
+        address: "127.100.128.7",
+        created_at: at,
+        can_manage: true,
+        reachable_by_you: true,
+      }),
+    ],
+  }),
+  activity: () => ({
+    retention_days: 90,
+    items: [
+      named("ActivityEvent", {
+        id: "ev1",
+        occurred_at: at,
+        workspace: "w",
+        action: "machine.renamed",
+        area: "machines",
+        phrase: "renamed",
+        actor: { kind: "user", id: "acc_0", email: "ana@example.test" },
+        target: { kind: "machine", id: "m1", name: "homelab" },
+        result: "succeeded",
+        details: {},
+      }),
+    ],
+  }),
+  recipes: () => ({
+    recipes: [named("RecipeView", { id: "rec1", name: "ci", created_at: at, updated_at: at, expires_at: later })],
+  }),
+  "api-tokens": () => ({
+    total: 1,
+    active_total: 1,
+    ended_total: 0,
+    api_tokens: [
+      named("ApiToken", { id: "tok1", name: "runner", created_by: "acc_0", created_at: at, expires_at: later }),
+    ],
+  }),
   "env-vaults": () => ({ vaults: [named("EnvVault", { id: "v1", name: "deploy", recipes: [] })] }),
-  "selfhost/regions": () => [{ id: "home-lab", name: "Home lab", machines: 1, ready: 1 }],
+  "selfhost/regions": () => [{ id: "home-lab", name: "Home lab", node_prefix: "home-lab", machines: 1, ready: 1 }],
 }
 /** The workspace a request names in its query or path. Nothing named: Personal, like the server. */
 const workspaceOf = (url) =>
-  url.searchParams.get("workspace") ?? url.searchParams.get("scope_id") ?? url.pathname.match(/\/(?:teams|workspaces)\/([a-z0-9-]+)(?:\/|$)/)?.[1] ?? "personal"
-const names = new Set(["name", "alias", "machine_name", "machine_alias", "resource_name", "repository_name", "display_name", "hostname", "endpoint", "stable_endpoint"])
+  url.searchParams.get("workspace") ??
+  url.searchParams.get("scope_id") ??
+  url.pathname.match(/\/(?:teams|workspaces)\/([a-z0-9-]+)(?:\/|$)/)?.[1] ??
+  "personal"
+const names = new Set([
+  "name",
+  "alias",
+  "machine_name",
+  "machine_alias",
+  "resource_name",
+  "repository_name",
+  "display_name",
+  "hostname",
+  "endpoint",
+  "stable_endpoint",
+])
 /** Every name in a list's answer says which workspace it was read for. */
 const mark = (value, workspace) =>
   Array.isArray(value)
@@ -36,11 +95,14 @@ const mark = (value, workspace) =>
       ? Object.fromEntries(
           Object.entries(value).map(([key, child]) => [
             key,
-            names.has(key) && typeof child === "string" && child ? child.replace(/^(https:\/\/)?([^.]+)/, `$1$2-of-${workspace}`) : mark(child, workspace),
+            names.has(key) && typeof child === "string" && child
+              ? child.replace(/^(https:\/\/)?([^.]+)/, `$1$2-of-${workspace}`)
+              : mark(child, workspace),
           ]),
         )
       : value
-const marked = /^\/v1\/(machines|previews|tunnels|terminal-sessions|config-sync\/status|usage|domains|services|activity|selfhost\/regions|teams\/[^/]+\/recordings|workspaces\/[^/]+\/(recipes|api-tokens|env-vaults))$/
+const marked =
+  /^\/v1\/(machines|publications|tunnels|terminal-sessions|config-sync\/status|usage|domains|services|activity|selfhost\/regions|teams\/[^/]+\/recordings|workspaces\/[^/]+\/(recipes|api-tokens|env-vaults))$/
 const stubPort = await listen(pages)
 const control = createServer(async (request, response) => {
   const url = new URL(request.url, "http://x")
@@ -59,7 +121,8 @@ const control = createServer(async (request, response) => {
     ...(chunks.length && { body: Buffer.concat(chunks) }),
   })
   const text = await answer.text()
-  if (request.method !== "GET" || !answer.ok || !marked.test(url.pathname)) return send(answer.status, text, { etag: '"1"' })
+  if (request.method !== "GET" || !answer.ok || !marked.test(url.pathname))
+    return send(answer.status, text, { etag: '"1"' })
   send(200, mark(JSON.parse(text), workspaceOf(url)))
 })
 const controlPort = await listen(control, Number(process.env.STUB_PORT ?? 0))
@@ -75,10 +138,24 @@ if (!origin) {
     cwd: new URL("..", import.meta.url).pathname,
     stdio: "ignore",
     detached: true,
-    env: { ...process.env, PAPERBOAT_SERVER_URL: `http://127.0.0.1:${controlPort}`, WORKOS_REDIRECT_URI: `http://127.0.0.1:${port}/auth/callback`, NEXT_TELEMETRY_DISABLED: "1" },
+    env: {
+      ...process.env,
+      PAPERBOAT_SERVER_URL: `http://127.0.0.1:${controlPort}`,
+      WORKOS_REDIRECT_URI: `http://127.0.0.1:${port}/auth/callback`,
+      NEXT_TELEMETRY_DISABLED: "1",
+    },
   })
   origin = `http://127.0.0.1:${port}`
-  for (let i = 0; i < 240 && !(await fetch(origin + "/auth/sign-in").then(() => true, () => false)); i++) await new Promise((r) => setTimeout(r, 1000))
+  for (
+    let i = 0;
+    i < 240 &&
+    !(await fetch(origin + "/auth/sign-in").then(
+      () => true,
+      () => false,
+    ));
+    i++
+  )
+    await new Promise((r) => setTimeout(r, 1000))
 }
 
 // ---- the pages -----------------------------------------------------------------------------------
@@ -88,9 +165,8 @@ const lists = [
   { path: "/terminals" },
   { path: "/terminals?machine=m1", to: "/terminals" },
   { path: "/terminals?view=recordings" },
-  { path: "/previews" },
-  { path: "/previews?machine=m1", to: "/previews" },
   { path: "/tunnels" },
+  { path: "/tunnels?machine=m1", to: "/tunnels" },
   { path: "/?tab=services" },
   { path: "/?tab=services&service=svc1&q=nas", to: "/?tab=services" },
   { path: "/files" },
@@ -112,8 +188,8 @@ const lists = [
 const things = [
   ["/machines/m1", "/"],
   ["/machines/m1/terminals", "/"],
-  ["/previews/preview_p1", "/previews"],
-  ["/previews/preview_p1/inspect", "/previews"],
+  ["/tunnels/tunnel_p1", "/tunnels"],
+  ["/tunnels/tunnel_p1/inspect", "/tunnels"],
   ["/tunnels/tunnel_t1", "/tunnels"],
   ["/recordings/rec_2", "/terminals?view=recordings"],
   ["/recipes/ci", "/recipes"],
@@ -133,15 +209,30 @@ const log = (ok, step, detail = "") => {
 async function open(path, workspace) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   // Only what the server sends counts here, not a row count this browser remembered.
-  await context.addCookies([["pb-dev-session", "rows"], ["pb-workspace", workspace]].map(([name, value]) => ({ name, value, domain: hostname, path: "/" })))
+  await context.addCookies(
+    [
+      ["pb-dev-session", "rows"],
+      ["pb-workspace", workspace],
+    ].map(([name, value]) => ({ name, value, domain: hostname, path: "/" })),
+  )
   const page = await context.newPage()
   page.setDefaultTimeout(60_000)
   await page.goto(origin + path, { waitUntil: "load", timeout: 180_000 })
   await settled(page)
   return page
 }
-const main = (page) => page.evaluate(() => [...document.querySelectorAll("main")].filter((el) => el.checkVisibility()).map((el) => el.innerText).join("\n").replace(/\s+/g, " ").replace(/support_[\w-]+|\b\d+m \d+s\b|\b\d+ (minutes?|hours?)\b/g, "…").replace(/(\d+ )?Search Ctrl K/, "Search"))
-const busy = (page) => page.evaluate(() => [...document.querySelectorAll("[data-slot=skeleton]")].some((el) => el.checkVisibility()))
+const main = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("main")]
+      .filter((el) => el.checkVisibility())
+      .map((el) => el.innerText)
+      .join("\n")
+      .replace(/\s+/g, " ")
+      .replace(/support_[\w-]+|\b\d+m \d+s\b|\b\d+ (minutes?|hours?)\b/g, "…")
+      .replace(/(\d+ )?Search Ctrl K/, "Search"),
+  )
+const busy = (page) =>
+  page.evaluate(() => [...document.querySelectorAll("[data-slot=skeleton]")].some((el) => el.checkVisibility()))
 /** No placeholder left and the text is still for a second. */
 async function settled(page) {
   let before
@@ -164,7 +255,11 @@ async function change(page) {
   await page.keyboard.press("Escape") // an open service covers the page
   await crumb(page).click()
   await page.getByRole("option", { name: /^A?\s*Acme/ }).click()
-  await page.waitForFunction(() => [...document.querySelectorAll("header [data-slot=popover-trigger]")].some((el) => el.checkVisibility() && el.innerText.includes("Acme")))
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll("header [data-slot=popover-trigger]")].some(
+      (el) => el.checkVisibility() && el.innerText.includes("Acme"),
+    ),
+  )
   await page.waitForTimeout(250)
   const during = await main(page)
   await page.unroute("**/api/v1/**")
@@ -190,7 +285,11 @@ try {
     await fresh.context().close()
     if (rows) log(/-of-acme/.test(after), `${path}: Acme's rows`, after.match(own)?.[0] ?? after.slice(0, 160))
     const differs = [...after].findIndex((char, i) => char !== expected[i])
-    log(after === expected, `${path}: reads as opened in Acme`, `…${after.slice(Math.max(0, differs - 30), differs + 60)}… not …${expected.slice(Math.max(0, differs - 30), differs + 60)}…`)
+    log(
+      after === expected,
+      `${path}: reads as opened in Acme`,
+      `…${after.slice(Math.max(0, differs - 30), differs + 60)}… not …${expected.slice(Math.max(0, differs - 30), differs + 60)}…`,
+    )
     log(where(page) === to, `${path}: address ${to}`, where(page))
     await page.context().close()
   }
@@ -224,8 +323,10 @@ try {
   ]
   await Promise.all(
     Array.from({ length: Number(process.env.JOBS ?? 3) }, async () => {
-      for (let next; (next = queue.shift()); )
-        await next[1]().catch((error) => log(false, `${next[0]}: the check ran to its end`, String(error).slice(0, 600)))
+      for (let next; (next = queue.shift());)
+        await next[1]().catch((error) =>
+          log(false, `${next[0]}: the check ran to its end`, String(error).slice(0, 600)),
+        )
     }),
   )
 } catch (error) {

@@ -8,18 +8,42 @@ import Base from "../../layouts/Base.astro"
     <ul>
       <li><b>Checks:</b> real requests to our services, every minute, from outside our network.</li>
       <li><b>Down:</b> three checks in a row fail. <b>Degraded:</b> some parts fail or are slow.</li>
-      <li><b>Back to normal:</b> five passes in a row. No data for 3 minutes shows "Status data delayed", never green.</li>
-      <li><b>New checks:</b> a check that has just started (a new server, for example) shows "Collecting data" until it has five passes in a row. It does not change the banner.</li>
-      <li><b>Uptime:</b> a major-outage minute counts as down, a degraded minute as 30% down; minutes without data are left out.</li>
+      <li>
+        <b>Back to normal:</b> five passes in a row. No data for 3 minutes shows "Status data delayed", never green.
+      </li>
+      <li>
+        <b>New checks:</b> a check that has just started (a new server, for example) shows "Collecting data" until it
+        has five passes in a row. It does not change the banner.
+      </li>
+      <li>
+        <b>Uptime:</b> a major-outage minute counts as down, a degraded minute as 30% down; minutes without data are
+        left out.
+      </li>
     </ul>
   </section>
   <section class="card how" id="api">
     <h1 class="card-title">API</h1>
-    <p>Public, read-only, no sign-in, CORS open, cached for 15 seconds. <a href="/api/v2/summary.json"><code>/api/v2/summary.json</code></a> has everything: the overall status, every component, open incidents and upcoming maintenance. It is the same JSON as <a href="https://developer.statuspage.io/">Atlassian Statuspage's v2 API</a>, so the tools that read other status pages work here unchanged.</p>
+    <p>
+      Public, read-only, no sign-in, CORS open, cached for 15 seconds.
+      <a href="/api/v2/summary.json"><code>/api/v2/summary.json</code></a> has everything: the overall status, every
+      component, open incidents and upcoming maintenance. It is the same JSON as
+      <a href="https://developer.statuspage.io/">Atlassian Statuspage's v2 API</a>, so the tools that read other status
+      pages work here unchanged.
+    </p>
     <ul>
-      <li><code>status.indicator</code> is <code>none</code>, <code>minor</code>, <code>major</code>, <code>critical</code> or <code>maintenance</code>; a component's <code>status</code> is <code>operational</code>, <code>degraded_performance</code>, <code>major_outage</code> or <code>under_maintenance</code>. Like other status pages it always answers the last known state: check <code>page.updated_at</code>, which is when it was last decided (older than 3 minutes is stale). Each incident has a page at <code>/incidents/&lt;id&gt;</code>, its <code>shortlink</code>.</li>
+      <li>
+        <code>status.indicator</code> is <code>none</code>, <code>minor</code>, <code>major</code>,
+        <code>critical</code> or <code>maintenance</code>; a component's <code>status</code> is <code>operational</code
+        >, <code>degraded_performance</code>, <code>major_outage</code> or <code>under_maintenance</code>. Like other
+        status pages it always answers the last known state: check <code>page.updated_at</code>, which is when it was
+        last decided (older than 3 minutes is stale). Each incident has a page at <code>/incidents/&lt;id&gt;</code>,
+        its <code>shortlink</code>.
+      </li>
       <li><a href="/api/feed.xml">RSS feed</a> for feed readers.</li>
-      <li>The other <code>/api/v2/*.json</code> endpoints are subsets of summary.json, served for tools that expect the Statuspage API.</li>
+      <li>
+        The other <code>/api/v2/*.json</code> endpoints are subsets of summary.json, served for tools that expect the
+        Statuspage API.
+      </li>
     </ul>
   </section>
   <div class="center"><a class="btn btn-quiet" href="/">Back to status</a></div>

@@ -39,7 +39,10 @@ export function RequestFileName({ request }: { request: InboxRequest }) {
   useEffect(() => {
     if (!unlocked) queryClient.removeQueries({ queryKey: storedNamesKey })
   }, [unlocked, queryClient])
-  const shown = displayRequestFiles(request, (sealed ? unlocked && names.data?.[request.request_id] : live.data) || undefined)
+  const shown = displayRequestFiles(
+    request,
+    (sealed ? unlocked && names.data?.[request.request_id] : live.data) || undefined,
+  )
   // A failed name lookup is not the same as a sealed name that is simply not shown: say the names are unavailable.
   const failed = sealed && names.isError
   const { title, more, encrypted } = failed ? { ...shown, title: "File names unavailable", more: 0 } : shown

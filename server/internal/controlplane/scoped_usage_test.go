@@ -44,7 +44,7 @@ func TestScopedUsageSharedRouteDelayedCredentialAndReplay(t *testing.T) {
 		}{
 			{`DELETE FROM usage_accounting_authorities WHERE environment_id=$1`, []any{"env_" + suffix}},
 			{`DELETE FROM browser_machine_credentials WHERE route_id=$1`, []any{"route_" + suffix}},
-			{`DELETE FROM resource_bandwidth_events WHERE workspace_id IN ($1,$2)`, []any{"team:" + teams[0], "team:" + teams[1]}},
+			{`DELETE FROM bandwidth_events WHERE workspace_hash IN (hashtextextended($1,0),hashtextextended($2,0))`, []any{"team:" + teams[0], "team:" + teams[1]}},
 			{`DELETE FROM billing_workspace_usage_periods WHERE workspace_id IN ($1,$2)`, []any{"team:" + teams[0], "team:" + teams[1]}},
 			{`DELETE FROM billing_workspaces WHERE id IN ($1,$2)`, []any{"team:" + teams[0], "team:" + teams[1]}},
 			{`DELETE FROM teams WHERE team_id IN ($1,$2)`, []any{teams[0], teams[1]}},
@@ -87,14 +87,14 @@ func TestScopedUsageSharedRouteDelayedCredentialAndReplay(t *testing.T) {
 			t.Fatalf("delayed team %d receipt=%+v err=%v", i, receipt, err)
 		}
 
-		var retainedActor, projectedActor string
+		var projectedActor string
 		if err := store.SQL().QueryRowContext(ctx,
-			"SELECT coalesce(r.actor_account_id,''),coalesce(e.actor_account_id,'') FROM control_usage_receipts r JOIN resource_bandwidth_events e ON e.operation_id='edge:'||r.operation_id WHERE r.operation_id=$1",
-			report.OperationID).Scan(&retainedActor, &projectedActor); err != nil {
+			"SELECT p.actor_account_id FROM bandwidth_events e JOIN bandwidth_paths p ON p.id=e.path_id WHERE e.operation=bandwidth_key('edge:'||$1)",
+			report.OperationID).Scan(&projectedActor); err != nil {
 			t.Fatal(err)
 		}
-		if retainedActor != user || projectedActor != user {
-			t.Fatal("edge receipt and history lost their authenticated member")
+		if projectedActor != user {
+			t.Fatal("the edge history lost its authenticated member")
 		}
 		receipt, err = ReconcileScopedUsage(ctx, store, report, now.Add(3*time.Hour), scopedTestDebiter{})
 		if err != nil || !receipt.Duplicate {
@@ -102,7 +102,7 @@ func TestScopedUsageSharedRouteDelayedCredentialAndReplay(t *testing.T) {
 		}
 		changed := report
 		changed.AuthorityID = "grant:wrong-team"
-		if _, err = ReconcileScopedUsage(ctx, store, changed, now.Add(3*time.Hour), scopedTestDebiter{}); !errors.Is(err, ErrUsageOperationConflict) {
+		if _, err = ReconcileScopedUsage(ctx, store, changed, now.Add(3*time.Hour), scopedTestDebiter{}); !errors.Is(err, ErrInvalidUsageReport) {
 			t.Fatalf("replay payer changed: %v", err)
 		}
 		lower := report
@@ -161,7 +161,7 @@ func TestScopedUsageSharedRouteDelayedCredentialAndReplay(t *testing.T) {
 
 		if i == len(teams)-1 {
 			// Past their admission the retained records keep late reports billable but are not live: a node that
-			// admitted one short-lived preview a minute for days must still admit the next (prod previews 404, 2026-11-12).
+			// admitted one short-lived temporary tunnel a minute for days must still admit the next (prod temporary tunnels 404, 2026-11-12).
 			idle := binding
 			idle.ID = "grant:idle"
 			if _, err = store.SQL().ExecContext(ctx, `INSERT INTO usage_accounting_authorities(authority_id,edge_node_id,environment_id,route_id,route_revision,workspace_id,admitted_at,admission_expires_at,retain_until) SELECT 'idle:'||n,$1,$2,$3,1,$4,$5,$6,$7 FROM generate_series(1,$8) n`, binding.Node, binding.Environment, binding.Route, "team:"+team, now.Add(-time.Hour), now.Add(-time.Minute), now.Add(accountingauthority.DeliveryWindow), 5000); err != nil {

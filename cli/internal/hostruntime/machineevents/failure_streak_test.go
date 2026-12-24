@@ -40,7 +40,7 @@ func TestFailedWaitsAreReportedOncePerStreak(t *testing.T) {
 			case n <= 1000:
 				return nil, errors.New("event stream unreadable")
 			case n == 1001:
-				return map[machineevents.Topic]int64{machineevents.TopicPreviews: 1}, nil
+				return map[machineevents.Topic]int64{machineevents.TopicTunnels: 1}, nil
 			}
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -48,7 +48,7 @@ func TestFailedWaitsAreReportedOncePerStreak(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hub.Subscribe(machineevents.TopicPreviews)
+		hub.Subscribe(machineevents.TopicTunnels)
 		if err := hub.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}

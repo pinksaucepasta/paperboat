@@ -20,9 +20,8 @@ func preferenceTestRoot() *cobra.Command {
 	root.PersistentFlags().String("server", "", "")
 	root.PersistentFlags().Bool("json", false, "")
 	root.PersistentFlags().Bool("no-customization", false, "")
-	preview := &cobra.Command{Use: "preview [port]", Run: func(*cobra.Command, []string) {}}
-	preview.Flags().Bool("background", false, "")
-	tunnel := &cobra.Command{Use: "tunnel"}
+	tunnel := &cobra.Command{Use: "tunnel [port]", Run: func(*cobra.Command, []string) {}}
+	tunnel.Flags().Bool("background", false, "")
 	create := &cobra.Command{Use: "create [name]", Run: func(*cobra.Command, []string) {}}
 	create.Flags().String("port", "", "")
 	create.Flags().BoolP("wait", "w", false, "")
@@ -33,7 +32,7 @@ func preferenceTestRoot() *cobra.Command {
 	}
 	config := &cobra.Command{Use: "config"}
 	config.AddCommand(&cobra.Command{Use: "customize", Run: func(*cobra.Command, []string) {}})
-	root.AddCommand(preview, tunnel, ssh, config)
+	root.AddCommand(tunnel, ssh, config)
 	return root
 }
 
@@ -113,18 +112,17 @@ func TestPreferenceShortcutExpansionIsArgvOnlyAndPreservesDash(t *testing.T) {
 	}
 }
 
-func TestPreferencePortActionAndCanonicalCollision(t *testing.T) {
+func TestAPortNumberIsShortForTunnelAndCanonicalNamesCollide(t *testing.T) {
 	root := preferenceTestRoot()
 	doc := preferences.Default()
-	doc.PortAction = "tunnel"
 	got, _, err := resolvePreferences(root, doc, []string{"3000"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, []string{"tunnel", "create", "--port", "3000"}) {
+	if !reflect.DeepEqual(got, []string{"tunnel", "3000"}) {
 		t.Fatalf("port=%q", got)
 	}
-	doc.Shortcuts = map[string]preferences.Shortcut{"ssh": {Command: []string{"preview"}}}
+	doc.Shortcuts = map[string]preferences.Shortcut{"ssh": {Command: []string{"tunnel"}}}
 	if err := validatePreferencesCommands(root, doc); err == nil {
 		t.Fatal("canonical collision accepted")
 	}
@@ -151,7 +149,7 @@ func TestPreferenceDefaultsRespectExplicitFlagsAndRejectSensitiveFlags(t *testin
 	if got[len(got)-1] != "--wait=true" {
 		t.Fatalf("default missing: %q", got)
 	}
-	doc.Defaults = map[string]map[string]string{"preview": {"json": "true"}}
+	doc.Defaults = map[string]map[string]string{"tunnel": {"json": "true"}}
 	if err := validatePreferencesCommands(root, doc); err == nil || !strings.Contains(err.Error(), "cannot be configured") {
 		t.Fatalf("sensitive default err=%v", err)
 	}
@@ -216,13 +214,13 @@ func TestPreparePreferencesBypassDoesNotReadInvalidPreferences(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"version":1,"bogus":true}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, invocation := range [][]string{{"login", "--no-browser"}, {"auth", "login", "--no-browser"}} {
+	for _, invocation := range [][]string{{"login", "--no-browser"}, {"login", "--no-browser"}} {
 		args := append([]string{"--config", configPath}, invocation...)
 		if got, _, err := preparePreferences(newRootCommand(), args, context.Background()); err != nil || !reflect.DeepEqual(got, args) {
 			t.Fatalf("sign-in recovery args=%q got=%q err=%v", args, got, err)
 		}
 	}
-	for _, args := range [][]string{{"--config", "/no/such/parent/config.json", "--no-customization", "preview", "3000"}, {"--config", "/no/such/parent/config.json", "config", "customize"}} {
+	for _, args := range [][]string{{"--config", "/no/such/parent/config.json", "--no-customization", "tunnel", "3000"}, {"--config", "/no/such/parent/config.json", "config", "customize"}} {
 		got, ctx, err := preparePreferences(root, args, context.Background())
 		if err != nil {
 			t.Fatalf("args=%q err=%v", args, err)
@@ -240,7 +238,7 @@ func TestPreparePreferencesBypassDoesNotReadInvalidPreferences(t *testing.T) {
 
 func TestPreferenceGlobalSelectionUsesLastOccurrenceBeforeDash(t *testing.T) {
 	root := preferenceTestRoot()
-	args := []string{"--config", "first.json", "--config=second.json", "--no-customization", "--no-customization=false", "preview", "3000", "--", "--config=remote.json", "--no-customization"}
+	args := []string{"--config", "first.json", "--config=second.json", "--no-customization", "--no-customization=false", "tunnel", "3000", "--", "--config=remote.json", "--no-customization"}
 	if got := preferenceFlagValue(root, args, "config"); got != "second.json" {
 		t.Fatalf("config=%q", got)
 	}
@@ -258,16 +256,16 @@ func TestNewerPreferencesVersionNamesTheRecoveryAndRecoveryWorks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := []byte(`{"version":2,"port_action":"preview"}`)
+	body := []byte(`{"version":2,"added_by_a_newer_pb":true}`)
 	if err := os.WriteFile(path, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = preparePreferences(preferenceTestRoot(), []string{"--config", configPath, "preview", "3000"}, context.Background())
+	_, _, err = preparePreferences(preferenceTestRoot(), []string{"--config", configPath, "tunnel", "3000"}, context.Background())
 	var invalid *preferences.InvalidError
 	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "pb config customize") || !strings.Contains(err.Error(), "--no-customization") {
 		t.Fatalf("a newer preferences version: err=%v, want the recovery named", err)
 	}
-	for _, invocation := range [][]string{{"--no-customization", "preview", "3000"}, {"config", "customize"}, {"login", "--no-browser"}, {"--version"}, {"--help"}} {
+	for _, invocation := range [][]string{{"--no-customization", "tunnel", "3000"}, {"config", "customize"}, {"login", "--no-browser"}, {"--version"}, {"--help"}} {
 		args := append([]string{"--config", configPath}, invocation...)
 		if _, _, err := preparePreferences(preferenceTestRoot(), args, context.Background()); err != nil {
 			t.Fatalf("recovery %q: %v", invocation, err)
@@ -321,9 +319,9 @@ func TestSetupCommandsRunOverPreferencesTheyCannotLoadAndRefusalsNameTheFile(t *
 				}
 			}
 			var stdout, stderr bytes.Buffer
-			if code := run(context.Background(), []string{"--config", configPath, "preview", "3000"}, &stdout, &stderr); code == 0 ||
+			if code := run(context.Background(), []string{"--config", configPath, "tunnel", "3000"}, &stdout, &stderr); code == 0 ||
 				!strings.Contains(stderr.String(), want) || strings.Contains(stderr.String(), "continues without them") {
-				t.Fatalf("pb preview over %s preferences: code %d\n%s", name, code, stderr.String())
+				t.Fatalf("pb tunnel over %s preferences: code %d\n%s", name, code, stderr.String())
 			}
 		})
 	}

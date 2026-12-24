@@ -11,41 +11,48 @@ import (
 	"time"
 )
 
-const countPreviewTunnelsV1 = `-- name: CountPreviewTunnelsV1 :one
-SELECT count(*) FROM tunnels AS c WHERE c.id IN (SELECT paperboat.manageable_tunnel_ids($1::text, $2::boolean,
-  $3::text, $4::text, $5::text, $6::text, $7::text, NULL, NULL, NULL))
+const countRunningTunnelsV1 = `-- name: CountRunningTunnelsV1 :one
+SELECT count(*) FILTER (WHERE c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now())) AS live,
+       count(*) FILTER (WHERE c.desired_state='paused') AS paused
+FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
+  $3::text, $4::text, '', $5::text, $6::text, $7::text, NULL, NULL, NULL))
  AND ($8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id))
 `
 
-type CountPreviewTunnelsV1Params struct {
+type CountRunningTunnelsV1Params struct {
 	AccountID       string
 	WorkspaceSet    bool
 	WorkspaceTeamID sql.NullString
 	Q               string
-	State           string
+	Lifetime        string
 	Owner           string
 	MachineID       string
 	ScopedToken     sql.NullString
 }
 
-// Every tunnel ListPreviewTunnelsV1 can page through with the same filters.
-func (q *Queries) CountPreviewTunnelsV1(ctx context.Context, arg CountPreviewTunnelsV1Params) (int64, error) {
-	row := q.db.QueryRow(ctx, countPreviewTunnelsV1,
+type CountRunningTunnelsV1Row struct {
+	Live   int64
+	Paused int64
+}
+
+// The counts of ListTunnelPageV1, for a list of ended tunnels.
+func (q *Queries) CountRunningTunnelsV1(ctx context.Context, arg CountRunningTunnelsV1Params) (CountRunningTunnelsV1Row, error) {
+	row := q.db.QueryRow(ctx, countRunningTunnelsV1,
 		arg.AccountID,
 		arg.WorkspaceSet,
 		arg.WorkspaceTeamID,
 		arg.Q,
-		arg.State,
+		arg.Lifetime,
 		arg.Owner,
 		arg.MachineID,
 		arg.ScopedToken,
 	)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+	var i CountRunningTunnelsV1Row
+	err := row.Scan(&i.Live, &i.Paused)
+	return i, err
 }
 
-const getOwnedActivePreviewTunnelHostV1 = `-- name: GetOwnedActivePreviewTunnelHostV1 :one
+const getOwnedActiveTunnelHostV1 = `-- name: GetOwnedActiveTunnelHostV1 :one
 SELECT id
 FROM user_machines
 WHERE id = $1
@@ -56,13 +63,13 @@ WHERE id = $1
 FOR NO KEY UPDATE
 `
 
-type GetOwnedActivePreviewTunnelHostV1Params struct {
+type GetOwnedActiveTunnelHostV1Params struct {
 	HostID    string
 	AccountID string
 }
 
-func (q *Queries) GetOwnedActivePreviewTunnelHostV1(ctx context.Context, arg GetOwnedActivePreviewTunnelHostV1Params) (string, error) {
-	row := q.db.QueryRow(ctx, getOwnedActivePreviewTunnelHostV1, arg.HostID, arg.AccountID)
+func (q *Queries) GetOwnedActiveTunnelHostV1(ctx context.Context, arg GetOwnedActiveTunnelHostV1Params) (string, error) {
+	row := q.db.QueryRow(ctx, getOwnedActiveTunnelHostV1, arg.HostID, arg.AccountID)
 	var id string
 	err := row.Scan(&id)
 	return id, err
@@ -109,10 +116,11 @@ func (q *Queries) HasActivePrivateTCPRouteV1(ctx context.Context, tunnelID strin
 	return has_active_private_tcp_route, err
 }
 
-const listExpiredPreviewTunnelsV1 = `-- name: ListExpiredPreviewTunnelsV1 :many
-SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id
+const listExpiredTunnelsV1 = `-- name: ListExpiredTunnelsV1 :many
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 FROM tunnels
-WHERE expires_at IS NOT NULL
+WHERE NOT EXISTS (SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = tunnels.id)
+  AND expires_at IS NOT NULL
   AND expires_at <= $1
   AND desired_state <> 'deleted'
   AND summary_code <> 'expired'
@@ -121,13 +129,14 @@ LIMIT $2
 FOR UPDATE SKIP LOCKED
 `
 
-type ListExpiredPreviewTunnelsV1Params struct {
+type ListExpiredTunnelsV1Params struct {
 	Now      sql.NullTime
 	RowLimit int32
 }
 
-func (q *Queries) ListExpiredPreviewTunnelsV1(ctx context.Context, arg ListExpiredPreviewTunnelsV1Params) ([]Tunnel, error) {
-	rows, err := q.db.Query(ctx, listExpiredPreviewTunnelsV1, arg.Now, arg.RowLimit)
+// A temporary tunnel ends with its lease instead.
+func (q *Queries) ListExpiredTunnelsV1(ctx context.Context, arg ListExpiredTunnelsV1Params) ([]Tunnel, error) {
+	rows, err := q.db.Query(ctx, listExpiredTunnelsV1, arg.Now, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +163,7 @@ func (q *Queries) ListExpiredPreviewTunnelsV1(ctx context.Context, arg ListExpir
 			&i.DeletedAt,
 			&i.AccessGeneration,
 			&i.OwnerTeamID,
+			&i.EntryRegion,
 		); err != nil {
 			return nil, err
 		}
@@ -165,52 +175,90 @@ func (q *Queries) ListExpiredPreviewTunnelsV1(ctx context.Context, arg ListExpir
 	return items, nil
 }
 
-const listPreviewTunnelsV1 = `-- name: ListPreviewTunnelsV1 :many
+const listTunnelPageV1 = `-- name: ListTunnelPageV1 :one
 
-SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation, c.stable_endpoint_id, c.stable_endpoint,
-       c.created_by_host_id, c.created_by_actor_id, c.expires_at, c.summary_code, c.summary_transitioned_at, c.created_at,
-       c.updated_at, c.deleted_at, c.access_generation, c.owner_team_id
-FROM tunnels AS c
-WHERE c.id IN (SELECT paperboat.manageable_tunnel_ids($1::text, $2::boolean, $3::text,
-  $4::text, $5::text, $6::text, $7::text,
-  $8::timestamptz, $9::text,
-  CASE WHEN $10::text IS NULL THEN $11::integer END)) -- the page is cut after a token's scope
- AND ($10::text IS NULL OR paperboat.api_token_scope_sees_item($10::text, 'tunnel', c.id))
-ORDER BY c.created_at DESC, c.id DESC
-LIMIT $11
+WITH seen AS MATERIALIZED (
+ SELECT c.id, c.account_id, c.created_at, c.desired_state='paused' AS paused,
+  c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now()) AS live
+ FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean, $3::text,
+   $4::text, CASE WHEN $5::text IN ('current','live','paused') THEN '' ELSE $5::text END, $6::text,
+   $7::text, $8::text, NULL, NULL, NULL))
+  AND ($9::text IS NULL OR paperboat.api_token_scope_sees_item($9::text, 'tunnel', c.id))
+), wanted AS MATERIALIZED (
+ SELECT s.id, s.account_id, s.created_at, $5::text='current' AND s.paused AS later FROM seen AS s
+ WHERE CASE $5::text WHEN 'current' THEN s.live OR s.paused WHEN 'live' THEN s.live WHEN 'paused' THEN s.paused ELSE true END
+), page AS MATERIALIZED (
+ SELECT w.id, w.account_id, row_number() OVER (ORDER BY w.later, w.created_at DESC, w.id DESC) AS place FROM wanted AS w
+ WHERE $10::text IS NULL OR w.later>$11::boolean
+  OR (w.later=$11::boolean AND (w.created_at, w.id)<($12::timestamptz, $10::text))
+ ORDER BY w.later, w.created_at DESC, w.id DESC LIMIT $13
+)
+SELECT (SELECT count(*) FROM seen WHERE seen.live)::bigint AS live, (SELECT count(*) FROM seen WHERE seen.paused)::bigint AS paused,
+ (SELECT count(*) FROM wanted)::bigint AS total,
+ ARRAY(SELECT page.id FROM page ORDER BY page.place)::text[] AS ids, ARRAY(SELECT page.account_id FROM page ORDER BY page.place)::text[] AS owners
 `
 
-type ListPreviewTunnelsV1Params struct {
+type ListTunnelPageV1Params struct {
 	AccountID       string
 	WorkspaceSet    bool
 	WorkspaceTeamID sql.NullString
 	Q               string
 	State           string
+	Lifetime        string
 	Owner           string
 	MachineID       string
-	AfterCreatedAt  sql.NullTime
-	AfterID         sql.NullString
 	ScopedToken     sql.NullString
+	AfterID         sql.NullString
+	AfterPaused     bool
+	AfterCreatedAt  sql.NullTime
 	RowLimit        int32
 }
 
+type ListTunnelPageV1Row struct {
+	Live   int64
+	Paused int64
+	Total  int64
+	Ids    []string
+	Owners []string
+}
+
 // Tunnel lifecycle queries are kept in their own sqlc input so tunnel API work
-// can evolve independently from preview leases and route/connector APIs.
-// One page of the tunnels the account may manage (manageable_tunnel_ids, migration 174).
-func (q *Queries) ListPreviewTunnelsV1(ctx context.Context, arg ListPreviewTunnelsV1Params) ([]Tunnel, error) {
-	rows, err := q.db.Query(ctx, listPreviewTunnelsV1,
+// can evolve independently from the leases and the route API.
+// One page of the tunnels the account may manage, temporary ones too (listed_tunnel_ids, migration 997), with how many
+// there are: one permission pass answers both. The state 'current' is what runs, then what is paused.
+func (q *Queries) ListTunnelPageV1(ctx context.Context, arg ListTunnelPageV1Params) (ListTunnelPageV1Row, error) {
+	row := q.db.QueryRow(ctx, listTunnelPageV1,
 		arg.AccountID,
 		arg.WorkspaceSet,
 		arg.WorkspaceTeamID,
 		arg.Q,
 		arg.State,
+		arg.Lifetime,
 		arg.Owner,
 		arg.MachineID,
-		arg.AfterCreatedAt,
-		arg.AfterID,
 		arg.ScopedToken,
+		arg.AfterID,
+		arg.AfterPaused,
+		arg.AfterCreatedAt,
 		arg.RowLimit,
 	)
+	var i ListTunnelPageV1Row
+	err := row.Scan(
+		&i.Live,
+		&i.Paused,
+		&i.Total,
+		&i.Ids,
+		&i.Owners,
+	)
+	return i, err
+}
+
+const listTunnelsByIDV1 = `-- name: ListTunnelsByIDV1 :many
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region FROM tunnels WHERE id = ANY($1::text[]) ORDER BY array_position($1::text[], id)
+`
+
+func (q *Queries) ListTunnelsByIDV1(ctx context.Context, ids []string) ([]Tunnel, error) {
+	rows, err := q.db.Query(ctx, listTunnelsByIDV1, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -237,6 +285,7 @@ func (q *Queries) ListPreviewTunnelsV1(ctx context.Context, arg ListPreviewTunne
 			&i.DeletedAt,
 			&i.AccessGeneration,
 			&i.OwnerTeamID,
+			&i.EntryRegion,
 		); err != nil {
 			return nil, err
 		}
@@ -248,26 +297,22 @@ func (q *Queries) ListPreviewTunnelsV1(ctx context.Context, arg ListPreviewTunne
 	return items, nil
 }
 
-const markExpiredPreviewTunnelV1 = `-- name: MarkExpiredPreviewTunnelV1 :one
+const makeTunnelLastingV1 = `-- name: MakeTunnelLastingV1 :one
 UPDATE tunnels
-SET summary_code = 'expired', summary_transitioned_at = $1, updated_at = $1
-WHERE id = $2
-  AND account_id = $3
-  AND expires_at IS NOT NULL
-  AND expires_at <= $1
-  AND desired_state <> 'deleted'
-  AND summary_code <> 'expired'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id
+SET name = CASE WHEN $1::text = '' THEN name ELSE $1::text END, expires_at = NULL,
+    summary_code = 'pending', summary_transitioned_at = $2, generation = generation + 1, updated_at = $2
+WHERE id = $3 AND desired_state = 'active'
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 `
 
-type MarkExpiredPreviewTunnelV1Params struct {
-	Now       time.Time
-	ID        string
-	AccountID string
+type MakeTunnelLastingV1Params struct {
+	Name string
+	Now  time.Time
+	ID   string
 }
 
-func (q *Queries) MarkExpiredPreviewTunnelV1(ctx context.Context, arg MarkExpiredPreviewTunnelV1Params) (Tunnel, error) {
-	row := q.db.QueryRow(ctx, markExpiredPreviewTunnelV1, arg.Now, arg.ID, arg.AccountID)
+func (q *Queries) MakeTunnelLastingV1(ctx context.Context, arg MakeTunnelLastingV1Params) (Tunnel, error) {
+	row := q.db.QueryRow(ctx, makeTunnelLastingV1, arg.Name, arg.Now, arg.ID)
 	var i Tunnel
 	err := row.Scan(
 		&i.ID,
@@ -288,11 +333,57 @@ func (q *Queries) MarkExpiredPreviewTunnelV1(ctx context.Context, arg MarkExpire
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
+		&i.EntryRegion,
 	)
 	return i, err
 }
 
-const updatePreviewTunnelFieldsV1 = `-- name: UpdatePreviewTunnelFieldsV1 :one
+const markExpiredTunnelV1 = `-- name: MarkExpiredTunnelV1 :one
+UPDATE tunnels
+SET summary_code = 'expired', summary_transitioned_at = $1, updated_at = $1
+WHERE id = $2
+  AND account_id = $3
+  AND expires_at IS NOT NULL
+  AND expires_at <= $1
+  AND desired_state <> 'deleted'
+  AND summary_code <> 'expired'
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+`
+
+type MarkExpiredTunnelV1Params struct {
+	Now       time.Time
+	ID        string
+	AccountID string
+}
+
+func (q *Queries) MarkExpiredTunnelV1(ctx context.Context, arg MarkExpiredTunnelV1Params) (Tunnel, error) {
+	row := q.db.QueryRow(ctx, markExpiredTunnelV1, arg.Now, arg.ID, arg.AccountID)
+	var i Tunnel
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.Name,
+		&i.DesiredState,
+		&i.AccessMode,
+		&i.Generation,
+		&i.StableEndpointID,
+		&i.StableEndpoint,
+		&i.CreatedByHostID,
+		&i.CreatedByActorID,
+		&i.ExpiresAt,
+		&i.SummaryCode,
+		&i.SummaryTransitionedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.AccessGeneration,
+		&i.OwnerTeamID,
+		&i.EntryRegion,
+	)
+	return i, err
+}
+
+const updateTunnelFieldsV1 = `-- name: UpdateTunnelFieldsV1 :one
 UPDATE tunnels
 SET name = CASE
       WHEN $1::boolean THEN $2::text
@@ -326,10 +417,10 @@ WHERE id = $8
   AND account_id = $9
   AND generation = $10
   AND desired_state <> 'deleted'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 `
 
-type UpdatePreviewTunnelFieldsV1Params struct {
+type UpdateTunnelFieldsV1Params struct {
 	NameSet            bool
 	Name               sql.NullString
 	AccessModeSet      bool
@@ -342,8 +433,8 @@ type UpdatePreviewTunnelFieldsV1Params struct {
 	ExpectedGeneration int64
 }
 
-func (q *Queries) UpdatePreviewTunnelFieldsV1(ctx context.Context, arg UpdatePreviewTunnelFieldsV1Params) (Tunnel, error) {
-	row := q.db.QueryRow(ctx, updatePreviewTunnelFieldsV1,
+func (q *Queries) UpdateTunnelFieldsV1(ctx context.Context, arg UpdateTunnelFieldsV1Params) (Tunnel, error) {
+	row := q.db.QueryRow(ctx, updateTunnelFieldsV1,
 		arg.NameSet,
 		arg.Name,
 		arg.AccessModeSet,
@@ -375,6 +466,7 @@ func (q *Queries) UpdatePreviewTunnelFieldsV1(ctx context.Context, arg UpdatePre
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
+		&i.EntryRegion,
 	)
 	return i, err
 }

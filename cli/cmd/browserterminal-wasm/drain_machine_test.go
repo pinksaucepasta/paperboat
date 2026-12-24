@@ -170,6 +170,7 @@ const drainGapBound = 750 * time.Millisecond
 
 type drainMachine struct {
 	root, dir   string
+	shell       string
 	edge        drainEdge
 	sessions    *session.Manager
 	launcher    *process.ShellLauncher
@@ -182,6 +183,9 @@ type drainMachine struct {
 	public      string
 	thumbprint  string
 	gens        map[uint64]*drainGeneration
+	// configure adds to each generation's dispatcher, capabilities to what it negotiates (the load test's files).
+	configure    func(*server.DispatcherConfig)
+	capabilities []string
 }
 
 type drainGeneration struct {
@@ -240,7 +244,7 @@ func newDrainMachine(t *testing.T, ctx context.Context, dir string, edge drainEd
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.sessions, err = session.NewManager(session.ManagerConfig{Launch: func(command pty.Command) (session.PTYProcess, error) { return adapter.Start(command) }, MaxSessions: 4, MaxAttachments: 16})
+	m.sessions, err = session.NewManager(session.ManagerConfig{Launch: func(command pty.Command) (session.PTYProcess, error) { return adapter.Start(command) }, MaxSessions: 64, MaxAttachments: 16})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,6 +264,7 @@ func newDrainMachine(t *testing.T, ctx context.Context, dir string, edge drainEd
 	if shell == "" {
 		t.Fatal("no canonical shell executable")
 	}
+	m.shell = shell
 	// A marker every 20 ms: the browser checks each one arrives once, in order, without a pause.
 	ticker := `i=0; while :; do printf 'M%d\n' "$i"; i=$((i+1)); sleep 0.02; done`
 	m.created, err = m.sessions.Create(ctx, session.CreateRequest{ID: "drain", Name: "drain", Command: pty.Command{Path: shell, Args: []string{"-c", ticker}, CWD: m.root, Env: []string{"PATH=/usr/bin:/bin", "TERM=xterm"}, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
@@ -312,7 +317,11 @@ func (m *drainMachine) start(t *testing.T, ctx context.Context, n uint64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dispatcher, err := server.NewDispatcher(server.DispatcherConfig{Sessions: m.sessions, BrowserOutput: broadcast, Health: health.New("drain", []string{"terminal.v1", "health.v1"}, nil), SessionLauncher: m.launcher, WorkspaceRoot: m.root, Random: rand.Reader})
+	config := server.DispatcherConfig{Sessions: m.sessions, BrowserOutput: broadcast, Health: health.New("drain", []string{"terminal.v1", "health.v1"}, nil), SessionLauncher: m.launcher, WorkspaceRoot: m.root, Random: rand.Reader}
+	if m.configure != nil {
+		m.configure(&config)
+	}
+	dispatcher, err := server.NewDispatcher(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +329,11 @@ func (m *drainMachine) start(t *testing.T, ctx context.Context, n uint64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtimeServer, err := server.New(server.Config{Negotiator: protocol.Negotiator{Available: map[string]bool{"terminal.v1": true, "health.v1": true}}, Journal: journal, Handler: dispatcher, MaxConcurrent: 16, HeartbeatInterval: time.Hour, MutationDeadline: 5 * time.Second})
+	available := map[string]bool{"terminal.v1": true, "health.v1": true}
+	for _, capability := range m.capabilities {
+		available[capability] = true
+	}
+	runtimeServer, err := server.New(server.Config{Negotiator: protocol.Negotiator{Available: available}, Journal: journal, Handler: dispatcher, MaxConcurrent: 16, HeartbeatInterval: time.Hour, MutationDeadline: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

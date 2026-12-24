@@ -10,6 +10,8 @@ import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -38,6 +40,7 @@ private const val MAX_ROWS = 200
 // The space changes on every frame while the keyboard slides, the phone turns or fingers pinch. The machine gets the
 // size it ends with, once: each one makes the shell redraw its prompt. The console waits as long.
 private const val SIZE_SETTLED_MS = 120L
+private const val ENTER_AFTER_MS = 60L
 
 internal class TerminalView(
   context: Context,
@@ -87,6 +90,8 @@ internal class TerminalView(
     renderPending.set(false)
     render()
   }
+  private val frameHold = FrameHold()
+  private val heldRender = Runnable { render() }
 
   // The keyboard covers the lower part of this view, which keeps its size: resizing a platform view on every frame
   // lags behind the keyboard, so the prompt hid under it and jumped at the end. While the keyboard moves, the canvas
@@ -138,6 +143,7 @@ internal class TerminalView(
   override fun onDetachedFromWindow() {
     model.detach(this)
     removeCallbacks(renderRunnable)
+    removeCallbacks(heldRender)
     removeCallbacks(settled)
     super.onDetachedFromWindow()
   }
@@ -174,6 +180,12 @@ internal class TerminalView(
     if (!text.isNullOrEmpty()) model.paste(text.toString())
   }
 
+  /** The composer's text as one paste; Enter follows as its own write, so a program does not take it for pasted. */
+  fun submit(text: String, enter: Boolean) {
+    model.paste(text)
+    if (enter) Handler(Looper.getMainLooper()).postDelayed({ model.input("\r") }, ENTER_AFTER_MS)
+  }
+
   fun selectAll() = canvas.selectAllFromOutside()
 
   fun setVolumeKeysResize(on: Boolean) {
@@ -184,6 +196,12 @@ internal class TerminalView(
   fun setBell(config: BellConfig, label: String) {
     TerminalAlerts.config = config
     model.label = label
+  }
+
+  fun search(text: String, step: Int): Map<String, Int> {
+    val found = model.search(text, step)
+    render()
+    return mapOf("total" to found[0], "index" to found[1])
   }
 
   /** The web links on the screen and in its scrollback, newest first. */
@@ -205,6 +223,12 @@ internal class TerminalView(
   }
 
   private fun render() {
+    val wait = frameHold.left(model.redrawing())
+    if (wait > 0) {
+      removeCallbacks(heldRender)
+      postDelayed(heldRender, wait)
+      return
+    }
     val frame = model.snapshot()?.let(TerminalFrame::decode) ?: return
     val hosted = model.hosted()
     canvas.hosted = hosted

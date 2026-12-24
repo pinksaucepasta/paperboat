@@ -177,7 +177,12 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,'m'||g,'linux','amd64','/w','online','occupied
 	// The hook runs on the inventory flight's goroutine, where t.Fatal would hang the list: it records its error.
 	var removeErr error
 	inventoryIDsRead = func() {
-		_, removeErr = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET deleted_at=now() WHERE id=$1`, user+"_m2")
+		done := make(chan struct{})
+		go func() { // another request: the list's own goroutine holds a connection
+			defer close(done)
+			_, removeErr = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET deleted_at=now() WHERE id=$1`, user+"_m2")
+		}()
+		<-done
 	}
 	t.Cleanup(func() { inventoryIDsRead = nil })
 	service := New(store, nil, Policy{}, nil)

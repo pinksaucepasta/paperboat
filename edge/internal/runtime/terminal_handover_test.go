@@ -36,12 +36,12 @@ func TestHeldRuntimeStreamCrossesAWorkerHandover(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+			routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 			if err != nil {
 				t.Fatal(err)
 			}
 			hub := edgehttp.NewBrowserTerminalHub()
-			w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, epoch), BrowserTerminalHub: hub, Interval: 20 * time.Millisecond, Timeout: time.Second}
+			w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, BrowserTerminalHub: hub, Interval: 20 * time.Millisecond, Timeout: time.Second}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if err := w.Start(ctx); err != nil {
@@ -60,7 +60,7 @@ func TestHeldRuntimeStreamCrossesAWorkerHandover(t *testing.T) {
 			handleInBackground(t, ctx, w, oldServer)
 			host := oldRuntime.Hostname
 			waitRuntime(t, func() bool { r, ok := routes.Lookup(host); return ok && r.Server == oldServer })
-			transport, err := edgehttp.NewDataCarrierPreviewTransport(edgehttp.DataCarrierPreviewTransportConfig{Registry: routes, StreamOpenTimeout: time.Second})
+			transport, err := edgehttp.NewRuntimeRouteTransport(edgehttp.RuntimeRouteTransportConfig{Registry: routes, StreamOpenTimeout: time.Second})
 			if err != nil {
 				t.Fatal(err)
 			}

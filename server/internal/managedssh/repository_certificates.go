@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -24,7 +25,7 @@ func (r *SQLRepository) CertificateAuthority(ctx context.Context, request IssueC
 		q := tx.Queries()
 		row, err := q.ResolveMachineSSHCertificateAuthority(ctx, dbsqlc.ResolveMachineSSHCertificateAuthorityParams{CLIClientSessionID: request.CLIClientSessionID, UserID: request.UserID, MachineID: request.UserMachineID, MachineGeneration: int64(request.MachineGeneration)})
 		if err != nil {
-			return authorityError(err)
+			return authorityError(machineaccess.Refusal(ctx, q, dbsqlc.GetUserMachineForCapabilityParams{ID: request.UserMachineID, UserID: request.UserID, Capability: "managed_ssh"}, err))
 		}
 		if _, pinned := workspace.Pinned(ctx); pinned {
 			if _, err := machineaccess.ForCapability(ctx, q, dbsqlc.GetUserMachineForCapabilityParams{ID: request.UserMachineID, UserID: request.UserID, Capability: "managed_ssh"}); err != nil {
@@ -155,7 +156,11 @@ func (r *SQLRepository) RotateUserCA(ctx context.Context, request RotateUserCARe
 			return err
 		}
 		if step != "" {
-			if err := r.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorAdmin, EventType: "managed_ssh.user_ca_rotation", ResourceType: "managed_ssh_user_ca", ResourceID: request.AccountID, Metadata: map[string]any{"step": step}}); err != nil {
+			if err := r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.OperatorID, ActorType: audit.ActorAdmin, EventType: "ssh.user_key_rotated", ResourceType: "account", ResourceID: request.AccountID, Metadata: map[string]any{"step": step}}); err != nil {
+				return err
+			}
+			// The account's hosts fetch the set they trust now: a pending CA signs once CAPropagation has passed.
+			if err := machineevents.PublishAccount(ctx, tx, request.AccountID, machineevents.TopicMachineAccess); err != nil {
 				return err
 			}
 		}

@@ -27,7 +27,7 @@ type cancelingTransport struct{ end func() }
 
 func (c cancelingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	c.end()
-	return nil, errors.Join(ErrDataCarrierPreviewTransport, errors.New("stream reset"), r.Context().Err())
+	return nil, errors.Join(ErrRuntimeRouteTransport, errors.New("stream reset"), r.Context().Err())
 }
 
 // Edge .32 roll on the test host, 2026-11-17 00:03:55Z: the server's terminal snapshot gave up on its /v1/runtime request
@@ -45,7 +45,7 @@ func TestProxyCountsNoFailureForAClientThatLeft(t *testing.T) {
 			Transport: cancelingTransport{end: func() { end(cancel, lease) }}}
 		configureProxyDiagnostics(proxy, func(context.Context, error) { observed++ })
 		recorder := httptest.NewRecorder()
-		proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://preview.example.test/", nil).WithContext(lease.Context()))
+		proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://tunnels.example.test/", nil).WithContext(lease.Context()))
 		return recorder, observed
 	}
 	left, observed := serve(func(cancel context.CancelFunc, _ *route.StreamLease) { cancel() })
@@ -108,7 +108,7 @@ func TestRefusalNegotiatesPageOrProblem(t *testing.T) {
 }
 
 // Public Suffix List prerequisite (edge abuse plan 3.6.1): every cookie the edge sets is host-only
-// (__Host- forbids a Domain attribute), so listing the preview and tunnel base domains on the PSL
+// (__Host- forbids a Domain attribute), so listing the tunnel base domains on the PSL
 // changes nothing for Paperboat and isolates each name for browsers and blocklists.
 func TestEdgeCookiesAreHostOnly(t *testing.T) {
 	for _, name := range []string{browserEdgeCookie, browserHandoffCookie} {

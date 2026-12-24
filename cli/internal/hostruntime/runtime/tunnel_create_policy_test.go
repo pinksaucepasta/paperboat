@@ -15,7 +15,8 @@ func TestStaticPolicyBindsATunnelCreateToItsOperationAndSingleUse(t *testing.T) 
 	if err != nil || policy.CredentialClass != "tunnel_create" || len(policy.Scopes) != 1 || policy.Scopes[0] != "tunnel:create" || policy.OperationID != "operation_1" || !policy.SingleUse || policy.MachineID != "machine_1" {
 		t.Fatalf("policy = %+v err=%v", policy, err)
 	}
-	if !(&machineCapabilityController{}).Enabled(server.TunnelCreateCapability) {
-		t.Error("tunnel creation is not served")
+	on := &machineCapabilityController{desired: machineCapabilitySelection{TunnelManage: true}}
+	if !on.Enabled(server.TunnelCreateCapability) || (&machineCapabilityController{}).Enabled(server.TunnelCreateCapability) {
+		t.Error("tunnel creation does not follow tunnel_manage")
 	}
 }

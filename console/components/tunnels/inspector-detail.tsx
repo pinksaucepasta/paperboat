@@ -11,7 +11,7 @@ import { CopyButton } from "@/components/copy-button"
 import { errorToast } from "@/components/error-reference"
 import { EditReplay } from "@/components/tunnels/inspector-edit"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { copyText } from "@/lib/clipboard"
 import { formatBytes } from "@/lib/format"
@@ -188,7 +188,7 @@ function Body({
         text && (
           <>
             {formatted && (
-              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setRaw(!raw)}>
+              <Button variant="ghost" className="text-muted-foreground" onClick={() => setRaw(!raw)}>
                 {raw ? "Formatted" : "Raw"}
               </Button>
             )}
@@ -342,14 +342,13 @@ export function CaptureDetail({
     <div className="flex flex-col gap-4" data-capture-detail={record.id}>
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="ghost" className="-ml-2 lg:hidden" onClick={onBack}>
+          <Button variant="ghost" className="-ml-2 lg:hidden" onClick={onBack}>
             <ArrowLeftIcon />
             Requests
           </Button>
           {onReplay && !opaque && (
             <>
               <Button
-                size="sm"
                 variant="outline"
                 disabled={replaying || Boolean(record.replay_ineligible)}
                 onClick={() => void replay()}
@@ -357,12 +356,7 @@ export function CaptureDetail({
                 <ArrowClockwiseIcon />
                 {replaying ? "Replaying…" : "Replay"}
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={Boolean(record.replay_ineligible)}
-                onClick={() => setEditing(true)}
-              >
+              <Button variant="outline" disabled={Boolean(record.replay_ineligible)} onClick={() => setEditing(true)}>
                 <PencilSimpleIcon />
                 Edit and replay
               </Button>
@@ -370,7 +364,7 @@ export function CaptureDetail({
           )}
           {!opaque && (
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button size="sm" variant="outline" />}>
+              <DropdownMenuTrigger render={<Button variant="outline" />}>
                 <TerminalIcon />
                 Copy as curl
               </DropdownMenuTrigger>

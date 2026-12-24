@@ -18,7 +18,6 @@ import (
 // administrator's install then refused the folder as another account's (golden G-06 2026-12-17, all three copies).
 func TestPbCreatesNothingInTheStateDirectoryBeforeInstall(t *testing.T) {
 	t.Setenv(usermode.Env, "")
-	t.Setenv("PAPERBOAT_INVOKING_UID", "")
 	base := t.TempDir()
 	t.Cleanup(statedir.SetBaseForTest(base, t.TempDir()))
 	ctx := withHostDependencies(context.Background(), func(d *hostDependencies) {

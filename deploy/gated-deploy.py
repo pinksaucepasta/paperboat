@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Canary-gated deploy of the server and/or tunnel edges with automatic rollback (deploy/README.md step 6).
+"""Gated deploy of the server and/or tunnel edges with automatic rollback (deploy/README.md step 6).
 
-Runs on build host, next to the production canary (tools/probe/canary.py, user unit paperboat-canary):
+Runs on build host. Its verdict is the direct checks (deploy/direct_checks.py) and the server 5xx count, nothing else:
   0. refuses (exit 8) unless every --commit (the commits whose images the deploy ships) is on origin/main, fetched
      now (a failed fetch refuses too). After the deploy command, every server, relay or edge image it switched to must carry one of them as its
      org.opencontainers.image.revision label; any other image is rolled back like a failed deploy (one whose label cannot be read after 3 tries holds
      the deploy instead: exit 9, no rollback);
-  1. refuses when the canary is red before the deploy (--force "<reason>" overrides);
+  1. refuses when a direct check is red before the deploy (--force "<reason>" overrides);
   2. takes the deploy lock on the control-plane host and holds it to the end;
   3. notes the serving server image and every edge's relay/edge images;
   4. runs the deploy command (normally deploy/check-edges.sh --deploy '...', which keeps the 5xx check);
-  5. waits up to --wait seconds for one full canary pass that started after the switch;
-  6. if the deploy command failed or no pass came, rolls back everything that changed (server first,
-     then each edge) to the noted images and runs the canary again to report the result. The server goes back
-     through pbh (`pbh update --server-image <previous> --force`), which refuses a server older than a
+  5. runs the direct checks and the server 5xx count since the deploy began for HOLD seconds after the switch;
+  6. if the deploy command failed or one of those is red, rolls back everything that changed (server first,
+     then each edge) to the noted images and runs the direct checks again to report the result. The server goes back
+     through pbh (`pbh apply --server-image <previous> --force`), which refuses a server older than a
      post-deployment migration that ran (exit 3) unless the schema-skew check passed for that pair (commit status
      paperboat/schema-skew/<previous> on the new commit, from tools/device-smoke/skew_check.sh; then
      --schema-skew-ok); refused, the new server keeps serving and an alert asks for a roll-forward fix.
 Exit: 0 kept, 1 rolled back and green again, 2 rolled back and still red (or rollback failed),
-3 refused (canary red before), 4 deploy lock held by someone else,
+3 refused (a direct check red before), 4 deploy lock held by someone else,
 6 red but the server was kept on the migrated schema: roll forward,
 7 kept and green, but the deployed/<version> branch could not be recorded (tools/check_migrations.py reads it),
 8 refused (a --commit is not on origin/main),
@@ -30,26 +30,27 @@ import argparse, json, os, re, shlex, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 
-import canary_nodes
-import health_report
+import direct_checks
+import host_report
 import main_commit
 
-STATUS = Path.home() / ".local/state/paperboat-canary/status.json"  # alerts.log only (the gate's own alerts); the canary state is read from the nodes
-FRESH = 300  # seconds a canary status counts as current; a run every 2 minutes, a broken run takes up to ~5 min
+ALERTS = Path.home() / ".local/state/paperboat-canary/alerts.log"  # tools/probe/alerts_relay.py carries it to the status page
+HOLD, INTERVAL = 300, 60  # seconds the checks must stay green after the switch, and between two rounds
 LABEL_TRIES, LABEL_RETRY_SECONDS = 3, 5  # reads of the switched images' labels before the deploy is held
 PBH = "/usr/local/lib/paperboat-selfhost/pbh"
 PBH_STATE = "/var/lib/paperboat-selfhost"
 # The server host runs pbh (helper/README.md "Server"): the image of the server container in its serving slot, as it
 # runs (server.json is what pbh wants, which an unfinished upgrade has already changed).
+# --no-trunc: without it docker ps leaves the digest out, and pbh takes back only an image named by its content.
 SERVER_IMAGE = ("s=$(sudo -n cat " + PBH_STATE + "/server/slot 2>/dev/null || echo a); "
-                "sudo -n docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | "
+                "sudo -n docker ps --filter label=io.paperboat.pbh-owner --no-trunc --format '{{.Names}} {{.Image}}' | "
                 "awk -v s=\"-server-$s\" 'substr($1, length($1) - length(s) + 1) == s {print $2}'")
 REVISION = "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}"
 SCHEMA_REFUSED = 3  # pbh: no going back across a post-deployment migration without a schema-skew pass
 # A forced pbh rollback is bounded by pbh at ~81 min (install 10m, two migrations 30m each, stream drain 10m30s).
 ROLLBACK_TIMEOUT = 100 * 60
 REPO = Path(__file__).resolve().parent.parent
-EDGE_IMAGES = "sudo -n docker ps --filter name=paperboat-pbh- --format '{{.Names}} {{.Image}}'"
+EDGE_IMAGES = "sudo -n docker ps --filter name=paperboat-pbh- --no-trunc --format '{{.Names}} {{.Image}}'"
 
 
 def iso(t):
@@ -68,13 +69,13 @@ def parse_edge(text):
 
 
 class Gate:
-    def __init__(self, args, sh, deploy, canary, wall=time.time, mono=time.monotonic, say=print,
-                 skew_status=None, alert=None, report=None, publish=None, require_main=None, sleep=time.sleep, status=None):
-        self.a, self.sh, self.deploy, self.canary = args, sh, deploy, canary
-        self.status = status or (lambda: read_status(self.a.canary_status))
-        self.wall, self.mono, self.say = wall, mono, say
+    def __init__(self, args, sh, deploy, checks, errors, wall=time.time, say=print,
+                 report=lambda result, what, reason="": None, skew_status=None, alert=None, publish=None, require_main=None, sleep=time.sleep):
+        """checks() is {check: why} of the red direct checks; errors(since) says why the server's 5xx count is red, or ""."""
+        self.a, self.sh, self.deploy, self.checks, self.errors = args, sh, deploy, checks, errors
+        self.wall, self.say = wall, say
         self.skew_status, self.alert = skew_status or github_skew_status, alert or send_alert
-        self.report = report or health_report.push
+        self.report = report
         self.publish = publish or publish_deployed
         self.require_main = require_main or main_commit.require
         self.sleep = sleep
@@ -84,7 +85,7 @@ class Gate:
         try:
             rc, out = self.sh(self.a.server_host, SERVER_IMAGE)
             image = out.strip()
-            version = image.rsplit(":", 1)[-1] if ":" in image else ""
+            version = image.split("@")[0].rpartition(":")[2] if ":" in image.split("@")[0] else ""
             rc2, rev = self.sh(self.a.server_host, "sudo -n " + REVISION.format(shlex.quote(image))) if rc == 0 and image else (1, "")
             commit = rev.strip()
             if not re.fullmatch(r"\d[\w.-]*", version) or not re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -147,20 +148,16 @@ class Gate:
                 return "", ""
         return "", unreadable
 
-    def wait_green(self, after):
-        """(True, run) once a canary run that started at or after `after` (epoch seconds) passes, within --wait; else
-        (False, the last such run or None). A run that started earlier is never judged: the deploy's own edge drain can
-        cut the WebSocket it holds."""
-        deadline, judged = self.mono() + self.a.wait, None
-        while self.mono() < deadline:
-            last = self.canary()
-            run = (last or {}).get("last") or {}
-            if run.get("started", "") < iso(after):
-                continue
-            judged = run
-            if last.get("red") is False and run.get("ok") is True:
-                return True, run
-        return False, judged
+    def hold_green(self, since):
+        """Why production is red within HOLD seconds of the switch, or "" when it stayed green."""
+        deadline = self.wall() + HOLD
+        while True:
+            why = [f"{check}: {error}" for check, error in self.checks().items()]
+            if errors := self.errors(since):
+                why.append(errors)
+            if why or self.wall() >= deadline:
+                return "; ".join(why)
+            self.sleep(INTERVAL)
 
     def rollback(self, before):
         """(every rollback step worked, the server was kept because its deploy migrated without a schema-skew pass)"""
@@ -169,7 +166,7 @@ class Gate:
             skew = " --schema-skew-ok" if self.schema_skew_passed(before["server"], now["server"]) else ""
             self.say(f"rollback: server {now['server']} -> {before['server']}")
             # --force: the previous server replaces the red one outright, no traffic steps.
-            rc, out = self.sh(self.a.server_host, f"sudo -n {PBH} update --server-image {shlex.quote(before['server'])} --force{skew}",
+            rc, out = self.sh(self.a.server_host, f"sudo -n {PBH} apply --server-image {shlex.quote(before['server'])} --force{skew}",
                               timeout=ROLLBACK_TIMEOUT)
             if rc == SCHEMA_REFUSED:
                 kept = True
@@ -196,17 +193,13 @@ class Gate:
             except main_commit.NotOnMain as error:
                 self.say(f"refused: {error}; prod was not touched")
                 return 8
-        status = self.status()
-        if not status or self.wall() - parse_iso(status.get("updated")) > FRESH:
-            status = self.canary()
-        red = not status or status.get("red") is not False
+        red = self.checks()
         if red and not self.a.force:
-            failed = [s["step"] for s in ((status or {}).get("last") or {}).get("steps", []) if not s.get("ok")]
-            self.say(f"refused: the production canary is red before the deploy ({', '.join(failed) or 'no result'}); "
-                     "fix it first, or pass --force '<reason>'")
+            self.say("refused: production is red before the deploy (" + "; ".join(f"{check}: {why}" for check, why in red.items())
+                     + "); fix it first, or pass --force '<reason>'")
             return 3
         if red:
-            self.say(f"forced past a red canary: {self.a.force}")
+            self.say(f"forced past red checks: {self.a.force}")
         owner = f"{self.a.what} {iso(self.wall())}" + (f" forced: {self.a.force}" if red else "")
         # pbh made the directory, root-owned.
         lock = f"set -o noclobber; echo {shlex.quote(owner)} > {self.a.directory}/deploy.lock"
@@ -218,50 +211,45 @@ class Gate:
         try:
             before = self.images()
             self.say(f"before: {json.dumps(before)}")
+            since = iso(self.wall())
             code = self.deploy()
-            switched = self.wall()
             stray = ""
             if code == 0:
                 stray, unreadable = self.undeclared(before)
                 if unreadable:
                     message = (f"DEPLOY HELD: {self.a.what}: {unreadable} after {LABEL_TRIES} tries. Nothing was rolled back; "
                                "check the switched images' org.opencontainers.image.revision labels by hand, then roll back "
-                               "(pbh update --server-image, pbh install) or keep.")
+                               "(pbh apply --server-image, pbh install) or keep.")
                     self.say(message)
                     self.alert(message)
-                    self.report("deploy", {"rolled_back": False, "kept_migrated": False, "held": True, "what": self.a.what[:200],
-                                           "reason": unreadable[:300], "at": iso(self.wall())})
+                    self.report("held", self.a.what, "the revision label of a switched image could not be read")
                     return 9
+            # `told` goes to the Problems page and into mail: fixed words, because `reason` can hold host names and raw command output.
             if code != 0:
-                reason = f"the deploy command failed (exit {code})"
+                reason = told = f"the deploy command failed (exit {code})"
             elif stray:
-                reason = stray
+                reason, told = stray, "a switched image was not built from this deploy's commit"
             else:
-                green, run = self.wait_green(switched)
-                if green:
-                    self.report("deploy", {"rolled_back": False, "kept_migrated": False, "what": self.a.what[:200],
-                                           "at": iso(self.wall())})
+                told = "a check was red after the switch"
+                reason = self.hold_green(since)
+                if not reason:
+                    self.report("kept", self.a.what)
                     ok, message = self.record_deployed()
                     self.say(message)
-                    self.say(f"kept: canary green after the switch (run {run['started']})")
+                    self.say(f"kept: every check stayed green for {HOLD} s after the switch")
                     if not ok:
                         self.alert(f"deploy kept and green, but deployed/<version> was not recorded: {message}")
                     return 0 if ok else 7
-                failed = [s["step"] for s in (run or {}).get("steps", []) if not s.get("ok")]
-                reason = f"no green canary run within {self.a.wait} s of the switch (failing: {', '.join(failed) or 'no result'})"
             self.say(f"rolling back: {reason}")
-            outcome = {"rolled_back": True, "kept_migrated": False, "what": self.a.what[:200], "reason": reason[:300],
-                       "deploy_failed": code != 0, "at": iso(self.wall())}
             try:
                 ok, kept = self.rollback(before)
             except Exception:
-                self.report("deploy", {**outcome, "rollback_ok": False})
+                self.report("not_rolled_back", self.a.what, told)
                 raise
-            outcome.update(rolled_back=not kept, kept_migrated=kept, rollback_ok=ok)
-            self.report("deploy", outcome)  # before the canary verdict, which can take minutes or fail
-            green, run = self.wait_green(self.wall())
-            self.report("deploy", {**outcome, "green_after": green})
-            self.say(f"after rollback: canary {'green' if green else 'still red'}"
+            self.report("rolled_back" if ok and not kept else "not_rolled_back", self.a.what, told)
+            red = self.checks()
+            green = not red
+            self.say(f"after rollback: {'green' if green else 'still red: ' + '; '.join(f'{check}: {why}' for check, why in red.items())}"
                      + ("" if ok else "; a rollback step failed, see above")
                      + ("; the server was kept on the migrated schema: roll forward" if kept else ""))
             return 6 if kept else 1 if ok and green else 2
@@ -304,9 +292,9 @@ def github_skew_status(commit, context):
 
 
 def send_alert(message):
-    """The canary's alert path: its alerts.log (admin panel bell via the canary) and the coordinator thread."""
+    """alerts.log, and the coordinator thread when one is named."""
     try:
-        with open(STATUS.parent / "alerts.log", "a") as log:
+        with open(ALERTS, "a") as log:
             log.write(f"{iso(time.time())} {message}\n")
     except OSError:
         pass
@@ -315,20 +303,6 @@ def send_alert(message):
             subprocess.run(["t3", "thread", "send", thread, message], timeout=30, capture_output=True)
         except (OSError, subprocess.TimeoutExpired):
             pass
-
-
-def read_status(path):
-    try:
-        return json.loads(Path(path).read_text())
-    except (OSError, ValueError):
-        return None
-
-
-def parse_iso(text):
-    try:
-        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
-    except (TypeError, ValueError):
-        return 0
 
 
 def shell(target, script, timeout=900):
@@ -349,20 +323,19 @@ def main(argv=None):
     p.add_argument("--server-host", required=True, help="ssh target of the control-plane host")
     p.add_argument("--directory", default="/opt/paperboat", help="directory of the deploy lock on the control-plane host")
     p.add_argument("--edge", action="append", default=[], help="edge host: 'local' or an ssh target (repeatable)")
-    p.add_argument("--wait", type=int, default=420, help="seconds to wait for a green canary after the switch")
-    p.add_argument("--force", default="", help="deploy although the canary is red; the reason is required")
-    p.add_argument("--canary-host", action="append", default=[], required=True,
-                   help="ssh target of a node that runs a canary controller (repeatable, all of them): red if any is red")
+    p.add_argument("--force", default="", help="deploy although a direct check is red; the reason is required")
+    p.add_argument("--config", default=str(Path.home() / ".config/paperboat-release/release.json"),
+                   help="release.json (deploy/release.example.json): its direct_checks, sql and status")
     a = p.parse_args(argv)
 
-    def canary():
-        return canary_nodes.run_all(a.canary_host)
+    cfg = json.loads(Path(a.config).read_text())
 
     def deploy():
         return subprocess.run(["sh", "-c", a.deploy]).returncode
 
     try:
-        return Gate(a, shell, deploy, canary, status=lambda: canary_nodes.status(a.canary_host)).run()
+        return Gate(a, shell, deploy, lambda: direct_checks.failures(cfg), lambda since: direct_checks.server_errors(cfg, since),
+                    report=lambda *outcome: host_report.report_deploy(cfg, *outcome)).run()
     except RuntimeError as error:  # the lock is already released; nothing was rolled back
         print(f"gate stopped: {error}")
         return 2

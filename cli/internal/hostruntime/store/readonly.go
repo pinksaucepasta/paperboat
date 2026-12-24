@@ -61,7 +61,8 @@ func OpenReadOnly(ctx context.Context, root string) (_ *Store, resultErr error) 
 	return s, nil
 }
 
-// BoundedSessionMetadata observes the count and records in the same read transaction.
+// BoundedSessionMetadata reads the records that fit both bounds, in one read transaction. The oldest sessions that are
+// over (closed or exited) are left out first; only the others can be too many.
 func (s *Store) BoundedSessionMetadata(ctx context.Context, maximum, maximumBytes int) (_ []Session, resultErr error) {
 	defer protectStoreError(&resultErr)
 	if maximum < 1 || maximumBytes < 1 {
@@ -76,19 +77,21 @@ func (s *Store) BoundedSessionMetadata(ctx context.Context, maximum, maximumByte
 			resultErr = errors.Join(resultErr, err)
 		}
 	}()
-	var count, size int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE(SUM(length(CAST(id AS BLOB)) + length(CAST(name AS BLOB)) + length(CAST(cwd AS BLOB)) + COALESCE(length(CAST(exit_signal AS BLOB)), 0)), 0) FROM sessions").Scan(&count, &size); err != nil {
+	const bounded = ` FROM (SELECT *,ROW_NUMBER() OVER newest AS position,SUM(length(CAST(id AS BLOB))+length(CAST(name AS BLOB))+length(CAST(cwd AS BLOB))+COALESCE(length(CAST(exit_signal AS BLOB)),0)) OVER newest AS bytes
+ FROM sessions WINDOW newest AS (ORDER BY state IN ('closed','exited'),COALESCE(exited_at,updated_at) DESC,id ROWS UNBOUNDED PRECEDING))`
+	var tooLarge bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+bounded+` WHERE state NOT IN ('closed','exited') AND (position>? OR bytes>?))`, maximum, maximumBytes).Scan(&tooLarge); err != nil {
 		return nil, err
 	}
-	if count > maximum || size > maximumBytes {
+	if tooLarge {
 		return nil, ErrResultTooLarge
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,name,cwd,columns,rows,state,generation,exit_code,COALESCE(exit_signal,''),exited_at,earliest_sequence,latest_sequence FROM sessions ORDER BY name`)
+	rows, err := tx.QueryContext(ctx, `SELECT id,name,cwd,columns,rows,state,generation,exit_code,COALESCE(exit_signal,''),exited_at,earliest_sequence,latest_sequence`+bounded+` WHERE position<=? AND bytes<=? ORDER BY name,id`, maximum, maximumBytes)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
-	records := make([]Session, 0, count)
+	records := []Session{}
 	for rows.Next() {
 		var record Session
 		var columns, lines, generation, earliest, latest int64

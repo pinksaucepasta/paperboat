@@ -25,7 +25,56 @@
   const realFetch = window.__realFetch ?? window.fetch
   window.__realFetch = realFetch
   // Cloned from one real machine; an account without any (a fresh one) gets the smallest answer the OpenAPI document accepts.
-  const empty = { ownership: "own", id: "", environment_id: "", alias: "", platform: "linux", architecture: "amd64", workspace_root: "", state: "online", seat_state: "active", public_identity_key: "", can_manage: true, shared: false, online: true, network_approved: true, permissions: [], installation_generation: 0, runtime_versions: {}, capabilities: { file_receive: { configured: false, observed: false }, preview_launch: { configured: false, observed: false }, terminal_host: { configured: false, observed: false }, session_host: { configured: false, observed: false }, keep_awake: { configured: false, observed: false }, environment_injection: { configured: false, observed: false } }, availability: { schema: null, desired_mode: "", desired_version: 0, observed_version: 0, status: "", update_rollbacks: 0, update_health: "" }, runtime_diagnostics: { worker_generation: 0, worker_service_scope: "", connector_state: "", connector_generation: 0 }, machine_capabilities: { schema: null, desired: { terminal: false, managed_ssh: false, file_receive: false, preview_tunnel: false }, desired_version: 0, applied: { terminal: false, managed_ssh: false, file_receive: false, preview_tunnel: false }, applied_version: 0, status: "" } }
+  const empty = {
+    ownership: "own",
+    id: "",
+    environment_id: "",
+    alias: "",
+    platform: "linux",
+    architecture: "amd64",
+    workspace_root: "",
+    state: "online",
+    seat_state: "active",
+    public_identity_key: "",
+    can_manage: true,
+    shared: false,
+    online: true,
+    network_approved: true,
+    permissions: [],
+    installation_generation: 0,
+    runtime_versions: {},
+    capabilities: {
+      file_receive: { configured: false, observed: false },
+      tunnel_host: { configured: false, observed: false },
+      terminal_host: { configured: false, observed: false },
+      session_host: { configured: false, observed: false },
+      keep_awake: { configured: false, observed: false },
+      environment_injection: { configured: false, observed: false },
+    },
+    availability: {
+      schema: null,
+      desired_mode: "",
+      desired_version: 0,
+      observed_version: 0,
+      status: "",
+      update_rollbacks: 0,
+      update_health: "",
+    },
+    runtime_diagnostics: {
+      worker_generation: 0,
+      worker_service_scope: "",
+      connector_state: "",
+      connector_generation: 0,
+    },
+    machine_capabilities: {
+      schema: null,
+      desired: { terminal: false, managed_ssh: false, file_receive: false, tunnel_manage: false },
+      desired_version: 0,
+      applied: { terminal: false, managed_ssh: false, file_receive: false, tunnel_manage: false },
+      applied_version: 0,
+      status: "",
+    },
+  }
   const sample = (await (await realFetch("/api/v1/machines?limit=1&workspace=personal")).json()).data.items[0] ?? empty
   const machines = Array.from({ length: 142 }, (_, i) => ({
     ...sample,
@@ -40,7 +89,9 @@
     if (url.pathname === "/api/v1/machines/summary") {
       const online = live.filter((m) => m.online).length
       const by_state = { online, offline: live.length - online, pending: 0, revoked: machines.length - live.length }
-      return Response.json({ data: { total: live.length, by_state, by_platform: { linux: live.length, macos: 0, windows: 0 } } })
+      return Response.json({
+        data: { total: live.length, by_state, by_platform: { linux: live.length, macos: 0, windows: 0, android: 0 } },
+      })
     }
     if (url.pathname !== "/api/v1/machines") return realFetch(input, init)
     // The cursor contract (PQ-04 C1): state and q filter on the server, total counts them.
@@ -50,7 +101,9 @@
     const limit = Number(url.searchParams.get("limit") ?? 50)
     // None of the stubbed machines came from a recipe: source=recipe lists nothing, source=direct and no source list them all.
     const bySource = () => url.searchParams.get("source") !== "recipe"
-    const chosen = (state ? machines.filter((m) => m.state === state) : live).filter((m) => !q || m.alias.includes(q)).filter(bySource)
+    const chosen = (state ? machines.filter((m) => m.state === state) : live)
+      .filter((m) => !q || m.alias.includes(q))
+      .filter(bySource)
     const items = chosen.slice(offset, offset + limit)
     const next = offset + limit < chosen.length ? String(offset + limit) : undefined
     const pagination = { limit, offset, total: chosen.length, next_offset: next ? Number(next) : null }
@@ -59,22 +112,35 @@
 
   const rows = () => document.querySelectorAll("#machines-table tbody tr").length
   const range = () => document.querySelector("[data-list-range]")?.textContent.trim()
-  const button = (label) => [...document.querySelectorAll("#machines-table button")].find((b) => b.textContent.trim() === label)
+  const button = (label) =>
+    [...document.querySelectorAll("#machines-table button")].find((b) => b.textContent.trim() === label)
   const page = () => new URL(location.href).searchParams.get("page")
   try {
     const first = await until(() => range()?.endsWith("of 130") && range())
-    pass("the stubbed 130 live machines are paged", first === "1–50 of 130" && rows() === 50, `${first ?? range() ?? "none"}, ${rows()} rows`)
+    pass(
+      "the stubbed 130 live machines are paged",
+      first === "1–50 of 130" && rows() === 50,
+      `${first ?? range() ?? "none"}, ${rows()} rows`,
+    )
     const card = [...document.querySelectorAll("section > div")].find((c) => /^Machines/.test(c.innerText.trim()))
-    // The card refreshes on its own 15-second interval, apart from the table.
+    // The card refreshes on its own one-minute interval, apart from the table.
     const read = () => card?.innerText.match(/(\d+)\s*Online[\s\S]*?(\d+)\s*Offline/)
-    const numbers = (await until(() => read()?.[1] === "40" && read())) ?? read()
-    pass("the card shows 40 online / 90 offline (revoked left out)", numbers?.[1] === "40" && numbers?.[2] === "90", numbers ? `${numbers[1]}/${numbers[2]}` : "none")
+    const numbers = (await until(() => read()?.[1] === "40" && read(), 75000)) ?? read()
+    pass(
+      "the card shows 40 online / 90 offline (revoked left out)",
+      numbers?.[1] === "40" && numbers?.[2] === "90",
+      numbers ? `${numbers[1]}/${numbers[2]}` : "none",
+    )
 
     button("Next")?.click()
     await until(() => range()?.startsWith("51–"), 5000)
     button("Next")?.click()
     await until(() => range()?.startsWith("101–"), 5000)
-    pass("Next twice reaches page 3", range() === "101–130 of 130" && rows() === 30 && page() === "3", `${range()}, ${rows()} rows, ?page=${page()}`)
+    pass(
+      "Next twice reaches page 3",
+      range() === "101–130 of 130" && rows() === 30 && page() === "3",
+      `${range()}, ${rows()} rows, ?page=${page()}`,
+    )
     pass("Next is disabled on the last page", button("Next")?.disabled === true)
     button("Previous")?.click()
     await until(() => range()?.startsWith("51–"), 5000)

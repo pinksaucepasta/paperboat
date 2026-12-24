@@ -22,7 +22,10 @@ export const machineTicket = (machine_id) => ({
  *  `sends`: the files (`{ basename, size, sha256 }`) of sends to the account's machines, by request id. */
 export const stubMachines = (context, answers) =>
   context.route("**/terminal/browser-terminal-worker.js*", (route) =>
-    route.fulfill({ contentType: "text/javascript", body: `(${worker})(${JSON.stringify(answers)}, ${JSON.stringify(root)})` }),
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `(${worker})(${JSON.stringify(answers)}, ${JSON.stringify(root)})`,
+    }),
   )
 
 // Runs in the page's worker: only its arguments are in scope.
@@ -37,7 +40,15 @@ function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 
     connect: ([, config], callbackID) => {
       const connection_id = `connection_${++last}`
       machines.set(connection_id, config.machine_id)
-      setTimeout(() => self.postMessage({ type: "events", callbackID, batch: { id: 1, events: [{ type: "state", connection_id, state: "connected" }] } }), 5)
+      setTimeout(
+        () =>
+          self.postMessage({
+            type: "events",
+            callbackID,
+            batch: { id: 1, events: [{ type: "state", connection_id, state: "connected" }] },
+          }),
+        5,
+      )
       return { id: connection_id }
     },
     machineRequest: async ([connection, { action, file_id, session_ids = [], lists, grant }]) => {
@@ -45,11 +56,26 @@ function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 
       const files = inbox[machine] ?? []
       if (action === "inbox-list") return { result: { items: files, total: files.length } }
       if (action === "terminal-details") {
-        if (grant !== `grant ${machine}`) return { error: "not_found_or_forbidden", message: "This grant is not for this machine." }
+        if (grant !== `grant ${machine}`)
+          return { error: "not_found_or_forbidden", message: "This grant is not for this machine." }
         await new Promise((resolve) => setTimeout(resolve, delay))
-        if (lists) return { result: { sessions: [], lists: lists.filter((one) => sends[one.request_id]).map(({ request_id }) => ({ request_id, files: sends[request_id] })) } }
+        if (lists)
+          return {
+            result: {
+              sessions: [],
+              lists: lists
+                .filter((one) => sends[one.request_id])
+                .map(({ request_id }) => ({ request_id, files: sends[request_id] })),
+            },
+          }
         const shown = terminals[machine] ?? {}
-        return { result: { sessions: session_ids.filter((id) => shown[id]).map((id) => ({ session_id: id, state: "running", ...shown[id] })) } }
+        return {
+          result: {
+            sessions: session_ids
+              .filter((id) => shown[id])
+              .map((id) => ({ session_id: id, state: "running", ...shown[id] })),
+          },
+        }
       }
       if (action !== "inbox-delete") return { error: "invalid_request", message: "The stub does not answer this." }
       if (!files.some((file) => file.id === file_id)) return missing
@@ -67,6 +93,8 @@ function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 
   }
   self.onmessage = ({ data }) => {
     if (data.type !== "call") return
-    Promise.resolve(methods[data.method]?.(data.args, data.callbackID)).then((value) => self.postMessage({ type: "result", id: data.id, value }))
+    Promise.resolve(methods[data.method]?.(data.args, data.callbackID)).then((value) =>
+      self.postMessage({ type: "result", id: data.id, value }),
+    )
   }
 }

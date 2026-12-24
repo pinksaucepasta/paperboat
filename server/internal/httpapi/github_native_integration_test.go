@@ -59,10 +59,10 @@ func TestGitHubNativeLinkAuthenticatedLifecycle(t *testing.T) {
 	cfg.GitHub.AppID, cfg.GitHub.AppSlug = "123", "paperboat-test"
 	cfg.Secrets.EncryptionKey = "native-test-encryption-key"
 	writer := audit.NewWriter(store)
-	accounts := auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"native-github-session"}, true, "https://login.example.test")
+	accounts := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"native-github-session"}, true, "https://login.example.test")
 	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"native-github-machine"})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
-	provider := &nativeGitHubTestProvider{FakeClient: &pbgithub.FakeClient{Token: pbgithub.OAuthToken{AccessToken: "native-provider-secret", Scopes: []string{"repo"}}, User: pbgithub.GitHubUser{Login: "native-test-provider"}}}
+	provider := &nativeGitHubTestProvider{FakeClient: &pbgithub.FakeClient{Token: pbgithub.OAuthToken{AccessToken: "native-provider-secret", Scopes: []string{"repo"}}, User: pbgithub.GitHubUser{ID: time.Now().UnixNano(), Login: "native-test-provider"}}}
 	service := pbgithub.NewService(store, writer, provider, cfg)
 	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, GitHub: service})}
 	suffix := fmt.Sprint(time.Now().UnixNano())
@@ -256,8 +256,8 @@ func TestGitHubNativeLinkAuthenticatedLifecycle(t *testing.T) {
 	// A revocation racing the provider exchange must prevent credential persistence.
 	item = start(second.AccessToken)
 	state, browser = approve(item)
-	var beforeVersion int64
-	if err := store.SQL().QueryRow(`SELECT version FROM paperboat.github_oauth_tokens WHERE user_id=$1`, owner).Scan(&beforeVersion); err != nil {
+	var before time.Time
+	if err := store.SQL().QueryRow(`SELECT updated_at FROM paperboat.github_accounts WHERE user_id=$1`, owner).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	provider.beforeExchange = func() {
@@ -266,25 +266,23 @@ func TestGitHubNativeLinkAuthenticatedLifecycle(t *testing.T) {
 		}
 	}
 	callback(state, browser, "provider-code", 410, "github_link_expired")
-	var afterVersion int64
-	if err := store.SQL().QueryRow(`SELECT version FROM paperboat.github_oauth_tokens WHERE user_id=$1`, owner).Scan(&afterVersion); err != nil || afterVersion != beforeVersion {
+	var after time.Time
+	if err := store.SQL().QueryRow(`SELECT updated_at FROM paperboat.github_accounts WHERE user_id=$1`, owner).Scan(&after); err != nil || !after.Equal(before) {
 		t.Fatal("revoked client changed provider credential")
 	}
 	// Status names the connected account; disconnect clears it.
 	var status struct {
 		Data pbgithub.Status `json:"data"`
 	}
-	if e := json.Unmarshal(request("GET", "/v1/github/status", "", "", cookies, 200).Body.Bytes(), &status); e != nil || status.Data.Login != "native-test-provider" || status.Data.AvatarURL == "" {
+	if e := json.Unmarshal(request("GET", "/v1/github/status", "", "", cookies, 200).Body.Bytes(), &status); e != nil || len(status.Data.Accounts) != 1 || status.Data.Accounts[0].Login != "native-test-provider" || status.Data.Accounts[0].AvatarURL == "" {
 		t.Fatalf("status = %+v %v", status.Data, e)
 	}
-	request("DELETE", "/v1/github/connection", "", "", cookies, http.StatusConflict)
-	if _, err := store.SQL().Exec(`UPDATE paperboat.control_config_repositories SET state='disconnected' WHERE owner_user_id=$1`, owner); err != nil {
-		t.Fatal(err)
-	}
+	accountPath := "/v1/github/accounts/" + status.Data.Accounts[0].ID
+	request("DELETE", "/v1/github/accounts/1", "", "", cookies, http.StatusNotFound)
 	var disconnected struct {
 		Data pbgithub.Status `json:"data"`
 	}
-	if e := json.Unmarshal(request("DELETE", "/v1/github/connection", "", "", cookies, 200).Body.Bytes(), &disconnected); e != nil || disconnected.Data.Connected || disconnected.Data.Login != "" {
+	if e := json.Unmarshal(request("DELETE", accountPath, "", "", cookies, 200).Body.Bytes(), &disconnected); e != nil || len(disconnected.Data.Accounts) != 0 || disconnected.Data.ConfigRepoProvisioned {
 		t.Fatalf("disconnect = %+v %v", disconnected.Data, e)
 	}
 }

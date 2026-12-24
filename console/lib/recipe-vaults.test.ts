@@ -63,7 +63,8 @@ test("the server's refusals name the vault", () => {
 })
 
 // The vault engine is a worker; a stand-in answers its actions so the calls the console makes can be read.
-const accountVault = sampleFor("GET /v1/environment-vault")
+const vaultState = sampleFor("GET /v1/environment-vault")
+const accountVault = vaultState.vault
 const realFetch = globalThis.fetch
 const realWorker = (globalThis as { Worker?: unknown }).Worker
 let requests: Record<string, unknown>[]
@@ -94,7 +95,7 @@ beforeEach(() => {
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://console.example.test")
     // The account's password vault, which every engine call carries.
-    if (url.pathname === "/api/v1/environment-vault") return Response.json({ data: accountVault })
+    if (url.pathname === "/api/v1/environment-vault") return Response.json({ data: vaultState })
     fetched.push({
       url: url.pathname,
       method: init?.method ?? "GET",
@@ -223,9 +224,7 @@ test("vaults are listed and deleted by name in the workspace", async () => {
   const listed = { vaults: [{ name: "a", key_epoch: 1, revision: 2, wraps: [], recipes: ["ci"] }] }
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     fetched.push({ url: new URL(String(input), "http://console.example.test").pathname, method: init?.method ?? "GET" })
-    return init?.method === "DELETE"
-      ? new Response(null, { status: 204 })
-      : Response.json({ data: listed })
+    return init?.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({ data: listed })
   }) as typeof fetch
   expect(await listNamedVaults("acme")).toEqual(listed.vaults)
   await deleteNamedVault("acme", "a b")

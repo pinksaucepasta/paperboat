@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"io"
 	"os"
@@ -26,10 +27,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
-	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"golang.org/x/sys/windows"
 )
@@ -195,6 +194,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			material, err = recoverAuthenticatedSetupMaterial(ctx, config, resume, resumeExpired, defaultOneShotResumeOperations())
 		} else if resumeExpired {
 			material, err = bootstrap.RecoverMaterial(ctx, config, resume.RuntimeEnrolled)
+		} else if !resume.PairingStarted {
+			// The journal records PairingStarted before CreatePairing is sent, so the server cannot know this verifier yet.
+			err = bootstrap.ErrInstallationUnavailable
 		} else {
 			material, err = bootstrap.WaitForMaterial(ctx, config, resume.PairingExpiresAt, 2*time.Second)
 		}
@@ -232,10 +234,14 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 					return fmt.Errorf("consume enrollment token file: %w", err)
 				}
 			}
-			completing := newPairStep(stderr, "Completing one-shot machine enrollment...")
-			completing.spin()
-			material, err = bootstrap.WaitForMaterial(ctx, config, pairing.ExpiresAt, 2*time.Second)
-			completing.end(err == nil)
+			if pairing.Installation != nil {
+				material, err = *pairing.Installation, nil
+			} else {
+				completing := newPairStep(stderr, "Completing one-shot machine enrollment...")
+				completing.spin()
+				material, err = bootstrap.WaitForMaterial(ctx, config, pairing.ExpiresAt, 2*time.Second)
+				completing.end(err == nil)
+			}
 		}
 		if err != nil {
 			return err
@@ -300,7 +306,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		}
 		return nil
 	}, func(ctx context.Context) error {
-		if err := ensureWindowsMachineControl(ctx, material, *stateRoot); err != nil {
+		if err := ensurePairCredentials(ctx, *stateRoot, material.ControlURL); err != nil {
 			return fmt.Errorf("persist machine control credential: %w", err)
 		}
 		return nil
@@ -340,7 +346,7 @@ func ensureWindowsRuntimeEnrollment(ctx context.Context, material bootstrap.Mate
 		source, sourceErr := enrollment.NewRenewingTokenSource(enrollment.RenewingTokenConfig{
 			ControlURL: material.ControlURL,
 			StateRoot:  stateRoot,
-			Transport:  httptransport.Default(),
+			Transport:  api.SharedTransport(),
 			Timeout:    15 * time.Second,
 			OperationID: func() (string, error) {
 				id, err := uuid.NewRandom()
@@ -362,7 +368,7 @@ func ensureWindowsRuntimeEnrollment(ctx context.Context, material bootstrap.Mate
 		}
 		return nil
 	case runtimeEnrollmentEnroll:
-		client, clientErr := enrollment.NewClient(nil, 15*time.Second)
+		client, clientErr := enrollment.NewClient(api.SharedTransport(), 15*time.Second)
 		if clientErr != nil {
 			return clientErr
 		}
@@ -371,16 +377,6 @@ func ensureWindowsRuntimeEnrollment(ctx context.Context, material bootstrap.Mate
 	default:
 		return errors.New("runtime enrollment action is invalid")
 	}
-}
-
-func ensureWindowsMachineControl(ctx context.Context, material bootstrap.Material, stateRoot string) error {
-	// Persist the enrolled machine control credential before its service starts.
-	source, err := machinecontrol.NewSource(machinecontrol.Config{ControlURL: material.ControlURL, StateRoot: stateRoot, Timeout: 15 * time.Second})
-	if err != nil {
-		return err
-	}
-	_, err = source.EnsureInitial(ctx)
-	return err
 }
 
 func currentBootstrapSID() (string, error) {

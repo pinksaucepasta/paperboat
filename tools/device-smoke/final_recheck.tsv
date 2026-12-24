@@ -14,7 +14,7 @@ env-vault-lifecycle	device	@env_vault_lifecycle.py	umask 077; head -c 24 /dev/ur
 env-ssh-hook	device	@env_ssh_hook.py	bash final_self_ssh.sh && python3 env_ssh_hook.py selfssh
 env-vscode-remote	device	@env_vscode_remote.py	bash final_self_ssh.sh && python3 env_vscode_remote.py selfssh
 command-rows	device	@command_rows.py	python3 command_rows.py {self} --peer {peer}
-console-previews	console	F7-06	check-previews.js /previews '{{"__port":"8080","__machine":"{self}"}}'
+console-temporaries	console	F7-06	check-new-tunnel.js /tunnels '{{"__port":"8080","__machine":"{self}"}}'
 extra-exec-after-pair	cmd	EXTRA	tools/device-smoke/final_pair_extras.sh exec {host}
 extra-update-history	cmd	EXTRA,F14-01	tools/device-smoke/final_pair_extras.sh history {host} {previous}
 extra-update-history-dev	cmd	EXTRA	tools/device-smoke/final_pair_extras.sh history {host} {previous} {binary}
@@ -24,7 +24,7 @@ status-bar	device	@status_bar_lifecycle.py	python3 status_bar_lifecycle.py {peer
 terminal-entry	device	@terminal_entry.py	python3 terminal_entry.py {peer}
 completion	device	@completion_lifecycle.py	python3 completion_lifecycle.py {peer}
 bugreport	device	@bugreport_lifecycle.py	python3 bugreport_lifecycle.py {peer}
-console-inspector	cmd	@check-preview-inspector.js,@check-preview-inspector-hold.mjs,@check-preview-inspector-restart.mjs	tools/device-smoke/final_console_inspector.sh {host} {ct_a}
+console-inspector	cmd	@check-tunnel-inspector.js,@check-tunnel-inspector-hold.mjs,@check-tunnel-inspector-restart.mjs	tools/device-smoke/final_console_inspector.sh {host} {ct_a}
 
 
 # Tunnel command rows: runner environment SMOKE_SERVER_VERSION, SMOKE_DNS_ZONE, FINAL_FIXTURES_URL and FINAL_FIXTURES_TOKEN_FILE (local 0600 file; the runner sets them from FINAL_FIXTURES_URL/FINAL_FIXTURES_TOKEN).
@@ -71,9 +71,6 @@ old-connector-paths-gone	cmd	F20-04	! grep -rlE "tunnelenrollment|connectorrotat
 
 # Config command checks require signed-in account cleanup authority and no active config assignment; sudo password uses runner stdin.
 config-command-c127	device	C127	python3 config_commands.py --rows C127
-config-command-c132	device	C132	python3 config_commands.py --rows C132
-config-command-c133	device	C133	python3 config_commands.py --rows C133
-config-command-c134	device	C134	python3 config_commands.py --rows C134
 config-command-c138	device	C138	python3 config_commands.py --rows C138
 config-command-c169	device	C169	python3 config_commands.py --rows C169
 config-command-c172	device	C172	python3 config_commands.py --rows C172
@@ -97,7 +94,7 @@ machine-revoke	cmd	C036	tools/device-smoke/final_pair_extras.sh revoke {host}
 console-files	cmd	F6-06	tools/device-smoke/final_console_files.sh {host} {ct_a} {ct_b}
 # Linux scripts the final re-check does not run, and why (a row citing only these shows NO CHECK in `inventory`):
 #   account_inventory.py, machine_lifecycle.py revoke: revoke removes the peer machine; the other machine_lifecycle checks run above
-#   config_team_default.py: needs a GitHub config repository connected to the account and a team the account administers
+#   config_team_rule.py: needs a team the account administers
 #   deploy.py, device_install.py: harness tools that build and install onto devices, not checks
 #   private_access_permission.py: needs a second team-member account with a machine and a paid team the owner administers; it runs with F9_OWNER F9_OWNER_ALIAS F9_ACCESSOR F9_TEAM from the environment, never on the run's fresh account
 #   official_update.py, update_continuity.py, update_failures.py, update_survival.py: need an official install, a second build and a wrong-platform binary; run by the update step of the final re-check
@@ -127,7 +124,6 @@ ssh-main	device	F5-01,C064	python3 ssh_lifecycle.py {peer}
 ssh-alias	device	F5-04	python3 ssh_alias_lifecycle.py {peer}
 ssh-trust-host	cmd	F5-04	tools/device-smoke/ssh_trust_host.sh {host} {ct_a} {ct_b} {peer}
 ssh-long	device	F5-02	python3 ssh_long.py {peer}
-local-access-settings	device	F9-03	python3 local_access_settings.py
 
 # Login approval and the destructive pairing checks. auth-lifecycle signs container A out and back in, approving the login link
 # in headless Chromium with the run's account ({state}). destructive makes its own throwaway container from the build container A

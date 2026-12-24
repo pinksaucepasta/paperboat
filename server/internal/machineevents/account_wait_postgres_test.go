@@ -2,6 +2,7 @@ package machineevents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -96,7 +97,7 @@ func TestAccountWaitSeesItsAccountAndMachinesOnlyOnPostgres(t *testing.T) {
 	waitSubscribed(t, hub, accountKey(mine), mine+"_m")
 	exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],'tunnels')`, other+"_m")
 	exec(`SELECT paperboat.publish_account_topic(ARRAY[$1],'inventory')`, other)
-	exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],'previews')`, mine+"_m")
+	exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],'recipe')`, mine+"_m")
 	if changed := <-idle; len(changed) != 0 {
 		t.Fatalf("woken by another account or an unlisted topic: %v", changed)
 	}
@@ -155,7 +156,7 @@ func TestAccountWaitIgnoresTeamRevokedAndForeignMachinesOnPostgres(t *testing.T)
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, mine)
 	exec(`UPDATE paperboat.user_machines SET state='revoked',revoked_at=now(),seat_state='released' WHERE id=$1`, revoked)
 
-	known := map[string]int64{TopicInventory: 0, TopicTunnels: 0, TopicPreviews: 0, TopicMachineAccess: 0, TopicStoredFiles: 0}
+	known := map[string]int64{TopicInventory: 0, TopicTunnels: 0, TopicMachineAccess: 0, TopicStoredFiles: 0}
 	baseline, err := hub.WaitAccount(ctx, mine, known, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +174,7 @@ func TestAccountWaitIgnoresTeamRevokedAndForeignMachinesOnPostgres(t *testing.T)
 	}()
 	waitSubscribed(t, hub, accountKey(mine), mine+"_m")
 	for _, machine := range []string{teamMachine, revoked, other + "_m"} {
-		for _, topic := range []string{"tunnels", "previews", "machine_access", "stored_files"} {
+		for _, topic := range []string{"tunnels", "machine_access", "stored_files"} {
 			exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],$2)`, machine, topic)
 		}
 	}
@@ -227,7 +228,7 @@ func TestAccountWaitCapIsReleasedWhenWaitsEndOnPostgres(t *testing.T) {
 	}
 	abandon()
 	for range MaxAccountWaits {
-		if err := <-ended; err != context.Canceled {
+		if err := <-ended; !errors.Is(err, context.Canceled) {
 			t.Fatalf("abandoned wait: err = %v, want context.Canceled", err)
 		}
 	}
@@ -295,7 +296,7 @@ func TestInventoryWaitIsIdleAndBoundedOnPostgres(t *testing.T) {
 	}
 	abandon()
 	for range MaxAccountInventoryWaits {
-		if err := <-ended; err != context.Canceled {
+		if err := <-ended; !errors.Is(err, context.Canceled) {
 			t.Fatalf("abandoned wait: %v", err)
 		}
 	}
@@ -303,5 +304,61 @@ func TestInventoryWaitIsIdleAndBoundedOnPostgres(t *testing.T) {
 	defer hub.mu.Unlock()
 	if len(hub.accountWaits) != 0 || len(hub.subs) != 0 {
 		t.Fatalf("ended waits left slots %v or subscriptions %v", hub.accountWaits, hub.subs)
+	}
+}
+
+// A changed preference answers the app's wait and an open console's at once, and another account's at neither.
+func TestPreferenceChangeWakesItsAccountOnPostgres(t *testing.T) {
+	f := newAccountWaitFixture(t)
+	hub, mine, other := f.hub, f.mine, f.other
+	console, err := hub.WaitInventory(f.ctx, mine, "s1", "", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := hub.WaitInventory(f.ctx, other, "s2", "", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := make(chan map[string]int64, 1)
+	open := make(chan string, 1)
+	go func() {
+		changed, err := hub.WaitAccount(f.ctx, mine, map[string]int64{TopicPreferences: 0}, MaxWait)
+		if err != nil {
+			t.Error(err)
+		}
+		app <- changed
+	}()
+	go func() {
+		next, err := hub.WaitInventory(f.ctx, mine, "s1", console, MaxInventoryWait)
+		if err != nil {
+			t.Error(err)
+		}
+		open <- next
+	}()
+	eventually(t, "both waits", func() bool {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		return len(hub.subs[appKey(mine)]) == 2
+	})
+	started := time.Now()
+	if err := f.database.InReadCommittedTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE paperboat.users SET preferences_generation=preferences_generation+1 WHERE id=$1`, mine); err != nil {
+			return err
+		}
+		return NotifyPreferences(ctx, tx, mine)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if changed := <-app; changed[TopicPreferences] != 1 || len(changed) != 1 {
+		t.Fatalf("the app's wait: %v, want preferences at 1", changed)
+	}
+	if next := <-open; next == console {
+		t.Fatal("the console's wait did not see the change")
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Fatalf("answered after %v, want at once", took)
+	}
+	if got, err := hub.WaitInventory(f.ctx, other, "s2", foreign, 300*time.Millisecond); err != nil || got != foreign {
+		t.Fatalf("another account: %q %v, want %q", got, err, foreign)
 	}
 }

@@ -50,15 +50,14 @@ await drive(async (h) => {
 
   h.step("create the ENV vault recordings need")
   await open(h, page, "/environment", { what: "/environment" })
-  await main(page).getByRole("button", { name: "Create your vault" }).or(main(page).getByText("Create your vault")).first().waitFor({ timeout: 60000 }).catch(async () => fail(`no Create your vault on /environment: ${await textOf(page)}`))
-  if (!(await page.locator("#vault-new-password").count())) await main(page).getByRole("button", { name: "Create your vault" }).first().click()
+  await page.locator("#vault-new-password").waitFor({ timeout: 60000 }).catch(async () => fail(`no environment password form on /environment: ${await textOf(page)}`))
   await page.locator("#vault-new-password").fill(vaultPassword)
   await page.locator("#vault-confirm-password").fill(vaultPassword)
   await page.getByRole("button", { name: "Continue" }).first().click()
-  await page.getByRole("checkbox", { name: /I saved my recovery code/ }).or(page.getByText("I saved my recovery code")).first().click({ timeout: 90000 })
+  await page.getByRole("checkbox", { name: "I saved it" }).click({ timeout: 90000 })
   // the vault is derived in a worker and only then saved: wait for the save, not for the button to change its label
   const saved = page.waitForResponse((response) => response.request().method() !== "GET" && new URL(response.url()).pathname === "/api/v1/environment-vault", { timeout: 180000 }).catch(() => null)
-  await page.getByRole("button", { name: "Create vault" }).click()
+  await page.getByRole("button", { name: "Finish" }).click()
   const stored = await saved
   if (!stored) fail(`the console never saved the new vault: ${await textOf(page)}`)
   check(stored.ok(), `saving the new vault answered ${stored.status()}`)

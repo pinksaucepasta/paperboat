@@ -20,14 +20,19 @@ import (
 
 // restartProxy stands between the server and the test database and plays a database restart: outage drops every
 // connection and refuses new ones for a while; cutAfter forwards the next message containing its bytes and then
-// cuts that connection before the answer comes back, so the write landed but the client cannot know it.
+// cuts that connection before the answer comes back, so the write landed but the client cannot know it. It drops cancel
+// requests: pgx sends one on a new connection when the old one breaks, and it would end the cut write if that still ran.
 type restartProxy struct {
 	target, addr string
 	mu           sync.Mutex
 	listener     net.Listener
 	conns        map[net.Conn]struct{}
 	cutAfter     atomic.Pointer[[]byte]
+	landed       atomic.Pointer[chan struct{}] // closed once the server has answered the cut message
 }
+
+// cancelRequest starts a PostgreSQL CancelRequest: length 16, code 80877102.
+var cancelRequest = []byte("\x00\x00\x00\x10\x04\xd2\x16\x2e")
 
 // commitMessage is pgx's COMMIT: a simple-protocol Query message ('Q', length 11, "commit\0").
 var commitMessage = []byte("Q\x00\x00\x00\x0bcommit\x00")
@@ -85,11 +90,15 @@ func (p *restartProxy) pipe(client net.Conn) {
 	}
 	p.track(client, server)
 	closeBoth := func() { _ = client.Close(); _ = server.Close() }
-	go func() { _, _ = io.Copy(client, server); closeBoth() }()
+	answered := make(chan struct{})
+	go func() { defer close(answered); _, _ = io.Copy(client, server); closeBoth() }()
 	defer closeBoth()
 	buf := make([]byte, 64<<10)
 	for {
 		n, err := client.Read(buf)
+		if bytes.HasPrefix(buf[:n], cancelRequest) {
+			return
+		}
 		if n > 0 {
 			marker := p.cutAfter.Load()
 			cut := marker != nil && bytes.Contains(buf[:n], *marker) && p.cutAfter.CompareAndSwap(marker, nil)
@@ -100,13 +109,32 @@ func (p *restartProxy) pipe(client net.Conn) {
 				return
 			}
 			if cut {
-				time.Sleep(300 * time.Millisecond) // the server commits before its connection closes
+				<-answered // the copy ends when the server's answer meets the closed client; the server commits before it answers
+				close(*p.landed.Load())
 				return
 			}
 		}
 		if err != nil {
 			return
 		}
+	}
+}
+
+// cutOn cuts the next connection that sends marker: the client loses the connection before the server gets the message.
+func (p *restartProxy) cutOn(marker []byte) {
+	landed := make(chan struct{})
+	p.landed.Store(&landed)
+	p.cutAfter.Store(&marker)
+}
+
+// awaitLanded waits until the server has answered the message cutOn cut. How long that takes is the database's business: a
+// fixed wait read too early when the commit was slow.
+func (p *restartProxy) awaitLanded(t *testing.T) {
+	t.Helper()
+	select {
+	case <-*p.landed.Load():
+	case <-time.After(30 * time.Second):
+		t.Fatal("the server never answered the cut message")
 	}
 }
 
@@ -299,8 +327,12 @@ func TestCommitThatMayHaveLandedIsNotReplayedOnPostgres(t *testing.T) {
 	store, proxy, table := openBehindRestartProxy(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	// A slow write is still running when the client gives up: it lands all the same.
+	if _, err := store.Pool().Exec(ctx, `ALTER TABLE `+table+` ADD CHECK (pg_sleep(0.3)::text IS NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
 	attempts := 0
-	proxy.cutAfter.Store(&commitMessage)
+	proxy.cutOn(commitMessage)
 	err := store.InTx(ctx, func(ctx context.Context, tx *Tx) error {
 		attempts++
 		_, err := tx.Exec(ctx, `INSERT INTO `+table+` (attempt) VALUES ($1)`, attempts)
@@ -309,18 +341,17 @@ func TestCommitThatMayHaveLandedIsNotReplayedOnPostgres(t *testing.T) {
 	if !errors.Is(err, errCommitUnknown) || attempts != 1 {
 		t.Fatalf("commit with a lost answer: attempts=%d err=%v, want one attempt and errCommitUnknown", attempts, err)
 	}
-	time.Sleep(time.Second) // the proxy hands COMMIT to the server after cutting the client; let it land
+	proxy.awaitLanded(t)
 	if n := countRows(t, store, table); n != 1 {
 		t.Fatalf("rows=%d, want the one the cut commit wrote", n)
 	}
 
 	// A write without arguments goes out as a simple query; pgx then claims "conn closed", safe to retry.
-	write := []byte(`VALUES (77)`)
-	proxy.cutAfter.Store(&write)
+	proxy.cutOn([]byte(`VALUES (77)`))
 	if _, err := store.Pool().Exec(ctx, `INSERT INTO `+table+` (attempt) VALUES (77)`); err == nil {
 		t.Fatal("a write whose answer was lost reported success")
 	}
-	time.Sleep(time.Second) // as above: the write reaches the server after the client was cut
+	proxy.awaitLanded(t)
 	var n int
 	if err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM `+table+` WHERE attempt = 77`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("rows of the cut write=%d err=%v, want exactly the one that landed", n, err)
@@ -347,12 +378,11 @@ func TestSQLWriteWithLostAnswerIsNotResentOnPostgres(t *testing.T) {
 	store, proxy, table := openBehindRestartProxy(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	write := []byte(`VALUES (88)`)
-	proxy.cutAfter.Store(&write)
+	proxy.cutOn([]byte(`VALUES (88)`))
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO `+table+` (attempt) VALUES (88)`); err == nil {
 		t.Fatal("a database/sql write whose answer was lost reported success")
 	}
-	time.Sleep(time.Second) // the write reaches the server after the client was cut
+	proxy.awaitLanded(t)
 	var n int
 	if err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM `+table+` WHERE attempt = 88`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("rows of the cut database/sql write=%d err=%v, want exactly the one that landed", n, err)

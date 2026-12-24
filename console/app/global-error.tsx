@@ -22,7 +22,8 @@ export default function GlobalError({ error, retry }: { error: Error & { digest?
         <div style={{ textAlign: "center", maxWidth: 420, padding: 16 }}>
           <h1 style={{ fontSize: 18, fontWeight: 500 }}>Something went wrong</h1>
           <p style={{ fontSize: 14, color: "#666" }}>
-            Paperboat couldn’t load. Try again{reference ? "; if it keeps happening, send us the reference below." : "."}
+            Paperboat couldn’t load. Try again
+            {reference ? "; if it keeps happening, send us the reference below." : "."}
           </p>
           <button onClick={() => retry()} style={{ padding: "6px 14px", marginBottom: 12 }}>
             Try again

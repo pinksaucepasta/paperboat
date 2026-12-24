@@ -79,6 +79,7 @@ func sendPrepare(machines *usermachines.Service, inbox *teaminbox.Service, prefs
 			writeError(w, r, http.StatusBadRequest, "invalid_transfer_intent", "transfer_mode must be automatic or unlimited.")
 			return
 		}
+		r = withSSONamed(r, p.User.ID, usermachines.SSOSubject{Machine: destinationID})
 		created, err := inbox.Create(r.Context(), teaminbox.RequestInput{
 			RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: p.User.ID,
 			SourceMachineID: in.SourceMachineID, DestinationMachineID: destinationID,

@@ -67,7 +67,7 @@ func New(store *db.DB, machines *usermachines.Service, mail config.Transactional
 
 // ConsoleURL is where the account deletion page lives. The CLI and API tokens are told to open it.
 func (s *Service) ConsoleURL() string {
-	return strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/settings/account"
+	return strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/account/delete"
 }
 
 // checkReauthentication enforces the recent sign-in rule.

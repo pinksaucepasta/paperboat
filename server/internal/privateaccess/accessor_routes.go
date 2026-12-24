@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -26,7 +26,7 @@ const (
 )
 
 // AccessorAdmission is a short-lived, secret-free projection. It authorizes one enrolled machine identity
-// to establish a carrier to one exact edge and target generation. It is not derived from preview ownership.
+// to establish a carrier to one exact edge and target generation. It is not derived from temporary tunnel ownership.
 type AccessorAdmission = connectorprotocol.PrivateAccessAdmission
 
 type AccessorSnapshot = connectorprotocol.PrivateAccessSnapshot
@@ -48,7 +48,7 @@ func NewAccessorRepository(database *db.DB) (*AccessorRepository, error) {
 	return &AccessorRepository{queries: dbsqlc.New(database.Pool()), now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
-func admissionFromValues(now time.Time, accountID, resourceKind, resourceID, tunnelName, routeName, operationID, connectorID, carrierSessionID, routeID string, routeGeneration, sessionGeneration, processGeneration, configGeneration, assignmentGeneration int64, edgeNodeID, edgeEpoch, protocol, hostname string, endpoints []string, expiresAt time.Time, tunnelID, carrierConnectorID, assignmentID, configContentHash, matchType, wildcardSuffix, machineID string, installationGeneration int64, publicKey, edgeCarrierServerSPKISHA256, edgeCarrierServerCertificateChainPEM string) (AccessorAdmission, error) {
+func admissionFromValues(now time.Time, accountID, resourceKind, resourceID, tunnelName, routeName, connectorID, carrierSessionID, routeID string, routeGeneration, sessionGeneration, processGeneration, configGeneration, assignmentGeneration int64, edgeNodeID, edgeEpoch, protocol, hostname string, endpoints []string, expiresAt time.Time, tunnelID, carrierConnectorID, assignmentID, configContentHash, matchType, wildcardSuffix, machineID string, installationGeneration int64, publicKey, edgeCarrierServerSPKISHA256, edgeCarrierServerCertificateChainPEM string) (AccessorAdmission, error) {
 	key, err := base64url.Decode(publicKey)
 	if err != nil {
 		return AccessorAdmission{}, ErrInvalid
@@ -57,8 +57,8 @@ func admissionFromValues(now time.Time, accountID, resourceKind, resourceID, tun
 	if err != nil {
 		return AccessorAdmission{}, ErrInvalid
 	}
-	// A preview's endpoints are its runtime admission's: h2, h3, then the carrier tunnel (wss) behind TLS-inspecting firewalls.
-	admission := AccessorAdmission{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessAdmissionKind, AccountID: accountID, MachineID: machineID, InstallationGeneration: uint64(installationGeneration), AccessorPublicKey: publicKey, AccessorThumbprint: thumb, ResourceKind: resourceKind, ResourceID: resourceID, TunnelName: tunnelName, RouteName: routeName, OperationID: operationID, ConnectorID: connectorID, CarrierSessionID: carrierSessionID, RouteID: routeID, RouteGeneration: uint64(routeGeneration), SessionGeneration: uint64(sessionGeneration), ProcessGeneration: uint64(processGeneration), ConfigGeneration: uint64(configGeneration), AssignmentGeneration: uint64(assignmentGeneration), AssignmentID: assignmentID, ConfigContentHash: configContentHash, EdgeNodeID: edgeNodeID, EdgeProcessEpoch: edgeEpoch, Protocol: protocol, Hostname: hostname, MatchType: matchType, WildcardSuffix: wildcardSuffix, EdgeEndpoints: append([]string(nil), endpoints...), ExpiresAt: expiresAt.UTC(), TunnelID: tunnelID, CarrierConnectorID: carrierConnectorID, EdgeCarrierServerSPKISHA256: edgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: edgeCarrierServerCertificateChainPEM}
+	// The endpoints are the agent's runtime admission's: h2, h3, then the carrier tunnel (wss) behind TLS-inspecting firewalls.
+	admission := AccessorAdmission{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessAdmissionKind, AccountID: accountID, MachineID: machineID, InstallationGeneration: uint64(installationGeneration), AccessorPublicKey: publicKey, AccessorThumbprint: thumb, ResourceKind: resourceKind, ResourceID: resourceID, TunnelName: tunnelName, RouteName: routeName, ConnectorID: connectorID, CarrierSessionID: carrierSessionID, RouteID: routeID, RouteGeneration: uint64(routeGeneration), SessionGeneration: uint64(sessionGeneration), ProcessGeneration: uint64(processGeneration), ConfigGeneration: uint64(configGeneration), AssignmentGeneration: uint64(assignmentGeneration), AssignmentID: assignmentID, ConfigContentHash: configContentHash, EdgeNodeID: edgeNodeID, EdgeProcessEpoch: edgeEpoch, Protocol: protocol, Hostname: hostname, MatchType: matchType, WildcardSuffix: wildcardSuffix, EdgeEndpoints: append([]string(nil), endpoints...), ExpiresAt: expiresAt.UTC(), TunnelID: tunnelID, CarrierConnectorID: carrierConnectorID, EdgeCarrierServerSPKISHA256: edgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: edgeCarrierServerCertificateChainPEM}
 	if admission.Validate(now) != nil {
 		return AccessorAdmission{}, ErrInvalid
 	}
@@ -76,10 +76,11 @@ func (r *AccessorRepository) MachineRoutes(ctx context.Context, accountID, machi
 		if !v.AccessorPublicKey.Valid {
 			return nil, ErrInvalid
 		}
-		a, err := admissionFromValues(now, v.AccountID, v.ResourceKind, v.ResourceID, v.TunnelName, v.RouteName, v.OperationID, v.ConnectorID, v.CarrierSessionID, v.RouteID, v.RouteGeneration, v.SessionGeneration, v.ProcessGeneration, v.ConfigGeneration, v.AssignmentGeneration, v.EdgeNodeID, v.EdgeProcessEpoch, v.Protocol, v.Hostname, v.EdgeEndpoints, v.ExpiresAt, v.TunnelID, v.CarrierConnectorID, v.AssignmentID, v.ConfigContentHash, v.MatchType, v.WildcardSuffix, v.AccessorMachineID, v.InstallationGeneration, v.AccessorPublicKey.String, v.EdgeCarrierServerSpkiSha256, v.EdgeCarrierServerCertificateChainPem)
+		a, err := admissionFromValues(now, v.AccountID, v.ResourceKind, v.ResourceID, v.TunnelName, v.RouteName, v.ConnectorID, v.CarrierSessionID, v.RouteID, v.RouteGeneration, v.SessionGeneration, v.ProcessGeneration, v.ConfigGeneration, v.AssignmentGeneration, v.EdgeNodeID, v.EdgeProcessEpoch, v.Protocol, v.Hostname, v.EdgeEndpoints, v.ExpiresAt, v.TunnelID, v.CarrierConnectorID, v.AssignmentID, v.ConfigContentHash, v.MatchType, v.WildcardSuffix, v.AccessorMachineID, v.InstallationGeneration, v.AccessorPublicKey.String, v.EdgeCarrierServerSpkiSha256, v.EdgeCarrierServerCertificateChainPem)
 		if err != nil {
 			return nil, err
 		}
+		a.EdgeAddress = v.EdgeAddress
 		out = append(out, a)
 	}
 	return out, nil
@@ -96,10 +97,11 @@ func (r *AccessorRepository) EdgeAdmissions(ctx context.Context, nodeID, epoch s
 		if !v.AccessorPublicKey.Valid {
 			return nil, ErrInvalid
 		}
-		a, e := admissionFromValues(now, v.AccountID, v.ResourceKind, v.ResourceID, v.TunnelName, v.RouteName, v.OperationID, v.ConnectorID, v.CarrierSessionID, v.RouteID, v.RouteGeneration, v.SessionGeneration, v.ProcessGeneration, v.ConfigGeneration, v.AssignmentGeneration, v.EdgeNodeID, v.EdgeProcessEpoch, v.Protocol, v.Hostname, v.EdgeEndpoints, v.ExpiresAt, v.TunnelID, v.CarrierConnectorID, v.AssignmentID, v.ConfigContentHash, v.MatchType, v.WildcardSuffix, v.AccessorMachineID, v.InstallationGeneration, v.AccessorPublicKey.String, v.EdgeCarrierServerSpkiSha256, v.EdgeCarrierServerCertificateChainPem)
+		a, e := admissionFromValues(now, v.AccountID, v.ResourceKind, v.ResourceID, v.TunnelName, v.RouteName, v.ConnectorID, v.CarrierSessionID, v.RouteID, v.RouteGeneration, v.SessionGeneration, v.ProcessGeneration, v.ConfigGeneration, v.AssignmentGeneration, v.EdgeNodeID, v.EdgeProcessEpoch, v.Protocol, v.Hostname, v.EdgeEndpoints, v.ExpiresAt, v.TunnelID, v.CarrierConnectorID, v.AssignmentID, v.ConfigContentHash, v.MatchType, v.WildcardSuffix, v.AccessorMachineID, v.InstallationGeneration, v.AccessorPublicKey.String, v.EdgeCarrierServerSpkiSha256, v.EdgeCarrierServerCertificateChainPem)
 		if e != nil {
 			return nil, e
 		}
+		a.EdgeAddress = v.EdgeAddress
 		out = append(out, a)
 	}
 	return out, nil
@@ -183,7 +185,7 @@ func (h *AccessorHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 				writeClockSkew(requestContext(r), w, e)
 				return
 			}
-			if pureExpectedPrivateAccessError(e, controlplane.ErrHelperProof, previewattachment.ErrUnauthorized) {
+			if pureExpectedPrivateAccessError(e, controlplane.ErrHelperProof, carrierauth.ErrUnauthorized) {
 				capturePrivateAccessFailure(r.Context(), http.StatusUnauthorized, "machine_identity_invalid", e, false)
 				writeHTTPError(requestContext(r), w, 401, "machine_identity_invalid", "Machine authentication is required.", false)
 			} else {
@@ -213,7 +215,7 @@ func (h *AccessorHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	case EdgeAdmissionsPath:
 		edge, e := h.edge.VerifyEdgeRequest(r.Context(), r, raw)
 		if e != nil {
-			if pureExpectedPrivateAccessError(e, previewattachment.ErrUnauthorized) {
+			if pureExpectedPrivateAccessError(e, carrierauth.ErrUnauthorized) {
 				capturePrivateAccessFailure(r.Context(), http.StatusUnauthorized, "edge_identity_invalid", e, false)
 				writeHTTPError(requestContext(r), w, 401, "edge_identity_invalid", "Edge authentication is required.", false)
 			} else {
@@ -237,7 +239,7 @@ func (h *AccessorHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		writeHTTPError(requestContext(r), w, 404, "not_found", "Not found.", false)
 		return
 	}
-	encoded, err := json.Marshal(AccessorSnapshot{Schema: "paperboat.preview-tunnel/v1", Kind: "private_access_carrier_snapshot", Complete: true, Admissions: admissions})
+	encoded, err := json.Marshal(AccessorSnapshot{Schema: "paperboat.tunnel/v1", Kind: "private_access_carrier_snapshot", Complete: true, Admissions: admissions})
 	if err != nil || len(encoded) > connectorprotocol.MaximumSnapshotBytes {
 		cause := errors.Join(err, errors.New("private access snapshot could not be encoded within the size limit"))
 		capturePrivateAccessFailure(r.Context(), http.StatusServiceUnavailable, "authorization_unavailable", cause, false)

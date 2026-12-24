@@ -1,13 +1,22 @@
 import { describe, expect, test } from "bun:test"
 import { ApiError, retryAfterMs } from "@/lib/api"
-import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
+import {
+  endedMessage,
+  nextReconnectDelay,
+  reconnectWait,
+  terminalCloseCodes,
+  ticketCloseCode,
+  workerCloseCode,
+} from "@/lib/terminal/close-codes"
 
 const refusal = (status: number, code: string) => new ApiError(status, code, "stub")
 
 describe("terminal close codes", () => {
   test("a socket close names its own outcome", () => {
     expect(workerCloseCode({ state: "transport-error", code: "machine_unavailable" })).toBe("machine_unavailable")
-    expect(workerCloseCode({ state: "transport-error", code: "terminal_service_unavailable" })).toBe("terminal_service_unavailable")
+    expect(workerCloseCode({ state: "transport-error", code: "terminal_service_unavailable" })).toBe(
+      "terminal_service_unavailable",
+    )
     expect(terminalCloseCodes.machine_unavailable.phase).toBe("reconnect")
     expect(terminalCloseCodes.machine_unavailable.message).toMatch(/machine is unavailable/)
   })
@@ -39,7 +48,9 @@ describe("terminal close codes", () => {
     expect(terminalCloseCodes.stalled.message).toMatch(/stopped answering/)
   })
   test("an ended terminal names its exit status when the machine sent one", () => {
-    expect(endedMessage(terminalCloseCodes.ended, "exited 143 (SIGTERM)")).toBe("This terminal has ended: exited 143 (SIGTERM).")
+    expect(endedMessage(terminalCloseCodes.ended, "exited 143 (SIGTERM)")).toBe(
+      "This terminal has ended: exited 143 (SIGTERM).",
+    )
     expect(endedMessage(terminalCloseCodes.ended)).toBe("This terminal has ended.")
     expect(endedMessage(terminalCloseCodes.no_access, "exited 0")).toBe(terminalCloseCodes.no_access.message)
   })

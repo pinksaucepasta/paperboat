@@ -109,7 +109,7 @@ func TestSupportPostgresIsolationRetentionAndAudit(t *testing.T) {
 		t.Fatal("evidence disclosed without durable audit")
 	}
 	var auditCount int
-	if err = database.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE resource_id=$1 AND event_type='support.self_lookup'`, ref).Scan(&auditCount); err != nil || auditCount != 2 {
+	if err = database.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE resource_id=$1 AND event_type='support_reference.looked_up'`, ref).Scan(&auditCount); err != nil || auditCount != 2 {
 		t.Fatal("lookup audit missing", err, auditCount)
 	}
 	if _, err = database.Pool().Exec(ctx, `UPDATE support_report_occurrences SET expires_at=now()-interval '1 second' WHERE support_reference=$1`, ref); err != nil {

@@ -26,7 +26,6 @@ type Config struct {
 	ServeStream             func(context.Context, streamauth.Header, net.Conn) error
 	ServeTransfer           func(context.Context, net.Conn) error
 	ServeAuthorizedTransfer func(context.Context, streamauth.Header, net.Conn) error
-	ServeHTTP3              func(context.Context, *native.Session, func(context.Context, streamauth.Header) (string, error)) error
 	// ObserveFailure receives the original error once for each background
 	// stream or transfer handler failure. Calls may be concurrent; Service
 	// neither formats nor stores the error.
@@ -60,12 +59,6 @@ func New(config Config) (*Service, error) {
 func (s *Service) Serve(ctx context.Context, session *native.Session) error {
 	if ctx == nil || session == nil {
 		return ErrInvalid
-	}
-	if session.IsPrivateHTTP3() {
-		if s.config.ServeHTTP3 == nil {
-			return ErrInvalid
-		}
-		return s.config.ServeHTTP3(ctx, session, s.config.Authorize)
 	}
 	ctx = native.ContextWithPeer(ctx, session)
 	// Admission of each stream (credential header, server check) runs in its own goroutine, at most maximumAdmissions

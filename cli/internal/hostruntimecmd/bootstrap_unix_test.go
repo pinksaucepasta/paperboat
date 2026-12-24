@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -62,7 +61,7 @@ func TestInstallForPairingInstallsWhenNotInstalled(t *testing.T) {
 	})
 }
 
-func TestCanonicalUserHomeAndRemovedWorkspaceOverride(t *testing.T) {
+func TestCanonicalUserHome(t *testing.T) {
 	home, err := canonicalUserHome()
 	if err != nil {
 		t.Fatal(err)
@@ -78,9 +77,6 @@ func TestCanonicalUserHomeAndRemovedWorkspaceOverride(t *testing.T) {
 	}
 	if home != want {
 		t.Fatalf("home=%q want=%q", home, want)
-	}
-	if err := runBootstrap(context.Background(), []string{"--workspace", t.TempDir()}, strings.NewReader(""), io.Discard, io.Discard); err == nil {
-		t.Fatal("removed workspace override was accepted")
 	}
 }
 

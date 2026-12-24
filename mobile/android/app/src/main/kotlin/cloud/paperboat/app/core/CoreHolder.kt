@@ -10,6 +10,7 @@ import cloud.paperboat.app.terminal.TerminalSink
 import cloud.paperboat.core.mobile.Core
 import cloud.paperboat.core.mobile.Mobile
 import cloud.paperboat.core.mobile.Platform
+import java.io.File
 import java.net.NetworkInterface
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArraySet
@@ -36,6 +37,7 @@ object CoreHolder {
         Mobile.startErrorReporting(reportingDsn, release, app.filesDir.absolutePath)
         secrets = KeystoreSecrets(app)
         val opened = Mobile.new_(app.filesDir.absolutePath, serverUrl, deviceName(app), platform)
+        dropStoredReports(app.cacheDir, opened.reportsAllowed())
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
         opened.setDevice("${Build.MANUFACTURER} ${Build.MODEL}".trim(), Build.VERSION.RELEASE, version)
         core = opened
@@ -48,6 +50,14 @@ object CoreHolder {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val url = prefs.getString(SERVER_URL, null) ?: return null
         return open(context, url, prefs.getString(REPORTING_DSN, null) ?: "", prefs.getString(RELEASE, null) ?: "")
+    }
+
+    /**
+     * Sentry keeps a crash it could not send in the cache folder (its AndroidOptionsInitializer) and sends it when it
+     * starts next. The app starts it only after the core allowed reports; what is stored while they are not is deleted.
+     */
+    internal fun dropStoredReports(cacheDir: File, allowed: Boolean) {
+        if (!allowed) File(cacheDir, "sentry").deleteRecursively()
     }
 
     fun current(): Core? = core
@@ -85,6 +95,7 @@ object CoreHolder {
         override fun event(json: String) = emit(json)
         override fun terminalOutput(handle: String, data: ByteArray) = TerminalRegistry.model(handle).feed(data)
         override fun terminalReset(handle: String) = TerminalRegistry.model(handle).reset()
+        override fun terminalHistory(handle: String, data: ByteArray) = TerminalRegistry.model(handle).history(data)
 
         /**
          * Android denies Go's interface listing to apps, so the core asks here (cli/mobile/interfaces.go); as

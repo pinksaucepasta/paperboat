@@ -8,7 +8,7 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-// locator maps a path (["preview", "0", "port"]) to its line and columns in the source.
+// locator maps a path (["tunnel", "0", "port"]) to its line and columns in the source.
 type locator struct {
 	src       []byte
 	positions map[string][2]int // path → offset of the key (or list item), offset of its value

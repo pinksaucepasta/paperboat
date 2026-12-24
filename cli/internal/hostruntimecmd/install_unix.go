@@ -33,7 +33,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 // suppliedInstallBound is the outer bound on the privileged install step.
@@ -277,11 +276,10 @@ var systemdBooted = func() bool {
 	return err == nil && info.IsDir()
 }
 
-// runServiceCommand is `pb __runtime-service <op>` (root): install (request on stdin), uninstall and browser-domain
-// (pb local-access's trusted browser domain, request on stdin).
+// runServiceCommand is `pb __runtime-service <op>` (root): install (request on stdin), uninstall or reload.
 func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _ io.Writer) error {
 	if len(args) != 1 {
-		return serviceUsageError{message: "usage: __runtime-service install|uninstall|browser-domain|reload"}
+		return serviceUsageError{message: "usage: __runtime-service install|uninstall|reload"}
 	}
 	if !runningAsRoot() {
 		return runtimeFailure("this step needs administrator rights", hostinstall.ErrNotPrivileged)
@@ -314,18 +312,6 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _
 			signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE)
 		}
 		return hostinstall.ReloadService(ctx)
-	case "browser-domain":
-		request, err := decodeBrowserDomain(stdin)
-		if err != nil {
-			return err
-		}
-		executable, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		syscall.Umask(0o022) // sudo keeps the caller's umask; the guard's CA and trust files need their exact modes
-		_, err = machineguard.InstallBrowserDomain(ctx, executable, request.Owner, request.Domain)
-		return err
 	}
 	return serviceUsageError{message: "unknown service operation " + strconv.Quote(args[0])}
 }

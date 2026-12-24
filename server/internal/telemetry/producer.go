@@ -175,7 +175,7 @@ func componentForEvent(identity ProducerIdentity, name string) health.Dimension 
 		return health.DimensionDNS
 	case "certificate_lifecycle", "certificate_expiry":
 		return health.DimensionCertificate
-	case "preview_allocation", "preview_cleanup", "route_error", "route_latency":
+	case "tunnel_cleanup", "route_error", "route_latency":
 		return health.DimensionRoute
 	case "connector_session", "connector_connection", "connector_reconnect", "connector_backoff", "connector_handshake", "connector_disconnect":
 		return health.DimensionEdge
@@ -198,7 +198,7 @@ func identityResourceDimension(identity ProducerIdentity) health.Dimension {
 	if strings.HasPrefix(identity.ResourceKind, "certificate") {
 		return health.DimensionCertificate
 	}
-	if strings.HasPrefix(identity.ResourceKind, "route") || strings.HasPrefix(identity.ResourceKind, "preview") {
+	if strings.HasPrefix(identity.ResourceKind, "route") {
 		return health.DimensionRoute
 	}
 	if strings.HasPrefix(identity.ResourceKind, "connector") || strings.HasPrefix(identity.ResourceKind, "tunnel") {
@@ -253,10 +253,8 @@ func lifecycleEventType(name string) string {
 		return "certificate.lifecycle"
 	case "certificate_expiry":
 		return "certificate.expiry"
-	case "preview_allocation":
-		return "preview.allocation"
-	case "preview_cleanup":
-		return "preview.cleanup"
+	case "tunnel_cleanup":
+		return "tunnel.cleanup"
 	case "connector_session":
 		return "connector.session"
 	case "connector_connection":
@@ -491,18 +489,17 @@ func certificateMessage(operation CertificateOperation, outcome CertificateOpera
 	return "Certificate " + string(operation) + " operation failed."
 }
 
-// PreviewAllocationOutcome reports the result of preview allocation or cleanup.
-type PreviewAllocationOutcome string
+// LeaseCleanupOutcome reports the result of ending a temporary tunnel.
+type LeaseCleanupOutcome string
 
 const (
-	PreviewAllocationSucceeded PreviewAllocationOutcome = "success"
-	PreviewAllocationFailed    PreviewAllocationOutcome = "failed"
-	PreviewAllocationRejected  PreviewAllocationOutcome = "rejected"
-	PreviewAllocationCanceled  PreviewAllocationOutcome = "canceled"
+	LeaseCleanupSucceeded    LeaseCleanupOutcome = "success"
+	LeaseCleanupFailed       LeaseCleanupOutcome = "failed"
+	LeaseCleanupAlreadyClean LeaseCleanupOutcome = "already_clean"
 )
 
-type PreviewAllocationInput struct {
-	Outcome       PreviewAllocationOutcome
+type LeaseCleanupInput struct {
+	Outcome       LeaseCleanupOutcome
 	At            time.Time
 	Retry         health.RetryDecision
 	NextRetryAt   time.Time
@@ -512,61 +509,35 @@ type PreviewAllocationInput struct {
 	IDs           sharedtelemetry.SafeIDs
 }
 
-type PreviewCleanupOutcome string
-
-const (
-	PreviewCleanupSucceeded    PreviewCleanupOutcome = "success"
-	PreviewCleanupFailed       PreviewCleanupOutcome = "failed"
-	PreviewCleanupAlreadyClean PreviewCleanupOutcome = "already_clean"
-)
-
-type PreviewCleanupInput struct {
-	Outcome       PreviewCleanupOutcome
-	At            time.Time
-	Retry         health.RetryDecision
-	NextRetryAt   time.Time
-	Identity      ProducerIdentity
-	RequestID     string
-	CorrelationID string
-	IDs           sharedtelemetry.SafeIDs
-}
-
-func (p *Producer) RecordPreviewCleanup(input PreviewCleanupInput) error {
-	outcome := normalizePreviewCleanupOutcome(input.Outcome)
+func (p *Producer) RecordLeaseCleanup(input LeaseCleanupInput) error {
+	outcome := normalizeLeaseCleanupOutcome(input.Outcome)
 	if p != nil && p.Metrics != nil {
-		if err := p.Metrics.IncCounter(MetricPreviewLeaseCleanup, sharedmetrics.Labels{"outcome": string(outcome)}); err != nil {
+		if err := p.Metrics.IncCounter(MetricTunnelLeaseCleanup, sharedmetrics.Labels{"outcome": string(outcome)}); err != nil {
 			return err
 		}
 	}
 	identity := mergeIdentity(input.Identity, input.RequestID, input.CorrelationID, input.IDs)
 	correlationID := normalizedCorrelation(identity, p)
-	status, code, summary, repair, retry, next := previewHealth(string(outcome), input.Retry, input.NextRetryAt, p)
+	status, code, summary, repair, retry, next := leaseHealth(string(outcome), input.Retry, input.NextRetryAt, p)
 	if err := p.updateHealth(health.DimensionRoute, status, code, summary, repair, correlationID, retry, next); err != nil {
 		return err
 	}
-	return p.recordEvent(identity, "preview_cleanup", code, previewEventOutcome(string(outcome)), previewSeverity(string(outcome)), previewMessage("cleanup", string(outcome)), retry, next)
+	return p.recordEvent(identity, "tunnel_cleanup", code, leaseEventOutcome(string(outcome)), leaseSeverity(string(outcome)), leaseMessage("cleanup", string(outcome)), retry, next)
 }
 
-func normalizePreviewCleanupOutcome(value PreviewCleanupOutcome) PreviewCleanupOutcome {
+func normalizeLeaseCleanupOutcome(value LeaseCleanupOutcome) LeaseCleanupOutcome {
 	switch value {
-	case PreviewCleanupSucceeded, PreviewCleanupFailed, PreviewCleanupAlreadyClean:
+	case LeaseCleanupSucceeded, LeaseCleanupFailed, LeaseCleanupAlreadyClean:
 		return value
 	default:
-		return PreviewCleanupFailed
+		return LeaseCleanupFailed
 	}
 }
 
-func previewHealth(outcome string, retry health.RetryDecision, next time.Time, p *Producer) (health.HealthStatus, string, string, string, health.RetryDecision, time.Time) {
+func leaseHealth(outcome string, retry health.RetryDecision, next time.Time, p *Producer) (health.HealthStatus, string, string, string, health.RetryDecision, time.Time) {
 	switch outcome {
-	case string(PreviewAllocationSucceeded), string(PreviewCleanupAlreadyClean):
-		return health.StatusReady, "route_ready", "Preview route state is healthy.", "No action is required.", health.RetryNone, time.Time{}
-	case string(PreviewAllocationRejected):
-		return health.StatusDegraded, "preview_allocation_rejected", "Preview allocation was rejected.", "Correct the request and retry allocation.", health.RetryNotRetryable, time.Time{}
-	case string(PreviewAllocationCanceled):
-		if retry == "" {
-			retry = health.RetryWaitForChange
-		}
-		return health.StatusDegraded, "preview_allocation_canceled", "Preview allocation was canceled.", "Retry allocation when ready.", retry, next
+	case string(LeaseCleanupSucceeded), string(LeaseCleanupAlreadyClean):
+		return health.StatusReady, "route_ready", "Tunnel route state is healthy.", "No action is required.", health.RetryNone, time.Time{}
 	default:
 		if retry == "" {
 			retry = health.RetryScheduled
@@ -574,35 +545,28 @@ func previewHealth(outcome string, retry health.RetryDecision, next time.Time, p
 		if retry == health.RetryScheduled && next.IsZero() {
 			next = p.now().Add(time.Minute)
 		}
-		return health.StatusDegraded, "preview_operation_failed", "Preview operation failed.", "Retry the preview operation after checking service health.", retry, next
+		return health.StatusDegraded, "tunnel_operation_failed", "Tunnel operation failed.", "Retry the tunnel operation after checking service health.", retry, next
 	}
 }
 
-func previewEventOutcome(outcome string) sharedtelemetry.EventOutcome {
+func leaseEventOutcome(outcome string) sharedtelemetry.EventOutcome {
 	switch outcome {
-	case string(PreviewAllocationSucceeded), string(PreviewCleanupAlreadyClean):
+	case string(LeaseCleanupSucceeded), string(LeaseCleanupAlreadyClean):
 		return sharedtelemetry.OutcomeSuccess
-	case string(PreviewAllocationRejected):
-		return sharedtelemetry.OutcomeRejected
-	case string(PreviewAllocationCanceled):
-		return sharedtelemetry.OutcomeCanceled
 	default:
 		return sharedtelemetry.OutcomeFailed
 	}
 }
 
-func previewSeverity(outcome string) sharedtelemetry.EventSeverity {
-	if outcome == string(PreviewAllocationSucceeded) || outcome == string(PreviewCleanupSucceeded) || outcome == string(PreviewCleanupAlreadyClean) {
+func leaseSeverity(outcome string) sharedtelemetry.EventSeverity {
+	if outcome == string(LeaseCleanupSucceeded) || outcome == string(LeaseCleanupAlreadyClean) {
 		return sharedtelemetry.SeverityInfo
-	}
-	if outcome == string(PreviewAllocationRejected) {
-		return sharedtelemetry.SeverityWarn
 	}
 	return sharedtelemetry.SeverityError
 }
 
-func previewMessage(operation, outcome string) string {
-	return "Preview " + operation + " " + outcome + "."
+func leaseMessage(operation, outcome string) string {
+	return "Temporary tunnel " + operation + " " + outcome + "."
 }
 
 // ConnectorSessionState reports the lifecycle state of a connector session.

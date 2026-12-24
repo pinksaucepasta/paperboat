@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 const usageBillingAnswer = `{"data":{"usage_bytes":1328000000,"allowance_bytes":8000000000,"topup_bytes_purchased":1000000000,
@@ -66,6 +68,10 @@ type usageReply struct {
 func usageCore(t *testing.T, billing, usage any, seen *[]string) *Core {
 	t.Helper()
 	answer := func(w http.ResponseWriter, a any) {
+		if a == serverfeature.MissingCode {
+			refuse(w, http.StatusNotFound, serverfeature.MissingCode)
+			return
+		}
 		if status, ok := a.(int); ok {
 			refuse(w, status, "refused_for_test")
 			return
@@ -145,6 +151,11 @@ func TestUsageGetKeepsWhatItCanRead(t *testing.T) {
 	if !strings.Contains(strings.Join(seen, "|"), "start="+since) {
 		t.Fatalf("asked %q, want the last 30 days", seen)
 	}
+	// A server without billing: the traffic alone, no card and no error.
+	reply = usageOf(t, usageCore(t, serverfeature.MissingCode, usageAnswer, nil))
+	if reply.Included != nil || reply.IncludedError != "" || reply.Traffic == nil || reply.Traffic.Period != "30d" {
+		t.Fatalf("no billing on this server = %+v", reply)
+	}
 	reply = usageOf(t, usageCore(t, usageBillingAnswer, http.StatusForbidden, nil))
 	if reply.Traffic != nil || reply.TrafficError != "" || reply.Included == nil {
 		t.Fatalf("usage forbidden = %+v", reply)
@@ -173,5 +184,19 @@ func TestIncludedTrafficOnOwnEdgesAndWithoutAnAmount(t *testing.T) {
 		if in == nil || in.UsedBytes != 5 || in.AmountBytes != nil || in.OwnEdges != (name == "own edges") {
 			t.Errorf("%s = %+v", name, in)
 		}
+	}
+}
+
+// A server without billing shows the traffic and says nothing about an included amount.
+func TestUsageWithoutBillingSaysNothingAboutIt(t *testing.T) {
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/usage" {
+			_, _ = io.WriteString(w, usageAnswer)
+			return
+		}
+		refuse(w, http.StatusNotFound, "not_on_this_server")
+	})
+	if reply := usageOf(t, c); reply.Included != nil || reply.IncludedError != "" || reply.Traffic == nil {
+		t.Fatalf("no billing = %+v", reply)
 	}
 }

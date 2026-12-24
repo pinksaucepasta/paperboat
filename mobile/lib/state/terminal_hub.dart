@@ -13,6 +13,7 @@ class TerminalTab {
     required this.machineId,
     required this.sessionId,
     required this.name,
+    this.named = false,
   });
 
   final String handle;
@@ -21,6 +22,19 @@ class TerminalTab {
 
   /// Empty until known: a resumed session is opened without its name, which the hub reads afterwards.
   String name;
+
+  /// A person chose [name].
+  bool named;
+
+  /// What its machine says it shows now.
+  TerminalDetails? shows;
+
+  /// What the tab says.
+  String get label {
+    final text = terminalLabel(name, named: named, shows: shows);
+    return text.isEmpty ? 'Terminal' : text;
+  }
+
   TerminalPhase phase = TerminalPhase.connecting;
   String? message;
 
@@ -89,6 +103,7 @@ class TerminalHub extends ChangeNotifier {
     Machine machine, {
     String? sessionId,
     String name = '',
+    bool named = false,
   }) async {
     if (sessionId != null) {
       for (final t in _tabs) {
@@ -104,6 +119,7 @@ class TerminalHub extends ChangeNotifier {
       machineId: machine.id,
       sessionId: opened.sessionId,
       name: opened.sessionName.isEmpty ? name : opened.sessionName,
+      named: opened.sessionName.isEmpty ? named : opened.named,
     );
     _tabs.add(tab);
     select(machine.id, tab.handle);
@@ -119,6 +135,7 @@ class TerminalHub extends ChangeNotifier {
       for (final s in await _core.terminalSessions(tab.machineId)) {
         if (s.id == tab.sessionId && s.name.isNotEmpty) {
           tab.name = s.name;
+          tab.named = s.named;
           notifyListeners();
           return;
         }
@@ -138,6 +155,15 @@ class TerminalHub extends ChangeNotifier {
       t.message = _withContact(t);
       t.path = event.path;
       _count(t);
+      notifyListeners();
+      return;
+    }
+  }
+
+  void onDetails(TerminalDetailsEvent event) {
+    for (final t in _tabs) {
+      if (t.handle != event.handle) continue;
+      t.shows = event.details;
       notifyListeners();
       return;
     }

@@ -55,13 +55,13 @@ func productionTunnelClientForCommand(command *cobra.Command) (*api.Client, erro
 		// A tunnel this machine created is changed with its machine proof (tunnelHostProof): a recipe machine
 		// has no account session for it. Elsewhere (no enrollment) the account session is used as before.
 		if slices.Contains([]string{"delete", "pause", "resume", "rename"}, command.Name()) {
-			if stateRoot, err := previewRuntimeStateRoot(); err == nil {
+			if stateRoot, err := localRuntimeStateRoot(); err == nil {
 				attachTunnelMachineAuth(command, client, stateRoot)
 			}
 		}
 		return client, nil
 	}
-	stateRoot, err := previewRuntimeStateRoot()
+	stateRoot, err := localRuntimeStateRoot()
 	if err != nil {
 		return nil, fmt.Errorf("resolve Paperboat host state: %w", err)
 	}
@@ -71,7 +71,7 @@ func productionTunnelClientForCommand(command *cobra.Command) (*api.Client, erro
 	}
 	registration, err := store.Registration()
 	if err != nil || registration.InstallationGeneration < 1 {
-		return nil, errors.New("durable tunnels require this machine to be enrolled with Paperboat; run `pb pair` once, then retry")
+		return nil, errors.New("tunnels need this machine to be enrolled with Paperboat; run `pb pair` once, then retry")
 	}
 	configured, err := configuredTunnelServer(command)
 	if err != nil {
@@ -161,7 +161,7 @@ func collectTunnelHostDiagnostics(ctx context.Context) (tunnelHostDiagnostics, e
 	if err := ctx.Err(); err != nil {
 		return tunnelHostDiagnostics{}, err
 	}
-	stateRoot, err := previewRuntimeStateRoot()
+	stateRoot, err := localRuntimeStateRoot()
 	if err != nil {
 		return tunnelHostDiagnostics{}, errTunnelHostDiagnosticsUnavailable
 	}

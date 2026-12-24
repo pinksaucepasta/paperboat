@@ -6,7 +6,7 @@ Set or revoke an explicit resource permission
 
 Give one member a permission on one resource, or revoke it with --active=false. The
 permission is read or write for an ENV vault (env), and use, manage, inspect or replay for a
-preview or tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
+tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
 not imply replay. Team membership alone grants none of them.
 The change applies to the team as it is now. A script that must not act on a team it has not
 seen can pass --generation with the number from pb team get: any other generation is refused.
@@ -14,15 +14,15 @@ seen can pass --generation with the number from pb team get: any other generatio
 JSON output is supported with --json.
 
 ```
-pb team grant <team> <account> <env|preview|tunnel> <resource> <permission> [flags]
+pb team grant <team> <account> <env|tunnel> <resource> <permission> [flags]
 ```
 
 ### Examples
 
 ```
   pb team grant acme ana@example.test env vault1 read
-  pb team grant acme ana@example.test preview blog manage
-  pb team grant acme ana@example.test preview blog manage --active=false
+  pb team grant acme ana@example.test tunnel blog manage
+  pb team grant acme ana@example.test tunnel blog manage --active=false
 ```
 
 ### Options

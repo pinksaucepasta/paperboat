@@ -2,10 +2,13 @@ package cloud.paperboat.app.notify
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.net.Uri
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.R
+import cloud.paperboat.app.core.SavedFile
 import org.json.JSONObject
 
 /**
@@ -36,6 +39,7 @@ object Transfers {
         val id = event.optString("transferId").ifEmpty { return }
         val state = event.optString("state")
         if (state != "done" && state != "failed" || Notices.appVisible) return
+        if (state == "done" && event.optBoolean("incoming")) return // told once it is saved: [saved], [unsaved]
         val name = event.optString("name").ifEmpty { context.getString(R.string.transfer_a_file) }
         result(context, id, name, event.optBoolean("incoming"), state == "done", event.optString("message"))
     }
@@ -85,24 +89,36 @@ object Transfers {
     private fun result(context: Context, id: String, name: String, incoming: Boolean, done: Boolean, message: String) {
         val title = context.getString(
             when {
-                done && incoming -> R.string.transfer_received
                 done -> R.string.transfer_sent
                 incoming -> R.string.transfer_receive_failed
                 else -> R.string.transfer_send_failed
             },
             name,
         )
-        val text = message.ifEmpty { if (done && incoming) context.getString(R.string.transfer_in_inbox) else null }
+        post(context, id, title, message.ifEmpty { null }, done, FilesOpenActivity.intent(context))
+    }
+
+    /** A received file is in the save folder: a tap opens it. */
+    internal fun saved(context: Context, file: SavedFile) = post(
+        context, file.uri, context.getString(R.string.transfer_received, file.name), context.getString(R.string.transfer_saved, file.folder), true,
+        FilesOpenActivity.intent(context, Uri.parse(file.uri), file.mime),
+    )
+
+    /** Received files are only in the app, and why: a tap shows the Inbox, which has the fix. */
+    internal fun unsaved(context: Context, why: String) =
+        post(context, "unsaved", context.getString(R.string.transfer_unsaved), why, false, FilesOpenActivity.intent(context))
+
+    private fun post(context: Context, tag: String, title: String, text: String?, good: Boolean, tap: PendingIntent) {
         val notification = NotificationCompat.Builder(context, Notices.FILES)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(text?.let { NotificationCompat.BigTextStyle().bigText(it) })
-            .setContentIntent(FilesOpenActivity.intent(context))
+            .setContentIntent(tap)
             .setAutoCancel(true)
-            .setCategory(if (done) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
+            .setCategory(if (good) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
             .build()
-        context.getSystemService(NotificationManager::class.java).notify(id, RESULT_ID, notification) // tagged per transfer
+        context.getSystemService(NotificationManager::class.java).notify(tag, RESULT_ID, notification) // tagged per transfer or file
     }
 
     /** Tests: forget every transfer. */

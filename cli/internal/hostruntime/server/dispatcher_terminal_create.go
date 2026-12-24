@@ -9,7 +9,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordingcontrol"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 func (d *Dispatcher) createTerminal(ctx context.Context, authorization Authorization, request terminalRequest) operation.Outcome {
@@ -29,10 +32,19 @@ func (d *Dispatcher) createTerminal(ctx context.Context, authorization Authoriza
 	if request.Columns == 0 || request.Rows == 0 {
 		return failure("invalid_terminal_dimensions")
 	}
+	if request.Record {
+		var refusal string
+		if ctx, refusal = d.execRecording(ctx, authorization.AccountID, true); refusal != "" {
+			return failure(refusal)
+		}
+	}
 	launchEnd := diagnostics.ReconnectStep(ctx, "create_launch")
 	value, err := d.config.SessionLauncher.Launch(ctx, process.LaunchRequest{ID: request.SessionID, Name: request.Name, CWD: cwd, Dimensions: pty.Dimensions{Columns: request.Columns, Rows: request.Rows}, Environment: request.Environment})
 	launchEnd(err)
 	if err != nil && !allErrorLeavesMatch(err, func(leaf error) bool { return leaf == session.ErrSessionExists }) {
+		if code := recordingcontrol.Code(err); request.Record && recording.StartRefusal(code) {
+			return failure(code)
+		}
 		outcome := domainResult(nil, err)
 		if outcome.ErrorCode == "unavailable" {
 			fault := errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "sessions", "command", "terminal_session_failed", err)
@@ -54,10 +66,21 @@ func (d *Dispatcher) createTerminal(ctx context.Context, authorization Authoriza
 			snapshot, snapshotErr := d.config.Sessions.Snapshot(request.SessionID)
 			snapshotEnd(snapshotErr)
 			if snapshotErr == nil {
+				started := false
+				if request.Record && snapshot.State == session.Running && snapshot.Recording == nil {
+					state, err := d.config.Recordings.StartRecording(request.SessionID, request.Name, authorization.AccountID)
+					if err != nil && !errors.Is(err, recordings.ErrRecording) {
+						return failure(recordingcontrol.Code(err))
+					}
+					if started = err == nil; started {
+						snapshot.Recording = &state
+					}
+				}
 				return result(struct {
 					session.Snapshot
-					Existing bool `json:"existing"`
-				}{Snapshot: snapshot, Existing: true})
+					Existing         bool `json:"existing"`
+					RecordingStarted bool `json:"recording_started,omitempty"` // Record began the recording mid-session
+				}{Snapshot: snapshot, Existing: true, RecordingStarted: started})
 			}
 		}
 		if err == nil {
@@ -70,10 +93,24 @@ func (d *Dispatcher) createTerminal(ctx context.Context, authorization Authoriza
 	return domainResult(value, err)
 }
 
+func (d *Dispatcher) restartTerminal(ctx context.Context, authorization Authorization, request terminalRequest) operation.Outcome {
+	if request.Record {
+		var refusal string
+		if ctx, refusal = d.execRecording(ctx, authorization.AccountID, true); refusal != "" {
+			return failure(refusal)
+		}
+	}
+	value, err := d.config.Sessions.RestartContext(ctx, request.SessionID)
+	if code := recordingcontrol.Code(err); err != nil && request.Record && recording.StartRefusal(code) {
+		return failure(code)
+	}
+	return domainResult(value, err)
+}
+
 type terminalRequest struct {
 	Action       string `json:"action"`
 	OperationID  string `json:"operation_id,omitempty"`
-	Name         string `json:"name,omitempty"`
+	Name         string `json:"name,omitempty"` // create, and what its person calls the terminal on attach and record-start
 	CWD          string `json:"cwd,omitempty"`
 	SessionID    string `json:"session_id,omitempty"`
 	AttachmentID string `json:"attachment_id,omitempty"`
@@ -90,8 +127,15 @@ type terminalRequest struct {
 	// failing when the session already exists. Responses to such creates carry
 	// an "existing" flag so the client can pick the right attach boundary.
 	ExistingSnapshot bool `json:"existing_snapshot,omitempty"`
+	// Record (create, restart) is pb connect --record: the shell starts recorded or not at all, and one that already
+	// runs is recorded from here.
+	Record bool `json:"record,omitempty"`
 	// ResumeSecret proves a resume attach; see TerminalResume.
 	ResumeSecret []byte `json:"resume_secret,omitempty"`
+	// BeforeSequence and MaxBytes ask for a page of older output ("history", owner only): 0 is the newest page,
+	// and the answer is a protocol.TerminalHistoryPage of at most MaxBytes as sent.
+	BeforeSequence uint64 `json:"before_sequence,omitempty"`
+	MaxBytes       int    `json:"max_bytes,omitempty"`
 }
 
 type TerminalJoin struct {

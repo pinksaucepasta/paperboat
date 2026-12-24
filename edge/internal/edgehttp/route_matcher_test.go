@@ -23,24 +23,18 @@ func (m *fixedMatcher) Acquire(ctx context.Context, _, _ string) (*route.StreamL
 	return m.lease, match, nil
 }
 
-// While a preview made permanent and its tunnel both hold the name, a request goes to the tunnel, whichever matcher
-// answers first; any other overlap is still refused.
-func TestCompositeRouteMatcherPrefersTheTunnelAPreviewBecame(t *testing.T) {
-	preview := route.RouteRule{ID: "preview", ResourceKind: "preview", Kind: route.PreviewHTTPSWSS, AccountID: "account", HostID: "host"}
+// Two owners of one name are refused as a conflict, never resolved by the order the matchers are asked in.
+func TestCompositeRouteMatcherRefusesOverlap(t *testing.T) {
 	tunnel := route.RouteRule{ID: "tunnel", Kind: route.TunnelHTTPSWSS, AccountID: "account", HostID: "host"}
-	otherAccount, otherHost, otherTunnel := tunnel, tunnel, tunnel
-	otherAccount.AccountID, otherHost.HostID, otherTunnel.ID = "other", "other", "second"
+	other := tunnel
+	other.ID = "second"
 	for name, test := range map[string]struct {
 		rules    []route.RouteRule
 		conflict bool
 	}{
-		"tunnel first":    {rules: []route.RouteRule{tunnel, preview}},
-		"preview first":   {rules: []route.RouteRule{preview, tunnel}},
-		"another account": {rules: []route.RouteRule{otherAccount, preview}, conflict: true},
-		"another machine": {rules: []route.RouteRule{preview, otherHost}, conflict: true},
-		"two tunnels":     {rules: []route.RouteRule{tunnel, otherTunnel}, conflict: true},
-		"two and preview": {rules: []route.RouteRule{tunnel, preview, otherTunnel}, conflict: true},
-		"two previews":    {rules: []route.RouteRule{preview, preview}, conflict: true},
+		"one owner":           {rules: []route.RouteRule{tunnel}},
+		"two tunnels":         {rules: []route.RouteRule{tunnel, other}, conflict: true},
+		"the same rule twice": {rules: []route.RouteRule{tunnel, tunnel}, conflict: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var owners []*fixedMatcher

@@ -95,7 +95,7 @@ func serveHandoverOne(connection *net.UnixConn, config HandoverConfig) error {
 	if err := sendHandoverFiles(connection, handoverStart, config.Start); err != nil {
 		return err
 	}
-	if err := expectHandoverByte(connection, handoverCommit, handoverCommitTimeout); err != nil {
+	if err := expectHandoverByte(connection, handoverCommit, HandoverCommitTimeout); err != nil {
 		return err
 	}
 	if err := sendHandoverFiles(connection, handoverCommit, config.Commit); err != nil {

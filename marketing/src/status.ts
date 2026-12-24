@@ -20,5 +20,10 @@ export function statusLine(body: unknown, now: number): StatusLine {
   const age = Math.abs(now - Date.parse(page?.updated_at ?? ""))
   if (Number.isNaN(age)) return { tone: "unknown", text: "Status unknown" }
   if (age > STALE_MS) return { tone: "unknown", text: "Status data delayed" }
-  return (Object.hasOwn(lines, status?.indicator ?? "") && lines[status!.indicator!]) || { tone: "unknown", text: "Status unknown" }
+  return (
+    (Object.hasOwn(lines, status?.indicator ?? "") && lines[status!.indicator!]) || {
+      tone: "unknown",
+      text: "Status unknown",
+    }
+  )
 }

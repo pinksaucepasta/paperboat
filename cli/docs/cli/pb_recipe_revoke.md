@@ -5,9 +5,10 @@ Revoke a recipe and remove its machines
 ### Synopsis
 
 Revoke a recipe: its token stops working and every machine paired from it is
-removed. Without --confirm, print what changes and the confirmation code; run it
-again with --confirm <code>. Use pb recipe rotate instead to replace a leaked token
-and keep the machines.
+removed. In a terminal pb shows what changes and asks you to type the recipe's
+name. In a script it prints a confirmation code; run it again with --confirm <code>,
+which applies exactly the version that was shown. Use pb recipe rotate instead to
+replace a leaked token and keep the machines.
 
 JSON output is supported with --json.
 
@@ -25,7 +26,7 @@ pb recipe revoke <name> [flags]
 ### Options
 
 ```
-      --confirm string   the confirmation code printed without --confirm
+      --confirm string   the confirmation code a script got from the run without --confirm
   -h, --help             help for revoke
       --json             print JSON
 ```

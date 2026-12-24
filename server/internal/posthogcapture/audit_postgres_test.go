@@ -58,12 +58,12 @@ func TestPostgresTailMapsAuditRowsToEvents(t *testing.T) {
 		}
 	}
 	old := "5 minutes"
-	write("login", "acct_"+x, "user", "auth.login", "acct_"+x, "success", `{}`, old)
-	write("grant", "operator_"+x, "admin", "operator.plan_grant", "personal:owner_"+x, "success", `{"product_code":"pro","state":"granted"}`, old)
-	write("team", "operator_"+x, "admin", "operator.plan_revoke", "team:missing_"+x, "success", `{}`, old)
-	write("logout", "acct_"+x, "user", "auth.logout", "acct_"+x, "success", `{}`, old)
-	write("denied", "acct_"+x, "user", "auth.login", "acct_"+x, "denied", `{}`, old)
-	write("young", "acct_"+x, "user", "auth.login", "acct_"+x, "success", `{}`, "0 seconds")
+	write("login", "acct_"+x, "user", "user.signed_in", "acct_"+x, "success", `{}`, old)
+	write("grant", "operator_"+x, "admin", "plan.granted", "personal:owner_"+x, "success", `{"product_code":"pro","state":"granted"}`, old)
+	write("team", "operator_"+x, "admin", "plan.grant_ended", "team:missing_"+x, "success", `{}`, old)
+	write("logout", "acct_"+x, "user", "user.signed_out", "acct_"+x, "success", `{}`, old)
+	write("denied", "acct_"+x, "user", "user.signed_in", "acct_"+x, "denied", `{}`, old)
+	write("young", "acct_"+x, "user", "user.signed_in", "acct_"+x, "success", `{}`, "0 seconds")
 
 	c := New(Config{Host: "https://posthog.example.test", Key: "k"})
 	types := make([]string, 0, len(auditEvents))

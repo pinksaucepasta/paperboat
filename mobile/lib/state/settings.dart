@@ -70,8 +70,14 @@ class Settings extends ChangeNotifier {
             .toDouble();
     s._haptics = await store.read('haptics') != 'off';
     s._vpnExplained = await store.read('vpnExplained') == 'yes';
-    s._errorReports = await store.read('errorReports') != 'off';
+    s._errorReports = switch (await store.read('errorReports')) {
+      'on' => true,
+      'off' => false,
+      _ => null,
+    };
+    s._otherServer = await store.read('otherServer') == 'yes';
     s._filesSeen = DateTime.tryParse(await store.read('filesSeen') ?? '');
+    s._composerDrafts = await store.read('composerDrafts') ?? '';
     return s;
   }
 
@@ -81,8 +87,17 @@ class Settings extends ChangeNotifier {
   bool _dynamicColor = false;
   bool _haptics = true;
   bool _vpnExplained = false;
-  bool _errorReports = true;
+  bool? _errorReports;
+  bool _otherServer = false;
   DateTime? _filesSeen;
+  String _composerDrafts = '';
+
+  /// The unsent prompts' text, as ComposerModel writes it.
+  String get composerDrafts => _composerDrafts;
+  void setComposerDrafts(String value) {
+    _composerDrafts = value;
+    _store.write('composerDrafts', value);
+  }
 
   ThemeMode get themeMode => _themeMode;
   double get fontSize => _fontSize;
@@ -94,9 +109,10 @@ class Settings extends ChangeNotifier {
   /// True once the person has seen the VPN permission explanation.
   bool get vpnExplained => _vpnExplained;
 
-  /// Whether crash and error reports go to Paperboat (on by default). The one switch for both the app and its core:
-  /// the app's reporting reads it, and [AppModels] hands every change to the core.
-  bool get errorReports => _errorReports;
+  /// Whether crash and error reports go to Paperboat: what the person chose, else only with Paperboat's own server.
+  /// The one switch for both the app and its core: the app's reporting reads it, and [AppModels] hands every change
+  /// to the core.
+  bool get errorReports => _errorReports ?? !_otherServer;
 
   /// When the newest file the person has seen in the Inbox arrived; null before the first.
   DateTime? get filesSeen => _filesSeen;
@@ -119,6 +135,13 @@ class Settings extends ChangeNotifier {
   void setErrorReports(bool on) {
     if (on == _errorReports) return;
     _set('errorReports', on ? 'on' : 'off', () => _errorReports = on);
+  }
+
+  /// Whether the app uses a server that is not the build's own. Kept, so that reporting knows it at the next start
+  /// before the core is open.
+  void setOtherServer(bool other) {
+    if (other == _otherServer) return;
+    _set('otherServer', other ? 'yes' : 'no', () => _otherServer = other);
   }
 
   void markVpnExplained() =>

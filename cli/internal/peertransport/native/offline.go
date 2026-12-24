@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // OfflineAdmission is one request to start a session without Paperboat (F21-11): the peer is the
@@ -62,6 +63,14 @@ func (s *Session) acceptOffline(ctx context.Context, connection net.Conn, header
 	if err != nil {
 		return nil, DenyUnavailable, errors.Join(tailnet.ErrAdmission, err)
 	}
+	if s.owner.maintenance != nil {
+		if err := s.owner.maintenance(ctx); err != nil {
+			if header.Consumer == "ssh" && ctx.Err() == nil {
+				_ = streamauth.WriteSSHRefusal(connection, maintenance.Code)
+			}
+			return nil, DenyUnavailable, errors.Join(ErrOfflineRefused, err)
+		}
+	}
 	allowed := s.owner.authority.Allows(s.peerID, self.MachineID, capability, "accept")
 	if !allowed && s.owner.refreshAuthority != nil {
 		// A CLI endpoint that signed in after this host's last signed document is not in it yet (SSH to a team machine
@@ -108,6 +117,11 @@ func (s *Session) OpenOffline(ctx context.Context, header streamauth.Header) (ne
 	if err := writeHeader(connection, encoded); err != nil {
 		_ = connection.Close()
 		return nil, err
+	}
+	if stream, ok := connection.(*streamConn); ok && s.base != nil {
+		// Nothing answers this stream before the application does, so it only moves later callers off a silent association.
+		watch, cancel := context.WithTimeout(s.owner.ctx, offlineWatch)
+		go func() { defer cancel(); s.replaceWhenSilent(watch, stream.received, func() {}) }()
 	}
 	return newLimitedConn(connection, header.MaximumBytes), nil
 }

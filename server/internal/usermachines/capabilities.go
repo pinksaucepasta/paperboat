@@ -17,7 +17,7 @@ type MachineCapabilitySelection struct {
 	Exec          bool `json:"exec"`
 	ManagedSSH    bool `json:"managed_ssh"`
 	Files         bool `json:"files"`
-	PreviewManage bool `json:"preview_manage"`
+	TunnelManage  bool `json:"tunnel_manage"`
 	PrivateAccess bool `json:"private_access"`
 }
 
@@ -33,9 +33,9 @@ func (s *Service) ResolveMachineCapabilities(ctx context.Context, machineID, env
 	d := &policy.Desired
 	err := s.db.Pool().QueryRow(ctx, `SELECT NOT paperboat.machine_policy_denies('',m.id,'terminal'),NOT paperboat.machine_policy_denies('',m.id,'exec'),
  NOT paperboat.machine_policy_denies('',m.id,'managed_ssh'),NOT paperboat.machine_policy_denies('',m.id,'files'),
- NOT paperboat.machine_policy_denies('',m.id,'preview_manage'),NOT paperboat.machine_policy_denies('',m.id,'private_access')
+ NOT paperboat.machine_policy_denies('',m.id,'tunnel_manage'),NOT paperboat.machine_policy_denies('',m.id,'private_access')
  FROM paperboat.user_machines m WHERE m.id=$1 AND m.environment_id=$2 AND m.deleted_at IS NULL`, machineID, environmentID).
-		Scan(&d.Terminal, &d.Exec, &d.ManagedSSH, &d.Files, &d.PreviewManage, &d.PrivateAccess)
+		Scan(&d.Terminal, &d.Exec, &d.ManagedSSH, &d.Files, &d.TunnelManage, &d.PrivateAccess)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MachineCapabilityPolicy{}, ErrNotFound
 	}

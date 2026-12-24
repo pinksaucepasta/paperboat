@@ -65,7 +65,7 @@ func TestRouterAdmitsNewSessionsWhenRetiredGenerationsRetainClosedRecords(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	router.archive = func(_ context.Context, gen string) (workloadbridge.ArchiveMetadata, error) {
+	router.archive = func(_ context.Context, gen string, _ bool) (workloadbridge.ArchiveMetadata, error) {
 		return workloadbridge.ArchiveMetadata{Available: true, Generation: gen, Snapshots: []session.Snapshot{
 			{ID: "terminal_closed_one", Name: "closed-one", State: session.Closed},
 			{ID: "terminal_closed_two", Name: "closed-two", State: session.Closed},

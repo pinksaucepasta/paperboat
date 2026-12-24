@@ -271,6 +271,22 @@ func TestMCPFiles(t *testing.T) {
 	}
 }
 
+// Every choice of tunnel_create reaches pb tunnel create as a flag that command has.
+func TestMCPTunnelCreateArgs(t *testing.T) {
+	args := mcpTunnelCreateArgs(mcpcatalog.TunnelCreate{Name: "shop", Target: "http://127.0.0.1:3000", Subdomain: "my-shop", Access: "team", ExpiresIn: "24h"})
+	command := tunnelCreateCommand()
+	if err := command.ParseFlags(args[2:]); err != nil {
+		t.Fatal(err)
+	}
+	got := []string{command.Flags().Arg(0)}
+	for _, name := range []string{"from", "subdomain", "team", "ttl", "json"} {
+		got = append(got, command.Flag(name).Value.String())
+	}
+	if strings.Join(got, " ") != "shop http://127.0.0.1:3000 my-shop true 24h0m0s true" {
+		t.Errorf("%v gives %v", args, got)
+	}
+}
+
 // A call that needs approval runs only after the person accepted it, and never through a client that cannot ask.
 func TestMCPApproval(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -287,7 +303,7 @@ func TestMCPApproval(t *testing.T) {
 				}}
 			}
 			session := mcpTestSession(t, mcpTestServer(t, "args"), mcpOptions{}, options)
-			text, failed := mcpTestCall(t, session, "preview_create", map[string]any{"target": "3000", "access": "public"})
+			text, failed := mcpTestCall(t, session, "tunnel_share", map[string]any{"target": "3000", "access": "public"})
 			if ran := strings.Contains(text, "--public"); ran != c.runs || failed == c.runs {
 				t.Errorf("answer %q: %s", c.answer, text)
 			}
@@ -300,8 +316,8 @@ func TestMCPApproval(t *testing.T) {
 			}
 			// Without widening access nobody is asked.
 			question = ""
-			if text, failed := mcpTestCall(t, session, "preview_create", map[string]any{"target": "3000"}); failed || !strings.Contains(text, "--private") || question != "" {
-				t.Errorf("a private preview: %s, asked %q", text, question)
+			if text, failed := mcpTestCall(t, session, "tunnel_share", map[string]any{"target": "3000"}); failed || !strings.Contains(text, "--private") || question != "" {
+				t.Errorf("a private tunnel: %s, asked %q", text, question)
 			}
 		})
 	}

@@ -32,7 +32,8 @@ func TestHeadlessVaultUnlockSurvivesCLIExitUntilLock(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	var vault api.PasswordVaultHead
 	var remoteMu sync.Mutex
-	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var control *httptest.Server
+	control = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		remoteMu.Lock()
 		defer remoteMu.Unlock()
 		if r.URL.Path != "/v1/environment-vault" || r.Header.Get("Authorization") != "Bearer access-old" {
@@ -65,12 +66,15 @@ func TestHeadlessVaultUnlockSurvivesCLIExitUntilLock(t *testing.T) {
 			}
 			vault = api.PasswordVaultHead{Issuer: head.Issuer, AccountID: head.AccountID, Generation: head.Generation, DocumentID: head.ID.String(), Envelope: in.Envelope}
 		}
-		if vault.DocumentID == "" {
-			w.WriteHeader(404)
-			_, _ = w.Write([]byte(`{"error":{"code":"not_found"}}`))
-			return
+		var answer any = vault
+		if r.Method == http.MethodGet {
+			state := map[string]any{"issuer": control.URL, "vault": nil}
+			if vault.DocumentID != "" {
+				state["vault"] = vault
+			}
+			answer = state
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": vault})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": answer})
 	}))
 	defer control.Close()
 	configPath := filepath.Join(root, "config.json")

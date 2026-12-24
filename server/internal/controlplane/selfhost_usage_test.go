@@ -128,7 +128,7 @@ func TestSelfhostUsageCannotChargeOrNameOtherResources(t *testing.T) {
 
 // Paperboat's own pbh-installed (global) nodes are hosted edges: a report for a route that
 // has moved to another edge is billed through the hosted path, not refused as an independent
-// operator's (build host retried one refused preview report ~240 times a minute).
+// operator's (build host retried one refused temporary tunnel report ~240 times a minute).
 func TestGlobalInstallationUsageIsHostedNotBoundToCurrentRoutes(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := t.Context()
@@ -147,7 +147,7 @@ func TestGlobalInstallationUsageIsHostedNotBoundToCurrentRoutes(t *testing.T) {
 	})
 	service := NewEdgeService(store, "managed")
 	service.SetNodeCredentials(selfhost.New(store, "selfhost-test-encryption-key-32-bytes-long"))
-	request := edgeUsageRequest{Node: node, Environment: "env_" + suffix, Route: "preview_moved_" + suffix, Revision: 1}
+	request := edgeUsageRequest{Node: node, Environment: "env_" + suffix, Route: "tunnel_moved_" + suffix, Revision: 1}
 	exempt, err := service.authorizeSelfhostUsage(ctx, request)
 	if err != nil || exempt {
 		t.Fatalf("global node report on a moved route: exempt=%v err=%v (want hosted, not refused)", exempt, err)

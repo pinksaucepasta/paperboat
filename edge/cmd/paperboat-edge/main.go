@@ -40,6 +40,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
+	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	edgeruntime "github.com/pinksaucepasta/paperboat/edge/internal/runtime"
@@ -50,6 +51,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
 var version = "development"
@@ -212,13 +214,18 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	defer stop()
 	if inheritance != nil {
 		service.Handover.SetSilent(true) // the serving process reports until it releases
+		service.Handover.PauseCertificates()
 		// The server sends each certificate once per epoch, so the serving process hands its over;
 		// the routes' first reconcile needs them (the test host, 2026-11-05: "TLS certificate is not available").
 		report := service.Handover.ImportCertificates(processCtx, inheritance.Certificates)
 		inheritance.Certificates = nil
 		fmt.Fprintf(os.Stderr, "handover certificates imported=%d dropped=%v\n", report.Imported, report.Dropped)
 	}
-	if err := service.Start(serving); err != nil {
+	// A signal ends a start that waits for the server (awaitServer).
+	stopWaiting := context.AfterFunc(root, endServing)
+	err = service.Start(serving)
+	stopWaiting()
+	if err != nil {
 		if inheritance != nil {
 			inheritance.Abort()
 		}
@@ -233,7 +240,7 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	}
 	go reporter.LogUnconfigured(serving, slog.New(slog.NewJSONHandler(os.Stderr, nil)), "paperboat-edge", reporting.UnconfiguredLogInterval)
 	released := make(chan struct{})
-	stopOffer, err := handover.Offer(handoverDir, service.Handover.Epoch, service.Handover.ExportCertificates, func() { close(released) })
+	stopOffer, err := handover.Offer(handoverDir, service.Handover.Epoch, service.Handover.ExportCertificates, func() { close(released) }, service.Handover.ResumeCertificates)
 	if err != nil {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
@@ -301,6 +308,7 @@ func takeOver(ctx context.Context, service *edgeruntime.Service, inheritance *ha
 		return err
 	}
 	service.Handover.SetSilent(false)
+	service.Handover.ResumeCertificates()
 	return nil
 }
 
@@ -336,7 +344,15 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	nodeReady := make(chan struct{})
 	// Empty when this node has no tunnel name (an address as its host, or no runtime domain): no tunnel then.
 	tunnelHost, _ := carrierTunnelHost(deployment.ConnectorAdvertiseHost, deployment.RuntimeBaseDomain)
-	client, err := control.NewHTTPClient(control.HTTPConfig{CarrierTunnelHost: tunnelHost, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: reporter.ControlFailure, ControlRecovered: reporter.ControlRecovered})
+	maintenanceMode, err := maintenance.Open(filepath.Join(filepath.Dir(cfg.StatePath), "maintenance"))
+	if err != nil {
+		return nil, err
+	}
+	localHTTPS, err := edgehttp.ParseLocalHTTPS(os.Getenv(edgeports.LocalHTTPSEnv))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", edgeports.LocalHTTPSEnv, err)
+	}
+	client, err := control.NewHTTPClient(control.HTTPConfig{Dial: localHTTPS.Dial, Maintenance: maintenanceMode, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: reporter.ControlFailure, ControlRecovered: reporter.ControlRecovered})
 	if err != nil {
 		return nil, fmt.Errorf("create control client: %w", err)
 	}
@@ -441,7 +457,6 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create node manager: %w", err)
 	}
-	routes := route.NewRegistry(deployment.PreviewBaseDomain, deployment.RuntimeBaseDomain)
 	typedHealth, err := edgetelemetry.NewHealthTracker(time.Now)
 	if err != nil {
 		return nil, fmt.Errorf("create edge health tracker: %w", err)
@@ -464,7 +479,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create route telemetry: %w", err)
 	}
-	canonicalRoutes, err := route.NewRegistryWithOptions("", "", route.GenerationRegistryOptions{TelemetrySink: telemetryLifecycle.routeSink(routeTelemetry)})
+	canonicalRoutes, err := route.NewRegistryWithOptions(route.GenerationRegistryOptions{TelemetrySink: telemetryLifecycle.routeSink(routeTelemetry)})
 	if err != nil {
 		return nil, fmt.Errorf("create canonical route registry: %w", err)
 	}
@@ -476,11 +491,6 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		return store.State{Version: store.CurrentVersion, CounterEpoch: epoch, PendingUsage: queue.Snapshot()}
 	}
 	verifier := &auth.Verifier{Issuer: deployment.CredentialIssuer, NodeID: cfg.NodeID, Keys: trust.Snapshot, Revocations: trust.Snapshot, ClockSkew: 30 * time.Second}
-	var ingressAuthority *control.IngressAuthority // set below; the preview registry asks it which route a host is admitted on
-	previewRoutes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: deployment.PreviewBaseDomain, ProcessEpoch: processEpoch, HostRoute: func(host string) string { return ingressAuthority.PreviewRouteID(host) }, AliasHosts: func() []string { return ingressAuthority.PreviewHostnames() }})
-	if err != nil {
-		return nil, fmt.Errorf("create endpoint route registry: %w", err)
-	}
 	runtimeExpected, err := datacarrier.NewExpectedAdmissionRegistry(datacarrier.ExpectedAdmissionRegistryConfig{NodeID: cfg.NodeID, ProcessEpoch: processEpoch})
 	if err != nil {
 		return nil, err
@@ -489,7 +499,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if deployment.SelfHosted {
 		runtimeBaseDomain = ""
 	}
-	runtimeRoutes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: runtimeBaseDomain, ProcessEpoch: processEpoch})
+	runtimeRoutes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: runtimeBaseDomain, ProcessEpoch: processEpoch})
 	if err != nil {
 		return nil, err
 	}
@@ -506,13 +516,17 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		reporter.ObserveFailure(ctx, "browser_terminal_stream", cause)
 	}
 	tunnelWake := make(chan struct{}, 1)
-	runtimeWorker := &edgeruntime.RuntimeCarrierWorker{Ready: nodeReady, OnTunnelsChanged: func() {
+	accessChanges := &edgehttp.AccessChanges{}
+	var browserAccess *edgehttp.BrowserAccess
+	runtimeWorker := &edgeruntime.RuntimeCarrierWorker{Ready: nodeReady, OnTunnelsChanged: func(changed runtimeattachment.TunnelChanges) {
+		accessChanges.Changed(changed.RouteIDs, changed.Everything)
+		browserAccess.ForgetAnswers(changed.RouteIDs, changed.Everything)
 		client.RoutesChanged() // the wake's route pull must ask the server, not reuse an "unchanged" answer
 		select {
 		case tunnelWake <- struct{}{}:
 		default: // a wake is already pending
 		}
-	}, Reporter: reporter, Source: client, Expected: runtimeExpected, CarrierTunnelHost: tunnelHost, Routes: runtimeRoutes, Endpoints: previewRoutes, BrowserTerminalHub: browserTerminalHub, Interval: deployment.ControlInterval, EndpointInterval: deployment.PreviewCarrierPollInterval(), Timeout: deployment.ControlTimeout,
+	}, Reporter: reporter, Source: client, Expected: runtimeExpected, CarrierTunnelHost: tunnelHost, Routes: runtimeRoutes, BrowserTerminalHub: browserTerminalHub, Interval: deployment.ControlInterval, ChangesInterval: deployment.TunnelChangesInterval(), Timeout: deployment.ControlTimeout,
 		OnPull: func(pull uint64, admissions, previous int) {
 			edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityInfo, "runtime_admission_pull", sharedtelemetry.OutcomeSuccess, "pull", pull, "admissions", admissions, "previous", previous)
 		}}
@@ -522,14 +536,14 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	}
 	meter := &usage.Meter{Node: cfg.NodeID, Epoch: epoch, Counters: usage.NewCounters(), Queue: queue, KeyID: trust.UsageKeyID, PrivateKey: trust.UsagePrivateKey}
 	telemetryLifecycle.usageCounters = meter.CounterPressure
-	runtimeTransport, err := edgehttp.NewDataCarrierPreviewTransport(edgehttp.DataCarrierPreviewTransportConfig{Registry: runtimeRoutes, StreamOpenTimeout: deployment.ControlTimeout})
+	runtimeTransport, err := edgehttp.NewRuntimeRouteTransport(edgehttp.RuntimeRouteTransportConfig{Registry: runtimeRoutes, StreamOpenTimeout: deployment.ControlTimeout})
 	if err != nil {
 		return nil, err
 	}
 	// A request for a host whose carrier is still on the replaced process waits, bounded by that process's drain
 	// deadline (it gets the host's GOAWAY then), for the host to re-attach here.
 	routeGrace := func() time.Duration { return handover.RemainingAfterTakeover(drainWindowFor(cfg.ShutdownTimeout)) }
-	ingressAuthority = &control.IngressAuthority{Client: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}
+	ingressAuthority := &control.IngressAuthority{Client: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}
 	freeRequests := edgehttp.NewFreeRequestLimits()
 	durableRoutes, err := edgehttp.NewDataCarrierRouteRegistry(edgehttp.DataCarrierRouteRegistryConfig{Usage: meter, IngressAuthority: ingressAuthority.Resolve, PublicTCPIdleTimeout: deployment.PublicTCPIdle(), AddressAllowed: ingressAuthority.AddressAllowed})
 	if err != nil {
@@ -547,25 +561,28 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if publicListenHost == "" {
 		publicListenHost = "::" // both address families; 0.0.0.0 would leave IPv6 clients out
 	}
-	publicPreviewAuthority := func(ctx context.Context, r edgehttp.DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error) {
-		return ingressAuthority.ResolvePreview(ctx, r.PreviewID, r.Hostname, r.Revision, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: r.Identity.AccountID, TunnelID: r.Identity.TunnelID, ConnectorID: r.Identity.ConnectorID, SessionID: r.Identity.SessionID, ProcessGeneration: r.Identity.ProcessGeneration, Generation: r.Identity.Generation, RouteID: r.RouteID, RequestID: "preview-authority", Kind: "http"})
-	}
-	previewHTTPSMatcher := edgehttp.NewPreviewCarrierRouteMatcher(previewRoutes)
 	holdableName := func(host string) bool {
 		host = strings.ToLower(host)
-		for _, base := range []string{deployment.PreviewBaseDomain, deployment.TunnelBaseDomain, deployment.RuntimeBaseDomain} {
+		for _, base := range []string{deployment.TunnelBaseDomain, deployment.RuntimeBaseDomain} {
 			if base != "" && strings.HasSuffix(host, "."+strings.ToLower(base)) {
 				return true
 			}
 		}
 		return false
 	}
-	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{RouteGrace: routeGrace, HoldableName: holdableName, OnFailure: reportPublicTCPFailure(reporter), PreviewHTTPSAuthority: func(ctx context.Context, host string) error {
-		return previewHTTPSMatcher.AuthorizePublicHTTPS(ctx, host, publicPreviewAuthority)
-	}, UnknownNameTLS: certificateSelector.WildcardTLSConfig(), ListenHost: publicListenHost, InfrastructureHostname: deployment.ConnectorAdvertiseHost, CarrierTunnelHostname: tunnelHost, Authority: ingressAuthority, Routes: durableRoutes, Interval: deployment.ControlInterval, StateDir: filepath.Dir(cfg.StatePath)})
+	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Local: localHTTPS, Maintenance: maintenanceMode, Entry: ingressAuthority.Entry, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
+		return runtimeRoutes.Moved(host) || durableRoutes.Moved(host, canonicalRoutes)
+	}, OnFailure: reportPublicTCPFailure(reporter), UnknownNameTLS: certificateSelector.WildcardTLSConfig(), ListenHost: publicListenHost, InfrastructureHostname: deployment.ConnectorAdvertiseHost, CarrierTunnelHostname: tunnelHost, Relay: ownRelay(deployment.SelfHosted, typedMetrics), Authority: ingressAuthority, Routes: durableRoutes, Interval: deployment.ControlInterval, StateDir: filepath.Dir(cfg.StatePath)})
 	if err != nil {
 		return nil, fmt.Errorf("configure public TCP listeners: %w", err)
 	}
+	maintenanceMode.OnChange(func() {
+		if !maintenanceMode.On() {
+			client.RoutesChanged()
+			ingressAuthority.RetryNow()
+		}
+		publicTCP.Wake()
+	})
 	persistence := edgeruntime.Persistence{Path: cfg.StatePath, Restore: func(store.State) error { return nil }, Snapshot: snapshotState}
 	carrierEndpoint, err := carrierEndpointFromDeployment(deployment)
 	if err != nil {
@@ -603,7 +620,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		freeRequests.Set(answer.IngressLimits.FreeRequests)
 		return durableRoutes.SetIngressLimits(*answer.IngressLimits)
 	}}
-	routeWorker := &edgeruntime.RouteWorker{Quiet: client.Silent, NodeReady: nodeReady, Unavailable: unavailableRoutes, Reporter: reporter, Certificates: certificateRegistry, Registry: canonicalRoutes, LegacyRegistry: routes, Source: client, Observer: client, InvalidateIngressAuthority: func() { ingressAuthority.Invalidate(); publicTCP.Wake() }, State: state, NodeID: cfg.NodeID, ProcessEpoch: processEpoch, Carrier: durableRoutes, Wake: durableRoutes.Connected(), TunnelWake: tunnelWake, PublicTCP: publicTCP, DurableAdmissions: durableAdmissions, AccessorSource: client, AccessorAdmissions: accessorAdmissions, Interval: deployment.ControlInterval, DrainTimeout: deployment.ControlTimeout}
+	routeWorker := &edgeruntime.RouteWorker{Quiet: client.Silent, NodeReady: nodeReady, Unavailable: unavailableRoutes, Reporter: reporter, Certificates: certificateRegistry, Registry: canonicalRoutes, Source: client, Observer: client, InvalidateIngressAuthority: func() { ingressAuthority.Invalidate(); publicTCP.Wake() }, State: state, NodeID: cfg.NodeID, ProcessEpoch: processEpoch, Carrier: durableRoutes, Wake: durableRoutes.Connected(), TunnelWake: tunnelWake, PublicTCP: publicTCP, DurableAdmissions: durableAdmissions, AccessorSource: client, AccessorAdmissions: accessorAdmissions, Interval: deployment.ControlInterval, DrainTimeout: deployment.ControlTimeout}
 	usageWorker := &edgeruntime.UsageWorker{Reporter: reporter, Queue: queue, Sink: client, Prepare: meter, Persist: func() error { return store.Save(cfg.StatePath, snapshotState()) }, Interval: time.Second}
 	trust.Snapshot.SetKeyRefresher(func(ctx context.Context) error {
 		keys, err := client.JWKS(ctx)
@@ -636,11 +653,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return *result.Ingress, nil
 	}
-	previewTransport, err := edgehttp.NewDataCarrierPreviewTransport(edgehttp.DataCarrierPreviewTransportConfig{Registry: previewRoutes, StreamOpenTimeout: deployment.ControlTimeout, IngressRegistry: durableRoutes, PrivateAuthority: revalidatePrivate, PublicAuthority: publicPreviewAuthority})
-	if err != nil {
-		return nil, fmt.Errorf("create preview carrier transport: %w", err)
-	}
-	routeMatcher := edgehttp.NewCompositeRouteMatcher(canonicalRoutes, routes, edgehttp.NewPreviewCarrierRouteMatcher(previewRoutes), edgehttp.NewPreviewCarrierRouteMatcher(runtimeRoutes))
+	routeMatcher := edgehttp.NewCompositeRouteMatcher(canonicalRoutes, edgehttp.NewRuntimeRouteMatcher(runtimeRoutes))
 	durableTransport, err := edgehttp.NewDataCarrierRouteTransport(edgehttp.DataCarrierRouteTransportConfig{Registry: durableRoutes, StreamOpenTimeout: deployment.ControlTimeout})
 	if err != nil {
 		return nil, fmt.Errorf("create durable carrier transport: %w", err)
@@ -664,19 +677,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create carrier telemetry: %w", err)
 	}
-	previewRequestTelemetry, err := edgehttp.NewRequestTelemetry(edgehttp.RequestTelemetryConfig{
-		Metrics: typedMetrics,
-		Events:  typedEvents,
-		Clock:   time.Now,
-		Info: edgehttp.RequestInfo{
-			IDs:       sharedtelemetry.SafeIDs{EdgeNodeID: cfg.NodeID},
-			RouteKind: "preview_public_https_wss",
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("create preview request telemetry: %w", err)
-	}
-	durableRequestTelemetry, err := edgehttp.NewRequestTelemetry(edgehttp.RequestTelemetryConfig{
+	requestTelemetry, err := edgehttp.NewRequestTelemetry(edgehttp.RequestTelemetryConfig{
 		Metrics: typedMetrics,
 		Events:  typedEvents,
 		Clock:   time.Now,
@@ -686,15 +687,9 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create durable request telemetry: %w", err)
+		return nil, fmt.Errorf("create request telemetry: %w", err)
 	}
-	previewForwarder := previewRequestTelemetry.RoundTripper(&carrierTelemetryRoundTripper{
-		Next:      previewTransport,
-		Telemetry: carrierTelemetry,
-		RouteKind: "preview_public_https_wss",
-		NodeID:    cfg.NodeID,
-	})
-	durableForwarder := durableRequestTelemetry.RoundTripper(&carrierTelemetryRoundTripper{
+	durableForwarder := requestTelemetry.RoundTripper(&carrierTelemetryRoundTripper{
 		Next:      durableTransport,
 		Telemetry: carrierTelemetry,
 		RouteKind: "tunnel_https_wss",
@@ -702,9 +697,8 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	})
 	privateConnections := edgehttp.NewPrivateAccessConnectionRegistry()
 	privateConnections.Revalidate = revalidatePrivate
-	var browserAccess *edgehttp.BrowserAccess
 	if deployment.BrowserAccessEnabled {
-		browserAccess = &edgehttp.BrowserAccess{Authority: &control.BrowserAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, SignInTimeout: deployment.ControlTimeout,
+		browserAccess = &edgehttp.BrowserAccess{Changes: accessChanges, Authority: &control.BrowserAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, SignInTimeout: deployment.ControlTimeout,
 			OnFailure: func(ctx context.Context, cause error) { reportInternalFailure(ctx, reporter, cause) }}
 		publicTCP.SetBrowserAccess(browserAccess)
 	}
@@ -720,7 +714,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		if !reportInternalFailure(ctx, reporter, cause) {
 			reporter.ObserveFailure(ctx, "inspector_stream", cause)
 		}
-	}, Authority: &control.InspectorAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, Carriers: durableRoutes, PreviewCarriers: previewRoutes}
+	}, Authority: &control.InspectorAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, Carriers: durableRoutes}
 	gateway, err := edgehttp.NewGatewayWithTransports(edgehttp.Config{OnFailure: func(ctx context.Context, cause error) {
 		if reporting.SupportReference(ctx) == "" {
 			telemetryLifecycle.mu.Lock()
@@ -734,7 +728,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			return
 		}
 		// The reporter keeps only the error's class (an unclassified failure is just "errorString"); the text, bounded, is what names
-		// a one-off 502 afterwards, as the preview path already logs it (preview_carrier_request_failed). No headers, no bodies.
+		// a one-off 502 afterwards, as the tunnel path already logs it (tunnel_carrier_request_failed). No headers, no bodies.
 		if cause != nil {
 			detail := cause.Error()
 			if len(detail) > 300 {
@@ -743,14 +737,13 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			slog.Warn("tunnel_forward_failed", "reference", reporting.SupportReference(ctx), "error", detail)
 		}
 		reporter.ObserveFailure(ctx, "upstream_request", cause)
-	}, RouteUnavailable: unavailableRoutes.Has, RouteGrace: routeGrace, SelfHosted: deployment.SelfHosted, RuntimeCarrierTransport: runtimeTransport, BrowserTerminalHub: browserTerminalHub, Throttles: durableRoutes.Throttles(), RuntimeUsage: meter, BrowserAccess: browserAccess, BrowserTerminal: &control.BrowserTerminalClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, InspectorAccess: inspectorAccess, PreviewBaseDomain: deployment.PreviewBaseDomain, TunnelBaseDomain: deployment.TunnelBaseDomain, RuntimeBaseDomain: deployment.RuntimeBaseDomain, TrustedProxies: trusted, MaxHeaderBytes: deployment.MaxHeaderBytes, MaxBodyBytes: deployment.MaxBodyBytes, BodyIdleTimeout: deployment.RequestBodyIdle(), Routes: routeMatcher, PrivateAccessConnections: privateConnections, Readiness: previewReadiness{Canonical: previewRoutes, Fallback: routes}, PreviewPending: func(host string) bool {
-		now := time.Now()
-		return runtimeExpected.Expects(host, now)
-	}, PreviewAdmitted: ingressAuthority.AdmitsPreview, PreviewOwnerOffline: ingressAuthority.OwnerOffline, TunnelOffline: ingressAuthority.TunnelOffline, ServerWithheld: ingressAuthority.Unavailable, HelperAccess: verifier, Revocations: trust.Snapshot, RevocationCheckInterval: deployment.ControlInterval, AddressAllowed: ingressAuthority.AddressAllowed, RequestLimited: ingressAuthority.RequestLimited, RouteListed: ingressAuthority.RouteListed, NavigationGated: ingressAuthority.NavigationGated, FreeRequests: freeRequests}, "", previewForwarder, durableForwarder)
+	}, RouteUnavailable: unavailableRoutes.Has, RouteGrace: routeGrace, SelfHosted: deployment.SelfHosted, RuntimeCarrierTransport: runtimeTransport, BrowserTerminalHub: browserTerminalHub, Throttles: durableRoutes.Throttles(), RuntimeUsage: meter, BrowserAccess: browserAccess, BrowserTerminal: &control.BrowserTerminalClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, InspectorAccess: inspectorAccess, TunnelBaseDomain: deployment.TunnelBaseDomain, RuntimeBaseDomain: deployment.RuntimeBaseDomain, TrustedProxies: trusted, MaxHeaderBytes: deployment.MaxHeaderBytes, MaxBodyBytes: deployment.MaxBodyBytes, BodyIdleTimeout: deployment.RequestBodyIdle(), Routes: routeMatcher, PrivateAccessConnections: privateConnections, Readiness: canonicalRoutes, TunnelOffline: ingressAuthority.TunnelOffline, ServerWithheld: ingressAuthority.Unavailable, HelperAccess: verifier, Revocations: trust.Snapshot, RevocationCheckInterval: deployment.ControlInterval, AddressAllowed: ingressAuthority.AddressAllowed, RequestLimited: ingressAuthority.RequestLimited, RouteListed: ingressAuthority.RouteListed, NavigationGated: ingressAuthority.NavigationGated, FreeRequests: freeRequests}, "", durableForwarder)
 	if err != nil {
 		return nil, fmt.Errorf("create edge gateway: %w", err)
 	}
 	privateAccessBridge, err := edgehttp.NewPrivateAccessStreamBridge(edgehttp.PrivateAccessStreamBridgeConfig{
+		Maintenance: maintenanceMode,
+		Changes:     accessChanges,
 		IdleTimeout: deployment.PublicTCPIdle(),
 		OnFailure: func(ctx context.Context, phase string, cause error) {
 			if reporting.SupportReference(ctx) == "" {
@@ -787,7 +780,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create gateway request telemetry: %w", err)
 	}
-	gatewayHandler := gatewayRequestTelemetry.Handler(publicIngressHandler(deployment.ConnectorAdvertiseHost, cfg.HealthAddress, gateway, reporter))
+	gatewayHandler := gatewayRequestTelemetry.Handler(publicIngressHandler(deployment.ConnectorAdvertiseHost, cfg.HealthAddress, edgehttp.Maintenance(maintenanceMode, gateway), reporter))
 	carrierComponent := carrier
 	var carrierService *datacarrier.HTTPService // nil when a test injects the component; the tunnel then refuses to=edge
 	if carrierComponent == nil {
@@ -826,7 +819,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if forwarding != nil {
 		peerDatagrams = forwarding.mesh
 	}
-	assembly, err := edgeruntime.NewAssembly(edgeruntime.AssemblySpec{HTTP3Datagrams: peerDatagrams, Reporter: reporter, Persistence: persistence, Control: controlDependency, Carrier: carrierComponent, Certificates: certificateWorker, Runtime: runtimeWorker, Node: nodeWorker, Routes: componentPair{first: ingressAuthority, second: routeWorker}, PublicTCP: publicTCP, Usage: usageComponent, GatewayAddress: deployment.PublicHTTPSListenAddress, GatewayHandler: publicHandler, GatewayTLS: publicTLS, HTTP3Admit: publicTCP.AdmitHTTP3, GatewayWrapListener: func(listener net.Listener) (net.Listener, error) {
+	assembly, err := edgeruntime.NewAssembly(edgeruntime.AssemblySpec{HTTP3Datagrams: peerDatagrams, Reporter: reporter, Persistence: persistence, Control: componentPair{first: awaitServer{client: client, interval: deployment.ControlInterval}, second: controlDependency}, Carrier: carrierComponent, Certificates: certificateWorker, Runtime: runtimeWorker, Node: nodeWorker, Routes: componentPair{first: ingressAuthority, second: routeWorker}, PublicTCP: publicTCP, Usage: usageComponent, GatewayAddress: deployment.PublicHTTPSListenAddress, GatewayHandler: publicHandler, GatewayTLS: publicTLS, HTTP3Admit: publicTCP.AdmitHTTP3, GatewayWrapListener: func(listener net.Listener) (net.Listener, error) {
 		return publicTCP.WrapTLSListener(listener, func(host string) bool {
 			if host == deployment.ConnectorAdvertiseHost {
 				return true
@@ -834,8 +827,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			return routeMatcher.HasHTTPSHostname(host)
 		}, func(host string) bool {
 			return durableRoutes.HasAdmittedHTTPSHostname(host, canonicalRoutes) ||
-				previewHTTPSMatcher.HasAdmittedHTTPSHostname(host) ||
-				(!deployment.SelfHosted && edgehttp.NewPreviewCarrierRouteMatcher(runtimeRoutes).HasAdmittedHTTPSHostname(host))
+				(!deployment.SelfHosted && edgehttp.NewRuntimeRouteMatcher(runtimeRoutes).HasHTTPSHostname(host))
 		})
 	}, GatewayMaxHeaderBytes: int(deployment.MaxHeaderBytes), PrivateAddress: deployment.PrivateHTTPSListenAddress, PrivateHandler: gatewayHandler, PrivateTLS: certificateSelector.TLSConfig(), RedirectAddress: deployment.PublicHTTPListenAddress, RedirectHandler: ingressAuthority.HTTP01Handler(redirectHandler)})
 	if err != nil {
@@ -872,7 +864,11 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	service := edgeruntime.New(cfg, state, telemetryLifecycle, assembly, carrierTrustLifetime, telemetryReady{lifecycle: telemetryLifecycle})
 	service.Reporter = reporter
 	service.Handover = edgeruntime.Handover{Epoch: processEpoch, Drain: assembly.Drain, MoveTerminals: browserTerminalHub.HandOver, SetSilent: client.SetSilent, Warm: edgeruntime.AllClosed(runtimeWorker.Pulled(), ingressAuthority.Warm(), routeWorker.Admitted()),
-		ExportCertificates: certificateRegistry.ExportEncoded,
+		ExportCertificates: func() ([][]byte, error) {
+			certificateWorker.Pause()
+			return certificateRegistry.ExportEncoded()
+		},
+		PauseCertificates: certificateWorker.Pause, ResumeCertificates: certificateWorker.Resume,
 		ImportCertificates: func(ctx context.Context, records [][]byte) tlscert.ImportReport {
 			return certificateRegistry.ImportEncoded(ctx, cfg.NodeID, processEpoch, records)
 		}}
@@ -1429,6 +1425,15 @@ func serviceEvent(ctx context.Context, reporter *reporting.Reporter, code string
 }
 
 // componentPair starts first then second and shuts them down in reverse order.
+// awaitServer holds the start while the server is in maintenance. The public listeners are open already.
+type awaitServer struct {
+	client   *control.HTTPClient
+	interval time.Duration
+}
+
+func (a awaitServer) Start(ctx context.Context) error { return a.client.AwaitServer(ctx, a.interval) }
+func (a awaitServer) Shutdown(context.Context) error  { return nil }
+
 type componentPair struct{ first, second edgeruntime.Component }
 
 func (p componentPair) Start(ctx context.Context) error {

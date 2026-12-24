@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +46,7 @@ func localMachineID(cfg *config.Config) (string, error) {
 
 // loginJoin says what approving a login here means: a device that is not a machine yet joins the
 // account (in the workspace given with --workspace, else the one chosen at approval); a machine
-// that is already added only signs in again.
+// that is already added only signs in again, and one that belongs to another server only signs in.
 func loginJoin(ctx context.Context, cfg *config.Config, workspace string) (api.DeviceJoin, error) {
 	machineID, err := authDependenciesOf(ctx).localMachineID(cfg)
 	if err != nil {
@@ -53,7 +55,42 @@ func loginJoin(ctx context.Context, cfg *config.Config, workspace string) (api.D
 	if machineID != "" {
 		return api.DeviceJoin{EnrolledMachineID: machineID}, nil
 	}
+	if belongsTo, err := otherServer(cfg.ServerURL); err != nil || belongsTo != "" {
+		return api.DeviceJoin{}, err
+	}
 	return api.DeviceJoin{Enroll: true, Workspace: strings.TrimSpace(workspace)}, nil
+}
+
+// otherServer is the server this computer belongs to when that is not server, else "".
+func otherServer(server string) (string, error) {
+	belongsTo, err := registeredServer()
+	if err != nil {
+		return "", err
+	}
+	server, err = config.NormalizeServerURL(server)
+	if err != nil || belongsTo == server {
+		return "", err
+	}
+	return belongsTo, nil
+}
+
+// printSignedInElsewhere ends a sign-in on a computer that belongs to another server: only the command line changed.
+func printSignedInElsewhere(c *command.Context, cfg *config.Config, issuer, belongsTo string, account config.Account) error {
+	if err := cfg.Save(); err != nil {
+		return fmt.Errorf("signed in; retry `pb login` to finish configuration: %w", err)
+	}
+	if c.Bool("json") {
+		return writeCLIJSON(c.Writer, map[string]any{"signed_in": true, "account": account, "computer_belongs_to": belongsTo})
+	}
+	_, err := fmt.Fprintf(c.Writer, "Signed in to %s. This computer still belongs to %s and keeps its pb version.\n", serverHost(issuer), serverHost(belongsTo))
+	return err
+}
+
+func serverHost(server string) string {
+	if parsed, err := url.Parse(server); err == nil && parsed.Host != "" {
+		return parsed.Host
+	}
+	return server
 }
 
 func loginDeviceName() string {
@@ -94,6 +131,12 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 	}
 	arguments := []string{"bootstrap", "--server", server, "--enrollment-token-file", tokenFile}
 	arguments = append(arguments, loginOwnerArguments(enrollment.AccountID)...)
+	if name := strings.TrimSpace(c.String("name")); name != "" {
+		arguments = append(arguments, "--name", name)
+	}
+	if port := c.Uint("ssh-port"); port != 0 {
+		arguments = append(arguments, "--ssh-port", strconv.FormatUint(uint64(port), 10))
+	}
 	// Progress and administrator prompts reach the terminal; JSON callers get only the final result.
 	var failure boundedTailBuffer
 	var out io.Writer = c.Writer
