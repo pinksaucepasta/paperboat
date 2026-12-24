@@ -50,6 +50,7 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrForbidden:           {403, "This account may not do that."},
 	signin.ErrLocksYouOut:         {409, "This rule would lock you out. Add the address you are on first."},
 	signin.ErrLastAdminSignIn:     {409, "No admin could sign in any more. Sign in as an admin through another provider first, or keep passwords on."},
+	signin.ErrConnectFirst:        {403, "You could not sign in any more. Connect a sign-in provider to your own account first, under Account in the console."},
 	signin.ErrEveryoneJoins:       {409, "Anyone on the internet could then become a member of this team. Set a list of addresses instead, or confirm."},
 	signin.ErrTeamNotFound:        {404, "This team does not exist."},
 	signin.ErrProviderUnreachable: {409, "The provider did not answer at this issuer address. Check the address and that this server can reach it."},

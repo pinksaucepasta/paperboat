@@ -26,9 +26,13 @@ export const consoleUrl = config.console_url
 export const statusUrl: string | undefined = resolveStatusUrl(import.meta.env.PAPERBOAT_SITE_URL, import.meta.env.PAPERBOAT_STATUS_URL)
 /** Where the installers are served, e.g. https://get.example.test. */
 export const installerBase = config.installer_base_url
+/** The same address with /selfhost serves the installer of a Paperboat of your own. */
+export const selfhostInstallUrl = `${installerBase}/selfhost`
 export const localDomain = config.local_access_base_domain
 /** The ending to show in a machine's SSH name: the first the server lists. Only for ssh; browser addresses use localDomain. */
 export const sshDomain = config.ssh_endings[0]
+/** Every ending a machine's SSH name works under, the one above first. */
+export const sshEndings = config.ssh_endings
 export const tunnelDomain = config.tunnel_base_domain
 
 /** The public source repository (PAPERBOAT_SOURCE_URL; LICENSE: MIT and AGPL-3.0): footer, nav, home page, security page, schemas. */

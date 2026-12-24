@@ -24,8 +24,6 @@ type EdgeDialer struct {
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 	// Wait bounds how long a runtime host without a usable edge is re-checked before ErrRouteMoving.
 	Wait time.Duration
-	// Conns, when set, tracks the connections dialed to runtime hosts for Prune.
-	Conns *EdgeConns
 }
 
 const edgeDialerPoll = 250 * time.Millisecond
@@ -33,35 +31,14 @@ const edgeDialerPoll = 250 * time.Millisecond
 // EdgeCandidate is one ingress address the dialer may use, with the edge node that owns it.
 type EdgeCandidate struct{ NodeID, Address string }
 
-// DialTrace observes the route lookups of a runtime-host dial. TCP and DNS steps are reported through
-// net/http/httptrace. A dial can outlive its request, so the callbacks must be safe at any later time.
-type DialTrace struct {
-	EdgeLookupStart func()
-	EdgeLookupDone  func([]EdgeCandidate, error)
-}
-
-type dialTraceKey struct{}
-
-// WithDialTrace observes dials made with the returned context.
-func WithDialTrace(ctx context.Context, trace DialTrace) context.Context {
-	return context.WithValue(ctx, dialTraceKey{}, trace)
-}
-
 func (d EdgeDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(d.Wait)
-	trace, _ := ctx.Value(dialTraceKey{}).(DialTrace)
 	for {
-		if trace.EdgeLookupStart != nil {
-			trace.EdgeLookupStart()
-		}
 		runtimeHost, edges, err := d.edges(ctx, host)
-		if trace.EdgeLookupDone != nil {
-			trace.EdgeLookupDone(edges, err)
-		}
 		if err != nil {
 			return nil, err
 		}
@@ -69,14 +46,10 @@ func (d EdgeDialer) DialContext(ctx context.Context, network, addr string) (net.
 			return d.Dial(ctx, network, addr)
 		}
 		var failures error
-		for _, edge := range OrderAvoided(ctx, edges) {
+		for _, edge := range edges {
 			conn, err := d.Dial(ctx, network, net.JoinHostPort(edge.Address, port))
 			if err == nil {
-				tracked := &edgeConn{Conn: conn, host: host, edge: edge.Address, owner: d.Conns}
-				if d.Conns != nil {
-					d.Conns.add(tracked)
-				}
-				return tracked, nil
+				return edgeConn{conn}, nil
 			}
 			failures = errors.Join(failures, err)
 		}

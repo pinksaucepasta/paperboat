@@ -271,34 +271,6 @@ func githubRepositories(service *pbgithub.Service) http.HandlerFunc {
 	}
 }
 
-func githubProvisionConfigRepo(service *pbgithub.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := principalFromContext(r.Context())
-		if !ok {
-			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
-			return
-		}
-		repo, err := service.ProvisionConfigRepo(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"))
-		switch {
-		case writeGitHubAppNotInstalled(w, r, err):
-			return
-		case errors.Is(err, pbgithub.ErrIdempotencyKeyRequired):
-			writeError(w, r, http.StatusBadRequest, "idempotency_key_required", "Idempotency-Key header is required.")
-			return
-		case errors.Is(err, pbgithub.ErrNotConnected):
-			writeError(w, r, http.StatusConflict, "github_required", "Connect GitHub before provisioning the config repository.")
-			return
-		case errors.Is(err, pbgithub.ErrMissingScopes):
-			writeError(w, r, http.StatusForbidden, "github_scope_denied", "GitHub authorization is missing required scopes.")
-			return
-		case err != nil:
-			writeError(w, r, http.StatusServiceUnavailable, "provider_unavailable", "GitHub config repository provisioning failed.", err)
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: repo})
-	}
-}
-
 // writeGitHubAppNotInstalled answers a request that needs the GitHub App on the account with where to install it.
 func writeGitHubAppNotInstalled(w http.ResponseWriter, r *http.Request, err error) bool {
 	var missing pbgithub.AppNotInstalledError

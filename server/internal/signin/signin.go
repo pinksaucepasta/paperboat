@@ -55,6 +55,7 @@ const (
 
 	ErrLocksYouOut         Error = "would_lock_you_out"
 	ErrLastAdminSignIn     Error = "last_admin_sign_in"
+	ErrConnectFirst        Error = "connect_provider_first"
 	ErrEveryoneJoins       Error = "everyone_joins_team"
 	ErrTeamNotFound        Error = "team_not_found"
 	ErrProviderUnreachable Error = "provider_unreachable"

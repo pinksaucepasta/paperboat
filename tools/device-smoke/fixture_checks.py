@@ -224,7 +224,7 @@ def team_business(m):
     store = s3_store(m, name, prefix)
     ready(prefix, name)
     api = json.loads(m.at(prefix, '%s config show --json' % PB).stdout)
-    api = (api.get('data') or api)['server_url']
+    api = (api.get('data') or api)['server']
     command = [sys.executable, str(HERE / 'team_business.py'), '--team', TEAM, '--cmd', prefix, '--api', api, '--pb', PB, '--alias', name,
                '--peer-alias', peer, '--peer-cmd', peer_prefix, '--s3-origin', '127.0.0.1:7070', '--s3-region', 'eu-central-1',
                '--s3-list-cmd', 'ssh %s %s' % (HOST, store)]

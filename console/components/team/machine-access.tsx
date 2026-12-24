@@ -11,7 +11,6 @@ import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -77,10 +76,10 @@ export function MachineAccess({
           ).length
           return (
             <li key={m.machine_id} className="flex min-h-12 flex-wrap items-center gap-3 py-2 text-sm">
-              <span className="min-w-0 flex-1 basis-60">
-                <span className="font-medium">{m.alias}</span>
-                <span className="block text-muted-foreground">
-                  {labels.length ? `Team: ${labels.join(", ")}` : "No access for the team"}
+              <span className="min-w-0 flex-1 basis-40">
+                <span className="block truncate font-medium">{m.alias}</span>
+                <span className="block truncate text-muted-foreground">
+                  {labels.length ? `Team: ${labels.length} ${labels.length === 1 ? "permission" : "permissions"}` : "No access for the team"}
                   {members > 0 && ` · ${members} ${members === 1 ? "member" : "members"} with their own access`}
                 </span>
               </span>
@@ -178,9 +177,6 @@ export function AccessForm({
     >
       <DialogHeader>
         <DialogTitle>Access to {alias}</DialogTitle>
-        <DialogDescription>
-          Members can use only what is ticked. Access for one member is added to what the whole team has.
-        </DialogDescription>
       </DialogHeader>
       <Field className="gap-1.5">
         <FieldLabel htmlFor="machine-access-audience">Who</FieldLabel>
@@ -196,6 +192,7 @@ export function AccessForm({
             </option>
           ))}
         </NativeSelect>
+        {account && <p className="text-xs text-muted-foreground">Added to what the whole team has.</p>}
       </Field>
       <ul className="flex flex-col gap-3">
         {machineCapabilities.map((capability) => (

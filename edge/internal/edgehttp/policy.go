@@ -293,7 +293,7 @@ func appResponseHeaders(header http.Header, gated, temporary bool) {
 	header.Del("Alt-Svc")
 	if gated {
 		setStrictEdgeHeaders(header)
-		header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		header.Set("Referrer-Policy", "strict-origin")
 		return
 	}
 	if temporary {

@@ -18,7 +18,7 @@ import (
 //
 // One invalidation owner: the machine_events notifications named "policy:<key>". The topic publishers
 // (paperboat.publish_machine_topic / publish_account_topic, migrations 110, 150 and later) send one with the machine
-// id or "account:<id>" for every topic but private_routes, temporary tunnels and machine_services (migration 453: a busy
+// id or "account:<id>" for every topic but private_routes, tunnels and machine_services (migration 453: a busy
 // account's route and temporary tunnel churn dropped all of its documents about once a second); migration 334 adds
 // paperboat.publish_peer_policy, which sends "policy:<key>" from a trigger on every table the
 // document reads (TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres checks each write). A cached document
@@ -315,7 +315,7 @@ func (s *NetworkService) ListenPolicy(ctx context.Context, direct policyListenPo
 		n, err := s.policyConn.WaitForNotification(session)
 		if err == nil {
 			// Only "policy:<key>" drops documents: the peer policy triggers (migration 334) and the topic publishers send
-			// it (migration 453, except for the private_routes, temporary tunnels and machine_services topics, which name nothing
+			// it (migration 453, except for the private_routes, tunnels and machine_services topics, which name nothing
 			// a document reads). A bare key is the daemons' wake-up.
 			if key, ok := strings.CutPrefix(n.Payload, "policy:"); ok {
 				s.cache.notify(key)

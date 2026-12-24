@@ -10,7 +10,6 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -84,10 +83,10 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Update {machine.alias}</DialogTitle>
-            <DialogDescription>
-              From {update.current_version} to {target}. Paperboat restarts on the machine; open sessions reconnect.
-            </DialogDescription>
           </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            From {update.current_version} to {target}. Open sessions reconnect.
+          </p>
           {approve.isError && (
             <p className="text-sm text-destructive">
               <ErrorMessage error={approve.error} />

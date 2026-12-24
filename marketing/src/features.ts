@@ -75,7 +75,7 @@ export const features: Feature[] = [
     slug: "self-hosting",
     icon: "hard-drives",
     name: "Self-hosting",
-    line: "Run your own region. Its traffic never counts on your plan.",
+    line: "Run all of Paperboat yourself, or only your own region.",
     command: "pbh status",
     group: "Put things online",
   },

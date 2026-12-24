@@ -57,7 +57,7 @@ function Frame({ id, name, children }: { id: string; name?: string; children: Re
         )}
         <Crumb>Requests</Crumb>
       </PageHeader>
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-4 md:px-8 md:py-6">{children}</main>
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-4 md:px-8 md:py-6">{children}</main>
     </>
   )
 }

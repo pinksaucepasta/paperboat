@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -475,16 +474,6 @@ func TestResourceServicePublicTCPDomainUsesDNSWithoutHTTPTLS(t *testing.T) {
 	}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("managed HTTP certificate on TCP route error = %v", err)
 	}
-}
-
-func resourceLog(sequence int64, message, correlation string, leased bool) dbsqlc.TunnelLogEntry {
-	entry := dbsqlc.TunnelLogEntry{ID: fmt.Sprintf("log_%d", sequence), AccountID: "acct_1", Level: "info", Component: "control", Code: "route_updated", Message: message, Metadata: []byte(`{"attempt":2,"nested":{"state":"ready"}}`), CorrelationID: correlation, OccurredAt: testNow, CursorSequence: sql.NullInt64{Int64: sequence, Valid: true}}
-	if leased {
-		entry.TunnelID = sql.NullString{String: "pre_1", Valid: true}
-	} else {
-		entry.TunnelID = sql.NullString{String: "tun_1", Valid: true}
-	}
-	return entry
 }
 
 func TestResourceServiceLogsAreBoundedResumableAndRedacted(t *testing.T) {
