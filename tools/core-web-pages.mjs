@@ -46,7 +46,8 @@ async function read(page, app) {
   const text = await page.locator("body").innerText()
   const path = new URL(page.url()).pathname
   const word = text.match(hosted)
-  if (word) findings.push(`${app} ${path}: shows "${word[0]}", which is the hosted service's`)
+  // A page asked for by its address that this server lacks says so; its own title may name it.
+  if (word && !text.includes("This server does not have this")) findings.push(`${app} ${path}: shows "${word[0]}", which is the hosted service's`)
   if (/Something went wrong|Application error|This page could not be found/i.test(text)) findings.push(`${app} ${path}: shows an error page`)
   return text
 }
@@ -69,7 +70,7 @@ try {
   watch(console_, "console")
   await admin.goto(ADMIN + "/")
   await read(admin, "admin")
-  const links = await admin.locator("nav a[href^='/']").evaluateAll((as) => as.map((a) => a.getAttribute("href")))
+  const links = await admin.locator("[data-slot^=sidebar] a[href^='/']").evaluateAll((as) => as.map((a) => a.getAttribute("href")))
   const pages = [...new Set(links)]
   if (pages.length < 6) findings.push(`admin: only ${pages.length} pages in the menu (signed in?) at ${admin.url()}`)
   for (const path of pages) {
