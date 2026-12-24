@@ -26,9 +26,11 @@ const claimLease = 3 * time.Minute
 // flow rows after its flow cursor. Each successful send moves its own cursor;
 // failure retries with exponential backoff up to business.audit_stream_max_backoff and, after
 // business.audit_stream_alert_after of failures, emails the team's owners and admins once.
+// A team that is unpaid, suspended or deleted gets nothing; its cursors stay, so what it missed is sent once it is
+// paid or active again.
 func (s *Service) Deliver(ctx context.Context) error {
 	rows, err := s.db.SQL().QueryContext(ctx, `UPDATE paperboat.audit_stream_destinations d SET next_attempt_at=now()+make_interval(secs=>$1)
- FROM (SELECT team_id,kind FROM paperboat.audit_stream_destinations WHERE next_attempt_at<=now() ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED) due
+ FROM (SELECT team_id,kind FROM paperboat.audit_stream_destinations WHERE next_attempt_at<=now() AND paperboat.team_paid_entitled(team_id) ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED) due
  WHERE d.team_id=due.team_id AND d.kind=due.kind RETURNING d.team_id,d.kind`, claimLease.Seconds())
 	if err != nil {
 		return err
