@@ -110,10 +110,11 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		if err != nil {
 			return err
 		}
-		cfg.ServerURL, err = config.NormalizeServerURL(c.String("server"))
+		server, err := config.NormalizeServerURL(c.String("server"))
 		if err != nil {
 			return err
 		}
+		cfg.SetServer(server)
 		if err := cfg.Save(); err != nil {
 			return err
 		}

@@ -139,7 +139,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	if err != nil {
 		return invocationError(err)
 	}
-	cfg.ServerURL = issuer
+	cfg.SetServer(issuer)
 	deps := authDependenciesOf(c.Context)
 	belongsTo, err := otherServer(issuer)
 	if err != nil {
