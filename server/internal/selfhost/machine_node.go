@@ -177,16 +177,27 @@ func machineInstallations(ctx context.Context, tx *sql.Tx, key []byte) (ids []st
 }
 
 // RemoveMachine removes machine id and its node in one step. A claim of the node that is under way finds neither afterwards.
-func (s *Service) RemoveMachine(ctx context.Context, operator, id string) (returnErr error) {
+func (s *Service) RemoveMachine(ctx context.Context, operator, id string) error {
+	if _, err := s.authorizeScope(ctx, operator, Scope{Kind: "global"}, true, true); err != nil {
+		return err
+	}
+	return s.removeMachine(ctx, operator, id)
+}
+
+// RemoveReplacedServer removes the machine that ran the server and is gone, with its node: another one, which proved that it is the
+// server's machine now, takes its place.
+func (s *Service) RemoveReplacedServer(ctx context.Context, id string) error {
+	return s.removeMachine(ctx, "", id)
+}
+
+// removeMachine is for an operator who may, or without one for the server's own machine.
+func (s *Service) removeMachine(ctx context.Context, operator, id string) (returnErr error) {
 	tx, err := s.database.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("remove_machine", returnErr, tx.Rollback()) }()
 	scope := Scope{Kind: "global"}
-	if _, err = s.authorizeScope(ctx, operator, scope, true, true); err != nil {
-		return err
-	}
 	if err = lockScope(ctx, tx, scope); err != nil {
 		return err
 	}
@@ -199,7 +210,7 @@ func (s *Service) RemoveMachine(ctx context.Context, operator, id string) (retur
 		return ErrMachineNotFound
 	case err != nil:
 		return err
-	case server:
+	case server && operator != "":
 		return ErrMachineRunsServer
 	}
 	if len(key) == ed25519.PublicKeySize {
@@ -216,7 +227,11 @@ func (s *Service) RemoveMachine(ctx context.Context, operator, id string) (retur
 	if err = oneRow(tx.ExecContext(ctx, `DELETE FROM paperboat.installation_machines WHERE machine_id=$1`, id)); err != nil {
 		return err
 	}
-	if err = audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: operator, ActorType: audit.ActorAdmin, EventType: "main_server.removed", ResourceType: "main_server", ResourceID: id, TargetName: name}); err != nil {
+	actor := audit.ActorAdmin
+	if operator == "" {
+		actor = audit.ActorSystem
+	}
+	if err = audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: operator, ActorType: actor, EventType: "main_server.removed", ResourceType: "main_server", ResourceID: id, TargetName: name}); err != nil {
 		return err
 	}
 	return portTaken(tx.Commit())

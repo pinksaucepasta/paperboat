@@ -142,6 +142,31 @@ func onlyHere(ctx context.Context, tx *db.Tx, parts []string) error {
 	return nil
 }
 
+// removeReplacedServer takes away the machine that ran the server when machine joins in its place, as after a restore. Its node would
+// stay listed, and hold the address when that is the same one.
+func (m *Machines) removeReplacedServer(ctx context.Context, machine, text string) error {
+	server := string(installation.Server)
+	code, err := m.code(ctx, m.Store.Pool(), text)
+	if err != nil {
+		return err
+	}
+	if code.operator != "" || code.user != "" || !slices.Contains(code.parts, server) {
+		return nil
+	}
+	var gone string
+	err = m.Store.Pool().QueryRow(ctx, `SELECT machine_id FROM paperboat.installation_machines WHERE machine_id<>$1 AND $2=ANY(parts)`, machine, server).Scan(&gone)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err = m.Nodes.RemoveReplacedServer(ctx, gone); errors.Is(err, selfhost.ErrMachineNotFound) {
+		return nil // the same request, sent again
+	}
+	return err
+}
+
 // takeOver takes parts that have one place from the machines that had them; a machine that has nothing left is gone.
 func takeOver(ctx context.Context, tx *db.Tx, machine string, parts []string) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM paperboat.installation_machines WHERE machine_id<>$1 AND parts <@ $2::text[]`, machine, single(parts)); err != nil {
@@ -207,6 +232,9 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		return Joined{}, installation.ErrSignature
 	}
 	if err := installation.Verify(r, body, key, m.Now()); err != nil { // it holds the key it brings
+		return Joined{}, err
+	}
+	if err := m.removeReplacedServer(ctx, id, in.Code); err != nil {
 		return Joined{}, err
 	}
 	out := Joined{MachineID: id}
