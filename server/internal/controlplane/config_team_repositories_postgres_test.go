@@ -267,7 +267,7 @@ func TestTeamConfigRepositoryFromConnectingToRemoving(t *testing.T) {
 
 	// Connections that ended take no place; live ones do.
 	exec(`INSERT INTO paperboat.team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by,ended_at)
- SELECT $1,'full-'||g,77,'acme/full',$3,'main',$2,now() FROM generate_series(1,$4::int) g`, team, owner, url, maxTeamConfigRepositories)
+ SELECT $1,(1000000+g)::text,77,'acme/full',$3,'main',$2,now() FROM generate_series(1,$4::int) g`, team, owner, url, maxTeamConfigRepositories)
 	if err := service.ConnectTeamRepository(ctx, owner, team, "4343"); err != nil {
 		t.Fatalf("connecting beside ended connections: %v", err)
 	}
