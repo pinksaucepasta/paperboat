@@ -182,7 +182,7 @@ function Plan({
         )}
       </Row>
       {failed ? (
-        <div className="flex items-center justify-between gap-6 border-b border-divider py-3 text-sm">
+        <div className="flex items-center justify-between gap-6 border-b border-divider py-2.5 text-sm">
           <span className="text-destructive">
             {benefits && time.now && Date.parse(benefits) > time.now
               ? `Payment failed. Paid features stay until ${time.date(benefits, "date")}.`
