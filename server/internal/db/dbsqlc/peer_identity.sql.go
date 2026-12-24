@@ -92,60 +92,6 @@ func (q *Queries) CreateAccountE2EERoot(ctx context.Context, arg CreateAccountE2
 	return i, err
 }
 
-const createCLIPeerEndpointEnrollmentRequest = `-- name: CreateCLIPeerEndpointEnrollmentRequest :one
-INSERT INTO peer_endpoint_enrollment_requests
-  (id, operation_key, request_hash, user_id, endpoint_id, generation,
-   quic_public_key, role, created_at, expires_at)
-VALUES
-  ($1, $2, $3, $4,
-   $5, $6, $7, 'cli', $8, $9)
-ON CONFLICT DO NOTHING
-RETURNING id, operation_key, request_hash, user_id, endpoint_id, generation, role, quic_public_key, state, certificate_fingerprint, created_at, expires_at, fulfilled_at
-`
-
-type CreateCLIPeerEndpointEnrollmentRequestParams struct {
-	ID            string
-	OperationKey  string
-	RequestHash   []byte
-	UserID        string
-	EndpointID    string
-	Generation    int64
-	QuicPublicKey []byte
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
-}
-
-func (q *Queries) CreateCLIPeerEndpointEnrollmentRequest(ctx context.Context, arg CreateCLIPeerEndpointEnrollmentRequestParams) (PeerEndpointEnrollmentRequest, error) {
-	row := q.db.QueryRow(ctx, createCLIPeerEndpointEnrollmentRequest,
-		arg.ID,
-		arg.OperationKey,
-		arg.RequestHash,
-		arg.UserID,
-		arg.EndpointID,
-		arg.Generation,
-		arg.QuicPublicKey,
-		arg.CreatedAt,
-		arg.ExpiresAt,
-	)
-	var i PeerEndpointEnrollmentRequest
-	err := row.Scan(
-		&i.ID,
-		&i.OperationKey,
-		&i.RequestHash,
-		&i.UserID,
-		&i.EndpointID,
-		&i.Generation,
-		&i.Role,
-		&i.QuicPublicKey,
-		&i.State,
-		&i.CertificateFingerprint,
-		&i.CreatedAt,
-		&i.ExpiresAt,
-		&i.FulfilledAt,
-	)
-	return i, err
-}
-
 const createPeerEndpointCertificate = `-- name: CreatePeerEndpointCertificate :one
 INSERT INTO peer_endpoint_certificates
   (fingerprint, user_id, key_id, endpoint_id, role, generation, serial, certificate,
@@ -1004,69 +950,6 @@ func (q *Queries) ListPendingPeerEndpointEnrollmentRequests(ctx context.Context,
 		return nil, err
 	}
 	return items, nil
-}
-
-const renewExpiredCLIPeerEndpointEnrollmentRequest = `-- name: RenewExpiredCLIPeerEndpointEnrollmentRequest :one
-UPDATE peer_endpoint_enrollment_requests request
-SET state = 'pending', created_at = $1, expires_at = $2,
-    quic_public_key = $3,
-    fulfilled_at = NULL, certificate_fingerprint = NULL
-WHERE request.operation_key = $4
-  AND request.request_hash = $5
-  AND request.user_id = $6
-  AND request.endpoint_id = $7
-  AND request.generation = $8
-  AND request.role = 'cli' AND request.state = 'expired'
-  AND NOT EXISTS (
-    SELECT 1 FROM peer_endpoint_enrollment_requests pending
-    WHERE pending.user_id = request.user_id
-      AND pending.endpoint_id = request.endpoint_id
-      AND pending.generation = request.generation
-      AND pending.state = 'pending'
-      AND pending.operation_key <> request.operation_key
-  )
-RETURNING id, operation_key, request_hash, user_id, endpoint_id, generation, role, quic_public_key, state, certificate_fingerprint, created_at, expires_at, fulfilled_at
-`
-
-type RenewExpiredCLIPeerEndpointEnrollmentRequestParams struct {
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
-	QuicPublicKey []byte
-	OperationKey  string
-	RequestHash   []byte
-	UserID        string
-	EndpointID    string
-	Generation    int64
-}
-
-func (q *Queries) RenewExpiredCLIPeerEndpointEnrollmentRequest(ctx context.Context, arg RenewExpiredCLIPeerEndpointEnrollmentRequestParams) (PeerEndpointEnrollmentRequest, error) {
-	row := q.db.QueryRow(ctx, renewExpiredCLIPeerEndpointEnrollmentRequest,
-		arg.CreatedAt,
-		arg.ExpiresAt,
-		arg.QuicPublicKey,
-		arg.OperationKey,
-		arg.RequestHash,
-		arg.UserID,
-		arg.EndpointID,
-		arg.Generation,
-	)
-	var i PeerEndpointEnrollmentRequest
-	err := row.Scan(
-		&i.ID,
-		&i.OperationKey,
-		&i.RequestHash,
-		&i.UserID,
-		&i.EndpointID,
-		&i.Generation,
-		&i.Role,
-		&i.QuicPublicKey,
-		&i.State,
-		&i.CertificateFingerprint,
-		&i.CreatedAt,
-		&i.ExpiresAt,
-		&i.FulfilledAt,
-	)
-	return i, err
 }
 
 const renewExpiredPeerEndpointEnrollmentRequest = `-- name: RenewExpiredPeerEndpointEnrollmentRequest :one

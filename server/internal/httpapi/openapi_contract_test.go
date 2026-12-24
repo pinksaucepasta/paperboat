@@ -749,7 +749,6 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/github/repositories":                                               {"get"},
 		"/v1/github/oauth/start":                                                {"post"},
 		"/v1/github/oauth/callback":                                             {"get", "post"},
-		"/v1/github/config-repositories/provision":                              {"post"},
 		"/v1/machines":                                                          {"get"},
 		"/v1/machines/setup":                                                    {"post"},
 		"/v1/machine-enrollments":                                               {"post"},

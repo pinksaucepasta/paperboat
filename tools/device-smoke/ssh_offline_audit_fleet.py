@@ -33,7 +33,7 @@ RESOLVE = ("import socket,sys\n"
 
 def discovery_hosts(target):
     shown = json.loads(target.pb('config', 'show', '--json').text)
-    api = urlparse(shown.get('data', shown)['server_url']).hostname
+    api = urlparse(shown.get('data', shown)['server']).hostname
     body = target.sh('curl -fsS -m 10 https://%s/v1/client-configuration' % api).text
     data = json.loads(body).get('data', {})
     found = {api.lower().rstrip('.')}
