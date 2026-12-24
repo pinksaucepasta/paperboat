@@ -139,7 +139,7 @@ on sftp /usr/sbin/sshd
 full=$(backups)
 on a pbh database check >"$work/out" 2>&1 || { cat "$work/out" >&2; fail "check after a drop"; }
 grep -q 'making a new full backup' "$work/out" || fail "no full backup after dropped changes: $(cat "$work/out")"
-[ "$(backups)" -gt "$full" ] || fail "the full backup is missing"
+[ "$(backups)" -gt "$full" ] || fail "the full backup is missing: $(cat "$work/out")"
 full=$(backups)
 on a pbh database check >"$work/out" 2>&1
 [ "$(backups)" = "$full" ] || fail "a second full backup for the same drop"
