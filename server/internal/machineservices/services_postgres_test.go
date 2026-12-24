@@ -590,11 +590,11 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	if w := f.get(cam.ID).Wake; w == nil || w.State != wire.WakeWaiting || !w.RequestedAt.Equal(woken.RequestedAt) {
 		t.Fatalf("waking %+v", w)
 	}
-	report := wire.WakeReport{ServiceID: cam.ID, RequestedAt: woken.RequestedAt, Answered: true}
-	if e = f.s.RecordWake(f.ctx, f.machine+"-other", report); !errors.Is(e, machineservices.ErrNotRequested) {
+	outcome := wire.WakeReport{ServiceID: cam.ID, RequestedAt: woken.RequestedAt, Answered: true}
+	if e = f.s.RecordWake(f.ctx, f.machine+"-other", outcome); !errors.Is(e, machineservices.ErrNotRequested) {
 		t.Fatalf("wake result from another machine: %v", e)
 	}
-	if e = f.s.RecordWake(f.ctx, f.machine, report); e != nil {
+	if e = f.s.RecordWake(f.ctx, f.machine, outcome); e != nil {
 		t.Fatal(e)
 	}
 	if w := f.get(cam.ID).Wake; w == nil || w.State != wire.WakeOn {
