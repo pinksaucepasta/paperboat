@@ -447,6 +447,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		}
 
 		now := r.now().UTC()
+		if err := takeExpiredNameTx(ctx, tx, input.AccountID, nullableString(ws.TeamID), input.Name, now); err != nil {
+			return err
+		}
 		tunnel, err := queries.CreateTunnel(ctx, dbsqlc.CreateTunnelParams{
 			ID: input.TunnelID, AccountID: input.AccountID, OwnerTeamID: nullableString(ws.TeamID), Name: input.Name,
 			DesiredState: DesiredActive, AccessMode: input.AccessMode,
@@ -598,6 +601,11 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		changed := patchChanges(current, input) || moveAddress
 		now := r.now().UTC()
 		if changed {
+			if input.Name != nil && *input.Name != current.Name {
+				if err := takeExpiredNameTx(ctx, tx, current.AccountID, current.OwnerTeamID, *input.Name, now); err != nil {
+					return err
+				}
+			}
 			updated, updateErr := updateTunnelFields(ctx, tx, input, now)
 			if updateErr != nil {
 				return updateErr
