@@ -27,10 +27,10 @@ const what: Record<string, string> = {
 }
 const spans: Record<string, number> = { day: 1, week: 7, month: 30 }
 
-/** A day picked in the viewer's zone as a time; `end` is the end of that day. */
-const dayTime = (day: string, end = false) => {
-  const at = Date.parse(`${day}T00:00`)
-  return Number.isNaN(at) ? "" : new Date(at + (end ? 86_400_000 : 0)).toISOString()
+/** A time picked in the viewer's zone as the server takes it; `end` includes the picked minute. */
+const pickedTime = (picked: string, end = false) => {
+  const at = Date.parse(picked)
+  return Number.isNaN(at) ? "" : new Date(at + (end ? 60_000 : 0)).toISOString()
 }
 
 export default function AuditPage() {
@@ -51,15 +51,15 @@ export default function AuditPage() {
     actor: who === "staff" ? "" : who,
     action,
     result,
-    since: when === "custom" ? dayTime(from) : when && hour ? new Date(hour - spans[when] * 86_400_000).toISOString() : "",
-    until: when === "custom" ? dayTime(to, true) : "",
+    since: when === "custom" ? pickedTime(from) : when && hour ? new Date(hour - spans[when] * 86_400_000).toISOString() : "",
+    until: when === "custom" ? pickedTime(to, true) : "",
   }
   const exported = (format: string) => `/api/v1/admin/audit/export?${new URLSearchParams(Object.entries({ ...filters, format }).filter(([, value]) => value))}`
   return (
     <Page title="Audit log">
       <div className="flex flex-col gap-3">
         <ListToolbar
-          search={{ value: typed, onChange: setTyped, placeholder: "Search by person, team, machine or address" }}
+          search={{ value: typed, onChange: setTyped, placeholder: "Search by person, machine, address, event or request ID" }}
           filters={[
             {
               key: "who",
@@ -75,12 +75,12 @@ export default function AuditPage() {
               label: "When",
               value: when || undefined,
               onChange: (v) => setWhen(v ?? ""),
-              options: { day: "Last 24 hours", week: "Last 7 days", month: "Last 30 days", custom: "Pick days" },
+              options: { day: "Last 24 hours", week: "Last 7 days", month: "Last 30 days", custom: "Pick times" },
               extra: when === "custom" && (
                 <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <Input type="date" aria-label="First day" className="h-8 w-36" value={from} onChange={(e) => setFrom(e.target.value)} />
+                  <Input type="datetime-local" aria-label="From" className="h-8 w-52" value={from} onChange={(e) => setFrom(e.target.value)} />
                   to
-                  <Input type="date" aria-label="Last day" className="h-8 w-36" value={to} onChange={(e) => setTo(e.target.value)} />
+                  <Input type="datetime-local" aria-label="To" className="h-8 w-52" value={to} onChange={(e) => setTo(e.target.value)} />
                 </span>
               ),
             },

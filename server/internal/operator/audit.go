@@ -28,8 +28,9 @@ const recordOpened = "customer_record.opened"
 var auditFilters = []string{"by", "actor", "action", "about", "result", "since", "until"}
 
 // auditRead selects events of every workspace. by=staff keeps what operators did; actor is an account, operator, token or
-// e-mail; action is a comma list of event types or the word before their dot; about is an account, team, machine or
-// anything else an event names, by its id, address, e-mail or name, and what an account did itself.
+// e-mail; action is a comma list of event types or the word before their dot; about is a request id, an exact event
+// type, or an account, team, machine or anything else an event names, by its id, address, e-mail or name, and what an
+// account did itself.
 func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, err error) {
 	f, err := parseFilter(target, auditFilters...)
 	if err != nil || !oneOf(f["by"], "staff") || !oneOf(f["result"], audit.ResultSuccess, audit.ResultDenied, audit.ResultFailed) {
@@ -54,8 +55,15 @@ func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, 
 		}
 		read.Filter(`(actor_user_id=? OR actor_token_id=?)`, actor, func(e *audit.Head) bool { return e.ActorUserID == actor || e.ActorTokenID == actor }, audit.Term(audit.TermActor, actor))
 	}
-	if f["about"] != "" {
-		ids, err := auditSubjects(ctx, tx, f["about"])
+	// The search box takes a request's id, an event's exact name, or what the events are about.
+	switch about := f["about"]; {
+	case about == "":
+	case strings.HasPrefix(about, "request_"):
+		read.OfRequest(about)
+	case slices.Contains(audit.TypesUnder(about), about):
+		read.Filter(`event_type=?`, about, func(e *audit.Head) bool { return e.EventType == about }, audit.Term(audit.TermType, about))
+	default:
+		ids, err := auditSubjects(ctx, tx, about)
 		if err != nil {
 			return read, err
 		}
@@ -79,7 +87,7 @@ func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, 
 			types, terms = append(types, under...), append(terms, audit.Term(audit.TermType, a))
 		}
 		read.Filter(`event_type=ANY(?::text[])`, types, func(e *audit.Head) bool { return slices.Contains(types, e.EventType) }, terms...)
-	} else {
+	} else if f["about"] != recordOpened {
 		read.Filter(`event_type<>?`, recordOpened, func(e *audit.Head) bool { return e.EventType != recordOpened })
 	}
 	if f["result"] != "" {

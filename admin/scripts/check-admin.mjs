@@ -333,6 +333,17 @@ try {
     await dialog().getByText("Block 198.51.100.77").waitFor()
     expect((await confirm("Block", { reason: REASON }))[0].body.cidr === "198.51.100.77", "the wrong address")
   })
+  await step("audit log: an entry shows its request ID, and the search and the times reach the server", async () => {
+    await open("/audit")
+    await p.getByRole("button", { name: /Sent phishing mail|banned/i }).first().click()
+    await dialog().getByText("Request ID").waitFor()
+    await shot("audit-event")
+    await p.keyboard.press("Escape")
+    await open("/audit?q=user.banned&when=custom&from=2026-01-01T09:30&to=2030-01-01T17:45")
+    await p.getByLabel("From", { exact: true }).waitFor()
+    expect((await p.getByLabel("From", { exact: true }).inputValue()) === "2026-01-01T09:30", "the time of day is not kept")
+    await shot("audit-times")
+  })
   await step("regions: a node goes out of service, and is removed after its own ID is typed", async () => {
     await open("/regions")
     await row("Europe").click()
