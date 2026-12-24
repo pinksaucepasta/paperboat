@@ -166,11 +166,11 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
         <ListTable>
           <colgroup>
             <col />
-            <col className="hidden w-[30%] lg:table-column" />
+            <col className="hidden w-[24%] lg:table-column" />
             <col className="hidden w-24 xl:table-column" />
-            <col className="hidden w-36 xl:table-column" />
-            <col className="hidden w-44 min-[1400px]:table-column" />
-            <col className="hidden w-56 sm:table-column" />
+            <col className="hidden w-28 xl:table-column" />
+            <col className="hidden w-36 min-[1400px]:table-column" />
+            <col className="hidden w-52 sm:table-column" />
             <col className="w-14" />
           </colgroup>
           <ListHead>
@@ -316,7 +316,7 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
               <CopyText value={hostOf(address)} title={hostOf(address)} className="font-mono text-xs text-muted-foreground" />
             )}
           </td>
-          <td className="hidden xl:table-cell">{type}</td>
+          <td className="hidden whitespace-nowrap xl:table-cell">{type}</td>
           <td className="hidden xl:table-cell">
             {machineName !== undefined ? (
               <span className="block truncate">{machineName}</span>

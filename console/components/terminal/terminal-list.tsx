@@ -204,8 +204,8 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
         <col />
         {!scope && <col className="hidden w-[16%] md:table-column" />}
         {running && <col className="hidden w-[18%] xl:table-column" />}
-        <col className="hidden w-[24%] lg:table-column" />
-        <col className="hidden w-60 sm:table-column" />
+        <col className="hidden w-[20%] lg:table-column" />
+        <col className="hidden w-52 sm:table-column" />
         <col className="w-12" />
       </colgroup>
       <ListHead>

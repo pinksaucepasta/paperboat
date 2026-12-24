@@ -144,11 +144,11 @@ export function MachineTable() {
           <colgroup>
             <col />
             {recipeTab && <col className="hidden w-[16%] md:table-column" />}
-            <col className="hidden w-[36%] md:table-column xl:w-[24%]" />
-            <col className="hidden w-44 min-[1400px]:table-column" />
-            <col className="hidden w-[16%] xl:table-column" />
-            <col className="hidden w-30 lg:table-column" />
+            <col className="hidden w-[36%] md:table-column xl:w-60" />
             <col className="hidden w-40 min-[1400px]:table-column" />
+            <col className="hidden w-36 xl:table-column" />
+            <col className="hidden w-28 lg:table-column" />
+            <col className="hidden w-36 min-[1400px]:table-column" />
             <col className="w-20" />
           </colgroup>
           <ListHead>
