@@ -4,8 +4,9 @@ import { queryOptions } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
-import { inboxDownload } from "@/lib/inbox-download"
+import { pipedInboxFile } from "@/lib/inbox-download"
 import { inboxBasename, uploadToInbox } from "@/lib/terminal/inbox-upload"
+import type { InboxSend } from "@/lib/terminal/browser-terminal-wasm"
 import { clean } from "@/lib/terminal/details"
 import { machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 import { resourceId, type OperationOrResource, type Preview } from "@/lib/tunnels"
@@ -188,20 +189,89 @@ export const sendInboxFileToPhone = (machineId: string, fileId: string, appId: s
     { app_id: appId },
   )
 
-/** An Inbox file read into this browser, to send on to another machine; `discard` it once it is sent. */
-export function readInboxFile(machine: { id: string; alias: string }, workspace: string, file: InboxFile) {
-  const download = inboxDownload({ machineId: machine.id, workspace, file }, () => undefined)
+/** Why the machine's own pb send did not arrive, by its error code. */
+function inboxSendFailure(code: string | undefined, from: string, to: string) {
+  switch (code) {
+    case "machine_offline":
+      return `${to} is offline. Try again when it is back.`
+    case "destination_storage_full":
+    case "destination_cannot_store":
+      return `${to} has no room for this file.`
+    case "destination_file_system_limit":
+    case "file_transfer_limit_exceeded":
+      return `This file is too large to send to ${to}.`
+    case "destination_busy":
+      return `${to} is receiving too many files. Try again in a moment.`
+    default:
+      return `${from} couldn’t send the file. Run pb send there to see why.`
+  }
+}
+
+/** Who carries the file, once it is known: the machine that holds it, or this page. */
+export type InboxSendUpdate = { by?: "machine" | "page"; fraction: number }
+
+/**
+ * Sends an Inbox file to another machine. The machine that holds it does so itself, as pb send there, and finishes even
+ * when the page closes. When it answers that it isn't signed in as this person, before anything was sent, the page
+ * carries the file instead: read from the one machine while it is uploaded to the other, with this person's own rights.
+ * A send that has started never changes its way.
+ */
+export function sendInboxFile(
+  from: { id: string; alias: string },
+  workspace: string,
+  file: InboxFile,
+  to: { id: string; label: string },
+  onUpdate: (update: InboxSendUpdate) => void,
+  steps = {
+    request: machines.request,
+    piped: pipedInboxFile,
+    upload: uploadToInbox,
+    wait: (ms: number): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, ms)),
+  },
+): { done: Promise<void>; cancel: () => void } {
+  let canceled = false
+  let cancelUpload = () => undefined as void
+  const run = async () => {
+    const ask = { action: "inbox-send" as const, send_id: crypto.randomUUID(), file_id: file.id, machine_id: to.id }
+    let answer = await steps.request<InboxSend>(from.id, workspace, ask)
+    for (let lost = 0; answer.state === "starting" || answer.state === "sending"; ) {
+      if (canceled) return
+      const { state, sent, size } = answer
+      onUpdate({ by: state === "sending" ? "machine" : undefined, fraction: size ? sent / size : 0 })
+      await steps.wait(state === "sending" ? 1000 : 300)
+      try {
+        answer = await steps.request<InboxSend>(from.id, workspace, { ...ask, poll: true })
+        lost = 0
+      } catch {
+        if (++lost > 10) throw new Error(`The connection to ${from.alias} was lost. It may still be sending; look in ${to.label}’s Inbox.`)
+      }
+    }
+    if (canceled) return
+    if (answer.state === "failed") throw new Error(inboxSendFailure(answer.error, from.alias, to.label))
+    if (answer.state !== "not_signed_in") return
+
+    onUpdate({ by: "page", fraction: 0 })
+    const { etag, sha256, size } = answer
+    const source = steps.piped({ machineId: from.id, workspace, file: { ...file, size }, etag, sha256 })
+    const upload = steps.upload(to, workspace, [source], ({ transferredBytes, totalBytes }) =>
+      onUpdate({ by: "page", fraction: totalBytes ? transferredBytes / totalBytes : 0 }),
+    )
+    cancelUpload = upload.cancel
+    try {
+      await upload.done
+    } catch (error) {
+      if (source.failure()) throw new Error(`${file.name} couldn’t be read from ${from.alias}. Check that it is online, then try again.`)
+      throw error
+    } finally {
+      source.cancel()
+    }
+  }
   return {
-    file: download.run().then(
-      ({ blob }) => new File([blob], file.name),
-      (error: Error) => {
-        throw error.name === "AbortError"
-          ? new Error("Canceled.")
-          : new Error(`${file.name} couldn’t be read from ${machine.alias}. Check that it is online, then try again.`)
-      },
-    ),
-    cancel: download.cancel,
-    discard: download.discard,
+    done: run(),
+    cancel: () => {
+      canceled = true
+      cancelUpload()
+    },
   }
 }
 
