@@ -154,6 +154,11 @@ func linkAccessCommand() *cobra.Command {
 			if len(add)+len(remove) > 0 && !access.web {
 				return localArgumentError("only a web tunnel has a list of people")
 			}
+			if len(add) > 0 && mode == "private" && access.AccessMode == "team" {
+				if err := access.askAsPrivate(command); err != nil {
+					return err
+				}
+			}
 			if len(add)+len(remove) > 0 && access.refused != nil {
 				return access.refused // before anything changes
 			}
@@ -246,6 +251,20 @@ func (a *linkAccess) readPeople(ctx context.Context, client *api.Client) error {
 	}
 	a.setPolicy(policy)
 	return nil
+}
+
+// askAsPrivate asks for the list of a team link, which is read only once the link is private: a refusal comes before it
+// closes.
+func (a *linkAccess) askAsPrivate(command *cobra.Command) error {
+	client, err := tunnelDependenciesOf(command.Context()).client(command)
+	if err != nil {
+		return err
+	}
+	private := *a
+	private.AccessMode = "private"
+	err = private.readPeople(command.Context(), client)
+	a.refused = private.refused
+	return err
 }
 
 func (a *linkAccess) setPolicy(policy api.ViewerPolicy) {

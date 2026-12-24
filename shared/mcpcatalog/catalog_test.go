@@ -413,10 +413,11 @@ func TestAccessGetSaysWhomAPrivateLinkLetsIn(t *testing.T) {
 
 // An API token may close a link, not see or change who is on its list.
 func TestAccessWithAnAPITokenClosesButSeesNoPeople(t *testing.T) {
-	f := linkAPI("public", row{})
-	f.answers["GET /browser-access/policies/tunnel/tunnel_1"] = func(Request) (any, error) {
+	needsPerson := func(Request) (any, error) {
 		return nil, &Error{Status: http.StatusForbidden, Code: "viewer_policy_needs_person", Message: "Only a signed-in person can see it."}
 	}
+	f := linkAPI("public", row{})
+	f.answers["GET /browser-access/policies/tunnel/tunnel_1"] = needsPerson
 	list := f.answers["GET /tunnels"]
 	f.answers["GET /tunnels"] = func(r Request) (any, error) {
 		page, err := list(r)
@@ -431,6 +432,11 @@ func TestAccessWithAnAPITokenClosesButSeesNoPeople(t *testing.T) {
 	}
 	if _, err := run(t, f, "access_set", `{"link":"web","access":"private"}`); err != nil || len(f.writes()) != 1 {
 		t.Errorf("closing: %v, wrote %v", err, f.writes())
+	}
+	team := linkAPI("team", row{})
+	team.answers["GET /browser-access/policies/tunnel/tunnel_1"] = needsPerson
+	if _, err := run(t, team, "access_set", `{"link":"web","access":"private","add_people":["a@example.test"]}`); err == nil || !strings.Contains(err.Error(), "signed-in person") || len(team.writes()) != 0 {
+		t.Errorf("adding people to a team link: %v, wrote %v", err, team.writes())
 	}
 }
 
