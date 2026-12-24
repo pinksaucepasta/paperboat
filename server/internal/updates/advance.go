@@ -29,6 +29,16 @@ const (
 // Tick takes the running update one step further. One leading server calls it every few seconds; what it did is in the database,
 // so another one goes on where it stopped.
 func (s *Service) Tick(ctx context.Context) error {
+	// Nearly every tick has nothing to do: one read, no lock. Only a running update, or the newest one that left a machine out
+	// (returned), needs more.
+	var work bool
+	if err := s.Store.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_updates WHERE state='running') OR EXISTS(
+ SELECT 1 FROM paperboat.installation_update_steps WHERE state='skipped' AND run_id=(SELECT run_id FROM paperboat.installation_updates ORDER BY started_at DESC,run_id LIMIT 1))`).Scan(&work); err != nil {
+		return err
+	}
+	if !work {
+		return s.scheduled(ctx)
+	}
 	answers, err := s.ask(ctx)
 	if err != nil {
 		return err
