@@ -493,7 +493,11 @@ sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key
 all_open
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"
 [ "$(sudo sha256sum "$state/server/data/session_keys")" = "$made" ] || fail "the server's keys are not the old ones"
+began=$SECONDS serving=$(docker ps -qf name=server-)
 pbh apply >"$work/applied" # the settings and the file they name came back
+echo "the apply after the restore took $((SECONDS - began)) s"
+[ $((SECONDS - began)) -lt 120 ] || { cat "$work/applied"; fail "an apply after a restore makes people wait"; }
+[ "$(docker ps -qf name=server-)" = "$serving" ] || { cat "$work/applied"; fail "an apply without a change replaced the restored server"; }
 tail -n 1 "$work/applied" | grep -q "firewall can't be checked from this machine.*10000-59999" || { cat "$work/applied"; fail "the last line does not name the ports to open"; }
 pbh uninstall --remove-data --yes
 sudo test ! -e "$state" || fail "$state is still there"

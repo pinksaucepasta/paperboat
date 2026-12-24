@@ -39,8 +39,8 @@ container)
 inspect)
   n=$(last "$@")
   if [ -e "$st/$n.run" ]; then f="$st/$n.run"; r=true; elif [ -e "$st/$n.stopped" ]; then f="$st/$n.stopped"; r=false; else exit 1; fi
-  read o s < "$f"
-  printf '{"owner":"%s","running":%s,"image_id":"x","spec":"%s"}\n' "$o" "$r" "$s" ;;
+  read o s i < "$f"
+  printf '{"owner":"%s","running":%s,"image_id":"x","image":"%s","spec":"%s"}\n' "$o" "$r" "$i" "$s" ;;
 stop) n=$(last "$@"); [ -e "$st/$n.run" ] && mv "$st/$n.run" "$st/$n.stopped" ;;
 start) n=$(last "$@"); mv "$st/$n.stopped" "$st/$n.run" ;;
 rm) n=$(last "$@"); rm -f "$st/$n.run" "$st/$n.stopped" ;;
@@ -195,6 +195,45 @@ func TestServerUpgradeRollsOutBesideTheServingServerAndMigratesPostDeployLast(t 
 	if _, err := os.Stat(filepath.Join(state, slotContainer(owner, "a")+".run")); !os.IsNotExist(err) {
 		t.Fatal("the previous server still runs")
 	}
+	if file, _ := os.ReadFile(caddyfilePath(dir)); string(file) != caddyfile(c, serverRoute{Serving: serverSlots["b"]}) {
+		t.Fatalf("the proxy does not route every request to the new server:\n%s", file)
+	}
+}
+
+// With the same image only the settings changed: the new server gets everybody as soon as it is ready, and whoever waits for that does
+// not wait for the connections that are still open to the old one. The service ends those.
+func TestASettingsChangeMakesNobodyWait(t *testing.T) {
+	log, state, dir, c := upgradeSetup(t, nil)
+	if err := WriteUpgradeRequest(dir, DefaultUpgrade); err != nil { // minutes, if they counted
+		t.Fatal(err)
+	}
+	owner := installationOwner(dir)
+	old := filepath.Join(state, slotContainer(owner, "a")+".run")
+	if err := os.WriteFile(old, []byte(owner+" old-spec "+c.Images.Server+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var open atomic.Int64
+	open.Store(1)
+	ServerDrainTimeout = time.Hour
+	openConnections = func(string) (int, error) { return int(open.Load()), nil }
+	var errors5xx atomic.Int64
+	fakeSlots(t, &errors5xx)
+	var waited bool
+	serveUntil(t, dir, func(s ServerStatus) bool {
+		if s.State != "ready" {
+			return false
+		}
+		if !waited {
+			waited = true
+			if ServingSlot(dir) != "b" || !fileExists(old) {
+				t.Errorf("ready with slot %s serving, the old server runs: %v", ServingSlot(dir), fileExists(old))
+			}
+			open.Store(0)
+		}
+		return !fileExists(old)
+	})
+	lines := calls(t, log)
+	lineIndex(t, lines, "worker handover", func(l string) bool { return l == "kill --signal=SIGUSR1 "+slotContainer(owner, "a") })
 	if file, _ := os.ReadFile(caddyfilePath(dir)); string(file) != caddyfile(c, serverRoute{Serving: serverSlots["b"]}) {
 		t.Fatalf("the proxy does not route every request to the new server:\n%s", file)
 	}

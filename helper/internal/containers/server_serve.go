@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -87,6 +88,7 @@ type serverRuntime struct {
 	slot     string            // the serving slot
 	web      map[string]string // where the console and the admin panel answer, by role
 	out      io.Writer
+	retiring sync.WaitGroup // the previous server, which ends its open connections beside the new one
 	// restorePoint is when this run's first migration started: the database as it was before it is the point to
 	// restore to (the database host keeps its own point-in-time backups; pbh takes none).
 	restorePoint time.Time
@@ -146,6 +148,8 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 		defer cancel()
 		result = errors.Join(result, stopServerContainers(cleanup, s.owner, true))
 	}()
+	work, stop := context.WithCancel(ctx)
+	defer func() { stop(); s.retiring.Wait() }()
 	if c.Storage {
 		go s.keepStorage(ctx)
 	}
@@ -163,7 +167,7 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 			return err
 		}
 	} else if s.servingSpec(ctx) != s.spec(LiveServerInputs(dir)) {
-		if err := s.upgrade(ctx); err != nil {
+		if err := s.upgrade(work); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}

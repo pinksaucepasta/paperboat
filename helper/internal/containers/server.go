@@ -330,7 +330,7 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 	// so the server trusts loopback and nothing else; this --env comes after the operator's file, so it wins.
 	env = append(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128")
 	// The server's events name the host it runs on (NodeName); inside its container the host name is not its own.
-	if name := NodeName(dir); name != "" {
+	if name := hostLabel(); name != "" {
 		env = append(env, reporting.NodeNameEnv+"="+name)
 	}
 	// The image embeds Paperboat's own error-reporting DSN: a self-hosted server reports nothing unless its owner's

@@ -290,7 +290,8 @@ type containerInfo struct {
 	Owner   string `json:"owner"`
 	Running bool   `json:"running"`
 	ImageID string `json:"image_id"`
-	Spec    string `json:"spec"` // specLabel: the digest of what the container was started with
+	Image   string `json:"image"` // as `docker run` named it
+	Spec    string `json:"spec"`  // specLabel: the digest of what the container was started with
 }
 
 func inspectContainer(ctx context.Context, name string) (containerInfo, bool, error) {
@@ -304,7 +305,7 @@ func inspectContainer(ctx context.Context, name string) (containerInfo, bool, er
 	if strings.TrimSpace(string(list)) == "" {
 		return info, false, nil
 	}
-	b, err := docker(ctx, "inspect", "--format", `{"owner":{{json (index .Config.Labels "`+ownerLabel+`")}},"running":{{json .State.Running}},"image_id":{{json .Image}},"spec":{{json (index .Config.Labels "`+specLabel+`")}}}`, name)
+	b, err := docker(ctx, "inspect", "--format", `{"owner":{{json (index .Config.Labels "`+ownerLabel+`")}},"running":{{json .State.Running}},"image_id":{{json .Image}},"image":{{json .Config.Image}},"spec":{{json (index .Config.Labels "`+specLabel+`")}}}`, name)
 	if err != nil || json.Unmarshal(b, &info) != nil {
 		return info, false, errors.New("inspect runtime container ownership failed")
 	}

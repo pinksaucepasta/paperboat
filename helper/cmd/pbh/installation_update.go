@@ -421,6 +421,7 @@ func startInstallationUpdate(ctx context.Context, dir, target string, shortStop 
 	case err != nil:
 		return false, nil
 	}
+	fmt.Fprintln(out, "The server updates every machine by itself. You can close this; the Updates page of the admin panel shows it too.")
 	said := map[int]string{}
 	for {
 		for i, step := range run.Steps {

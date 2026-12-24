@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // An upgrade rolls a server installation's new files out beside the serving server, on the same database, with no
@@ -30,6 +32,7 @@ import (
 //  4. green at 100%: the new slot serves, the old server hands over its background workers (SIGUSR1), drains its open
 //     connections and stops;
 //  5. only then the post-deployment migrations.
+// With the same image only the settings changed: step 3 is every request at once, and nobody waits for the old server's connections.
 // A red step, an abort request (pbh update --abort) or a stop of the service sends every request back to the old
 // server and stops the new one; only pre-deployment migrations ran, which the old server runs beside. Force skips the
 // steps: the new server takes every request once it is ready.
@@ -124,6 +127,15 @@ var (
 func (s *serverRuntime) upgrade(ctx context.Context) error {
 	req := takeUpgradeRequest(s.dir) // an abort sent before this point counts: WriteUpgradeRequest cleared older ones
 	next, image := otherSlot(s.slot), s.c.Images.Server
+	// What serves decides, not the files: they may name a version that was never watched.
+	serving, _, err := inspectContainer(ctx, slotContainer(s.owner, s.slot))
+	if err != nil {
+		return err
+	}
+	sameImage := serving.Image == image
+	if sameImage {
+		req.Hold, req.Steps = 0, nil
+	}
 	name := slotContainer(s.owner, next)
 	progress := func(detail string) {
 		fmt.Fprintln(s.out, "Upgrade:", detail)
@@ -141,7 +153,7 @@ func (s *serverRuntime) upgrade(ctx context.Context) error {
 		return err
 	}
 	if req.Stop {
-		return s.replace(ctx, next, req.Hold, progress)
+		return s.replace(ctx, next, req.Hold, sameImage, progress)
 	}
 	progress("starting the new server beside the serving one")
 	if err := s.startServer(ctx, next); err != nil {
@@ -163,7 +175,7 @@ func (s *serverRuntime) upgrade(ctx context.Context) error {
 		if share == 100 {
 			route, what = serverRoute{Serving: s.address(next)}, "every request"
 		}
-		progress(fmt.Sprintf("%s on the new server, holding %s", what, req.Hold))
+		progress(what + " on the new server" + holding(req.Hold))
 		err := s.aborted()
 		if err == nil {
 			err = s.route(ctx, route, false)
@@ -175,7 +187,14 @@ func (s *serverRuntime) upgrade(ctx context.Context) error {
 			return errors.Join(fmt.Errorf("%s on the new server: %w; every request went back to the previous server", what, err), s.rollBack(name))
 		}
 	}
-	return s.promote(ctx, next, progress)
+	return s.promote(ctx, next, sameImage, progress)
+}
+
+func holding(d time.Duration) string {
+	if d == 0 {
+		return ""
+	}
+	return ", holding " + d.String()
 }
 
 // stoppedPath marks a serving server that an upgrade stopped before the new one took over (replace). It holds the slot, is written
@@ -184,7 +203,7 @@ func stoppedPath(dir string) string { return filepath.Join(dir, "server", "stopp
 
 // replace is an upgrade without room for two servers: the serving one stops and stays on the machine until the new one was watched.
 // When anything fails it is started again as it was; only pre-deployment migrations ran, which it runs beside.
-func (s *serverRuntime) replace(ctx context.Context, next string, hold time.Duration, progress func(string)) error {
+func (s *serverRuntime) replace(ctx context.Context, next string, hold time.Duration, sameImage bool, progress func(string)) error {
 	name := slotContainer(s.owner, next)
 	progress("stopping the serving server for a moment; there is no room for two")
 	if err := WritePrivateFile(stoppedPath(s.dir), []byte(s.slot+"\n")); err != nil {
@@ -204,13 +223,13 @@ func (s *serverRuntime) replace(ctx context.Context, next string, hold time.Dura
 		err = s.route(ctx, serverRoute{Serving: s.address(next)}, true)
 	}
 	if err == nil {
-		progress("every request on the new server, holding " + hold.String())
+		progress("every request on the new server" + holding(hold))
 		err = s.hold(ctx, next, hold, base, false)
 	}
 	if err != nil {
 		return errors.Join(fmt.Errorf("the new server did not work: %w; the previous one was started again", err), s.rollBack(name))
 	}
-	return s.promote(ctx, next, progress)
+	return s.promote(ctx, next, sameImage, progress)
 }
 
 // takeBack ends an upgrade that died while the serving server was stopped (replace): that server runs again, whatever the files of the
@@ -242,8 +261,9 @@ func (s *serverRuntime) takeBack(ctx context.Context) (kept bool, err error) {
 	return true, nil
 }
 
-// promote makes next the serving slot, retires the old server, and only then runs the post-deployment migrations.
-func (s *serverRuntime) promote(ctx context.Context, next string, progress func(string)) error {
+// promote makes next the serving slot, retires the old server, and only then runs the post-deployment migrations. An old server of the
+// same image can run beside those, so it ends its connections in the background.
+func (s *serverRuntime) promote(ctx context.Context, next string, sameImage bool, progress func(string)) error {
 	old := s.slot
 	if err := WritePrivateFile(slotPath(s.dir), []byte(next+"\n")); err != nil {
 		return errors.Join(err, s.rollBack(slotContainer(s.owner, next)))
@@ -253,18 +273,30 @@ func (s *serverRuntime) promote(ctx context.Context, next string, progress func(
 		return err
 	}
 	oldName := slotContainer(s.owner, old)
-	progress("the new server serves; the previous one drains its open connections")
 	// The retired server stops its background workers and hands their leadership over (SIGUSR1).
 	if running, _ := containerRunning(ctx, oldName, s.owner); running { // replace stopped it already
 		if _, err := docker(ctx, "kill", "--signal=SIGUSR1", oldName); err != nil {
 			fmt.Fprintln(s.out, "Warning: the previous server was not told to hand over its workers; it stops after draining.")
 		}
 	}
-	waitDrained(ctx, s.address(old), ServerDrainTimeout)
-	if err := stopOwned(ctx, oldName, s.owner, serverStopSeconds); err != nil {
-		// Never a post-deployment migration while an older server may still run: the next service start retries.
-		s.status("migrate_failed", s.c.Images.Server, "the previous server did not stop, so the post-deployment migrations wait: "+err.Error()+"; run pbh restart")
-		return nil
+	retire := func() error {
+		waitDrained(ctx, s.address(old), ServerDrainTimeout)
+		return stopOwned(ctx, oldName, s.owner, serverStopSeconds)
+	}
+	if sameImage {
+		s.retiring.Go(func() {
+			defer safego.Report()
+			if err := retire(); err != nil && ctx.Err() == nil { // a stop of the service leaves it to the next one (adopt)
+				fmt.Fprintln(s.out, "Warning: the previous server did not stop; run pbh restart:", err)
+			}
+		})
+	} else {
+		progress("the new server serves; the previous one drains its open connections")
+		if err := retire(); err != nil {
+			// Never a post-deployment migration while an older server may still run: the next service start retries.
+			s.status("migrate_failed", s.c.Images.Server, "the previous server did not stop, so the post-deployment migrations wait: "+err.Error()+"; run pbh restart")
+			return nil
+		}
 	}
 	progress("post-deployment migrations")
 	if err := s.migrate(ctx, false); err != nil {
