@@ -15,8 +15,8 @@ from e2e.suites.golden import common
 @golden('G-23', title='Team create and invite; invitee signs up from the mail, joins, opens a shared terminal',
         platforms=P.HOSTS,
         asserts=['pb team create gives a test-mode Checkout; once paid pb lists the team',
-                 'pb team invite records the invitation mail: to the invited address, subject and text naming the '
-                 'team, with a link to the console Team page',
+                 'the invitation mail reaches the invited address: subject and text naming the team, with a link to '
+                 'the console Team page',
                  'the invitee signs up from that link, joins and sees the team',
                  'with the machine shared and the terminal granted, the invitee opens a terminal on it that '
                  'runs a command', 'no 5xx'],
@@ -49,19 +49,14 @@ def run(t):
                                     '--json', timeout=120)
         invitation_id = str(invitation.get('invitation_id') or '')
 
-    # the rehearsal records mail instead of sending it: what would be sent is the recorded row of this invitation
     with t.step('the invitation mail'):
-        mail = teams.recorded_invitation(t, invitation_id)
+        mail = member.runner.node('account_mail', args={'identity': member.identity_path,
+                                                        'subject': 'Paperboat team invitation'}, timeout=180)
         page = f'{config.console_origin()}/team'
         link = next((url for url in mail['urls'] if url == page or url.startswith((page + '?', page + '/'))), None)
         if link:
             t.secret(link)
-        t.check(mail['mail_state'] not in ('failed', 'cancelled'), f'the invitation mail is {mail["mail_state"]}')
-        t.check(mail['recipient_sha256'] == teams.address_hash(address),
-                'the invitation mail is not addressed to the invited address')
-        t.equal(mail['subject'], 'Paperboat team invitation', 'the subject of the invitation mail')
-        t.equal(mail['team_id'], team, 'the team of the invitation')
-        t.check(mail['text_names_team'], 'the text of the invitation mail does not name the team')
+        t.check(f'invited to join {team} on Paperboat' in mail['text'], 'the text of the invitation mail does not name the team')
         t.check(link, 'the invitation mail has no link to the console Team page')
 
     if t.broken('invitation-revoked'):

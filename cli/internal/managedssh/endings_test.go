@@ -154,3 +154,35 @@ func TestEveryEndingParsesToTheSameTarget(t *testing.T) {
 		}
 	}
 }
+
+// The workspace's own domain names its machines one by one: `ssh www.<own domain>` stays the user's own host.
+func TestOwnedOpenSSHNamesMachinesUnderTheOwnDomainOneByOne(t *testing.T) {
+	names := threeEndings.WithOwn("home.example.org", []string{"box", "printer"})
+	rendered, err := formatOwnedOpenSSH(names, lanFragment())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(rendered)
+	for _, want := range []string{
+		"Host box.home.example.org box.box.test ",
+		`Match host box.home.example.org,box.box.test,`,
+		"Host *.*.box.test *.*.exampleboat *.*.machines.example.test *.box.home.example.org *.printer.home.example.org\n",
+		"*.machines.example.test box.home.example.org printer.home.example.org !*.*.box.test ",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("fragment lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, " *.home.example.org") || strings.Contains(text, "*.*.home.example.org") {
+		t.Errorf("a rule for every name under the own domain:\n%s", text)
+	}
+	if parsed, ok := parseOwnedOpenSSH(rendered, names); !ok || len(parsed.Targets) != 1 || parsed.Targets[0].Alias != "box" {
+		t.Fatalf("the fragment must parse back: ok=%v %+v", ok, parsed)
+	}
+	if _, ok := parseOwnedOpenSSH(rendered, threeEndings); ok {
+		t.Error("the fragment parsed without the own domain")
+	}
+	if domain, _ := usableEndings([]byte("Host git.home.example.org\n  HostName 10.0.0.4\n"), names).Own(); domain != "" {
+		t.Error("the user routes a host under the domain, and pb still takes it")
+	}
+}

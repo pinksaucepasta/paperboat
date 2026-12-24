@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,17 +18,17 @@ func TestAppInstalledMatchesTheAccountsOwnActiveInstallation(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Query().Get("page") == "1" {
 			w.Header().Set("Link", `<http://`+r.Host+r.URL.Path+`?page=2>; rel="next"`)
-			_, _ = w.Write([]byte(`{"installations":[{"id":1,"account":{"login":"an-org"}},{"id":2,"account":{"login":"paused"},"suspended_at":"2026-01-01T00:00:00Z"}]}`))
+			_, _ = w.Write([]byte(`{"installations":[{"id":1,"account":{"id":11,"login":"an-org"}},{"id":2,"account":{"id":12,"login":"paused"},"suspended_at":"2026-01-01T00:00:00Z"}]}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"installations":[{"id":3,"account":{"login":"Second-Page"}}]}`))
+		_, _ = w.Write([]byte(`{"installations":[{"id":3,"account":{"id":13,"login":"Second-Page"}}]}`))
 	}))
 	defer api.Close()
 	client := HTTPClient{BaseURL: api.URL, Client: api.Client()}
-	for login, want := range map[string]bool{"an-org": true, "second-page": true, "paused": false, "nobody": false} {
-		installed, err := client.AppInstalled(context.Background(), "token", login)
-		if err != nil || installed != want {
-			t.Fatalf("%s: installed = %t, %v; want %t", login, installed, err, want)
+	for account, want := range map[int64]string{11: "an-org true", 13: "Second-Page true", 12: "paused false", 14: " false"} {
+		installed, login, err := client.AppInstalled(context.Background(), "token", account)
+		if got := fmt.Sprint(login, " ", installed); err != nil || got != want {
+			t.Fatalf("%d: %q, %v; want %q", account, got, err, want)
 		}
 	}
 }

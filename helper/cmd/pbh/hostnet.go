@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
@@ -40,10 +41,14 @@ const (
 var udpBufferKeys = []string{"net.core.rmem_max", "net.core.wmem_max"}
 
 // hostPaths are the files pbh reads and writes; tests point them at a temp directory.
-type hostPaths struct{ sysctl, udp, proc, record, guard string }
+type hostPaths struct {
+	sysctl, udp, proc, record, guard string
+	// office is true beside the server: people behind one address then also have the console and their computers' pb open here.
+	office bool
+}
 
 func defaultHostPaths(stateDir string) hostPaths {
-	return hostPaths{sysctl: sysctlPath, udp: udpSysctlPath, proc: outgoingProcPath, record: filepath.Join(stateDir, hostnetRecordFile), guard: filepath.Join(stateDir, edgeGuardFile)}
+	return hostPaths{sysctl: sysctlPath, udp: udpSysctlPath, proc: outgoingProcPath, record: filepath.Join(stateDir, hostnetRecordFile), guard: filepath.Join(stateDir, edgeGuardFile), office: containers.ServerInstalled(stateDir)}
 }
 
 // commander runs one host command and returns its combined output.
@@ -843,7 +848,7 @@ func reapplyHostFirewall(ctx context.Context, run commander, paths hostPaths, ou
 		}
 	}
 	if record.Guard {
-		if skipped, err := applyEdgeGuard(ctx, run, paths.guard); err != nil || skipped != "" {
+		if skipped, err := applyEdgeGuard(ctx, run, paths); err != nil || skipped != "" {
 			fmt.Fprintf(out, "pbh: could not re-apply the per-address connection limits (nftables table %s): %v%s\n", edgeGuardTable, err, skipped)
 		}
 	}

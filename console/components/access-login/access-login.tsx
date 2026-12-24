@@ -36,7 +36,7 @@ export function AccessLogin() {
   return <BrandScreen>{transaction ? <Handoff transaction={transaction} /> : <Expired />}</BrandScreen>
 }
 
-function SwitchAccount({ returnTo }: { returnTo: string }) {
+export function SwitchAccount({ returnTo }: { returnTo: string }) {
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => form.current?.submit(), [])
   return (
@@ -58,7 +58,7 @@ export const handoffRetryDelaysMs = [500, 1_500, 4_000]
 /** No answer, a reset proxy connection (502, 15 Dec), or a busy or restarting server: worth another try. */
 const transient = (error: unknown): error is ApiError =>
   error instanceof ApiError &&
-  (error.code === "network" || ([429, 502, 503, 504].includes(error.status) && error.code !== "invalid_response"))
+  (error.code === "network" || ([429, 502, 503, 504].includes(error.status) && error.code !== "invalid_response" && error.code !== "maintenance"))
 
 /** A sign-in that ended on the error page after its retries: always reported (sentry-report.ts drops a bare 502 as an outage). */
 export class HandoffFailed extends Error {
@@ -168,7 +168,7 @@ export function Problem({ error }: { error: Error }) {
 function Expired() {
   return (
     <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="This sign-in link expired">
-      Open the preview or tunnel address again.
+      Open the tunnel’s address again.
     </Outcome>
   )
 }

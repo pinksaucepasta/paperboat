@@ -61,15 +61,15 @@ class SelfhostFixture(unittest.TestCase):
             (self.bin / name).write_text(body)
             (self.bin / name).chmod(0o755)
 
-    def package(self, pbh):
+    def package(self, pbh, members=("pbh", "LICENSE", "tailscale.LICENSE", "manifest.json", "images.json")):
         work = self.root / "pkg"
         shutil.rmtree(work, True)
         work.mkdir()
         (work / "pbh").write_bytes(pbh)
-        for name in ("LICENSE", "tailscale.LICENSE", "manifest.json"):
+        for name in members[1:]:
             (work / name).write_text("x\n")
         (work / "pbh").chmod(0o755)
-        subprocess.run(["tar", "-czf", str(self.release / "paperboat-selfhost-linux-amd64.tar.gz"), "-C", str(work), "pbh", "LICENSE", "tailscale.LICENSE", "manifest.json"], check=True)
+        subprocess.run(["tar", "-czf", str(self.release / "paperboat-selfhost-linux-amd64.tar.gz"), "-C", str(work), *members], check=True)
         self.sign()
 
     def sign(self, tag=None, directory=None):
@@ -134,6 +134,12 @@ class SelfhostInstallerTest(SelfhostFixture):
         with open(self.release / "paperboat-selfhost-linux-amd64.tar.gz", "ab") as f:
             f.write(b"tamper")
         self.refuses("Release integrity check failed")
+
+    def test_a_package_without_its_image_list_is_refused(self):
+        self.package(b"#!/bin/sh\nexit 0\n", members=("pbh", "LICENSE", "tailscale.LICENSE", "manifest.json"))
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Incomplete release package; installation unchanged", result.stderr)
 
     def test_no_published_release_is_a_clear_error(self):
         (self.releases / "refs.json").write_text("[]\n")
@@ -256,19 +262,6 @@ true''')
             self.assertEqual(result.returncode, 1, output)
             self.assertIn(message, result.stderr)
             self.assertEqual(pm, [])
-
-    def test_the_log_sizes_reach_pbh_install_through_the_root_helper(self):
-        self.shim("docker", 'case "$1" in --version) echo "Docker version 27.5.1, build abc" ;; esac')
-        self.shim("mv", 'true')
-        real_env = shutil.which("env")
-        self.shim("env", f'case "$1" in PAPERBOAT_LOG_*) printf "env %s\\n" "$*" >> "$PM_LOG" ;; *) exec {real_env} "$@" ;; esac')
-        env = {**os.environ, "PATH": str(self.limited), "TMPDIR": str(self.root), "FAKE_RELEASES": str(self.releases), "FAKE_REPO": REPO,
-               "FAKE_LOG": str(self.root / "log"), "PB_REPO": REPO, "PB_VERSION": VERSION, "PM_LOG": str(self.root / "pm"),
-               "CAPTURE": str(self.root / "capture"), "PAPERBOAT_LOG_MAX_SIZE": "20G", "PAPERBOAT_LOG_KEEP_FREE": "5G"}
-        result = subprocess.run([shutil.which("sh"), str(self.installer), "--relay"], env=env, capture_output=True, text=True, timeout=60)
-        pm = (self.root / "pm").read_text().splitlines() if (self.root / "pm").exists() else []
-        self.assertIn("env PAPERBOAT_LOG_MAX_SIZE=20G PAPERBOAT_LOG_KEEP_FREE=5G /usr/local/lib/paperboat-selfhost/pbh install --relay", pm,
-                      result.stdout + result.stderr)
 
     def test_without_apt_the_installer_points_at_dockers_documentation(self):
         (self.limited / "apt-get").unlink()

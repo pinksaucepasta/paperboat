@@ -19,6 +19,10 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/selfupdate"
+	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tufroot"
 )
@@ -92,7 +96,11 @@ func updateApply(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	steps, err := updateStepsFor(ctx, nodeFeed(node), *dir, *target, func(state, detail, reference string) {
+	feed, err := defaultFeed()
+	if err != nil {
+		return err
+	}
+	steps, err := updateStepsFor(ctx, feed, *dir, *target, func(state, detail, reference string) {
 		fmt.Fprintf(out, "update %s: %s %s %s\n", *target, state, detail, reference)
 		report, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -106,49 +114,75 @@ func updateApply(ctx context.Context, args []string, out io.Writer) error {
 	return runUpdate(ctx, steps)
 }
 
-// releaseFeed is where signed release metadata comes from: the server that claimed a relay or edge (its /tuf), or
-// for a server installation, which has no parent, the public release feed.
+// releaseFeed is where signed release metadata comes from: Paperboat's own release address, built into pbh. A server never
+// hands out releases; it only names the version it wants.
 type releaseFeed struct {
-	url    string // …/tuf
-	client *http.Client
+	url     string // …/tuf
+	channel string // releaseindex.ChannelStable or ChannelNext
+	client  *http.Client
 }
 
-func nodeFeed(node *containers.UpdateNode) releaseFeed {
-	return releaseFeed{url: node.ControlURL() + "/tuf", client: node.DownloadClient()}
+func defaultFeed() (releaseFeed, error) {
+	if !strings.HasPrefix(defaultReleaseURL, "https://") || !strings.HasSuffix(defaultReleaseURL, "/tuf") {
+		return releaseFeed{}, commandError("this pbh has no release address; install pbh with the release installer")
+	}
+	channel := pbhSetting(installation.ReleaseChannel)
+	switch channel {
+	case "":
+		channel = releaseindex.ChannelStable
+	case releaseindex.ChannelStable, releaseindex.ChannelNext:
+	default:
+		return releaseFeed{}, commandError(installation.ReleaseChannel + " must be stable or next")
+	}
+	return releaseFeed{url: defaultReleaseURL, channel: channel, client: &http.Client{Timeout: time.Minute}}, nil
 }
 
-// installationFeed is the feed of the installation in dir.
-func installationFeed(dir string) (releaseFeed, error) {
+// wantedVersion is the version `pbh update` goes to when none is named: the newest signed one on a server's own machine, and
+// the version its server runs on a node.
+func wantedVersion(ctx context.Context, feed releaseFeed, dir string) (string, error) {
 	if containers.ServerInstalled(dir) {
-		url := os.Getenv("PAPERBOAT_SELFHOST_RELEASE_URL")
-		if url == "" {
-			url = defaultReleaseURL
+		latest, err := selfupdate.Latest(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(dir, "update", "tuf"), runtime.GOARCH, feed.channel, feed.client)
+		if err != nil {
+			return "", withMessage("could not find the latest signed release; check this host's network and retry", err)
 		}
-		if !strings.HasPrefix(url, "https://") || !strings.HasSuffix(url, "/tuf") {
-			return releaseFeed{}, commandError("this pbh has no release feed configured; install pbh with the release installer")
-		}
-		return releaseFeed{url: url, client: &http.Client{Timeout: time.Minute}}, nil
+		return latest, nil
 	}
 	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
-		return releaseFeed{}, withMessage("this node is not claimed yet: claim it in Dashboard → Network (pbh selfhost code prints the code), then run pbh update again", err)
+		return "", withMessage("this node is not claimed yet: add it in the console first (Network, your region, Add server), then run pbh update again", err)
 	}
-	return nodeFeed(node), nil
+	wanted, err := node.ServerVersion(ctx)
+	if err != nil {
+		return "", withMessage("could not ask this node's server for its version; check the network, or name one with --to", err)
+	}
+	if !releaseindex.IsVersion(wanted) {
+		return "", commandError("this node's server names no release version; name one with --to")
+	}
+	return wanted, nil
 }
 
-// updateStepsFor is the one update path: update-apply (the console's Update button) and `pbh update` both run
-// it. report receives each step; the caller decides where it goes.
+// updateStepsFor is the one update path: update-apply (the console's Update button), update-task and `pbh update` run it. report
+// receives each step; the caller decides where it goes.
 func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, report func(state, detail, reference string)) (updateSteps, error) {
-	work := filepath.Join(dir, "update")
+	steps, err := updateStepsIn(feed, filepath.Join(dir, "update"), target)
+	steps.report = report
+	steps.backup = func() (func() error, error) { return backupInstallation(ctx, dir) }
+	steps.install = func(ctx context.Context, binary string) error {
+		return installRelease(ctx, binary, installArgs(dir), installReleaseTimeout)
+	}
+	return steps, err
+}
+
+// updateStepsIn are the steps that fetch and check a release in work, and change nothing else.
+func updateStepsIn(feed releaseFeed, work, target string) (updateSteps, error) {
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return updateSteps{}, err
 	}
 	arch := runtime.GOARCH
 	return updateSteps{
-		report: report,
 		download: func(ctx context.Context) (string, error) {
 			path := filepath.Join(work, "bundle.tar.gz")
-			_, url, err := selfupdate.Target(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, feed.client)
+			signed, err := selfupdate.Target(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, feed.channel, feed.client)
 			if err != nil {
 				return "", err
 			}
@@ -160,16 +194,12 @@ func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, r
 				}
 				return nil
 			}}
-			return path, downloadBundle(ctx, client, url, path)
+			return path, downloadBundle(ctx, client, signed.URL, path)
 		},
 		verify: func(ctx context.Context, bundle string) error {
-			return selfupdate.Verify(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, bundle, feed.client)
+			return selfupdate.Verify(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, feed.channel, bundle, feed.client)
 		},
-		extract: func(bundle string) (string, error) { return extractPBH(bundle, filepath.Join(work, "release")) },
-		backup:  func() (func() error, error) { return backupInstallation(ctx, dir) },
-		install: func(ctx context.Context, binary string) error {
-			return installRelease(ctx, binary, nil, installReleaseTimeout)
-		},
+		extract: func(bundle string) (string, error) { return extractPBH(bundle, filepath.Join(work, "release"), target) },
 	}, nil
 }
 
@@ -194,8 +224,9 @@ func downloadBundle(ctx context.Context, client *http.Client, url, path string) 
 	return errors.Join(err, file.Close())
 }
 
-// extractPBH unpacks only the package's own members (as install.sh does) and returns the pbh binary.
-func extractPBH(bundle, dest string) (string, error) {
+// extractPBH unpacks only the package's own members (as install.sh does) and returns the pbh binary; version's image list lies
+// beside it.
+func extractPBH(bundle, dest, version string) (string, error) {
 	if err := os.RemoveAll(dest); err != nil {
 		return "", err
 	}
@@ -221,7 +252,7 @@ func extractPBH(bundle, dest string) (string, error) {
 			return "", err
 		}
 		switch header.Name {
-		case "pbh", "LICENSE", "tailscale.LICENSE", "manifest.json":
+		case "pbh", "LICENSE", "tailscale.LICENSE", "manifest.json", releaseindex.ImagesFile:
 		default:
 			return "", fmt.Errorf("unexpected package member %q", header.Name)
 		}
@@ -241,13 +272,20 @@ func extractPBH(bundle, dest string) (string, error) {
 	if _, err := os.Stat(binary); err != nil {
 		return "", errors.New("the release package has no pbh")
 	}
+	list, err := os.ReadFile(filepath.Join(dest, releaseindex.ImagesFile))
+	if err != nil {
+		return "", errors.New("the release package has no image list")
+	}
+	if _, err := releaseindex.ParseImages(list, version); err != nil {
+		return "", err
+	}
 	return binary, nil
 }
 
-// installedFiles are what an update changes and a rollback puts back, together: the pbh executables, the
+// installedFiles are what an update changes and a rollback puts back, together: the pbh executables and their image list, the
 // service unit, the image choice, the installation config, and the edge's store (the old image must read it).
 func installedFiles(dir string) []string {
-	return []string{filepath.Join(defaultBinaries, "pbh"), "/usr/local/bin/pbh", "/etc/systemd/system/paperboat-selfhost.service",
+	return []string{filepath.Join(defaultBinaries, "pbh"), releaseImagesFile, "/usr/local/bin/pbh", "/etc/systemd/system/paperboat-selfhost.service",
 		filepath.Join(dir, "images.json"), filepath.Join(dir, "selfhost.json"), filepath.Join(dir, "state", "state.json"),
 		filepath.Join(dir, containers.ServerConfigFile)}
 }
@@ -302,9 +340,42 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(temporary, path)
 }
 
-// installRelease swaps in the new pbh and runs its install over the existing installation (with args), which upgrades
+// installArgs is the command by which a new pbh takes an existing installation over.
+func installArgs(dir string) []string {
+	if containers.ServerInstalled(dir) {
+		return []string{"apply", "--unattended"}
+	}
+	return []string{"install"}
+}
+
+// installRelease swaps in the new pbh and its image list, and runs args (installArgs) with it over the existing installation, which upgrades
 // the images and waits until every component is ready again (its own failure restores the previous images).
 func installRelease(ctx context.Context, binary string, args []string, timeout time.Duration) error {
+	if err := placeRelease(binary); err != nil {
+		return err
+	}
+	install, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	// Its progress (a server's restore point and upgrade steps) is shown as it comes, and kept for the error.
+	var output bytes.Buffer
+	cmd := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), args...)
+	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == servedExitCode {
+			err = errServed
+		}
+		return fmt.Errorf("pbh %s: %w: %s", args[0], err, lastLine(output.String()))
+	}
+	if err := exec.CommandContext(install, "systemctl", "is-active", "--quiet", "paperboat-selfhost.service").Run(); err != nil {
+		return errors.New("the service is not running after the update")
+	}
+	return nil
+}
+
+// placeRelease puts an extracted release's pbh and its image list in place of this one's.
+func placeRelease(binary string) error {
 	data, err := os.ReadFile(binary)
 	if err != nil {
 		return err
@@ -314,24 +385,11 @@ func installRelease(ctx context.Context, binary string, args []string, timeout t
 			return err
 		}
 	}
-	install, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	// Its progress (a server's restore point and upgrade steps) is shown as it comes, and kept for the error.
-	var output bytes.Buffer
-	cmd := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), append([]string{"install"}, args...)...)
-	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
-	cmd.Stderr = cmd.Stdout
-	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == servedExitCode {
-			err = errServed
-		}
-		return fmt.Errorf("pbh install: %w: %s", err, lastLine(output.String()))
+	list, err := os.ReadFile(filepath.Join(filepath.Dir(binary), releaseindex.ImagesFile))
+	if err != nil {
+		return err
 	}
-	if err := exec.CommandContext(install, "systemctl", "is-active", "--quiet", "paperboat-selfhost.service").Run(); err != nil {
-		return errors.New("the service is not running after the update")
-	}
-	return nil
+	return writeFileAtomic(releaseImagesFile, list, 0o644)
 }
 
 func lastLine(output string) string {
@@ -355,12 +413,56 @@ func (f *checkFailures) due(err error, now time.Time) bool {
 	return true
 }
 
-// updateLoop is pbh's check-in: every minute it reports its version and starts an update an operator asked for.
+// managedUsage is this machine's usage when Paperboat runs it. A self-hosted machine reports none: it is its owner's.
+func managedUsage(dir string, sampler *nodemetrics.HostSampler, out io.Writer) *nodemetrics.HostUsage {
+	if !selfhost.ClaimedGlobal(dir) {
+		return nil
+	}
+	usage, err := sampler.Sample()
+	if err != nil {
+		fmt.Fprintf(out, "machine usage could not be read: %s\n", shown(err))
+		return nil
+	}
+	return &usage
+}
+
+// followRun runs what the owner of this server chose in the console (roles wakes the supervisor), and does this host's part of a
+// port check that is asked for.
+func followRun(ctx context.Context, dir string, node *containers.UpdateNode, run containers.ServerRun, roles chan<- struct{}, out io.Writer) {
+	changed, err := selfhost.SetRoles(dir, run.Tunnels, run.Relay)
+	if err != nil {
+		fmt.Fprintf(out, "changing what this server runs failed; trying again in a minute: %s\n", err)
+	}
+	if changed {
+		fmt.Fprintf(out, "this server now runs: tunnels %s, relay %s\n", onOff(run.Tunnels), onOff(run.Relay))
+		select {
+		case roles <- struct{}{}:
+		default:
+		}
+	}
+	if !run.CheckPorts {
+		return
+	}
+	if err := reportPorts(ctx, dir, node, run.Tunnels); err != nil {
+		fmt.Fprintf(out, "port check failed: %s\n", shown(err))
+	}
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
+// updateLoop is pbh's check-in: every minute it reports its version, starts an update an operator asked for and follows
+// what its owner wants it to run.
 // No inbound connection: the node asks. An update that stopped (pbh restarted, the host rebooted) is reported failed.
-func updateLoop(ctx context.Context, dir string, out io.Writer) {
+func updateLoop(ctx context.Context, dir string, out io.Writer, roles chan<- struct{}) {
 	timer := time.NewTimer(30 * time.Second)
 	defer timer.Stop()
 	var failures checkFailures
+	var sampler nodemetrics.HostSampler
 	for {
 		select {
 		case <-ctx.Done():
@@ -370,14 +472,19 @@ func updateLoop(ctx context.Context, dir string, out io.Writer) {
 		timer.Reset(time.Minute)
 		node, err := containers.OpenUpdateNode(dir)
 		if err != nil {
-			continue // not claimed yet
+			timer.Reset(5 * time.Second) // not claimed yet: whoever is adding it is waiting for its first report
+			continue
 		}
 		check, cancel := context.WithTimeout(ctx, 15*time.Second)
-		request, err := node.Check(check, version)
+		answer, err := node.Check(check, version, managedUsage(dir, &sampler, out))
 		cancel()
 		if err != nil && failures.due(err, time.Now()) {
 			fmt.Fprintf(out, "update check failed: %s\n", shown(err))
 		}
+		if err == nil && answer.Run != nil {
+			followRun(ctx, dir, node, *answer.Run, roles, out)
+		}
+		request := answer.Update
 		if err != nil || request == nil {
 			continue
 		}

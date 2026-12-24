@@ -497,3 +497,10 @@ func newTestGenerationRegistry(t testing.TB) *route.GenerationRegistry {
 	}
 	return registry
 }
+
+// newSharedTLSListener is a listener that already runs.
+func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, previewHTTPSAuthority func(context.Context, string) error, observe func(context.Context, string, error)) *SharedTLSListener {
+	l := prepareSharedTLSListener(listener, authority, routes, httpsHostname, infrastructureHostname, admittedHTTPSHostname, previewHTTPSAuthority, observe)
+	go l.run()
+	return l
+}

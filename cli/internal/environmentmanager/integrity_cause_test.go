@@ -69,7 +69,7 @@ func TestENVDecodeIntegrityRetainsParserCauseAndRecovers(t *testing.T) {
 			if mode.Load() == 0 {
 				state.Envelope = canary
 			}
-			data = state
+			data = map[string]any{"issuer": state.Issuer, "vault": state}
 		} else if strings.HasSuffix(r.URL.Path, "/records") {
 			data = api.VaultRecordsPage{Records: []api.VaultRecordState{}, Sequence: 0}
 		} else {

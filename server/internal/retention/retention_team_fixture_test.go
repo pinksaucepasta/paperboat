@@ -48,6 +48,7 @@ func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user s
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'terminal_session',$2,$3,false)`, team, session, user)
 	exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_account,created_by,expires_at,cancelled_at) VALUES('inv_'||$1,$1,$2,$2,now(),now())`, team, user)
 	exec(`INSERT INTO paperboat.team_config_defaults(team_id,provider,external_repository_id,display_name,branch,updated_by) VALUES($1,'github',$2,'cfg display','main',$3)`, team, "extrepo-"+safe, user)
+	exec(`INSERT INTO paperboat.team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by) VALUES($1,'4242',77,'cfg','https://git.example.test/cfg.git','main',$2)`, team, user)
 	exec(`INSERT INTO paperboat.team_receipt_smtp(team_id,host,port,username,password_ciphertext,from_address,tls_mode) VALUES($1,'smtp.example.test',587,'smtp-user',decode('00','hex'),'team@example.test','starttls')`, team)
 	exec(`INSERT INTO paperboat.team_machine_requests(team_id,machine_id,requested_by,state) VALUES($1,$2,$3,'pending')`, team, machine, user)
 	exec(`INSERT INTO paperboat.team_jit_requests(team_id,account_id) VALUES($1,$2)`, team, user)
@@ -60,6 +61,9 @@ func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user s
 	exec(`INSERT INTO paperboat.audit_stream_destinations(team_id,kind,url,secrets,cursor_sequence) VALUES($1,'https','https://example.test/hook',decode('00','hex'),0)`, team)
 	exec(`INSERT INTO paperboat.team_buckets(team_id,endpoint,region,bucket,access_key_id,secret,checked_at) VALUES($1,'https://bucket.example.test','test-region',$2,'test-access',decode('00','hex'),now())`, team, "bkt-"+safe)
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:test')`, team)
+
+	exec(`INSERT INTO paperboat.team_topic_base(team_id,topic,generation) VALUES($1,'inventory',3)`, team)
+	exec(`INSERT INTO paperboat.team_topic_bumps(team_id,topic) VALUES($1,'inventory')`, team)
 
 	// Rows that cascade from the purged tables.
 	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'env',$3,'read',1,true)`, team, user, envRes)
@@ -119,6 +123,7 @@ func deleteDeletedTeamFixture(exec func(string, ...any), team string) {
 	exec(`DELETE FROM paperboat.team_members WHERE team_id=$1`, team)
 	exec(`DELETE FROM paperboat.team_invitations WHERE team_id=$1`, team)
 	exec(`DELETE FROM paperboat.team_config_defaults WHERE team_id=$1`, team)
+	exec(`DELETE FROM paperboat.team_config_repositories WHERE team_id=$1`, team)
 	exec(`DELETE FROM paperboat.team_receipt_smtp WHERE team_id=$1`, team)
 	exec(`DELETE FROM paperboat.team_machine_requests WHERE team_id=$1`, team)
 	exec(`DELETE FROM paperboat.team_jit_requests WHERE team_id=$1`, team)

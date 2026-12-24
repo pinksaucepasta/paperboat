@@ -103,7 +103,7 @@ func TestOwnerDrainMoveRepinsPublicationsToASibling(t *testing.T) {
 	if got := f.edgeNodes(); !slices.Equal(got, []string{f.first.NodeID}) {
 		t.Fatalf("before the drain: edges=%v", got)
 	}
-	if _, err := f.service.DrainScoped(t.Context(), f.owner, f.first.InstallationID, false, true); err != nil {
+	if err := f.drain(f.owner, f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.pinnedInstallation(); got != f.sibling.InstallationID {
@@ -132,7 +132,7 @@ func TestOwnerDrainMoveKeepsTheOldRouteUntilTheSiblingServes(t *testing.T) {
 	if !eligible(f.first.NodeID) {
 		t.Fatal("pinned node not eligible before the drain")
 	}
-	if _, err := f.service.DrainScoped(t.Context(), f.owner, f.first.InstallationID, false, true); err != nil {
+	if err := f.drain(f.owner, f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_placement_handoffs WHERE resource_id=$1`, f.tunnel) })
@@ -176,24 +176,10 @@ func TestOwnerDrainMoveKeepsTheOldRouteUntilTheSiblingServes(t *testing.T) {
 	}
 }
 
-func TestOwnerPlainDrainKeepsPins(t *testing.T) {
-	f := newPinFixture(t, true)
-	before := f.expectedValues()
-	if _, err := f.service.DrainScoped(t.Context(), f.owner, f.first.InstallationID, false, false); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.pinnedInstallation(); got != f.first.InstallationID {
-		t.Fatalf("a plain drain moved the pin to %s", got)
-	}
-	if got := f.expectedValues(); !slices.Equal(got, before) {
-		t.Fatalf("a plain drain changed the domain records: %v, were %v", got, before)
-	}
-}
-
 func TestOwnerDrainMoveWithoutASiblingKeepsThePin(t *testing.T) {
 	f := newPinFixture(t, false)
 	before := f.expectedValues()
-	if _, err := f.service.DrainScoped(t.Context(), f.owner, f.first.InstallationID, false, true); err != nil {
+	if err := f.drain(f.owner, f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.pinnedInstallation(); got != f.first.InstallationID {
@@ -209,7 +195,7 @@ func TestOwnerDrainMoveWithoutASiblingKeepsThePin(t *testing.T) {
 func TestOwnerDrainMoveSkipsASiblingThatCannotServe(t *testing.T) {
 	f := newPinFixture(t, true)
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()-interval '1 minute' WHERE id=$1`, f.sibling.NodeID)
-	if _, err := f.service.DrainScoped(t.Context(), f.owner, f.first.InstallationID, false, true); err != nil {
+	if err := f.drain(f.owner, f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.pinnedInstallation(); got != f.first.InstallationID {

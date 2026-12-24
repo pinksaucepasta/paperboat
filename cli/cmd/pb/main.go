@@ -45,6 +45,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -101,6 +102,7 @@ func mainExit() (exitCode int) {
 	reporter := errorreport.FromEnvironment()
 	restoreReporter := errorreport.Install(reporter)
 	defer restoreReporter()
+	selector.ReportFailure = reportScreenFailure
 	component := processComponent(os.Args[1:])
 	ctx, closeDiagnostics := openProcessDiagnostics(ctx, os.Args[1:], reporter, os.Stderr)
 	closeDiagnostics = sync.OnceFunc(closeDiagnostics)
@@ -277,7 +279,11 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	diagnosticReference := ""
 	setupFault := errorreport.Fault{}
-	if failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {
+	refusedRecording := false // a normal state with its own next step: nothing to report or refer to
+	if remote, ok := failure.owner.(*localapi.RemoteError); ok {
+		refusedRecording = recordingRefusals[remote.Code] != ""
+	}
+	if failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled && !refusedRecording {
 		faultCtx := ctx
 		if supportref.Valid(failure.supportReference) {
 			faultCtx = supportref.WithContext(ctx, failure.supportReference)
@@ -438,7 +444,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 			if err := validateConnectInvocation(command); err != nil {
 				return err
 			}
-			return actionConnect(actionContext(command, args))
+			return actionConnect(command, actionContext(command, args))
 		},
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -495,13 +501,13 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 		if err := validateConnectInvocation(command); err != nil {
 			return err
 		}
-		return actionConnect(actionContext(command, args))
+		return actionConnect(command, actionContext(command, args))
 	}}
 	addConnectFlags(connect)
 	root.AddCommand(connect)
 	newTerminal := &cobra.Command{
 		Use: "new", Short: "Open a fresh terminal on this machine in the current directory",
-		Long: "Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later.",
+		Long: "Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later. --record records it from its first output, or opens nothing.",
 		Args: commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, args []string) error {
 			if err := validateConnectInvocation(command); err != nil {
@@ -514,7 +520,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 			if err != nil {
 				return err
 			}
-			return actionConnectTargetInDirectory(actionContext(command, nil), machineID, cwd)
+			return actionConnectTargetInDirectory(command, actionContext(command, nil), machineID, cwd)
 		},
 	}
 	addConnectFlags(newTerminal)
@@ -528,7 +534,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	execCommand.Flags().Bool("pty", false, "allocate a remote terminal sized like this one")
 	execCommand.Flags().StringArray("env", nil, "set a remote environment variable NAME=value (repeatable; each name once)")
 	execCommand.Flags().Bool("json", false, "emit paperboat.exec-event/v1 JSON Lines")
-	execCommand.Flags().Bool("record", false, "record this run (team recordings; output only, never input)")
+	execCommand.Flags().Bool("record", false, "record this run (output only, never input)")
 	root.AddCommand(execCommand)
 	sshCommand := &cobra.Command{Use: "ssh [user@]<machine> [-- <OpenSSH arguments...>]", Short: "Connect to a machine with OpenSSH", Long: "Connect to a machine with OpenSSH over Paperboat.\n\nForwarding follows the machine's sshd: port and agent forwarding work as it allows; pb never requests X11 and does not strip -X/-Y. Windows machines cannot forward an agent (a Microsoft OpenSSH limitation); port forwarding works there.\n\nOn Windows, Git for Windows' own ssh cannot use the Paperboat agent: to run git over ssh to your machines, point Git at the built-in OpenSSH once with `git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe`. pb ssh doctor says so when it applies.\n\nOn Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.", Args: commandArgs(cobra.ArbitraryArgs), RunE: actionSSH}
 	sshCommand.Flags().String("user", "", "remote operating-system user")
@@ -557,6 +563,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	sshKnownHostsCommand.Flags().String("key", "", "")
 	root.AddCommand(sshKnownHostsCommand)
 	root.AddCommand(trayFeedCommand())
+	root.AddCommand(joinVersionCommand())
 
 	root.AddCommand(environmentsCobraCommand())
 	root.AddCommand(workspaceSwitchCommand())
@@ -571,6 +578,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	ping.Flags().Duration("timeout", 10*time.Second, "timeout for each sample, the first one including connection setup")
 	ping.Flags().Bool("json", false, "print JSON")
 	root.AddCommand(ping)
+	root.AddCommand(whoisCommand())
 	relay := &cobra.Command{Use: "relay", Short: "List the relays your connections may use"}
 	relayList := &cobra.Command{Use: "list", Short: "List Paperboat relay regions and self-hosted relays", Args: commandArgs(cobra.NoArgs), RunE: actionRelayList}
 	relayList.Flags().Bool("json", false, "print JSON")

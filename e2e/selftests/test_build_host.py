@@ -84,7 +84,7 @@ class Hosts(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def run_build(self, setting='pbvm2,hermes', sabotage=''):
+    def run_build(self, setting='pbvm2', sabotage=''):
         with mock.patch.dict('os.environ', {'E2E_BUILD_HOST': setting}):
             return build.build(COMMIT, sabotage)
 
@@ -96,8 +96,8 @@ class Hosts(unittest.TestCase):
     def test_any_other_name_is_refused_before_anything_is_taken(self):
         runner = Runner(self)
         for setting in ('pbvm3', 'apple', 'oracle', 'anvit', 'linuxpool-1', 'pbvm2,pbvm3', 'root@pbvm2', 'PBVM2',
-                        'pbvm2 hermes', '-oProxyCommand=x'):
-            with self.subTest(setting=setting), self.assertRaisesRegex(V.SetupError, 'only pbvm2 and hermes may build'):
+                        'pbvm2 pbvm3', '-oProxyCommand=x'):
+            with self.subTest(setting=setting), self.assertRaisesRegex(V.SetupError, 'only pbvm2 may build'):
                 self.run_build(setting)
         self.assertEqual((runner.calls, self.built, self.pooled), ([], [], []))
 
@@ -124,17 +124,11 @@ class Hosts(unittest.TestCase):
                     self.run_build()
                 self.assertEqual((seen, runner.locked(), self.pooled), ([['pbvm2']], [], []))
 
-    def test_a_held_one_is_passed_over(self):
+    def test_none_free_falls_back_to_a_pool_runner(self):
         runner = Runner(self, held={'pbvm2'})
         self.run_build()
-        self.assertEqual((self.built, runner.locked()), (['hermes'], []))
-        self.assertNotIn(('free', 'pbvm2'), runner.calls)
-
-    def test_none_free_falls_back_to_a_pool_runner(self):
-        runner = Runner(self, held={'pbvm2', 'hermes'})
-        self.run_build()
         self.assertEqual((self.pooled, self.built), (['linuxpool'], ['linuxpool-7']))
-        self.assertEqual([call[0] for call in runner.calls], ['take', 'take'])
+        self.assertEqual([call[0] for call in runner.calls], ['take'])
 
     def test_an_unusable_one_is_freed_and_passed_over_down_to_the_pool(self):
         for answer, why in (((0, ROOMY.replace('90000000', '5242879')), 'needs 5 GB'),
@@ -142,7 +136,7 @@ class Hosts(unittest.TestCase):
                             ((255, ''), 'did not answer'), (V.SetupError('ssh broke'), 'ssh broke')):
             with self.subTest(why=why):
                 runner = Runner(self)
-                self.answers = {'pbvm2': answer, 'hermes': answer}
+                self.answers = {'pbvm2': answer}
                 self.pooled.clear()
                 self.said.clear()
                 self.run_build()

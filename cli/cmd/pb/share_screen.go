@@ -17,8 +17,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
@@ -29,7 +29,7 @@ type shareLink struct {
 	url            string
 	target         string // empty for a tunnel: its routes say where traffic goes
 	access, state  string
-	effective      string     // the server's effective_access: a public link on Free asks browser visitors to sign in
+	effective      string     // the server's effective_access: a public link on Free is only its owner's and their people's
 	deadline       *time.Time // when it stops by itself
 	here           bool       // the app runs on this computer
 }
@@ -51,7 +51,7 @@ func tunnelShareLink(tunnel api.Tunnel) shareLink {
 func accessLabel(mode string) string {
 	switch mode {
 	case "private":
-		return "Only you"
+		return "Only me"
 	case "team":
 		return "Teammates you grant access"
 	case "public":
@@ -60,10 +60,10 @@ func accessLabel(mode string) string {
 	return mode
 }
 
-// who says who can open this link; a public one on Free asks browser visitors to sign in.
+// who says who can open this link; a public one on Free is its owner's.
 func (l shareLink) who() string {
 	if l.effective == tunnelv1.EffectiveAccessSignInFree {
-		return "You and people you add"
+		return "Only me"
 	}
 	return accessLabel(l.access)
 }

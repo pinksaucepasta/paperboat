@@ -48,16 +48,16 @@ class LifecycleChecks(unittest.TestCase):
         for name in smoke_g22.LIFECYCLE_CHECKS:
             self.assertIn(f"'{name}'", text, name)
 
-    def test_the_twelve_checks_are_distinct(self):
-        self.assertEqual(len(smoke_g22.LIFECYCLE_CHECKS), 12)
-        self.assertEqual(len(set(smoke_g22.LIFECYCLE_CHECKS)), 12)
+    def test_the_eleven_checks_are_distinct(self):
+        self.assertEqual(len(smoke_g22.LIFECYCLE_CHECKS), 11)
+        self.assertEqual(len(set(smoke_g22.LIFECYCLE_CHECKS)), 11)
 
 
 class Row(unittest.TestCase):
     def test_declared_on_every_host_with_the_browser_and_team_it_uses(self):
         test = meta.load('G-22')
         self.assertEqual(tuple(test.platforms), tuple(P.HOSTS))
-        self.assertEqual(set(test.needs), {'account', 'devices:1', 'browser', 'team'})
+        self.assertEqual(set(test.needs), {'account', 'devices:1', 'browser'})
         self.assertGreaterEqual(test.timeout, smoke_g22.LIFECYCLE_SECONDS + smoke_g22.GITHUB_SECONDS)
         self.assertLessEqual(test.timeout, 3600)
         self.assertEqual(set(test.breaks), {'worker-stopped'})

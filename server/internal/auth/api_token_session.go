@@ -75,8 +75,8 @@ func (s *DeviceService) StartAPITokenSession(ctx context.Context, in APITokenSes
 				return err
 			}
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: in.Account, ActorType: audit.ActorUser, EventType: "auth.client.api_token", ResourceType: "client_session", ResourceID: sessionID,
-			IdempotencyKey: "auth.client.api_token:" + sessionID, Metadata: map[string]any{"api_token_id": in.TokenID, "token_expires_at": expires}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: in.Account, ActorType: audit.ActorUser, EventType: "api_token.signed_in", ResourceType: "client_session", ResourceID: sessionID,
+			IdempotencyKey: "api_token.signed_in:" + sessionID, Metadata: map[string]any{"api_token_id": in.TokenID, "token_expires_at": expires}})
 	})
 	if err != nil {
 		return TokenSet{}, err
@@ -120,6 +120,15 @@ func (s *Service) CredentialSees(ctx context.Context, account, kind, id string) 
 }
 
 func credentialSees(ctx context.Context, store *db.DB, account, kind, id string) (sees bool, err error) {
+	if kind == "access_key" { // seen with the tunnel or preview it opens
+		err = store.SQL().QueryRowContext(ctx, `SELECT resource_kind,resource_id FROM paperboat.access_keys WHERE id=$1`, id).Scan(&kind, &id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
 	pin, _ := workspace.Pinned(ctx)
 	err = store.SQL().QueryRowContext(ctx, `SELECT paperboat.workspace_sees_item($1,nullif($2,''),$3,$4) AND ($5::text IS NULL OR paperboat.api_token_scope_sees_item($5,$3,$4))`,
 		account, pin.TeamID, kind, id, ScopedToken(ctx)).Scan(&sees)

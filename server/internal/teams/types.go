@@ -20,8 +20,8 @@ var (
 	ErrNotFound             = errors.New("team resource not found")
 	ErrConflict             = errors.New("team changed; refresh and retry")
 	ErrMachineAliasConflict = errors.New("machine alias already exists in the destination; rename the machine before transferring it")
-	ErrMachinePublication   = errors.New("stop public previews and make public tunnels private/team or delete them before transferring this machine")
-	ErrMachineTeamResources = errors.New("end the team's previews and tunnels on this machine before moving it to a personal account")
+	ErrMachinePublication   = errors.New("stop the public temporary tunnels and make the others private/team or delete them before transferring this machine")
+	ErrMachineTeamResources = errors.New("end the team's tunnels on this machine before moving it to a personal account")
 	ErrMachineOwnerLeft     = errors.New("the person who enrolled this machine is no longer in the team; remove the machine instead")
 	ErrBillingActive        = errors.New("cancel the team subscription before deleting the team")
 	ErrExpired              = errors.New("team invitation expired or already used")
@@ -72,7 +72,7 @@ func (e *LimitError) Noun() string {
 	case "team":
 		return "teams for this account"
 	}
-	return "previews and tunnels"
+	return "tunnels"
 }
 
 // CheckResourceCapTx refuses binding one more entry of kind when the team already holds its plan's team ceiling
@@ -156,7 +156,7 @@ type Team struct {
 	storedGrants map[string]int   // stored grants per account, for ViewFor
 	// MyRole is the viewer's role in the team ("" when not a current member).
 	MyRole string `json:"my_role,omitempty"`
-	// ApproveNewMachines: machines that members add wait for an owner or admin.
+	// ApproveNewMachines: machines that members add wait for an owner or admin (approve_new_machines in the policy file).
 	ApproveNewMachines bool `json:"approve_new_machines"`
 	// AllowPrivateAccess: members may reach the ports of machines shared into the team, given a
 	// private_access grant. Off until an owner or admin turns it on.
@@ -217,8 +217,6 @@ type MutationRequest struct {
 	AccountID          string `json:"account_id"`
 	Role               string `json:"role"`
 	Confirmation       string `json:"confirmation"`
-	// ApproveNewMachines is the value for the machine_approval action.
-	ApproveNewMachines *bool `json:"approve_new_machines,omitempty"`
 	// AllowPrivateAccess is the value for the private_access action.
 	AllowPrivateAccess *bool `json:"allow_private_access,omitempty"`
 	// ENVNamesListable is the value for the env_names action.

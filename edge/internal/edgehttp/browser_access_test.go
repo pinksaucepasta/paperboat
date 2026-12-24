@@ -211,7 +211,7 @@ func TestBrowserAuthorizationOutlivesTTLUntilRevokedAndDeniesNewAdmissions(t *te
 	r.AddCookie(&http.Cookie{Name: browserEdgeCookie, Value: "token"})
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	w := httptest.NewRecorder()
-	allowed, finish, ok := b.authorize(w, r, m)
+	allowed, finish, ok := b.authorize(w, r, m, "")
 	if !ok {
 		t.Fatalf("authorize status=%d", w.Code)
 	}
@@ -230,14 +230,14 @@ func TestBrowserAuthorizationOutlivesTTLUntilRevokedAndDeniesNewAdmissions(t *te
 	a.revoked.Store(false)
 	a.failure = control.ErrBrowserDenied
 	w = httptest.NewRecorder()
-	_, finish, ok = b.authorize(w, r, m)
+	_, finish, ok = b.authorize(w, r, m, "")
 	finish()
 	if ok || w.Code != 403 {
 		t.Fatalf("denial forwarded or not 403: %d", w.Code)
 	}
 	a.failure = errors.New("control lost")
 	w = httptest.NewRecorder()
-	_, finish, ok = b.authorize(w, r, m)
+	_, finish, ok = b.authorize(w, r, m, "")
 	finish()
 	if ok || w.Code != 503 {
 		t.Fatal("control loss forwarded")
@@ -292,7 +292,7 @@ func TestBrowserCookieRequestsFromSiblingHostsAreRefused(t *testing.T) {
 			r.Header.Set("Referer", c.referer)
 		}
 		w := httptest.NewRecorder()
-		_, finish, ok := b.authorize(w, r, m)
+		_, finish, ok := b.authorize(w, r, m, "")
 		finish()
 		if ok != c.allowed || (!c.allowed && (w.Code != 404 || a.calls.Load() != 0)) {
 			t.Fatalf("%s: allowed=%v status=%d", c.name, ok, w.Code)
@@ -381,11 +381,13 @@ func TestVisitorAssertionReachesOnlyGatedApps(t *testing.T) {
 		t.Fatalf("gated assertion = %q", values)
 	}
 	public := httptest.NewRequest("GET", "https://app.example.test/", nil)
-	public.Header.Set("Paperboat-Visitor-Assertion", "forged")
+	for _, name := range []string{"Paperboat-Visitor-Assertion", "Paperboat-User-Email", "paperboat_user_name"} {
+		public.Header[name] = []string{"forged"}
+	}
 	stripPrivate(public.Header, string(route.TunnelHTTPSWSS))
 	setVisitorAssertion(public)
-	if public.Header.Get("Paperboat-Visitor-Assertion") != "" {
-		t.Fatal("a visitor's own assertion reached a public app")
+	if len(public.Header) != 0 {
+		t.Fatalf("a visitor's own names reached a public app: %v", public.Header)
 	}
 }
 
@@ -437,7 +439,7 @@ func TestBrowserAuthorizationFollowsSuccessorCarrierOnlyForSameAccess(t *testing
 			r := httptest.NewRequest("GET", "https://"+m.Host+"/", nil)
 			r.AddCookie(&http.Cookie{Name: browserEdgeCookie, Value: "token"})
 			r.Header.Set("Sec-Fetch-Site", "same-origin")
-			allowed, finish, ok := b.authorize(httptest.NewRecorder(), r, m)
+			allowed, finish, ok := b.authorize(httptest.NewRecorder(), r, m, "")
 			if !ok {
 				t.Fatal("not admitted")
 			}

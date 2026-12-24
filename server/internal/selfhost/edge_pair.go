@@ -80,6 +80,43 @@ func (s *Service) EdgePair(ctx context.Context, actor string, scope Scope) (Edge
 	return s.readPair(ctx, actor, ws, mode, regions)
 }
 
+// TunnelRegion is one region of a workspace's own edges its TCP and UDP tunnels can come in on.
+type TunnelRegion struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"` // an edge of it serves now
+	// Primary is the one a tunnel gets when its creator names none.
+	Primary bool `json:"primary"`
+	// Hostname is the host of its tunnels' addresses, <hostname>:<port>.
+	Hostname string `json:"hostname"`
+}
+
+// TunnelRegions is where a workspace's TCP and UDP tunnels can come in.
+type TunnelRegions struct {
+	Regions []TunnelRegion `json:"regions"`
+	// DefaultHostname is the host a new one gets when its creator names no region, on Paperboat's edges too; empty when there is none.
+	DefaultHostname string `json:"default_hostname"`
+}
+
+// OwnTunnelRegions lists the workspace's own, the primary one first; none while it uses Paperboat's edges. base is the tunnel
+// base domain.
+func (s *Service) OwnTunnelRegions(ctx context.Context, actor string, scope Scope, base string) (TunnelRegions, error) {
+	ws, err := s.pairScope(ctx, actor, scope, false)
+	if err != nil {
+		return TunnelRegions{}, err
+	}
+	var out TunnelRegions
+	if err = s.database.Pool().QueryRow(ctx, `SELECT coalesce(paperboat.tunnel_region_host_v1($1,$2,d.id,d.own,$3),'') FROM paperboat.default_tunnel_region_v1($1,$2) d`, ws.Kind, ws.ID, base).Scan(&out.DefaultHostname); err != nil {
+		return TunnelRegions{}, err
+	}
+	rows, err := s.database.Pool().Query(ctx, `SELECT id,name,online,rank=1,paperboat.tunnel_region_host_v1($1,$2,id,true,$3) FROM paperboat.own_tunnel_regions_v1($1,$2) ORDER BY rank`, ws.Kind, ws.ID, base)
+	if err != nil {
+		return TunnelRegions{}, err
+	}
+	out.Regions, err = pgx.AppendRows([]TunnelRegion{}, rows, pgx.RowToStructByPos[TunnelRegion])
+	return out, err
+}
+
 func workspaceTeam(ws edgeset.Scope) any {
 	if ws.Kind == "team" {
 		return ws.ID
@@ -161,7 +198,7 @@ ORDER BY n.id LIMIT 100`, id, now, ws.Account, workspaceTeam(ws))
 	return out, nil
 }
 
-// SetEdgePair makes primary and fallback (region ids) the workspace's pair through the machinery that already
+// SetEdgePair makes primary and the backup fallback (region ids; fallback may be empty) the workspace's pair through the machinery that already
 // assigns edges: the tunnel pool policy (both Paperboat's regions or both the workspace's own), the stored pair
 // that placement consults, and the tunnels/previews topics that make its machines look again. Switching between
 // Paperboat's regions and its own servers is refused while previews or tunnels run (LivePublicationsError), as the
@@ -170,7 +207,11 @@ func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, ki
 	if kind != "managed" && kind != "self_hosted" {
 		return EdgePair{}, &InvalidPairError{"kind must be managed or self_hosted."}
 	}
-	for _, region := range []string{primary, fallback} {
+	regions := []string{primary}
+	if fallback != "" {
+		regions = append(regions, fallback)
+	}
+	for _, region := range regions {
 		if !validRegion(region) {
 			return EdgePair{}, &InvalidPairError{"primary_region and fallback_region must be region names."}
 		}
@@ -184,15 +225,15 @@ func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, ki
 	}
 	var mode string
 	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (storeErr error) {
-		mode, storeErr = s.storePair(ctx, tx, actor, ws, kind, []string{primary, fallback})
+		mode, storeErr = s.storePair(ctx, tx, actor, ws, kind, regions)
 		return storeErr
 	})
 	if err != nil {
-		return EdgePair{}, err
+		return EdgePair{}, portTaken(err) // refused at the commit
 	}
 	// The pair is stored; a failed wake-up only leaves machines to see it when their attachment next refreshes.
 	edgeset.DrainWakesLogged(ctx, s.database)
-	return s.readPair(ctx, actor, ws, mode, []string{primary, fallback})
+	return s.readPair(ctx, actor, ws, mode, regions)
 }
 
 // storePair writes the policy, the pair and (for the workspace's own servers) the pool, in this order: the pair
@@ -262,7 +303,7 @@ func (s *Service) requireRegionReady(ctx context.Context, tx *db.Tx, ws edgeset.
 	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT display_name FROM paperboat.operator_regions WHERE id=$1),$1),
  CASE WHEN $6='self_hosted' THEN EXISTS(SELECT 1 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
   WHERE i.capability='tunnel' AND i.state='active' AND i.claim_complete AND i.scope_kind<>'global' AND n.region=$1
-   AND ((i.scope_kind=$7 AND i.scope_id=$8) OR ($7='account' AND paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,$8))))
+   AND paperboat.selfhost_node_usable_v1(i.id,$7,$8))
   ELSE EXISTS(SELECT 1 FROM paperboat.operator_regions WHERE id=$1 AND enabled) END,
  EXISTS(SELECT 1 FROM paperboat.control_tunnel_nodes n WHERE n.region=$1 AND n.roles @> ARRAY['edge']::text[]
   AND paperboat.node_workspace_edge_candidate(n.id,$2,$3) AND n.last_heartbeat_at>$4::timestamptz-make_interval(secs=>$5::float8)

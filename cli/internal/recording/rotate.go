@@ -46,7 +46,38 @@ func Rotate(teamID string, current int64, old Bundle, resetPublic []byte) (Rotat
 	return Rotation{PublicKey: public, SigningPublicKey: signingPublic, ResetPublicKey: resetPublic, RotationSignature: signature, SealedPrevious: previous, Bundle: Bundle{Private: private.Bytes(), Signing: signing}}, nil
 }
 
-// ErrNoKey says the team has no recording key yet: the console creates generation 1 when the first recording starts,
+// CreateKey makes generation 1 of a workspace's recording key and seals its bundle to every viewer with a vault, for the
+// CLI and the console's vault worker. It needs only their public sharing keys; the private halves are forgotten here.
+func CreateKey(scope string, viewers []wire.Viewer) (wire.KeyCreate, error) {
+	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return wire.KeyCreate{}, err
+	}
+	signingPublic, signing, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return wire.KeyCreate{}, err
+	}
+	bundle := Bundle{Private: private.Bytes(), Signing: signing}
+	defer clear(bundle.Private)
+	defer clear(bundle.Signing)
+	var grants []wire.Grant
+	for _, viewer := range viewers {
+		if viewer.AccountID == "" || len(viewer.SharingPublicKey) == 0 {
+			continue
+		}
+		sealed, err := SealBundle(viewer.SharingPublicKey, scope, 1, bundle)
+		if err != nil {
+			return wire.KeyCreate{}, err
+		}
+		grants = append(grants, wire.Grant{AccountID: viewer.AccountID, SharingPublicKey: viewer.SharingPublicKey, Sealed: sealed})
+	}
+	if scope == "" || len(grants) == 0 {
+		return wire.KeyCreate{}, ErrInvalid
+	}
+	return wire.KeyCreate{Key: wire.Key{Generation: 1, PublicKey: private.PublicKey().Bytes(), SigningPublicKey: signingPublic}, Grants: grants}, nil
+}
+
+// ErrNoKey says the team has no recording key yet: generation 1 is created when the first recording starts,
 // so there is nothing to replace or reset.
 var ErrNoKey = errors.New("this team has no recording key yet")
 

@@ -7,6 +7,7 @@ import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { ListHead, ListTable } from "@/components/list-table"
 
 export type LogQuery<Page> = UseInfiniteQueryResult<InfiniteData<Page, unknown>>
 
@@ -56,9 +57,8 @@ export function LogTable<Page>({
     )
   return (
     <div className="flex flex-col">
-      <table className="w-full table-fixed text-sm">
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListTable>
+        <ListHead>
             {shown.map((column) => (
               <th key={column.title} className={column.className}>
                 {column.info ? (
@@ -71,8 +71,7 @@ export function LogTable<Page>({
                 )}
               </th>
             ))}
-          </tr>
-        </thead>
+          </ListHead>
         {query.isPending ? (
           <tbody>
             <TableRowsSkeleton
@@ -93,7 +92,7 @@ export function LogTable<Page>({
             )}
           </tbody>
         )}
-      </table>
+      </ListTable>
       {query.hasNextPage && (
         <Button
           variant="secondary"

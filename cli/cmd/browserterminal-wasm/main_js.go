@@ -21,7 +21,7 @@ const (
 	// recordingQueueDepth holds one replay segment (recording.MaxSegmentFile) in TLS records of up to
 	// 16 KiB, sent with no output window: a recording-mode connection reads one segment per request. It also holds
 	// callMaxInFlight Inbox ranges of a machine-mode connection.
-	recordingQueueDepth = 512
+	recordingQueueDepth = 1280
 	websocketWriteLimit = 1 << 20
 	websocketWriteWait  = 10 * time.Second
 	terminalInputLimit  = protocol.MaxBinaryFrame - 13
@@ -43,6 +43,7 @@ type terminalConfig struct {
 	RootPublicKey     string
 	RootFingerprint   string
 	TerminalSessionID string
+	TerminalName      string // what the person calls it, for a recording made of it
 	Role              string
 	FromSequence      uint64
 	AtLiveBoundary    bool
@@ -70,6 +71,9 @@ type browserTerminal struct {
 	machineReady    bool
 	machineRanges   map[uint32]*machineRange // machine mode: the Inbox ranges in flight, by stream
 	replay          *replayRange             // recording mode: the paced replay in progress
+	upload          *fileUpload              // the file streaming to the machine
+	uploadPace      uploadPace
+	uploadWrites    chan terminalWrite // its frames, written when nothing else waits
 	fileDone        chan struct{}
 	fileCloseOnce   sync.Once
 	filesAvailable  bool
@@ -132,6 +136,7 @@ func main() {
 	api.Set("probe", js.FuncOf(apiProbe))
 	api.Set("hashFile", js.FuncOf(apiHashFile))
 	api.Set("fileRequest", js.FuncOf(apiFileRequest))
+	api.Set("uploadFile", js.FuncOf(apiUploadFile))
 	api.Set("inspectorRequest", js.FuncOf(apiInspectorRequest))
 	api.Set("recordingControl", js.FuncOf(apiRecordingControl))
 	api.Set("recordingRead", js.FuncOf(apiRecordingRead))

@@ -4,6 +4,7 @@ import shlex
 import ssl
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 
 def document(text):
@@ -45,14 +46,33 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def fetch(url, timeout=20, follow=False, limit=1 << 20):
-    """An anonymous GET from the controller: (status, headers, body). A connection problem is status 0 + the error.
-    No cookies, no credentials: this is what a signed-out stranger gets."""
+KEY_HEADER = 'Paperboat-Access-Token'
+_ACCESS_KEYS = {}  # host of a public link -> the access key fetch() sends to it
+
+
+def access_key(t, device, kind, item, url, env=None):
+    """Makes an access key for the `kind` (tunnel or preview) `item`, for fetch() to send to its address: the run's
+    accounts are on the Free plan, where a link is open to its people only and code needs a key. Returns the key."""
+    made = pb_json(t, device, kind, 'key', 'create', item, t.unique('key'), '--json', timeout=90, env=env)
+    _ACCESS_KEYS[urlsplit(url).hostname] = secret = t.secret(made['secret'])
+    return secret
+
+
+def key_of(host):
+    """The access key access_key() made for this host, or ''."""
+    return _ACCESS_KEYS.get(host, '')
+
+
+def fetch(url, timeout=20, follow=False, limit=1 << 20, key=None):
+    """A GET from the controller: (status, headers, body). A connection problem is status 0 + the error. No cookies: a
+    signed-out stranger's request, with the access key of a link that has one from access_key(); key='' sends none."""
+    key = key_of(urlsplit(url).hostname) if key is None else key
+    headers = {KEY_HEADER: key} if key else {}
     handlers = [urllib.request.HTTPSHandler(context=ssl.create_default_context())]
     if not follow:
         handlers.append(_NoRedirect())
     opener = urllib.request.build_opener(*handlers)
-    request = urllib.request.Request(url, headers={'User-Agent': 'paperboat-golden-e2e', 'Cache-Control': 'no-store'})
+    request = urllib.request.Request(url, headers={'User-Agent': 'paperboat-golden-e2e', 'Cache-Control': 'no-store', **headers})
     try:
         with opener.open(request, timeout=timeout) as response:
             return response.status, dict(response.headers), response.read(limit)

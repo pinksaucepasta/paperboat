@@ -1,0 +1,159 @@
+"use client"
+
+import { DotsThreeVerticalIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
+import { useApiQuery } from "@/lib/api"
+import {
+  configSyncRule,
+  connectTeamRepository,
+  machinesStop,
+  removeTeamRepository,
+  teamRepositoriesQuery,
+  type TeamRepository,
+} from "@/lib/config-sync"
+import { githubStatusQuery } from "@/lib/github"
+import { ConnectGitHubPrompt, GitHubPicker } from "@/components/config/repositories"
+import { CopyButton } from "@/components/copy-button"
+import { ErrorMessage } from "@/components/error-reference"
+import { ConfirmAction } from "@/components/list-toolbar"
+import { LoadError } from "@/components/load-error"
+import { Section } from "@/components/section"
+import { Time } from "@/components/time"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Skeleton } from "@/components/ui/skeleton"
+
+/** The GitHub repositories a team's machines read through the team's own connection (owners and admins). */
+export function TeamRepositories({ team }: { team: string }) {
+  const queryClient = useQueryClient()
+  const query = useApiQuery(teamRepositoriesQuery(team))
+  const [connecting, setConnecting] = useState(false)
+  const items = query.data?.items ?? []
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
+  return (
+    <Section
+      title="Team repositories"
+      action={
+        <Button variant="outline" size="lg" onClick={() => setConnecting(true)}>
+          <PlusIcon data-icon="inline-start" />
+          Connect a repository
+        </Button>
+      }
+    >
+      {query.isError ? (
+        <LoadError what="team repositories" error={query.error} retry={() => query.refetch()} />
+      ) : !query.data ? (
+        <div className="flex min-h-14 items-center border-b border-divider">
+          <Skeleton className="h-4 w-48" />
+        </div>
+      ) : items.length === 0 ? (
+        <p className="border-b border-divider py-3 text-sm text-muted-foreground">
+          Machines read a team repository without their owner needing GitHub. Which machines use it is in the access
+          policy, under <code className="font-mono text-code">config_sync</code>.
+        </p>
+      ) : (
+        items.map((repository) => (
+          <Repository key={repository.repository_id} team={team} repository={repository} onChange={refresh} />
+        ))
+      )}
+      {connecting && (
+        <ConnectDialog
+          team={team}
+          onClose={() => setConnecting(false)}
+          onDone={() => {
+            setConnecting(false)
+            void refresh()
+          }}
+        />
+      )}
+    </Section>
+  )
+}
+
+function Repository({ team, repository, onChange }: { team: string; repository: TeamRepository; onChange: () => unknown }) {
+  const [removing, setRemoving] = useState(false)
+  const again = useMutation({
+    mutationFn: () => connectTeamRepository(team, repository.repository_id),
+    onSuccess: onChange,
+  })
+  const ended = repository.state === "ended"
+  return (
+    <div className="flex flex-col gap-2 border-b border-divider py-2 text-sm" data-team-repository={repository.state}>
+      <div className="flex min-h-10 items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-medium" title={repository.url}>
+            {repository.display_name}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {repository.connected_by ? `Connected by ${repository.connected_by}` : "Connected"} ·{" "}
+            <Time iso={repository.connected_at} relative />
+            <span className="sm:hidden"> · {machineCount(repository.machine_count)}</span>
+          </span>
+        </div>
+        <span className="hidden text-muted-foreground sm:inline">{machineCount(repository.machine_count)}</span>
+        <CopyButton value={configSyncRule(repository)} label="Copy config_sync rule" />
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${repository.display_name}`} />}
+          >
+            <DotsThreeVerticalIcon weight="bold" className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-40">
+            <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
+              <TrashIcon /> Remove
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {ended && (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="min-w-0 flex-1 basis-52 text-destructive">GitHub no longer gives Paperboat access.</span>
+          <Button variant="outline" disabled={again.isPending} onClick={() => again.mutate()}>
+            {again.isPending ? "Connecting…" : "Connect again"}
+          </Button>
+        </div>
+      )}
+      {again.isError && (
+        <p className="text-destructive">
+          <ErrorMessage error={again.error} />
+        </p>
+      )}
+      {removing && (
+        <ConfirmAction
+          open
+          onOpenChange={setRemoving}
+          title={`Remove ${repository.display_name}?`}
+          description={machinesStop(repository.machine_count)}
+          action="Remove"
+          pending="Removing…"
+          mutation={{ mutationFn: () => removeTeamRepository(team, repository.repository_id), onSuccess: onChange }}
+        />
+      )}
+    </div>
+  )
+}
+
+const machineCount = (count: number) => `${count} ${count === 1 ? "machine" : "machines"}`
+
+/** One of your own GitHub accounts shows a repository is yours to give; after that the team holds it. */
+function ConnectDialog({ team, onClose, onDone }: { team: string; onClose: () => void; onDone: () => void }) {
+  const github = useApiQuery(githubStatusQuery)
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="gap-4 sm:max-w-md">
+        <DialogTitle>Connect a repository</DialogTitle>
+        {github.isError ? (
+          <LoadError what="your GitHub accounts" error={github.error} retry={() => github.refetch()} />
+        ) : !github.data ? (
+          <Skeleton className="my-3 h-4 w-48" />
+        ) : github.data.accounts.length > 0 ? (
+          <GitHubPicker connect={(candidate) => connectTeamRepository(team, candidate.external_id)} onDone={onDone} />
+        ) : (
+          <ConnectGitHubPrompt message="Connect your GitHub account to show that a repository is yours to give. The team keeps the repository if you leave." />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}

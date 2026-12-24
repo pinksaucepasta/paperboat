@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
@@ -194,8 +195,8 @@ func finalDeleteMachine(ctx context.Context, tx *db.Tx, writer *audit.Writer, ma
 		}
 	}
 	if err := writer.WriteTx(ctx, tx, audit.Event{ActorUserID: machine.UserID, ActorType: audit.ActorSystem,
-		EventType: "user_machine.final_deleted", ResourceType: "user_machine", ResourceID: machine.ID,
-		IdempotencyKey: "user_machine.final_deleted:" + machine.ID, Metadata: map[string]any{"alias": machine.Alias}}); err != nil {
+		EventType: "machine.deleted", ResourceType: "user_machine", ResourceID: machine.ID,
+		IdempotencyKey: "machine.deleted:" + machine.ID, Metadata: map[string]any{"alias": machine.Alias}}); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM user_machines WHERE id=$1`, machine.ID); err != nil {
@@ -384,6 +385,9 @@ func applyDetectedDeviceType(ctx context.Context, tx *db.Tx, row dbsqlc.UserMach
 }
 
 func mapMachine(row dbsqlc.UserMachine) UserMachine {
+	if now := time.Now(); row.LastSeenAt.Time.After(now) { // a server holds its events wait (migration 796)
+		row.LastSeenAt.Time = now
+	}
 	diagnostics := RuntimeDiagnostics{WorkerGeneration: uint64(row.WorkerGeneration), OSBootID: row.OsBootID.String, WorkerServiceScope: row.WorkerServiceScope, ConnectorState: row.ConnectorState, ConnectorGeneration: uint64(row.ConnectorGeneration)}
 	// Unchanged diagnostics are not rewritten; the heartbeat that confirms them refreshes last_seen_at.
 	if row.RuntimeDiagnosticsObservedAt.Valid {

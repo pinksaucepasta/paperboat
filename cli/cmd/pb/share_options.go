@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
@@ -211,7 +211,7 @@ func linkMenu(command *cobra.Command, link shareLink) error {
 	for {
 		selection, err := homeDependenciesOf(command.Context()).menu(selector.Options{
 			Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: firstNonEmpty(link.url, link.name),
-			Subtitle: facts(link.who()+" can open it", link.name, link.target, link.lifetime(), link.stateLabel()), Items: linkItems(link),
+			Subtitle: facts("Who can open it: "+link.who(), link.name, link.target, link.lifetime(), link.stateLabel()), Items: linkItems(link),
 		})
 		if err != nil {
 			return err

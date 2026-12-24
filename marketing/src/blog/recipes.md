@@ -4,7 +4,7 @@ description: Why we built recipes for our own test sandboxes, how a new machine 
 date: 2026-12-02
 ---
 
-Every change to pairing, install, previews or revoke needs a clean machine to test on. Getting one to boot was never the hard part. The hard part came after: pair it to a test account, give it the right secrets, point it at a config repo, open a preview port, and delete it later so the machine list doesn't turn into a graveyard.
+Every change to pairing, install, tunnels or revoke needs a clean machine to test on. Getting one to boot was never the hard part. The hard part came after: pair it to a test account, give it the right secrets, point it at a config repo, open a tunnel, and delete it later so the machine list doesn't turn into a graveyard.
 
 We tried cloud-init and a few tools like it. They got us a booted machine with packages on it. Everything after that was glue, and we rewrote the glue for every new kind of sandbox.
 
@@ -12,7 +12,7 @@ So we wrote it once, inside `pb`. It began in mid-October as enrollment tokens t
 
 We're still the heaviest users.
 
-When we need a lot of sandboxes at once we start a batch on boat.dev, the sandbox provider we test most things on. Each one runs the install one-liner with a recipe token in `PB_RECIPE`, and by the time it's up it is in our account, tagged, with its secrets, its dotfiles and a preview open. When we're done we do nothing. The recipe's `remove_after_offline` deletes them once they've been offline long enough.
+When we need a lot of sandboxes at once we start a batch on boat.dev, the sandbox provider we test most things on. Each one runs the install one-liner with a recipe token in `PB_RECIPE`, and by the time it's up it is in our account, tagged, with its secrets, its dotfiles and a tunnel open. When we're done we do nothing. The recipe's `remove_after_offline` deletes them once they've been offline long enough.
 
 ## What it looks like
 
@@ -25,7 +25,7 @@ A recipe is a small `.jsonc` file. Most people will write it in the console's re
   "remove_after_offline": "30m",
   "env": {"vaults": ["ci-env"]},
   "config": {"repository": "dotfiles"},
-  "preview": [{"port": 3000, "ttl": "2h"}],
+  "tunnel": [{"port": 3000, "ttl": "2h"}],
 }
 ```
 
@@ -33,7 +33,7 @@ A recipe is a small `.jsonc` file. Most people will write it in the console's re
 
 Every machine from this recipe pulls the `dotfiles` config repo when it joins, so your shell, editor and git settings are there from the first login. The values in `ci-env` are set in every shell and system service on the machine, so `npm test`, a terminal you open from the console and an agent's commands all see them without any extra step.
 
-In GitHub Actions the token is a repository secret. One step runs the install one-liner with `PB_RECIPE` in its environment, and the next step is whatever the job does. While the job runs, port 3000 has a preview link for two hours.
+In GitHub Actions the token is a repository secret. One step runs the install one-liner with `PB_RECIPE` in its environment, and the next step is whatever the job does. While the job runs, port 3000 has a public link for two hours.
 
 The install never prompts, because nobody is there to answer. It needs root or passwordless sudo, and if it has neither it fails straight away. A CI job stuck on a password prompt for an hour is worse than one that fails. It also checks that `PB_RECIPE` looks like a token before it downloads anything, and running it twice is harmless: the second run says the machine is already paired and exits. That last part matters for cloud-init, where the same line in user-data can run again on a reboot. The token goes into `docker run -e PB_RECIPE` the same way, and into sandbox platforms, agent machines and pull request review boxes.
 

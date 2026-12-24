@@ -163,23 +163,23 @@ func scanEdgeAdmissionsWithRemovals(rows pgx.Rows, expiresAt time.Time) ([]runti
 // (the edge still serves the route as it was before a change) is dropped, so a changed route counts as ready only
 // once an edge serves the new revision.
 //
-// Edges repeat every observation every few seconds; an unchanged one is written only to refresh observed_at
-// once it is older than ObservationRefresh, otherwise it is only read.
-func ObserveTx(ctx context.Context, tx *db.Tx, nodeID, epoch string, o runtimewire.Observation, routeRevision int64) (bool, error) {
-	var current bool
+// An unchanged observation is only read; that the edge still reports is its node's carriers_reported_at. stored reports
+// whether the route now has the state the edge saw: a ready route whose carrier is not known ready yet does not.
+func ObserveTx(ctx context.Context, tx *db.Tx, nodeID, epoch string, o runtimewire.Observation, routeRevision int64) (current, stored bool, err error) {
 	// A route is ready on an edge only while the agent's carrier session there is ready too: after a
 	// host restart an edge kept reporting its routes on a carrier that was gone (ready=false), and
 	// DNS, health and private access kept sending traffic to that edge (Linux test VM test-s1, 2026-10-26).
-	err := tx.QueryRow(ctx, `WITH assignment AS (
-SELECT x.route_id,x.edge_node_id,x.observed_ready AS was,x.observed_ready,x.observed_at,
- ($6 AND x.desired='active' AND EXISTS(SELECT 1 FROM runtime_carrier_attachments ra WHERE ra.edge_node_id=x.edge_node_id
+	err = tx.QueryRow(ctx, `WITH assignment AS (
+SELECT x.route_id,x.edge_node_id,x.observed_ready AS was,x.observed_ready,
+ ($6 AND x.desired='active' AND EXISTS(SELECT 1 FROM runtime_carrier_attachments ra
+  JOIN endpoints e ON e.id=x.endpoint_id AND e.agent_machine_id=ra.machine_id WHERE ra.edge_node_id=x.edge_node_id
   AND ra.edge_process_epoch=x.edge_process_epoch AND ra.session_id=x.carrier_session_id AND ra.ready)) AS want
 FROM endpoint_edge_assignments x
 WHERE x.route_id=$1 AND x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.carrier_session_id=$4 AND x.generation=$5
- AND ($8::bigint=0 OR EXISTS(SELECT 1 FROM endpoint_routes er WHERE er.id=x.route_id AND er.revision=$8))
+ AND ($7::bigint=0 OR EXISTS(SELECT 1 FROM endpoint_routes er WHERE er.id=x.route_id AND er.revision=$7))
 ), written AS (
 UPDATE endpoint_edge_assignments x SET observed_ready=a.want,observed_at=now()
-FROM assignment a WHERE (a.observed_ready IS DISTINCT FROM a.want OR a.observed_at IS NULL OR a.observed_at<now()-$7::interval)
+FROM assignment a WHERE a.observed_ready IS DISTINCT FROM a.want
  AND x.route_id=a.route_id AND x.edge_node_id=a.edge_node_id
  AND x.edge_process_epoch=$3 AND x.carrier_session_id=$4 AND x.generation=$5
 RETURNING x.route_id
@@ -193,15 +193,10 @@ SELECT 'log_edge_'||gen_random_uuid()::text,e.account_id,e.tunnel_id,r.tunnel_ro
 FROM assignment a JOIN written w ON w.route_id=a.route_id JOIN endpoint_routes r ON r.id=a.route_id JOIN endpoints e ON e.id=r.endpoint_id
 WHERE e.kind='tunnel' AND r.tunnel_route_id IS NOT NULL AND coalesce(a.was,false) IS DISTINCT FROM a.want
 )
-SELECT EXISTS(SELECT 1 FROM assignment)`,
-		o.RouteID, nodeID, epoch, o.SessionID, int64(o.AttachmentGeneration), o.Ready, ObservationRefresh.String(), routeRevision).Scan(&current)
-	return current, err
+SELECT EXISTS(SELECT 1 FROM assignment),EXISTS(SELECT 1 FROM assignment WHERE want=$6)`,
+		o.RouteID, nodeID, epoch, o.SessionID, int64(o.AttachmentGeneration), o.Ready, routeRevision).Scan(&current, &stored)
+	return current, stored, err
 }
-
-// ObservationRefresh is how stale an unchanged edge observation may get before it is written again; readers
-// accept one up to 2 minutes old next to the edge's heartbeat and epoch (preview_routes, migration 188; tunnelv1
-// health projection).
-const ObservationRefresh = time.Minute
 
 // TunnelsChangedAt is the newest change after since to a tunnel assignment of one edge process, or
 // the zero time. The edge compares it with the last value it saw to pull its tunnel routes at once.
@@ -225,6 +220,7 @@ func RemovalReasons(ctx context.Context, q Querier, nodeID, epoch string, routeI
  WHEN x.desired<>'active' THEN 'assignment_removed'
  WHEN NOT (`+liveEndpoint+`) THEN 'endpoint_not_live'
  WHEN a.route_id IS NULL THEN 'carrier_session_gone'
+ WHEN a.drain_until IS NOT NULL AND NOT (a.ready AND a.drain_until>now()) THEN 'move_drain_ended'
  WHEN NOT (a.ready OR a.expires_at>now()) THEN 'carrier_not_ready_expired'
  WHEN m.id IS NULL OR m.user_id<>a.account_id OR m.revoked_at IS NOT NULL OR m.deleted_at IS NOT NULL OR m.seat_state<>'occupied' THEN 'machine_not_active'
  WHEN m.installation_generation<>a.installation_generation OR m.worker_generation<a.worker_generation OR m.public_identity_key<>a.public_identity_key THEN 'machine_identity_changed'

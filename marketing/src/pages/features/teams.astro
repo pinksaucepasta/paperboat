@@ -1,7 +1,7 @@
 ---
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
-import { addonPrices, addons, auditRetention, plans, schemaUrl } from "../../site"
+import { addonPrices, addons, auditRetention, flowLogRetention, plans, schemaUrl } from "../../site"
 
 const faq = [
   {
@@ -29,6 +29,18 @@ const faq = [
     a: `Who did what to which machine or setting, whether it was allowed, and from where. Never terminal contents, file contents or secrets. It is kept ${auditRetention[0]} on Free, ${auditRetention[1]} on Pro and ${auditRetention[2]} on Team.`,
   },
   {
+    q: "Where can I send the audit log?",
+    a: "On Team, to an HTTPS address of yours, where each batch is signed, or to an S3-compatible bucket. You can also export it as CSV or JSON.",
+  },
+  {
+    q: "Can I see who connected to what?",
+    a: `Yes, on Pro and Team. The network log lists each connection: who, which machine and port, when, how much, and by which path. It is kept ${flowLogRetention[1]} on Pro and ${flowLogRetention[2]} on Team, and never holds the contents.`,
+  },
+  {
+    q: "What stops a bad change to the rules?",
+    a: "Tests in the file itself. Write down who must and must not get in, and a change that breaks one is not saved. Before you save, you see who gains and who loses access, and you can go back to any earlier version.",
+  },
+  {
     q: "How is a team billed?",
     a: `${plans[2].price} per seat a month, or ${plans[2].yearly} a year.`,
   },
@@ -44,6 +56,7 @@ const uses = [
 const commands: [string, string][] = [
   ["pb policy explain --src user:maya@acme.com --dst machine:db --action exec", "Ask why someone can or can't do something"],
   ["pb policy explain --dst machine:db --action terminal", "See who can open a terminal on a machine"],
+  ["pb policy test", "Run the tests in your rules"],
   ["pb team invite acme maya@acme.com --generation 7", "Invite someone to the team"],
   ["pb team role acme maya auditor --generation 8", "Change their role"],
   ["pb team activity acme --since 1h", "Read the last hour of the audit log"],
@@ -54,7 +67,6 @@ const permissions: [string, boolean][] = [
   ["Commands", true],
   ["SSH", false],
   ["Files", true],
-  ["Previews", false],
   ["Tunnels", false],
   ["Ports", true],
 ]
@@ -97,7 +109,7 @@ const permissions: [string, boolean][] = [
     </div>
   </div>
 
-  <Row id="rules-title" title="Rules you can read" points={["Groups of people, tags of machines", "Ask why, and the answer names the rule", "Joining a team grants nothing by itself"]}>
+  <Row id="rules-title" title="Rules you can read" points={["Groups of people, tags of machines", "Ask why, and the answer names the rule", "Tests in the file stop a change that lets the wrong person in"]}>
     <p>Access lives in one short file. A machine is shared with the team on purpose, and each person's access to it is a rule you can read.</p>
     <Fragment slot="stage">
       <div class="solo">
@@ -132,7 +144,7 @@ const permissions: [string, boolean][] = [
   </Row>
 
   <Row id="audit-title" title="Every action in the log" points={["Who did what to which machine, and whether it was allowed", "Never terminal contents, file contents or secrets", `Kept ${auditRetention[0]} on Free, ${auditRetention[1]} on Pro, ${auditRetention[2]} on Team`]}>
-    <p>Someone opened a terminal, sent a file or changed a rule. It's in the log. Export it, or stream it to your own storage.</p>
+    <p>Someone opened a terminal, sent a file or changed a rule. It's in the log. Export it, or have it sent to your own server or S3 bucket.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">

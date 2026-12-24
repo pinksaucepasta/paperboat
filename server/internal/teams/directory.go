@@ -24,7 +24,7 @@ var (
 	ErrDomainNotVerified = errors.New("this team requires SSO: invite addresses in its verified domains")
 )
 
-func directoryAudit(ctx context.Context, tx *db.Tx, actor, team, action string, metadata map[string]any) error {
+func directoryAudit(ctx context.Context, tx *db.Tx, actor, team, action string, metadata map[string]any, changes ...audit.Change) error {
 	actorType := audit.ActorDirectory
 	if actor != "" {
 		actorType = audit.ActorUser
@@ -33,7 +33,7 @@ func directoryAudit(ctx context.Context, tx *db.Tx, actor, team, action string, 
 	if err != nil {
 		return err
 	}
-	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: "team." + action, ResourceType: "team", ResourceID: team, Metadata: metadata})
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: action, ResourceType: "team", ResourceID: team, Metadata: metadata, Changes: audit.Changed(changes...)})
 }
 
 // ProvisionMemberTx makes account an active member with role, managed by directoryUser when it is
@@ -58,9 +58,9 @@ func ProvisionMemberTx(ctx context.Context, tx *db.Tx, team, account, role, dire
 		if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active,directory_user_id) VALUES($1,$2,1,$3,true,NULLIF($4,'')) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now(),directory_user_id=EXCLUDED.directory_user_id,sso_exempt=false`, team, account, role, directoryUser); err != nil {
 			return false, err
 		}
-		action := "jit_provisioned"
+		action := "member.joined_by_sso"
 		if directoryUser != "" {
-			action = "directory_provisioned"
+			action = "directory.member_added"
 		}
 		return true, directoryAudit(ctx, tx, actor, team, action, map[string]any{"target_account": account, "role": role})
 	case account == owner || directoryUser == "":
@@ -74,7 +74,7 @@ func ProvisionMemberTx(ctx context.Context, tx *db.Tx, team, account, role, dire
 	if *current == role {
 		return true, nil
 	}
-	return true, directoryAudit(ctx, tx, actor, team, "directory_role", map[string]any{"target_account": account, "role": role})
+	return true, directoryAudit(ctx, tx, actor, team, "directory.member_role_changed", map[string]any{"target_account": account, "role": role})
 }
 
 // DeprovisionMemberTx removes a directory-managed member exactly like `pb team remove`. The owner
@@ -85,12 +85,12 @@ func DeprovisionMemberTx(ctx context.Context, tx *db.Tx, team, account string) e
 		return err
 	}
 	if account == owner {
-		return directoryAudit(ctx, tx, "", team, "directory_owner_kept", map[string]any{"target_account": account})
+		return directoryAudit(ctx, tx, "", team, "directory.owner_kept", map[string]any{"target_account": account})
 	}
 	if err := RemoveMemberTx(ctx, tx, team, account); err != nil {
 		return err
 	}
-	return directoryAudit(ctx, tx, "", team, "directory_deprovisioned", map[string]any{"target_account": account})
+	return directoryAudit(ctx, tx, "", team, "directory.member_removed", map[string]any{"target_account": account})
 }
 
 // UnlinkDirectoryTx makes every directory-managed member an ordinary member again (the directory
@@ -117,7 +117,7 @@ func HoldDirectoryInvitationTx(ctx context.Context, tx *db.Tx, team, email, role
 		if previous == role {
 			return false, nil
 		}
-		return true, directoryAudit(ctx, tx, "", team, "directory_invitation_role", map[string]any{"role": role})
+		return true, directoryAudit(ctx, tx, "", team, "directory.invitation_role_changed", map[string]any{"role": role})
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
@@ -129,7 +129,7 @@ func HoldDirectoryInvitationTx(ctx context.Context, tx *db.Tx, team, email, role
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	return true, directoryAudit(ctx, tx, "", team, "directory_invited", map[string]any{"role": role})
+	return true, directoryAudit(ctx, tx, "", team, "directory.member_invited", map[string]any{"role": role})
 }
 
 // CancelDirectoryInvitationsTx cancels held directory invitations whose user left the directory.
@@ -184,21 +184,17 @@ func AdvanceTx(ctx context.Context, tx *db.Tx, team string) error { return advan
 func AssignableRole(role string) bool { return assignableRole(role) }
 
 // AuditDirectoryChangeTx records an SSO or directory setting change made by account.
-func AuditDirectoryChangeTx(ctx context.Context, tx *db.Tx, account, team, action string, metadata map[string]any) error {
-	return directoryAudit(ctx, tx, account, team, action, metadata)
+func AuditDirectoryChangeTx(ctx context.Context, tx *db.Tx, account, team, action string, metadata map[string]any, changes ...audit.Change) error {
+	return directoryAudit(ctx, tx, account, team, action, metadata, changes...)
 }
 
 // SSOGuardTx is the SSO guardrail for one member (PLAN F19-04): with Require SSO on, the team is
 // refused without an SSO sign-in within the session length. The owner and SSO-exempt members pass
 // (break-glass); each such access without SSO is recorded once a day.
 func SSOGuardTx(ctx context.Context, tx *db.Tx, team, account string) error {
-	var required, ok bool
-	err := tx.QueryRow(ctx, `SELECT t.sso_required,team_member_sso_ok(t.team_id,$2) FROM teams t WHERE t.team_id=$1`, team, account).Scan(&required, &ok)
+	required, err := SSOCheckTx(ctx, tx, team, account)
 	if err != nil || !required {
 		return err
-	}
-	if !ok {
-		return ErrSSORequired
 	}
 	tag, err := tx.Exec(ctx, `UPDATE team_members m SET sso_bypass_recorded_at=now() FROM teams t
  WHERE t.team_id=$1 AND m.team_id=t.team_id AND m.account_id=$2 AND m.active
@@ -207,7 +203,18 @@ func SSOGuardTx(ctx context.Context, tx *db.Tx, team, account string) error {
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	return directoryAudit(ctx, tx, account, team, "sso_bypassed", nil)
+	return directoryAudit(ctx, tx, account, team, "sso.bypassed", nil)
+}
+
+// SSOCheckTx is SSOGuardTx's decision without its record, so a read-only transaction can take it; required is the team's
+// setting.
+func SSOCheckTx(ctx context.Context, tx *db.Tx, team, account string) (required bool, err error) {
+	var ok bool
+	err = tx.QueryRow(ctx, `SELECT t.sso_required,team_member_sso_ok(t.team_id,$2) FROM teams t WHERE t.team_id=$1`, team, account).Scan(&required, &ok)
+	if err == nil && required && !ok {
+		err = ErrSSORequired
+	}
+	return required, err
 }
 
 // RecordSSOSignInTx marks an SSO sign-in through organization for every team of it the account
@@ -231,7 +238,7 @@ func RecordSSOSignInTx(ctx context.Context, tx *db.Tx, organization, account, em
 		return err
 	}
 	for _, team := range verified {
-		if err := directoryAudit(ctx, tx, account, team, "sso_signed_in", nil); err != nil {
+		if err := directoryAudit(ctx, tx, account, team, "sso.signed_in", nil); err != nil {
 			return err
 		}
 	}

@@ -10,11 +10,8 @@ import (
 )
 
 func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(string) ([]byte, error)) error {
-	setString := func(name string, target *string) {
-		if v, ok := lookup(name); ok {
-			*target = v
-		}
-	}
+	env := Env{Lookup: lookup, ReadFile: readFile}
+	setString, setSecret := env.String, env.Secret
 	// A derived or defaulted name: an empty value (Compose passes unset optional variables that way) means "not set",
 	// never "erase the default".
 	setDerived := func(name string, target *string) {
@@ -22,34 +19,32 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 			*target = v
 		}
 	}
-	setSecret := func(name string, target *string) error {
-		if v, ok := lookup(name); ok {
-			*target = v
-		}
-		if path, ok := lookup(name + "_FILE"); ok {
-			b, err := readFile(path)
-			if err != nil {
-				return fmt.Errorf("read %s: %w", name+"_FILE", err)
-			}
-			*target = strings.TrimSpace(string(b))
-		}
-		return nil
-	}
 
-	if err := setSecret("PAPERBOAT_RESEND_API_KEY", &c.Secrets.ResendAPIKey); err != nil {
+	if err := overlayLogDays(&c.Business, lookup); err != nil {
+		return err
+	}
+	setString("PAPERBOAT_SMTP_HOST", &c.Mail.SMTPHost)
+	if v, ok := lookup("PAPERBOAT_SMTP_PORT"); ok && strings.TrimSpace(v) != "" {
+		parsed, err := strconv.Atoi(v)
+		if err != nil {
+			return errors.New("PAPERBOAT_SMTP_PORT must be a number")
+		}
+		c.Mail.SMTPPort = parsed
+	}
+	setString("PAPERBOAT_SMTP_USERNAME", &c.Mail.SMTPUsername)
+	setString("PAPERBOAT_SMTP_IDEMPOTENCY_HEADER", &c.Mail.SMTPIdempotencyHeader)
+	if err := setSecret("PAPERBOAT_SMTP_PASSWORD", &c.Secrets.SMTPPassword); err != nil {
 		return err
 	}
 	setDerived("PAPERBOAT_MAIL_FROM", &c.Mail.From)
 	setDerived("PAPERBOAT_MAIL_SITE_URL", &c.Mail.SiteURL)
 	setString("PAPERBOAT_MAIL_ABUSE_MAILBOX", &c.Mail.AbuseMailbox)
-	if v, ok := lookup("PAPERBOAT_MAIL_RECORD_ONLY"); ok && strings.TrimSpace(v) != "" {
-		parsed, err := strconv.ParseBool(v)
-		if err != nil {
-			return errors.New("PAPERBOAT_MAIL_RECORD_ONLY must be boolean")
-		}
-		c.Mail.RecordOnly = parsed
-	}
 
+	if v, ok := lookup("PAPERBOAT_LOG_LEVEL"); ok && strings.TrimSpace(v) != "" {
+		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {
+			return errors.New("PAPERBOAT_LOG_LEVEL must be debug, info, warn or error")
+		}
+	}
 	if v, ok := lookup("PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS"); ok && strings.TrimSpace(v) != "" {
 		parsed, err := strconv.ParseBool(v)
 		if err != nil {
@@ -88,9 +83,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		return err
 	}
 	if err := setSecret("PAPERBOAT_STATUS_NODES_TOKEN", &c.Secrets.StatusNodesToken); err != nil {
-		return err
-	}
-	if err := setSecret("PAPERBOAT_HEALTH_REPORT_TOKEN", &c.Secrets.HealthReportToken); err != nil {
 		return err
 	}
 	setString("PAPERBOAT_SENTRY_HEALTH_MONITOR", &c.Reporting.HealthMonitor)
@@ -137,8 +129,12 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_DATABASE_DSN", &c.Database.DSN); err != nil {
 		return err
 	}
-	setString("PAPERBOAT_DATABASE_DIRECT_DSN", &c.Database.DirectDSN)
-	setString("PAPERBOAT_DATABASE_REPLICA_DSN", &c.Database.ReplicaDSN)
+	if err := setSecret("PAPERBOAT_DATABASE_DIRECT_DSN", &c.Database.DirectDSN); err != nil {
+		return err
+	}
+	if err := setSecret("PAPERBOAT_DATABASE_REPLICA_DSN", &c.Database.ReplicaDSN); err != nil {
+		return err
+	}
 	if v, ok := lookup("PAPERBOAT_DATABASE_STARTUP_PARAMS"); ok && strings.TrimSpace(v) != "" {
 		parsed, err := strconv.ParseBool(v)
 		if err != nil {
@@ -150,28 +146,14 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_MINT_ACTIVE_KEY_ID", &c.CLIAuth.MintActiveKeyID)
 	setString("PAPERBOAT_GITHUB_APP_ID", &c.GitHub.AppID)
 	setString("PAPERBOAT_GITHUB_APP_SLUG", &c.GitHub.AppSlug)
-	setString("PAPERBOAT_REGIONAL_DOMAIN", &c.RegionalDomain)
-	setString("PAPERBOAT_REGIONAL_DNS_ZONE_ID", &c.RegionalDNSZoneID)
-	setString("PAPERBOAT_REGIONAL_HTTPS_ADDRESS", &c.RegionalHTTPSAddress)
 	setDerived("PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN", &c.LocalAccessBaseDomain)
 	if v, ok := lookup("PAPERBOAT_SSH_ENDINGS"); ok && strings.TrimSpace(v) != "" {
 		c.SSHEndings = splitCSV(v)
 	}
 	setString("PAPERBOAT_OPERATOR_EMAIL", &c.OperatorBootstrapEmail)
-	if value, ok := lookup("PAPERBOAT_BILLING_STRIPE_TAX"); ok {
-		on, err := strconv.ParseBool(value)
-		if err != nil {
-			return errors.New("PAPERBOAT_BILLING_STRIPE_TAX must be true or false")
-		}
-		c.Business.StripeTax = on
-	}
-	setString("PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID", &c.Billing.PersonalPortalConfigurationID)
-	setString("PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID", &c.Billing.TeamPortalConfigurationID)
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT", &c.Diagnostics.ObjectEndpoint)
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_REGION", &c.Diagnostics.ObjectRegion)
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET", &c.Diagnostics.ObjectBucket)
-	setString("PAPERBOAT_RECEIPT_EMAIL_ENDPOINT", &c.Notifications.ReceiptEmailEndpoint)
-	setString("PAPERBOAT_RECEIPT_EMAIL_FROM", &c.Notifications.ReceiptEmailFrom)
 	setString("PAPERBOAT_RELEASE_DIRECTORY", &c.ReleaseDirectory)
 	if v, ok := lookup("PAPERBOAT_RELEASE_AUTHORITY_PUBLIC_KEYS"); ok {
 		c.ReleaseAuthority.PublicKeys = splitCSV(v)
@@ -222,25 +204,13 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_ENCRYPTION_KEY", &c.Secrets.EncryptionKey); err != nil {
 		return err
 	}
-	if err := setSecret("PAPERBOAT_WORKOS_API_KEY", &c.Secrets.WorkOSAPIKey); err != nil {
-		return err
-	}
 	if err := setSecret("PAPERBOAT_CONSOLE_CLIENT_IP_KEY", &c.Secrets.ConsoleClientIPKey); err != nil {
 		return err
 	}
-	if err := setSecret("PAPERBOAT_WORKOS_CLIENT_ID", &c.Secrets.WorkOSClientID); err != nil {
-		return err
-	}
-	if err := setSecret("PAPERBOAT_WORKOS_ACTIONS_SECRET", &c.Secrets.WorkOSActionsSecret); err != nil {
-		return err
-	}
-	if err := setSecret("PAPERBOAT_STRIPE_API_KEY", &c.Secrets.StripeAPIKey); err != nil {
-		return err
-	}
-	if err := setSecret("PAPERBOAT_STRIPE_WEBHOOK_SECRET", &c.Secrets.StripeWebhookSecret); err != nil {
-		return err
-	}
 	if err := setSecret("PAPERBOAT_GITHUB_CLIENT_ID", &c.Secrets.GitHubClientID); err != nil {
+		return err
+	}
+	if err := setSecret("PAPERBOAT_GITHUB_APP_PRIVATE_KEY", &c.Secrets.GitHubAppPrivateKey); err != nil {
 		return err
 	}
 	if err := setSecret("PAPERBOAT_GITHUB_CLIENT_SECRET", &c.Secrets.GitHubClientSecret); err != nil {
@@ -256,9 +226,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		return err
 	}
 	if err := setSecret("PAPERBOAT_DIAGNOSTICS_SECRET_KEY", &c.Secrets.DiagnosticsSecretKey); err != nil {
-		return err
-	}
-	if err := setSecret("PAPERBOAT_RECEIPT_EMAIL_TOKEN", &c.Secrets.ReceiptEmailToken); err != nil {
 		return err
 	}
 	if value, ok := lookup("PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE"); ok {

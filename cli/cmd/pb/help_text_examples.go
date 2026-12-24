@@ -17,8 +17,6 @@ var exampleHelpTexts = map[string]helpText{
 	"pb config force": {Example: `
   pb config force pull homelab
   pb config force push homelab .zshrc --yes`},
-	"pb config local-access domain set": {Example: `
-  pb config local-access domain set boats.example.com`},
 	"pb config repository connect": {Example: `
   pb config repository connect https://git.example.com/me/dotfiles.git --name dotfiles`},
 	"pb config repository credentials remove": {Example: `
@@ -28,12 +26,6 @@ var exampleHelpTexts = map[string]helpText{
 	"pb config status-bar set": {Example: `
   pb config status-bar set mode auto
   pb config status-bar set theme dark`},
-	"pb config team-default-adopt": {Example: `
-  pb config team-default-adopt acme`},
-	"pb config team-default-set": {Example: `
-  pb config team-default-set acme dotfiles`},
-	"pb config team-default-unadopt": {Example: `
-  pb config team-default-unadopt acme`},
 	"pb config unassign": {Example: `
   pb config unassign homelab`},
 	"pb env set": {Example: `

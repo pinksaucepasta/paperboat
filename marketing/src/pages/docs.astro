@@ -5,7 +5,7 @@ import Term from "../components/Term.astro"
 import Install from "../components/Install.astro"
 import Closing from "../components/Closing.astro"
 import { features } from "../features"
-import { previewDomain, sourceUrl } from "../site"
+import { tunnelDomain, sourceUrl } from "../site"
 import { breadcrumbSchema } from "../schema"
 
 const steps = [
@@ -37,12 +37,12 @@ const steps = [
   {
     title: "Share something",
     text: "Start any web server and give it a public address. Press Ctrl+C to take it down.",
-    term: ["$ pb preview 3000", "Preview ready", `https://quiet-river-lantern-4821.${previewDomain}`, "", "Press Ctrl+C to stop"],
+    term: ["$ pb 3000", "Tunnel ready", `https://quiet-river-lantern-4821.${tunnelDomain}`, "", "Press Ctrl+C to stop"],
   },
 ]
 
 const help = [
-  ["pb", "With no arguments, opens a home screen: machines, sessions, previews, tunnels and every command, searchable."],
+  ["pb", "With no arguments, opens a home screen: machines, sessions, tunnels and every command, searchable."],
   ["pb help, pb <command> --help", "Every command explains itself, with examples. Add --json for a structured description."],
   ["man pb, man pb-tunnel-create", "Manual pages are installed with pb. Spaces in a command become hyphens."],
   ["pb doctor [machine]", "Diagnoses this computer, or the path to another machine. --repair re-registers the Windows service on a paired Windows computer and changes nothing elsewhere."],
@@ -106,6 +106,12 @@ const help = [
           <a href="/docs/put-any-server-behind-paperboat/">
             <span class="next-name">Put any server behind Paperboat</span>
             <code>pb tunnel route add</code>
+          </a>
+        </li>
+        <li>
+          <a href="/docs/build-on-paperboat/">
+            <span class="next-name">Build on Paperboat</span>
+            <code>pb whois</code>
           </a>
         </li>
       </ul>

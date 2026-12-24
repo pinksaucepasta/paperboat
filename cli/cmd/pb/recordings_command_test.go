@@ -114,7 +114,7 @@ func TestRecordingExportFileIsNewAndOwnerOnly(t *testing.T) {
 // A replay that fails says why, instead of the generic "could not finish the command".
 func TestReplayFailureIsNamedAndTypedAnswersKeepTheirWords(t *testing.T) {
 	named := namedReplayFailure(errors.New("the recording's final segment is missing"))
-	var failure *recordingReplayFailure
+	var failure *recordingFailure
 	if !errors.As(named, &failure) || !strings.Contains(commandFailureMessage(named, classifyCommandFailure(named)), "final segment is missing") {
 		t.Fatalf("not named: %v / %q", named, commandFailureMessage(named, classifyCommandFailure(named)))
 	}

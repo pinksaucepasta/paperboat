@@ -5,9 +5,10 @@ import { api, apiAction, type Data } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 
 /*
- * Domains added to the workspace (GET/POST /v1/domains). A domain is verified once by its
+ * Domains added to the workspace (GET/POST /v1/domains), each for one purpose. Tunnels: verified once by its
  * _acme-challenge CNAME; then any name one level under it can be used by tunnels and previews,
- * with HTTPS from the domain's one wildcard certificate.
+ * with HTTPS from the domain's one wildcard certificate. Private: the workspace's machines answer under it, on its own
+ * computers and phones only; there is no public certificate.
  */
 
 export type WorkspaceDomain = Data<"/v1/domains">["items"][number]
@@ -15,21 +16,27 @@ export type WorkspaceDomain = Data<"/v1/domains">["items"][number]
 const path = (workspace: string, id?: string, suffix = "") =>
   `domains${id ? `/${encodeURIComponent(id)}${suffix}` : ""}?workspace=${encodeURIComponent(workspace)}`
 
-const settling = (domain: WorkspaceDomain) => domain.state === "pending_dns" || domain.certificate.state === "pending"
+const settling = (domain: WorkspaceDomain) =>
+  domain.state === "pending_dns" || domain.certificate.state === "pending" || domainStatus(domain).tone === "wait"
+
+const lacksRegion = (domain: WorkspaceDomain) =>
+  domain.records.some((record) => record.purpose === "region_routing" && record.record_status !== "verified")
 
 export const workspaceDomainsQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.workspaceDomains(workspace),
     queryFn: async ({ signal }) => (await api<Data<"/v1/domains">>(path(workspace), { signal })).items,
-    // Fast while DNS or the certificate is on its way, slow once everything is settled.
-    refetchInterval: (query) => (query.state.data?.some(settling) ? 5_000 : 60_000),
+    // Fast while DNS or the certificate is on its way, slow once everything is settled. A region's record is looked up every 30 s
+    // while somebody reads the list without it.
+    refetchInterval: (query) =>
+      query.state.data?.some(settling) ? 5_000 : query.state.data?.some(lacksRegion) ? 30_000 : 60_000,
   })
 
-export const addWorkspaceDomain = (workspace: string, hostname: string) =>
+export const addWorkspaceDomain = (workspace: string, hostname: string, purpose: WorkspaceDomain["purpose"]) =>
   api<WorkspaceDomain>(path(workspace), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ hostname }),
+    body: JSON.stringify({ hostname, purpose }),
   })
 
 export const checkWorkspaceDomain = (workspace: string, id: string) =>
@@ -47,6 +54,9 @@ export function domainStatus(domain: WorkspaceDomain): { tone: Tone; label: stri
     return domain.dns_failure?.code === "wrong_record"
       ? { tone: "bad", label: "DNS record points elsewhere" }
       : { tone: "wait", label: "Waiting for DNS" }
+  const names = domain.records.find((record) => record.purpose === "private_access")?.record_status
+  if (names === "wrong_address") return { tone: "bad", label: "DNS record points elsewhere" }
+  if (names && names !== "verified") return { tone: "wait", label: "Waiting for DNS" }
   if (domain.certificate.state === "failed") return { tone: "bad", label: "Certificate failed" }
   if (domain.certificate.state === "pending") return { tone: "wait", label: "Getting a certificate" }
   return { tone: "ok", label: "Ready" }
@@ -54,4 +64,4 @@ export function domainStatus(domain: WorkspaceDomain): { tone: Tone; label: stri
 
 /** The domains a tunnel or preview hostname can use: verified ones. */
 export const usableDomains = (domains: WorkspaceDomain[] | undefined) =>
-  (domains ?? []).filter((domain) => domain.state === "verified").map((domain) => domain.hostname)
+  (domains ?? []).filter((domain) => domain.purpose === "tunnels" && domain.state === "verified").map((domain) => domain.hostname)

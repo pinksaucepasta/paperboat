@@ -3,11 +3,9 @@ package controlplane
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -34,7 +32,6 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
-	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -65,23 +62,34 @@ type EdgeService struct {
 	relayMetrics            *sharedmetrics.Metrics
 	ingressLimits           edgelimits.IngressLimits
 	fairUse                 config.FairUse
-	relayDemand             relayDemandBook     // what each relay's accounts offered it, for dividing an account's relay speed (relayShare)
-	workspaceGate           *bandwidthgate.Gate // whether a workspace used its included traffic (file transfers through a terminal)
-	relayPool               *bandwidthgate.Gate
+	relayDemand             relayDemandBook // what each relay's accounts offered it, for dividing an account's relay speed (relayShare)
+	speeds                  PlanSpeeds
 	audit                   *audit.Writer
 	signer                  *mint.Provider
 	certificateDistribution http.Handler
+	missing                 http.Handler
 	http01                  HTTP01Source
 	browserTerminal         interface {
 		ServeEdgeControl(http.ResponseWriter, *http.Request, string, string)
 	}
 }
 
-// SetRelayPoolGate makes relay observations list the connected accounts with a workspace whose pool (edge and relay traffic) is used
-// up this month: the relay holds them to the plan's slow speed. Nil lists none.
-func (s *EdgeService) SetRelayPoolGate(gate *bandwidthgate.Gate) { s.relayPool = gate }
+// TrafficGate answers, without ever waiting on billing, which of the accounts or workspaces used their included traffic.
+type TrafficGate interface {
+	Denied(ctx context.Context, account string, at time.Time) bool
+	DeniedAmong(ctx context.Context, accounts []string, at time.Time, maxFresh int) []string
+}
 
-// SetFairUse sets the slowdown speeds the edges' throttle entries carry.
+// PlanSpeeds is what an edition with plans says about who is slowed and which plans an account has; a nil field slows nobody or puts everybody on Free.
+type PlanSpeeds struct {
+	Workspace, RelayPool TrafficGate // a workspace past its included traffic; an account with any such workspace
+	Plans                func(ctx context.Context, accounts []string) (map[string][]limits.Plan, error)
+}
+
+// SetPlanSpeeds slows terminal file transfers and relayed accounts past their included traffic, and gives each account its plan's speed.
+func (s *EdgeService) SetPlanSpeeds(speeds PlanSpeeds) { s.speeds = speeds }
+
+// SetFairUse sets the cap on a workspace's browser-terminal traffic.
 func (s *EdgeService) SetFairUse(fair config.FairUse) { s.fairUse = fair }
 
 // SetIngressLimits sets the ingress limits edges receive in every heartbeat answer (T11).
@@ -97,6 +105,10 @@ func (s *EdgeService) SetScopedBandwidthDebiter(debiter ScopedBandwidthDebiter) 
 func (s *EdgeService) SetBandwidthDebiter(debiter BandwidthDebiter) { s.bandwidth = debiter }
 func (s *EdgeService) SetAuditWriter(writer *audit.Writer)          { s.audit = writer }
 func (s *EdgeService) SetSigner(signer *mint.Provider)              { s.signer = signer }
+
+// SetMissing answers a request for an address that is not the node control's. Nodes and people share /v1/, so without it a
+// client that asks for an endpoint this server lacks would be told that it is signed out.
+func (s *EdgeService) SetMissing(handler http.Handler) { s.missing = handler }
 
 // SetCertificateDistribution mounts the internal certificate distribution
 // transport beneath the already authenticated edge-control handler. The
@@ -321,75 +333,12 @@ func (s *EdgeService) RevokeSigningKey(ctx context.Context, actorID, idempotency
 		if _, err := s.trustKeysFrom(ctx, tx.Queries()); err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalidUsageReport, err)
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "mint.signing_key_revoked", ResourceType: "mint_signing_key", ResourceID: keyID, IdempotencyKey: idempotencyKey, Metadata: map[string]any{"reason": reason}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "signing_key.revoked", ResourceType: "signing_key", ResourceID: keyID, IdempotencyKey: idempotencyKey})
 	})
-}
-
-func (s *EdgeService) ProvisionUsageKey(ctx context.Context, actorID, idempotencyKey, keyID, nodeID string, publicKey []byte, notBefore, expiresAt time.Time) error {
-	if strings.TrimSpace(actorID) == "" || strings.TrimSpace(idempotencyKey) == "" || keyID == "" || nodeID == "" || len(publicKey) != ed25519.PublicKeySize || !expiresAt.After(notBefore) {
-		return invalidUsage("edge.go:515")
-	}
-	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := requireActiveGlobalRole(ctx, tx, actorID, "admin"); err != nil {
-			return err
-		}
-		replay, err := reserveUsageKeyOperation(ctx, tx, idempotencyKey, "provision", keyID, nodeID, publicKey, notBefore, expiresAt, "")
-		if err != nil || replay {
-			return err
-		}
-		_, err = tx.Queries().CreateControlUsageVerificationKey(ctx, dbsqlc.CreateControlUsageVerificationKeyParams{KeyID: keyID, EdgeNodeID: nodeID, PublicKey: publicKey, NotBefore: notBefore, ExpiresAt: expiresAt})
-		if errors.Is(err, sql.ErrNoRows) {
-			existing, getErr := tx.Queries().GetControlUsageVerificationKey(ctx, keyID)
-			if getErr != nil || existing.EdgeNodeID != nodeID || !bytes.Equal(existing.PublicKey, publicKey) || !existing.NotBefore.Equal(notBefore) || !existing.ExpiresAt.Equal(expiresAt) {
-				return ErrUsageOperationConflict
-			}
-		} else if err != nil {
-			return err
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "edge.usage_key_provisioned", ResourceType: "usage_key", ResourceID: keyID, IdempotencyKey: idempotencyKey, Metadata: map[string]any{"edge_node_id": nodeID, "not_before": notBefore, "expires_at": expiresAt}})
-	})
-}
-
-func (s *EdgeService) RevokeUsageKey(ctx context.Context, actorID, idempotencyKey, keyID, reason string, revokedAt time.Time) error {
-	if strings.TrimSpace(actorID) == "" || strings.TrimSpace(idempotencyKey) == "" || keyID == "" || strings.TrimSpace(reason) == "" {
-		return invalidUsage("edge.go:540")
-	}
-	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := requireActiveGlobalRole(ctx, tx, actorID, "admin"); err != nil {
-			return err
-		}
-		replay, err := reserveUsageKeyOperation(ctx, tx, idempotencyKey, "revoke", keyID, "", nil, time.Time{}, revokedAt, strings.TrimSpace(reason))
-		if err != nil || replay {
-			return err
-		}
-		if _, err := tx.Queries().RevokeControlUsageVerificationKey(ctx, dbsqlc.RevokeControlUsageVerificationKeyParams{KeyID: keyID, RevokedAt: sql.NullTime{Time: revokedAt, Valid: true}}); err != nil {
-			return err
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "edge.usage_key_revoked", ResourceType: "usage_key", ResourceID: keyID, IdempotencyKey: idempotencyKey, Metadata: map[string]any{"reason": strings.TrimSpace(reason)}})
-	})
-}
-
-func reserveUsageKeyOperation(ctx context.Context, tx *db.Tx, operationKey, action, keyID, nodeID string, publicKey []byte, notBefore, expiresAt time.Time, reason string) (bool, error) {
-	requestHash := sha256.Sum256([]byte(strings.Join([]string{action, keyID, nodeID, base64.RawURLEncoding.EncodeToString(publicKey), notBefore.UTC().Format(time.RFC3339Nano), expiresAt.UTC().Format(time.RFC3339Nano), reason}, "\x00")))
-	var existing []byte
-	err := tx.QueryRow(ctx, `INSERT INTO control_usage_key_operations(operation_key,action,key_id,request_hash) VALUES($1,$2,$3,$4) ON CONFLICT(operation_key) DO NOTHING RETURNING request_hash`, operationKey, action, keyID, requestHash[:]).Scan(&existing)
-	if err == nil {
-		return false, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return false, err
-	}
-	if err = tx.QueryRow(ctx, `SELECT request_hash FROM control_usage_key_operations WHERE operation_key=$1`, operationKey).Scan(&existing); err != nil {
-		return false, err
-	}
-	if !bytes.Equal(existing, requestHash[:]) {
-		return false, ErrUsageOperationConflict
-	}
-	return true, nil
 }
 
 func NewEdgeService(store *db.DB, credential string) *EdgeService {
-	return &EdgeService{store: store, credential: credential, ingressLimits: limits.EdgeIngress(), workspaceGate: bandwidthgate.New(store), fairUse: config.Default().Billing.FairUse, audit: audit.NewWriter(store), clock: func() time.Time { return time.Now().UTC() }}
+	return &EdgeService{store: store, credential: credential, ingressLimits: limits.EdgeIngress(), fairUse: config.Default().Billing.FairUse, audit: audit.NewWriter(store), clock: func() time.Time { return time.Now().UTC() }}
 }
 
 func (s *EdgeService) SetClock(clock func() time.Time) {
@@ -625,6 +574,9 @@ func (s *EdgeService) Heartbeat(ctx context.Context, r edgeNodeObservation) (*in
 	if r.Forward != nil {
 		stored["forward"] = r.Forward
 	}
+	if ip := audit.ClientFrom(ctx).IP; ip != "" {
+		stored["reported_ip"] = ip // a hint that a customer's edge moved: selfhost.RecheckIngress tries it from outside
+	}
 	observation, err := json.Marshal(stored)
 	if err != nil {
 		return nil, err
@@ -694,6 +646,10 @@ func (s *EdgeService) Handler() http.Handler {
 		mux.Handle("/v1/edge/certificates/distributions/", s.certificateDistribution)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := mux.Handler(r); pattern == "" && s.missing != nil {
+			s.missing.ServeHTTP(w, r)
+			return
+		}
 		authorized, authErr := s.authorizeNodeRequest(r)
 		if authErr != nil {
 			writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, authErr)
@@ -1104,7 +1060,7 @@ func warnEdgeRejection(r *http.Request, code string, status int, cause error) {
 // engine (PLAN 3a step 4) and refreshes the tunnel's health. An observation of an assignment
 // replaced since the edge's last pull is dropped, never a conflict for the rest of the report.
 func observeEngineTunnelRoute(ctx context.Context, tx *db.Tx, nodeID string, observation RouteObservation, ready bool, now time.Time) error {
-	accepted, err := endpoints.ObserveTx(ctx, tx, nodeID, observation.EdgeProcessEpoch, runtimewire.Observation{
+	accepted, _, err := endpoints.ObserveTx(ctx, tx, nodeID, observation.EdgeProcessEpoch, runtimewire.Observation{
 		RouteID: observation.RouteID, SessionID: observation.ConnectorSessionID,
 		AttachmentGeneration: uint64(observation.AssignmentGeneration), Ready: ready,
 	}, observation.RouteRevision)

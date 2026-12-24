@@ -26,15 +26,17 @@ export type RowId =
   | "env_secrets"
   | "env_where"
   | "config_sync"
-  | "preview_url"
-  | "preview_inspect"
-  | "preview_private"
+  | "tunnel_quick"
+  | "tunnel_inspect"
+  | "tunnel_private"
   | "tunnel_permanent"
   | "tunnel_domains"
   | "tunnel_protocols"
   | "tunnel_dns"
   | "private_network"
   | "private_names"
+  | "network_subnet"
+  | "network_exit"
   | "no_client"
   | "containers"
   | "setup_one_line"
@@ -52,6 +54,7 @@ export type RowId =
   | "outage"
   | "updates"
   | "automation"
+  | "mcp"
   | "platforms"
   | "pricing_model"
   | "free_tier"
@@ -115,21 +118,14 @@ export const sections: Section[] = [
     rows: [{ id: "config_sync", label: "Settings from a Git repository" }],
   },
   {
-    id: "previews",
-    title: "Previews",
-    sentence: "A public link to a port on your machine, for as long as you need it.",
-    rows: [
-      { id: "preview_url", label: "Public link in one command" },
-      { id: "preview_inspect", label: "See and replay requests" },
-      { id: "preview_private", label: "Links just for you or your team" },
-    ],
-  },
-  {
     id: "tunnels",
     title: "Tunnels",
-    sentence: "A public address for a service that stays the same.",
+    sentence: "A public address for something on your machine, for an hour or for good.",
     rows: [
+      { id: "tunnel_quick", label: "Public link in one command" },
       { id: "tunnel_permanent", label: "Permanent addresses" },
+      { id: "tunnel_private", label: "Links just for you or your team" },
+      { id: "tunnel_inspect", label: "See and replay requests" },
       { id: "tunnel_domains", label: "Your own domains" },
       { id: "tunnel_protocols", label: "Protocols" },
       { id: "tunnel_dns", label: "Keep your DNS where it is" },
@@ -142,6 +138,8 @@ export const sections: Section[] = [
     rows: [
       { id: "private_network", label: "Machines reach each other" },
       { id: "private_names", label: "A private HTTPS address for each port" },
+      { id: "network_subnet", label: "A whole network through one machine" },
+      { id: "network_exit", label: "Exit nodes" },
       { id: "no_client", label: "No VPN client or network adapter" },
       { id: "containers", label: "Runs in a container without extra privileges" },
     ],
@@ -169,7 +167,7 @@ export const sections: Section[] = [
       { id: "teams", label: "Members and roles" },
       { id: "sso", label: "Single sign-on and directory sync" },
       { id: "audit_log", label: "Audit log" },
-      { id: "audit_stream", label: "Export or stream the audit log" },
+      { id: "audit_stream", label: "Export or send on the audit log" },
       { id: "record_archive", label: "Recordings in your own S3 bucket" },
       { id: "machine_approval", label: "Approve machines before they join" },
       { id: "access_rules", label: "Access rules, groups and tags" },
@@ -189,7 +187,8 @@ export const sections: Section[] = [
     rows: [
       { id: "outage", label: "Keeps working if the service is down" },
       { id: "updates", label: "Updates without closing terminals" },
-      { id: "automation", label: "Output for scripts and AI agents" },
+      { id: "automation", label: "Output for scripts" },
+      { id: "mcp", label: "MCP server for AI agents" },
     ],
   },
   {
@@ -223,7 +222,7 @@ export const paperboat = {
     terminal_replay: ["Yes, replays what you missed on reconnect"],
     terminal_browser: ["Yes, in the web console"],
     terminal_share: ["Yes, view-only or interactive, by invite"],
-    terminal_record: ["Yes, on every plan, encrypted on the machine"],
+    terminal_record: ["Yes, on every plan, and share one by link"],
     terminal_paste: ["Yes, pasted images arrive on the machine"],
     exec: ["Yes, pb exec, with exit codes"],
     ssh_keys: ["Yes, keys and host trust handled"],
@@ -235,16 +234,18 @@ export const paperboat = {
     env_secrets: ["Yes, end-to-end encrypted"],
     env_where: ["Terminals, pb exec, scripts, plain SSH and VS Code"],
     config_sync: ["Yes, from your Git repository"],
-    preview_url: ["Yes, pb preview 3000"],
-    preview_inspect: ["Yes, inspect and replay, in pb and the console"],
-    preview_private: ["Yes, public, just you, or your team"],
+    tunnel_quick: ["Yes, pb 3000"],
+    tunnel_inspect: ["Yes, inspect and replay, in pb and the console"],
+    tunnel_private: ["Yes, public, just you, or your team"],
     tunnel_permanent: ["Yes, names that stay"],
     tunnel_domains: ["Yes, on every plan"],
-    tunnel_protocols: ["HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP"],
+    tunnel_protocols: ["HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP"],
     tunnel_dns: ["Yes, two CNAMEs, certificates issued for you"],
-    private_network: ["Yes, encrypted end to end, LAN hosts too"],
-    private_names: ["Yes, by port number or a name you choose"],
-    no_client: ["Yes, works next to any VPN"],
+    private_network: ["Yes, encrypted end to end, TCP and UDP"],
+    private_names: ["Yes, by port or name, on your domain too"],
+    network_subnet: ["Yes, each device gets its own address"],
+    network_exit: ["Browsers and proxy-aware apps; every app on Android"],
+    no_client: ["Yes, on computers; works next to any VPN"],
     containers: ["Yes, with the same local addresses and no added capabilities"],
     setup_one_line: ["Yes, recipes: access, secrets, config, tunnels"],
     encryption_native: ["End to end; direct when possible"],
@@ -252,21 +253,22 @@ export const paperboat = {
     teams: ["Yes, on Team: five roles"],
     sso: ["SAML, OIDC and SCIM, Team add-ons"],
     audit_log: ["Yes, on every plan; network flow logs on Pro and Team"],
-    audit_stream: ["Yes, CSV and JSON export, SIEM and S3, Team"],
+    audit_stream: ["Yes, CSV and JSON, your server or S3, on Team"],
     record_archive: ["Yes, by rule, encrypted, on Team"],
     machine_approval: ["Yes, on Team"],
     access_rules: ["Yes, a policy file with groups, tags and deny rules"],
     api_tokens: ["Yes, scoped API tokens that expire"],
-    selfhost: ["Relays and tunnel servers; server and console in progress"],
+    selfhost: ["Your own region: tunnels and relay"],
     outage: ["Open sessions and direct traffic continue"],
     updates: ["Yes, terminals reconnect to the same shell"],
-    automation: ["Yes, --json on every command, scoped tokens"],
+    automation: ["Yes, --json and exit codes, scoped tokens"],
+    mcp: ["Yes, commands, files, terminals and tunnels"],
     platforms: ["Linux, macOS, Windows; early Android app"],
     pricing_model: ["By bandwidth through our servers; Team per seat"],
     free_tier: ["100 machines, 10 links at once, 5 GB/mo, never cut off"],
   }),
   pricing: [
-    "Free: $0, 100 machines, 10 previews and tunnels at once, 5 GB/mo hosted bandwidth",
+    "Free: $0, 100 machines, 10 tunnels at once, 5 GB/mo hosted bandwidth",
     "Pro: $8 a month or $80 a year, 100 GB/mo",
     "Team: $15 per seat a month or $150 a year, 100 GB/mo per seat",
     "Direct traffic between your machines is free on every plan",

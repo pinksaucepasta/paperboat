@@ -19,7 +19,7 @@ Checks (one PASS/FAIL line each, JSON summary at the end):
   F11-02 validate + apply, repository -> machine and machine -> repository in both directions, status healthy
   F11-03 review_required then `pb config approve`; a same-line conflict is listed ONCE, shown, compared,
          resolved both ways (`--keep repository`, `--keep machine`) and the other side shows the same bytes
-  F11-04 force pull and force push, unassign (state disabled, no conflict left), team default
+  F11-04 force pull and force push, unassign (state disabled, no conflict left)
          refusal for a custom repository
 """
 import base64
@@ -511,7 +511,7 @@ def main():
         check('F11-03 conflict: list/show/resolve --keep machine',
               lambda: conflict_flow('machine', 'machine B\n', 'repository B\n', 'machine B\n'))
 
-        # ---- F11-04: force, unassign, team default ----
+        # ---- F11-04: force, unassign ----
         # Both sides change while the daemon is stopped, as make_conflict does: with it running, a publish can land inside
         # the edit (on Windows the repository is copied file by file for a minute or more), the repository edit then
         # follows the published one and sync rightly pulls it over the machine, so force push had nothing to push
@@ -546,15 +546,6 @@ def main():
             assert not [c for c in pb_json('config', 'conflict', 'list')['conflicts'] if c['environment_name'] == alias], 'conflict left behind'
             return 'disabled, no conflict'
         check('F11-04 unassign', unassign)
-
-        def team_default():
-            teams = pb_json('team', 'list')
-            if not teams:
-                raise AssertionError('this account has no team')
-            refused = pb('config', 'team-default-set', teams[0]['name'], repositories['local'], '--json')
-            assert 'GitHub repository' in refused.stdout, refused.stdout[:200]
-            return 'custom repository refused with the reason; adopt/unadopt need a GitHub repository'
-        check('F11-04 team default refusal for a custom repository', team_default)
     finally:
         try:
             pb('config', 'unassign', alias, '--json', '--yes')

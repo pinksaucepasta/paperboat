@@ -175,9 +175,6 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	if err != nil || ownerAuth.AccessMode != "private" || ownerAuth.TeamID != "" || ownerAuth.MembershipGeneration != 0 {
 		t.Fatalf("resource owner without team membership denied or claimed team authority: %#v, %v", ownerAuth, err)
 	}
-	if _, err = svc.IssueMachineCredential(ctx, MachineCredentialRequest{AccountID: teamViewer, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA, Action: "use", TTL: time.Minute}); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("browser-only team audience gained native machine grant: %v", err)
-	}
 	teamToken := issueBrowserToken(t, svc, ctx, teamViewer, sessionIDs[teamViewer], host, "/a/page?next=%2Fok", now)
 	if _, err = svc.Authorize(ctx, AuthorizeRequest{Token: teamToken, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA}); err != nil {
 		t.Fatalf("current team member denied without native grant: %v", err)
@@ -236,9 +233,6 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	}
 	if _, err = issueBrowserTokenResult(svc, ctx, teamViewer, sessionIDs[teamViewer], host, "/a/page", now); !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("team member retained access after audience change: %v", err)
-	}
-	if _, err = svc.IssueMachineCredential(ctx, MachineCredentialRequest{AccountID: emailViewer, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA, Action: "use", TTL: time.Minute}); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("email viewer gained native machine grant: %v", err)
 	}
 	if _, err = svc.Authorize(ctx, AuthorizeRequest{Token: oldTeamToken, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA}); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("policy change did not revoke previous browser session: %v", err)

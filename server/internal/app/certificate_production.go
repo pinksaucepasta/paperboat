@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
@@ -76,7 +76,7 @@ func newCertificateRuntime(ctx context.Context, database *db.DB, cfg config.Conf
 	if certificateConfig.ChallengeType() == config.CertificateChallengeDNS01 {
 		namesIssuer = issuer
 	}
-	renewals := certificateRenewals(cfg)
+	renewals := CertificateRenewals(cfg)
 	domains, err := workspacedomain.NewWorker(database, workspaceDomainConfig(cfg), workspacedomain.WorkerConfig{
 		Issuer: namesIssuer, CAA: caaInspector, Keys: secrets, MasterKeyReference: certificateConfig.MasterKeyReference,
 		IssuerName: certificateConfig.Issuer, OwnerID: certificateConfig.OwnerID, Renewals: renewals,
@@ -111,13 +111,14 @@ func newCertificateRuntime(ctx context.Context, database *db.DB, cfg config.Conf
 	return runtime, nil
 }
 
-// certificateRenewals asks the configured CA when to renew; renewal information needs no account.
-func certificateRenewals(cfg config.Config) *certrenewal.Schedule {
-	return certrenewal.New(cfg.Certificates.DirectoryURL, providerHTTPClient("acme", cfg.HTTP.RequestTimeout))
+// CertificateRenewals asks the configured CA when to renew; renewal information needs no account.
+func CertificateRenewals(cfg config.Config) *certrenewal.Schedule {
+	return certrenewal.New(cfg.Certificates.DirectoryURL, ProviderHTTPClient("acme", cfg.HTTP.RequestTimeout))
 }
 
 func workspaceDomainConfig(cfg config.Config) workspacedomain.Config {
-	return workspacedomain.Config{ChallengeZone: cfg.Certificates.ChallengeZone, RoutingBase: cfg.Tunnel.BaseDomain}
+	return workspacedomain.Config{ChallengeZone: cfg.Certificates.ChallengeZone, RoutingBase: cfg.Tunnel.BaseDomain,
+		LocalDomain: cfg.LocalAccessBaseDomain, SSHEndings: cfg.PublishedSSHEndings()}
 }
 
 // platformWildcardInputs returns the server-owned wildcard inputs. Wildcard
@@ -136,7 +137,7 @@ func platformWildcardInputs(challenge string, bases tunnelcert.PlatformCertifica
 func newPublicCertificateIssuer(cfg config.Config) (*tunnelcert.ACMEIssuer, tunnelcert.CAAInspector, *tunnelcert.HTTP01Responses, error) {
 	certificateConfig := cfg.Certificates
 	secrets := tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences)
-	issuerConfig := acmeIssuerConfig(cfg, secrets)
+	issuerConfig := ACMEIssuerConfig(cfg, secrets)
 	var http01 *tunnelcert.HTTP01Responses
 	if certificateConfig.ChallengeType() == config.CertificateChallengeHTTP01 {
 		http01 = tunnelcert.NewHTTP01Responses(func() time.Time { return time.Now().UTC() })
@@ -163,20 +164,20 @@ func newPublicCertificateIssuer(cfg config.Config) (*tunnelcert.ACMEIssuer, tunn
 func newCloudflareDNSZones(cfg config.Config, secrets tunnelcert.EnvironmentReferenceSource) (*tunnelcert.DNS01Zones, error) {
 	certificateConfig := cfg.Certificates
 	dnsProvider, err := tunnelcert.NewCloudflareDNSProvider(tunnelcert.CloudflareDNSConfig{
-		Resolver:       zoneResolver,
+		Resolver:       ZoneResolver,
 		BaseURL:        certificateConfig.CloudflareAPIURL,
 		ZoneID:         certificateConfig.DNSZoneID,
 		TokenReference: certificateConfig.DNSTokenReference,
 		TokenSource:    secrets,
-		HTTPClient:     providerHTTPClient("cloudflare-dns", cfg.HTTP.RequestTimeout),
+		HTTPClient:     ProviderHTTPClient("cloudflare-dns", cfg.HTTP.RequestTimeout),
 		WriteBase:      certificateConfig.DNSWriteBase,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: DNS provider configuration: %w", tunnelv1.ErrCertificateRuntimeUnavailable, err)
 	}
 	publicDNS, err := tunnelcert.NewCloudflareDNSProvider(tunnelcert.CloudflareDNSConfig{
-		Resolver: zoneResolver, BaseURL: certificateConfig.CloudflareAPIURL, ZoneID: certificateConfig.PublicDNSZoneID, TokenReference: certificateConfig.DNSTokenReference,
-		TokenSource: secrets, HTTPClient: providerHTTPClient("cloudflare-public-dns", cfg.HTTP.RequestTimeout),
+		Resolver: ZoneResolver, BaseURL: certificateConfig.CloudflareAPIURL, ZoneID: certificateConfig.PublicDNSZoneID, TokenReference: certificateConfig.DNSTokenReference,
+		TokenSource: secrets, HTTPClient: ProviderHTTPClient("cloudflare-public-dns", cfg.HTTP.RequestTimeout),
 		WriteBase: certificateConfig.DNSWriteBase,
 	})
 	if err != nil {
@@ -194,8 +195,8 @@ func newCloudflareDNSZones(cfg config.Config, secrets tunnelcert.EnvironmentRefe
 	return dnsZones, nil
 }
 
-// acmeIssuerConfig is the ACME account and timing every issuer shares; callers add the challenge path.
-func acmeIssuerConfig(cfg config.Config, secrets tunnelcert.EnvironmentReferenceSource) tunnelcert.ACMEIssuerConfig {
+// ACMEIssuerConfig is the ACME account and timing every issuer shares; callers add the challenge path.
+func ACMEIssuerConfig(cfg config.Config, secrets tunnelcert.EnvironmentReferenceSource) tunnelcert.ACMEIssuerConfig {
 	certificateConfig := cfg.Certificates
 	return tunnelcert.ACMEIssuerConfig{
 		DirectoryURL:        certificateConfig.DirectoryURL,
@@ -203,7 +204,7 @@ func acmeIssuerConfig(cfg config.Config, secrets tunnelcert.EnvironmentReference
 		AccountEmail:        certificateConfig.AccountEmail,
 		AccountKeys:         tunnelcert.EnvironmentSignerSource{EnvironmentReferenceSource: secrets},
 		AccountKeyReference: certificateConfig.AccountKeyReference,
-		HTTPClient:          providerHTTPClient("acme", cfg.HTTP.RequestTimeout),
+		HTTPClient:          ProviderHTTPClient("acme", cfg.HTTP.RequestTimeout),
 		Timeout:             certificateConfig.ACMETimeout,
 		PropagationTimeout:  certificateConfig.PropagationTimeout,
 		CleanupTimeout:      certificateConfig.CleanupTimeout,
@@ -216,55 +217,6 @@ func acmeIssuerConfig(cfg config.Config, secrets tunnelcert.EnvironmentReference
 	}
 }
 
-// newRegionalCertificateIssuer issues the server-node wildcard *.<regional_domain> with DNS-01 in the regional
-// zone only, so a node without edges (no preview or runtime domain) can issue it too.
-func newRegionalCertificateIssuer(cfg config.Config) (*tunnelcert.ACMEIssuer, error) {
-	secrets := tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences)
-	if err := checkRegionalCertificateSecrets(cfg, secrets); err != nil {
-		return nil, err
-	}
-	provider, err := tunnelcert.NewCloudflareDNSProvider(tunnelcert.CloudflareDNSConfig{
-		BaseURL: cfg.Certificates.CloudflareAPIURL, ZoneID: cfg.RegionalDNSZoneID, TokenReference: cfg.Certificates.DNSTokenReference, TokenSource: secrets,
-		HTTPClient: providerHTTPClient("cloudflare-regional-dns", cfg.HTTP.RequestTimeout), WriteBase: cfg.Certificates.DNSWriteBase,
-		Resolver: zoneResolver,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("regional DNS provider: %w", err)
-	}
-	zones, err := tunnelcert.NewDNS01Zones(map[string]tunnelcert.DNS01Provider{cfg.RegionalDomain: provider})
-	if err != nil {
-		return nil, fmt.Errorf("regional DNS zone: %w", err)
-	}
-	issuerConfig := acmeIssuerConfig(cfg, secrets)
-	issuerConfig.DNS = zones
-	return tunnelcert.NewACMEIssuer(issuerConfig)
-}
-
-// checkRegionalCertificateSecrets refuses to start a regional node whose DNS token or ACME account key is not
-// configured or does not resolve, naming the setting, instead of failing every issuance later.
-func checkRegionalCertificateSecrets(cfg config.Config, secrets tunnelcert.EnvironmentReferenceSource) error {
-	c := cfg.Certificates
-	for _, setting := range []struct{ name, reference string }{
-		{"certificates.dns_token_reference (PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE)", c.DNSTokenReference},
-		{"certificates.account_key_reference (PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE)", c.AccountKeyReference},
-		{"certificates.directory_url (PAPERBOAT_CERTIFICATES_DIRECTORY_URL)", c.DirectoryURL},
-	} {
-		if strings.TrimSpace(setting.reference) == "" {
-			return fmt.Errorf("regional_domain is set but %s is not: the regional certificate cannot be issued", setting.name)
-		}
-	}
-	ctx := context.Background()
-	if token, err := secrets.Resolve(ctx, c.DNSTokenReference); err != nil || len(token) == 0 {
-		name, _ := tunnelcert.EnvironmentReferenceName(secrets.Prefix, c.DNSTokenReference)
-		return fmt.Errorf("regional_domain is set but the DNS token %s does not resolve: set %s", c.DNSTokenReference, name)
-	}
-	if _, err := (tunnelcert.EnvironmentSignerSource{EnvironmentReferenceSource: secrets}).ResolveSigner(ctx, c.AccountKeyReference); err != nil {
-		name, _ := tunnelcert.EnvironmentReferenceName(secrets.Prefix, c.AccountKeyReference)
-		return fmt.Errorf("regional_domain is set but the ACME account key %s does not resolve to a usable private key: set %s", c.AccountKeyReference, name)
-	}
-	return nil
-}
-
 // authoritativeResolver checks DNS-01 and address propagation at the zone's own nameservers, not a recursive resolver: a
 // recursive resolver caches the first NXDOMAIN for the zone's SOA minimum (up to 30 min), so every attempt in that
 // window looked pending. Prior art: lego checks the authoritative nameservers (challenge/dns01/precheck.go).
@@ -272,8 +224,8 @@ type authoritativeResolver struct {
 	lookupNS func(context.Context, string) ([]*net.NS, error)
 }
 
-// zoneResolver is the one resolver every DNS-01 and address propagation check uses.
-var zoneResolver = authoritativeResolver{lookupNS: net.DefaultResolver.LookupNS}
+// ZoneResolver is the one resolver every DNS-01 and address propagation check uses.
+var ZoneResolver = authoritativeResolver{lookupNS: net.DefaultResolver.LookupNS}
 
 // nameservers walks up from name to the closest enclosing zone that has NS records.
 func (r authoritativeResolver) nameservers(ctx context.Context, name string) ([]string, error) {
@@ -310,7 +262,7 @@ func (r authoritativeResolver) ask(ctx context.Context, name string, query func(
 	for _, server := range servers {
 		// The owner of a custom domain names its nameservers, so they are held to public addresses.
 		resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return auditstream.PublicDialer(5*time.Second).DialContext(ctx, network, net.JoinHostPort(server, "53"))
+			return publicdial.Dialer(5*time.Second).DialContext(ctx, network, net.JoinHostPort(server, "53"))
 		}}
 		values, err := query(resolver, ctx, name)
 		var dnsErr *net.DNSError

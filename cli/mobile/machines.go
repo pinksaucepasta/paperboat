@@ -23,7 +23,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // The device's VPN shows machine slot 127.100.x.y as 100.127.x.y (same x.y), so an address read on a laptop is easy
@@ -59,6 +62,7 @@ type inventory struct {
 	lanHosts  map[netip.Addr]lanHost           // the hosts that have an address (services.go)
 	lanNames  map[string]netip.Addr            // their names, with the domain
 	domain    string
+	names     sshnames.Endings // the domain, and the workspace's own one for the machines it names (own_domain.go)
 	loaded    time.Time
 	scope     uint64 // the workspace generation this listing belongs to
 }
@@ -110,6 +114,9 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.domain, i.loaded, i.scope = byAddress, byAlias, services, routes, domain, time.Now(), scope
 	i.machines, i.lan, i.lanHosts, i.lanNames = machines, lan, lanHosts, lanNames
+	if i.names.Canonical() != domain {
+		i.names, _ = sshnames.New(domain, []string{domain}) // no names without a domain
+	}
 }
 
 // clear empties the machines, names and routes for a new generation (scope): until its listing arrives nothing
@@ -124,8 +131,9 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.loaded, i.scope = nil, nil, nil, map[string]splitdns.BrowserRoute{}, time.Now(), scope
 	i.machines, i.lan, i.lanHosts, i.lanNames = nil, nil, nil, nil
+	i.names = i.names.Without(func(string) bool { return true }) // the own domain was the old workspace's
 	if !keepDomain {
-		i.domain = ""
+		i.domain, i.names = "", sshnames.Endings{}
 	}
 }
 
@@ -302,7 +310,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 		return nil, err
 	}
 	out := make([]map[string]any, 0, len(machines))
-	routes, hosts := c.inventory.browserRoutes(), c.inventory.lanRows()
+	routes, hosts, names := c.inventory.browserRoutes(), c.inventory.lanRows(), shownNames{c.inventory.endings()}
 	for _, m := range machines {
 		if m.State == "deleted" {
 			continue
@@ -312,6 +320,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 			continue
 		}
 		row := machineRow(m, domain, routes)
+		names.showOwn(row)
 		row["udpPorts"] = c.inventory.udpPorts(m.ID)
 		if lan := hosts[m.ID]; len(lan) > 0 {
 			row["lanServices"] = lan
@@ -319,8 +328,8 @@ func (c *Core) listMachines(arguments) (any, error) {
 		out = append(out, row)
 	}
 	result := map[string]any{"machines": out, "workspace": w.ID}
-	if domain != "" {
-		result["localDomain"] = domain
+	if shown := c.inventory.shownDomain(); shown != "" {
+		result["localDomain"] = shown
 	}
 	return result, nil
 }
@@ -477,25 +486,31 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	defer cancel()
 	machines, err := client.ListMachines(ctx, nil)
 	if err != nil {
-		return nil, "", nil, apiFailure("Paperboat could not load your machines", err)
+		return nil, "", nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not load your machines", err))
 	}
-	// The gateway's names and pages; without them machines still list and connect by address.
-	services, servicesErr := client.MachineServices(ctx)
-	if servicesErr != nil {
-		c.report("machine_services", servicesErr)
-		services = c.inventory.lastServices() // a failed listing keeps the names that worked until now
-	}
-	// Only the selected workspace is on this device: another one's services could carry its names and addresses.
-	services = lanroute.InWorkspace(services, cmp.Or(client.Workspace(), "personal"))
 	domain := c.pinnedDomain()
 	if domain == "" {
 		if configuration, err := client.ClientConfiguration(ctx); err == nil {
 			domain = c.pinDomain(s, configuration.LocalAccessBaseDomain)
 		}
 	}
+	workspace := cmp.Or(client.Workspace(), "personal")
+	var names sshnames.Endings
+	var wait sync.WaitGroup
+	wait.Go(func() { names = c.localNames(ctx, s, workspace, domain, machines) })
+	// The gateway's names and pages; without them machines still list and connect by address.
+	services, servicesErr := client.MachineServices(ctx)
+	wait.Wait()
+	if servicesErr != nil {
+		c.report("machine_services", servicesErr)
+		services = c.inventory.lastServices() // a failed listing keeps the names that worked until now
+	}
+	// Only the selected workspace is on this device: another one's services could carry its names and addresses.
+	services = lanroute.InWorkspace(services, workspace)
 	// A phone hosts nothing: it has no name, address or route here.
 	computers := slices.DeleteFunc(slices.Clone(machines), func(m api.UserMachine) bool { return m.Phone != nil })
 	c.inventory.set(scope, computers, services, domain)
+	c.inventory.setNames(scope, names)
 	c.exitChanged()
 	return machines, domain, servicesErr, nil
 }
@@ -535,6 +550,22 @@ func (c *Core) pinDomain(s *session, raw string) string {
 	return domain
 }
 
+// tooOld is the answer when the server has no endpoint for something the app cannot work without (sign-in, the list of
+// computers, opening a terminal), else nil. The rest of the app goes on, and each account is judged by its own server.
+func (c *Core) tooOld(err error) error {
+	var refused *api.APIError
+	if !errors.As(err, &refused) || refused.Code != serverfeature.MissingCode {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, 5*time.Second)
+	defer cancel()
+	server := c.issuer
+	if policy, err := api.FetchUpdatePolicy(ctx, c.issuer, c.http); err == nil && releaseindex.IsVersion(policy.ServerVersion) {
+		server += " (version " + policy.ServerVersion + ")"
+	}
+	return failure("server_too_old", "Update your server. It is missing something this app needs. Server: "+server+".", err)
+}
+
 // apiFailure turns a server or network error into a sentence for the screen. Server codes never reach the user; a
 // 4xx carries the server's own sentence (api.APIError.Message), which is already written for people.
 func apiFailure(step string, err error) error {
@@ -563,6 +594,8 @@ func serverFailure(step string, refused *api.APIError, err error) error {
 		return failure("signed_out", "This phone was signed out of Paperboat. Sign in again.", err)
 	case refused.Status == 403:
 		return failure("forbidden", step+": "+refusalText(refused), err)
+	case refused.Code == serverfeature.MissingCode:
+		return failure("not_on_this_server", step+". This Paperboat server does not have this.", err)
 	case refused.Status == 404:
 		return failure("not_found", step+". It was removed or renamed; refresh and try again.", err)
 	case refused.Status == 429 || refused.Status == 503:

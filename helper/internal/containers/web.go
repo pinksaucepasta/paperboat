@@ -1,0 +1,209 @@
+package containers
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// webPart is the console or the admin panel: a container of its own on loopback, behind the server's proxy.
+type webPart struct {
+	role, host, image string
+	ports             [2]string // the serving one and the one that replaces it take turns
+	env               []string
+}
+
+// webProbe answers on both without the server: the settings a page loads first.
+const webProbe = "/runtime-config.js"
+
+func webEnvFile(dir string) string { return filepath.Join(dir, "server", "console.env") }
+
+// ConsoleKeyName is the setting with which the server knows that a visitor's address comes from its own console.
+const ConsoleKeyName = "PAPERBOAT_CONSOLE_CLIENT_IP_KEY"
+
+// webParts are the pages this machine serves; a part without an image does not run here.
+func (c ServerConfig) webParts(dir string) []webPart {
+	api := "https://" + c.APIHost()
+	all := []webPart{
+		{"console", c.ConsoleHost(), c.Images.Console, [2]string{"3100", "3101"}, []string{"--env-file", webEnvFile(dir), "--env", "PAPERBOAT_SERVER_URL=" + api}},
+		{"admin", c.AdminHost(), c.Images.Admin, [2]string{"3200", "3201"}, []string{"--env", "ADMIN_PAPERBOAT_SERVER_URL=" + api, "--env", "ADMIN_ORIGIN=https://" + c.AdminHost()}},
+	}
+	here := all[:0]
+	for _, p := range all {
+		if p.image != "" {
+			p.env = append(p.env, proxyEnvironmentArgs(dir)...)
+			here = append(here, p)
+		}
+	}
+	return here
+}
+
+// ConsoleHost and AdminHost are the names of the console and the admin panel (the server derives the console's too).
+func (c ServerConfig) ConsoleHost() string { return "app." + c.Domain }
+func (c ServerConfig) AdminHost() string   { return "admin." + c.Domain }
+
+// FilesHost is the name of the file storage pbh runs.
+func (c ServerConfig) FilesHost() string { return "files." + c.Domain }
+
+func webContainer(owner, role string, slot int) string {
+	return serverContainer(owner, role+"-"+string(rune('a'+slot)))
+}
+
+// webArgs runs p in slot without rights, reachable only on loopback. Docker starts it again when it stops: it is stateless, and
+// neither the server nor the other page may stop with it.
+func webArgs(c ServerConfig, owner string, journald bool, p webPart, slot int) []string {
+	args := []string{"run", "-d", "--name", webContainer(owner, p.role, slot), "--label", ownerLabel + "=" + owner, "--restart", "always",
+		"--network", "host", "--add-host", c.APIHost() + ":127.0.0.1", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--memory", "1g", "--stop-timeout", "10"}
+	args = append(args, p.env...)
+	args = append(args, "--env", "HOSTNAME=127.0.0.1", "--env", "PORT="+p.ports[slot])
+	return append(append(args, ContainerLogging(journald, p.role).dockerArgs()...), p.image)
+}
+
+// ConsoleKey is the key the console signs its visitors' addresses with, made once; "" when there is none yet and create is false.
+func ConsoleKey(dir string, create bool) (string, error) {
+	data, err := readPrivateFile(webEnvFile(dir), 4096)
+	if key, ok := strings.CutPrefix(strings.TrimSpace(string(data)), ConsoleKeyName+"="); err == nil && ok && key != "" {
+		return key, nil
+	}
+	if !create {
+		return "", nil
+	}
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret) // never fails
+	key := base64.RawURLEncoding.EncodeToString(secret)
+	return key, WriteConsoleKey(dir, key)
+}
+
+// WriteConsoleKey keeps the key the settings file names.
+func WriteConsoleKey(dir, key string) error {
+	return WritePrivateFile(webEnvFile(dir), []byte(ConsoleKeyName+"="+key+"\n"))
+}
+
+// startWeb has every page of this machine run with its present settings, a changed one beside the one that serves, and sets where the
+// proxy finds them. A page that does not start keeps its previous container, and the server never waits for it: its name tells.
+func (s *serverRuntime) startWeb(ctx context.Context) {
+	s.web = map[string]string{}
+	for _, p := range s.c.webParts(s.dir) {
+		slot, err := s.startWebPart(ctx, p)
+		if err != nil && ctx.Err() == nil {
+			fmt.Fprintf(s.out, "The %s did not start: %s (pbh logs %s)\n", p.role, err, p.role)
+		}
+		s.web[p.role] = "127.0.0.1:" + p.ports[slot]
+	}
+}
+
+func (s *serverRuntime) startWebPart(ctx context.Context, p webPart) (int, error) {
+	serving, spec := -1, argsSpec(webArgs(s.c, s.owner, s.journald, p, 0))
+	for slot := range p.ports {
+		info, exists, err := inspectContainer(ctx, webContainer(s.owner, p.role, slot))
+		if err != nil {
+			return 0, err
+		}
+		if !exists || info.Owner != s.owner || !info.Running {
+			continue
+		}
+		if info.Spec == spec && webAnswers(ctx, p.ports[slot]) == nil {
+			return slot, nil
+		}
+		serving = slot
+	}
+	next := 0
+	if serving == 0 {
+		next = 1
+	}
+	name := webContainer(s.owner, p.role, next)
+	if err := stopOwned(ctx, name, s.owner, 10); err != nil {
+		return max(serving, 0), err
+	}
+	if _, err := docker(ctx, withLabel(webArgs(s.c, s.owner, s.journald, p, next), specLabel+"="+spec)...); err != nil {
+		return max(serving, 0), errors.New("its container could not be started")
+	}
+	deadline, cancel := context.WithTimeout(ctx, webReadyTimeout)
+	defer cancel()
+	for {
+		err := webAnswers(deadline, p.ports[next])
+		if err == nil {
+			return next, nil
+		}
+		select {
+		case <-deadline.Done():
+			if serving < 0 {
+				return next, err // it is all there is, and may still come up
+			}
+			return serving, errors.Join(err, stopOwned(context.WithoutCancel(ctx), name, s.owner, 10))
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+const webReadyTimeout = time.Minute
+
+func webAnswers(ctx context.Context, port string) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return serverAnswers(ctx, "127.0.0.1:"+port, webProbe)
+}
+
+// retireWeb stops the containers the proxy does not send anybody to any more.
+func (s *serverRuntime) retireWeb(ctx context.Context) error {
+	ports := map[string][2]string{}
+	for _, p := range s.c.webParts(s.dir) {
+		ports[p.role] = p.ports
+	}
+	var errs []error
+	for _, role := range webRoles {
+		for slot := range 2 {
+			if port, here := ports[role]; !here || s.web[role] != "127.0.0.1:"+port[slot] {
+				errs = append(errs, stopOwned(ctx, webContainer(s.owner, role, slot), s.owner, 10))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+var webRoles = []string{"console", "admin"}
+
+func stopWeb(ctx context.Context, owner string) error {
+	var errs []error
+	for _, role := range webRoles {
+		for slot := range 2 {
+			errs = append(errs, stopOwned(ctx, webContainer(owner, role, slot), owner, 10))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// webServing is the running container of a page, or the name of its first one.
+func webServing(ctx context.Context, owner, role string) string {
+	if info, exists, err := inspectContainer(ctx, webContainer(owner, role, 1)); err == nil && exists && info.Running {
+		return webContainer(owner, role, 1)
+	}
+	return webContainer(owner, role, 0)
+}
+
+// ProbePath is what proves that the site at host works.
+func (c ServerConfig) ProbePath(host string) string {
+	if host == c.ConsoleHost() || host == c.AdminHost() {
+		return webProbe
+	}
+	return "/healthz"
+}
+
+// webSites are the sites of the pages and the file storage in the proxy's configuration.
+func webSites(c ServerConfig, dir string, web map[string]string) string {
+	var out strings.Builder
+	for _, p := range c.webParts(dir) {
+		fmt.Fprintf(&out, "%s {\n\treverse_proxy %s {\n\t\tstream_close_delay 10m\n\t}\n}\n", p.host, web[p.role])
+	}
+	if c.Storage {
+		// The name is part of what a request is signed with, and Caddy keeps it. /healthz is no file: a path starts with the bucket.
+		fmt.Fprintf(&out, "%s {\n\trespond /healthz 200\n\treverse_proxy %s\n}\n", c.FilesHost(), storageS3)
+	}
+	return out.String()
+}

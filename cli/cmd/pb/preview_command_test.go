@@ -120,7 +120,7 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 			t.Fatalf("help missing %q: %s", want, text)
 		}
 	}
-	for _, removed := range []string{"--name", "create", "revoke"} {
+	for _, removed := range []string{"--name", "preview create", "revoke"} {
 		if strings.Contains(text, removed) {
 			t.Fatalf("help contains removed %q: %s", removed, text)
 		}
@@ -528,7 +528,7 @@ func TestPreviewWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 	if err := command.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err != nil {
 		t.Fatalf("preview without a running app = %v", err)
 	}
-	if !strings.Contains(progress.String(), "Nothing answers on port 3000 yet; the preview shows 'App not responding' until your app starts.") {
+	if !strings.Contains(progress.String(), "Nothing answers on port 3000 yet; the address shows 'App not responding' until your app starts.") {
 		t.Fatalf("missing the no-app line: %q", progress.String())
 	}
 	if ownerHandler.count(http.MethodPost) != 1 || ownerHandler.count(http.MethodDelete) != 0 {

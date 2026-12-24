@@ -2,10 +2,8 @@ import { expect, test } from "bun:test"
 import { hashKey, QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { renderToString } from "react-dom/server"
 import { ServerQueries } from "@/lib/api"
-import { configAdoptionQuery } from "@/lib/config-sync"
 import { githubStatusQuery } from "@/lib/github"
 import { GitHubConnection } from "@/components/config/github-connection"
-import { TeamConfigDefaults } from "@/components/config/repositories"
 import { Button } from "@/components/ui/button"
 
 /*
@@ -24,15 +22,11 @@ function tag(html: string, label: string): string {
 
 const disabled = / disabled=""/
 
-test("Connect GitHub is in the server's HTML, disabled and busy until React attaches its handler", () => {
+test("Connect account is in the server's HTML, disabled and busy until React attaches its handler", () => {
   const client = new QueryClient()
   client.setQueryData(githubStatusQuery.queryKey, {
-    connected: false,
-    install_required: false,
-    reconnect_required: false,
+    accounts: [],
     config_repo_provisioned: false,
-    scopes: [],
-    missing_scopes: [],
   })
   // As on /config, where the server prefetched the status, so the real button is there from the first paint.
   const html = renderToString(
@@ -43,7 +37,7 @@ test("Connect GitHub is in the server's HTML, disabled and busy until React atta
     </QueryClientProvider>,
   )
   expect(html).toContain('data-github="disconnected"')
-  const button = tag(html, "Connect GitHub")
+  const button = tag(html, "Connect account")
   expect(button).toStartWith("<button")
   expect(button).toMatch(disabled)
   expect(button).toContain('aria-busy="true"')
@@ -68,16 +62,4 @@ test("every handler button waits the same way, a submit button too; a link works
     expect(link).not.toMatch(disabled)
     expect(link).not.toContain("aria-busy")
   }
-})
-
-test("/config in Personal never asks for the team default: its 404 was a console error on every load", () => {
-  const client = new QueryClient()
-  const html = renderToString(
-    <QueryClientProvider client={client}>
-      <TeamConfigDefaults />
-    </QueryClientProvider>,
-  )
-  expect(html).toBe("")
-  const asked = client.getQueryCache().find({ queryKey: configAdoptionQuery.queryKey })
-  expect((asked?.options as { enabled?: boolean } | undefined)?.enabled).toBe(false)
 })

@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 )
 
 type configRepositoryResponse struct {
@@ -18,14 +19,15 @@ type configRepositoryResponse struct {
 	DisplayName string `json:"display_name"`
 	State       string `json:"state"`
 	// Filled for listed repositories only (GET /v1/config-repositories).
-	MachineCount int  `json:"machine_count"`
-	TeamDefault  bool `json:"team_default"`
+	MachineCount int `json:"machine_count"`
+	// TeamID is the team whose GitHub connection reads the repository; empty for the owner's own.
+	TeamID string `json:"team_id,omitempty"`
 }
 
 type configAssignmentResponse = configsync.Assignment
 
 func repositoryResponse(item dbsqlc.ControlConfigRepository) configRepositoryResponse {
-	return configRepositoryResponse{ID: item.ID, Provider: item.Provider, ExternalRef: item.ExternalRef, DisplayName: item.DisplayName, State: item.State}
+	return configRepositoryResponse{ID: item.ID, Provider: item.Provider, ExternalRef: item.ExternalRef, DisplayName: item.DisplayName, State: item.State, TeamID: controlplane.ConfigRepositoryTeam(item)}
 }
 func assignmentResponse(item dbsqlc.ControlConfigAssignment) configAssignmentResponse {
 	var repo, warning *string
@@ -50,8 +52,15 @@ func assignmentResponse(item dbsqlc.ControlConfigAssignment) configAssignmentRes
 }
 
 func writeConfigAssignmentFailure(w http.ResponseWriter, r *http.Request, err error, message string) bool {
-	if err == nil {
+	switch {
+	case err == nil:
 		return false
+	case errors.Is(err, controlplane.ErrAssignmentRepositoryRefused):
+		writeError(w, r, http.StatusConflict, configRepositoryRefusedCode, configRepositoryRefusedMessage)
+		return true
+	case errors.Is(err, controlplane.ErrAssignmentTeamReadOnly):
+		writeError(w, r, http.StatusConflict, "repository_read_only", "A team's repository is read only: this machine takes its files from it and writes nothing back. Use the mode pull_only.")
+		return true
 	}
 	if errors.Is(err, controlplane.ErrAssignmentUnavailable) ||
 		!errors.Is(err, controlplane.ErrAssignmentInvalid) &&
@@ -85,7 +94,7 @@ func configRepositories(service *controlplane.ConfigAssignmentService) http.Hand
 		out := make([]configRepositoryResponse, 0, len(items))
 		for _, item := range items {
 			response := repositoryResponse(item.ControlConfigRepository)
-			response.MachineCount, response.TeamDefault = item.MachineCount, item.TeamDefault
+			response.MachineCount = item.MachineCount
 			out = append(out, response)
 		}
 		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": out, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(out))}})
@@ -107,8 +116,13 @@ func configRepositoryCandidates(service *controlplane.ConfigAssignmentService) h
 			writeError(w, r, 400, "invalid_inventory_query", "Use cursor and limit between 1 and 100.")
 			return
 		}
-		items, next, err := service.RepositoryCandidateInventory(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), query.Limit)
-		if writeGitHubAppNotInstalled(w, r, err) {
+		page, err := service.RepositoryCandidateInventory(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), query.Limit)
+		if errors.Is(err, pbgithub.ErrNotConnected) {
+			writeError(w, r, http.StatusConflict, "github_required", "Connect GitHub before listing repositories.")
+			return
+		}
+		if errors.Is(err, pbgithub.ErrRepoNotFound) {
+			writeError(w, r, http.StatusBadRequest, "invalid_inventory_query", "This cursor is not valid. Start again without one.")
 			return
 		}
 		if err != nil {
@@ -118,7 +132,7 @@ func configRepositoryCandidates(service *controlplane.ConfigAssignmentService) h
 			writeError(w, r, http.StatusBadRequest, "repository_candidates_unavailable", "Repository candidates are unavailable.")
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items, "next_cursor": next}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: page})
 	}
 }
 

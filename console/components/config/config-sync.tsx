@@ -14,6 +14,7 @@ import {
   configRuleQuery,
   configStatusQuery,
   directionLabels,
+  errorDetail,
   reasonLabel,
   sourceLabels,
   syncState,
@@ -23,22 +24,25 @@ import {
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
-import { ConfigRepositories, TeamConfigDefaults } from "@/components/config/repositories"
+import { ConfigRepositories } from "@/components/config/repositories"
+import { TeamRepositories } from "@/components/config/team-repositories"
 import { SyncActions } from "@/components/config/sync-actions"
-import { ListToolbar, useListScope } from "@/components/list-toolbar"
-import { Detail } from "@/components/machine-overview"
+import { useListScope } from "@/components/list-scope"
+import { ListToolbar } from "@/components/list-toolbar"
+import { Detail } from "@/components/detail"
 import { useCurrentMachine } from "@/components/machine-shell"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { SchemaHelp } from "@/components/schema-help"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListTable } from "@/components/list-table"
 
 /** The machine page's Config sync tab. */
 export function MachineConfigSync() {
@@ -51,10 +55,10 @@ export function MachineConfigSync() {
  */
 export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
-  // Your GitHub account and repositories belong to Personal; a team shows its own default instead.
+  // Your GitHub accounts and repositories belong to Personal; a team shows the ones it connected instead.
   const workspace = useWorkspace()
   const personal = workspace?.kind !== "team"
-  // A team's owners and admins pick its default from their own repositories, so they see their GitHub account here too.
+  // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them here too.
   const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
   const [search, setSearch] = useShellState("config/config-sync.tsx:search", "")
   const q = useDeferredValue(search.trim())
@@ -71,7 +75,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     }),
     enabled: Boolean(workspace),
   })
-  // A team lists the machines on its default repository. A machine of the team can sync its owner's own one instead,
+  // A team lists the machines on its repositories. A machine of the team can sync its owner's own one instead,
   // which its page says too.
   const own = Boolean(scope) && !personal && listed.data?.total === 0
   const ownStatus = useApiQuery({
@@ -132,7 +136,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
       ) : (
         <NotSetUp />
       )}
-      <TeamConfigDefaults />
+      {teamAdmin && <TeamRepositories team={workspace.id} />}
       {personal && <ConfigRepositories />}
       {(personal || teamAdmin) && <GitHubConnection />}
     </div>
@@ -247,7 +251,7 @@ function MachineTable(props: {
   const { loading, environments, total, page, go } = props
   return (
     <>
-      <table className="w-full table-fixed text-sm">
+      <ListTable>
         <colgroup>
           <col className="md:w-[16%]" />
           <col className="hidden md:table-column" />
@@ -257,8 +261,7 @@ function MachineTable(props: {
           <col className="w-[45%] sm:w-[20%]" />
           <col className="hidden w-36 sm:table-column" />
         </colgroup>
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+        <ListHead>
             <th>Machine</th>
             <th className="hidden md:table-cell">Repository</th>
             <th className="hidden xl:table-cell">Direction</th>
@@ -266,8 +269,7 @@ function MachineTable(props: {
             <th className="hidden text-right sm:table-cell">Files</th>
             <th>Status</th>
             <th className="hidden sm:table-cell">Last synced</th>
-          </tr>
-        </thead>
+          </ListHead>
         <tbody className="divide-y divide-divider border-b border-divider">
           {loading && (
             <TableRowsSkeleton
@@ -344,7 +346,7 @@ function MachineTable(props: {
             )
           })}
         </tbody>
-      </table>
+      </ListTable>
       <ListPager page={page} size={cursorPageSize} total={total} go={go} />
     </>
   )
@@ -357,7 +359,13 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
   const conflicts = environment.conflicts ?? []
   const review = environment.review ?? []
   const skipped = environment.skipped ?? []
-  const actions = actionLabels(environment.recovery_actions ?? [])
+  const rule = useQuery(configRuleQuery(environment.machine_id, workspace)).data
+  // A policy that keeps the machine to its rule's repository leaves no other to choose.
+  const locked = rule?.matched && !rule.allow_other_repository
+  const actions = actionLabels(
+    (environment.recovery_actions ?? []).filter((action) => !(locked && action === "choose_repository")),
+  )
+  const detail = errorDetail(environment)
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-1.5">
@@ -372,6 +380,7 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
             </span>
           )}
         </span>
+        {detail && <p className="text-sm">{detail}</p>}
         {actions.length > 0 && <p className="text-sm text-muted-foreground">To fix: {actions.join("; ")}.</p>}
       </div>
 
@@ -446,6 +455,10 @@ function PolicyRule({ machineId, workspace, source }: { machineId: string; works
         <Detail label="Branch">{rule.branch || "main"}</Detail>
         <Detail label="Policy">{rule.team_id ? "Team policy" : "Your policy"}</Detail>
       </dl>
+      {rule.read_only && <p className="text-sm text-muted-foreground">From the team, read only.</p>}
+      {!rule.allow_other_repository && (
+        <p className="text-sm text-muted-foreground">The team’s access policy chooses this machine’s repository.</p>
+      )}
       {source === "machine" && (
         <p className="text-sm text-muted-foreground">This machine uses its own choice, which comes before the rule.</p>
       )}

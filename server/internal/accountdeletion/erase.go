@@ -9,21 +9,23 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
-// Outbox job kinds. The target is the WorkOS subject, the Stripe subscription, or the mail's fixed name.
+// Outbox job kinds, with audit.DeletedActorJob. The names are stored in account_deletion_jobs. The target is the provider subject, the paid subscription, the mail's
+// fixed name, or the last audit chunk done.
 const (
-	jobWorkOSUser   = "workos_user"
-	jobStripeCancel = "stripe_subscription"
-	// JobStripeCancelAtPeriodEnd and JobStripeCancelNow are queued by an operator's ban of an account or team.
-	JobStripeCancelAtPeriodEnd = "stripe_cancel_at_period_end"
-	JobStripeCancelNow         = jobStripeCancel
-	jobConfirmation            = "confirmation_mail"
-	confirmationMailID         = "account-deleted"
+	jobProviderUser = "workos_user"
+	jobCancelNow    = "stripe_subscription"
+	// JobCancelAtPeriodEnd and JobCancelNow are queued by an operator's ban of an account or team.
+	JobCancelAtPeriodEnd = "stripe_cancel_at_period_end"
+	JobCancelNow         = jobCancelNow
+	jobConfirmation      = "confirmation_mail"
+	confirmationMailID   = "account-deleted"
 )
 
 // eraseSteps are the personal rows the deletion removes, revokes or stops. Each is scoped to the
@@ -38,6 +40,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"recipes", `UPDATE recipes SET revoked_at=now(), revoked_by='account_deleted' WHERE account_id=$1 AND revoked_at IS NULL`},
 	{"device grants", `DELETE FROM device_grants WHERE user_id=$1`},
 	{"managed SSH keys", `UPDATE managed_ssh_client_keys SET revoked_at=coalesce(revoked_at,now()) WHERE user_id=$1 AND revoked_at IS NULL`},
+	{"recording shares", `DELETE FROM recording_shares WHERE created_by=$1`},
 	{"browser terminal tickets", `DELETE FROM browser_terminal_tickets WHERE user_id=$1`},
 
 	{"peer enrollment requests", `DELETE FROM peer_endpoint_enrollment_requests WHERE user_id=$1`},
@@ -69,6 +72,10 @@ var eraseSteps = []struct{ name, query string }{
 	{"ENV authority roots", `DELETE FROM environment_authority_roots WHERE account_id=$1`},
 	{"ENV authorities", `DELETE FROM environment_authorities WHERE account_id=$1`},
 
+	// Their own nodes serve nobody else any more, and they leave the nodes of others.
+	{"use of their nodes by others", `SELECT paperboat.selfhost_end_shares_v1(server_id,interval '0') FROM selfhost_servers WHERE scope_kind='account' AND scope_id=$1`},
+	{"use of others' nodes", `SELECT paperboat.selfhost_leave_all_v1('account',$1)`},
+
 	{"personal previews stopped", `UPDATE preview_leases SET allocation_state='released', edge_state='released', terminal_state='stopped', stopped_at=now() WHERE account_id=$1 AND owner_team_id IS NULL AND terminal_state='active'`},
 	{"lazy activations", `DELETE FROM lazy_activations WHERE policy_id IN (SELECT id FROM lazy_access_policies WHERE account_id=$1)`},
 	{"lazy access policies", `DELETE FROM lazy_access_policies WHERE account_id=$1`},
@@ -88,6 +95,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"config environments", `UPDATE control_environments SET owner_user_id=NULL, desired_state='revoked', revoked_at=coalesce(revoked_at,now()), updated_at=now() WHERE owner_user_id=$1`},
 	{"config compare admissions", `DELETE FROM config_compare_admissions WHERE account_id=$1`},
 
+	{"mail not sent", `DELETE FROM transactional_mail_outbox WHERE state<>'sent' AND payload->'to' ? (SELECT primary_email FROM users WHERE id=$1)`},
 	{"team inbox receipts", `DELETE FROM team_inbox_receipt_outbox WHERE recipient_account=$1`},
 	{"team inbox requests", `DELETE FROM team_inbox_requests WHERE sender_account=$1 OR recipient_account=$1`},
 	{"team inbox policies", `DELETE FROM team_inbox_policies WHERE account_id=$1`},
@@ -95,7 +103,15 @@ var eraseSteps = []struct{ name, query string }{
 
 	{"GitHub native links", `DELETE FROM github_native_links WHERE user_id=$1`},
 	{"GitHub repository provisioning", `DELETE FROM github_repo_provisioning_attempts WHERE user_id=$1`},
+	{"GitHub accounts", `DELETE FROM github_accounts WHERE user_id=$1`},
 	{"GitHub OAuth tokens", `DELETE FROM github_oauth_tokens WHERE user_id=$1`},
+
+	// Usage history: its names and what late reports are matched to go here, in a few rows. Without them no page shows the
+	// sums, and retention removes those in batches (deletedUsageTables). Charged totals stay with the billing record. In a
+	// team's history the bytes stay the team's, without the member.
+	{"usage names", `DELETE FROM bandwidth_paths WHERE workspace_id='personal:'||$1`},
+	{"usage authorities", `DELETE FROM native_usage_authorities WHERE workspace_id='personal:'||$1`},
+	{"usage member in teams", `UPDATE bandwidth_paths SET actor_account_id='' WHERE actor_account_id=$1 AND workspace_id IN (SELECT 'team:'||team_id FROM team_members WHERE account_id=$1)`},
 
 	{"billing portal operations", `DELETE FROM billing_portal_operations WHERE user_id=$1`},
 	{"billing checkout reservations", `DELETE FROM billing_checkout_reservations WHERE user_id=$1`},
@@ -104,6 +120,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"announcement receipts", `DELETE FROM announcement_receipts WHERE user_id=$1`},
 	{"announcements for the account", `DELETE FROM announcements WHERE audience_kind='user' AND audience_value=$1`},
 	{"transfer destination defaults", `DELETE FROM user_transfer_destination_defaults WHERE user_id=$1`},
+	{"access keys", `DELETE FROM access_keys WHERE created_by=$1`},
 	{"browser viewer policies", `DELETE FROM browser_viewer_policies WHERE owner_account_id=$1`},
 	{"identity links", `DELETE FROM user_identities WHERE user_id=$1`},
 }
@@ -347,6 +364,10 @@ func anonymizeAuditTx(ctx context.Context, tx *db.Tx, userID string) error {
 		account_id=CASE WHEN account_id=$1 THEN NULL ELSE account_id END WHERE actor_user_id=$1`, userID); err != nil {
 		return fmt.Errorf("account deletion: anonymize audit events: %w", err)
 	}
+	// The events in chunks take longer than a request may: a job rewrites them, and until then audit.Read clears them.
+	if err := queueJobTx(ctx, tx, userID, audit.DeletedActorJob, "0", ""); err != nil {
+		return err
+	}
 	// Network flow rows in other workspaces name the account as their source: they stay, without it.
 	if _, err := tx.Exec(ctx, `UPDATE flow_events SET src_account_id=NULL, src_email=NULL, src_machine_id=NULL, src_machine_name=NULL WHERE src_account_id=$1`, userID); err != nil {
 		return fmt.Errorf("account deletion: anonymize flow sources: %w", err)
@@ -354,11 +375,11 @@ func anonymizeAuditTx(ctx context.Context, tx *db.Tx, userID string) error {
 	return nil
 }
 
-// queueProviderJobsTx records the provider work that runs after commit: the WorkOS user, every
+// queueProviderJobsTx records the provider work that runs after commit: the provider's user, every
 // subscription still active on the account or on a team it deleted, and the confirmation mail.
 func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email string, deletedTeams []string) error {
 	if subject != "" {
-		if err := queueJobTx(ctx, tx, userID, jobWorkOSUser, subject, ""); err != nil {
+		if err := queueJobTx(ctx, tx, userID, jobProviderUser, subject, ""); err != nil {
 			return err
 		}
 	}
@@ -382,7 +403,7 @@ func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email 
 		return fmt.Errorf("account deletion: list subscriptions: %w", err)
 	}
 	for _, id := range subscriptions {
-		if err := queueJobTx(ctx, tx, userID, jobStripeCancel, id, ""); err != nil {
+		if err := queueJobTx(ctx, tx, userID, jobCancelNow, id, ""); err != nil {
 			return err
 		}
 	}

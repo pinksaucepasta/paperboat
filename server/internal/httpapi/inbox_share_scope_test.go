@@ -39,6 +39,8 @@ func routerSource(t *testing.T) []sourceLine {
 	if err != nil {
 		t.Fatal(err)
 	}
+	edition, _ := filepath.Glob("../../ee/routes/*.go") // none in a checkout without server/ee
+	files = append(files, edition...)
 	var lines []sourceLine
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.go") {

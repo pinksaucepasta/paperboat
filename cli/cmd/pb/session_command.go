@@ -11,7 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -73,11 +73,12 @@ func sessionCobraCommand() *cobra.Command {
 		if err := cobraCommand.Flags().Set("session", sessionRef); err != nil {
 			return err
 		}
-		return actionConnectTarget(actionContext(cobraCommand, nil), target.id)
+		return actionConnectTarget(cobraCommand, actionContext(cobraCommand, nil), target.id)
 	}}
 	attach.Flags().String("session", "", "")
 	_ = attach.Flags().MarkHidden("session")
 	attach.Flags().Bool("debug", false, "show the pb versions used by this terminal session")
+	addRecordFlag(attach)
 	addStatusBarFlags(attach)
 	group.AddCommand(attach)
 	list := &cobra.Command{Use: "list [machine]", Short: "List terminal sessions on every machine, or on one", Args: commandArgs(cobra.MaximumNArgs(1)), RunE: actionRun(sessionList)}

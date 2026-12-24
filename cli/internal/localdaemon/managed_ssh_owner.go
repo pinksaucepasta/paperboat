@@ -123,6 +123,7 @@ func publishSSHNames(store *localapi.SnapshotStore, names sshnames.Endings) {
 		}
 		next := *current
 		next.SSHDomain, next.SSHEndings = names.Canonical(), names.All()
+		next.OwnDomain, next.OwnNames = names.Own()
 		return next, nil
 	})
 }

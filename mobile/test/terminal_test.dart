@@ -318,7 +318,9 @@ void main() {
   testWidgets('extra keys go to the native view by name', (tester) async {
     await openTerminal(tester, size: wide);
     for (final label in ['Esc', 'Tab', '↑', 'PgDn', '/']) {
-      await tester.tap(find.text(label));
+      await tester.tap(
+        label == '↑' ? find.byIcon(Icons.arrow_upward) : find.text(label),
+      );
     }
     await settle(tester);
     expect(terminalControllers['h1']!.calls, [

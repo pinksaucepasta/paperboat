@@ -13,6 +13,7 @@ Usage: team_two_account.py --team TEAM --owner-ssh Linux test VM --machine MACHI
 """
 import argparse
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -170,16 +171,30 @@ def main():
         """C282-C285, one named result each, on the member's machine mm and the team's approve-new-machines rule."""
         if not args.member_machine:
             raise Failure('--member-machine is required for the approval rows')
+        if winhost.is_side(args.owner_ssh) or winhost.is_side(args.member_cmd):
+            raise Failure('the approval rows save the policy file through a shell: run them with Linux or macOS sides')
         mm = args.member_machine
         first_state = owner('team', 'get', team).get('approve_new_machines')
 
         def member_gen():
             return str(member('team', 'get', team)['generation'])
 
+        def save_rule(who, value):
+            """Saves the team's policy file with approve_new_machines set; the answer of pb policy set."""
+            text = owner('policy', 'get', '--workspace', team)['policy']
+            text, found = re.subn(r'("approve_new_machines":\s*)[^,}\s]+', r'\g<1>' + value, text)
+            if not found:
+                text = text.replace('{', '{"approve_new_machines": ' + value + ',', 1)
+            pb = PB if who == 'owner' else args.member_pb
+            line = f"printf %s {shlex.quote(text)} | {pb} policy set - --workspace {shlex.quote(team)} --yes"
+            if who == 'owner':
+                return run(['ssh', args.owner_ssh, line], 120)
+            return run(member_prefix + ['bash', '-lc', shlex.quote(line) if member_prefix[0] == 'ssh' else line], 120)
+
         def set_rule(value):
-            code, out, err = owner_raw('team', 'machine', 'approval', team, value)
+            code, out, err = save_rule('owner', {'on': 'true', 'off': 'false'}[value])
             if code != 0:
-                raise Failure(f'approval {value}: {(out or err)[:200]}')
+                raise Failure(f'approval {value}: {(err or out)[-200:]}')
 
         def rule():
             return owner('team', 'get', team).get('approve_new_machines')
@@ -231,10 +246,9 @@ def main():
             member('team', 'machine', 'share', team, mm, '--generation', member_gen())
             if active() or not mine('owner', 'pending'):
                 raise Failure('with approval on a member machine joined without an owner or admin')
-            code = parse(*owner_raw('team', 'machine', 'approval', team, 'maybe'))[0]
-            if code == 0:
-                raise Failure('approval accepted a value that is not on or off')
-            code = parse(*member_raw('team', 'machine', 'approval', team, 'off'))[0]
+            if save_rule('owner', '"maybe"')[0] == 0:
+                raise Failure('the policy file accepted an approve_new_machines that is not true or false')
+            code = save_rule('member', 'false')[0]
             if code == 0 or rule() is not True:
                 raise Failure('a plain member switched the approval rule')
             withdraw()

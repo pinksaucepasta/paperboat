@@ -69,9 +69,9 @@ func publicIngressIP(ip netip.Addr) bool {
 func (s *Service) VerifyIngress(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	var node, host, epoch string
+	var node, host, epoch, kind string
 	var pin []byte
-	if err := s.database.SQL().QueryRowContext(ctx, `SELECT n.id,n.endpoint_host,n.process_epoch,n.tls_spki_sha256 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1 AND i.state='active' AND i.capability='tunnel' AND (i.expires_at IS NULL OR i.expires_at>now()) AND `+nodeLiveSQL, id).Scan(&node, &host, &epoch, &pin); err != nil {
+	if err := s.database.SQL().QueryRowContext(ctx, `SELECT n.id,n.endpoint_host,n.process_epoch,n.tls_spki_sha256,i.scope_kind FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1 AND i.state='active' AND i.capability='tunnel' AND (i.expires_at IS NULL OR i.expires_at>now()) AND `+nodeLiveSQL, id).Scan(&node, &host, &epoch, &pin, &kind); err != nil {
 		if err == sql.ErrNoRows {
 			return ErrIngress
 		}
@@ -87,11 +87,11 @@ func (s *Service) VerifyIngress(ctx context.Context, id string) error {
 		}
 		return err
 	}
-	v4, v6, err := probeIngress(ctx, host, node, credential, s.ingressIP, func(ip netip.Addr) *http.Transport { return pinnedIngressTransport(pin, ip) })
+	v4, v6, err := probeIngress(ctx, host, node, credential, s.ingressFor(kind), func(ip netip.Addr) *http.Transport { return pinnedIngressTransport(pin, ip) })
 	if err != nil {
 		return err
 	}
-	result, err := s.database.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes n SET public_ingress_ipv4=$3::inet,public_ingress_ipv6=$4::inet,public_ingress_verified_at=now() WHERE n.id=$1 AND n.process_epoch=$2 AND n.endpoint_host=$5 AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.id=$6 AND i.node_id=n.id AND i.state='active' AND i.runtime_hash=$7)`, node, epoch, v4, v6, host, id, digest(credential))
+	result, err := s.database.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes n SET public_ingress_ipv4=$3::inet,public_ingress_ipv6=$4::inet,public_ingress_verified_at=now(),public_ingress_failed_at=NULL WHERE n.id=$1 AND n.process_epoch=$2 AND n.endpoint_host=$5 AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.id=$6 AND i.node_id=n.id AND i.state='active' AND i.runtime_hash=$7)`, node, epoch, v4, v6, host, id, digest(credential))
 	if err != nil {
 		return err
 	}
@@ -225,20 +225,6 @@ func verifyIngressAddress(ctx context.Context, transport *http.Transport, host, 
 		return ErrIngress
 	}
 	return nil
-}
-
-func (s *Service) VerifyIngressScoped(ctx context.Context, actor, id string, operator bool) error {
-	var scope Scope
-	if err := s.database.SQL().QueryRowContext(ctx, `SELECT scope_kind,scope_id FROM paperboat.selfhost_installations WHERE id=$1 AND state='active'`, id).Scan(&scope.Kind, &scope.ID); err != nil {
-		if err == sql.ErrNoRows {
-			return ErrUnauthorized
-		}
-		return err
-	}
-	if _, err := s.authorizeScope(ctx, actor, scope, true, operator); err != nil {
-		return err
-	}
-	return s.VerifyIngress(ctx, id)
 }
 
 // ReconcileIngress probes only claimed, authenticated nodes; it never discovers installations.

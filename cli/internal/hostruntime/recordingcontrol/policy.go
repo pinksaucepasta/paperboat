@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
@@ -38,37 +39,47 @@ type Fetcher struct {
 
 func (f *Fetcher) Fetch(ctx context.Context) (wire.Policy, error) {
 	var policy wire.Policy
-	if _, err := f.call(ctx, http.MethodGet, wire.PolicyPath, nil, &policy); err != nil {
+	if err := f.call(ctx, http.MethodGet, wire.PolicyPath, nil, &policy); err != nil {
 		return wire.Policy{}, fmt.Errorf("recording policy: %w", err)
 	}
 	return policy, nil
 }
 
+// refusal is an answer other than 200, with the error code it names.
+type refusal struct {
+	status int
+	code   string
+}
+
+func (r *refusal) Error() string {
+	return strings.TrimSpace(fmt.Sprintf("the server answered %d %s", r.status, r.code))
+}
+
 // call sends one request with the machine's credential and proof and decodes the answer's data envelope (the shape
-// every Paperboat answer has) into out. A non-200 answer is an error that still returns its status.
-func (f *Fetcher) call(ctx context.Context, method, path string, in, out any) (int, error) {
+// every Paperboat answer has) into out. A non-200 answer is a *refusal.
+func (f *Fetcher) call(ctx context.Context, method, path string, in, out any) error {
 	var body []byte
 	if in != nil {
 		var err error
 		if body, err = json.Marshal(in); err != nil {
-			return 0, err
+			return err
 		}
 	}
 	request, err := http.NewRequestWithContext(ctx, method, f.ServerURL+path, bytes.NewReader(body))
 	if err != nil {
-		return 0, err
+		return err
 	}
 	token, err := f.Tokens.Token(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("runtime credential: %w", err)
+		return fmt.Errorf("runtime credential: %w", err)
 	}
 	operationID, err := f.OperationID()
 	if err != nil {
-		return 0, err
+		return err
 	}
 	proof, err := f.Proofs.Proof(ctx, operationID, method, path, body)
 	if err != nil {
-		return 0, fmt.Errorf("machine proof: %w", err)
+		return fmt.Errorf("machine proof: %w", err)
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
@@ -77,23 +88,29 @@ func (f *Fetcher) call(ctx context.Context, method, path string, in, out any) (i
 	}
 	response, err := f.Client.Do(request)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer response.Body.Close()
 	answer, err := io.ReadAll(io.LimitReader(response.Body, policyLimit+1))
 	if err != nil {
-		return response.StatusCode, fmt.Errorf("read the answer: %w", err)
+		return fmt.Errorf("read the answer: %w", err)
 	}
 	if response.StatusCode != http.StatusOK || len(answer) > policyLimit {
-		return response.StatusCode, fmt.Errorf("the server answered %d", response.StatusCode)
+		var failed struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(answer, &failed) // a proxy's answer has no code
+		return &refusal{response.StatusCode, failed.Error.Code}
 	}
 	var envelope struct {
 		Data json.RawMessage `json:"data"`
 	}
 	if err := wirejson.Decode(answer, &envelope); err != nil || len(envelope.Data) == 0 {
-		return response.StatusCode, errors.New("the answer has no data")
+		return errors.New("the answer has no data")
 	}
-	return response.StatusCode, wirejson.Decode(envelope.Data, out)
+	return wirejson.Decode(envelope.Data, out)
 }
 
 // cached is what the machine keeps across restarts: the last policy and the key it pinned. The pin
@@ -125,6 +142,35 @@ func (p Policy) Records(accountID string) bool { return contains(p.RecordAccount
 // Usable reports whether this machine may record at all.
 func (p Policy) Usable() bool {
 	return p.Enabled && p.Key != nil && p.RetentionDays > 0 && p.DiskQuotaMB > 0
+}
+
+// manualStart is why accountID may not start a recording by hand here, nil when they may. Who may start comes before the
+// key: someone who may not record is never told to set it up.
+func (p Policy) manualStart(accountID string) error {
+	switch {
+	case p.Version == 0:
+		return ErrPolicyPending
+	case !p.Enabled && p.Disabled == wire.ErrorTeamPlanRequired:
+		return ErrPlanRequired
+	case !p.Enabled:
+		return ErrOff
+	case accountID == "" || p.ManualStart != wire.ManualStartAnyone && !p.Admin(accountID):
+		return p.forbidden()
+	case len(p.Keys) == 0:
+		return ErrNoKey
+	case p.Key == nil:
+		return ErrKeyUnverified
+	case !p.Usable():
+		return ErrPolicyPending // a policy without a retention or quota is not a whole one
+	}
+	return nil
+}
+
+func (p Policy) forbidden() error {
+	if wire.IsPersonalScope(p.TeamID) {
+		return ErrOwnerOnly
+	}
+	return ErrForbidden
 }
 
 func contains(values []string, value string) bool {

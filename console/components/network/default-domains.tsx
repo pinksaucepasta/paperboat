@@ -5,13 +5,12 @@ import { CopyRow } from "@/components/copy-button"
 import { Section } from "@/components/section"
 import { Skeleton } from "@/components/ui/skeleton"
 
-/** Your default domains, from the server's configuration: where machines, previews and tunnels are opened. */
+/** Your default domains, from the server's configuration: where machines and tunnels are opened. */
 export function DefaultDomains() {
   const config = useApiQuery(clientConfigQuery).data
   const rows = [
     { label: "Machines", kind: "Private", example: "homelab", domain: config?.local_access_base_domain },
-    { label: "Previews", kind: "Public", example: "my-app", domain: config?.preview_base_domain },
-    { label: "Tunnels", kind: "Public", example: "my-api", domain: config?.tunnel_base_domain },
+    { label: "Tunnels", kind: "Public", example: "my-app", domain: config?.tunnel_base_domain },
   ]
   return (
     <Section title="Default domains">

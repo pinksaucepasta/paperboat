@@ -36,7 +36,7 @@ type recordingRevoker struct {
 	calls []string
 }
 
-func (r *recordingRevoker) RevokeWorkOSAuthorizedApplication(_ context.Context, subject, clientID string) error {
+func (r *recordingRevoker) RevokeAuthorizedApplication(_ context.Context, subject, clientID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, subject+" "+clientID)
@@ -144,7 +144,7 @@ func TestHostedMCPEndToEndOnPostgres(t *testing.T) {
 		t.Fatalf("machine_list with an unknown argument = %v %v", result, err)
 	}
 	var connected int
-	if err := store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='mcp.authorization.connected'`, user).Scan(&connected); err != nil || connected != 1 {
+	if err := store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='agent.connected'`, user).Scan(&connected); err != nil || connected != 1 {
 		t.Fatalf("connected audit events = %d, %v", connected, err)
 	}
 

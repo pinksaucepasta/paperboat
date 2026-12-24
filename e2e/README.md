@@ -265,9 +265,9 @@ Docker-container rows (G-07 and friends, `container.py`) use the same worker ima
 platform builds from it and every result records it. `E2E_BUILD_REF=<branch of origin>` also lets the pin be a commit
 of that one branch: a release candidate that main will fast-forward to. It does nothing without `E2E_BUILD_SHA`.
 
-`E2E_BUILD_HOST=pbvm2,hermes` (only these two names; unset: none) builds on the first of these own hosts that
-`runner take <name> 40` gives us and that has Go and 5 GB free in `$HOME`, so a build does not wait for a pool runner;
-else a pool runner as usual. They run live pb installs, so they are build-only: the golden guard still refuses both for
+`E2E_BUILD_HOST=pbvm2` (only this name; unset: none) builds on that own host when
+`runner take pbvm2 40` gives it to us and that has Go and 5 GB free in `$HOME`, so a build does not wait for a pool runner;
+else a pool runner as usual. It runs live pb installs, so it is build-only: the golden guard still refuses it for
 every device, peer, browser and cleanup, and a build there touches only its own `~/e2e-build-<sha>[-sabotage]-<pid>`
 and its own Go cache `~/.cache/e2e-go-build` (never the host's shared one).
 
@@ -512,14 +512,13 @@ cookie: `valid()` then fails and the next cell makes a fresh state (about 2 minu
 
 The row's own steps (init, apply, one two-sided conflict, resolve, in sync) run first on the cell's machine. Then two existing
 checks run unchanged: `tools/device-smoke/console_github.mjs` on the browser runner with the account's signed-in state (GitHub
-shows not connected, Connect GitHub starts an authorization with a fresh state, GitHub accepts the app and its redirect, a forged
+shows not connected, Connect account starts an authorization with a fresh state, GitHub accepts the app and its redirect, a forged
 `/github/connect` link and a forged `/github/callback` code are refused, nothing connects), one step per PASS/FAIL line; and
 `tools/device-smoke/config_sync_lifecycle.py` on the machine, one step per F11-01..04 check (the smoke's own receipt says PASS
-for each). The lifecycle runs last: it unassigns the machine and deletes the repositories it connected. Its team default check
-needs a team on the account; the row creates one through `teams.create` when the account has none. Wrappers: `e2e/fixtures/smoke_g22.py`
+for each). The lifecycle runs last: it unassigns the machine and deletes the repositories it connected. Wrappers: `e2e/fixtures/smoke_g22.py`
 (selftests `e2e/selftests/test_g22.py`). The SSH repository check needs sshd on the machine: a skipped SSH check is a FAIL.
 
-Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and deletes its repositories, and the team default check buys a team in the Stripe sandbox (`teams.create`) when the account has none. The browser runner is claimed before the machine (a Mac or Windows host is claimed last) and installs Playwright before the first step.
+Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and deletes its repositories. The browser runner is claimed before the machine (a Mac or Windows host is claimed last) and installs Playwright before the first step.
 
 ## G-48: Free plan and size limits, and the sign-in rate limit
 
@@ -720,9 +719,8 @@ row `once`, so `e2e plan --copies 3` and `e2e run --copies 3` schedule `G-58 lin
    `transport-error` phase, no 5xx. Only these hooks are read (L7's replay change), so the row fails until that change
    is deployed.
 4. The edge runs, its `/metrics` says `paperboat_reporting_enabled 1`, and its log since the restart has no control, attach
-   or carrier failure (`deploy/check-edges.sh`'s counts; saved as evidence); every region canary (`history.jsonl` on
-   each vantage host) has a green run started after the restart within 10 min. Red runs in the window are kept in
-   `evidence/g58/canary-blips.json` and noted as caused by this row.
+   or carrier failure (`deploy/check-edges.sh`'s counts; saved as evidence); the direct checks of a deploy (`deploy/direct_checks.py`)
+   are green after the restart.
 
 The driver (`browser/g58_edge_term.mjs`) and the body hand over through files in the session's output directory on the
 browser runner: `edge.json` -> `go` -> `printing` -> `restarted` or `abort`. Sabotage `printer-skips` leaves out line 7 and

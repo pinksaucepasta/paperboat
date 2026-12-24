@@ -4,7 +4,7 @@ Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64/arm64, systemd and public inbo
 first; no account, team, or global scope is assigned by installation.
 
 ```sh
-curl -fsSL https://get.pprbt.dev/selfhost | sh                              # asks what to run (relay, edge or both)
+curl -fsSL https://get.pprbt.dev/selfhost | sh                              # a new machine: asks what to set up
 # Without a terminal, say what to run; nothing else is required:
 curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --relay
 curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --edge
@@ -26,9 +26,14 @@ required to install or claim. Public browser and runtime routes require customer
 domain configuration in the dashboard before publication; do not use a Paperboat-managed
 domain for a self-hosted route.
 
-Paste the printed claim address and expiring code into **Dashboard → Network →
-Add self-hosted node**, then choose the owning personal workspace or team.
-Paperboat global nodes use the separate authenticated operator enrollment API with Operator-Target set to the claim address, an opaque Operator-Reason reference and an Idempotency-Key. The bootstrap TLS key is pinned by the code; ownership
+The console's install line (**Network**, a region, **Add server**) carries `--api` and a join token (in the environment, so no other user of the server can read it): the token is for one server
+and one hour, only its hash is kept on the server, the installer hands it to pbh in an owner-only file, and pbh neither
+stores nor prints it. pbh asks where the server goes before it installs anything, and once its claim listener runs it
+sends its address and claim code; the control plane then claims it there. It keeps trying for ten minutes while TCP 7277 is closed.
+Both roles are installed. Which of them runs is chosen in the console; pbh reads it at its check-in every minute and
+starts or stops the containers.
+
+Paperboat global nodes use the separate authenticated operator enrollment API with Operator-Target set to the claim address, and an Idempotency-Key. The bootstrap TLS key is pinned by the code; ownership
 is assigned only by the authenticated control-plane claim. The code lasts fifteen
 minutes, is single-use, and contains no account or team identity. Treat it as a
 secret. Generate a fresh unclaimed code with `pbh selfhost code`.
@@ -43,7 +48,7 @@ Set each self-hosted hostname's A/AAAA records to exactly the verified public
 ingress addresses Paperboat selects for that publication. After changing a pool
 or placement, explicitly verify DNS again in the dashboard (or run
 `pb domain verify <domain>`) and wait for the
-certificate to become ready. Stop active previews and tunnels in that workspace
+certificate to become ready. Stop active tunnels in that workspace
 before switching between managed-only and self-hosted-only; the control plane
 rejects a live mode change.
 
@@ -76,7 +81,8 @@ to the configured local gateway bind address.
 Flood protection on a tunnel installation: `pbh install` loads the nftables table
 `inet paperboat_edge_guard` (rules in the state directory, `edge-guard.nft`) and
 the service re-loads it on every start. It drops a source opening more than 100
-connections a second (burst 200) and resets a source holding more than 512, on
+connections a second (burst 200) and resets a source holding more than 512 (4096 beside a self-hosted server, where a whole
+office has one address), on
 TCP/UDP 443, 7272-7275 and the public TCP range (the edge itself limits public UDP); IPv6 sources count per /64. Only traffic
 arriving on an interface with a default route counts; loopback, container and VM
 bridges and VPN interfaces are never limited. A host without `nft` installs
@@ -136,9 +142,8 @@ a retry. Runtime JWKS is loaded at
 startup; issuer-key updates also require a controlled service restart. Existing
 streams close on restart and are not replayed by the data-plane node.
 
-The package builder has no embedded Sentry DSN, and `pbh` itself reports only when its service
-environment sets `PAPERBOAT_SENTRY_ENABLED`, `PAPERBOAT_SENTRY_DSN` and
-`PAPERBOAT_SENTRY_RELEASE`; `PAPERBOAT_SENTRY_ENABLED=false` disables it. The relay and edge
+The package builder has no embedded Sentry DSN, and `pbh` itself reports only when the settings file
+`/etc/paperboat/paperboat.env` names `PAPERBOAT_SENTRY_DSN` (`pbh` reads no setting from its environment). The relay and edge
 containers report when the installation holds an owner-only (mode 0600, at most 4 KiB) file
 `/var/lib/paperboat-selfhost/sentry-dsn` with the DSN: when it starts a container `pbh` passes
 `PAPERBOAT_SENTRY_ENABLED=true` and `PAPERBOAT_SENTRY_DSN_FILE=<that path>` (the path, never the
@@ -146,16 +151,18 @@ DSN, so it is not in the process list or `docker inspect`). The release is the i
 (`paperboat-relay:<version>` / `paperboat-edge:<version>`, baked in by the image build). On a Paperboat-managed
 (`global`) node `pbh` also passes `PAPERBOAT_REPORTING_REQUIRED=1`: without a usable DSN the container serves as before
 but its private `/readyz` reports `reporting_unconfigured` (`deploy/README.md`). Self-hosted nodes never get it;
-`PAPERBOAT_REPORTING_REQUIRED=0` in `pbh`'s service environment turns it off for a global node. A running
+`PAPERBOAT_REPORTING_REQUIRED=0` in the settings file turns it off for a global node. A running
 container with an unchanged image is adopted as it is, so a new DSN file takes effect with the next
 image (`pbh install --relay-image … --edge-image …`) or after removing the container. Runtime
 reporting excludes
 private traffic, credential values, headers, URLs, raw errors, locals, and command
 arguments; public browser traffic still has the edge trust boundary described above.
 
-Container image references are supplied by the package build using
-`PAPERBOAT_SELFHOST_RELAY_IMAGE` and `PAPERBOAT_SELFHOST_EDGE_IMAGE`; the
-initial public-address API uses `PAPERBOAT_SELFHOST_ADDRESS_URL`. An operator can explicitly pass `--relay-image` and `--edge-image` to `pbh install`.
+The signed package carries `images.json`: every container image of the release with its sha256 digest
+(`PAPERBOAT_SELFHOST_IMAGES` at the package build; release.yml takes the digests from the run that pushed the images).
+`pbh` keeps it beside its binary and runs exactly those images; a list of another release, or an image named only by its
+tag, is refused before anything changes. An operator can name another image with `--relay-image`, `--edge-image`,
+`--server-image` or `--proxy-image`. The initial public-address API uses `PAPERBOAT_SELFHOST_ADDRESS_URL`.
 Image configuration is atomic and owner-only; the claim and certificate identity
 remain owned by the shared installation supervisor.
 
@@ -166,8 +173,7 @@ Shutdown drains and removes only containers labelled for that installation and
 keeps its protected state. A foreign container with a colliding name is refused.
 No Docker daemon network configuration is changed when Docker is already present.
 
-A new install asks "Region name for this server" on a terminal; `--region <name>` answers it ahead of time and
-a non-terminal run uses `selfhost`. Users see the region, not the server: servers enrolled with the same region
+An install line sets the region. A node Paperboat runs takes `--region <name>`, or asks for it on a terminal. Users see the region, not the server: servers enrolled with the same region
 back each other up, spread load, and let a machine be replaced without downtime.
 Re-run the installer to upgrade images. Existing roles, custom ports, domains,
 region, name, TLS paths, claim and private identity are read from the protected

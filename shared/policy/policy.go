@@ -6,6 +6,7 @@
 package policy
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,7 +75,10 @@ var DefaultPrivatePorts = []PortRange{{From: 80, To: 80}, {From: 443, To: 443}, 
 type Document struct {
 	Schema             string              `json:"$schema,omitempty" doc:"The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it." examples:"[\"https://example.test/policy.schema.json\"]"`
 	AllowPrivateAccess *bool               `json:"allow_private_access,omitempty" doc:"Whether rules may give private_access in a team workspace; a personal workspace always has it on and refuses this key." default:"false" examples:"[true]"`
-	DefaultAccess      *DefaultAccess      `json:"default_access,omitempty" doc:"Who can open a new preview or tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already." examples:"[{\"previews\": \"private\", \"tunnels\": \"team\"}]"`
+	ApproveNewMachines *bool               `json:"approve_new_machines,omitempty" doc:"Whether machines that members add to the team wait until an owner or admin accepts them; a personal workspace refuses this key." default:"true" examples:"[false]"`
+	DefaultAccess      *DefaultAccess      `json:"default_access,omitempty" doc:"Who can open a new tunnel when the person creating it does not choose: previews is for tunnels with a time limit, tunnels for those without; an explicit choice wins, and it changes nothing that exists already." examples:"[{\"previews\": \"private\", \"tunnels\": \"team\"}]"`
+	RecordingSharing   string              `json:"recording_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a recording may be shared with by link: anyone, only chosen people by email, or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
+	RecordingStart     string              `json:"recording_start,omitempty" pattern:"^(anyone|admins)$" doc:"Who may start recording a team terminal by hand: anyone in it, or only owners and admins; rules with record do not need it, and a personal workspace refuses this key." default:"\"anyone\"" examples:"[\"admins\"]"`
 	Groups             map[string][]string `json:"groups,omitempty" ref:"user" keys:"^group:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>." examples:"[{\"group:platform\": [\"user:ana@example.test\", \"user:bo@example.test\"]}]"`
 	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias>." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
 	Rules              []Rule              `json:"rules,omitempty" doc:"Who may do what on which targets; a deny wins over an allow, what no rule allows is denied, and the order carries no meaning." examples:"[[{\"src\": [\"group:platform\"], \"dst\": [\"tag:ci\"], \"allow\": [\"terminal\", \"exec\"]}]]"`
@@ -89,10 +93,23 @@ const (
 	AccessTeam    = "team"
 )
 
+// Who a recording may be shared with by link (recording_sharing).
+const (
+	RecordingSharingAnyone = "anyone" // people with the link, or chosen people
+	RecordingSharingEmails = "emails" // chosen people only, by verified email
+	RecordingSharingOff    = "off"
+)
+
+// Who may start a recording by hand (recording_start).
+const (
+	RecordingStartAnyone = "anyone" // anyone attached to the terminal
+	RecordingStartAdmins = "admins"
+)
+
 // DefaultAccess is who can open what is created without a choice. Both default to public.
 type DefaultAccess struct {
-	Previews string `json:"previews,omitempty" ref:"accessMode" doc:"Access of new previews; a TCP preview is always private." default:"\"public\"" examples:"[\"private\"]"`
-	Tunnels  string `json:"tunnels,omitempty" ref:"accessMode" doc:"Access of new tunnels; a TCP tunnel that would get team is private." default:"\"public\"" examples:"[\"team\"]"`
+	Previews string `json:"previews,omitempty" ref:"accessMode" doc:"Access of new tunnels with a time limit (previews); a TCP one is always private." default:"\"public\"" examples:"[\"private\"]"`
+	Tunnels  string `json:"tunnels,omitempty" ref:"accessMode" doc:"Access of new tunnels without a time limit; a TCP one that would get team is private." default:"\"public\"" examples:"[\"team\"]"`
 }
 
 // Defaults returns the default access of new previews and tunnels, with every unset one public.
@@ -108,6 +125,9 @@ func (d Document) Defaults() DefaultAccess {
 	}
 	return out
 }
+
+// RecordingShares is who a recording may be shared with; anyone when the file does not say.
+func (d Document) RecordingShares() string { return cmp.Or(d.RecordingSharing, RecordingSharingAnyone) }
 
 // ConfigSyncFor returns the first config_sync rule whose targets include machine:* or one of
 // the machine's tags, and the target that matched.
@@ -129,7 +149,9 @@ type ConfigSyncRule struct {
 	Dst        []string `json:"dst" required:"true" ref:"configSyncTarget" minItems:"1" doc:"The machines the rule covers: machine:* or a tag:<name> defined in tags." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
 	Repository string   `json:"repository" required:"true" minLength:"1" doc:"The config sync repository, as a Git URL (https://, ssh:// or user@host:path) or an absolute path." examples:"[\"https://git.example.test/team/config.git\", \"git@git.example.test:team/config.git\"]"`
 	Branch     string   `json:"branch,omitempty" doc:"The Git branch to sync." default:"\"main\"" examples:"[\"main\", \"machines\"]"`
-	Note       string   `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"CI machines share one config repository\"]"`
+	// AllowOtherRepository nil is the default, true.
+	AllowOtherRepository *bool  `json:"allow_other_repository,omitempty" doc:"Whether the owner of a machine may choose another repository for it: false refuses that; a team setting." default:"true" examples:"[false]"`
+	Note                 string `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"CI machines share one config repository\"]"`
 }
 
 // Rule allows or denies actions: it has exactly one of Allow and Deny. A deny always wins

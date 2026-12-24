@@ -14,6 +14,7 @@ Environment (all optional):
   PB_RECIPE   recipe token (pbr_...); pairs this computer from a recipe (needs an administrator PowerShell)
   PB_NAME     machine name
   PB_VERSION  install this release (like 2026.11.18.1) instead of the latest
+  PB_SERVER   https address of your own Paperboat server; without it, the one pb is built for
   PB_REPO     owner/repo that publishes the releases
   PB_NO_MENU_BAR=1  leave out the menu bar app (installed where a desktop exists)
 
@@ -37,6 +38,11 @@ $allowedSigners = 'paperboat-release namespaces="paperboat-release" ssh-ed25519 
 $requestedVersion = if ($env:PB_VERSION) { [string]$env:PB_VERSION } else { 'latest' }
 $token = [string]$env:PB_TOKEN
 $name = [string]$env:PB_NAME
+$serverArgs = @()
+if ($env:PB_SERVER) {
+  if ($env:PB_SERVER -cnotmatch '^https://[A-Za-z0-9.:-]+$') { Fail 'PB_SERVER must be an https address with only a host and port' }
+  $serverArgs = @('--server', [string]$env:PB_SERVER)
+}
 Remove-Item Env:PB_TOKEN -ErrorAction SilentlyContinue
 if ($repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { Fail 'PB_REPO must look like owner/repo' }
 # PB_NAME is checked before anything is downloaded, with the machine name rule (shared/machinename): only letters,
@@ -156,6 +162,7 @@ function Invoke-PaperboatStep([string]$Label, [scriptblock]$Work) {
 function Invoke-PaperboatInstall([string]$FilePath) {
   $installArgs = @('install', '--json')
   if ($env:PB_NO_MENU_BAR -eq '1') { $installArgs += '--no-menu-bar' }
+  $installArgs += $serverArgs
   $raw = & $FilePath @installArgs
   if ($LASTEXITCODE -ne 0) {
     # pb's own --json error says why (a refusal, a missing administrator); the exit code alone does not.
@@ -259,13 +266,13 @@ try {
     # enrollment token file, both named by PB_NAME. Without it pb pair names the machine from the host name, as with
     # install.sh (COMPUTERNAME is cut to 15 characters and can end in a hyphen, which pairing refuses). It uses the
     # installed binary and never purges an existing identity.
-    $pairArgs = @('pair')
+    $pairArgs = @('pair') + $serverArgs
     if (-not $recipe) { $pairArgs += @('--enrollment-token-file', $tokenFile) }
     if ($name -ne '') { $pairArgs += @('--name', $name) }
     Invoke-Paperboat $installedPb $pairArgs 'pb pair'
   } else {
     # No token: continue into the browser approval, which adds this computer to the account.
-    Invoke-Paperboat $installedPb @('login') 'pb login'
+    Invoke-Paperboat $installedPb (@('login') + $serverArgs) 'pb login'
   }
 } finally {
   $token = $null

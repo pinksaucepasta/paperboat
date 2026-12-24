@@ -1,12 +1,11 @@
-# Previews And Tunnels
+# Tunnels
 
-Paperboat has one tunnel workflow with two lifecycle modes. A preview
-(`pb preview`) is temporary and normally owned by the
-foreground session that created it. A durable tunnel survives connector,
-network, service, and host restarts. Both keep one stable endpoint while their
-live connector or edge assignment changes.
+A tunnel gives something on your machine an address. `pb preview` is the quick way: a
+tunnel that ends by itself, normally with the terminal it runs in. `pb tunnel create` makes one
+that stays, through connector, network, service, and host restarts. Both keep one stable
+endpoint while their live connector or edge assignment changes.
 
-## Start a preview
+## Share a port for a while
 
 Expose a local port, URL, or Unix socket:
 
@@ -16,16 +15,17 @@ pb preview http://127.0.0.1:8080
 pb preview unix:///tmp/app.sock
 ```
 
-Human output shows preparation immediately. The preview is published even when
+Human output shows preparation immediately. The tunnel is published even when
 nothing answers on the port yet, as from the console: the command prints
-"Nothing answers on port N yet; the preview shows 'App not responding' until your
+"Nothing answers on port N yet; the tunnel shows 'App not responding' until your
 app starts", the address answers "App not responding", and it serves the app
 within seconds of the app starting. Only invalid input (a bad port or target, a
-preview the account may not create) is refused. It waits for authenticated edge
+tunnel the account may not create) is refused. It waits for authenticated edge
 readiness before printing the managed URL. A readiness timeout includes the last
 observed allocation, edge, and origin states. `--json` omits progress messages.
 Keep it running in the foreground. Ctrl+C stops the owner session and
-withdraws the preview. A preview is never restored after reboot.
+withdraws the tunnel, and it is not restored after reboot. To keep it, add `--background`, or use
+`pb tunnel create`.
 
 Set an optional maximum lifetime, request account-private access, or attach
 custom domains:
@@ -41,18 +41,18 @@ pb preview 3000 --json
 Background mode transfers ownership to the running daemon before returning. It
 runs until `pb preview stop` (or its `--ttl`, at most 24 hours) or until the computer restarts.
 It keeps the same URL through a restart of the daemon or the host service (an update restarts
-it); after a reboot the preview is released. Use a tunnel (`pb tunnel create`) for something
-permanent, or `pb preview make-permanent <preview> [--name NAME]` to turn this preview into one: the
+it); after a reboot the tunnel is released. Use a tunnel (`pb tunnel create`) for something
+permanent, or `pb preview make-permanent <preview> [--name NAME]` to turn this one into it: the
 address, who can open it, IP rules, custom domains and team sharing stay, and only the time limit goes. A
 `pb preview` still running in a terminal then ends cleanly and says the link stays up. A shared file cannot be
 made permanent.
 `--public`, `--private`, `--team`, `--allow`, `--ttl`, `--domain` and `--host-header` mean the same for
 `pb preview` and `pb tunnel create`. `--domain` is repeatable.
 The managed Paperboat URL becomes usable as soon as
-the preview is ready; a custom alias must be under a verified workspace domain (`pb domain add`) and
+the tunnel is ready; a custom alias must be under a verified workspace domain (`pb domain add`) and
 is ready once its certificate copy reaches the edges. Wildcards match one label only.
 
-List or stop previews:
+List or stop them:
 
 ```console
 pb preview list
@@ -63,7 +63,7 @@ pb preview stop <preview>
 pb preview delete <preview>
 ```
 
-## Private previews
+## Private tunnels
 
 Private browser traffic follows one path:
 
@@ -83,9 +83,9 @@ is denied or revoked for that route, and `503 Service Unavailable` means hostd,
 the carrier, edge binding, or authorization authority is temporarily
 unavailable. Responses do not reveal another account's resource.
 
-## Share a private preview or tunnel by email
+## Share a private tunnel by email
 
-`--allow` lets named people open a private preview or private HTTP tunnel in a browser, after
+`--allow` lets named people open a private web tunnel in a browser, after
 they sign in to Paperboat with a verified email address. You can always open it yourself.
 
 ```console
@@ -97,14 +97,33 @@ pb tunnel create api --port 8080 --allow ana@example.com --allow '*@company.com'
   `company.com`, not at `dev.company.com`. A bare `*` or a domain without a dot is refused, and
   a list holds up to 100 entries. Quote `*` so your shell does not expand it.
 - `--allow` implies `--private`, so the address is never public. The resource is created
-  private and the list is saved next. If saving fails, only you can open it: `pb preview` stops
-  the preview, and `pb tunnel create` keeps the tunnel and tells you how to retry.
-- On a team's preview or tunnel (or one on a team machine), a listed person also needs the
+  private and the list is saved next. If saving fails, only you can open it: `pb preview` ends
+  the tunnel, and `pb tunnel create` keeps the tunnel and tells you how to retry.
+- On a team's tunnel (or one on a team machine), a listed person also needs the
   team's access to it. The list only narrows.
 - The list covers browser access. `pb access` from a machine stays with your own account.
-- Change the list later under **Allowed viewers** on the preview's or tunnel's page in the
+- Change the list later under **Allowed viewers** on the tunnel's page in the
   console. Saving signs everyone out, so removed people lose access.
 - `--allow` cannot be used with `--team` or for a TCP tunnel.
+
+## Let a script or a webhook in
+
+A link that is not open to anyone needs a sign-in, for its pages, its API and its WebSockets alike. A script or a
+webhook sender can't sign in, so give it an access key:
+
+```sh
+pb tunnel key create api "GitHub webhook"
+curl -H 'Paperboat-Access-Token: <key>' https://<address>/hook
+```
+
+- You see the key once. It lasts until you delete it: `pb tunnel key list api`, `pb tunnel key delete api "GitHub webhook"`.
+- A sender that can't set a header takes the key in its link: `https://<address>/hook?paperboat-access-token=<key>`.
+  Paperboat removes the key from the header and the link before your app sees the request.
+- A key in the header opens everything, pages too. A key in the link never opens a page in a browser: a person still
+  signs in.
+- A deleted key is refused within 10 seconds.
+- A tunnel has at most 10 keys. `pb preview key` does the same for a preview. A key stops working when the tunnel is
+  deleted, or when whoever made it can no longer manage the tunnel.
 
 ## Create a durable tunnel
 
@@ -126,8 +145,8 @@ and `pb tunnel show` print the address next to the name. To pick the address its
 run `pb tunnel address api helloworld`: the first label becomes `helloworld` under the
 same base domain, the new address is published first and the old one stops working once every
 edge serves the new one (it stays reserved to the tunnel for a day), a name another tunnel
-uses or a reserved name is refused, and changes are rate limited. A preview's name cannot be
-changed. To serve from your own address, attach a custom domain (below).
+uses or a reserved name is refused, and changes are rate limited. The address of a
+tunnel that ends by itself cannot be changed. To serve from your own address, attach a custom domain (below).
 
 Inspect the durable resource and live health:
 
@@ -149,6 +168,8 @@ name the failing step and what to do about it; `--json` carries the code in
 |---|---|---|
 | `connector_offline` | The host that runs the tunnel is off or its service is stopped | Make sure the machine is on (`pb environments`) and run `pb doctor` on it; the tunnel reconnects by itself |
 | `edge_unavailable` | The host is connected but no edge is ready | Nothing to change; if it lasts several minutes run `pb tunnel doctor` and send the support reference |
+| `region_down` | No edge serves in the region a TCP or UDP tunnel comes in on, or your own edge there does not answer from the internet | The tunnel comes back by itself, with the same port, when the region does. If the edge is your own, check that it is on and its ports are open (`pbh doctor`). If its last own edge was removed, add an edge in that region or make the tunnel again in another one |
+| `address_pending` | The public address of your server in a TCP or UDP tunnel's region is being checked | It appears by itself; if not, run `pbh doctor` on the server |
 | `dns_pending` | The hostname's domain is not verified yet | Add the records from `pb domain show <domain>`, then `pb domain verify <domain>` |
 | `certificate_pending` | The certificate is still being issued | Wait; issuance starts after DNS is verified (`pb tunnel domain list`) |
 | `origin_refused` | The app is not listening on the route's port | Start it, or fix the port with `pb tunnel route update`; the tunnel recovers within seconds |
@@ -207,7 +228,12 @@ Change or remove a route with `pb tunnel route update api web ...` and
 Exact hosts beat one-label wildcards. Within one host, the longest path prefix
 then route priority wins. A public `tcp` route reserves a stable managed-hostname
 port and carries opaque bytes; the application supplies its own authentication and
-optional TLS. It has no HTTP path and does not use Paperboat's private-access helper.
+optional TLS. Public `tcp` and `udp` routes come in on one region, named in the address
+(`<region>.<domain>:<port>`): your workspace's primary region, for the tunnel's whole life. The
+port is the one your service listens on when the region has it free (10000-59999), else another. With your
+own edges, `--region <id or name>` picks another of your regions when the first such route is made, and the address is
+`<region>.<your domain>:<port>` while your domain has the region's DNS record (`pb domain show` lists it), else your server's
+IP address and the port, which keeps working. `--domain` is for websites. It has no HTTP path and does not use Paperboat's private-access helper.
 Public `tcp` and `udp` routes need Pro (Pro 10 of each, Team 10 of each per paid seat; a self-hosted tunnel
 edge is not limited). On Free, use a `tcp_private` route and `pb access tunnel` (see Private TCP).
 A `tls` route is TLS pass-through: the edge reads only the TLS ClientHello, picks the route by
@@ -224,7 +250,8 @@ supported.
 ### UDP
 
 `pb tunnel create minecraft --udp 19132` gives a UDP service (a game server, WireGuard, HTTP/3, voice,
-DNS) a host name and a port. Anyone can send to it without pb; the application supplies its own
+DNS) a host name and a port. `--tcp 25565 --udp 25565` serves both on one tunnel, at one address and one port number;
+Anyone can send to it without pb; the application supplies its own
 authentication. A `tcp` and a `udp` route of one tunnel always share one public port number.
 
 - Packets of up to 9,000 bytes pass whole, in both directions, and a lost packet does not hold up the others.
@@ -266,7 +293,7 @@ pb tunnel route update api web \
   `Authorization`, `X-Paperboat-*`, `Paperboat-*` (including the signed visitor assertion), connection headers, `Alt-Svc` or the
   security headers it sets (use `--host-header` for the Host the app sees).
 - On update each list is replaced as a whole and the route's other rules stay; `--clear-request-headers`,
-  `--clear-response-headers`, `--clear-rewrite-path` and `--clear-redirects` remove one. Previews and TCP/TLS routes take no rules.
+  `--clear-response-headers`, `--clear-rewrite-path` and `--clear-redirects` remove one. Tunnels that end by themselves and TCP/TLS routes take no rules.
 
 ## Apps and proxies behind a tunnel
 
@@ -290,10 +317,15 @@ When a reverse proxy sits in front of your app, it decides what the app sees:
 On a team or private route the app also learns who is visiting:
 `Paperboat-Visitor-Assertion` carries a JWT (`typ` `paperboat-visitor+jwt`,
 EdDSA) signed by the Paperboat server, with `sub` (the visitor's account),
-`email`, `team_id` for team routes, `aud` (the route's public hostname), and a
+`email`, `name`, `team_id` for team routes, `aud` (the route's public hostname), and a
 lifetime of at most five minutes. Verify it against the keys the server
 publishes at `/.well-known/jwks.json` on its API address, and check `aud` and
 `exp`. Public routes never carry it, and a visitor cannot send their own.
+An app that listens on `127.0.0.1` only can read the same facts without checking
+a signature: `Paperboat-User-Id`, `Paperboat-User-Email` and `Paperboat-User-Name`,
+as over private access ([who is connecting](cli.md#who-is-connecting)). Do not
+trust them when the same app is also behind a TCP or TLS pass-through tunnel:
+those carry the visitor's bytes unread, so a visitor can write any header.
 
 Without the trusted-proxy line the proxy replaces the visitor's address with
 its own, so the app sees every visitor as one address; scheme and host still
@@ -342,7 +374,7 @@ or CNAME flattening, or else A and AAAA records with the addresses the
 domain was checked. An AAAA record left from an earlier host sends visitors with
 IPv6 there: remove it. A workspace on its own edges gets their addresses
 instead. After that, any
-tunnel or preview can use a name under the domain with no DNS step of its own:
+tunnel can use a name under the domain with no DNS step of its own:
 
 ```console
 pb tunnel domain add api api.dev.example.com --route web
@@ -377,7 +409,7 @@ command closes the local listener; it does not change the durable route.
 Native private HTTP keeps the existing loopback PAC/CONNECT experience but
 uses a dedicated preview-class Paperboat QUIC session. The session is admitted
 for the current machine-access grant and then owned exclusively by HTTP/3; the
-CONNECT request carries the exact signed preview/tunnel route and target
+CONNECT request carries the exact signed tunnel route and target
 binding. Paperboat revalidates current state before dialing the literal-loopback
 origin. A broken request is not replayed: the next browser connection obtains a
 fresh grant and session. This native path never enters `paperboat-edge` and

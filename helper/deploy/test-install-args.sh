@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises install.sh's flags and prompts. Every tool it would run is a stub, so nothing is installed.
+# Exercises install.sh's arguments. Every tool it would run is a stub, so nothing is installed.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -10,6 +10,7 @@ installer=$here/install.sh
 # systemctl stub: the unit is absent (fresh host) unless $installed is set.
 for tool in tar sha256sum install timeout sudo; do printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/$tool"; done
 printf '#!/bin/sh\n[ -n "$installed" ]\n' > "$tmp/bin/systemctl"
+printf '#!/bin/sh\n[ "$1" != test ]\n' > "$tmp/bin/sudo" # none of the files the installer looks for is there
 printf '#!/bin/sh\necho "STUB curl" >&2\nexit 77\n' > "$tmp/bin/curl"
 chmod +x "$tmp"/bin/*
 run() { PATH="$tmp/bin:$PATH" setsid sh "$installer" "$@" < /dev/null 2>&1; } # setsid: no controlling terminal
@@ -17,41 +18,65 @@ run() { PATH="$tmp/bin:$PATH" setsid sh "$installer" "$@" < /dev/null 2>&1; } # 
 out=$(run --relay --edge) && fail "two component flags were accepted"
 grep -q 'only one of' <<< "$out" || fail "two flags error: $out"
 
-out=$(run) && fail "no flag and no terminal did not fail"
-for flag in relay edge both; do
-  grep -qF "sh -s -- --$flag" <<< "$out" || fail "no command for --$flag: $out"
-done
-! grep -q STUB <<< "$out" || fail "installer went on without a choice"
 out=$(installed=1 run || true)
-grep -q 'STUB curl' <<< "$out" || fail "an upgrade asked for a choice: $out"
+grep -q 'STUB curl' <<< "$out" || fail "an upgrade asked for an install line: $out"
 for flag in --relay --edge --both; do
   out=$(run "$flag" --endpoint-host 203.0.113.10 || true)
   grep -q 'STUB curl' <<< "$out" || fail "$flag stopped early: $out"
 done
 
-# The prompts, on a real pseudo-terminal: choice 2 and a confirmation reach pbh as --edge.
-PATH="$tmp/bin:$PATH" python3 -I - "$installer" <<'PY' || fail "interactive prompt"
-import os, pty, sys, select
-pid, fd = pty.fork()
-if pid == 0:
-    os.execvp("sh", ["sh", sys.argv[1]])
-buf = b""
-def until(text):
-    global buf
-    while text not in buf:
-        if not select.select([fd], [], [], 10)[0]:
-            sys.exit("timeout waiting for %r; got %r" % (text, buf))
-        try:
-            data = os.read(fd, 4096)
-        except OSError:
-            data = b""
-        if not data:
-            sys.exit("closed before %r; got %r" % (text, buf))
-        buf += data
-until(b"Choose 1-3 [3]: "); os.write(fd, b"2\n")
-until(b"Install an edge on this host? [Y/n] "); os.write(fd, b"y\n")
-until(b"STUB curl")
-PY
+out=$(PAPERBOAT_JOIN=pbj_secret run || true)
+grep -q 'incomplete' <<< "$out" || fail "a line without --api: $out"
+out=$(run --api https://api.example.test || true)
+grep -q 'incomplete' <<< "$out" || fail "a line without its token: $out"
+! grep -q STUB <<< "$out" || fail "an incomplete line went on: $out"
+
+# The token reaches pbh in a file and is in no command line: a run whose downloads and package are stubs.
+mkdir -p "$tmp/join"; cp "$tmp"/bin/* "$tmp/join"
+printf '#!/bin/sh\nfor last; do :; done\ncase $last in *SHA256SUMS) echo "# paperboat-release selfhost-2026.12.24.1" > "$last"; for a in amd64 arm64; do printf "%%064d  paperboat-selfhost-linux-$a.tar.gz\\n" 0; done >> "$last" ;; *) : > "$last" ;; esac\n' > "$tmp/join/curl"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/join/ssh-keygen"
+printf '#!/bin/sh\n[ "$1" = -tzf ] && exit 0\nfor last; do :; done\nprintf "#!/bin/sh\\necho pbh \\"\\$@\\" >> $join_log\\nwhile [ \\$1 != --join-file ]; do shift; done\\nstat -c %%%%a \\$2 >> $join_log\\ncat \\$2 >> $join_log\\nexit 9\\n" > "$last/pbh"\nchmod +x "$last/pbh"\necho "{}" > "$last/images.json"\n' > "$tmp/join/tar"
+export join_log=$tmp/join.log
+chmod +x "$tmp"/join/*
+PATH="$tmp/join:$PATH" PB_VERSION=2026.12.24.1 PAPERBOAT_JOIN=pbj_secret setsid sh "$installer" --endpoint-host 203.0.113.10 --api https://api.example.test < /dev/null > "$tmp/join.out" 2>&1 &&
+  fail "a line pbh refused was installed"
+grep -q '^pbh check-host --api https://api.example.test --join-file ' "$join_log" || fail "pbh was not asked first: $(cat "$tmp/join.out" "$join_log")"
+[ "$(sed -n 2p "$join_log")" = 600 ] && [ "$(sed -n 3p "$join_log")" = pbj_secret ] || fail "the token file: $(cat "$join_log")"
+[ "$(wc -l < "$join_log")" -eq 3 ] || fail "something ran after pbh refused the line: $(cat "$join_log")"
+! grep -q pbj_secret <<< "$(sed -n 1p "$join_log")" || fail "the token is in a command line"
+# The line alone. Files the installer looks for on this machine are the ones in $kept; everything it runs is a stub that says so.
+mkdir -p "$tmp/alone"; cp "$tmp"/join/* "$tmp/alone"
+printf '#!/bin/sh\n[ "$1" = -tzf ] && exit 0\nfor last; do :; done\nprintf "#!/bin/sh\\necho pbh \\"\\$@\\" >> $alone_log\\n" > "$last/pbh"\nchmod +x "$last/pbh"\necho "{}" > "$last/images.json"\n' > "$tmp/alone/tar"
+printf '#!/bin/sh\n[ "$1" = -n ] && exit 0\ncase "$1 $2" in "test -f") case ",$kept," in *",${3##*/},"*) exit 0 ;; esac; exit 1 ;; */pbh\\ *) echo "pbh $2" >> "$alone_log"; exit 0 ;; docker*) exit 0 ;; esac\nexit 0\n' > "$tmp/alone/sudo"
+printf '#!/bin/sh\necho "Docker version 27.1.0, build x"\n' > "$tmp/alone/docker"
+printf '#!/bin/sh\n[ "$1" = -u ] && echo 1000\n' > "$tmp/alone/id"
+printf '#!/bin/sh\n[ "$1" != is-active ] && [ -n "$installed" ]\n' > "$tmp/alone/systemctl"
+chmod +x "$tmp"/alone/*
+export alone_log=$tmp/alone.log
+alone() { : > "$alone_log"; PATH="$tmp/alone:$PATH" PB_VERSION=2026.12.24.1 "$@" sh "$installer" < /dev/null 2>&1; }
+ran() { grep -v check-host "$alone_log" | tr '\n' ' '; }
+# A terminal of its own, although stdin is not one, as with curl | sh.
+terminal() { python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' "$@"; }
+case=0
+while read -r installed kept want; do
+  case=$((case + 1)); export installed=${installed#no} kept
+  out=$(alone terminal) || [[ $want == refused:* ]] || fail "the line alone, case $case: $out"
+  [[ $want != refused:* ]] || { grep -q "${want#*:}" <<< "$out" && [ ! -s "$alone_log" ] || fail "case $case: $out"; want=; }
+  [ "$(ran)" = "${want:+pbh $want }" ] || fail "the line alone, case $case, ran '$(ran)', not '$want': $out"
+done <<'CASES'
+no - setup
+no paperboat.env setup
+yes paperboat.env setup
+yes paperboat.env,server.json refused:sudo pbh update
+yes paperboat.env,machine.json refused:sudo pbh update
+yes selfhost.json install
+no selfhost.json refused:was uninstalled
+CASES
+export installed='' kept=''
+out=$(alone setsid) || fail "without a terminal: $out"
+grep -q 'sudo pbh setup' <<< "$out" && [ -z "$(ran)" ] || fail "without a terminal: $out, ran $(ran)"
+unset installed kept
+
 # Elevation (only as a normal user): a passwordless sudo is never asked to validate (-v would prompt);
 # a sudo that needs a password still prompts once with -v.
 if [ "$(id -u)" -ne 0 ]; then

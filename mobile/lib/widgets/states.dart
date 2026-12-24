@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/space.dart';
+import '../ui/format.dart';
 
 /// "Couldn't load X." with Retry, or the core's sentence under it.
 class LoadError extends StatelessWidget {
@@ -121,6 +122,53 @@ class OfflineBanner extends StatelessWidget {
                 'You are offline.',
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Across the top while the server is under maintenance: a state, not a failure, with nothing to press. What the app
+/// lists stays below it, and it goes away by itself.
+class MaintenanceBanner extends StatelessWidget {
+  const MaintenanceBanner({super.key, this.text = '', this.expectedEnd});
+
+  final String text;
+  final DateTime? expectedEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final style = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: cs.onSecondaryContainer);
+    final back = expectedBack(expectedEnd, DateTime.now());
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Container(
+        width: double.infinity,
+        color: cs.secondaryContainer,
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.x4,
+          vertical: Space.x2,
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.construction, size: 18, color: cs.onSecondaryContainer),
+            const SizedBox(width: Space.x3),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    ['Paperboat is under maintenance.', ?back].join(' '),
+                    style: style,
+                  ),
+                  if (text.isNotEmpty) Text(text, style: style),
+                ],
               ),
             ),
           ],

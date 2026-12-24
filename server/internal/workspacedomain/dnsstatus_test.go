@@ -166,3 +166,31 @@ func TestApexAddressesAreBothFamilies(t *testing.T) {
 		t.Fatalf("addresses %v status %s from %v", recs[0].Addresses, recs[0].Status, lines)
 	}
 }
+
+// The record of a region of the workspace's own edges is looked up and has a status, but the domain is healthy without it. A lookup that
+// fails keeps the last answer: tunnel addresses follow it.
+func TestRegionRecordsNeverMakeADomainUnhealthy(t *testing.T) {
+	const host, region, target = "example.test", "eu.example.test", "own-eu-1a2b3c4d.tunnels.example.test"
+	row := dbsqlc.WorkspaceDomain{Hostname: host, OwnershipState: "verified", DnsLastCheckedAt: sql.NullTime{Time: time.Now(), Valid: true}}
+	for answer, want := range map[string]string{target: RecordVerified, "": RecordMissing, "other.example.net": RecordWrongAddress, "fails": RecordPending, "fails after " + target: RecordVerified} {
+		recs := []Record{{Name: "*." + host, Type: "A", Value: "192.0.2.1", Purpose: "routing", Required: true}, {Name: region, Type: "CNAME", Value: target, Purpose: regionRouting}}
+		lines := observeRouting(context.Background(), func(_ context.Context, name string, _ uint16) ([]string, error) {
+			switch {
+			case name != region:
+				return []string{"192.0.2.1"}, nil
+			case strings.HasPrefix(answer, "fails"):
+				return nil, errors.New("timeout")
+			case answer == "":
+				return nil, nil
+			}
+			return []string{answer}, nil
+		}, recs)
+		var before []string
+		if strings.HasSuffix(answer, "after "+target) {
+			before = []string{region + " CNAME " + target}
+		}
+		if health := applyStatus(row, recs, keepRegions(lines, before, recs)); recs[1].Status != want || health != HealthHealthy {
+			t.Errorf("DNS answers %q: %s with the domain %s, want %s and healthy", answer, recs[1].Status, health, want)
+		}
+	}
+}

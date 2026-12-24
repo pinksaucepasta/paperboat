@@ -22,7 +22,7 @@ func TestTeamActivityEncodesCursorAndLimitAndPrintsJSON(t *testing.T) {
 		}
 		query = r.URL.Query()
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
-			"items":       []map[string]any{{"id": "aud_1", "occurred_at": "2026-09-12T12:00:00Z", "workspace": "team:team_1", "action": "team.transfer", "result": "success", "actor": map[string]any{"kind": "user", "id": "acct_1"}, "target": map[string]any{"kind": "team", "id": "team_1"}, "details": map[string]any{"new_owner": "acct_2"}}},
+			"items":       []map[string]any{{"id": "aud_1", "occurred_at": "2026-09-12T12:00:00Z", "workspace": "team:team_1", "action": "team.ownership_transferred", "result": "success", "actor": map[string]any{"kind": "user", "id": "acct_1"}, "target": map[string]any{"kind": "team", "id": "team_1"}, "details": map[string]any{"new_owner": "acct_2"}}},
 			"next_cursor": "next/+cursor==",
 		}})
 	}))
@@ -45,7 +45,7 @@ func TestTeamActivityEncodesCursorAndLimitAndPrintsJSON(t *testing.T) {
 		} `json:"items"`
 		NextCursor string `json:"next_cursor"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].Action != "team.transfer" || page.NextCursor != "next/+cursor==" {
+	if err := json.Unmarshal(out.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].Action != "team.ownership_transferred" || page.NextCursor != "next/+cursor==" {
 		t.Fatalf("output=%q err=%v", out.String(), err)
 	}
 }

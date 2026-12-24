@@ -16,7 +16,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
@@ -197,7 +196,7 @@ func TestGitHubBrowserCallbackCompletesOAuth(t *testing.T) {
 	addCookies(req, append(replaceCookie(cookies, stateCookie), returnTo))
 	req.Header.Set(auth.CSRFHeaderName, csrf)
 	router.ServeHTTP(callback, req)
-	if callback.Code != http.StatusOK || jsonField(t, callback.Body.Bytes(), "login") != "paperboat-test-user" || jsonField(t, callback.Body.Bytes(), "return_to") != "/config" {
+	if callback.Code != http.StatusOK || jsonField(t, callback.Body.Bytes(), "connected_account_id") != "1001" || jsonField(t, callback.Body.Bytes(), "return_to") != "/config" {
 		t.Fatalf("console callback = %d %s", callback.Code, callback.Body.String())
 	}
 	if strings.Contains(callback.Body.String(), "fake-gh-token") {
@@ -257,7 +256,7 @@ func TestGitHubProvisionRetriesAfterCreateFailure(t *testing.T) {
 // A connected account without the GitHub App is sent to install it by the same Connect GitHub, and nothing is
 // listed or created there until it has.
 func TestGitHubConnectWithoutAppSendsToInstall(t *testing.T) {
-	store, router, fake := newGitHubIntegrationRouter(t, []string{"repo"}, func(cfg *config.Config) {
+	_, router, fake := newGitHubIntegrationRouter(t, []string{"repo"}, func(cfg *config.Config) {
 		cfg.GitHub.AppID, cfg.GitHub.AppSlug = "123", "paperboat-test"
 	})
 	fake.NotInstalled = true
@@ -273,8 +272,8 @@ func TestGitHubConnectWithoutAppSendsToInstall(t *testing.T) {
 		return rec
 	}
 	// One Connect GitHub: start, GitHub returns the code and state, the console finishes.
-	connect := func() (destination, state, finished string) {
-		start := serve(http.MethodPost, "/v1/github/oauth/start", `{"return_to":"/config"}`, cookies)
+	connect := func(account string) (destination, state, finished string) {
+		start := serve(http.MethodPost, "/v1/github/oauth/start", `{"return_to":"/config","account_id":"`+account+`"}`, cookies)
 		if start.Code != http.StatusOK {
 			t.Fatalf("start = %d %s", start.Code, start.Body.String())
 		}
@@ -287,37 +286,35 @@ func TestGitHubConnectWithoutAppSendsToInstall(t *testing.T) {
 		return jsonField(t, start.Body.Bytes(), "authorization_url"), state, callback.Body.String()
 	}
 
-	first, _, connected := connect()
+	first, _, connected := connect("")
 	if !strings.HasPrefix(first, "https://github.com/login/oauth/authorize?") {
 		t.Fatalf("first connect went to %s", first)
 	}
 	if !strings.Contains(connected, `"install_required":true`) || fake.Created != 0 {
 		t.Fatalf("connected without the app = %s, created %d", connected, fake.Created)
 	}
-	for _, refused := range []*httptest.ResponseRecorder{
-		serve(http.MethodPost, "/v1/github/config-repositories/provision", "", cookies),
-		serve(http.MethodGet, "/v1/github/repositories", "", cookies),
-	} {
-		if refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), "github_app_not_installed") {
-			t.Fatalf("without the app = %d %s", refused.Code, refused.Body.String())
-		}
+	if refused := serve(http.MethodPost, "/v1/github/config-repositories/provision", "", cookies); refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), "github_app_not_installed") {
+		t.Fatalf("provision without the app = %d %s", refused.Code, refused.Body.String())
+	}
+	if listed := serve(http.MethodGet, "/v1/github/repositories", "", cookies); listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `"code":"github_app_not_installed"`) {
+		t.Fatalf("repositories without the app = %d %s", listed.Code, listed.Body.String())
 	}
 
 	// Disconnect, then Connect GitHub, is the same path again: authorize, then the installation.
-	if disconnected := serve(http.MethodDelete, "/v1/github/connection", "", cookies); disconnected.Code != http.StatusOK {
+	if disconnected := serve(http.MethodDelete, "/v1/github/accounts/1001", "", cookies); disconnected.Code != http.StatusOK {
 		t.Fatalf("disconnect = %d %s", disconnected.Code, disconnected.Body.String())
 	}
-	if again, _, body := connect(); !strings.HasPrefix(again, "https://github.com/login/oauth/authorize?") || !strings.Contains(body, `"install_required":true`) {
+	if again, _, body := connect(""); !strings.HasPrefix(again, "https://github.com/login/oauth/authorize?") || !strings.Contains(body, `"install_required":true`) {
 		t.Fatalf("connect after disconnect went to %s and answered %s", again, body)
 	}
 
-	second, state, _ := connect()
+	second, state, _ := connect("1001")
 	if want := "https://github.com/apps/paperboat-test/installations/new?state=" + url.QueryEscape(state); second != want {
 		t.Fatalf("connect again went to %s, want %s", second, want)
 	}
 
 	fake.NotInstalled = false // installed on GitHub
-	_, _, installed := connect()
+	_, _, installed := connect("1001")
 	if !strings.Contains(installed, `"install_required":false`) || !strings.Contains(installed, `"config_repo_provisioned":true`) || fake.Created != 1 {
 		t.Fatalf("connected after installing = %s, created %d", installed, fake.Created)
 	}
@@ -325,28 +322,23 @@ func TestGitHubConnectWithoutAppSendsToInstall(t *testing.T) {
 		t.Fatalf("repositories after installing = %d %s", listed.Code, listed.Body.String())
 	}
 
-	// The config repository disconnected, then GitHub: connecting again brings the config repository back.
-	if _, err := store.SQL().Exec(`UPDATE paperboat.control_config_repositories SET state='disconnected', disconnected_at=now()
-		WHERE owner_user_id=$1 AND provider='github'`, userIDByEmail(t, store, "github-app@example.com")); err != nil {
-		t.Fatal(err)
-	}
-	if disconnected := serve(http.MethodDelete, "/v1/github/connection", "", cookies); disconnected.Code != http.StatusOK {
+	// No machine uses the config repository, so the account can go; connecting it again brings the repository back.
+	if disconnected := serve(http.MethodDelete, "/v1/github/accounts/1001", "", cookies); disconnected.Code != http.StatusOK {
 		t.Fatalf("disconnect after the repository = %d %s", disconnected.Code, disconnected.Body.String())
 	}
-	if _, _, again := connect(); !strings.Contains(again, `"config_repo_provisioned":true`) {
+	if _, _, again := connect(""); !strings.Contains(again, `"config_repo_provisioned":true`) {
 		t.Fatalf("reconnected after disconnecting the config repository = %s", again)
 	}
 }
 
-// A connection GitHub refuses (suspended account, revoked grant) shows as needing a reconnect, still connected so it
-// can be replaced; "Switch account" and "Reconnect" authorize with GitHub's account picker, never the install page.
-func TestGitHubRefusedConnectionAsksToReconnectAndSwitchShowsAccountPicker(t *testing.T) {
+// An account GitHub refuses (suspended, or its grant revoked) stays listed as needing a reconnect. A further account and
+// a reconnect authorize with GitHub's account picker; the first account does not need it.
+func TestGitHubRefusedAccountAsksToReconnectAndAFurtherOneShowsAccountPicker(t *testing.T) {
 	_, router, fake := newGitHubIntegrationRouter(t, []string{"repo"}, func(cfg *config.Config) {
 		cfg.GitHub.AppID, cfg.GitHub.AppSlug = "123", "paperboat-test"
 	})
 	cookies := loginCookies(t, router, "workos_github_switch:github-switch@example.com:GitHub Switch")
 	csrf := csrfCookie(t, cookies)
-	connectGitHub(t, router, cookies, csrf)
 	serve := func(method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		addCookies(req, cookies)
@@ -355,23 +347,31 @@ func TestGitHubRefusedConnectionAsksToReconnectAndSwitchShowsAccountPicker(t *te
 		router.ServeHTTP(rec, req)
 		return rec
 	}
+	goesTo := func(body string) string {
+		t.Helper()
+		return jsonField(t, serve(http.MethodPost, "/v1/github/oauth/start", body).Body.Bytes(), "authorization_url")
+	}
+	if first := goesTo(`{"return_to":"/config"}`); strings.Contains(first, "prompt=") {
+		t.Fatalf("the first account asked for the account picker: %s", first)
+	}
+	connectGitHub(t, router, cookies, csrf)
 	if status := serve(http.MethodGet, "/v1/github/status", ""); !strings.Contains(status.Body.String(), `"reconnect_required":false`) {
 		t.Fatalf("healthy status = %d %s", status.Code, status.Body.String())
 	}
 	fake.InstalledErr = pbgithub.APIError{StatusCode: http.StatusForbidden, Message: "Sorry. Your account was suspended."}
 	status := serve(http.MethodGet, "/v1/github/status", "")
-	if status.Code != http.StatusOK || !strings.Contains(status.Body.String(), `"reconnect_required":true`) || !strings.Contains(status.Body.String(), `"connected":true`) {
+	if status.Code != http.StatusOK || !strings.Contains(status.Body.String(), `"reconnect_required":true`) {
 		t.Fatalf("refused connection status = %d %s", status.Code, status.Body.String())
 	}
-	fake.InstalledErr, fake.NotInstalled = nil, true // even where a plain connect would send to the install page
-	start := serve(http.MethodPost, "/v1/github/oauth/start", `{"return_to":"/config","switch_account":true}`)
-	destination := jsonField(t, start.Body.Bytes(), "authorization_url")
-	if start.Code != http.StatusOK || !strings.HasPrefix(destination, "https://github.com/login/oauth/authorize?") || !strings.Contains(destination, "prompt=select_account") {
-		t.Fatalf("switch account start = %d %s", start.Code, destination)
+	if again := goesTo(`{"return_to":"/config","account_id":"1001"}`); !strings.Contains(again, "prompt=select_account") || !strings.Contains(again, "login=paperboat-test-user") {
+		t.Fatalf("reconnect went to %s", again)
 	}
-	plain := jsonField(t, serve(http.MethodPost, "/v1/github/oauth/start", `{"return_to":"/config"}`).Body.Bytes(), "authorization_url")
-	if strings.Contains(plain, "prompt=") {
-		t.Fatalf("plain connect asked for the account picker: %s", plain)
+	fake.InstalledErr, fake.NotInstalled = nil, true // even where the connected account needs the install page
+	if further := goesTo(`{"return_to":"/config"}`); !strings.HasPrefix(further, "https://github.com/login/oauth/authorize?") || !strings.Contains(further, "prompt=select_account") {
+		t.Fatalf("a further account went to %s", further)
+	}
+	if unknown := serve(http.MethodPost, "/v1/github/oauth/start", `{"account_id":"7"}`); unknown.Code != http.StatusNotFound {
+		t.Fatalf("an account that is not connected = %d %s", unknown.Code, unknown.Body.String())
 	}
 }
 
@@ -395,11 +395,7 @@ func newGitHubIntegrationRouter(t *testing.T, tokenScopes []string, configure ..
 	resetIntegrationTables(t, store)
 	auditWriter := audit.NewWriter(store)
 	// The same secure browser-auth setup as the auth tests: login needs an allowed origin.
-	authService := auth.NewService(store, auditWriter, testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
-	billingService := billing.NewWorkspaceService(store, nil, "test-billing-key")
-	if err := billingService.InitializeAllowancePolicy(context.Background(), nil, nil); err != nil {
-		t.Fatal(err)
-	}
+	authService := auth.NewService(store, auditWriter, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	cfg := config.Default()
 	cfg.HTTP.PublicBaseURL = "https://unified-camel-humorous.ngrok-free.app"
 	cfg.Secrets.EncryptionKey = "test-encryption-key-for-github-tests"
@@ -417,7 +413,6 @@ func newGitHubIntegrationRouter(t *testing.T, tokenScopes []string, configure ..
 		Logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ReadinessChecker: readinessFunc(func(context.Context) error { return nil }),
 		Auth:             authService,
-		WorkspaceBilling: billingService,
 		GitHub:           githubService,
 	})}, fake
 }

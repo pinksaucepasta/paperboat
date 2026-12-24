@@ -64,6 +64,7 @@ the machine's own `sshd`.
   approval handle.
 - API tokens expire and can be limited to named scopes (`pb api-token create --expires … --scope …`). A limited token sees
   and uses only what its scope covers; every other machine, terminal, preview, tunnel, service or recording does not exist for it.
+  Permissions by area (`--permission logs=read`) open the rest of the workspace, never more than you may do yourself.
   It knows of no other workspace, and pb signed in with it gets the addresses and keys of the machines in its scope only.
   The HTTP API they call is described in [server/docs/api.md](../../server/docs/api.md) and the
   [OpenAPI document](../../server/docs/openapi.json).

@@ -4,16 +4,19 @@
 package activity
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -42,11 +45,15 @@ type Actor struct {
 	Email    string `json:"email,omitempty"`
 	TokenID  string `json:"token_id,omitempty"`
 	RecipeID string `json:"recipe_id,omitempty"`
+	// DisplayName is what the person is called now; empty when they gave no name.
+	DisplayName string `json:"display_name,omitempty"`
 }
 type Target struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`
 	Name string `json:"name,omitempty"`
+	// DisplayName is what a person is called now, whose Name is the e-mail.
+	DisplayName string `json:"display_name,omitempty"`
 }
 type Machine struct {
 	ID   string `json:"id"`
@@ -56,22 +63,29 @@ type Machine struct {
 // Event is the documented audit event shape (server/docs/teams-business.md), the same in the
 // API, the export and the stream.
 type Event struct {
-	ID         string         `json:"id"`
-	OccurredAt time.Time      `json:"occurred_at"`
-	Workspace  string         `json:"workspace"`
-	Action     string         `json:"action"`
-	Area       string         `json:"area"`
-	Phrase     string         `json:"phrase"`
-	Actor      Actor          `json:"actor"`
-	Target     Target         `json:"target"`
-	Machine    *Machine       `json:"machine,omitempty"`
-	Result     string         `json:"result"`
-	Reason     string         `json:"reason,omitempty"`
-	IP         string         `json:"ip,omitempty"`
-	UserAgent  string         `json:"user_agent,omitempty"`
-	RequestID  string         `json:"request_id,omitempty"`
-	Details    map[string]any `json:"details"`
-	sequence   int64
+	ID         string    `json:"id"`
+	OccurredAt time.Time `json:"occurred_at"`
+	Workspace  string    `json:"workspace"`
+	Action     string    `json:"action"`
+	Area       string    `json:"area"`
+	Phrase     string    `json:"phrase"`
+	Actor      Actor     `json:"actor"`
+	Target     Target    `json:"target"`
+	// Targets are what else it is about: the member whose role changed, the machine that was shared.
+	Targets []Target `json:"targets,omitempty"`
+	Machine *Machine `json:"machine,omitempty"`
+	Result  string   `json:"result"`
+	// Reason is the stable code of a refusal, or what the customer was told.
+	Reason string `json:"reason,omitempty"`
+	// Changes are the settings it changed, each before and after.
+	Changes []audit.Change `json:"changes,omitempty"`
+	// Note is an operator's own words. Only the operator's log has it.
+	Note      string         `json:"note,omitempty"`
+	IP        string         `json:"ip,omitempty"`
+	UserAgent string         `json:"user_agent,omitempty"`
+	RequestID string         `json:"request_id,omitempty"`
+	Details   map[string]any `json:"details"`
+	sequence  int64
 }
 type Page struct {
 	Items      []Event `json:"items"`
@@ -142,34 +156,62 @@ func WorkspaceID(account string, scope workspace.Scope) string {
 	return "personal:" + account
 }
 
-// AuthorizeReadTx checks that account may read this workspace's logs (audit and network flows): the
-// owner of a personal workspace, or a team member holding audit.read. It returns the workspace's
-// retention class (free, pro or team).
-func AuthorizeReadTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (string, error) {
+// Reader is what a person may read of a workspace's logs, audit and network flows alike.
+type Reader struct {
+	// Class is the workspace's retention class: free, pro or team.
+	Class string
+	// Own limits the reader; nil reads everything.
+	Own *audit.Own
+}
+
+// AuthorizeReadTx says what account may read of this workspace's logs (audit and network flows). The owner of a
+// personal workspace and a team member holding audit.read read everything; any other member reads what they did and
+// what happened on machines they own.
+func AuthorizeReadTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (Reader, error) {
+	var out Reader
 	if err := workspace.ValidateTx(ctx, tx, account, scope); err != nil {
-		return "", err
+		return out, err
 	}
 	if scope.TeamID != "" {
-		var allowed bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams t JOIN team_members m USING(team_id) WHERE t.team_id=$1 AND m.account_id=$2 AND m.active AND team_role_allows(CASE WHEN t.owner_account=$2 THEN 'owner' ELSE m.role END,'audit.read'))`, scope.TeamID, account).Scan(&allowed); err != nil {
-			return "", err
+		var everything bool
+		err := tx.QueryRow(ctx, `SELECT team_role_allows(CASE WHEN t.owner_account=$2 THEN 'owner' ELSE m.role END,'audit.read')
+ FROM teams t JOIN team_members m USING(team_id) WHERE t.team_id=$1 AND m.account_id=$2 AND m.active`, scope.TeamID, account).Scan(&everything)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return out, workspace.ErrForbidden
 		}
-		if !allowed {
-			return "", workspace.ErrForbidden
+		if err != nil {
+			return out, err
+		}
+		if !everything {
+			if out.Own, err = ownTx(ctx, tx, account); err != nil {
+				return out, err
+			}
 		}
 	}
-	var class string
-	err := tx.QueryRow(ctx, `SELECT audit_retention_class($1)`, WorkspaceID(account, scope)).Scan(&class)
-	return class, err
+	err := tx.QueryRow(ctx, `SELECT audit_retention_class($1)`, WorkspaceID(account, scope)).Scan(&out.Class)
+	return out, err
+}
+
+// ownTx is account with the machines that are its own. A machine moved to a team is the team's.
+func ownTx(ctx context.Context, tx *db.Tx, account string) (*audit.Own, error) {
+	own := &audit.Own{Account: account, Machines: []string{}, Since: []time.Time{}}
+	rows, err := tx.Query(ctx, `SELECT id,coalesce(owned_since,'epoch') FROM user_machines WHERE user_id=$1 AND owner_team_id IS NULL`, account)
+	if err != nil {
+		return nil, err
+	}
+	var id string
+	var since time.Time
+	_, err = pgx.ForEachRow(rows, []any{&id, &since}, func() error {
+		own.Machines, own.Since = append(own.Machines, id), append(own.Since, since)
+		return nil
+	})
+	return own, err
 }
 
 // authorizeTx is AuthorizeReadTx returning the audit log's retention.
-func (s *Service) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, error) {
-	class, err := AuthorizeReadTx(ctx, tx, account, scope)
-	if err != nil {
-		return 0, err
-	}
-	return s.retention(class), nil
+func (s *Service) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, *audit.Own, error) {
+	reader, err := AuthorizeReadTx(ctx, tx, account, scope)
+	return s.retention(reader.Class), reader.Own, err
 }
 
 func (s *Service) retention(class string) time.Duration {
@@ -182,83 +224,98 @@ func (s *Service) retention(class string) time.Duration {
 	return s.cfg.AuditRetentionFree
 }
 
-// eventsSQL selects one workspace's events newest first. $1 workspace, $2 retention seconds,
-// $3 cursor, $4 machine, $5 area, $6 search, $7 actor, $8 actions (each exact or a dotted prefix), $9 target,
-// $10 result, $11 since, $12 until, $13 row limit, $14 the area's event types (for "other": every catalog type).
-const eventsSQL = `WITH events AS (SELECT * FROM audit_events WHERE activity_workspace_id=$1)
- SELECT id,created_at,event_type,actor_type,coalesce(actor_user_id,''),coalesce(actor_email,''),coalesce(actor_token_id,''),
-  resource_type,resource_id,coalesce(activity_target_name,''),coalesce(activity_machine_id,''),coalesce(activity_machine_name,''),
-  result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence
- FROM events WHERE created_at>=now()-make_interval(secs=>$2)
-  AND ($3::bigint=0 OR cursor_sequence<$3)
-  AND ($4='' OR activity_machine_id=$4)
-  AND ($5='' OR ($5='other')<>(event_type=ANY($14::text[])))
-  AND ($6='' OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||coalesce(actor_email,'')),lower($6))>0)
-  AND ($7='' OR actor_user_id=$7 OR lower(actor_email)=lower($7) OR actor_token_id=$7)
-  AND ($8='' OR EXISTS(SELECT 1 FROM unnest(string_to_array($8,',')) a WHERE event_type=a OR starts_with(event_type,a||'.')))
-  AND ($9='' OR resource_id=$9 OR activity_machine_id=$9)
-  AND ($10='' OR result=$10)
-  AND ($11::timestamptz IS NULL OR created_at>=$11)
-  AND ($12::timestamptz IS NULL OR created_at<$12)
- ORDER BY cursor_sequence DESC LIMIT $13`
-
-func optionalTime(t time.Time) any {
-	if t.IsZero() {
-		return nil
+// read selects q's events of one workspace, those before the cursor sequence and, for a limited reader, only own ones.
+func (q Query) read(ws string, own *audit.Own, retention time.Duration, before int64) audit.Read {
+	r := audit.Read{Below: before, Since: time.Now().Add(-retention), Until: q.Until}
+	if q.Since.After(r.Since) {
+		r.Since = q.Since
 	}
-	return t
-}
-
-// areaTypes lists the event types of an area filter; empty when there is none.
-func areaTypes(area string) []string {
-	if area == "" {
-		return []string{}
+	r.InWorkspace(ws)
+	if own != nil {
+		r.OnlyOwn(*own)
 	}
-	return audit.TypesIn(area)
-}
-
-// scan reads events newest first, calling emit for each until it returns false.
-func scan(ctx context.Context, tx *db.Tx, ws string, retention time.Duration, before int64, q Query, rowLimit int, emit func(Event) bool) (int64, error) {
-	rows, err := tx.Query(ctx, eventsSQL, ws, retention.Seconds(), before, q.MachineID, q.Area, q.Search, q.Actor, q.Action, q.Target, q.Result, optionalTime(q.Since), optionalTime(q.Until), rowLimit, areaTypes(q.Area))
-	if err != nil {
-		return 0, err
+	if q.MachineID != "" {
+		r.Filter(`activity_machine_id=?`, q.MachineID, func(e *audit.Head) bool { return e.MachineID == q.MachineID }, audit.Term(audit.TermMachine, q.MachineID))
 	}
-	defer rows.Close()
-	var last int64
-	for rows.Next() {
-		event, err := decode(rows, ws)
-		if err != nil {
-			return 0, err
+	if q.Area == "other" { // every type the catalog does not name
+		types := audit.TypesIn(q.Area)
+		r.Filter(`event_type<>ALL(?::text[])`, types, func(e *audit.Head) bool { return !slices.Contains(types, e.EventType) })
+	} else if q.Area != "" {
+		types := audit.TypesIn(q.Area)
+		var terms []int32
+		for _, t := range types {
+			terms = append(terms, audit.Term(audit.TermType, t))
 		}
-		last = event.sequence
-		if !emit(event) {
-			break
-		}
+		r.Filter(`event_type=ANY(?::text[])`, types, func(e *audit.Head) bool { return slices.Contains(types, e.EventType) }, terms...)
 	}
-	return last, rows.Err()
+	if q.Search != "" {
+		word := strings.ToLower(q.Search)
+		r.Filter(`strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower(?))>0`, q.Search, func(e *audit.Head) bool {
+			who := e.ActorEmail
+			if e.Staff() {
+				who = "Paperboat"
+			}
+			return strings.Contains(strings.ToLower(e.EventType+" "+e.TargetName+" "+who), word)
+		})
+	}
+	if q.Actor != "" {
+		email := strings.ToLower(q.Actor)
+		// Never by an operator: a match would tell who it was.
+		r.Filter(`(actor_type<>'admin' AND (actor_user_id=? OR lower(actor_email)=lower(?) OR actor_token_id=?))`, q.Actor, func(e *audit.Head) bool {
+			return !e.Staff() && (e.ActorUserID == q.Actor || strings.ToLower(e.ActorEmail) == email || e.ActorTokenID == q.Actor)
+		}, audit.Term(audit.TermActor, q.Actor))
+	}
+	if q.Action != "" { // each an exact type or a dotted prefix
+		var prefixes []string
+		var terms []int32
+		for a := range strings.SplitSeq(q.Action, ",") {
+			prefixes = append(prefixes, a+".")
+			terms = append(terms, audit.Term(audit.TermType, a))
+		}
+		r.Filter(`(event_type||'.') ^@ ANY(?::text[])`, prefixes, func(e *audit.Head) bool {
+			return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(e.EventType+".", p) })
+		}, terms...)
+	}
+	if q.Target != "" {
+		// Never by what else an operator's event is about: the customer does not see it.
+		r.Filter(`(resource_id=? OR activity_machine_id=? OR (actor_type<>'admin' AND targets @> jsonb_build_array(jsonb_build_object('id',?::text))))`, q.Target,
+			func(e *audit.Head) bool {
+				return e.MachineID == q.Target || e.ResourceID == q.Target || !e.Staff() && e.About(q.Target)
+			},
+			audit.Term(audit.TermResource, q.Target), audit.Term(audit.TermMachine, q.Target))
+	}
+	if q.Result != "" {
+		r.Filter(`result=?`, q.Result, func(e *audit.Head) bool { return e.Result == q.Result }, audit.Term(audit.TermResult, q.Result))
+	}
+	return r
 }
 
-// decode reads one event row in the column order of eventsSQL.
-func decode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
-	event := Event{Workspace: ws}
-	var machine Machine
-	var actorType string
-	var metadata []byte
-	var actorToken string
-	if err := rows.Scan(&event.ID, &event.OccurredAt, &event.Action, &actorType, &event.Actor.ID, &event.Actor.Email, &actorToken,
-		&event.Target.Kind, &event.Target.ID, &event.Target.Name, &machine.ID, &machine.Name,
-		&event.Result, &event.Reason, &event.IP, &event.UserAgent, &metadata, &event.sequence); err != nil {
-		return event, err
+// view is the documented form of a stored event of workspace ws, as its people see it. Of what an operator did they see
+// that Paperboat did it and what they were told, never who, from where, what else it touched, or the operator's note.
+func view(e audit.Row, ws string) Event {
+	event := OperatorView(e)
+	event.Workspace, event.Note = ws, ""
+	if event.Actor.Kind == "operator" {
+		event.Actor, event.IP, event.UserAgent, event.RequestID = Actor{Kind: "operator"}, "", "", ""
+		event.Targets, event.Changes, event.Details = nil, nil, map[string]any{}
 	}
-	// actor_token_id holds an API token id (apitok_…) or a recipe id (recipe_…).
-	if strings.HasPrefix(actorToken, "recipe_") {
-		event.Actor.RecipeID = actorToken
+	event.Details = teams.ProjectActivityMetadata(event.Details)
+	return event
+}
+
+// OperatorView is the documented form of a stored event with everything in it, for Paperboat's own staff.
+func OperatorView(e audit.Row) Event {
+	kind := audit.Describe(e.EventType)
+	event := Event{ID: e.ID, OccurredAt: e.CreatedAt, Workspace: e.Workspace, Action: e.EventType, Area: kind.Area, Phrase: kind.Phrase,
+		Actor:  Actor{Kind: actorKind(e.ActorType, e.ActorTokenID), ID: e.ActorUserID, Email: e.ActorEmail},
+		Target: Target{Kind: e.ResourceType, ID: e.ResourceID, Name: e.TargetName},
+		Result: e.Result, Reason: e.Reason, Note: e.Note, IP: e.IP, UserAgent: e.UserAgent, sequence: e.Sequence}
+	// actor_token_id holds an API token id (apitok_…), a recipe id (recipe_…) or the id of an AI agent's connection.
+	if strings.HasPrefix(e.ActorTokenID, "recipe_") {
+		event.Actor.RecipeID = e.ActorTokenID
 	} else {
-		event.Actor.TokenID = actorToken
+		event.Actor.TokenID = e.ActorTokenID
 	}
-	kind := audit.Describe(event.Action)
-	event.Area, event.Phrase = kind.Area, kind.Phrase
-	event.Actor.Kind = actorKind(actorType, actorToken)
 	if event.Actor.Kind == "system" {
 		event.Actor = Actor{Kind: "system"}
 	}
@@ -268,16 +325,64 @@ func decode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
 	case "preview_lease":
 		event.Target.Kind = "preview"
 	}
-	if machine.ID != "" {
-		event.Machine = &machine
+	for _, t := range e.ParseTargets() {
+		event.Targets = append(event.Targets, Target{Kind: t.Type, ID: t.ID, Name: t.Name})
 	}
-	var raw map[string]any
-	if json.Unmarshal(metadata, &raw) == nil {
-		event.RequestID, _ = raw["request_id"].(string)
+	if e.Changes != "" {
+		_ = json.Unmarshal([]byte(e.Changes), &event.Changes)
 	}
-	event.Details = teams.ProjectActivityMetadata(raw)
+	if e.MachineID != "" {
+		event.Machine = &Machine{ID: e.MachineID, Name: e.MachineName}
+	}
+	event.Details = map[string]any{}
+	if json.Unmarshal([]byte(e.Metadata), &event.Details) == nil {
+		event.RequestID, _ = event.Details["request_id"].(string)
+	}
+	event.RequestID = cmp.Or(event.RequestID, e.RequestID)
 	delete(event.Details, "request_id")
-	return event, nil
+	return event
+}
+
+// NameUsersTx gives the people events are by and about their e-mail and what they are called. An account's e-mail as a
+// target and every name are not stored with the event, so that they go when the account is deleted.
+func NameUsersTx(ctx context.Context, tx *db.Tx, events []Event) error {
+	targets := map[string][]*Target{}
+	actors := map[string][]*Actor{}
+	for i := range events {
+		e := &events[i]
+		if e.Actor.ID != "" && e.Actor.Kind != "operator" {
+			actors[e.Actor.ID] = append(actors[e.Actor.ID], &e.Actor)
+		}
+		about := []*Target{&e.Target}
+		for j := range e.Targets {
+			about = append(about, &e.Targets[j])
+		}
+		for _, t := range about {
+			id, personal := strings.CutPrefix(t.ID, "personal:")
+			if t.Name == "" && (t.Kind == "user" || t.Kind == "account" || t.Kind == "billing_workspace" && personal) {
+				targets[id] = append(targets[id], t)
+			}
+		}
+	}
+	ids := slices.AppendSeq(slices.Collect(maps.Keys(targets)), maps.Keys(actors))
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT id,primary_email,display_name FROM users WHERE id=ANY($1::text[]) AND status<>'deleted'`, ids)
+	if err != nil {
+		return err
+	}
+	var id, email, name string
+	_, err = pgx.ForEachRow(rows, []any{&id, &email, &name}, func() error {
+		for _, t := range targets[id] {
+			t.Name, t.DisplayName = email, name
+		}
+		for _, a := range actors[id] {
+			a.DisplayName = name
+		}
+		return nil
+	})
+	return err
 }
 
 // actorKind maps the stored actor type to the documented one.
@@ -287,7 +392,7 @@ func actorKind(actorType, tokenID string) string {
 		return "recipe"
 	case actorType == "user" && tokenID != "":
 		return "api_token"
-	case actorType == "user", actorType == "directory":
+	case actorType == "user", actorType == "directory", actorType == "agent":
 		return actorType
 	case actorType == "admin":
 		return "operator"
@@ -315,20 +420,23 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		out = Page{Items: []Event{}}
-		retention, err := s.authorizeTx(ctx, tx, account, scope)
+		retention, own, err := s.authorizeTx(ctx, tx, account, scope)
 		if err != nil {
 			return err
 		}
 		out.RetentionDays = int(retention / (24 * time.Hour))
-		_, err = scan(ctx, tx, ws, retention, before, q, limit+1, func(e Event) bool {
-			if len(out.Items) == limit {
-				out.NextCursor = cursor(ws, out.Items[limit-1].sequence)
-				return false
-			}
-			out.Items = append(out.Items, e)
-			return true
-		})
-		return err
+		events, err := q.read(ws, own, retention, before).PageTx(ctx, tx, limit+1)
+		if len(events) > limit {
+			events = events[:limit]
+			out.NextCursor = cursor(ws, events[limit-1].Sequence)
+		}
+		if err != nil {
+			return err
+		}
+		for _, e := range events {
+			out.Items = append(out.Items, view(e, ws))
+		}
+		return NameUsersTx(ctx, tx, out.Items)
 	})
 	return out, err
 }

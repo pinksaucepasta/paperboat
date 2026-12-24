@@ -10,7 +10,6 @@ import 'workspace_switcher.dart';
 enum Destination {
   machines('Machines', Icons.laptop_mac_outlined, Icons.laptop_mac),
   terminals('Terminals', Icons.terminal_outlined, Icons.terminal),
-  previews('Previews', Icons.visibility_outlined, Icons.visibility),
   tunnels('Tunnels', Icons.cable_outlined, Icons.cable),
   files('Files', Icons.folder_outlined, Icons.folder),
 
@@ -28,7 +27,7 @@ enum Destination {
 typedef WebPage = ({String label, IconData icon, String path});
 
 /// The console sidebar (console/lib/sections.ts) 1:1: the same entries under the same headings, in the same order.
-/// Machines stands alone; Connect is Terminals, Previews, Tunnels, Files; Usage is the app's own, first under Monitor;
+/// Machines stands alone; Connect is Terminals, Tunnels, Files; Usage is the app's own, first under Monitor;
 /// the rest open the console.
 const webGroups = <(String, List<WebPage>)>[
   (
@@ -50,6 +49,9 @@ const webGroups = <(String, List<WebPage>)>[
     ],
   ),
 ];
+
+/// Pages only some servers have, by the server's name for it (shared/serverfeature).
+const _needs = {'/billing': 'billing', '/config': 'config_sync'};
 
 /// The console sidebar as Material 3's own navigation drawer: it keeps the status-bar inset, clips the scrolled list
 /// and paints the selected pill itself. Everything that is not one of the app's own pages goes in as a child.
@@ -140,7 +142,11 @@ class AppDrawer extends StatelessWidget {
             for (final (group, pages) in webGroups) ...[
               _inset(SectionHeader(group)),
               if (group == 'Monitor') _destination(Destination.usage, waiting),
-              for (final p in pages)
+              for (final p in pages.where(
+                (p) =>
+                    !_needs.containsKey(p.path) ||
+                    models.session.features.contains(_needs[p.path]),
+              ))
                 _inset(
                   ListTile(
                     leading: Icon(p.icon),

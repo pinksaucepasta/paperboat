@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -22,10 +22,21 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
+type invitationMailer struct {
+	sent []smtpmail.Message
+	err  error
+}
+
+func (m *invitationMailer) Send(_ context.Context, message smtpmail.Message) (string, error) {
+	m.sent = append(m.sent, message)
+	return "accepted-id", m.err
+}
+
 // Authenticated HTTP + actual PG owns invitation authorization, atomic enqueue,
-// resend expiry/capacity and discovery. The local provider only observes requests
+// resend expiry/capacity and discovery. The local mailer only observes mails
 // and returns failures; durable retry state is produced by the real worker.
 func TestInvitationMailPostgresHTTP(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
@@ -47,7 +58,7 @@ func TestInvitationMailPostgresHTTP(t *testing.T) {
 	}
 	cfg := config.Default()
 	writer := audit.NewWriter(store)
-	accounts := auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
+	accounts := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	cli := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"test-cli-hash-key"})
 	cli.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	service := teams.NewService(store)
@@ -151,36 +162,12 @@ func TestInvitationMailPostgresHTTP(t *testing.T) {
 	if summary.DeliveryState != "unconfigured" || summary.LastSentAt != nil {
 		t.Fatal("unconfigured sender claimed a send")
 	}
-	var providerKeys, providerBodies []string
-	var providerMu sync.Mutex
-	snapshot := func() ([]string, []string) {
-		providerMu.Lock()
-		defer providerMu.Unlock()
-		return append([]string(nil), providerKeys...), append([]string(nil), providerBodies...)
-	}
-	providerStatus := 503
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		providerMu.Lock()
-		defer providerMu.Unlock()
-		b, e := io.ReadAll(r.Body)
-		if e != nil {
-			t.Error(e)
-		}
-		providerKeys = append(providerKeys, r.Header.Get("Idempotency-Key"))
-		providerBodies = append(providerBodies, string(b))
-		w.WriteHeader(providerStatus)
-		if providerStatus == 200 {
-			_, _ = io.WriteString(w, `{"id":"accepted-provider-id"}`)
-		} else {
-			_, _ = io.WriteString(w, `{"name":"service_unavailable"}`)
-		}
-	}))
-	defer provider.Close()
+	mails := &invitationMailer{err: &smtpmail.Error{Step: "content", Code: 451}}
 	policy := cfg.Mail
 	policy.From = "Paperboat <sender@example.test>"
 	policy.ConsoleOrigin = "https://console.example.test"
 	service.ConfigureMail(policy, true)
-	worker := transactionalmail.Service{DB: store, Endpoint: provider.URL, Key: "test-mail-key"}
+	worker := transactionalmail.Service{DB: store, From: policy.From, Mailer: mails}
 	second := invite("mail-invite", "mail-recipient-"+suffix+"@example.test", "member")
 	call("owner", "GET", "/v1/team-invitations/"+second.InvitationID, nil, 200, &summary)
 	if summary.DeliveryState != "queued" || summary.LastSentAt != nil {
@@ -200,20 +187,14 @@ func TestInvitationMailPostgresHTTP(t *testing.T) {
 		t.Fatal("failed attempt marked sent")
 	}
 	exec(`UPDATE paperboat.transactional_mail_outbox SET next_attempt_at=now() WHERE invitation_id=$1`, second.InvitationID)
-	providerMu.Lock()
-	providerStatus = 200
-	providerMu.Unlock()
+	mails.err = nil
 	if e := worker.Dispatch(ctx); e != nil {
 		t.Fatal(e)
 	}
-	observedKeys, observedBodies := snapshot()
-	if len(observedKeys) != 2 || observedKeys[0] != observedKeys[1] || observedBodies[0] != observedBodies[1] {
-		t.Fatal("retry changed immutable provider request")
+	if len(mails.sent) != 2 || !reflect.DeepEqual(mails.sent[0], mails.sent[1]) {
+		t.Fatal("retry changed the immutable mail")
 	}
-	var rendered transactionalmail.Message
-	if err = json.Unmarshal([]byte(observedBodies[0]), &rendered); err != nil {
-		t.Fatal("invalid provider message JSON")
-	}
+	rendered := mails.sent[0]
 	if strings.Contains(rendered.HTML, "<script>") || !strings.Contains(rendered.HTML, "&lt;script&gt;") || !strings.Contains(rendered.HTML, `href="`+policy.ConsoleOrigin+`/team"`) {
 		t.Fatal("invitation rendering failed escaping or configured navigation")
 	}
@@ -221,18 +202,11 @@ func TestInvitationMailPostgresHTTP(t *testing.T) {
 	if summary.DeliveryState != "sent" || summary.LastSentAt == nil {
 		t.Fatal("provider acceptance was not recorded")
 	}
-	// A record-only deployment's terminal state reads as accepted through the API.
-	exec(`UPDATE paperboat.transactional_mail_outbox SET state='recorded' WHERE invitation_id=$1`, second.InvitationID)
-	call("recipient", "GET", "/v1/team-invitations/"+second.InvitationID, nil, 200, &summary)
-	if summary.DeliveryState != "sent" || summary.LastSentAt == nil {
-		t.Fatalf("recorded mail reads as %q", summary.DeliveryState)
-	}
-	exec(`UPDATE paperboat.transactional_mail_outbox SET state='sent' WHERE invitation_id=$1`, second.InvitationID)
 	sentAt := *summary.LastSentAt
 	if e := worker.Dispatch(ctx); e != nil {
 		t.Fatal(e)
 	}
-	if keys, _ := snapshot(); len(keys) != 2 {
+	if len(mails.sent) != 2 {
 		t.Fatal("accepted message sent twice")
 	}
 	var page struct {
@@ -305,7 +279,7 @@ func TestInvitationMailPostgresHTTP(t *testing.T) {
 	if e := worker.Dispatch(ctx); e != nil {
 		t.Fatal(e)
 	}
-	if keys, _ := snapshot(); len(keys) != 2 {
+	if len(mails.sent) != 2 {
 		t.Fatal("cancelled invitation sent")
 	}
 	third := invite("admin-invite", "mail-outsider-"+suffix+"@example.test", "admin")

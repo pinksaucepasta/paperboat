@@ -54,6 +54,12 @@ func TestTransitionTableTriggersAreLinearOnPostgres(t *testing.T) {
 			"team_id,account_id,active,role", "'t'||g%50,'a'||g%2000,true,'member'", "active=NOT active"},
 		{"team_members", "publish_team_memberships", "old_members", "new_members",
 			"team_id,account_id,active,role", "'t'||g%50,'a'||g%2000,true,'member'", "active=NOT active"},
+		{"peer_network_identities", "advance_peer_network_for_identities", "old_rows", "new_rows",
+			"user_id,endpoint_id,machine_id,key_generation", "'a'||g%100,'m'||g,'m'||g,1", "key_generation=key_generation+1"},
+		{"peer_endpoint_certificates", "advance_peer_network_for_certificates", "old_rows", "new_rows",
+			"fingerprint,user_id,endpoint_id", "convert_to('f'||g,'UTF8'),'a'||g%100,'m'||g", "revoked_at=clock_timestamp()"},
+		{"cli_client_sessions", "end_cli_sessions", "old_rows", "new_rows",
+			"id,user_id,state", "'s'||g,'a'||g%100,'active'", "state='revoked',revoked_at=clock_timestamp()"},
 		{"teams", "publish_team_suspension_members", "old_teams", "new_teams",
 			"team_id,suspended", "'t'||g,false", "suspended=NOT suspended"},
 	}

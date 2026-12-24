@@ -214,6 +214,9 @@ type Config struct {
 	DenyIncoming func(DeniedStream)
 	// AdmitOffline records and gates sessions started without Paperboat; nil refuses them all.
 	AdmitOffline func(context.Context, OfflineAdmission) error
+	// Maintenance, when set, is Paperboat's refusal while it is under maintenance: no session starts from the host's own
+	// rules then. Open ones go on.
+	Maintenance func(context.Context) error
 	// Inbound, when set, admits every completed inbound handshake (InboundWatchdog.Admit).
 	Inbound *InboundWatchdog
 }
@@ -229,6 +232,7 @@ type Owner struct {
 	meterIncoming    func(net.Conn, MeterBinding) net.Conn
 	denyIncoming     func(DeniedStream)
 	admitOffline     func(context.Context, OfflineAdmission) error
+	maintenance      func(context.Context) error
 	inbound          *InboundWatchdog
 	ctx              context.Context
 	cancel           context.CancelFunc
@@ -251,7 +255,7 @@ func NewOwner(config Config) (*Owner, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Owner{authority: config.Authority, tls: config.TLS.Clone(), observe: config.Observe, refreshAuthority: config.RefreshAuthority, catchUp: config.CatchUp, requestRefresh: config.RequestRefresh, meterIncoming: config.MeterIncoming, denyIncoming: config.DenyIncoming, admitOffline: config.AdmitOffline, inbound: config.Inbound, ctx: ctx, cancel: cancel, sessions: make(map[*Session]struct{})}, nil
+	return &Owner{authority: config.Authority, tls: config.TLS.Clone(), observe: config.Observe, refreshAuthority: config.RefreshAuthority, catchUp: config.CatchUp, requestRefresh: config.RequestRefresh, meterIncoming: config.MeterIncoming, denyIncoming: config.DenyIncoming, admitOffline: config.AdmitOffline, maintenance: config.Maintenance, inbound: config.Inbound, ctx: ctx, cancel: cancel, sessions: make(map[*Session]struct{})}, nil
 }
 
 func (o *Owner) emit(event Event) {

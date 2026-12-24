@@ -72,16 +72,22 @@ literal argument templates. Account synchronization is deferred.
 
 ## Local browser URLs
 
-The local browser domain is set by your Paperboat server (`ppr.boats` on the hosted
-service; `pb config local-access show` prints yours). Changing it affects
-browser URLs only and leaves Paperboat's native machine names unchanged. Set a
-custom domain with `pb config local-access domain set example.com`. Before using
-one, configure a DNS-only wildcard record `*.example.com` that resolves to
-`127.100.0.1`; Paperboat does not run a DNS server or edit DNS, resolver, hosts or VPN settings.
-The command applies local certificate trust and helper configuration before
-reporting success. These commands apply to the installed user's active config;
-check its path with `pb config path`. Applying an alternate `--config` file is
-rejected because the installed helper reads the active config. Use `pb config local-access show` to inspect the effective domain.
+Your machines and their ports open at `https://<machine>.<domain>` and
+`https://<port>.<machine>.<domain>` on your own computers and phones, and nowhere else. The domain
+is set by your Paperboat server (`ppr.boats` on the hosted service).
+
+A workspace can add a domain of its own for this: `pb domain add home.example.com --for private`
+prints the two DNS records to create once (a CNAME that proves you control the domain, and
+`*.home.example.com` to `127.100.0.1`, which is every computer's own Paperboat). When the domain
+is verified, every computer and phone of the workspace uses it by itself and shows it first; the
+names under the server's domain keep working. Nothing has to be set up on a computer, and HTTPS
+needs no second approval. The domain itself (`home.example.com`) and every other name under it with
+a DNS record of its own stay yours. It works for the workspace chosen with `pb switch`.
+
+`pb config local-access show` prints the domains and whether the workspace's own one works on this
+computer. A computer checks the domain itself before it uses it, over HTTPS at `1.1.1.1` and
+`8.8.8.8`; a network that blocks both keeps the names under the server's domain only. A router or
+Pi-hole with DNS rebinding protection must allow the domain (`pb doctor` says so).
 
 Readable names for ports are Services: `pb service publish <machine> <port> --name <name>`
 (add `--scope all-machines`, or `--scope top-level` for `<name>.<domain>`). They are stored
@@ -118,6 +124,20 @@ that address, because Paperboat does not change this computer's DNS, resolver,
 hosts file or VPN settings. The `host:port` form serves every published port
 except 80 and 443, which belong to the gateway itself (reach those with
 `https://80.<machine>.<domain>` and `https://443.<machine>.<domain>`).
+
+### Who is connecting
+
+An app on a machine learns who opens it over private access. Every HTTP request carries
+`Paperboat-User-Id`, `Paperboat-User-Email` and `Paperboat-User-Name`; when an API token or a
+recipe connects there is no person, and the request carries `Paperboat-Token-Name` instead. The
+machine that runs the app sets them from the access it has verified and removes what the other side
+sent under any `Paperboat-*` name. Values outside ASCII are encoded as RFC 2047 says. For an app
+that is not HTTP, `pb whois <address:port>` on that machine answers for a connection that is open.
+
+Let the app listen on `127.0.0.1` only: anyone who can reach its port directly can send these
+headers too. An app that ends TLS itself does not get them and must not trust them, because
+Paperboat cannot read its traffic. The same is true of an app that is also behind a TCP or TLS
+pass-through tunnel. LAN hosts and sites behind an exit node never get them.
 
 ### Coolify and other reverse proxies
 

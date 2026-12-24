@@ -20,7 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -152,9 +152,9 @@ func TestMakePermanentKeepsTheLinkAndNamesTheTunnel(t *testing.T) {
 func TestMakePermanentRefusalsArePlainSentences(t *testing.T) {
 	for code, want := range map[string]string{
 		"tunnel_name_conflict":  "A tunnel with this name already exists. Choose another name.",
-		"preview_ended":         "This preview has ended",
-		"preview_not_permanent": "a tunnel does not serve a shared file",
-		"preview_limit_reached": "plan limit for running previews and tunnels is reached",
+		"preview_ended":         "This tunnel has ended",
+		"preview_not_permanent": "a shared file always ends",
+		"preview_limit_reached": "plan limit for running tunnels is reached",
 	} {
 		_, err := runMakePermanent(t, &permanentAPI{refusal: code}, "prv_1")
 		if message := commandFailureMessage(err, classifyCommandFailure(err)); err == nil || !strings.Contains(message, want) || strings.Contains(message, "server words") {
@@ -441,8 +441,8 @@ func TestTunnelCreateSendsTheHostHeader(t *testing.T) {
 	if input.Origin.HostOverride == nil || *input.Origin.HostOverride != "app.example.test" || input.Origin.PreserveHost == nil || *input.Origin.PreserveHost {
 		t.Fatalf("origin = %+v", input.Origin)
 	}
-	first, _ := tunnelCreateRequestDigest("demo", "", "http", "127.0.0.1:3000", "", 0, nil, nil)
-	second, _ := tunnelCreateRequestDigest("demo", "", "http", "127.0.0.1:3000", "app.example.test", 0, nil, nil)
+	first, _ := tunnelCreateRequestDigest("demo", "", "http", "127.0.0.1:3000", "", "", "", 0, nil, nil, "")
+	second, _ := tunnelCreateRequestDigest("demo", "", "http", "127.0.0.1:3000", "", "", "app.example.test", 0, nil, nil, "")
 	if first == second {
 		t.Fatal("a create with another Host resumes the first one")
 	}

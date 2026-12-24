@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { actionNames, daysUntil, machineOptions, tokenScope } from "@/lib/token-scope"
+import { actionNames, areaNames, daysUntil, machineOptions, tokenLimits, tokenScope } from "@/lib/token-scope"
 
 test("a scope names all machines as machine:* and keeps actions in the console's order", () => {
   expect(tokenScope("all", ["files", "terminal"])).toEqual([{ dst: ["machine:*"], allow: ["terminal", "files"] }])
@@ -26,4 +26,10 @@ test("machines that share an alias are two options, each with the policy's disam
     { target: "machine:bob@x.test/web", alias: "web", owner: "bob@x.test", online: false },
     { target: "machine:laptop", alias: "laptop", owner: undefined, online: true },
   ])
+})
+
+test("a limited token is sent only the parts that were chosen", () => {
+  expect(tokenLimits("all", [], { logs: "read" })).toEqual({ permissions: { logs: "read" } })
+  expect(tokenLimits("all", ["exec"], {})).toEqual({ scope: [{ dst: ["machine:*"], allow: ["exec"] }] })
+  expect(areaNames({ members: "change", machines: "read" })).toEqual(["Machines: Read", "Members: Change"])
 })

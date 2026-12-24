@@ -8,9 +8,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
-
-	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 )
 
 // usageExitCode is what a mistyped command line exits with, as pb does.
@@ -37,8 +36,15 @@ const skewRefusedExitCode = 3
 // errServed is installRelease's error when the install it ran exited servedExitCode.
 var errServed = errors.New("the new server serves every request")
 
-// debugVariable set to 1 prints the structured diagnostic record on a command run by hand.
-const debugVariable = "PAPERBOAT_DEBUG"
+// debug (--debug on any command, or PAPERBOAT_DEBUG=1 in the settings file for the service) prints the structured
+// diagnostic record on a command run by hand.
+var debug bool
+
+// takeDebug takes --debug out of a command line, wherever it stands.
+func takeDebug(args []string) (rest []string, found bool) {
+	rest = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--debug" })
+	return rest, len(rest) != len(args)
+}
 
 // usageError is a command line pbh cannot act on: the operator's typo, not a service failure. It is printed as it
 // stands and never reported.
@@ -87,14 +93,8 @@ func elevated(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	command := append([]string{binary}, args...)
-	// sudo resets the environment: pass on the settings pbh reads from it.
-	if os.Getenv(debugVariable) == "1" {
-		command = append([]string{debugVariable + "=1"}, command...)
-	}
-	for _, name := range append([]string{containers.MaxSizeEnv, containers.KeepFreeEnv}, upgradeEnv...) {
-		if value := os.Getenv(name); value != "" {
-			command = append([]string{name + "=" + value}, command...)
-		}
+	if debug {
+		command = append(command, "--debug")
 	}
 	cmd := exec.CommandContext(ctx, "sudo", command...)
 	cmd.Stdin = os.Stdin
