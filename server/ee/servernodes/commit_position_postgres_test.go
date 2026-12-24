@@ -1,4 +1,4 @@
-package httpapi
+package servernodes
 
 import (
 	"net/http"
@@ -26,7 +26,7 @@ func TestCommitPositionOnWritesAndClientPositionOnReadsPostgres(t *testing.T) {
 	}
 	defer store.Close()
 	var seen string
-	h := commitPosition(store, true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := CommitPosition(store, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen, _ = r.Context().Value(commitPositionKey{}).(string)
 		if r.URL.Path == "/refused" {
 			w.WriteHeader(http.StatusConflict)

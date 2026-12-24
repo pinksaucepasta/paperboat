@@ -38,10 +38,15 @@ func TestServerNodesHeartbeatHealthAndRemovalOnPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = store.Pool().Exec(ctx, `DELETE FROM paperboat.control_server_nodes WHERE id IN ($1,$2)`, a.ID, b.ID)
 	})
+	a.Maintenance = func() string { return "switch" }
 	for _, n := range []Node{a, b} {
 		if err := Heartbeat(ctx, store, n); err != nil {
 			t.Fatal(err)
 		}
+	}
+	var mark string // what maintenance.ReadStatus counts
+	if err := store.Pool().QueryRow(ctx, `SELECT maintenance FROM paperboat.control_server_nodes WHERE id=$1`, a.ID).Scan(&mark); err != nil || mark != "switch" {
+		t.Fatalf("the beat recorded %q, %v", mark, err)
 	}
 	// Walks every page two at a time, so paging (cursor, next_after, total) is exercised too.
 	health := func() map[string]bool {

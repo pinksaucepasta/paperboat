@@ -88,7 +88,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
@@ -158,7 +157,6 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
-	serverNodes := newServerNodeEnroller(store, opts.Config) // as loaded: a new node's own build decides about plans
 	if opts.Edition.Parts == nil {
 		opts.Config, parts.Billing = opts.Config.WithoutPlans(), planlimits.Everything{}
 	}
@@ -590,7 +588,7 @@ func New(opts Options) (*App, error) {
 	}
 	selfhostService.ControlURL = publicBaseURL
 	if opts.Config.Certificates.Enabled && opts.Config.Certificates.ManageEdgeWildcards && opts.Config.Certificates.DNSZoneID != "" {
-		publisher, err := newEdgeDNSReconciler(store, opts.Config, opts.Config.Certificates.DNSZoneID)
+		publisher, err := NewEdgeDNSReconciler(store, opts.Config, opts.Config.Certificates.DNSZoneID)
 		if err != nil {
 			return nil, err
 		}
@@ -887,8 +885,7 @@ func New(opts Options) (*App, error) {
 		NodeUpdatePolicies:       nodeFloorAPIs,
 		SupportReports:           supportService,
 		OperatorInfrastructure:   infrastructureService,
-		ServerNodes:              serverNodes,
-		Database:                 store,
+		Middleware:               parts.Middleware,
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
 		OperatorReporting:        operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken}),
 		Operator:                 operatorService,
@@ -1192,14 +1189,6 @@ func New(opts Options) (*App, error) {
 			return nil, dnsErr
 		}
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", dnsWorker, progress))
-	} else if opts.Config.RegionalDomain != "" && opts.Config.RegionalDNSZoneID != "" {
-		// Server nodes without the edge certificate runtime (a staging stack): only the regional name loop.
-		regionalWorker, regionalErr := newRegionalDNSWorker(store, opts.Config)
-		if regionalErr != nil {
-			_ = store.Close()
-			return nil, regionalErr
-		}
-		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", regionalWorker, progress))
 	}
 	if diagnosticUploadService != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_diagnostic_uploads", diagnosticUploadService.Worker(time.Minute), progress))
@@ -1226,7 +1215,7 @@ func New(opts Options) (*App, error) {
 		worker:               workers.NewLeaderSupervisor(workerLeader(store, telemetryMetrics, opts.Logger), serverWorkers...),
 		listeners:            processListeners,
 		certificateRuntime:   certificateRuntime,
-		serverNodes:          serverNodes,
+		serve:                parts.Serve,
 		telemetryMetrics:     telemetryMetrics,
 		telemetryHealth:      telemetryHealth,
 		telemetryHTTP:        telemetryHTTP,
@@ -1259,14 +1248,4 @@ func consoleBillingURL(origin string) string {
 		return ""
 	}
 	return strings.TrimRight(origin, "/") + "/billing"
-}
-
-// newServerNodeEnroller dials only public addresses, unless selfhost_allow_private_ingress (refused in production)
-// allows a staging stack's private and loopback addresses, as for self-host enrollment.
-func newServerNodeEnroller(store *db.DB, cfg config.Config) *servernodes.Enroller {
-	e := &servernodes.Enroller{DB: store, Config: cfg}
-	if cfg.SelfhostAllowPrivateIngress {
-		e.Dial = func(_ context.Context, address string) (string, error) { return address, nil }
-	}
-	return e
 }
