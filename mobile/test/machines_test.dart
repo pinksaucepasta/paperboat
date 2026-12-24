@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperboat/widgets/status_dot.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
@@ -1088,6 +1089,8 @@ void main() {
       );
       await tester.tap(find.byTooltip('Actions for game'));
       await settle(tester);
+      // The menu names the row and says what its dot means.
+      expect(find.text(' · Live'), findsOneWidget);
       expect(find.text('Open in browser'), findsNothing);
       expect(find.text('Copy address'), findsOneWidget);
     });
@@ -1387,6 +1390,12 @@ void main() {
     await tester.tap(find.text('See all'));
     await settle(tester);
     expect(dotSaying('Idle'), findsOneWidget);
+    // A terminal row has no menu: its dot says the word on a tap.
+    await tester.tap(
+      find.descendant(of: dotSaying('Idle'), matching: find.byType(StatusDot)),
+    );
+    await settle(tester);
+    expect(find.text('Idle'), findsOneWidget);
     expect(find.textContaining('make'), findsOneWidget);
     expect(find.textContaining('Machine offline'), findsOneWidget);
     expect(find.text('New terminal'), findsOneWidget);
