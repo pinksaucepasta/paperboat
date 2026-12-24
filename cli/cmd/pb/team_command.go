@@ -408,6 +408,13 @@ func teamMutationCommand(action string) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if in.Role == "billing" {
+			if configuration, err := client.ClientConfiguration(c.Context()); err != nil {
+				return err
+			} else if !slices.Contains(configuration.Features, serverfeature.Billing) {
+				return localArgumentError("this server has no billing, so no billing role: use admin, auditor or member")
+			}
+		}
 		if in.ExpectedGeneration, err = currentTeamGeneration(c, client, args[0]); err != nil {
 			return err
 		}
