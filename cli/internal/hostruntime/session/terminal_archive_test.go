@@ -18,7 +18,7 @@ var archiveSize = pty.Dimensions{Columns: 80, Rows: 24}
 // feed appends data in reads of the sizes a PTY gives, from sequence *at.
 func feed(a *terminalArchive, at *uint64, data []byte) {
 	for len(data) > 0 {
-		n := min(len(data), 1+rand.IntN(history.MaxFrame))
+		n := min(len(data), 1+rand.IntN(history.PooledBufferSize))
 		a.append(*at, data[:n], archiveSize, TerminalModes{})
 		*at += uint64(n)
 		data = data[n:]
@@ -168,7 +168,7 @@ func historyGoldenAfterResize() []byte {
 
 func BenchmarkCapture(b *testing.B) {
 	line := []byte("\x1b[32mok\x1b[0m  \tgithub.com/example/project/internal/thing\t0.412s\r\n")
-	read := bytes.Repeat(line, history.MaxFrame/len(line))
+	read := bytes.Repeat(line, history.PooledBufferSize/len(line))
 	for _, archived := range []bool{false, true} {
 		b.Run(fmt.Sprintf("archive=%v", archived), func(b *testing.B) {
 			ring, _ := history.New(64 << 10)
