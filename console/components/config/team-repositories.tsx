@@ -20,8 +20,8 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Section } from "@/components/section"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -96,7 +96,6 @@ function Repository({ team, repository, onChange }: { team: string; repository: 
         {!ended && (
           <Button
             variant="outline"
-            size="sm"
             nativeButton={false}
             render={<Link href={allowRuleHref(team, "config_sync", repository.repository_id)} />}
           >
@@ -105,7 +104,7 @@ function Repository({ team, repository, onChange }: { team: string; repository: 
         )}
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${repository.display_name}`} />}
+            render={<Button variant="ghost" size="icon-lg" aria-label={`Actions for ${repository.display_name}`} />}
           >
             <DotsThreeVerticalIcon weight="bold" className="size-4" />
           </DropdownMenuTrigger>

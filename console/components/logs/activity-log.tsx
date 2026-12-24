@@ -10,7 +10,7 @@ import { useCopy, CopyIcons } from "@/components/copy-button"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
 import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 const minute = 60_000
 

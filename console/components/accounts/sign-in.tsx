@@ -8,7 +8,7 @@ import { safeReturnPath } from "@/lib/return-path"
 import { AfterSignIn, useSignInResult } from "@/components/accounts/after-sign-in"
 import { AccountCard, Failed, NewPassword, TextInput } from "@/components/accounts/parts"
 import { LoadError } from "@/components/load-error"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 type View = "sign_in" | "sign_up" | "forgot"

@@ -4,7 +4,7 @@ import { ArrowSquareOutIcon, CheckCircleIcon } from "@phosphor-icons/react"
 import { hostOf } from "@/lib/tunnels"
 import { CopyRow } from "@/components/copy-button"
 import { AddressText } from "@/components/tunnels/link-page"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /** Something that can be opened now: its address and who can open it. */
 export function LinkLive({

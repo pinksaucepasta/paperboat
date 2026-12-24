@@ -12,7 +12,7 @@ import { Section } from "@/components/section"
 import { AddressText } from "@/components/tunnels/link-page"
 import { isPortRoute, publicPort } from "@/components/tunnels/port-service"
 import { RouteDialog, RouteLine } from "@/components/tunnels/tunnel-hostnames"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /** A TCP or UDP port of a tunnel; `udp` is the same port over UDP too, and what is done to the row is done to both. */
 type PortRow = { route: TunnelRoute; udp?: TunnelRoute }
@@ -128,7 +128,7 @@ export function PortTarget({ tunnel, row }: { tunnel: Tunnel; row: PortRow }) {
       <span className="min-w-0 wrap-anywhere">{portService(row)}</span>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-lg"
         aria-label="Change where it leads"
         onClick={() => setEditing(true)}
         className="text-muted-foreground"

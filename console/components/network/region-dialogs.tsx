@@ -16,10 +16,10 @@ import {
 } from "@/lib/network"
 import { usableDomains, workspaceDomainsQuery } from "@/lib/workspace-domains"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 
 type Scope = ReturnType<typeof scopeOf>

@@ -4,7 +4,7 @@ import { ArrowSquareOutIcon, SparkleIcon } from "@phosphor-icons/react"
 import { clientConfigQuery, useApiQuery } from "@/lib/api"
 import { CommandBlock } from "@/components/command-block"
 import { CopyRow } from "@/components/copy-button"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
 const files = {

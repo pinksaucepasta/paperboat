@@ -20,8 +20,8 @@ import {
 import type { Role, Selfhost, Server } from "@/lib/selfhost"
 import { CommandBlock } from "@/components/command-block"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 
 /** The workspace's own servers, for the pages shared with the admin panel. */
 export function useSelfhost(workspace: Workspace | undefined): Selfhost {

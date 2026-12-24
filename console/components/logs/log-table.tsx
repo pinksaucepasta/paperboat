@@ -4,9 +4,9 @@ import { ClockCounterClockwiseIcon } from "@phosphor-icons/react"
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query"
 import { TableRowsSkeleton, type SkeletonColumn } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/sheet"
 import { ListHead, ListTable } from "@/components/list-table"
 
 export type LogQuery<Page> = UseInfiniteQueryResult<InfiniteData<Page, unknown>>

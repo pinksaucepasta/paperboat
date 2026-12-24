@@ -2,7 +2,7 @@
 
 import { ProhibitIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { useFeatures } from "@/lib/features"
 

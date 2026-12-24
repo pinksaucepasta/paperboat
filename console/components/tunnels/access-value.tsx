@@ -30,7 +30,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+} from "@/components/alert-dialog"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** The people one list lets in, set for every web route of the link: nobody but its owner, or everybody. */

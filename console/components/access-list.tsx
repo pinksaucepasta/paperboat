@@ -4,7 +4,7 @@ import { XIcon } from "@phosphor-icons/react"
 import { useRef, useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { isViewerEntry } from "@/lib/viewer-access"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /**
  * The one list of who can open something in a browser besides its owner: email addresses and *@domain. Terminal
@@ -45,7 +45,7 @@ export function AccessList({
               </span>
               {rowAction?.(entry)}
               <Button
-                size="icon-sm"
+                size="icon-lg"
                 variant="ghost"
                 aria-label={`Remove ${entry}`}
                 className="text-muted-foreground"

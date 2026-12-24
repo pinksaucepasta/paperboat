@@ -16,7 +16,7 @@ import { layoutKey, type Pane, type Tab, type Target } from "@/components/termin
 import { NewTab, TabChip } from "@/components/terminal/tab-strip"
 import { ClosePane, Frame, TabHeader, TerminalPage, TopBar, type PaneControls } from "@/components/terminal/terminal-page"
 import { chipId, panelId, useTerminals } from "@/components/terminal/use-terminals"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** Height of the tab strip. */

@@ -2,8 +2,8 @@
 
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/button"
+import { Input } from "@/components/input"
 import { Label } from "@/components/ui/label"
 import { ErrorReference } from "@/components/error-reference"
 import { OneTimeSecret } from "@/components/one-time-secret"

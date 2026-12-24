@@ -28,11 +28,11 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+} from "@/components/alert-dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** The keys scripts and webhooks open a web link with. A link open to anyone needs none, so it shows only the ones it has. */
@@ -91,7 +91,7 @@ function Keys({ id, address, open }: Target & { address: string; open: boolean }
               </span>
               <Button
                 variant="ghost"
-                size="icon"
+                size="icon-lg"
                 aria-label={`Delete ${key.name}`}
                 onClick={() => setDeleting(key)}
               >

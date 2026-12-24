@@ -3,7 +3,7 @@
 import { useId } from "react"
 import { Choice, type Option } from "@/components/choice"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 

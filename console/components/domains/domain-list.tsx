@@ -26,12 +26,12 @@ import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
 import { SectionHeading } from "@/components/section"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Input } from "@/components/input"
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/sheet"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { useLastCount } from "@/lib/last-count"
@@ -287,7 +287,7 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
           action={
             <div className="flex items-center gap-2">
               <DnsHealth health={domain.dns_health} />
-              <Button variant="secondary" size="sm" disabled={check.isPending} onClick={() => check.mutate()}>
+              <Button variant="secondary" disabled={check.isPending} onClick={() => check.mutate()}>
                 {check.isPending ? "Checking…" : "Check now"}
               </Button>
             </div>
