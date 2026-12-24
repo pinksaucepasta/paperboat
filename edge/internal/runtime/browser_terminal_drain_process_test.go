@@ -40,8 +40,33 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
-	const node, epoch, runtimeHost = "edge_drain", "edge_epoch_drain_1", "machine.runtime.example.test"
 	dir := t.TempDir()
+	describe, policy := startDrainEdge(t, ctx, dir, &drainTickets{path: filepath.Join(dir, "tickets.json")}, nil)
+	browsers := httptest.NewServer(policy)
+	defer browsers.Close()
+	describe["browser_url"] = "ws" + strings.TrimPrefix(browsers.URL, "http") + "/v1/browser-terminal"
+	writeDrainEdge(t, dir, describe)
+	var output bytes.Buffer
+	machine := exec.CommandContext(ctx, binary, "-test.run=^TestBrowserTerminalDrainMachine$", "-test.count=1", "-test.v")
+	machine.Env = append(os.Environ(), "PAPERBOAT_DRAIN_DIR="+dir)
+	machine.Stdout, machine.Stderr = &output, &output
+	if err := machine.Run(); err != nil {
+		t.Fatalf("machine side failed: %v\n%s", err, output.String())
+	}
+	if !strings.Contains(output.String(), "--- PASS: TestBrowserTerminalDrainMachine") {
+		t.Fatalf("the machine side did not run its check:\n%s", output.String())
+	}
+	t.Log(lastLines(output.String(), 12))
+}
+
+type drainAdmitter interface {
+	Admit(ctx context.Context, ticket, origin, host string) (control.BrowserTerminalAdmission, error)
+}
+
+// startDrainEdge starts this edge with admissions from dir; it returns what the machine must know of it and its public handler.
+func startDrainEdge(t *testing.T, ctx context.Context, dir string, tickets drainAdmitter, throttles *edgehttp.Throttles) (map[string]string, http.Handler) {
+	t.Helper()
+	const node, epoch, runtimeHost = "edge_drain", "edge_epoch_drain_1", "machine.runtime.example.test"
 	trust, err := newTestProcessCarrierServerTrust(node, epoch, "127.0.0.1", time.Now(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +84,7 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 	if err := worker.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = worker.Shutdown(context.Background()) }()
+	t.Cleanup(func() { _ = worker.Shutdown(context.Background()) })
 
 	// The carrier listener as cmd/paperboat-edge's carrier component builds it.
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{trust.Certificate}, ClientAuth: tls.RequireAnyClientCert,
@@ -73,7 +98,7 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer service.Close()
+	t.Cleanup(func() { _ = service.Close() })
 	go func() {
 		for {
 			server, err := service.Accept(ctx)
@@ -88,39 +113,28 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tickets := &drainTickets{path: filepath.Join(dir, "tickets.json")}
 	policy, err := edgehttp.New(edgehttp.Config{
 		PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes: 8192, MaxBodyBytes: 8192, Routes: edgehttp.NewPreviewCarrierRouteMatcher(routes),
-		RuntimeCarrierTransport: transport, BrowserTerminalHub: hub, BrowserTerminal: tickets,
+		RuntimeCarrierTransport: transport, BrowserTerminalHub: hub, BrowserTerminal: tickets, Throttles: throttles,
 		OnFailure: func(_ context.Context, err error) { t.Logf("edge reported: %v", err) },
 	}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
 	}
-	browsers := httptest.NewServer(policy)
-	defer browsers.Close()
+	return map[string]string{"node_id": node, "epoch": epoch, "h2": "h2://" + service.TCPAddr().String(), "h3": "h3://" + service.QUICAddr().String(),
+		"spki": trust.SPKISHA256, "chain": trust.CertificateChainPEM, "edge_host": runtimeHost, "runtime_host": runtimeHost}, policy
+}
 
-	describe, err := json.Marshal(map[string]string{"node_id": node, "epoch": epoch, "h2": "h2://" + service.TCPAddr().String(), "h3": "h3://" + service.QUICAddr().String(),
-		"spki": trust.SPKISHA256, "chain": trust.CertificateChainPEM, "browser_url": "ws" + strings.TrimPrefix(browsers.URL, "http") + "/v1/browser-terminal",
-		"edge_host": runtimeHost, "runtime_host": runtimeHost})
+func writeDrainEdge(t *testing.T, dir string, describe map[string]string) {
+	t.Helper()
+	raw, err := json.Marshal(describe)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "edge.json"), describe, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "edge.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var output bytes.Buffer
-	machine := exec.CommandContext(ctx, binary, "-test.run=^TestBrowserTerminalDrainMachine$", "-test.count=1", "-test.v")
-	machine.Env = append(os.Environ(), "PAPERBOAT_DRAIN_DIR="+dir)
-	machine.Stdout, machine.Stderr = &output, &output
-	if err := machine.Run(); err != nil {
-		t.Fatalf("machine side failed: %v\n%s", err, output.String())
-	}
-	if !strings.Contains(output.String(), "--- PASS: TestBrowserTerminalDrainMachine") {
-		t.Fatalf("the machine side did not run its check:\n%s", output.String())
-	}
-	t.Log(lastLines(output.String(), 12))
 }
 
 // drainSource is the control plane's runtime carrier admissions for this edge: whatever the machine wrote last.
