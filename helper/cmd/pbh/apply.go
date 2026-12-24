@@ -150,7 +150,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	c.BehindEdge = slices.Contains(here, installation.Node)
 	c.Storage = slices.Contains(here, installation.Storage)
 	c.OverDNS = c.TLS == containers.TLSACME && file.Get(installation.DNSProvider) != ""
-	c.Domain, c.Email = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL")
+	c.Domain, c.Email, c.Console = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL"), consoleHost(file)
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
 	}
@@ -223,6 +223,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	maps.Copy(env.secrets, certificates)
+	if env.pages, err = pageSettings(file); err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
 	if *check {
 		return checkSettings(ctx, *dir, c, env, out)
 	}
@@ -397,7 +400,7 @@ func shownSettings(file *settings.File, known containers.ServerSettingNames) []i
 	shown := []installation.ShownSetting{}
 	for _, s := range file.All() {
 		name, isFile := strings.CutSuffix(s.Name, "_FILE")
-		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken ||
+		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken || name == installation.StatusAdminToken ||
 			strings.HasSuffix(name, "_PROXY") && strings.Contains(s.Value, "@")
 		for _, prefix := range []string{installation.DNSPrefix, installation.BackupToPrefix, installation.BackupAlsoPrefix, installation.StorageToS3Prefix} {
 			hidden = hidden || strings.HasPrefix(name, prefix) && name != installation.DNSProvider

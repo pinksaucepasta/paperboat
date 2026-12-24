@@ -179,7 +179,13 @@ func runAdminMachineCode(args []string, stdout, stderr io.Writer) error {
 // otherwise a sign-in for an admin who is locked out. Whoever can run this has the server's machine, so it asks nothing.
 func runAdminLink(args []string, stdout, stderr io.Writer) error {
 	if edition.Parts != nil {
-		return errors.New("this server's admins are not accounts of its own; use admin operator-setup-token")
+		if len(args) != 0 {
+			return errors.New("this server's admins are not accounts of its own; admin link takes no option here")
+		}
+		if _, err := fmt.Fprintln(stdout, "The first admin signs in to the admin panel with this setup token:"); err != nil {
+			return err
+		}
+		return runAdminOperatorSetupToken(nil, stdout, stderr)
 	}
 	fs := flag.NewFlagSet("admin link", flag.ContinueOnError)
 	fs.SetOutput(stderr)

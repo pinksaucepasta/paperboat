@@ -175,7 +175,7 @@ PAPERBOAT_SENTRY_DSN=https://key@tracker.example.com/1
 
 ### PostHog
 
-To have the server send its product events to your PostHog:
+To have the server and the console send their product events to your PostHog:
 
 ```sh
 PAPERBOAT_POSTHOG_CAPTURE_HOST=https://posthog.example.com

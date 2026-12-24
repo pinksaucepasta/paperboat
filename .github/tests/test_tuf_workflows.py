@@ -111,6 +111,30 @@ class TUFWorkflowSignerTest(unittest.TestCase):
                     self.assertEqual(result.returncode, status)
                     self.assertIn(text, (result.stdout + result.stderr).decode())
 
+    def test_release_gates_are_off_only_by_the_prelaunch_variable(self):
+        jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+        for job, name in [("ci-gate", "The CI check of the commit"), ("rehearsal", "Already rehearsed on this commit?")]:
+            step = next(s for s in jobs[job]["steps"] if s.get("name") == name)
+            self.assertEqual(step["env"]["RELEASE_GATES"], "${{ vars.PAPERBOAT_RELEASE_GATES }}")
+            for gate in ("off", "", "Off"):
+                with self.subTest(job=job, gate=gate), tempfile.TemporaryDirectory() as temporary:
+                    for tool in ("gh", "python3"):
+                        (Path(temporary) / tool).write_text("#!/bin/sh\necho failure\n")
+                        (Path(temporary) / tool).chmod(0o755)
+                    output = Path(temporary) / "output"
+                    result = subprocess.run(["bash", "-c", step["run"]], capture_output=True, timeout=30, text=True,
+                                            env=dict(os.environ, PATH=temporary+":"+os.environ["PATH"], RELEASE_GATES=gate, GITHUB_OUTPUT=str(output),
+                                                     GITHUB_REPOSITORY="example/source", SOURCE_SHA="a"*40))
+                    if gate == "off":
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("off", output.read_text() if job == "rehearsal" else result.stdout)
+                    elif job == "ci-gate":
+                        self.assertEqual(result.returncode, 1)
+                    else:
+                        self.assertIn("state=failure", output.read_text())
+        for step in jobs["rehearsal"]["steps"][2:]:
+            self.assertIn("steps.prior.outputs.state != 'off'", step["if"])
+
     def test_release_creation_uses_source_repository_and_verified_tag(self):
         publication = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
         step = next(s for s in publication["jobs"]["release-publication"]["steps"]

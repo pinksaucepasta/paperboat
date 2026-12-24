@@ -57,6 +57,14 @@ const (
 	UpgradeSteps = "PAPERBOAT_UPGRADE_STEPS"
 	AddressURL   = "PAPERBOAT_SELFHOST_ADDRESS_URL" // answers this machine's public address; built in when missing
 	Debug        = "PAPERBOAT_DEBUG"
+
+	// The console and the admin panel; what they share with the server (its error tracker aside) they get from its settings.
+	PagesSentryDSN   = "PAPERBOAT_PAGES_SENTRY_DSN" // reports from the browser; everybody can read it
+	DocsURL          = "PAPERBOAT_DOCS_URL"
+	SupportEmail     = "PAPERBOAT_SUPPORT_EMAIL"
+	StatusURL        = "PAPERBOAT_STATUS_URL"         // the status page
+	StatusAdminToken = "PAPERBOAT_STATUS_ADMIN_TOKEN" // with which the admin panel writes on it
+	StripeDashboard  = "PAPERBOAT_STRIPE_DASHBOARD_URL"
 )
 
 // Prefixes of settings whose fields depend on another setting: the DNS company, the place of the backups (a second one is
@@ -74,6 +82,7 @@ var settings = map[string]bool{
 	BackupSchedule: true, BackupAnySecond: true, BackupKeepDays: true, DatabaseClients: true,
 	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,
 	LogMaxSize: true, LogKeepFree: true, UpgradeHold: true, UpgradeSteps: true, AddressURL: true, Debug: true,
+	PagesSentryDSN: true, DocsURL: true, SupportEmail: true, StatusURL: true, StatusAdminToken: true, StripeDashboard: true,
 }
 
 // PbhReads reports whether name (without _FILE) is a setting of pbh. Any other name is the server's to know.

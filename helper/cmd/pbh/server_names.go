@@ -47,7 +47,14 @@ func openServerNames(ctx context.Context, extra map[string]string, domain, addre
 		return nil, withMessage("nobody answers for the DNS of "+domain+": check PAPERBOAT_DOMAIN, or register the domain first; nothing was changed", err)
 	}
 	return &serverNames{company: account.Company().Label, hosts: hosts, address: ip.Unmap(), list: func(ctx context.Context, name string) ([]dnsrecords.Record, error) {
-		return account.List(ctx, zone, name)
+		if name == domain || strings.HasSuffix(name, "."+domain) {
+			return account.List(ctx, zone, name)
+		}
+		other, _, err := dnsrecords.Zone(ctx, net.DefaultResolver.LookupNS, name) // the console may have a name elsewhere
+		if err != nil {
+			return nil, err
+		}
+		return account.List(ctx, other, name)
 	}}, nil
 }
 

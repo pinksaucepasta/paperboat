@@ -2,6 +2,7 @@ package servercmd
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -78,11 +79,20 @@ func TestVersionNamesTheSourceCommit(t *testing.T) {
 	}
 }
 
-func TestAdminLinkIsOnlyForAServerWithItsOwnAccounts(t *testing.T) {
+func TestAdminLinkIsTheSetupTokenWithoutOwnAccounts(t *testing.T) {
 	before := edition
 	t.Cleanup(func() { edition = before })
 	edition = app.Edition{Parts: func(app.Core) (app.Parts, error) { return app.Parts{}, nil }}
-	if err := runAdminLink(nil, &bytes.Buffer{}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "operator-setup-token") {
-		t.Fatalf("%v", err)
+	t.Setenv("PAPERBOAT_OPERATOR_EMAIL", "ops@example.test")
+	t.Setenv("PAPERBOAT_ENCRYPTION_KEY", strings.Repeat("ab", 32))
+	var link, token bytes.Buffer
+	if err := errors.Join(runAdminLink(nil, &link, &bytes.Buffer{}), runAdminOperatorSetupToken(nil, &token, &bytes.Buffer{})); err != nil {
+		t.Fatal(err)
+	}
+	if token.Len() == 0 || !strings.HasSuffix(link.String(), "setup token:\n"+token.String()) {
+		t.Errorf("%q", link.String())
+	}
+	if err := runAdminLink([]string{"-email", "a@example.test"}, &link, &link); err == nil {
+		t.Error("an option that does nothing here was accepted")
 	}
 }

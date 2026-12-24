@@ -48,6 +48,7 @@ func pbhSetting(name string) string {
 type envFileChange struct {
 	content       []byte
 	secrets       map[string]string // file name in the secrets directory -> value
+	pages         map[string][]byte // page -> its settings (containers.PageSettingsFile)
 	domain, email string            // PAPERBOAT_DOMAIN and PAPERBOAT_OPERATOR_EMAIL, which pbh's proxy needs too
 }
 
@@ -148,6 +149,11 @@ func refusedSetting(key string) error {
 }
 
 func (e envFileChange) apply(dir string) error {
+	for page, content := range e.pages {
+		if err := containers.WritePrivateFile(containers.PageSettingsFile(dir, page), content); err != nil {
+			return err
+		}
+	}
 	return containers.WritePrivateFile(containers.ServerEnvFile(dir), e.content)
 }
 
