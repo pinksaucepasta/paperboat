@@ -78,8 +78,10 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
     <ul className="flex flex-col" data-elsewhere>
       {items.map((each) => (
         <li key={each.kind} className="flex min-h-12 items-center gap-3 border-b border-divider text-sm">
-          <HoverTip label={each.reachable ? "Reachable" : "Not reachable"} content={<StatusDot online={each.reachable} bad={!each.reachable} />} />
-          <span className="shrink-0 font-medium">{elsewhereNames[each.kind]}</span>
+          <span className="flex shrink-0 items-center gap-2 font-medium">
+            {elsewhereNames[each.kind]}
+            <HoverTip label={each.reachable ? "Reachable" : "Not reachable"} content={<StatusDot online={each.reachable} bad={!each.reachable} letters="mixed" />} />
+          </span>
           <HoverTip label={each.address} className="-my-1.5 min-w-0 text-muted-foreground" content={<span className="truncate">{each.address}</span>} />
           {!each.reachable && <span className="shrink-0 text-destructive">Not reachable</span>}
           <span className="ml-auto truncate text-muted-foreground max-lg:hidden">

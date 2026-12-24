@@ -1,6 +1,7 @@
 "use client"
 
 import dynamic from "next/dynamic"
+import { HoverTip } from "@/components/hover-tip"
 import { useParams, useRouter } from "next/navigation"
 import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
@@ -93,12 +94,14 @@ export default function RegionPage() {
                     header: "Version",
                     className: "hidden w-52 lg:table-cell",
                     cell: (s) => {
-                      const { version, note, bad } = updateOf(s)
+                      const { version, note, bad, running } = updateOf(s)
+                      // One word beside the version; which version, or what happened, is in its tooltip.
+                      const word = running ? "Updating" : !bad ? "Behind" : note?.endsWith("undone") ? "Update undone" : note?.endsWith("failed") ? "Update failed" : "Too old"
                       return (
-                        <>
+                        <span className="flex items-center gap-2">
                           <span className="tabular-nums">{version || "Unknown"}</span>
-                          {note && <span className={bad ? "ml-2 text-xs text-destructive" : "ml-2 text-xs"}>{note}</span>}
-                        </>
+                          {note && <HoverTip label={note} content={<span className={bad ? "text-xs text-destructive" : "text-xs"}>{word}</span>} />}
+                        </span>
                       )
                     },
                   },
