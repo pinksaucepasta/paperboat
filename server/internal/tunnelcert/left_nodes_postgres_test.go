@@ -51,7 +51,7 @@ func TestACertificateLeavesTheNodeItsAccountStoppedUsing(t *testing.T) {
 	exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'account',$2,'shared','shared','home','192.0.2.1')`, server, owner)
 	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,server_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
  VALUES($1,$1,$2,decode(repeat(md5($1),2),'hex'),decode(repeat(md5($1||'r'),2),'hex'),'\x00','shared','tunnel','account',$3,$1,true)`, fixture.edgeID, server, owner)
-	exec(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,account_ref) VALUES($1,'account',$2,$2)`, server, fixture.accountID)
+	exec(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES($1,'account',$2)`, server, fixture.accountID)
 
 	store, err := NewSQLStore(database)
 	if err != nil {
@@ -89,12 +89,27 @@ func TestACertificateLeavesTheNodeItsAccountStoppedUsing(t *testing.T) {
 	if n := clean(); n != 0 {
 		t.Fatalf("taken off %d times while its account uses the node", n)
 	}
+	// The edge restarts, so a new process has it from its disk, and the account leaves.
+	epoch := "epoch_restarted_" + fixture.suffix
+	exec(`UPDATE paperboat.control_tunnel_nodes SET process_epoch=$2 WHERE id=$1`, fixture.edgeID, epoch)
 	exec(`DELETE FROM paperboat.selfhost_server_accounts WHERE server_id=$1`, server)
+	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()-interval '1 minute' WHERE id=$1`, fixture.edgeID)
+	if _, err := distributor.ReconcileCertificateDistributionCleanup(ctx, 100); err != nil || len(transport.revokedActions()) != 0 {
+		t.Fatalf("a node that is off was asked: %v %v", transport.revokedActions(), err)
+	}
 	if n := clean(); n != 1 {
 		t.Fatalf("taken off %d times after its account left, want once", n)
+	}
+	if asked := transport.revokedActions()[0]; asked.epoch != epoch {
+		t.Fatalf("asked process %s, want the one that runs now", asked.epoch)
 	}
 	if n := clean(); n != 1 {
 		t.Fatalf("asked the node %d times, want once", n)
 	}
 	onNode()
+	// Renewed while the node was off: the edge still has the one before on its disk.
+	exec(`UPDATE paperboat.tunnel_certificate_records SET state='superseded' WHERE id=$1`, certificate.ID)
+	if n := clean(); n != 2 {
+		t.Fatalf("taken off %d times after it was renewed, want twice", n)
+	}
 }

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # One machine, for real (tools/ci-job.sh helper, on a throwaway CI machine): this commit's pbh and core server (without
 # server/ee) are built and released to a stand-in for GitHub. The one install line fetches pbh from there, the settings file is put in
-# place, and pbh apply sets the machine up with systemd and Docker, until
-# the server answers over HTTPS. Then a changed setting, a refused one, and uninstall, which must leave nothing.
+# place, and pbh apply sets the machine up with systemd and Docker, until the server answers over HTTPS. Then a changed setting, a
+# refused one, two updates from a signed release feed (one that fails, one whose pbh is killed halfway, both without losing data), and
+# uninstall, which must leave nothing.
 set -euo pipefail
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d)
@@ -12,11 +13,11 @@ proxy=$(sed -n 's/.*echo "caddy \(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' "$roo
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 diagnose() {
-  sudo journalctl --no-pager -u paperboat-selfhost -n 80 | cut -c1-400 || true
+  sudo journalctl --no-pager -u paperboat-selfhost -u paperboat-selfhost-update -n 160 | cut -c1-400 || true
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; kill "${origin:-}" 2>/dev/null || true; docker rm -f pb-test-postgres pb-test-registry pb-test-ca >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry pb-test-ca >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   local ca=$state/server/internal-ca.crt
   sudo test -f "$ca" || ca=/etc/ssl/certs/ca-certificates.crt # with --tls acme, as every visitor
@@ -37,12 +38,21 @@ trusting() { # IMAGE NAME: the same image as NAME, trusting that authority as it
 }
 
 step "build pbh and the core server"
-(cd "$root/server" && CGO_ENABLED=0 go build -trimpath \
-  -ldflags "-X github.com/pinksaucepasta/paperboat/server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/paperboat-server" ./cmd/paperboat-server)
-printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' >"$work/Dockerfile"
+# v1 is installed; v2 has a server that does not start; v3 is good.
+v1=2026.12.24.1 v2=2026.12.24.2 v3=2026.12.24.3 shared=github.com/pinksaucepasta/paperboat/shared server=github.com/pinksaucepasta/paperboat/server
+for v in "$v1" "$v3"; do
+  mkdir -p "$work/$v"
+  (cd "$root/server" && CGO_ENABLED=0 go build -trimpath \
+    -ldflags "-X $server/internal/buildinfo.Version=$v -X $server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/$v/paperboat-server" ./cmd/paperboat-server)
+  printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' >"$work/$v/Dockerfile"
+done
+# The certificate of the registry and of the release feed, which this machine trusts.
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 -keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
+sudo cp "$work/tls.crt" /usr/local/share/ca-certificates/pb-test-one-machine.crt && sudo update-ca-certificates >/dev/null
 # A registry that asks for a login, as a private image's does; an image has a digest once a registry holds it.
 docker run --rm --entrypoint htpasswd httpd:2 -Bbn reader registry-token >"$work/htpasswd"
-docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 -v "$work/htpasswd:/htpasswd:ro" -e REGISTRY_AUTH=htpasswd \
+docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 -v "$work/htpasswd:/htpasswd:ro" -v "$work/tls.crt:/tls.crt:ro" -v "$work/tls.key:/tls.key:ro" \
+  -e REGISTRY_HTTP_TLS_CERTIFICATE=/tls.crt -e REGISTRY_HTTP_TLS_KEY=/tls.key -e REGISTRY_AUTH=htpasswd \
   -e REGISTRY_AUTH_HTPASSWD_REALM=test -e REGISTRY_AUTH_HTPASSWD_PATH=/htpasswd registry:2 >/dev/null
 registry=127.0.0.1:5000/pb-test image=$registry/server
 for role in relay edge; do
@@ -58,12 +68,17 @@ for page in console:1 console:2 admin:1; do # stand-ins: they answer like the re
   printf 'FROM %s\nCMD ["sh", "-c", "exec caddy respond --listen 127.0.0.1:$PORT page-%s"]\n' "$proxy" "$page" | docker build -q -t "$registry/$page" - >/dev/null
 done
 command -v nft >/dev/null || sudo apt-get install -y -q nftables >/dev/null
-docker build -q -t "$image:1" "$work" >/dev/null
-docker build -q -t "$image:2" --label second=image "$work" >/dev/null # another image, so another digest
-for _ in $(seq 30); do curl -fsS -u reader:registry-token -o /dev/null http://127.0.0.1:5000/v2/ && break; sleep 1; done
+docker build -q -t "$image:1" "$work/$v1" >/dev/null
+docker build -q -t "$image:2" --label second=image "$work/$v1" >/dev/null # another image, so another digest
+docker build -q -t "$image:$v3" "$work/$v3" >/dev/null
+printf 'FROM %s\nRUN mv /usr/local/bin/paperboat-server /usr/local/bin/real && printf "#!/bin/sh\\n[ \\$1 = serve ] && { echo this version does not start; exit 1; }\\nexec /usr/local/bin/real \\"\\$@\\"\\n" >/usr/local/bin/paperboat-server && chmod 755 /usr/local/bin/paperboat-server\n' "$image:$v3" |
+  docker build -q -t "$image:$v2" - >/dev/null
+for _ in $(seq 30); do curl -fsS -u reader:registry-token -o /dev/null https://127.0.0.1:5000/v2/ && break; sleep 1; done
 docker login -u reader --password-stdin 127.0.0.1:5000 <<<registry-token >/dev/null 2>&1
 docker push -q "$image:1" >/dev/null
 docker push -q "$image:2" >/dev/null
+docker push -q "$image:$v2" >/dev/null
+docker push -q "$image:$v3" >/dev/null
 docker push -q "$registry/relay:1" >/dev/null
 docker push -q "$registry/edge:1" >/dev/null
 docker push -q "$registry/console:1" >/dev/null
@@ -71,10 +86,36 @@ docker push -q "$registry/admin:1" >/dev/null
 docker push -q "$registry/caddy:1" >/dev/null
 docker logout 127.0.0.1:5000 >/dev/null
 second=$image:2@$(docker image inspect -f '{{index .RepoDigests 0}}' "$image:2" | sed 's/.*@//')
-listed() { echo "$registry/$1:1@$(docker image inspect -f '{{index .RepoDigests 0}}' "$registry/$1:1" | sed 's/.*@//')"; }
-printf '{"version":"2026.12.24.1","images":{"server":"%s","relay":"%s","edge":"%s","console":"%s","admin":"%s","caddy":"%s"}}\n' "$(listed server)" "$(listed relay)" "$(listed edge)" "$(listed console)" "$(listed admin)" "$(listed caddy)" >"$work/images.json"
-docker rmi -f "$image:1" "$image:2" >/dev/null # so pbh has to fetch them; relay and edge are public images, which need no login
-(cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=2026.12.24.1" -o "$work/pbh" ./cmd/pbh)
+listed() { echo "$registry/$1:$2@$(docker image inspect -f '{{index .RepoDigests 0}}' "$registry/$1:$2" | sed 's/.*@//')"; }
+images() { # VERSION SERVER_TAG
+  printf '{"version":"%s","images":{"server":"%s","relay":"%s","edge":"%s","console":"%s","admin":"%s","caddy":"%s"}}\n' "$1" "$(listed server "$2")" "$(listed relay 1)" "$(listed edge 1)" "$(listed console 1)" "$(listed admin 1)" "$(listed caddy 1)"
+}
+images "$v1" 1 >"$work/images.json"
+mkdir -p "$work/$v2"
+images "$v2" "$v2" >"$work/$v2/images.json"
+images "$v3" "$v3" >"$work/$v3/images.json"
+docker rmi -f "$image:1" "$image:2" "$image:$v2" "$image:$v3" >/dev/null # so pbh has to fetch them; relay and edge are public images, which need no login
+# The signed release feed: the release's own tools and checks, with a throwaway root (the e2etest build, as in tools/device-smoke/update_channel.sh).
+feed=localhost:8444 repository=example/paperboat
+export PAPERBOAT_TUF_CI=1 PAPERBOAT_GITHUB_REPOSITORY=$repository
+(cd "$root/cli" && go build -tags e2etest -ldflags "-X $shared/releaseindex.e2eDownloadHost=$feed" -o "$work/tuf" ./tools/tuf-repository)
+"$work/tuf" e2e-root -out "$work/keys"
+mkdir -p "$work/feed"
+PAPERBOAT_TUF_ONLINE_KEY=$(cat "$work/keys/online.key") && export PAPERBOAT_TUF_ONLINE_KEY
+"$work/tuf" init -repository "$work/feed/tuf" -trusted-root "$work/keys/root.json"
+pbh_of() { # VERSION OUT
+  (cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -tags e2etest -ldflags "-X main.version=$1 -X main.defaultReleaseURL=https://$feed/tuf \
+    -X $shared/releaseindex.e2eDownloadHost=$feed -X $shared/tufroot.e2eRoot=$(base64 -w0 <"$work/keys/root.json")" -o "$2" ./cmd/pbh)
+}
+release() { # VERSION: signs it as the newest release
+  local packages=$work/feed/$repository/releases/download/selfhost-$1
+  mkdir -p "$packages"
+  pbh_of "$1" "$work/$1/pbh"
+  tar -C "$work/$1" -czf "$packages/paperboat-selfhost-linux-amd64.tar.gz" pbh images.json
+  cp "$packages/paperboat-selfhost-linux-amd64.tar.gz" "$packages/paperboat-selfhost-linux-arm64.tar.gz"
+  "$work/tuf" add-selfhost -repository "$work/feed/tuf" -version "$1" -artifacts "$packages" -channel next
+}
+pbh_of "$v1" "$work/pbh"
 
 step "release it to a stand-in for GitHub"
 site=$work/site; mkdir "$site"
@@ -83,7 +124,7 @@ tar -czf "$site/paperboat-selfhost-linux-$arch.tar.gz" -C "$work" pbh images.jso
 # A throwaway key stands in for the release key: the installer is a copy that embeds its public half.
 ssh-keygen -q -t ed25519 -N '' -f "$work/signkey"
 sed "s|^allowed_signers=.*|allowed_signers='paperboat-release namespaces=\"paperboat-release\" $(cut -d' ' -f1,2 "$work/signkey.pub")'|" "$root/helper/deploy/install.sh" >"$site/selfhost"
-sh "$root/cli/tools/sign-release-assets.sh" "$site" selfhost-2026.12.24.1 "$work/signkey" "$site/selfhost"
+sh "$root/cli/tools/sign-release-assets.sh" "$site" "selfhost-$v1" "$work/signkey" "$site/selfhost"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=origin -addext subjectAltName=DNS:github.com,DNS:get.example.test -keyout "$work/origin.key" -out "$work/origin.crt" 2>/dev/null
 cat >"$work/origin.py" <<'ORIGIN'
 import http.server, ssl, sys
@@ -96,10 +137,10 @@ context.load_cert_chain(sys.argv[2] + ".crt", sys.argv[2] + ".key")
 server.socket = context.wrap_socket(server.socket, server_side=True)
 server.serve_forever()
 ORIGIN
-python3 -I "$work/origin.py" "$site" "$work/origin" >"$work/origin.log" 2>&1 & origin=$!
+python3 -I "$work/origin.py" "$site" "$work/origin" >"$work/origin.log" 2>&1 &
 printf 'connect-to = "%s:443:127.0.0.1:8443"\n' github.com get.example.test >~/.curlrc
 printf 'cacert = "%s"\n' "$work/origin.crt" >>~/.curlrc
-export PB_REPO=example/paperboat PB_VERSION=2026.12.24.1
+export PB_REPO=example/paperboat PB_VERSION=$v1
 line='curl -fsSL https://get.example.test/selfhost | sh'
 for _ in $(seq 20); do curl -fsS -o /dev/null https://get.example.test/selfhost 2>/dev/null && break; sleep 0.5; done
 install_line() { # on a machine without a terminal
@@ -223,16 +264,56 @@ pbh apply --force --server-image "$second" --console-image "$(docker image inspe
 [ "$(docker ps -qf name=console- | wc -l)" = 1 ] || fail "the previous console still runs"
 [ "$(docker ps -qf name=admin-)" = "$admin" ] || fail "a new console replaced the admin panel"
 
+step "an update that fails goes back, and nothing is lost"
+python3 - "$work" 8444 >"$work/feed.log" 2>&1 <<'PY' &
+import functools, http.server, ssl, sys
+work, port = sys.argv[1], int(sys.argv[2])
+server = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(http.server.SimpleHTTPRequestHandler, directory=work + "/feed"))
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(work + "/tls.crt", work + "/tls.key")
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
+PY
+printf 'PAPERBOAT_RELEASE_CHANNEL=next\nPAPERBOAT_UPGRADE_HOLD=5s\nPAPERBOAT_UPGRADE_STEPS=50\n' | sudo tee -a "$settings" >/dev/null
+pbh apply --force
+sql() { docker exec pb-test-postgres psql -U paperboat -d paperboat -qAt -c "$1"; }
+serves() { sudo curl -fsS --max-time 10 --cacert "$state/server/internal-ca.crt" --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/v1/server-version" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["version"])'; }
+runs() { # VERSION: the server, pbh and the image list are all of it, nothing is halfway, and what was written before is there
+  [ "$(serves)" = "$1" ] || fail "the server is $(serves), want $1"
+  pbh version | grep -qF "$1" || fail "pbh is $(pbh version), want $1"
+  sudo grep -qF "\"$1\"" /usr/local/lib/paperboat-selfhost/images.json || fail "the image list is not of $1"
+  sudo test ! -e "$state/update/previous/update.json" || fail "the update is still halfway"
+  [ "$(docker ps -qf name=server- | wc -l)" = 1 ] || fail "two servers run: $(docker ps)"
+  [ "$(sql 'SELECT count(*) FROM kept')" = 1000 ] || fail "data was lost"
+}
+sql 'CREATE TABLE kept AS SELECT generate_series(1,1000) AS n'
+runs "$v1"
+release "$v2"
+if pbh update --yes --to "$v2"; then fail "a server that does not start was accepted"; fi
+runs "$v1"
+[ "$(sql "SELECT state FROM paperboat.installation_updates WHERE version='$v2'")" = failed ] || fail "the server does not say that the update failed: $(sql 'SELECT version,state FROM paperboat.installation_updates')"
+
+step "an update whose pbh is killed halfway is finished"
+release "$v3"
+pbh update --yes --to "$v3" >"$work/update.log" 2>&1 & # it only follows the server's update
+for _ in $(seq 600); do cmp -s "$work/$v3/pbh" /usr/local/lib/paperboat-selfhost/pbh && break; sleep 0.5; done
+sudo test -e "$state/update/previous/update.json" || fail "nothing says that an update is halfway: $(cat "$work/update.log")"
+sudo systemctl kill -s KILL paperboat-selfhost-update.service paperboat-selfhost.service
+for _ in $(seq 300); do [ "$(sql "SELECT state FROM paperboat.installation_updates WHERE version='$v3'")" = "done" ] && break; sleep 2; done
+[ "$(sql "SELECT state FROM paperboat.installation_updates WHERE version='$v3'")" = "done" ] || fail "the update did not end: $(sql 'SELECT part,state,message FROM paperboat.installation_update_steps'); $(cat "$work/update.log")"
+runs "$v3"
+[ "$(page app)" = page-console:1 ] || fail "the console does not answer after the update"
+
 step "a node beside the server"
 sudo sed -i 's/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,console,admin,node/' "$settings"
-pbh apply --force --server-image "$second"
+pbh apply --force
 answers || fail "the server does not answer behind the edge"
 [ "$(page app)" = page-console:1 ] || fail "the console does not answer behind the edge"
 [ -n "$(sudo ss -Hltnp 'sport = :443' | grep paperboat-edge)" ] || fail "port 443 is not the edge's: $(sudo ss -ltnp 'sport = :443')"
 running() { docker ps -q --filter ancestor="$registry/relay:1" --filter ancestor="$registry/edge:1" | sort; }
 nodes=$(running)
 [ "$(echo "$nodes" | wc -w)" = 2 ] || fail "relay and edge do not both run"
-pbh apply --server-image "$second"
+pbh apply
 [ "$(running)" = "$nodes" ] || fail "an apply without a change replaced the node"
 
 step "an office behind one address"

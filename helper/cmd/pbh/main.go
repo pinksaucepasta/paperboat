@@ -304,6 +304,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return doctor(ctx, args[1:], out)
 	case "update-task":
 		return updateTask(ctx, args[1:], out)
+	case "update-settle":
+		return updateSettle(ctx, args[1:], out)
 	case "update-apply":
 		return updateApply(ctx, args[1:], out)
 	case "logs":
@@ -519,6 +521,10 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	ready, err := selfhost.RuntimeReady(*dir)
 	if err != nil {
 		return err
+	}
+	if ready && joiner != nil {
+		fmt.Fprintln(out, "This server is added. The console shows it, and there you choose what it runs.")
+		return nil
 	}
 	if ready {
 		fmt.Fprintln(out, "Paperboat self-host service installed; existing ownership and runtime configuration preserved.")

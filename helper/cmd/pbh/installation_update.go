@@ -86,6 +86,11 @@ func followInstallation(ctx context.Context, dir string, out io.Writer) {
 	}}
 	for ctx.Err() == nil {
 		busy := false
+		if interrupted(dir) && !f.active(ctx) {
+			if err := runApart(ctx, "update-settle", "--state-dir", dir); err != nil {
+				fmt.Fprintf(out, "an update stopped halfway and could not be settled; trying again in a minute: %s\n", err)
+			}
+		}
 		m, err := containers.LoadMachine(dir)
 		if err == nil {
 			busy, err = f.ask(ctx, m)
@@ -105,11 +110,15 @@ func followInstallation(ctx context.Context, dir string, out io.Writer) {
 
 // ask tells the server how this machine and its task are, and starts the task it gets.
 func (f *updateFollower) ask(ctx context.Context, m containers.Machine) (busy bool, err error) {
-	report := installation.UpdateReport{Version: version}
+	report := installation.UpdateReport{Version: installedVersion(f.dir)}
 	if report.Task, err = readTask(f.dir); err != nil {
 		return false, err
 	}
-	running := f.active(ctx)
+	halfway, err := readUnfinished(f.dir)
+	if err != nil {
+		return false, err
+	}
+	running := f.active(ctx) || halfway != nil
 	if t := report.Task; t != nil && t.State == installation.TaskRunning && !running {
 		// It died without a last word: this machine restarted, or it was stopped.
 		t.State, t.Detail, t.SupportReference = installation.TaskFailed, "the update stopped before it finished; pbh or the machine restarted", supportref.New()
@@ -151,10 +160,16 @@ func (f *updateFollower) ask(ctx context.Context, m containers.Machine) (busy bo
 }
 
 func startTask(ctx context.Context, task installation.UpdateTask) error {
-	args := []string{"--unit=" + updateUnit, "--collect", "--quiet", filepath.Join(defaultBinaries, "pbh"), "update-task", "--id", task.ID, "--kind", task.Kind, "--to", task.Version}
+	args := []string{"update-task", "--id", task.ID, "--kind", task.Kind, "--to", task.Version}
 	if task.ShortStop {
 		args = append(args, "--short-stop")
 	}
+	return runApart(ctx, args...)
+}
+
+// runApart runs a pbh command in updateUnit.
+func runApart(ctx context.Context, args ...string) error {
+	args = append([]string{"--unit=" + updateUnit, "--collect", "--quiet", filepath.Join(defaultBinaries, "pbh")}, args...)
 	if output, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
 		return errors.New(lastLine(string(output)))
 	}
@@ -200,7 +215,7 @@ func (f *updateFollower) look(ctx context.Context, busy bool) {
 	}
 	f.server.ImagesProblem = ""
 	if selfupdate.Newer(f.server.Available, version) {
-		if err := imagesOffered(bounded, feed, f.dir, f.server.Available); err != nil {
+		if err := imagesOffered(bounded, feed, f.server.Available); err != nil {
 			f.looked = time.Now().Add(roomEvery - lookEvery)
 			f.server.ImagesProblem = "The new version cannot be fetched: " + installation.Line(err.Error(), 300)
 		}
@@ -208,9 +223,9 @@ func (f *updateFollower) look(ctx context.Context, busy bool) {
 }
 
 // imagesOffered checks that the images of release target, as its signed package lists them, can be fetched by this machine.
-func imagesOffered(ctx context.Context, feed releaseFeed, dir, target string) error {
-	scratch := filepath.Join(dir, "update", "next") // not where a running update works
-	if err := os.MkdirAll(scratch, 0o700); err != nil {
+func imagesOffered(ctx context.Context, feed releaseFeed, target string) error {
+	scratch, err := os.MkdirTemp("", "paperboat-offered-") // its own: pbh update and the service may look at the same time
+	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(scratch)
@@ -289,12 +304,7 @@ func updateTask(ctx context.Context, args []string, out io.Writer) error {
 	if *id == "" || fs.NArg() != 0 || *kind != installation.TaskBackup && *kind != installation.TaskUpdate {
 		return usage("usage: pbh update-task --id ID --kind backup|update --to VERSION")
 	}
-	say := func(state, detail, reference string) {
-		fmt.Fprintf(out, "update %s: %s %s %s\n", *target, state, detail, reference)
-		if err := writeTask(*dir, installation.TaskReport{ID: *id, State: state, Detail: detail, SupportReference: reference}); err != nil {
-			fmt.Fprintf(out, "keeping what the update says failed: %s\n", err)
-		}
-	}
+	say := taskReport(*dir, *id, *target, out)
 	fail := func(err error) error { say(installation.TaskFailed, err.Error(), supportref.New()); return err }
 	if *kind == installation.TaskBackup {
 		say(installation.TaskRunning, "Making a backup.", "")
@@ -304,6 +314,11 @@ func updateTask(ctx context.Context, args []string, out io.Writer) error {
 		say(installation.TaskSucceeded, "", "")
 		return nil
 	}
+	unlock, err := beginUpdate(*dir)
+	if err != nil {
+		return fail(err)
+	}
+	defer unlock()
 	if version == *target { // a try before this one got that far
 		say(installation.TaskSucceeded, "", "")
 		return nil
@@ -321,31 +336,35 @@ func updateTask(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return fail(err)
 	}
-	steps, err := updateStepsFor(ctx, feed, *dir, *target, func(state, detail, reference string) {
-		switch state {
-		case installation.TaskSucceeded, installation.TaskRolledBack, installation.TaskFailed:
-			say(state, detail, reference)
-		default:
-			say(installation.TaskRunning, taskDoing[state], "")
-		}
-	})
-	if err != nil {
-		return fail(err)
-	}
+	u := unfinishedUpdate{To: *target, Task: *id, Args: installArgs(*dir), Limit: installReleaseTimeout}
 	if server {
 		upgrade, err := upgradeFromSettings()
 		if err != nil {
 			return fail(err)
 		}
-		install := installArgs(*dir)
+		u.Limit += upgrade.Duration()
 		if *shortStop {
-			install = append(install, "--short-stop")
-		}
-		steps.install = func(ctx context.Context, binary string) error {
-			return installRelease(ctx, binary, install, installReleaseTimeout+upgrade.Duration())
+			u.Args = append(u.Args, "--short-stop")
 		}
 	}
+	steps, err := updateStepsFor(feed, *dir, u, say)
+	if err != nil {
+		return fail(err)
+	}
 	return runUpdate(ctx, steps)
+}
+
+// taskReport keeps what a task says for the server.
+func taskReport(dir, id, target string, out io.Writer) func(state, detail, reference string) {
+	return func(state, detail, reference string) {
+		if doing, step := taskDoing[state]; step {
+			state, detail = installation.TaskRunning, doing
+		}
+		fmt.Fprintf(out, "update %s: %s %s %s\n", target, state, detail, reference)
+		if err := writeTask(dir, installation.TaskReport{ID: id, State: state, Detail: detail, SupportReference: reference}); err != nil {
+			fmt.Fprintf(out, "keeping what the update says failed: %s\n", err)
+		}
+	}
 }
 
 var taskDoing = map[string]string{"downloading": "Downloading the new version.", "verifying": "Checking its signature.", "swapping": "Installing it.", "checking": "Starting it."}
@@ -381,7 +400,7 @@ func startInstallationUpdate(ctx context.Context, dir, target string, shortStop 
 		return true, err
 	}
 	offered, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	err = imagesOffered(offered, feed, dir, target) // the server only knows about the newest version's
+	err = imagesOffered(offered, feed, target) // the server only knows about the newest version's
 	cancel()
 	if err != nil {
 		return true, withMessage("release "+target+" cannot be fetched, so nothing was changed: "+err.Error(), err)

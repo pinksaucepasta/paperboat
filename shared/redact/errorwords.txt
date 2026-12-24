@@ -94,7 +94,6 @@ account_name
 account_not_found
 account_owns_team
 account_platform
-account_ref
 account_reference
 account_sessions
 account_sessions_revoke
@@ -3395,6 +3394,7 @@ installer_url
 installer_version
 installing
 installing_service
+installline
 installlock
 installs
 installsource
@@ -5033,7 +5033,6 @@ owner_lost
 owner_machine_id
 owner_maintenance_pending
 owner_mark_ready
-owner_name
 owner_operation_failed
 owner_or_runtime_closed
 owner_pid
@@ -6476,14 +6475,12 @@ remotepath
 removal
 removal_error
 remove
-remove-data
 remove_account_ids
 remove_after_offline
 remove_at
 remove_installation
 remove_machine
 remove_people
-remove_server
 remove_unused_entries
 removed
 removed_accounts
@@ -7151,7 +7148,8 @@ selfhost_limit
 selfhost_pool_not_followed
 selfhost_port_probe_burst
 selfhost_port_probe_per_minute
-selfhost_servers_scope_kind_scope_id_slug_key
+selfhost_server_accounts
+selfhost_servers
 selfhost_topology_incompatible
 selfhost_unavailable
 selfhost_update_notice_failed

@@ -62,7 +62,7 @@ Needs root (it re-runs itself with sudo).
 Examples:
   pbh apply --check
   pbh apply
-  pbh apply --server-image registry.example.com/paperboat/server@sha256:<digest>`,
+  pbh apply --server-image registry.example.com/paperboat/server@sha256:<digest> --hold 10m`,
 	"logs": `Show the logs of the parts on this machine. Name one (` + partWords + `), or none
 for all of them, each line marked with its part. --lines (default 200, at most 10000) bounds what is read and --since
 (for example 10m) the containers' lines; the database's log is a file, so only --lines bounds it. --follow keeps

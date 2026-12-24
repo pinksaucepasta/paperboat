@@ -109,7 +109,7 @@ func (s *Service) ListScoped(ctx context.Context, actor string, scope Scope, ope
 			return nil, err
 		}
 	}
-	rows, err := s.database.SQL().QueryContext(ctx, `SELECT i.id,i.node_id,n.endpoint_host,coalesce(n.region,''),i.name,i.capability,i.scope_kind,i.scope_id,i.claim_complete,`+installationReadySQL+`,n.last_heartbeat_at,`+installationDrainSQL+` FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.state='active' AND ($1 OR (i.scope_kind<>'global' AND paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,$2))) AND(NOT $3 OR(i.scope_kind=$4 AND i.scope_id=$5)) ORDER BY i.name,i.capability,i.id LIMIT 257`, operator, actor, filtered, scope.Kind, scope.ID)
+	rows, err := s.database.SQL().QueryContext(ctx, `SELECT i.id,i.node_id,n.endpoint_host,coalesce(n.region,''),i.name,i.capability,`+installationWorkspaceSQL+`,i.claim_complete,`+installationReadySQL+`,n.last_heartbeat_at,`+installationDrainSQL+` FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id`+installationMineSQL+` WHERE `+installationListedSQL+` ORDER BY i.name,i.capability,i.id LIMIT 257`, operator, actor, filtered, scope.Kind, scope.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -350,23 +350,23 @@ func (s *Service) RemoveScoped(ctx context.Context, actor, id string, operator b
 
 const installationRemovedEvent = "server.removed"
 
-// auditServer writes what actor did to installation id, with the names, the workspace and the addresses it has now: the
+// auditServer writes what actor did in scope to installation id, with the names and the addresses it has now: the
 // rows are hard-deleted later (retention requires the removal's event).
-func auditServer(ctx context.Context, tx *sql.Tx, event, id, actor string, changes ...audit.Change) error {
-	var node, name, capability, kind, scope, host, addresses string
-	if err := tx.QueryRowContext(ctx, `SELECT i.node_id,i.name,i.capability,i.scope_kind,i.scope_id,n.endpoint_host,coalesce(to_jsonb(i.endpoint_addresses),'[]'::jsonb)::text
-FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1`, id).Scan(&node, &name, &capability, &kind, &scope, &host, &addresses); err != nil {
+func auditServer(ctx context.Context, tx *sql.Tx, event, id, actor string, scope Scope, changes ...audit.Change) error {
+	var node, name, capability, host, addresses string
+	if err := tx.QueryRowContext(ctx, `SELECT i.node_id,i.name,i.capability,n.endpoint_host,coalesce(to_jsonb(i.endpoint_addresses),'[]'::jsonb)::text
+FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1`, id).Scan(&node, &name, &capability, &host, &addresses); err != nil {
 		return err
 	}
 	actorType := audit.ActorUser
-	if kind == "global" {
+	if scope.Kind == "global" {
 		actorType = audit.ActorAdmin
 	}
 	if actor == "" { // a main machine sets up its own node
 		actorType = audit.ActorSystem
 	}
 	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: event, ResourceType: "selfhost_installation", ResourceID: id, TargetName: name, Changes: changes,
-		Metadata: map[string]any{"node_id": node, "name": name, "capability": capability, "scope_kind": kind, "scope_id": scope, "endpoint_host": host, "dns_addresses": json.RawMessage(addresses)}})
+		Metadata: map[string]any{"node_id": node, "name": name, "capability": capability, "scope_kind": scope.Kind, "scope_id": scope.ID, "endpoint_host": host, "dns_addresses": json.RawMessage(addresses)}})
 }
 
 func (s *Service) remove(ctx context.Context, id, actor string, authorizedScope Scope) (returnErr error) {
@@ -394,7 +394,7 @@ func removeTx(ctx context.Context, tx *sql.Tx, id, actor string, authorizedScope
 	}
 	// The removal is audited by id with the names it had, before anything can hard-delete the rows (retention requires
 	// this event), so history keeps who removed which node, its DNS name and the addresses withdrawn.
-	if err = auditServer(ctx, tx, installationRemovedEvent, id, actor); err != nil {
+	if err = auditServer(ctx, tx, installationRemovedEvent, id, actor, scope); err != nil {
 		return err
 	}
 	// Removing a pairing withdraws only its scope. Retire the physical node
