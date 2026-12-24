@@ -22,29 +22,40 @@ import (
 func uninstall(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 	removeData := fs.Bool("remove-data", false, "also delete protected identity, credentials and configuration")
-	confirm := fs.Bool("confirm-remove-data", false, "explicitly confirm permanent data deletion")
+	yes := fs.Bool("yes", false, "with --remove-data: delete without asking")
 	if done, err := parseFlags(fs, args, out); done {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return usage("unexpected uninstall arguments")
 	}
-	if *removeData != *confirm {
-		return usage("data deletion requires both --remove-data and --confirm-remove-data; omit both to retain state")
+	ask := *removeData && !*yes
+	if ask && confirmInput() == nil {
+		return usage("not a terminal: add --yes to delete the data without asking")
 	}
 	if !isRoot() {
 		return elevate(ctx, append([]string{"uninstall"}, args...), out)
+	}
+	if ask && !askYes(confirmInput(), out, "Delete everything Paperboat keeps on this machine (identity, keys, settings, files and the database pbh made)? This cannot be undone.") {
+		fmt.Fprintln(out, "Nothing changed.")
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, serviceCommandTimeout+45*time.Second) // the stop drains the edge
 	defer cancel()
 	return runUninstall(ctx, uninstallEnvFor(), *removeData, out)
 }
 
-// isRoot and uninstallEnvFor are what the command line wires to the real host; tests replace them.
+// isRoot, uninstallEnvFor and confirmInput are what the command line wires to the real host; tests replace them.
 var (
 	isRoot          = func() bool { return os.Geteuid() == 0 }
 	elevate         = elevated
 	uninstallEnvFor = defaultUninstallEnv
+	confirmInput    = func() io.Reader { // nil without a terminal to ask on
+		if !isTerminal(os.Stdin) {
+			return nil
+		}
+		return os.Stdin
+	}
 )
 
 // uninstallEnv is everything uninstall touches outside its own logic, so a test points it at a temp tree and fakes
@@ -82,14 +93,15 @@ func defaultUninstallEnv() uninstallEnv {
 			if _, err := containers.LoadMachine(defaultState); containers.ServerInstalled(defaultState) || databaseIsOurs() || !errors.Is(err, os.ErrNotExist) {
 				return removeMainLocal(defaultState)
 			}
-			return selfhost.RemoveLocal(defaultState)
+			return errors.Join(database.ForgetMachineKeys(), selfhost.RemoveLocal(defaultState))
 		},
 	}
 }
 
-// databaseIsOurs reports whether the settings file has pbh run the database on this machine.
+// databaseIsOurs reports whether pbh runs the database on this machine, or began to: after a restore that failed there is a
+// database and no settings file.
 func databaseIsOurs() bool {
-	return slices.Contains(strings.Split(strings.ReplaceAll(pbhSetting(installation.PartsHere), " ", ""), ","), string(installation.Database))
+	return database.Installed() || slices.Contains(strings.Split(strings.ReplaceAll(pbhSetting(installation.PartsHere), " ", ""), ","), string(installation.Database))
 }
 
 // removeMainLocal deletes what a main machine keeps: the proxy's certificates, the settings and the state directory.
@@ -104,7 +116,11 @@ func removeMainLocal(dir string) error {
 		if err := database.Uninstall(ctx, false); err != nil {
 			return err
 		}
-	} else if err := database.ForgetMachineKeys(); err != nil {
+	}
+	if err := database.ForgetMachineKeys(); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(filepath.Dir(settingsPath), restoredFiles)); err != nil {
 		return err
 	}
 	if err := os.Remove(settingsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -146,7 +162,7 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 		if err := env.removeLocal(); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, "Self-host containers, service and explicitly confirmed local data removed.")
+		fmt.Fprintln(out, "Self-host containers, service and local data removed.")
 	} else {
 		fmt.Fprintln(out, "Self-host containers and service removed; protected identity, credentials and configuration retained for reinstall.")
 	}

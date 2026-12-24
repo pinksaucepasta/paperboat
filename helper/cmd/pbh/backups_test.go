@@ -347,6 +347,19 @@ func TestARestoreThatDoesNotStartLeavesNoFiles(t *testing.T) {
 			t.Errorf("%s is left: %v", path, err)
 		}
 	}
+	other := []byte("the keys of another installation")
+	if err := os.WriteFile(made, other, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.start(t.Context(), bundle, old); err == nil {
+		t.Fatal("a file of somebody else was replaced")
+	}
+	if kept, err := os.ReadFile(made); err != nil || string(kept) != string(other) {
+		t.Errorf("the file that was there is gone: %v", err)
+	}
+	if err := os.Remove(made); err != nil {
+		t.Fatal(err)
+	}
 	works = true
 	if err := r.start(t.Context(), bundle, old); err != nil {
 		t.Fatal(err)

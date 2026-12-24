@@ -159,6 +159,6 @@ inside '! test -e /etc/systemd/system/paperboat-selfhost.service && ! test -e /u
 inside 'test -f /var/lib/paperboat-selfhost/tls.crt' || fail "uninstall removed data without confirmation"
 inside "$installer $mode_flag $endpoint" > "$work/out3" 2>&1 || fail "reinstall failed"
 [ "$before" = "$(inside 'sha256sum /var/lib/paperboat-selfhost/tls.crt')" ] || fail "reinstall did not reuse the retained identity"
-inside 'pbh uninstall --remove-data --confirm-remove-data' >/dev/null 2>&1 || fail "confirmed removal failed"
+inside 'pbh uninstall --remove-data --yes' >/dev/null 2>&1 || fail "confirmed removal failed"
 inside '! test -e /var/lib/paperboat-selfhost/tls.crt' || fail "confirmed removal kept data"
 echo "PASS $enable on $base ($arch)"

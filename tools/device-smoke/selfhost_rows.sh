@@ -18,7 +18,7 @@ SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=20 "$HOST"
 # refused unless the host answers and has no pbh and no node data: everything removed below is what these rows installed
 state=$("${SSH[@]}" 'if command -v pbh >/dev/null || sudo -n test -e /var/lib/paperboat-selfhost; then echo present; else echo absent; fi' </dev/null) || { echo "cannot check $HOST" >&2; exit 2; }
 [ "$state" = absent ] || { echo "$HOST already has pbh or node data: not touching it" >&2; exit 2; }
-cleanup() { "${SSH[@]}" 'if command -v pbh >/dev/null; then sudo -n pbh uninstall --remove-data --confirm-remove-data >/dev/null 2>&1; fi; rm -rf covf-pbq' </dev/null || echo "cleanup of $HOST failed" >&2; }
+cleanup() { "${SSH[@]}" 'if command -v pbh >/dev/null; then sudo -n pbh uninstall --remove-data --yes >/dev/null 2>&1; fi; rm -rf covf-pbq' </dev/null || echo "cleanup of $HOST failed" >&2; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 failed=0

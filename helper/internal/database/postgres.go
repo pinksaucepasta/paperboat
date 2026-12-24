@@ -31,7 +31,15 @@ const (
 	dbName    = "paperboat" // the database and its role
 	etcDir    = "/etc/postgresql/" + pgVersion + "/" + pgCluster
 	pgBin     = "/usr/lib/postgresql/" + pgVersion + "/bin"
+	// LogFile is where the cluster writes its log (Debian's pg_ctlcluster).
+	LogFile = "/var/log/postgresql/postgresql-" + pgVersion + "-" + pgCluster + ".log"
 )
+
+// Restart restarts the database pbh runs.
+func Restart(ctx context.Context) error {
+	_, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "restart")
+	return err
+}
 
 // Install puts PostgreSQL on this machine for a server on the same machine and returns its connection string. Running it
 // again returns the same one and changes nothing that is in place.
@@ -102,8 +110,8 @@ func install(ctx context.Context, out io.Writer, listen netip.Addr, name string,
 	if changed {
 		action = "restart"
 	}
-	if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, action); err != nil && !running(ctx) {
-		return "", 0, fmt.Errorf("start the database (see /var/log/postgresql/postgresql-%s-%s.log): %w", pgVersion, pgCluster, err)
+	if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, action); err != nil && !Running(ctx) {
+		return "", 0, fmt.Errorf("start the database (see %s): %w", LogFile, err)
 	}
 	password, err := ensureRole(ctx, port)
 	if err != nil {
@@ -364,7 +372,8 @@ func psql(ctx context.Context, port int, database, sql string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-func running(ctx context.Context) bool {
+// Running is whether the database pbh runs here is up.
+func Running(ctx context.Context) bool {
 	_, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "status")
 	return err == nil
 }
@@ -575,6 +584,9 @@ func judgeExisting(out string) error {
 	return nil
 }
 
+// Installed reports whether pbh made a database on this machine.
+func Installed() bool { return exists(etcDir) }
+
 // Uninstall removes what pbh made for the database. keepData stops the database and its schedule and keeps the data and
 // the backup configuration; otherwise the cluster goes too. Backups at their places and installed packages stay.
 func Uninstall(ctx context.Context, keepData bool) error {
@@ -595,7 +607,7 @@ func Uninstall(ctx context.Context, keepData bool) error {
 	}
 	port, _ := findCluster(list)
 	if keepData {
-		if port != 0 && running(ctx) {
+		if port != 0 && Running(ctx) {
 			if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "stop"); err != nil {
 				return fmt.Errorf("stop the database: %w", err)
 			}
