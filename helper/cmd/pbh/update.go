@@ -250,7 +250,7 @@ func updateStepsFor(feed releaseFeed, dir string, u unfinishedUpdate, report fun
 		if err != nil {
 			return nil, err
 		}
-		return func() error { return goBack(dir) }, keepInstallation(dir, u, files)
+		return func() error { return restorePrevious(dir) }, keepInstallation(dir, u, files)
 	}
 	steps.install = func(ctx context.Context, binary string) error { return installRelease(ctx, binary, u) }
 	steps.settled = func(succeeded bool) error {
@@ -428,26 +428,14 @@ func stageFiles(files []stagedFile) (swap func() error, err error) {
 // installArgs is the command by which a new pbh takes an existing installation over.
 func installArgs(dir string) []string {
 	if containers.ServerInstalled(dir) {
-		return []string{"apply"}
+		return []string{"apply", "--unattended"}
 	}
 	return []string{"install"}
 }
 
 // installRelease swaps in the new pbh and its image list, and lets it take the installation over.
 func installRelease(ctx context.Context, binary string, u unfinishedUpdate) error {
-	data, err := os.ReadFile(binary)
-	if err != nil {
-		return err
-	}
-	list, err := os.ReadFile(filepath.Join(filepath.Dir(binary), releaseindex.ImagesFile))
-	if err != nil {
-		return err
-	}
-	swap, err := stageFiles([]stagedFile{{filepath.Join(defaultBinaries, "pbh"), data, 0o755}, {"/usr/local/bin/pbh", data, 0o755}, {releaseImagesFile, list, 0o644}})
-	if err != nil {
-		return fmt.Errorf("%w: %w", errNotSwapped, err)
-	}
-	if err := swap(); err != nil {
+	if err := placeRelease(binary); err != nil {
 		return err
 	}
 	return takeOver(ctx, u.Args, u.Limit)
@@ -474,6 +462,23 @@ func takeOver(ctx context.Context, args []string, timeout time.Duration) error {
 		return errors.New("the service is not running after the update")
 	}
 	return nil
+}
+
+// placeRelease puts an extracted release's pbh and its image list in place of this one's: errNotSwapped when they do not fit on the disk.
+func placeRelease(binary string) error {
+	data, err := os.ReadFile(binary)
+	if err != nil {
+		return err
+	}
+	list, err := os.ReadFile(filepath.Join(filepath.Dir(binary), releaseindex.ImagesFile))
+	if err != nil {
+		return err
+	}
+	swap, err := stageFiles([]stagedFile{{filepath.Join(defaultBinaries, "pbh"), data, 0o755}, {"/usr/local/bin/pbh", data, 0o755}, {releaseImagesFile, list, 0o644}})
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNotSwapped, err)
+	}
+	return swap()
 }
 
 func lastLine(output string) string {

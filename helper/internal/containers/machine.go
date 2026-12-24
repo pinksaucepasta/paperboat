@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -199,4 +200,29 @@ func AdminLink(ctx context.Context, dir, email string, resetSecondFactor bool, o
 	cmd := exec.CommandContext(bounded, "docker", args...)
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, refusal, 2*time.Second
 	return cmd.Run()
+}
+
+// Maintenance has the server program switch maintenance or tell about it, in a container of its own: it also has to work when the
+// server or the database does not.
+func Maintenance(ctx context.Context, dir string, command []string, out, refusal io.Writer) error {
+	c, err := LoadServerConfig(dir)
+	if err != nil {
+		return err
+	}
+	bounded, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(bounded, "docker", serverArgs(dir, c, installationOwner(dir), false,
+		serverRun{command: append([]string{"maintenance"}, command...), in: LiveServerInputs(dir)})...)
+	var said, reason bytes.Buffer
+	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &said, &reason, 2*time.Second
+	err = cmd.Run()
+	for _, part := range []struct {
+		to   io.Writer
+		text string
+	}{{out, said.String()}, {refusal, reason.String()}} { // it names the command to type, which is pbh's here
+		if _, writeErr := io.WriteString(part.to, strings.ReplaceAll(part.text, "paperboat-server maintenance", "pbh maintenance")); writeErr != nil {
+			return errors.Join(err, writeErr)
+		}
+	}
+	return err
 }

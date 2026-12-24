@@ -248,9 +248,7 @@ install_pbh() {
   $elevate mv -f "$lib/pbh.new" "$lib/pbh"
   $elevate mv -f "$lib/images.json.new" "$lib/images.json"
   $elevate mv -f "$command.new" "$command"
-  # sudo and doas reset the environment: pass on the log sizes pbh install reads (empty is pbh's default).
-  $elevate env PAPERBOAT_LOG_MAX_SIZE="${PAPERBOAT_LOG_MAX_SIZE:-}" PAPERBOAT_LOG_KEEP_FREE="${PAPERBOAT_LOG_KEEP_FREE:-}" \
-    "$lib/pbh" install "$@"
+  $elevate "$lib/pbh" install "$@"
   installation_complete=true
 }
 
@@ -269,10 +267,17 @@ main() {
     (umask 077 && printf '%s\n' "$join" > "$work/join")
     set -- "$@" --join-file "$work/join"
   fi
+  # pbh takes nothing from this shell, so it gets the web proxy the same way.
+  proxy=${https_proxy:-${HTTPS_PROXY:-${http_proxy:-${HTTP_PROXY:-}}}} proxy_file=''
+  if [ -n "$proxy" ]; then
+    (umask 077 && printf '%s\n' "$proxy" > "$work/proxy")
+    proxy_file=$work/proxy
+    set -- "$@" --proxy-file "$proxy_file"
+  fi
   resolve_version
   download_and_verify
   # pbh owns the supported-host policy and asks whether the install line can still be used; refuse before privileged changes.
-  if [ -n "$join" ]; then "$work/pbh" check-host --api "$api" --join-file "$work/join" ${control_ca:+--control-ca "$control_ca"}; else "$work/pbh" check-host; fi
+  if [ -n "$join" ]; then "$work/pbh" check-host --api "$api" --join-file "$work/join" ${control_ca:+--control-ca "$control_ca"} ${proxy_file:+--proxy-file "$proxy_file"}; else "$work/pbh" check-host; fi
   ensure_docker
   install_pbh "$@"
 }

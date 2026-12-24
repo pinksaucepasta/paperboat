@@ -137,7 +137,7 @@ func capabilityNodeID(stateDir, capability string) string {
 // reportingRequirement returns the docker flag that makes a Paperboat-managed global node's relay or edge say it is not
 // ready (reporting_unconfigured) when it cannot report. It changes only the container's own /readyz and /metrics,
 // never its heartbeat, so a missing DSN cannot take a serving node away. Self-hosted nodes never get it; an operator
-// who runs global nodes without reporting sets PAPERBOAT_REPORTING_REQUIRED=0 in pbh's environment.
+// who runs global nodes without reporting sets PAPERBOAT_REPORTING_REQUIRED=0 in the settings file.
 func reportingRequirement(stateDir string) []string {
 	if os.Getenv(reporting.RequiredEnv) != "" && !reporting.Required() {
 		return nil
@@ -196,7 +196,7 @@ func localServer(stateDir, capability string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"--add-host", c.APIHost() + ":127.0.0.1"}
+	args := append([]string{"--add-host", c.APIHost() + ":127.0.0.1"}, besideServer()...)
 	if capability == "tunnel" {
 		args = append(args, "--env", edgeports.LocalHTTPSEnv+"="+localHTTPS+" "+strings.Join(c.Hosts(), " "))
 	}
@@ -221,7 +221,7 @@ func (l *Launcher) runArgs(ctx context.Context, capability, image, name string) 
 	if err != nil {
 		return nil, nil, err
 	}
-	args = append(append(args, local...), sentry...)
+	args = append(append(append(args, local...), proxyEnvironmentArgs(l.StateDir)...), sentry...)
 	args = append(args, ContainerLogging(journaldAvailable(ctx), capability).dockerArgs()...)
 	required := reportingRequirement(l.StateDir)
 	if len(required) != 0 && len(sentry) == 0 {

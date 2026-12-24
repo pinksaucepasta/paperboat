@@ -163,8 +163,8 @@ func forgetUpdate(dir string) error {
 	return os.RemoveAll(previousDir(dir))
 }
 
-// goBack puts the kept files back and restarts the service with them. Until that worked, the way back stays.
-func goBack(dir string) error {
+// restorePrevious puts the kept files back and restarts the service with them. Until that worked, the way back stays.
+func restorePrevious(dir string) error {
 	u, err := readUnfinished(dir)
 	if err != nil {
 		return err
@@ -277,7 +277,7 @@ func settleUpdate(ctx context.Context, dir string, u unfinishedUpdate, report fu
 		why = err
 	}
 	reference := supportref.New()
-	if err := goBack(dir); err != nil {
+	if err := restorePrevious(dir); err != nil {
 		report(installation.TaskFailed, fmt.Sprintf("the new version failed and restoring the previous one failed too: %v", errors.Join(why, err)), reference)
 		return errors.Join(why, err)
 	}

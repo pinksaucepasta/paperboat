@@ -195,7 +195,7 @@ func TestAFullDiskNeitherStopsTheServiceNorLeavesHalfAnUpdate(t *testing.T) {
 	steps := fakeUpdate(&record, nil, nil)
 	kept := t.TempDir()
 	steps.backup = func() (func() error, error) {
-		return func() error { return goBack(kept) }, keepInstallation(kept, unfinishedUpdate{To: "2026.12.02.1"}, []string{pbh, list, added})
+		return func() error { return restorePrevious(kept) }, keepInstallation(kept, unfinishedUpdate{To: "2026.12.02.1"}, []string{pbh, list, added})
 	}
 	steps.clean = func() { _ = os.Remove(download) }
 	stage := func() (func() error, error) {
