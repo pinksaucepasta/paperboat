@@ -1317,16 +1317,20 @@ void main() {
     testWidgets('a machine with no published ports says how to add one', (
       tester,
     ) async {
-      await pumpApp(tester, FakeCore());
+      final core = FakeCore();
+      await pumpApp(tester, core);
       await tester.tap(find.byTooltip('Actions for laptop'));
       await settle(tester);
       await tester.tap(find.text('Open in browser'));
       await settle(tester);
       expect(find.text('laptop has no published ports'), findsOneWidget);
-      expect(find.text('Publish a port to open it here.'), findsOneWidget);
-      await tester.tap(find.text('New service'));
+      expect(find.text('Services are set up in the console.'), findsOneWidget);
+      await tester.tap(find.text('Open console'));
       await settle(tester);
-      expect(find.text('New service on laptop'), findsOneWidget);
+      expect(
+        core.calls.last,
+        'browser.open https://console.example.test/machines/m2/services?workspace=personal',
+      );
     });
 
     testWidgets('the sheet offers the certificate steps', (tester) async {
