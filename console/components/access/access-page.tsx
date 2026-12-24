@@ -105,7 +105,7 @@ export function AccessPage() {
                 ? settle()
                 : setDraft({ workspace: workspace.id, base: data.version, text: next, allow })
             }
-            added={text === proposed}
+            added={text !== proposed ? undefined : allow.includes(":config_sync@") ? "config_sync" : "rules"}
             onSaved={() => {
               settle()
               // The create forms start from the workspace's default access.
