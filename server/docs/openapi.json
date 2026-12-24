@@ -53319,7 +53319,7 @@
     "/v1/operations/status/nodes": {
       "get": {
         "operationId": "get_status_nodes",
-        "summary": "Read the managed nodes and machines the status page and the operators' problems page watch",
+        "summary": "Read the managed nodes the status page checks, and the ones the server has not heard from",
         "security": [
           {
             "bearerStatusNodes": []
@@ -53327,7 +53327,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The enrolled, enabled managed nodes with an endpoint, one entry per role; every managed machine with its last usage report; and counts of work stuck on the server.",
+            "description": "The enrolled, enabled managed nodes with an endpoint, one entry per role, and the ids of the nodes whose machine has not reported for three minutes.",
             "content": {
               "application/json": {
                 "schema": {
@@ -53342,8 +53342,7 @@
                       "additionalProperties": false,
                       "required": [
                         "nodes",
-                        "machines",
-                        "counts"
+                        "quiet"
                       ],
                       "properties": {
                         "nodes": {
@@ -53392,74 +53391,10 @@
                             }
                           }
                         },
-                        "machines": {
+                        "quiet": {
                           "type": "array",
-                          "maxItems": 200,
                           "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "required": [
-                              "id",
-                              "name",
-                              "nodes",
-                              "age_seconds",
-                              "usage"
-                            ],
-                            "properties": {
-                              "id": {
-                                "type": "string"
-                              },
-                              "name": {
-                                "type": "string"
-                              },
-                              "nodes": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string"
-                                }
-                              },
-                              "age_seconds": {
-                                "type": "integer",
-                                "minimum": 0
-                              },
-                              "usage": {
-                                "type": "object",
-                                "additionalProperties": false,
-                                "properties": {
-                                  "cpu": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 100
-                                  },
-                                  "memory": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 100
-                                  },
-                                  "files": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 100
-                                  },
-                                  "disks": {
-                                    "type": "object",
-                                    "maxProperties": 8,
-                                    "additionalProperties": {
-                                      "type": "integer",
-                                      "minimum": 0,
-                                      "maximum": 100
-                                    }
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        },
-                        "counts": {
-                          "type": "object",
-                          "additionalProperties": {
-                            "type": "integer",
-                            "minimum": 0
+                            "type": "string"
                           }
                         }
                       }

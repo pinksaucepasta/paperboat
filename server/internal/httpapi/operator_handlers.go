@@ -342,8 +342,8 @@ func (w *operatorResponse) Write(b []byte) (int, error) {
 }
 
 func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
-	if opts.EdgeControlAdmin != nil && opts.Operator != nil {
-		registerStatusNodesRoute(mux, opts.StatusNodesToken, opts.EdgeControlAdmin, opts.Operator)
+	if opts.EdgeControlAdmin != nil {
+		registerStatusNodesRoute(mux, opts.StatusNodesToken, opts.EdgeControlAdmin)
 	}
 	if opts.OperatorAuth == nil {
 		return
