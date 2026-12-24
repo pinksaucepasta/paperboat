@@ -62,6 +62,7 @@ var ssoOpenRoutes = map[string]string{
 	"DELETE /v1/config-repositories/{repository_id}":      "taking a repository off one's own list",
 	"GET /v1/team-inbox/policy":                           ssoInboxOwn,
 	"PUT /v1/team-inbox/policy":                           ssoInboxOwn,
+	"GET /v1/team-inbox/manifest-grants":                  "leaves the team's requests out",
 	"GET /v1/team-inbox/requests":                         "leaves the team's requests out",
 	"POST /v1/teams":                                      "a new team of one's own",
 }
@@ -105,7 +106,7 @@ var ssoInWorkspace = map[string]bool{
 	"GET /v1/environment/scopes/{kind}/{owner_id}": true, "PUT /v1/environment/scopes/{kind}/{owner_id}": true,
 	"GET /v1/environment/scopes/{owner_kind}/{owner_id}/records": true, "PUT /v1/environment/scopes/{owner_kind}/{owner_id}/records": true,
 	"GET /v1/environment/scopes/{owner_kind}/{owner_id}/records/{record_id}": true,
-	"GET /v1/team-inbox/manifest-grants":                                     true, "POST /v1/team-inbox/files": true, // of the account's own list they leave the team's requests out
+	"POST /v1/team-inbox/files": true, // of the account's own list it leaves the team's requests out
 }
 
 // ssoWalked are walked although the start of their path is in ssoElsewhere.

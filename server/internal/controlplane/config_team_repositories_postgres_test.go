@@ -313,11 +313,11 @@ func TestTeamConfigRepositoryFromConnectingToRemoving(t *testing.T) {
 	for _, signedIn := range []string{"2 hours", "0 hours"} {
 		exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-$3::interval WHERE team_id=$1 AND account_id=$2`, team, member, signedIn)
 		version := mustAssignment(t, service, member, machine).Version
-		if _, err := assignConfigTestProjection(service, ctx, member, machine, own.ID, ConfigModePullOnly, "", version); !errors.Is(err, ErrAssignmentRepositoryRefused) {
-			t.Errorf("signed in %s ago, another repository: %v", signedIn, err)
-		}
 		if _, err := machineIssue(""); !errors.Is(err, ErrAssignmentRepositoryRefused) {
 			t.Errorf("signed in %s ago, the machine's credential for another repository: %v", signedIn, err)
+		}
+		if _, err := assignConfigTestProjection(service, ctx, member, machine, own.ID, ConfigModePullOnly, "", version); !errors.Is(err, ErrAssignmentRepositoryRefused) {
+			t.Errorf("signed in %s ago, another repository: %v", signedIn, err)
 		}
 		if signedIn == "0 hours" {
 			continue
