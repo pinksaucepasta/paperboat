@@ -35,6 +35,7 @@ type world struct {
 	keys    map[string]ed25519.PrivateKey
 	version map[string]string // what each machine's pbh runs
 	room    installation.Room
+	hold    time.Duration
 }
 
 func newWorld(t *testing.T) *world {
@@ -53,7 +54,7 @@ func newWorld(t *testing.T) *world {
 	if err := db.Migrate(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, now: time.Now(), keys: map[string]ed25519.PrivateKey{}, version: map[string]string{}}
+	w := &world{t: t, now: time.Now(), keys: map[string]ed25519.PrivateKey{}, version: map[string]string{}, hold: time.Minute}
 	w.s = &Service{Store: store, Audit: audit.NewWriter(store), Version: v1, Now: func() time.Time { return w.now },
 		Machines: &installed.Machines{Store: store, Now: time.Now}, Answers: func(context.Context, string) error { return nil }}
 	clean := func() {
@@ -114,7 +115,7 @@ func (w *world) ask(name string, said *installation.TaskReport) *installation.Up
 	w.t.Helper()
 	in := installation.UpdateReport{Version: w.version[name], Task: said}
 	if name == "main" {
-		in.Server = &installation.UpdateServer{Channel: "stable", Available: v2, HoldSeconds: 60, Room: w.room}
+		in.Server = &installation.UpdateServer{Channel: "stable", Available: v2, HoldSeconds: int(w.hold / time.Second), TrafficSteps: 4, Room: w.room}
 	}
 	body, _ := json.Marshal(in)
 	key := w.keys[name]
@@ -260,6 +261,24 @@ func TestAFailedServerStopsTheUpdate(t *testing.T) {
 	}
 	w.does("main", installation.TaskUpdate)
 	w.updates("upd-us-1")
+}
+
+// The server's machine works for the hold of every traffic step, however long that is, and is given up only after that.
+func TestTheServersUpdateMayTakeAllItsHolds(t *testing.T) {
+	w := newWorld(t)
+	w.hold = 23 * time.Hour
+	w.ask("main", nil)
+	w.start("upd_test_long_1")
+	w.does("main", installation.TaskBackup)
+	if task := w.ask("main", nil); task == nil || task.Kind != installation.TaskUpdate {
+		t.Fatalf("the server's task: %+v", task)
+	}
+	w.now = w.now.Add(4*w.hold + machineTaskLimit - time.Minute)
+	w.tick()
+	w.shows("running; Backup updated " + v1 + "; Server running " + v1 + "; us waiting " + v1 + "; eu waiting " + v1 + "; Console waiting " + v1)
+	w.now = w.now.Add(2 * time.Minute)
+	w.tick()
+	w.shows("failed; Backup updated " + v1 + "; Server failed " + v1 + "; us waiting " + v1 + "; eu waiting " + v1 + "; Console waiting " + v1)
 }
 
 func TestARegionGoesBackAsAWhole(t *testing.T) {

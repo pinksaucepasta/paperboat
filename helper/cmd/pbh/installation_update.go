@@ -182,7 +182,7 @@ func (f *updateFollower) look(ctx context.Context, busy bool) {
 	if err != nil {
 		upgrade = containers.DefaultUpgrade
 	}
-	f.server.HoldSeconds = int(upgrade.Hold / time.Second)
+	f.server.HoldSeconds, f.server.TrafficSteps = int(upgrade.Hold/time.Second), len(upgrade.Steps)+1
 	if f.server.Channel == "" {
 		f.server.Channel = releaseindex.ChannelStable
 	}

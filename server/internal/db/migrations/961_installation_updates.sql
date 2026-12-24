@@ -10,6 +10,7 @@ CREATE TABLE paperboat.installation_updates (
  stop_after_server boolean NOT NULL,
  only_region text NOT NULL DEFAULT '', -- when set, only this region runs now
  hold_seconds integer NOT NULL CHECK (hold_seconds BETWEEN 1 AND 86400),
+ traffic_steps integer NOT NULL CHECK (traffic_steps BETWEEN 1 AND 11), -- the new server is watched for the hold in each
  started_at timestamptz NOT NULL,
  finished_at timestamptz
 );
