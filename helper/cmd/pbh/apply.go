@@ -67,7 +67,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	unattended := fs.Bool("unattended", false, "nobody reads what this prints: show no key and no password (updates)")
 	restoring := fs.Bool("restoring", false, "only start the server and see that it is ready; pbh restore uses it before it goes on with a restored database")
 	images := containers.ServerImages{}
-	fs.StringVar(&images.Server, "server-image", "", "server container image (default: the one this pbh release lists)")
+	fs.StringVar(&images.Server, "server-image", "", "server container image, NAME@sha256:DIGEST or a local image ID (default: the one this pbh release lists)")
 	fs.StringVar(&images.Proxy, "proxy-image", "", "Caddy container image (default: the one this pbh release lists)")
 	fs.StringVar(&images.Console, "console-image", "", "console container image (default: the one this pbh release lists)")
 	fs.StringVar(&images.Admin, "admin-image", "", "admin panel container image (default: the one this pbh release lists)")

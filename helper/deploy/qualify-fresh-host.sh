@@ -50,6 +50,9 @@ unused=example.test/unused@sha256:$(printf '%064d' 0)
 export PAPERBOAT_SELFHOST_IMAGES="relay $PAPERBOAT_SELFHOST_RELAY_IMAGE
 edge $PAPERBOAT_SELFHOST_EDGE_IMAGE
 server $unused
+server-ee $unused
+console $unused
+admin $unused
 caddy $unused"
 export PAPERBOAT_SELFHOST_RELEASE_URL=${PAPERBOAT_SELFHOST_RELEASE_URL:-https://releases.example.test/tuf}
 version=2026.01.01.1
