@@ -29,7 +29,7 @@ func TestACertificateLeavesTheNodeItsAccountStoppedUsing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	if err := db.Migrate(ctx, database); err != nil {
+	if err := db.Migrate(context.Background(), database); err != nil {
 		t.Fatal(err)
 	}
 	fixture := sqlCertificateFixture{suffix: strconv.FormatInt(time.Now().UnixNano(), 10)}

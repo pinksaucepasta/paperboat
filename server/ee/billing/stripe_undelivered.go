@@ -67,5 +67,5 @@ func (s *WorkspaceService) FetchUndelivered(ctx context.Context) error {
 			break
 		}
 	}
-	return failures
+	return errors.Join(failures, ctx.Err()) // cut short, the rest is still to come: not caught up
 }
