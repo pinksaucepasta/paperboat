@@ -21,7 +21,7 @@ const api = createServer(async (req, res) => {
   }
   if (req.method === "OPTIONS") return (res.writeHead(204, { ...cors, "access-control-allow-methods": "POST" }), res.end())
   if (req.url === "/v1/client-configuration")
-    return send(200, { data: { console_url: "https://console.example.test", installer_base_url: "https://install.example.test", local_access_base_domain: "local.example.test", ssh_endings: ["ssh.example.test", "local.example.test"], tunnel_base_domain: "tunnel.example.test", support_email: mailbox } })
+    return send(200, { data: { console_url: "https://console.example.test", installer_base_url: "https://install.test", local_access_base_domain: "local.example.test", ssh_endings: ["ssh.example.test", "local.example.test"], tunnel_base_domain: "t.test", support_email: mailbox } })
   if (req.url === "/v1/abuse-reports" && req.method === "POST") {
     let raw = ""
     for await (const chunk of req) raw += chunk
