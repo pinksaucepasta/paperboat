@@ -82,7 +82,8 @@ const DefaultReportingOn = true
 
 // ReportingChoice says whether automatic reporting is on and where that choice came from:
 // "env" (PB_TELEMETRY, or its older alias PB_SENTRY_ENABLED), "config" (pb config set telemetry),
-// "default", or "unavailable" (this build has no reporting address: dev and test builds).
+// "default", "other_server" (off by default: this pb is used with a server that is not ours, unless PB_SENTRY_DSN names
+// an address of the person's own), or "unavailable" (this build has no reporting address: dev and test builds).
 // An unrecognised env value turns it off.
 func ReportingChoice() (on bool, source string) { return reportingChoice(buildinfo.DefaultSentryDSN) }
 
@@ -115,12 +116,33 @@ func reportingChoice(buildDSN string) (on bool, source string) {
 	if buildDSN == "" {
 		return false, "unavailable"
 	}
+	if os.Getenv("PB_SENTRY_DSN") == "" && otherServer() {
+		return false, "other_server"
+	}
 	return DefaultReportingOn, "default"
+}
+
+// otherServer is whether the configured server is not the build's own. Without a readable config none is configured yet.
+func otherServer() bool {
+	cfg, err := config.Load("")
+	return err == nil && cfg.ServerURL != "" && origin(cfg.ServerURL) != origin(buildinfo.DefaultServerURL)
+}
+
+func origin(address string) string {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil {
+		return ""
+	}
+	port := u.Port()
+	if port == "" && u.Scheme == "https" {
+		port = "443"
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Hostname()) + ":" + port
 }
 
 func FromEnvironment() *Reporter {
 	enabled, source := ReportingChoice()
-	if !enabled && source != "config" { // off by pb config set telemetry: built gated, so `telemetry on` works without a restart
+	if !enabled && source != "config" && source != "other_server" { // these two change while pb runs: built gated, so reports start without a restart
 		return &Reporter{}
 	}
 	logs, logsOK := signalFlag("PB_SENTRY_LOGS_ENABLED", true)

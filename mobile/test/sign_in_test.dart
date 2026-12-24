@@ -384,6 +384,7 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('server.set https://pb.example.test'));
     expect(find.text('Server: https://pb.example.test'), findsOneWidget);
+    expect(core.errorReports, isFalse); // by default only with our own
 
     await tester.tap(find.text('Change server'));
     await settle(tester);
@@ -393,5 +394,6 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('server.set '));
     expect(find.textContaining('Server:'), findsNothing);
+    expect(core.errorReports, isTrue);
   });
 }

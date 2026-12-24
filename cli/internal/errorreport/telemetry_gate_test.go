@@ -303,3 +303,63 @@ func TestSamplerIntervalIsReadWhenTheReporterIsBuilt(t *testing.T) {
 func newReporter(dsn, release string, transport sentry.Transport) *Reporter {
 	return newSignalReporter(dsn, release, transport, false, false, 0)
 }
+
+// With a server that is not the build's own nothing is sent by default; what the person chose wins, and a change of
+// server reaches a running reporter.
+func TestOnlyOurOwnServerReportsByDefault(t *testing.T) {
+	oldServer := buildinfo.DefaultServerURL
+	buildinfo.DefaultServerURL = "https://api.example.test"
+	t.Cleanup(func() { buildinfo.DefaultServerURL = oldServer })
+	choiceEnv(t)
+	use := func(server, telemetry string) {
+		t.Helper()
+		cfg, err := config.Load("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.ServerURL, cfg.Diagnostics.Telemetry = server, telemetry
+		if err := cfg.Save(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const other = "https://api.boat.example.test"
+	for _, c := range []struct {
+		name, server, setting, env, dsn string
+		on                              bool
+		source                          string
+	}{
+		{"no server yet", "", "", "", "", true, "default"},
+		{"ours", "https://api.example.test", "", "", "", true, "default"},
+		{"ours, written another way", "https://API.example.test:443/", "", "", "", true, "default"},
+		{"another", other, "", "", "", false, "other_server"},
+		{"another port", "https://api.example.test:8443", "", "", "", false, "other_server"},
+		{"another that begins like ours", "https://api.example.test.evil.test", "", "", "", false, "other_server"},
+		{"another, turned on", other, "on", "", "", true, "config"},
+		{"another, turned on by the environment", other, "", "1", "", true, "env"},
+		{"another, an address of their own", other, "", "", "https://public@own.example.test/1", true, "default"},
+		{"ours, turned off", "https://api.example.test", "off", "", "", false, "config"},
+	} {
+		use(c.server, c.setting)
+		t.Setenv("PB_TELEMETRY", c.env)
+		t.Setenv("PB_SENTRY_DSN", c.dsn)
+		if on, source := ReportingChoice(); on != c.on || source != c.source {
+			t.Errorf("%s: %t %s, want %t %s", c.name, on, source, c.on, c.source)
+		}
+	}
+	t.Setenv("PB_TELEMETRY", "")
+	t.Setenv("PB_SENTRY_DSN", "")
+	t.Setenv("PB_SENTRY_RELEASE", "test-release")
+	use(other, "")
+	reporter := FromEnvironment()
+	defer reporter.Flush(context.Background())
+	for _, step := range []struct {
+		server string
+		on     bool
+	}{{other, false}, {"", true}, {other, false}} {
+		use(step.server, "")
+		reporter.ApplyChoice()
+		if reporter.Enabled() != step.on {
+			t.Errorf("with the server %q the running reporter is on: %t", step.server, reporter.Enabled())
+		}
+	}
+}

@@ -31,9 +31,10 @@ func installBootstrapCLI(ctx context.Context, session *bootstrap.ClientSession, 
 	// credential store; this does not weaken their storage policy.
 	if !cfg.Auth.AllowFileFallback && !config.CredentialStoreAvailable() {
 		cfg.Auth.AllowFileFallback = true
-		if err := cfg.Save(); err != nil {
-			return fmt.Errorf("enable protected file credential storage: %w", err)
-		}
+	}
+	// Every later pb command, and whether error reports go out, read the server here.
+	if err := cfg.Save(); err != nil {
+		return fmt.Errorf("save the server and the credential storage: %w", err)
 	}
 	store, err := config.ProfileStoreFor(cfg)
 	if err != nil {

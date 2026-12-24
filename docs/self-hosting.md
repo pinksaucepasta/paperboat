@@ -202,6 +202,9 @@ its protocol (such as GlitchTip):
 PAPERBOAT_SENTRY_DSN=https://key@tracker.example.com/1
 ```
 
+`pb` and the phone app send no error reports to us either when they are used with your server. Someone who wants to help
+us can turn them on for a computer with `pb config set telemetry on`, or in the phone app's settings.
+
 ### PostHog
 
 To have the server and the console send their product events to your PostHog:
