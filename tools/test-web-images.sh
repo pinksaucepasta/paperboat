@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
 # The console, admin and core server images as a self-hoster gets them (the `release` CI job, tools/release-rehearsal.sh):
-# built for amd64, started, asked for their sign-in page and public settings, and stopped. Usage: tools/test-web-images.sh
+# built for amd64, started, asked for their sign-in page and public settings, and stopped. Then the core server runs with a
+# new database, its owner signs up, and every page of both apps is opened against it (tools/core-web-pages.mjs). The
+# `core-web` job of every full run; the `release` job too. Usage: tools/test-web-images.sh
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 commit=$(git -C "$repo" rev-parse HEAD)
 fail() { echo "WEB IMAGES FAILED: $*" >&2; docker logs "${name:-none}" 2>&1 | tail -40 >&2 || true; exit 1; }
 args=(--build-arg PAPERBOAT_VERSION=2026.01.01.1 --build-arg PAPERBOAT_COMMIT="$commit")
 
-docker build -q -t web-test-core "${args[@]}" --build-arg PAPERBOAT_EDITION=core -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null
+# The three builds are most of the job's time: at once.
+docker build -q -t web-test-core "${args[@]}" --build-arg PAPERBOAT_EDITION=core -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null & builds=($!)
+for app in console admin; do
+  docker build -q -t "web-test-$app" "${args[@]}" -f "$repo/$app/Dockerfile" "$repo" >/dev/null & builds+=($!)
+done
+for build in "${builds[@]}"; do wait "$build" || fail "an image does not build"; done
 grep -qw PAPERBOAT_DOMAIN <<<"$(docker run --rm web-test-core /usr/local/bin/paperboat-server settings)" || fail "the core server does not name its settings"
 docker build -q "${args[@]}" -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null 2>&1 && fail "a server image was built without an edition"
 
 for app in console admin; do
   name=web-test-$app
   port=$([ $app = console ] && echo 3100 || echo 3200)
-  docker build -q -t "$name" "${args[@]}" -f "$repo/$app/Dockerfile" "$repo" >/dev/null || fail "$app does not build"
   [ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$name")" = "$commit" ] || fail "$app has no revision label"
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" -p 127.0.0.1::$port \
@@ -46,4 +52,38 @@ for app in console admin; do
   docker rm "$name" >/dev/null
 done
 rm -f config.headers
+
+# The core server on a new database, both apps in front of it, on this machine's own ports.
+cleanup() { docker rm -f web-test-db web-test-server web-test-console web-test-admin >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+cleanup
+docker run -d --name web-test-db -p 127.0.0.1:5442:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=core postgres:17 >/dev/null
+name=web-test-db
+for _ in $(seq 60); do docker exec web-test-db pg_isready -h 127.0.0.1 -U postgres -d core -q 2>/dev/null && break; sleep 1; done
+console=http://localhost:3100 admin=http://localhost:3200
+server=(--network host --tmpfs /state:mode=1777 -e PAPERBOAT_STATE_DIRECTORY=/state -e PAPERBOAT_ENV=development
+  -e "PAPERBOAT_DATABASE_DSN=postgres://postgres:postgres@127.0.0.1:5442/core?sslmode=disable"
+  -e PAPERBOAT_PUBLIC_BASE_URL=http://localhost:8080 -e PAPERBOAT_BROWSER_LOGIN_ORIGIN=$console -e PAPERBOAT_ADMIN_ORIGIN=$admin
+  -e PAPERBOAT_OPERATOR_EMAIL=owner@example.test)
+name=web-test-server
+docker run -d --name web-test-server "${server[@]}" web-test-core sh -c 'paperboat-server migrate && exec paperboat-server serve' >/dev/null
+for _ in $(seq 90); do curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/healthz 2>/dev/null && break; sleep 1; done
+curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/readyz || fail "the core server does not answer /readyz"
+docker run -d --name web-test-console --network host -e PORT=3100 -e PAPERBOAT_SERVER_URL=http://127.0.0.1:8080 \
+  -e WORKOS_REDIRECT_URI=$console/auth/callback web-test-console >/dev/null
+docker run -d --name web-test-admin --network host -e PORT=3200 -e ADMIN_PAPERBOAT_SERVER_URL=http://127.0.0.1:8080 \
+  -e ADMIN_ORIGIN=$admin web-test-admin >/dev/null
+for url in $console/runtime-config.js $admin/runtime-config.js; do
+  for _ in $(seq 60); do curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null && break; sleep 1; done
+done
+link=$(docker exec web-test-server paperboat-server admin link | head -n1) || fail "no admin link"
+if [ -z "${PW_MODULE:-}" ]; then
+  npm install --silent --prefix /tmp/pw playwright-core@1.65.1
+  node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium >/tmp/pw-install.log 2>&1 || tail -n 20 /tmp/pw-install.log
+  export PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs
+fi
+if ! LINK=$link CONSOLE=$console ADMIN=$admin timeout 600 node "$repo/tools/core-web-pages.mjs"; then
+  docker logs web-test-console 2>&1 | tail -20 >&2
+  fail "a page of the console or the admin panel does not open cleanly against the core server"
+fi
 echo "WEB IMAGES PASSED"

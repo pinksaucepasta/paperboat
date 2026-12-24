@@ -85,6 +85,9 @@ PACKAGE_KEYS = {
     "edge": ((Build("cli", ("./cmd/browserterminal-wasm",), AMD64, test=True, cgo="1"),), (), ("cli",)),
     # console/scripts/build-terminal-wasm.sh:13 and build-environment-vault-wasm.sh:39
     "console": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),), (), None),
+    # tools/test-web-images.sh: the console image builds its WASM, the core image the server
+    "core-web": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
+                  Build("server", ("./cmd/paperboat-server",), AMD64)), (), None),
     # mobile.yml: the Go core's vet and tests (go: ./mobile; pages: ./internal/splitdns) and gomobile bind (mobile/tool/build-core.sh:24)
     "mobile": ((Build("cli", ("./mobile", "./internal/splitdns"), AMD64, test=True, cgo="1"),
                 Build("cli", ("./mobile",), (("android", "arm64"), ("android", "amd64")), cgo="1")), (), GO),
@@ -110,6 +113,7 @@ GROUPS = {
     "server": (("server",), ["server-lint", *shards("server", 4)]),
     "console": (("console",), ["console"]),
     "admin": (("admin",), ["admin"]),
+    "core-web": (("server", "shared", "console", "admin"), ["core-web"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
     "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), [*shards("e2e", 5), "e2e-services", "e2e-team-services", "e2e-private-udp", "e2e-scoped-token", "e2e-edge-moves", "e2e-shared-node", "e2e-core-edition"]),

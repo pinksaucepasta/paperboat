@@ -65,10 +65,6 @@ func TestE2EServe(t *testing.T) {
 	cfg.HTTP.AllowedOrigins = []string{base} // the console, as production: browser tickets are refused elsewhere
 	cfg.ReleaseBaseURL = base
 	cfg.ReleaseDirectory = os.Getenv("PAPERBOAT_E2E_RELEASE_DIR") // the upgrade matrix's P3 channel (release/tuf)
-	// Own accounts: the admin panel's address, and the keys that seal a second factor, the same on every start.
-	if coreEdition {
-		cfg.Secrets.EncryptionKey, cfg.Secrets.SessionKeys = "e2e-core-encryption-key", []string{"e2e-core-session-key"}
-	}
 	// One mint key across processes, as production keeps it: the multi stage's instances and TestE2ECore's restart
 	// (an ephemeral key per start would invalidate every grant the daemons hold).
 	if key := os.Getenv("PAPERBOAT_E2E_MINT_KEY"); key != "" {
