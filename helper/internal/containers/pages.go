@@ -153,6 +153,17 @@ func ClaimPages(ctx context.Context, dir string) error {
 	return m.save(dir)
 }
 
+// PageSettings asks the server for the settings of the pages on this machine, by their names in the settings file.
+func (m Machine) PageSettings(ctx context.Context, dir string) (map[string]string, error) {
+	var out struct {
+		Data struct {
+			Settings map[string]string `json:"settings"`
+		} `json:"data"`
+	}
+	err := m.post(ctx, dir, pagesPath, struct{}{}, &out)
+	return out.Data.Settings, err
+}
+
 // LeavePages tells the server that this machine no longer runs pages.
 func (m Machine) LeavePages(ctx context.Context, dir string, pages []installation.Part) (Machine, error) {
 	if err := m.post(ctx, dir, pagesPath, map[string][]installation.Part{"leave": pages}, &struct{}{}); err != nil {

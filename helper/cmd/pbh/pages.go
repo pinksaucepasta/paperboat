@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 
@@ -33,6 +34,23 @@ var pageSettingNames = []struct{ page, name, setting string }{
 	{"", "PAPERBOAT_DOCS_URL", installation.DocsURL},
 	{"", "PAPERBOAT_SUPPORT_EMAIL", installation.SupportEmail},
 	{"", "PAPERBOAT_STATUS_URL", installation.StatusURL},
+}
+
+// pagesFile is what the pages of a machine without the server read: the server's settings and, from this machine's own file, the one
+// secret among them, which the server does not hand out.
+func pagesFile(own *settings.File, server map[string]string) (*settings.File, error) {
+	file, err := settings.Parse("")
+	if err != nil {
+		return nil, err
+	}
+	token, err := own.Value(installation.StatusAdminToken)
+	if err != nil {
+		return nil, err
+	}
+	for name, value := range server {
+		err = errors.Join(err, file.Set(name, value))
+	}
+	return file, errors.Join(err, file.Set(installation.StatusAdminToken, token))
 }
 
 // pageSettings are the settings of the console and the admin panel, as NAME=value lines.
