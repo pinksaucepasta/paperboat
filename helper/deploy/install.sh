@@ -8,7 +8,7 @@
 # A failed install restores the previous pbh, image configuration and service.
 #
 # Usage:
-#   curl -fsSL <installer address>/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  (the console's Add server gives this line)
+#   curl -fsSL <installer address>/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  (the console's Add node gives this line)
 #   curl -fsSL <installer address>/selfhost | sh -s -- --relay|--edge|--both [pbh install options]  (nodes Paperboat runs)
 #   curl -fsSL <installer address>/selfhost | sh                                      (upgrades an existing installation)
 #
@@ -69,7 +69,7 @@ check_arguments() {
   [ "$components" -le 1 ] || usage_error "Choose only one of --relay, --edge and --both."
   [ "$components" -eq 0 ] && [ -z "$join" ] || return 0
   ! systemctl cat paperboat-selfhost.service >/dev/null 2>&1 || return 0
-  say "Copy the install line from the Paperboat console: Network, your region, Add server. It adds this server to that region."
+  say "Copy the install line from the Paperboat console: Network, your region, Add node. It adds this node to that region."
   exit 2
 }
 

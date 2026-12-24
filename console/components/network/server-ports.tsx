@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 const uses: Record<ServerPort["use"], string> = {
-  pairing: "Paperboat reaches the server",
+  pairing: "Paperboat reaches the node",
   https: "Tunnels in a browser",
   http3: "Tunnels in a browser, faster",
   http: "Sends http:// to https://",
@@ -134,8 +134,8 @@ export function ServerPortsSection({ server, manage }: { server: Server; manage:
         <div className="flex flex-col gap-2" data-closed>
           <p>
             {firewall
-              ? `This server’s own firewall (${firewall}) blocks ${names}. Run this on the server:`
-              : `This server lets ${names} in, so your cloud provider’s firewall blocks ${closed.length > 1 ? "them" : "it"}. Allow ${closed.length > 1 ? "them" : "it"} there from any address (security group or firewall rules).`}
+              ? `This node’s own firewall (${firewall}) blocks ${names}. Run this on the node:`
+              : `This node lets ${names} in, so your cloud provider’s firewall blocks ${closed.length > 1 ? "them" : "it"}. Allow ${closed.length > 1 ? "them" : "it"} there from any address (security group or firewall rules).`}
           </p>
           {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "sudo pbh install"} />}
           {closedPorts(rules).length === 0 && (

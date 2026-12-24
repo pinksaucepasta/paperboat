@@ -70,7 +70,7 @@ export function ServerPanel({
             <div className="flex items-center justify-between gap-4">
               <p className="text-muted-foreground">Takes it out of this workspace now.</p>
               <Button variant="destructive" size="lg" onClick={() => setRemoving(true)}>
-                Remove server
+                Remove node
               </Button>
             </div>
           </PanelSection>
@@ -81,7 +81,7 @@ export function ServerPanel({
         onOpenChange={setRemoving}
         title={`Remove ${server.name}?`}
         description={`${lost ? `${lost} ` : ""}It leaves this account only. pbh stays on the machine until someone runs “sudo pbh uninstall --remove-data --confirm-remove-data” there.`}
-        action="Remove server"
+        action="Remove node"
         pending="Removing…"
         confirmName={server.name}
         mutation={{

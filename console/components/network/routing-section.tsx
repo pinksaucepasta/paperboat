@@ -280,7 +280,7 @@ function ChangeServingDialog({
           </ToggleGroup>
         </Field>
         {from === "mine" && mine.data && options.length === 0 && (
-          <p className="text-sm text-muted-foreground">Add a server to one of your regions first.</p>
+          <p className="text-sm text-muted-foreground">Add a node to one of your regions first.</p>
         )}
         {from === "mine" && options.length > 0 && (
           <>

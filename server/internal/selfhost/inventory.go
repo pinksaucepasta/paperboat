@@ -130,7 +130,7 @@ func (s *Service) ListScopedInventory(ctx context.Context, actor string, scope S
 		}
 		i.TrustNotice = "Native private traffic remains end-to-end encrypted."
 		if i.Capability == "tunnel" {
-			i.TrustNotice = "Browser HTTP TLS terminates on this server; origin TLS pass-through remains origin-terminated."
+			i.TrustNotice = "Browser HTTP TLS terminates on this node; origin TLS pass-through remains origin-terminated."
 		}
 		out.Installations = append(out.Installations, i)
 		created = append(created, at)
@@ -184,7 +184,7 @@ func (s *Service) GetInstallation(ctx context.Context, actor, id string, operato
 	}
 	i.TrustNotice = "Native private traffic remains end-to-end encrypted."
 	if i.Capability == "tunnel" {
-		i.TrustNotice = "Browser HTTP TLS terminates on this server; origin TLS pass-through remains origin-terminated."
+		i.TrustNotice = "Browser HTTP TLS terminates on this node; origin TLS pass-through remains origin-terminated."
 	}
 	return i, nil
 }

@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
-const count = (servers: number) => (servers === 1 ? "1 server" : `${servers} servers`)
+const count = (servers: number) => (servers === 1 ? "1 node" : `${servers} nodes`)
 
 /**
  * Your own regions, one row each; a row opens the region, where its servers are. Paperboat's regions
@@ -57,7 +57,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
             <EmptyMedia variant="icon">
               <GlobeHemisphereWestIcon />
             </EmptyMedia>
-            <EmptyTitle>Run your own servers in a region you name</EmptyTitle>
+            <EmptyTitle>Run your own nodes in a region you name</EmptyTitle>
             <EmptyDescription>
               {manage ? "Add a node: a new machine, or the code of one that exists." : "An owner or admin of the team can add one."}
             </EmptyDescription>
@@ -76,7 +76,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
           <ListHead>
             <th>Region</th>
             <th>Status</th>
-            <th className="hidden sm:table-cell">Servers</th>
+            <th className="hidden sm:table-cell">Nodes</th>
             <th aria-label="Open" />
           </ListHead>
           <tbody className="divide-y divide-divider border-b border-divider">

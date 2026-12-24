@@ -149,7 +149,7 @@ func wantedVersion(ctx context.Context, feed releaseFeed, dir string) (string, e
 	}
 	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
-		return "", withMessage("this node is not claimed yet: add it in the console first (Network, your region, Add server), then run pbh update again", err)
+		return "", withMessage("this node is not claimed yet: add it in the console first (Network, your region, Add node), then run pbh update again", err)
 	}
 	wanted, err := node.ServerVersion(ctx)
 	if err != nil {
@@ -426,10 +426,10 @@ func managedUsage(dir string, sampler *nodemetrics.HostSampler, out io.Writer) *
 func followRun(ctx context.Context, dir string, node *containers.UpdateNode, run containers.ServerRun, roles chan<- struct{}, out io.Writer) {
 	changed, err := selfhost.SetRoles(dir, run.Tunnels, run.Relay)
 	if err != nil {
-		fmt.Fprintf(out, "changing what this server runs failed; trying again in a minute: %s\n", err)
+		fmt.Fprintf(out, "changing what this node runs failed; trying again in a minute: %s\n", err)
 	}
 	if changed {
-		fmt.Fprintf(out, "this server now runs: tunnels %s, relay %s\n", onOff(run.Tunnels), onOff(run.Relay))
+		fmt.Fprintf(out, "this node now runs: tunnels %s, relay %s\n", onOff(run.Tunnels), onOff(run.Relay))
 		select {
 		case roles <- struct{}{}:
 		default:

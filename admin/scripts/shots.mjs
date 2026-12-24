@@ -34,7 +34,7 @@ const pages = [
   ["teams", "/teams"], ["team", "/teams/team_200"], ["team-members", "/teams/team_200?tab=members"],
   ["errors", "/errors"], ["errors-tracker", "/errors?tab=tracker"], ["error", `/errors/${reference("err")}`], ["error-bundle", `/errors/${reference("bundle")}`], ["machines", "/machines"], ["machine", "/machines/host_303"],
   ["abuse", "/abuse"], ["abuse-report", "/abuse", async (p) => { await p.locator("tbody tr").first().click(); await p.getByRole("dialog").waitFor() }], ["abuse-blocked", "/abuse?tab=blocked"], ["abuse-block", "/abuse?tab=blocked", press("Block")],
-  ["regions", "/regions"], ["region", "/regions/eu"], ["region-menu", "/regions/eu", menu(0)], ["region-add-server", "/regions/eu", async (p) => { await press("Add server")(p); await p.getByLabel("City").fill("Oslo") }], ["region-remove-server", "/regions/eu", choose(1, "Remove server")],
+  ["regions", "/regions"], ["region", "/regions/eu"], ["region-menu", "/regions/eu", menu(0)], ["region-add-server", "/regions/eu", async (p) => { await press("Add node")(p); await p.getByLabel("City").fill("Oslo") }], ["region-remove-server", "/regions/eu", choose(1, "Remove node")],
   ["releases", "/releases"], ["announcements", "/announcements"], ["announcements-new", "/announcements", press("New announcement")],
   ["analytics", "/analytics"], ["analytics-console", "/analytics?tab=console"],
   ["audit", "/audit"], ["audit-event", "/audit", async (p) => { await p.locator("tbody tr").first().click(); await p.getByRole("dialog").waitFor() }],

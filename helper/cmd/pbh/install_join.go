@@ -72,7 +72,7 @@ func joinError(err error) error {
 		return commandError(refused.Message)
 	}
 	if err != nil {
-		return withMessage("could not ask Paperboat about this install line; check this server's network and run the line again", err)
+		return withMessage("could not ask Paperboat about this install line; check this node's network and run the line again", err)
 	}
 	return nil
 }
@@ -84,7 +84,7 @@ func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSe
 	chosen := false
 	fs.Visit(func(f *flag.Flag) { chosen = chosen || f.Name == "relay" || f.Name == "edge" || f.Name == "both" })
 	if chosen {
-		return usage("this install line takes no --relay, --edge or --both: choose what the server runs in the console")
+		return usage("this install line takes no --relay, --edge or --both: choose what the node runs in the console")
 	}
 	added, err := selfhost.RuntimeReady(dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -121,7 +121,7 @@ func completeJoin(ctx context.Context, add func(ctx context.Context, address, co
 	if err != nil && !errors.Is(err, selfhost.ErrClaimed) {
 		return err
 	}
-	fmt.Fprintln(out, "Adding this server to Paperboat.")
+	fmt.Fprintln(out, "Adding this node to Paperboat.")
 	said := ""
 	for {
 		if err == nil {

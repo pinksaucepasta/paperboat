@@ -328,7 +328,7 @@ try {
     expect(out.length === 2 && out.every((w) => w.path.endsWith("/drain-move")), "not both jobs of the server")
     await gone()
     await row("eu-helsinki-1").getByText("Running").waitFor({ state: "detached" })
-    await inMenu("eu-helsinki-1", "Remove server")
+    await inMenu("eu-helsinki-1", "Remove node")
     const removed = await confirm("Remove", { reason: REASON, name: "eu-helsinki-1" })
     expect(removed.some((w) => w.path.endsWith("/retire")) && removed.some((w) => w.method === "DELETE"), "something of the server stays")
   })

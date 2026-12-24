@@ -16,7 +16,7 @@ import (
 )
 
 // ErrUpdateRunning means the node is already updating; one request at a time.
-var ErrUpdateRunning = errors.New("this server is already updating; wait for it to finish")
+var ErrUpdateRunning = errors.New("this node is already updating; wait for it to finish")
 
 // ErrUpdateNotRunning means a report for a request that is finished, replaced or another node's.
 var ErrUpdateNotRunning = errors.New("this update is not running on this node")

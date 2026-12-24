@@ -126,7 +126,7 @@ func (s *Service) ListScoped(ctx context.Context, actor string, scope Scope, ope
 		}
 		i.TrustNotice = "Native private traffic remains end-to-end encrypted."
 		if i.Capability == "tunnel" {
-			i.TrustNotice = "Browser HTTP TLS terminates on this server; origin TLS pass-through remains origin-terminated."
+			i.TrustNotice = "Browser HTTP TLS terminates on this node; origin TLS pass-through remains origin-terminated."
 		}
 		out = append(out, i)
 	}

@@ -77,10 +77,10 @@ const regionPart = (r: Schemas["OperatorRegion"]): Part => ({
   ...(!r.enabled
     ? { state: "Off", tone: "later" }
     : r.servers === 0
-      ? { state: "No servers", tone: "today" }
+      ? { state: "No nodes", tone: "today" }
       : r.down > 0
         ? { state: `${r.down} of ${r.servers} not answering`, tone: r.down === r.servers ? "now" : "today" }
-        : { state: count(r.servers, "server running", "servers running"), tone: "ok" }),
+        : { state: count(r.servers, "node running", "nodes running"), tone: "ok" }),
 })
 
 type MainServers = Data<"/v1/admin/main-servers">

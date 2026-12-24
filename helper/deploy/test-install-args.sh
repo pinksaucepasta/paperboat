@@ -17,8 +17,8 @@ run() { PATH="$tmp/bin:$PATH" setsid sh "$installer" "$@" < /dev/null 2>&1; } # 
 out=$(run --relay --edge) && fail "two component flags were accepted"
 grep -q 'only one of' <<< "$out" || fail "two flags error: $out"
 
-out=$(run) && fail "a new server without an install line did not fail"
-grep -q 'Add server' <<< "$out" || fail "no word about where the install line is: $out"
+out=$(run) && fail "a new node without an install line did not fail"
+grep -q 'Add node' <<< "$out" || fail "no word about where the install line is: $out"
 ! grep -q STUB <<< "$out" || fail "installer went on without an install line"
 out=$(installed=1 run || true)
 grep -q 'STUB curl' <<< "$out" || fail "an upgrade asked for an install line: $out"

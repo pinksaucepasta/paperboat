@@ -84,7 +84,7 @@ func nodeComponentContainers(dir, component string) (map[string]string, error) {
 		}
 	}
 	if len(found) == 0 && component == "" {
-		return nil, commandError("this server runs neither the relay nor the edge: both are turned off in the console")
+		return nil, commandError("this node runs neither the relay nor the edge: both are turned off in the console")
 	}
 	if len(found) == 0 {
 		return nil, commandError("this installation does not run the " + component + "; it runs " + installationMode(config))
@@ -126,7 +126,7 @@ func withMessage(message string, err error) error {
 // runs only its claim server, and the relay and edge start after it is claimed.
 func requireContainer(ctx context.Context, component, container string) error {
 	if err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.Id}}", container).Run(); err != nil {
-		return withMessage("the "+component+" is not running yet: add this server in the console first (Network, your region, Add server), and see there what it runs", err)
+		return withMessage("the "+component+" is not running yet: add this node in the console first (Network, your region, Add node), and see there what it runs", err)
 	}
 	return nil
 }
