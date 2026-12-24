@@ -40,7 +40,8 @@ export function CommandBlock({
       </code>
       <span
         className={cn(
-          "pointer-events-none absolute inset-y-0 right-0 flex items-start py-3 pr-3",
+          // The command's own type and padding: the icon sits on the middle of its first line, one or several.
+          "pointer-events-none absolute inset-y-0 right-0 flex items-start py-3 pr-3 text-xs leading-relaxed",
           // A line that scrolls sideways fades out under the button; wrapped text ends before it.
           !wrap && "rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent pl-8 group-hover/copy:from-accent",
         )}
@@ -52,7 +53,7 @@ export function CommandBlock({
             event.stopPropagation()
             copy()
           }}
-          className="pointer-events-auto rounded-sm outline-none"
+          className="pointer-events-auto flex h-[1lh] items-center rounded-sm outline-none"
         >
           <CopyIcons
             copied={copied}
