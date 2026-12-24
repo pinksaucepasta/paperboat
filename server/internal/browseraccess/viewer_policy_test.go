@@ -105,7 +105,7 @@ func TestViewerPolicyNeverWidensANativeMode(t *testing.T) {
 	}{
 		{"tunnel", "public", audiences, nil},
 		{"tunnel", "private", []string{AudienceOwner, AudienceSpecificEmails, AudienceEmailDomain}, ErrPolicyWidening},
-		{"tunnel", "team", []string{AudienceOwner}, ErrPolicyWidening},
+		{"tunnel", "team", nil, ErrPolicyWidening}, // its members' grants decide; "only its owner" is what private means
 		{"tunnel", "", nil, ErrPolicyWidening},
 	} {
 		for _, audience := range audiences {

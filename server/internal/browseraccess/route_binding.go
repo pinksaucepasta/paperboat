@@ -130,9 +130,9 @@ WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NUL
 				}
 			}
 		}
-		// A managed stable hostname is an exact route host even when an older
-		// row predates match_hostname population.
-		if class == 0 && stableEndpoint == "https://"+host {
+		// The tunnel's own address is a managed route's host whatever its match_hostname says. A route for another hostname
+		// serves only that one, as the edge does: taken for this host too, it would tie with the managed route.
+		if class == 0 && matchType == "managed" && stableEndpoint == "https://"+host {
 			class = 3
 		}
 		if class == 0 {
