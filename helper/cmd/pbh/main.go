@@ -24,6 +24,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/helper/internal/proxycert"
 	"github.com/pinksaucepasta/paperboat/helper/internal/report"
 	"github.com/pinksaucepasta/paperboat/helper/internal/selfupdate"
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
@@ -545,6 +546,10 @@ func serve(ctx context.Context, dir string, out io.Writer, observe func(context.
 		defer safego.Report()
 		reportMachine(ctx, dir, out)
 	}()
+	go func() {
+		defer safego.Report()
+		keepProxyCertificate(ctx, dir, out)
+	}()
 	server := func() error { return containers.ServeServer(ctx, dir, out) }
 	node := func() error { return serveNode(ctx, dir, out, observe) }
 	_, machine := containers.LoadMachine(dir)
@@ -575,6 +580,35 @@ func reportMachine(ctx context.Context, dir string, out io.Writer) {
 			return
 		}
 		pause(ctx, joinedPoll)
+	}
+}
+
+// keepProxyCertificate has the server make and renew the certificate of this machine's HTTPS proxy over DNS, so no port has to be
+// open to the internet. Only the server's machine has a proxy.
+func keepProxyCertificate(ctx context.Context, dir string, out io.Writer) {
+	if c, err := containers.LoadServerConfig(dir); err != nil || c.TLS != containers.TLSACME {
+		return // ServeServer says what is wrong with the configuration
+	}
+	for ctx.Err() == nil {
+		m, err := containers.LoadMachine(dir)
+		if err != nil || len(m.Parts) == 0 {
+			pause(ctx, joinedPoll)
+			continue
+		}
+		client, err := m.Client(dir, 30*time.Second)
+		if err != nil {
+			fmt.Fprintf(out, "this machine gets no certificate from %s: %s\n", m.ServerURL, err)
+			return
+		}
+		said := ""
+		_ = (&proxycert.Keeper{Dir: containers.ProxyCertificateDir(dir), Server: m.ServerURL, Client: client, MachineID: m.ID, Key: m.Key,
+			Changed: func(ctx context.Context) error { return containers.LoadProxyCertificate(ctx, dir) },
+			Failed: func(err error) {
+				if err.Error() != said { // it tries again every minute
+					said = err.Error()
+					fmt.Fprintln(out, "The HTTPS proxy's certificate:", said)
+				}
+			}}).Run(ctx)
 	}
 }
 

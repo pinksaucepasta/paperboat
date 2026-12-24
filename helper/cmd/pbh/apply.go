@@ -217,16 +217,20 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 				return withMessage("the file storage did not start: "+err.Error()+" (pbh logs storage)", err)
 			}
 		}
-		if err := installServer(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
+		machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
+		if c.TLS == containers.TLSInternal {
+			machine.controlCA = containers.ProxyCAFile(*dir)
+		}
+		join := func(ctx context.Context) error {
+			_, _, err := joinMachine(ctx, &machine, out)
+			return err
+		}
+		if err := installServer(ctx, serverInstall{dir: *dir, join: join, config: c, previous: previous, existing: existing, envFile: env,
 			upgrade: upgrade, restoring: *restoring, databaseHere: databaseIn(file), schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
 			return err
 		}
 		if err := containers.WriteShownSettings(*dir, shownSettings(file, known)); err != nil || *noService || *restoring {
 			return err
-		}
-		machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
-		if c.TLS == containers.TLSInternal {
-			machine.controlCA = containers.ProxyCAFile(*dir)
 		}
 		// The server serves: nothing after this may take it back.
 		if err := applyMachine(ctx, machine, out); err != nil {

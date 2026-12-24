@@ -119,6 +119,15 @@ func WriteShownSettings(dir string, shown []installation.ShownSetting) error {
 	return WritePrivateFile(filepath.Join(serverDataDir(dir), installation.ShownSettingsFile), data)
 }
 
+// ProxyCertificateDir holds the certificate proxycert keeps for the proxy, in ProxyCertificateFile; the proxy sees it as
+// certificateInContainer.
+func ProxyCertificateDir(dir string) string { return filepath.Join(dir, "server", "proxy-certificate") }
+
+const (
+	ProxyCertificateFile   = "proxy.pem"
+	certificateInContainer = "/srv/proxy-certificate"
+)
+
 func caddyfilePath(dir string) string { return filepath.Join(dir, "server", "Caddyfile") }
 
 // APIHost is the public name of the server's API under the base domain (the server derives the same name).
@@ -414,9 +423,11 @@ log edge_control {
 // host) for the API, forwarded to the server on loopback, and where releases are published (Hosts) for the download host,
 // whose signed release targets come straight from the published origin. Long edge streams outlive a reload, and Caddy
 // drops an idle upstream connection before the server's 60 s idle timeout does (deploy/test_proxy_keepalive.py).
+// The import is empty until LoadProxyCertificate; from then on every site has the certificate the server made over DNS, and
+// Caddy asks for none for its names.
 func caddyfile(c ServerConfig, route serverRoute) string {
 	upstream := strings.ReplaceAll(route.upstream(), "\n", "\n\t")
-	api := strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
+	api := "import " + certificateInContainer + "/*.caddy\n\t" + strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
 	global := "email " + c.Email + "\n\tadmin " + proxyAdmin
 	if c.TLS == TLSInternal {
 		// Caddy's own CA signs every site; the container has no trust store to install it into.
