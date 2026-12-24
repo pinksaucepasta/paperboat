@@ -358,9 +358,7 @@ func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, ro
 	}()
 	read := l.authority.SnapshotForHost
 	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) && !l.servedPublicly(ctx, host, read) {
-		if again, ok := l.authority.(interface {
-			RefreshForHost(context.Context, string) ([]connectorprotocol.IngressDecision, error)
-		}); ok {
+		if again, ok := l.authority.(refreshingAuthority); ok {
 			read = again.RefreshForHost // the route came before the server's decision about it: do not wait for the next regular read
 		}
 		if !takeover && !l.httpsHostname(host) {
