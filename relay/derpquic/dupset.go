@@ -340,7 +340,8 @@ func (s *Server) memberForLocked(d *dupSet, route, src key.NodePublic, msg packe
 		return ok && allowed(q) && (!question || session.peerStart == peerStart || session.peerStart == [8]byte{})
 	})
 	if holder < 0 {
-		opens := question || wireGuardInitiation(msg)
+		// An invitation to connect directly too: a worker that gets it pings the peer, which may then choose that one.
+		opens := question || wireGuardInitiation(msg) || discovery(msg)
 		q := s.peers[route]
 		for i := len(d.members) - 1; i >= 0 && (opens || !allowed(q)); i-- {
 			q = d.members[i]
