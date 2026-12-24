@@ -146,9 +146,28 @@ func TestEdgeUsageRequiresActiveNodeSignature(t *testing.T) {
 	request.Payload = envelope
 	service := NewEdgeService(store, "unused-test-credential")
 	service.SetClock(func() time.Time { return now })
+	// The key before this one ends once this one works, and not before: when the reports it signed can no longer arrive.
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_usage_verification_keys (key_id,edge_node_id,public_key,not_before,expires_at) VALUES ($1,$2,$3,$4,$5)`, keyID+"_before", "node_"+suffix, make([]byte, 32), now.Add(-240*24*time.Hour), now.Add(120*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	endOfOld := func() (end time.Time) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT expires_at FROM paperboat.control_usage_verification_keys WHERE key_id=$1`, keyID+"_before").Scan(&end); err != nil {
+			t.Fatal(err)
+		}
+		return end
+	}
+	forged := request
+	forged.Bytes++
+	if _, err := service.Usage(ctx, forged); !errors.Is(err, ErrUsageSignature) || !endOfOld().Equal(now.Add(120*24*time.Hour)) {
+		t.Fatalf("a report that was refused ended the old key at %v (%v)", endOfOld(), err)
+	}
 	receipt, err := service.Usage(ctx, request)
 	if err != nil || receipt.DeltaBytes != 25 {
 		t.Fatalf("signed usage = %#v, %v", receipt, err)
+	}
+	if end := endOfOld(); !end.Equal(now.Add(accountingauthority.DeliveryWindow)) {
+		t.Fatalf("the old key ends at %v", end)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_usage_verification_keys SET revoked_at=$2 WHERE key_id=$1`, keyID, now); err != nil {
 		t.Fatal(err)

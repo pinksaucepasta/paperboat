@@ -48,10 +48,10 @@ type children struct {
 type child struct {
 	cancel context.CancelFunc
 	done   chan struct{}
-	args   string // the runtime arguments it was started with
+	args   string // the runtime arguments and the usage key it was started with
 }
 
-// follow makes the running components the ones the installation runs now. A component whose arguments changed is restarted,
+// follow makes the running components the ones the installation runs now. A component whose arguments or usage key changed is restarted,
 // with all of them every one is. What ends has ended before anything starts: the edge and the relay take public 443 over
 // from each other.
 func (c *children) follow(ctx context.Context, dir string, all bool) error {
@@ -66,6 +66,13 @@ func (c *children) follow(ctx context.Context, dir string, all bool) error {
 	want := map[string]string{}
 	for _, componentDir := range dirs {
 		args, err := os.ReadFile(filepath.Join(componentDir, "runtime.args"))
+		if err == nil {
+			var usageKey []byte // the edge reads it once, at its start; a relay has none
+			if usageKey, err = os.ReadFile(filepath.Join(componentDir, "usage.key")); errors.Is(err, os.ErrNotExist) {
+				err = nil
+			}
+			args = append(args, usageKey...)
+		}
 		if err == nil {
 			err = c.launcher.Validate(ctx, filepath.Base(componentDir), componentDir)
 		}

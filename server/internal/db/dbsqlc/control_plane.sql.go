@@ -1092,6 +1092,23 @@ func (q *Queries) DisconnectOwnedControlConfigRepository(ctx context.Context, ar
 	return i, err
 }
 
+const endOlderControlUsageVerificationKeys = `-- name: EndOlderControlUsageVerificationKeys :exec
+UPDATE control_usage_verification_keys o SET expires_at = $1::timestamptz
+FROM control_usage_verification_keys k
+WHERE k.key_id = $2 AND o.edge_node_id = k.edge_node_id
+  AND o.revoked_at IS NULL AND o.not_before < k.not_before AND o.expires_at > $1::timestamptz
+`
+
+type EndOlderControlUsageVerificationKeysParams struct {
+	OlderUntil time.Time
+	KeyID      string
+}
+
+func (q *Queries) EndOlderControlUsageVerificationKeys(ctx context.Context, arg EndOlderControlUsageVerificationKeysParams) error {
+	_, err := q.db.Exec(ctx, endOlderControlUsageVerificationKeys, arg.OlderUntil, arg.KeyID)
+	return err
+}
+
 const ensureControlConfigLeaseAuthority = `-- name: EnsureControlConfigLeaseAuthority :one
 INSERT INTO control_config_repository_lease_authority (repository_id)
 VALUES ($1)
@@ -1363,22 +1380,36 @@ func (q *Queries) GetActiveControlHelperForEnvironment(ctx context.Context, envi
 }
 
 const getActiveControlUsageVerificationKey = `-- name: GetActiveControlUsageVerificationKey :one
-SELECT public_key FROM control_usage_verification_keys
-WHERE key_id = $1 AND edge_node_id = $2
-  AND revoked_at IS NULL AND not_before <= $3 AND expires_at > $3
+SELECT k.public_key, EXISTS (SELECT 1 FROM control_usage_verification_keys o WHERE o.edge_node_id = k.edge_node_id
+  AND o.revoked_at IS NULL AND o.not_before < k.not_before AND o.expires_at > $1::timestamptz) AS replaces
+FROM control_usage_verification_keys k
+WHERE k.key_id = $2 AND k.edge_node_id = $3
+  AND k.revoked_at IS NULL AND k.not_before <= $4 AND k.expires_at > $4
 `
 
 type GetActiveControlUsageVerificationKeyParams struct {
+	OlderUntil time.Time
 	KeyID      string
 	EdgeNodeID string
 	Now        time.Time
 }
 
-func (q *Queries) GetActiveControlUsageVerificationKey(ctx context.Context, arg GetActiveControlUsageVerificationKeyParams) ([]byte, error) {
-	row := q.db.QueryRow(ctx, getActiveControlUsageVerificationKey, arg.KeyID, arg.EdgeNodeID, arg.Now)
-	var public_key []byte
-	err := row.Scan(&public_key)
-	return public_key, err
+type GetActiveControlUsageVerificationKeyRow struct {
+	PublicKey []byte
+	Replaces  bool
+}
+
+// replaces: an older key of the node is still valid past older_until.
+func (q *Queries) GetActiveControlUsageVerificationKey(ctx context.Context, arg GetActiveControlUsageVerificationKeyParams) (GetActiveControlUsageVerificationKeyRow, error) {
+	row := q.db.QueryRow(ctx, getActiveControlUsageVerificationKey,
+		arg.OlderUntil,
+		arg.KeyID,
+		arg.EdgeNodeID,
+		arg.Now,
+	)
+	var i GetActiveControlUsageVerificationKeyRow
+	err := row.Scan(&i.PublicKey, &i.Replaces)
+	return i, err
 }
 
 const getActiveHelperRouteForEnvironment = `-- name: GetActiveHelperRouteForEnvironment :one

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -24,6 +25,9 @@ func (h *SelfhostHandlers) UpdateCheck(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Version string                 `json:"version"`
 		Usage   *nodemetrics.HostUsage `json:"usage"`
+		// The key the node signs its usage reports with, and the public key that is to replace it.
+		UsageKeyID   string `json:"usage_key_id"`
+		NextUsageKey string `json:"next_usage_key"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in) != nil {
 		writeError(w, r, 400, "invalid_request", `Send {"version": <this pbh release>}.`, nil)
@@ -37,6 +41,12 @@ func (h *SelfhostHandlers) UpdateCheck(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, r, 503, "update_check_unavailable", "The update check is unavailable; retry shortly.", err)
 		return
+	}
+	if in.UsageKeyID != "" {
+		// A renewal that fails is asked for again in a minute, months before the key ends: it never holds back an update.
+		if check.UsageKey, err = h.Service.UsageKeyCheck(r.Context(), credential, in.UsageKeyID, in.NextUsageKey); err != nil {
+			slog.Warn("usage_key_not_renewed", "key", in.UsageKeyID, "error", err)
+		}
 	}
 	// An operator's update request comes first: it is how a node below the floor gets current.
 	if check.Update == nil {

@@ -575,8 +575,7 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 		if c.Capability == "tunnel" {
 			usage, _ := publicKey(c.UsagePublicKey)
 			r.UsageKeyID = "shu_" + r.NodeID
-			_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.control_usage_verification_keys(key_id,edge_node_id,public_key,not_before,expires_at) VALUES($1,$2,$3,$4,$5)`, r.UsageKeyID, r.NodeID, []byte(usage), now.Add(-time.Minute), now.Add(365*24*time.Hour))
-			if e != nil {
+			if e = storeUsageKey(ctx, tx, r.UsageKeyID, r.NodeID, usage, now); e != nil {
 				return nil, "", e
 			}
 		}

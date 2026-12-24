@@ -68286,6 +68286,14 @@
                       }
                     },
                     "description": "The whole machine's usage in percent; sent and kept only for machines Paperboat runs."
+                  },
+                  "usage_key_id": {
+                    "type": "string",
+                    "description": "The key the node signs its usage reports with."
+                  },
+                  "next_usage_key": {
+                    "type": "string",
+                    "description": "The public key that is to replace it."
                   }
                 }
               }
@@ -68311,6 +68319,21 @@
                         },
                         "run": {
                           "$ref": "#/components/schemas/SelfhostServerRun"
+                        },
+                        "usage_key": {
+                          "type": "object",
+                          "description": "Present when the usage key is due: renew asks for a new public key, id is the name of the one that was sent.",
+                          "properties": {
+                            "renew": {
+                              "type": "boolean"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "public_key": {
+                              "type": "string"
+                            }
+                          }
                         }
                       }
                     }

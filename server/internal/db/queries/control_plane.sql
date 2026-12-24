@@ -961,9 +961,18 @@ WHERE control_tunnel_nodes.id = sqlc.arg(id) AND control_tunnel_nodes.process_ep
 RETURNING state, ready, drain_deadline, version;
 
 -- name: GetActiveControlUsageVerificationKey :one
-SELECT public_key FROM control_usage_verification_keys
-WHERE key_id = sqlc.arg(key_id) AND edge_node_id = sqlc.arg(edge_node_id)
-  AND revoked_at IS NULL AND not_before <= sqlc.arg(now) AND expires_at > sqlc.arg(now);
+-- replaces: an older key of the node is still valid past older_until.
+SELECT k.public_key, EXISTS (SELECT 1 FROM control_usage_verification_keys o WHERE o.edge_node_id = k.edge_node_id
+  AND o.revoked_at IS NULL AND o.not_before < k.not_before AND o.expires_at > sqlc.arg(older_until)::timestamptz) AS replaces
+FROM control_usage_verification_keys k
+WHERE k.key_id = sqlc.arg(key_id) AND k.edge_node_id = sqlc.arg(edge_node_id)
+  AND k.revoked_at IS NULL AND k.not_before <= sqlc.arg(now) AND k.expires_at > sqlc.arg(now);
+
+-- name: EndOlderControlUsageVerificationKeys :exec
+UPDATE control_usage_verification_keys o SET expires_at = sqlc.arg(older_until)::timestamptz
+FROM control_usage_verification_keys k
+WHERE k.key_id = sqlc.arg(key_id) AND o.edge_node_id = k.edge_node_id
+  AND o.revoked_at IS NULL AND o.not_before < k.not_before AND o.expires_at > sqlc.arg(older_until)::timestamptz;
 
 -- name: ListStaleControlTunnelNodesForUpdate :many
 SELECT id, version FROM control_tunnel_nodes

@@ -121,6 +121,8 @@ WHERE i.runtime_hash=$1 AND i.state='active' AND i.claim_complete AND (i.expires
 type NodeCheck struct {
 	Update *UpdateStatus `json:"update"`
 	Run    *ServerRun    `json:"run,omitempty"`
+	// UsageKey says that the key the node signs its usage reports with is to be renewed, or has been (UsageKeyCheck).
+	UsageKey *UsageKeyAnswer `json:"usage_key,omitempty"`
 }
 
 // UpdateCheck is a node's check-in. The usage a machine reports is kept only when

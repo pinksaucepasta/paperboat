@@ -33,16 +33,18 @@ type Config struct {
 	ControlCA          string `json:"control_ca,omitempty"`
 }
 type state struct {
-	Version         int           `json:"version"`
-	Config          Config        `json:"config"`
-	PrivateKey      string        `json:"private_key"`
-	UsagePrivateKey string        `json:"usage_private_key,omitempty"`
-	SecretHash      string        `json:"secret_hash,omitempty"`
-	ExpiresAt       int64         `json:"expires_at,omitempty"`
-	ClaimHash       string        `json:"claim_hash,omitempty"`
-	Claim           *ClaimRequest `json:"claim,omitempty"`
-	Receipt         *Receipt      `json:"receipt,omitempty"`
-	RuntimeReady    bool          `json:"runtime_ready"`
+	Version         int    `json:"version"`
+	Config          Config `json:"config"`
+	PrivateKey      string `json:"private_key"`
+	UsagePrivateKey string `json:"usage_private_key,omitempty"`
+	// NextUsagePrivateKey replaces UsagePrivateKey once the server has stored its public half (UseUsageKey).
+	NextUsagePrivateKey string        `json:"next_usage_private_key,omitempty"`
+	SecretHash          string        `json:"secret_hash,omitempty"`
+	ExpiresAt           int64         `json:"expires_at,omitempty"`
+	ClaimHash           string        `json:"claim_hash,omitempty"`
+	Claim               *ClaimRequest `json:"claim,omitempty"`
+	Receipt             *Receipt      `json:"receipt,omitempty"`
+	RuntimeReady        bool          `json:"runtime_ready"`
 	// Off are the installed capabilities its owner turned off (SetRoles): claimed, but not run.
 	Off []string `json:"off,omitempty"`
 }
