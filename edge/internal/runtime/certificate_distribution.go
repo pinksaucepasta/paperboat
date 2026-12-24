@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -224,6 +226,7 @@ func (w *CertificateDistributionWorker) apply(ctx context.Context, envelope tlsc
 	if err := w.client.Ack(ctx, envelope, status, ""); err != nil {
 		return err
 	}
+	slog.Info("certificate_step_accepted", "action", envelope.Action, "certificate_id", envelope.CertificateID, "process_epoch", w.processEpoch, "pid", os.Getpid())
 	return nil
 }
 

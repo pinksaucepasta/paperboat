@@ -1125,6 +1125,7 @@ certificate_revocation_failed
 certificate_revocations
 certificate_revoked
 certificate_state
+certificate_step_accepted
 certificate_strategy
 certificate_unreadable
 certificate_validity
