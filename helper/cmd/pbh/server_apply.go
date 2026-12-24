@@ -35,7 +35,8 @@ type serverInstall struct {
 	certificates bool // only until the names have their first certificates: the node comes after this (installServer)
 	databaseHere bool // pbh runs the database, on this machine
 	// join makes this machine known to the server that runs now: only then does it get its names and certificate.
-	join func(context.Context) error
+	join         func(context.Context) error
+	makesRecords bool // the server makes the records of its names itself, after join
 }
 
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
@@ -132,7 +133,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return commandError("the log size setting is invalid: " + err.Error() + "; fix it in the settings file and run pbh apply again")
 	}
 	if !in.existing {
-		if err := hostCheck(*c, c.TLS == containers.TLSACME && !in.restoring); err != nil {
+		if err := hostCheck(*c, c.TLS == containers.TLSACME && !in.restoring && !in.makesRecords); err != nil {
 			return err
 		}
 	}
@@ -281,7 +282,7 @@ func registryLogin(file *settings.File) (*containers.RegistryLogin, error) {
 }
 
 // checkServerHost runs before a first install changes anything: the ports Caddy and the server bind are free, and
-// the API name resolves (Let's Encrypt reaches this host through it).
+// the API name resolves (Let's Encrypt reaches this host through it), unless the server makes that record itself.
 func checkServerHost(c containers.ServerConfig, public bool) error {
 	addresses := []string{":80", ":443", "127.0.0.1:8080", "127.0.0.1:8081"} // 8081: an upgrade's new server
 	if c.BehindEdge {                                                        // the edge's own ports are checked with the node
