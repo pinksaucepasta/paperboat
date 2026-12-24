@@ -128,6 +128,23 @@ describe("loading", () => {
     expect(screenRows(swapped!)).toBe("one\ntwo\nthree four")
   })
 
+  test("stops asking a machine whose pages do not go back", async () => {
+    const asked: string[] = []
+    let swaps = 0
+    loadHistory({
+      fetch: async (from) => {
+        asked.push(from)
+        if (asked.length > 5) throw new Error("asked for ever")
+        return page([chunk(5, from === "0" ? "two\r\n" : "", 40, 6)], "5", "10", "two\r\n")
+      },
+      core: () => cores(historyCoreOptions),
+      swap: () => (swaps++, true),
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(asked).toEqual(["0", "5"])
+    expect(swaps).toBe(1)
+  })
+
   test("a canceled load never swaps", async () => {
     let swaps = 0
     const load = loadHistory({
