@@ -14,8 +14,8 @@ import (
 
 // NewArchiveReader runs inside the current account-user owner. Root hostd
 // requests only a protected generation and never opens account-controlled DBs.
-func NewArchiveReader(root string, active Descriptor, maximum int) (func(context.Context, string) (workloadbridge.ArchiveMetadata, error), error) {
-	if !absolute(root) || active.Validate() != nil || maximum < 1 || !currentAccount(active) {
+func NewArchiveReader(root string, active Descriptor) (func(context.Context, string) (workloadbridge.ArchiveMetadata, error), error) {
+	if !absolute(root) || active.Validate() != nil || !currentAccount(active) {
 		return nil, ErrInvalid
 	}
 	declared, err := Read(filepath.Join(root, active.Generation+".json"))
@@ -60,7 +60,7 @@ func NewArchiveReader(root string, active Descriptor, maximum int) (func(context
 			return out, err
 		}
 		defer func() { resultErr = errors.Join(resultErr, durable.Close()) }()
-		records, err := durable.BoundedSessionMetadata(ctx, maximum, workloadbridge.MaxBodyBytes)
+		records, err := durable.BoundedSessionMetadata(ctx, maxRetainedRecordsPerOwner, workloadbridge.MaxBodyBytes)
 		if err != nil {
 			return out, err
 		}
