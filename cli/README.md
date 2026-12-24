@@ -72,7 +72,7 @@ one becomes a tunnel with the same access and custom domains and no time limit, 
 
 ## Make the CLI yours
 
-Open **Settings** from the home screen, or run `pb config customize`. Settings
+Open **Settings** from the home screen, or run `pb config`. Settings
 covers your account, workspace and CLI configuration, and its preference editors cover shortcuts, command defaults, themes and accent colors, keybindings,
 list density, mouse on/off, home order/visibility, favorite shortcut actions, list detail columns,
 and live preview panels. Changes remain in a draft until **Save changes**. Escape returns to the previous screen. Leaving a changed

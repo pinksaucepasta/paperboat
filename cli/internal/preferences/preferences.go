@@ -123,7 +123,7 @@ var ErrInvalid = errors.New("preferences are invalid")
 type InvalidError struct{ cause error }
 
 func (*InvalidError) Error() string {
-	return "Preferences are invalid. Run `pb config customize`, or retry with --no-customization."
+	return "Preferences are invalid. Run `pb config customize reset`, or retry with --no-customization."
 }
 func (e *InvalidError) Unwrap() error      { return e.cause }
 func (*InvalidError) Is(target error) bool { return target == ErrInvalid }

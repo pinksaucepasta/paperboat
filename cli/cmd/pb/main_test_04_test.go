@@ -312,7 +312,7 @@ func TestConfigSetRejectsRemovedTerminalProfile(t *testing.T) {
 	root := newRootCommand()
 	root.SetArgs([]string{"--config", filepath.Join(t.TempDir(), "config.json"), "config", "set", "terminal-profile", "full"})
 	err := root.ExecuteContext(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "usage: pb config set server <url>") {
+	if err == nil || !strings.Contains(err.Error(), "usage: pb config set <key> <value>") {
 		t.Fatalf("err=%v", err)
 	}
 }

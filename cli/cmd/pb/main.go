@@ -396,7 +396,7 @@ func newRootCommand() *cobra.Command {
 In scripts, use the commands below with --json: they never open a menu or ask a question.
 
 pb 3000 shares that port. pb COMMAND --help explains a command; add --json for a structured version.
-Shortcuts and command defaults come from your settings (pb config customize); flags you type always win and
+Shortcuts and command defaults come from your settings (pb config); flags you type always win and
 --no-customization ignores them.`,
 		Example: "  pb                            open home\n  pb ls                         your machines and whether they are online\n  pb connect studio             a terminal on studio\n  pb 3000                       a link to port 3000 on this computer\n  pb send photo.jpg --to studio\n  pb exec studio -- uptime\n  pb doctor                     what is wrong and how to fix it",
 		Args: commandArgs(func(command *cobra.Command, args []string) error {

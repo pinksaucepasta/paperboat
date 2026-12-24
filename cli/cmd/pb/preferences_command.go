@@ -22,16 +22,10 @@ func customizationPath(command *cobra.Command) (string, error) {
 }
 
 func customizationCommand() *cobra.Command {
-	root := &cobra.Command{Use: "customize", Short: "Customize local shortcuts, command defaults, and TUI appearance", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error {
-		if jsonOutputRequested(c) {
-			return showPreferences(c)
-		}
-		return actionHomeSettings(c)
-	}}
-	root.Flags().Bool("json", false, "print local preferences instead of opening the editor")
-	root.Long = `Customize local shortcuts, command defaults, themes, accent colors, keybindings,
+	root := &cobra.Command{Use: "customize", Short: "Import, check or reset local shortcuts, command defaults and appearance", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error { return c.Help() }}
+	root.Long = `Local shortcuts, command defaults, themes, accent colors, keybindings,
 list density, home order and visibility, favorite actions, columns and preview panels.
-Changes stay in a draft until Save changes; leaving a changed draft offers discard.
+Edit them with pb config. In the editor, changes stay in a draft until Save changes; leaving a changed draft offers discard.
 Preferences are stored alongside the selected CLI config in a .preferences.json file.
 They are local only and are not synchronized to the account.
 
@@ -47,8 +41,8 @@ and controls remain visible even when optional panels are hidden.
 
 The editor validates changes and detects concurrent saves. Invalid preferences can
 be repaired with import or reset; these commands remain available without loading
-the invalid file. --json displays preferences without starting the editor.`
-	root.Example = "  pb config customize\n  pb config customize path\n  pb config customize show --json\n  pb config customize explain -- mac -- uptime\n  pb config customize import ./preferences.json\n  pb config customize reset"
+the invalid file.`
+	root.Example = "  pb config customize path\n  pb config customize show --json\n  pb config customize explain -- mac -- uptime\n  pb config customize import ./preferences.json\n  pb config customize reset"
 	show := &cobra.Command{Use: "show", Short: "Show the local preference document", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error { return showPreferences(c) }}
 	path := &cobra.Command{Use: "path", Short: "Print the local preference file path", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error {
 		path, err := customizationPath(c)

@@ -62,7 +62,7 @@ type preferenceLoadFailure struct {
 
 func (e preferenceLoadFailure) Error() string {
 	if e.path == "" {
-		return "Local command preferences could not be loaded. Retry with --no-customization or run `pb config customize`."
+		return "Local command preferences could not be loaded. Retry with --no-customization or run `pb config customize reset`."
 	}
 	var usage usageError
 	if errors.Is(e.cause, preferences.ErrInvalid) || errors.As(e.cause, &usage) {
