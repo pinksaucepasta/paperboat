@@ -114,6 +114,19 @@ func (s *Store) authorizeWorkspaceLeaseTx(ctx context.Context, tx *db.Tx, actor,
 	return nil
 }
 
+// authorizeMachineLeaseTx is authorizeWorkspaceLeaseTx for the machine that runs the tunnel: it asks for no SSO sign-in.
+func authorizeMachineLeaseTx(ctx context.Context, tx *db.Tx, account, leased string) error {
+	ws, _ := workspace.FromContext(ctx)
+	var stands bool
+	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_tunnel_stands($1,$2,$3)`, account, nullableText(ws.TeamID), leased).Scan(&stands); err != nil {
+		return err
+	}
+	if !stands {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func resolveWorkspaceOperationAccount(ctx context.Context, q workspaceQuerier, actor, operation string) (string, error) {
 	if _, selected := workspace.FromContext(ctx); !selected {
 		return actor, nil

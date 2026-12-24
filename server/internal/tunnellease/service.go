@@ -59,6 +59,7 @@ type Repository interface {
 	VerifyTunnelLeaseOwnerV1(context.Context, string, string, string) (bool, error)
 	VerifyTunnelLeaseRenewOwnerV1(context.Context, string, string, string) (bool, error)
 	ResolveTunnelLeaseMachineAccountV1(context.Context, string, string, string) (string, error)
+	TunnelLeaseStandsV1(ctx context.Context, id string, requireOnline bool) (shared, stands bool, err error)
 	TunnelTemporary(context.Context, string) (bool, error)
 	TunnelPermanent(ctx context.Context, machineID, id string) (bool, error)
 	GetTunnelLeaseV1(context.Context, string, string) (tunnelstore.TunnelLeaseRecord, error)
@@ -769,12 +770,27 @@ func lazyLeaseRecordAuthority(current tunnelstore.TunnelLeaseRecord) tunnelstore
 
 // verifyRenewOwner lets a foreground lease (kept while its machine sleeps) renew before the machine's
 // first heartbeat after a wake marks it online; the session id and generation still authorize the renew.
+// A team's tunnel goes on when its maker's SSO sign-in in the team runs out: only a person who acts is asked for it.
 func (s *Service) verifyRenewOwner(ctx context.Context, current tunnelstore.TunnelLeaseRecord) (bool, error) {
 	foreground := current.OwnerSessionKind == "foreground" || (current.OwnerSessionKind == "local_lease" && !current.UserDeadline.Valid)
-	if !foreground {
-		return s.verifyOwner(ctx, lazyLeaseRecordAuthority(current), current.AccessMode)
+	verify := func() (bool, error) { return s.verifyOwner(ctx, lazyLeaseRecordAuthority(current), current.AccessMode) }
+	if foreground {
+		verify = func() (bool, error) {
+			return s.repository.VerifyTunnelLeaseRenewOwnerV1(ctx, current.AccountID, current.OwnerMachineID, current.AccessMode)
+		}
 	}
-	return s.repository.VerifyTunnelLeaseRenewOwnerV1(ctx, current.AccountID, current.OwnerMachineID, current.AccessMode)
+	shared, err := verify()
+	if !errors.Is(err, tunnelstore.ErrOwnerNotFound) {
+		return shared, err
+	}
+	shared, stands, standsErr := s.repository.TunnelLeaseStandsV1(ctx, current.ID, !foreground)
+	if standsErr != nil {
+		return false, standsErr
+	}
+	if stands {
+		return shared, nil
+	}
+	return false, err
 }
 
 func (s *Service) verifyOwner(ctx context.Context, b tunnelstore.LazyLeaseAuthority, mode string) (bool, error) {

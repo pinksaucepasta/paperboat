@@ -175,13 +175,27 @@ func (s *Store) VerifyTunnelLeaseRenewOwnerV1(ctx context.Context, accountID, ow
 	return verifyWorkspaceLeaseMachine(ctx, s.db.Pool(), accountID, ownerMachineID, accessMode, false)
 }
 
+// TunnelLeaseStandsV1 is whether a team's running tunnel may go on although its maker may start none now: their SSO sign-in
+// in the team ran out. The first result is verifyLeaseMachineAuthority's.
+func (s *Store) TunnelLeaseStandsV1(ctx context.Context, tunnelID string, requireOnline bool) (shared, stands bool, err error) {
+	err = s.db.Pool().QueryRow(ctx, `SELECT m.user_id<>t.account_id OR m.owner_team_id IS NOT NULL,paperboat.workspace_tunnel_stands(t.account_id,t.owner_team_id,t.id)
+ FROM paperboat.tunnels t JOIN paperboat.user_machines m ON m.id=t.created_by_host_id WHERE t.id=$1 AND t.owner_team_id IS NOT NULL AND t.deleted_at IS NULL
+ AND (NOT $2 OR (m.state='online' AND m.online)) AND m.configured_capabilities @> ARRAY['tunnel_host']::text[]
+ AND (t.access_mode<>'public' OR (m.user_id=t.account_id AND m.owner_team_id IS NULL))
+ AND NOT paperboat.team_member_sso_ok(t.owner_team_id,t.account_id)`, tunnelID, requireOnline).Scan(&shared, &stands)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	return shared, stands, err
+}
+
 // ResolveTunnelLeaseMachineAccountV1 proves the enrollment issuer and exact
 // target before selecting the independent resource owner. It also permits
 // reading/stopping a revoked lease so its machine can clean up.
 func (s *Store) ResolveTunnelLeaseMachineAccountV1(ctx context.Context, issuer, machine, leased string) (string, error) {
 	var account string
 	ws, selected := workspace.FromContext(ctx)
-	err := s.db.Pool().QueryRow(ctx, `SELECT p.account_id FROM paperboat.leased_tunnels p JOIN paperboat.user_machines m ON m.id=p.owner_machine_id WHERE p.id=$1 AND m.id=$2 AND m.user_id=$3 AND m.deleted_at IS NULL AND (NOT $4 OR paperboat.workspace_tunnel_management_allowed($3,$5,p.id))`, leased, machine, issuer, selected, nullableText(ws.TeamID)).Scan(&account)
+	err := s.db.Pool().QueryRow(ctx, `SELECT p.account_id FROM paperboat.leased_tunnels p JOIN paperboat.user_machines m ON m.id=p.owner_machine_id WHERE p.id=$1 AND m.id=$2 AND m.user_id=$3 AND m.deleted_at IS NULL AND (NOT $4 OR paperboat.workspace_tunnel_stands($3,$5,p.id))`, leased, machine, issuer, selected, nullableText(ws.TeamID)).Scan(&account)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrOwnerNotFound
 	}
@@ -433,7 +447,7 @@ func (s *Store) RenewTunnelLeaseV1(ctx context.Context, input RenewTunnelLeaseV1
 			if err := teams.LockReads(ctx, tx); err != nil {
 				return err
 			}
-			if err := s.authorizeWorkspaceLeaseTx(ctx, tx, input.ActorID, input.TunnelID); err != nil {
+			if err := authorizeMachineLeaseTx(ctx, tx, input.ActorID, input.TunnelID); err != nil {
 				return err
 			}
 		}
@@ -495,11 +509,11 @@ func (s *Store) StopTunnelLeaseV1(ctx context.Context, input StopTunnelLeaseV1In
 			if err := teams.LockReads(ctx, tx); err != nil {
 				return err
 			}
-			actor := input.ManagementAccountID
-			if actor == "" {
-				actor = input.ActorID
+			err := authorizeMachineLeaseTx(ctx, tx, input.ActorID, input.TunnelID)
+			if input.ManagementAccountID != "" {
+				err = s.authorizeWorkspaceLeaseTx(ctx, tx, input.ManagementAccountID, input.TunnelID)
 			}
-			if err := s.authorizeWorkspaceLeaseTx(ctx, tx, actor, input.TunnelID); err != nil {
+			if err != nil {
 				return err
 			}
 		}

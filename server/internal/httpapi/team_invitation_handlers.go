@@ -77,7 +77,7 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 		case errors.Is(err, teams.ErrSuspended):
 			writeError(w, r, 409, "team_suspended", teams.ErrSuspended.Error())
 		case errors.Is(err, teams.ErrSSORequired):
-			writeError(w, r, 403, "team_sso_required", "This team requires signing in through your company's SSO. Sign in again (pb login, or sign out and in on the console) with your work email.")
+			writeError(w, r, 403, "team_sso_required", ssoRequiredMessage)
 		case errors.Is(err, teams.ErrDomainNotVerified):
 			writeError(w, r, 400, "invitation_domain_not_verified", teams.ErrDomainNotVerified.Error())
 		case errors.Is(err, teams.ErrSeatRequired):

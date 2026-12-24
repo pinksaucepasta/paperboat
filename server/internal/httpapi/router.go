@@ -820,6 +820,7 @@ func NewRouter(opts Options) http.Handler {
 	}
 	if opts.Machines != nil {
 		handler = withPhoneNames(opts.Machines.PhoneName, handler)
+		handler = withSSODue(opts.Machines.SSODue, handler)
 	}
 	handler = clientUpdatePolicyGuard(opts.ClientUpdatePolicy, time.Now, handler)
 	tokenFailures := ratelimit.New(opts.Config.RateLimits.TokenFailuresPerMinute, opts.Config.RateLimits.TokenFailuresBurst, opts.Config.RateLimits.MaxClients)
