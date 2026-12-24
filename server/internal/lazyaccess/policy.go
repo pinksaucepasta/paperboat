@@ -155,13 +155,6 @@ func publishMachineServices(ctx context.Context, tx *sql.Tx, machine string) err
 }
 
 func (s *Service) create(ctx context.Context, tx *sql.Tx, accountID, environmentID string, installationGeneration int64, input UpsertRequest, now time.Time) (Policy, error) {
-	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL`, environmentID).Scan(&count); err != nil {
-		return Policy{}, fmt.Errorf("count lazy policies: %w", err)
-	}
-	if count >= maxPoliciesPerEnvironment() {
-		return Policy{}, ErrCapacity
-	}
 	id := input.ID
 	if id == "" {
 		token, err := randomToken(16)
@@ -178,6 +171,16 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, accountID, environment
 	hostname, err := machineservices.ReserveBrowserHostname(ctx, tx, input.MachineID, port, s.endpointDomain)
 	if err != nil {
 		return Policy{}, err
+	}
+	if _, err := tx.ExecContext(ctx, machineservices.EndExpiredBrowserPolicies, environmentID, hostname, maxPoliciesPerEnvironment(), now); err != nil {
+		return Policy{}, fmt.Errorf("end expired lazy policies: %w", err)
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL`, environmentID).Scan(&count); err != nil {
+		return Policy{}, fmt.Errorf("count lazy policies: %w", err)
+	}
+	if count >= maxPoliciesPerEnvironment() {
+		return Policy{}, ErrCapacity
 	}
 	policy := Policy{ID: id, Hostname: hostname, AccountID: accountID, MachineID: input.MachineID, InstallationGeneration: installationGeneration, Generation: 1, Target: input.Target, AccessMode: input.AccessMode, OwnershipMode: input.OwnershipMode, ExpiresAt: input.ExpiresAt.UTC()}
 	_, err = tx.ExecContext(ctx, `INSERT INTO paperboat.lazy_access_policies
