@@ -10,6 +10,8 @@ type Manifests = Record<string, { clientModules: Record<string, { chunks: unknow
 export function TerminalPreload() {
   const manifest = (globalThis as { __RSC_MANIFEST?: Manifests }).__RSC_MANIFEST?.["/(terminal)/terminals/[id]/page"]
   const files = Object.values(manifest?.clientModules ?? {}).flatMap((one) => one.chunks)
-  for (const file of new Set(files)) if (typeof file === "string" && file.endsWith(".js")) preload(file, { as: "script" })
+  // A merged file is listed with its parts, as [file, parts, sizes]; on a first visit the browser takes the file itself.
+  for (const file of new Set(files.map((entry) => (Array.isArray(entry) ? entry[0] : entry))))
+    if (typeof file === "string" && file.endsWith(".js")) preload(file, { as: "script" })
   return null
 }
