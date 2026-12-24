@@ -265,9 +265,9 @@ Docker-container rows (G-07 and friends, `container.py`) use the same worker ima
 platform builds from it and every result records it. `E2E_BUILD_REF=<branch of origin>` also lets the pin be a commit
 of that one branch: a release candidate that main will fast-forward to. It does nothing without `E2E_BUILD_SHA`.
 
-`E2E_BUILD_HOST=pbvm2,hermes` (only these two names; unset: none) builds on the first of these own hosts that
-`runner take <name> 40` gives us and that has Go and 5 GB free in `$HOME`, so a build does not wait for a pool runner;
-else a pool runner as usual. They run live pb installs, so they are build-only: the golden guard still refuses both for
+`E2E_BUILD_HOST=pbvm2` (only this name; unset: none) builds on that own host when
+`runner take pbvm2 40` gives it to us and that has Go and 5 GB free in `$HOME`, so a build does not wait for a pool runner;
+else a pool runner as usual. It runs live pb installs, so it is build-only: the golden guard still refuses it for
 every device, peer, browser and cleanup, and a build there touches only its own `~/e2e-build-<sha>[-sabotage]-<pid>`
 and its own Go cache `~/.cache/e2e-go-build` (never the host's shared one).
 
@@ -515,11 +515,10 @@ checks run unchanged: `tools/device-smoke/console_github.mjs` on the browser run
 shows not connected, Connect account starts an authorization with a fresh state, GitHub accepts the app and its redirect, a forged
 `/github/connect` link and a forged `/github/callback` code are refused, nothing connects), one step per PASS/FAIL line; and
 `tools/device-smoke/config_sync_lifecycle.py` on the machine, one step per F11-01..04 check (the smoke's own receipt says PASS
-for each). The lifecycle runs last: it unassigns the machine and deletes the repositories it connected. Its team default check
-needs a team on the account; the row creates one through `teams.create` when the account has none. Wrappers: `e2e/fixtures/smoke_g22.py`
+for each). The lifecycle runs last: it unassigns the machine and deletes the repositories it connected. Wrappers: `e2e/fixtures/smoke_g22.py`
 (selftests `e2e/selftests/test_g22.py`). The SSH repository check needs sshd on the machine: a skipped SSH check is a FAIL.
 
-Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and deletes its repositories, and the team default check buys a team in the Stripe sandbox (`teams.create`) when the account has none. The browser runner is claimed before the machine (a Mac or Windows host is claimed last) and installs Playwright before the first step.
+Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and deletes its repositories. The browser runner is claimed before the machine (a Mac or Windows host is claimed last) and installs Playwright before the first step.
 
 ## G-48: Free plan and size limits, and the sign-in rate limit
 

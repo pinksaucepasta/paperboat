@@ -92,7 +92,7 @@ func TestOnlyAnHTTPSHostIsAServer(t *testing.T) {
 			t.Errorf("joined at %q: %v", bad, err)
 		}
 	}
-	if got, err := serverAddress("https://api.example.test:8443/"); err != nil || got != "https://api.example.test:8443" {
+	if got, err := ServerAddress("HTTPS://API.example.test:8443/"); err != nil || got != "https://api.example.test:8443" {
 		t.Errorf("%q %v", got, err)
 	}
 }

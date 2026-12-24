@@ -26,7 +26,7 @@ const maxLogLines = 10000
 
 // componentNames are the words pbh logs and pbh restart take: a relay or edge installation's components, and a
 // server installation's containers.
-var componentNames = map[string]bool{"relay": true, "edge": true, "server": true, "proxy": true, "console": true, "admin": true}
+var componentNames = map[string]bool{"relay": true, "edge": true, "server": true, "proxy": true, "console": true, "admin": true, "storage": true}
 
 // splitComponent takes the optional component word out of args, wherever it stands among the flags.
 func splitComponent(args []string) (component string, rest []string, err error) {
@@ -34,7 +34,7 @@ func splitComponent(args []string) (component string, rest []string, err error) 
 		if !componentNames[arg] {
 			rest = append(rest, arg)
 		} else if component != "" {
-			return "", nil, usage("name at most one component: relay, edge, server, proxy, console or admin")
+			return "", nil, usage("name at most one component: relay, edge, server, proxy, console, admin or storage")
 		} else {
 			component = arg
 		}
@@ -105,6 +105,9 @@ func serverComponentContainers(dir, component string) (map[string]string, error)
 	if c.Images.Admin != "" {
 		roles = append(roles, "admin")
 	}
+	if c.Storage {
+		roles = append(roles, "storage")
+	}
 	for _, role := range roles {
 		if component == "" || component == role {
 			found[role] = containers.ServerContainer(dir, role)
@@ -173,7 +176,7 @@ func logsCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return usage("unexpected logs arguments; use pbh logs [--follow] [relay|edge|server|proxy|console|admin]")
+		return usage("unexpected logs arguments; use pbh logs [--follow] [relay|edge|server|proxy|console|admin|storage]")
 	}
 	if *lines < 1 || *lines > maxLogLines || *since < 0 {
 		return usage("--lines must be 1 to " + strconv.Itoa(maxLogLines) + " and --since must not be negative")
@@ -275,7 +278,7 @@ func restartCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return usage("unexpected restart arguments; use pbh restart [relay|edge|server|proxy|console|admin]")
+		return usage("unexpected restart arguments; use pbh restart [relay|edge|server|proxy|console|admin|storage]")
 	}
 	if os.Geteuid() != 0 && *dir == defaultState {
 		return elevated(ctx, append([]string{"restart"}, args...), out)

@@ -78688,10 +78688,6 @@
                   "version": {
                     "type": "string",
                     "maxLength": 64
-                  },
-                  "region": {
-                    "type": "string",
-                    "maxLength": 32
                   }
                 }
               }

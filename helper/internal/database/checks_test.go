@@ -1,6 +1,7 @@
 package database
 
 import (
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"os"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 const hour, day = time.Hour, 24 * time.Hour
@@ -104,6 +107,12 @@ func TestStateAndMemory(t *testing.T) {
 	var m memory
 	if got := buildState(m, map[string]string{}, testNow); got.FailedAt != "" || got.LastGoodAt != "" || got.CheckedAt != "2027-01-15T08:00:00Z" {
 		t.Fatalf("%+v", got)
+	}
+	// What is reported to the server reads the same file: an empty time in it would drop the whole report of the backups.
+	written, _ := json.Marshal(buildState(m, map[string]string{}, testNow))
+	var read installation.Backup
+	if err := json.Unmarshal(written, &read); err != nil || read.FailedAt != nil || read.LastGoodAt != nil || !read.CheckedAt.Equal(testNow) {
+		t.Fatalf("%s is read as %+v, %v", written, read, err)
 	}
 	m.record("verify", errors.New("raw output with a host name"), testNow.Add(-hour))
 	m.record("backup auto", errors.New("x"), testNow)

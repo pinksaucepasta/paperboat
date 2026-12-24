@@ -10,7 +10,7 @@ import (
 func TestPrivateIngressIsAcceptedOnlyWhenAllowed(t *testing.T) {
 	var service Service
 	private := []string{"192.168.31.149", "10.0.0.7", "172.16.4.2", "fd00::1", "100.64.0.9"}
-	never := []string{"127.0.0.1", "169.254.1.1", "::1", "192.0.2.1", "0.0.0.1", "169.254.169.254", "100.100.100.200"}
+	never := []string{"127.0.0.1", "169.254.1.1", "::1", "192.0.2.1", "0.0.0.1", "fd00:ec2::254", "fd00:c1::a9fe:a9fe", "168.63.129.16", "100.100.100.200"}
 	for _, text := range private {
 		if service.ingressIP(netip.MustParseAddr(text)) {
 			t.Fatalf("%s accepted without the staging switch", text)
@@ -40,7 +40,7 @@ func TestAPrivateAddressIsForAnAdminsMachine(t *testing.T) {
 			t.Errorf("%q: as the node's own address", kind)
 		}
 	}
-	for _, never := range []string{"127.0.0.1", "169.254.169.254", "::1", "0.0.0.0", "100.100.100.200"} {
+	for _, never := range []string{"127.0.0.1", "169.254.169.254", "::1", "0.0.0.0", "::ffff:169.254.169.254", "fd00:ec2::254", "fd20:ce::254", "100.100.100.200"} {
 		if _, _, err := claimTarget(t.Context(), never, service.ingressFor("global")); err == nil {
 			t.Errorf("%s was accepted", never)
 		}

@@ -4,7 +4,7 @@ Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64/arm64, systemd and public inbo
 first; no account, team, or global scope is assigned by installation.
 
 ```sh
-curl -fsSL https://get.pprbt.dev/selfhost | sh                              # asks what to run (relay, edge or both)
+curl -fsSL https://get.pprbt.dev/selfhost | sh                              # a new machine: asks what to set up
 # Without a terminal, say what to run; nothing else is required:
 curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --relay
 curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --edge
@@ -81,7 +81,8 @@ to the configured local gateway bind address.
 Flood protection on a tunnel installation: `pbh install` loads the nftables table
 `inet paperboat_edge_guard` (rules in the state directory, `edge-guard.nft`) and
 the service re-loads it on every start. It drops a source opening more than 100
-connections a second (burst 200) and resets a source holding more than 512, on
+connections a second (burst 200) and resets a source holding more than 512 (4096 beside a self-hosted server, where a whole
+office has one address), on
 TCP/UDP 443, 7272-7275 and the public TCP range (the edge itself limits public UDP); IPv6 sources count per /64. Only traffic
 arriving on an interface with a default route counts; loopback, container and VM
 bridges and VPN interfaces are never limited. A host without `nft` installs
@@ -141,9 +142,8 @@ a retry. Runtime JWKS is loaded at
 startup; issuer-key updates also require a controlled service restart. Existing
 streams close on restart and are not replayed by the data-plane node.
 
-The package builder has no embedded Sentry DSN, and `pbh` itself reports only when its service
-environment sets `PAPERBOAT_SENTRY_ENABLED`, `PAPERBOAT_SENTRY_DSN` and
-`PAPERBOAT_SENTRY_RELEASE`; `PAPERBOAT_SENTRY_ENABLED=false` disables it. The relay and edge
+The package builder has no embedded Sentry DSN, and `pbh` itself reports only when the settings file
+`/etc/paperboat/paperboat.env` names `PAPERBOAT_SENTRY_DSN` (`pbh` reads no setting from its environment). The relay and edge
 containers report when the installation holds an owner-only (mode 0600, at most 4 KiB) file
 `/var/lib/paperboat-selfhost/sentry-dsn` with the DSN: when it starts a container `pbh` passes
 `PAPERBOAT_SENTRY_ENABLED=true` and `PAPERBOAT_SENTRY_DSN_FILE=<that path>` (the path, never the
@@ -151,7 +151,7 @@ DSN, so it is not in the process list or `docker inspect`). The release is the i
 (`paperboat-relay:<version>` / `paperboat-edge:<version>`, baked in by the image build). On a Paperboat-managed
 (`global`) node `pbh` also passes `PAPERBOAT_REPORTING_REQUIRED=1`: without a usable DSN the container serves as before
 but its private `/readyz` reports `reporting_unconfigured` (`deploy/README.md`). Self-hosted nodes never get it;
-`PAPERBOAT_REPORTING_REQUIRED=0` in `pbh`'s service environment turns it off for a global node. A running
+`PAPERBOAT_REPORTING_REQUIRED=0` in the settings file turns it off for a global node. A running
 container with an unchanged image is adopted as it is, so a new DSN file takes effect with the next
 image (`pbh install --relay-image … --edge-image …`) or after removing the container. Runtime
 reporting excludes

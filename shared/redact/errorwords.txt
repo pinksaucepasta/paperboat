@@ -2404,6 +2404,7 @@ epoch_change
 equal
 errno
 error
+error_back
 error_chain
 error_class
 error_code
@@ -2412,6 +2413,8 @@ error_if_incomplete
 error_invalid
 error_log
 error_message
+error_new
+error_often
 error_page
 error_page_served
 error_tracker
@@ -2558,7 +2561,6 @@ fail
 fail-closed
 failed
 failed_accounts
-failed_at
 failed_count
 failed_records
 failed_retryable
@@ -5499,6 +5501,7 @@ plan_sha256
 plan_unpriced
 plane
 planlimits
+plans
 plans_load
 plans_load_failed
 planspeeds

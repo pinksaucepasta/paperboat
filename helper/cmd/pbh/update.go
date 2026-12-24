@@ -343,7 +343,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 // installArgs is the command by which a new pbh takes an existing installation over.
 func installArgs(dir string) []string {
 	if containers.ServerInstalled(dir) {
-		return []string{"apply"}
+		return []string{"apply", "--unattended"}
 	}
 	return []string{"install"}
 }
@@ -351,20 +351,7 @@ func installArgs(dir string) []string {
 // installRelease swaps in the new pbh and its image list, and runs args (installArgs) with it over the existing installation, which upgrades
 // the images and waits until every component is ready again (its own failure restores the previous images).
 func installRelease(ctx context.Context, binary string, args []string, timeout time.Duration) error {
-	data, err := os.ReadFile(binary)
-	if err != nil {
-		return err
-	}
-	for _, path := range []string{filepath.Join(defaultBinaries, "pbh"), "/usr/local/bin/pbh"} {
-		if err := writeFileAtomic(path, data, 0o755); err != nil {
-			return err
-		}
-	}
-	list, err := os.ReadFile(filepath.Join(filepath.Dir(binary), releaseindex.ImagesFile))
-	if err != nil {
-		return err
-	}
-	if err := writeFileAtomic(releaseImagesFile, list, 0o644); err != nil {
+	if err := placeRelease(binary); err != nil {
 		return err
 	}
 	install, cancel := context.WithTimeout(ctx, timeout)
@@ -385,6 +372,24 @@ func installRelease(ctx context.Context, binary string, args []string, timeout t
 		return errors.New("the service is not running after the update")
 	}
 	return nil
+}
+
+// placeRelease puts an extracted release's pbh and its image list in place of this one's.
+func placeRelease(binary string) error {
+	data, err := os.ReadFile(binary)
+	if err != nil {
+		return err
+	}
+	for _, path := range []string{filepath.Join(defaultBinaries, "pbh"), "/usr/local/bin/pbh"} {
+		if err := writeFileAtomic(path, data, 0o755); err != nil {
+			return err
+		}
+	}
+	list, err := os.ReadFile(filepath.Join(filepath.Dir(binary), releaseindex.ImagesFile))
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(releaseImagesFile, list, 0o644)
 }
 
 func lastLine(output string) string {
