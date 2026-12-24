@@ -135,7 +135,11 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
     },
   })
   // What a browser needs to replay recordings straight from the bucket.
-  const cors = [{ AllowedOrigins: [window.location.origin], AllowedMethods: ["GET"], AllowedHeaders: ["*"] }]
+  const cors = `[{
+  "AllowedOrigins": [${JSON.stringify(window.location.origin)}],
+  "AllowedMethods": ["GET"],
+  "AllowedHeaders": ["*"]
+}]`
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-4 sm:max-w-lg">
@@ -161,7 +165,7 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
             <p className="text-xs text-muted-foreground">
               The key must be able to put, get and delete objects. To replay in the browser, add this CORS rule to the bucket.
             </p>
-            <CommandBlock command={JSON.stringify(cors, null, 2)} label="Copy CORS rule" />
+            <CommandBlock command={cors} label="Copy CORS rule" />
           </S3Fields>
           {save.isError && (
             <p className="text-sm text-destructive">
