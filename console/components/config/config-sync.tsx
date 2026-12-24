@@ -25,7 +25,7 @@ import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, ConnectDialog } from "@/components/config/repositories"
-import { applyCommand, StartSync } from "@/components/config/start-sync"
+import { applyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
 import { TeamRepositories } from "@/components/config/team-repositories"
 import { canApprove, canForce, SyncActions } from "@/components/config/sync-actions"
 import { useListScope } from "@/components/list-scope"
@@ -371,6 +371,7 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
     ),
   )
   const detail = errorDetail(environment)
+  const mine = useOwnMachine(machine)
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-1.5">
@@ -417,6 +418,7 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         machineId={environment.machine_id}
         workspace={workspace}
         source={source}
+        mine={mine}
         // Without a repository yet, Start syncing above already has the command.
         apply={environment.repository_name ? applyCommand(environment.alias) : undefined}
       />
@@ -468,8 +470,8 @@ function MachineSyncSkeleton() {
 }
 
 /** The policy rule that picks this machine's repository, when one matches. */
-function PolicyRule(props: { machineId: string; workspace: string; source?: string; apply?: string }) {
-  const { machineId, workspace, source, apply } = props
+function PolicyRule(props: { machineId: string; workspace: string; source?: string; mine: boolean; apply?: string }) {
+  const { machineId, workspace, source, mine, apply } = props
   const [connecting, setConnecting] = useState(false)
   const rule = useQuery(configRuleQuery(machineId, workspace)).data
   if (!rule?.matched) return null
@@ -494,7 +496,12 @@ function PolicyRule(props: { machineId: string; workspace: string; source?: stri
           This machine uses its recipe’s repository, which comes before the rule.
         </p>
       )}
-      {rule.state === "connect_on_apply" && (
+      {rule.state === "connect_on_apply" && !mine && (
+        <p className="text-sm text-muted-foreground">
+          The repository isn’t connected yet. Its owner’s apply connects it.
+        </p>
+      )}
+      {rule.state === "connect_on_apply" && mine && (
         <>
           <p className="text-sm text-muted-foreground">
             The repository isn’t connected yet. Applying connects it, or connect it first.
