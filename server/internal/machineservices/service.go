@@ -54,6 +54,7 @@ type Authority struct {
 type Service struct {
 	LocalAccessBaseDomain string
 	DB                    *sql.DB
+	database              *db.DB
 	Now                   func() time.Time
 	// Lease is how long a stored snapshot stays valid without a new report (the server sets LeaseFor). An unchanged
 	// report renews it only once less than half is left. Zero means SnapshotLifetime.
@@ -117,7 +118,7 @@ func captureServiceRollback(tx *sql.Tx, result *error) {
 }
 
 func New(database *db.DB, localAccessBaseDomain string) *Service {
-	return &Service{DB: database.SQL(), Now: time.Now, LocalAccessBaseDomain: localAccessBaseDomain}
+	return &Service{DB: database.SQL(), database: database, Now: time.Now, LocalAccessBaseDomain: localAccessBaseDomain}
 }
 func (s *Service) now() time.Time {
 	if s.Now != nil {

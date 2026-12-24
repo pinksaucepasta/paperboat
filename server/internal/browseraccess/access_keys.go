@@ -73,13 +73,17 @@ func keyedLink(ctx context.Context, tx *db.Tx, actor, kind, id string, now time.
 	if err := tx.QueryRow(ctx, query, id, now).Scan(&a.owner, &a.machine, &a.ownerTeam); err != nil {
 		return a, mapMissing(err)
 	}
-	return applyKeyCreator(ctx, tx, a, actor, accessrights.Person(ctx), see)
+	person := accessrights.Person(ctx)
+	if err := requirePolicyManager(ctx, tx, actor, id, person, see); err != nil {
+		return a, err
+	}
+	return applyKeyCreator(ctx, tx, a, actor, person, see)
 }
 
 // applyKeyCreator admits an account that may change who can open the link and, where a team governs it, is still let in by
 // that team. person: the request is their own, not an API token's (accessrights).
 func applyKeyCreator(ctx context.Context, tx *db.Tx, a authority, account string, person, see bool) (authority, error) {
-	if err := requirePolicyManager(ctx, tx, account, a.id, person, see); err != nil {
+	if _, err := policyRight(ctx, tx, account, a.id, person, see); err != nil {
 		return a, err
 	}
 	team, err := privateGoverningTeam(ctx, tx, a)

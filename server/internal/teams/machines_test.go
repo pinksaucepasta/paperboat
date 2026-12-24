@@ -233,7 +233,24 @@ func TestPostgresTeamMachineAuthority(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnels WHERE id=$1`, otherTunnel); err != nil {
 		t.Fatal(err)
 	}
+	// Nor a personal tunnel shared with another team, until that sharing ends.
+	sharedTunnel := "shared_" + suffix
+	if _, err = store.SQL().ExecContext(ctx, `WITH endpoint AS (SELECT gen_random_uuid()::text AS id) INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) SELECT $1,$2,'shared-tunnel','paused','private','endpoint_'||id,'https://'||id||'.example.test',$3,$2 FROM endpoint`, sharedTunnel, enroller, machine); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'tunnel',$2,$3,true)`, otherTeam, sharedTunnel, enroller); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Machine(ctx, enroller, team, MachineRequest{OperationID: "denied_shared_tunnel_transfer", ExpectedGeneration: current.Generation, MachineID: machine, Action: "transfer_to_team", Confirmation: machine}); !errors.Is(err, ErrMachineOtherTeam) {
+		t.Fatalf("transfer with a tunnel shared with another team: %v", err)
+	}
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1 AND resource_kind='tunnel' AND resource_id=$2`, otherTeam, sharedTunnel); err != nil {
+		t.Fatal(err)
+	}
 	machineAction(enroller, machine, "transfer_to_team")
+	if _, err = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnels WHERE id=$1`, sharedTunnel); err != nil {
+		t.Fatal(err)
+	}
 	check(enroller, "", machine, "terminal", false)
 	current, err = s.Mutate(ctx, owner, team, MutationRequest{OperationID: "remove_enroller", ExpectedGeneration: current.Generation, Action: "remove", AccountID: enroller})
 	if err != nil {

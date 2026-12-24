@@ -1,11 +1,14 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // viewerPolicyAuth admits a browser session, or a pb sign-in that holds the access scope of the policy's resource
@@ -58,6 +61,8 @@ func browserViewerPolicyError(w http.ResponseWriter, r *http.Request, err error)
 		writeErrorDetails(w, r, http.StatusConflict, "browser_public_needs_pro", BrowserPublicNeedsPro, details)
 	case err == browseraccess.ErrNotAuthorized:
 		writeError(w, r, http.StatusNotFound, "not_found", "Resource not found.")
+	case errors.Is(err, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "viewer_policy_unavailable", "Viewer policy could not be loaded or saved. Retry after the service recovers.", err)
 	}

@@ -1,11 +1,14 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // registerAccessKeyRoutes serves the access keys of a web tunnel (browseraccess.AccessKey).
@@ -74,6 +77,8 @@ func accessKeyError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusConflict, "access_key_limit", fmt.Sprintf("A tunnel has at most %d access keys. Delete one you no longer use.", limits.Teams().AccessKeysPerTunnel))
 	case expectedHTTPErrorOnly(err, browseraccess.ErrNotAuthorized):
 		writeError(w, r, http.StatusNotFound, "not_found", "There is no such web tunnel or access key, or this account cannot manage it.")
+	case errors.Is(err, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "access_keys_unavailable", "Access keys are unavailable right now. Try again.", err)
 	}

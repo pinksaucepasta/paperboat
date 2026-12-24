@@ -34,6 +34,9 @@ type Right struct {
 	Team, MachineOwner string
 	// Manages: on a team's machine, the team's policy lets it manage this kind of thing there.
 	Manages bool
+	// AdminTeam is the team it is shared with whose owner or admin the account is, when the right rests on that alone. A
+	// request on it needs that team's SSO sign-in, as the team's other settings do; Manages already includes that.
+	AdminTeam string
 }
 
 // Of is actor's right, on current facts when q is the transaction that makes the change.
@@ -49,30 +52,39 @@ func Of(ctx context.Context, q interface {
 		return Right{}, ErrNoRight
 	}
 	var right Right
-	var active, manages, admin bool
+	var active, manages bool
+	var adminTeam string
 	err := q.QueryRow(ctx, `SELECT coalesce(m.owner_team_id,''), m.user_id,
  (SELECT count(*)=2 FROM (VALUES ($1::text),($2::text)) who(id) JOIN paperboat.users u ON u.id=who.id AND u.status='active'),
  -- A tunnel has its own management decision, which asks the same policy action.
  coalesce(CASE WHEN m.owner_team_id IS NULL THEN false WHEN $3::text='tunnel' THEN paperboat.tunnel_management_allowed($1,$4)
   ELSE paperboat.machine_capability_allowed($1,m.id,$6::text) END,false),
- EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b JOIN paperboat.teams t ON t.team_id=b.team_id
+ coalesce((SELECT t.team_id FROM paperboat.team_resource_bindings b JOIN paperboat.teams t ON t.team_id=b.team_id
   LEFT JOIN paperboat.team_members p ON p.team_id=t.team_id AND p.account_id=$1 AND p.active
   WHERE b.resource_kind=$3 AND b.resource_id=$4 AND b.owner_account=$2 AND b.active AND t.deleted_at IS NULL AND NOT t.suspended
-   AND paperboat.team_role_allows(CASE WHEN t.owner_account=$1 THEN 'owner' ELSE p.role END,'settings.manage'))
+   AND paperboat.team_role_allows(CASE WHEN t.owner_account=$1 THEN 'owner' ELSE p.role END,'settings.manage')
+  ORDER BY paperboat.team_member_sso_ok(t.team_id,$1) DESC,t.team_id LIMIT 1),'')
 FROM paperboat.user_machines m WHERE m.id=$5`, actor, r.Owner, r.Kind, r.ID, r.Machine, r.Action).
-		Scan(&right.Team, &right.MachineOwner, &active, &manages, &admin)
+		Scan(&right.Team, &right.MachineOwner, &active, &manages, &adminTeam)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Right{}, ErrNoRight
 	}
 	if err != nil {
 		return Right{}, err
 	}
+	admin := adminTeam != ""
 	if right.Team == "" {
+		if actor != r.Owner {
+			right.AdminTeam = adminTeam
+		}
 		right.Change = active && (actor == r.Owner || admin)
 		right.See = right.Change
 		return right, nil
 	}
 	right.Manages = manages
+	if !manages || !person && actor != r.Owner {
+		right.AdminTeam = adminTeam
+	}
 	right.Change = person && active && (manages || admin)
 	right.See = right.Change || active && (admin || manages && actor == r.Owner)
 	return right, nil

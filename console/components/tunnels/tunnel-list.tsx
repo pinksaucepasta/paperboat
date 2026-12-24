@@ -168,7 +168,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
             <col className="hidden w-[24%] lg:table-column" />
             <col className="hidden w-24 xl:table-column" />
             <col className="hidden w-28 xl:table-column" />
-            <col className="hidden w-36 min-[1400px]:table-column" />
+            <col className="hidden w-44 min-[1400px]:table-column" />
             <col className="hidden w-56 sm:table-column" />
             <col className="w-14" />
           </colgroup>
