@@ -44,6 +44,11 @@ type Tunnel struct {
 	// OpenToAccessRules is a private tunnel of a team, or on a team's machine, without a list: its owner opens it, and
 	// whoever an access rule of the team allows. Without it a private tunnel nobody is listed on is its owner's alone.
 	OpenToAccessRules bool `json:"open_to_access_rules,omitempty"`
+	// OwnerTeamID is the team it belongs to; absent for a personal one.
+	OwnerTeamID string `json:"owner_team_id,omitempty"`
+	// AccessChoices are the access modes the reader may give it: private always, team on a team's tunnel, public never on a
+	// team's machine, and neither to somebody who manages another person's tunnel. On a read of one tunnel only.
+	AccessChoices []string `json:"access_choices,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
 	// Region is where visitors of its public TCP and UDP ports come in; absent for a tunnel without any.

@@ -4761,6 +4761,18 @@
             "type": "boolean",
             "description": "True for a private tunnel of a team, or on a team's machine, that has no list: its owner opens it, and whoever an access rule of the team allows. Absent otherwise: then only its owner opens a private tunnel that lets in nobody by its list."
           },
+          "access_choices": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "private",
+                "team",
+                "public"
+              ]
+            },
+            "description": "The access modes you may give it. team: only a tunnel its team owns. public: not on a machine a team owns. Somebody who manages another person's tunnel may only make it private. Only on a read of one tunnel."
+          },
           "attached_team_ids": {
             "type": "array",
             "items": {

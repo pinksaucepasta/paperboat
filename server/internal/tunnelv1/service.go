@@ -352,7 +352,7 @@ func (s *Service) GetTunnel(ctx context.Context, request tunnelapi.RequestContex
 		return TunnelView{}, err
 	}
 	viewer := request.Actor.AccountID
-	ctx, request, _, scopeErr := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
+	ctx, request, shared, scopeErr := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
 	if scopeErr != nil {
 		return TunnelView{}, scopeErr
 	}
@@ -364,7 +364,21 @@ func (s *Service) GetTunnel(ctx context.Context, request tunnelapi.RequestContex
 	if err != nil {
 		return TunnelView{}, err
 	}
+	views[0].AccessChoices = []string{AccessPrivate}
+	if tunnel.OwnerTeamID.Valid && mayOpen(shared, viewer, tunnel.AccountID, AccessTeam) {
+		views[0].AccessChoices = append(views[0].AccessChoices, AccessTeam)
+	}
+	if mayOpen(shared, viewer, tunnel.AccountID, AccessPublic) {
+		views[0].AccessChoices = append(views[0].AccessChoices, AccessPublic)
+	}
 	return views[0], nil
+}
+
+// mayOpen reports whether actor may give the tunnel this access mode. shared: it is another person's, or runs on a team's
+// machine. Who manages another person's tunnel can close it, not open it to more people. Its own maker may open it to the
+// team there, as when creating it (authorizeAccessTx then wants it to be that team's), and never to anyone.
+func mayOpen(shared bool, actor, owner, mode string) bool {
+	return !shared || mode == AccessPrivate || mode == AccessTeam && actor == owner
 }
 
 // viewFactsReader is the part of Repository a view needs beyond its row.
@@ -427,12 +441,12 @@ func (s *Service) PatchTunnel(ctx context.Context, request tunnelapi.RequestCont
 	if err := s.authorize(request, false, "write"); err != nil {
 		return MutationResult{}, err
 	}
+	actor := request.Actor.AccountID
 	ctx, request, shared, scopeErr := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
 	if scopeErr != nil {
 		return MutationResult{}, scopeErr
 	}
-	// Someone who manages another person's tunnel can close it, not open it to more people.
-	if shared && input.AccessMode != nil && strings.TrimSpace(*input.AccessMode) != AccessPrivate {
+	if input.AccessMode != nil && !mayOpen(shared, actor, request.Actor.AccountID, strings.TrimSpace(*input.AccessMode)) {
 		return MutationResult{}, ErrMachinePublicationDenied
 	}
 	if shared && input.Subdomain != nil {
@@ -659,7 +673,7 @@ func tunnelView(row dbsqlc.Tunnel) TunnelView {
 		ETag: tunnelapi.ETag("tunnel", row.ID, row.Generation), StableEndpointID: row.StableEndpointID,
 		StableEndpoint: row.StableEndpoint, CreatedByHostID: row.CreatedByHostID,
 		CreatedByActorID: row.CreatedByActorID, SummaryCode: row.SummaryCode,
-		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
+		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), OwnerTeamID: row.OwnerTeamID.String,
 	}
 	if row.ExpiresAt.Valid {
 		expiresAt := row.ExpiresAt.Time.UTC()

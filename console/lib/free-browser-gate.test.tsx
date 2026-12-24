@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { AudienceChoice, audienceOf, audiences, isGated, modeFor, upgradeHref, whoCanOpen, whoOpens } from "@/components/tunnels/free-browser-gate"
+import { AudienceChoice, audienceOf, audiences, choicesOf, isGated, modeFor, offeredAudiences, upgradeHref, whoCanOpen, whoOpens } from "@/components/tunnels/free-browser-gate"
 import { tunnelWords } from "@/components/tunnels/tunnel-status"
 import type { Tunnel } from "@/lib/tunnels"
 
@@ -37,6 +37,17 @@ test("a team's private link without a list says that access rules let others in"
   const choice = renderToStaticMarkup(<AudienceChoice name="t" value="me" label={rules} gated={false} onChange={() => {}} />)
   expect(choice).toContain(rules)
   expect(choice).not.toContain("Only me")
+})
+
+test("a tunnel's page offers what the server takes: My team for a team's, and never anyone where nobody may", () => {
+  const offers = (access_choices: Tunnel["access_choices"], gated = false, value: "me" | "team" = "me") =>
+    offeredAudiences({ value, gated, ...choicesOf({ access_choices }) }).join(" ")
+  expect(offers(["private", "public"])).toBe("me people anyone")
+  expect(offers(["private", "public"], true)).toBe("me people")
+  expect(offers(["private", "team", "public"])).toBe("me people anyone team")
+  expect(offers(["private", "team"])).toBe("me people team")
+  expect(offers(["private"])).toBe("me people")
+  expect(offers(["private"], false, "team")).toBe("me people team")
 })
 
 test("a tunnel's page names the region that is down; the list, with less room, says that it is", () => {

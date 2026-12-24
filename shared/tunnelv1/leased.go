@@ -55,6 +55,7 @@ type Leased struct {
 	AllowedViewers   *int
 	// OpenToAccessRules is the tunnel's.
 	OpenToAccessRules bool
+	OwnerTeamID       string
 	AttachedTeamIDs   []string
 	Generation        int64
 	ETag              string
@@ -79,7 +80,7 @@ func (l Leased) MarshalJSON() ([]byte, error) {
 		Schema: Schema, Kind: Kind, ID: l.ID, AccountID: l.AccountID, Name: l.Name, DesiredState: desired, AccessMode: l.AccessMode,
 		Generation: l.Generation, ETag: l.ETag, StableEndpoint: l.Endpoint, CreatedByHostID: l.OwnerMachineID, CreatedByActorID: l.ActorID,
 		ExpiresAt: l.UserDeadline, SummaryCode: l.State, CreatedAt: l.CreatedAt, UpdatedAt: l.CreatedAt, EffectiveAccess: l.EffectiveAccess,
-		UpgradeURL: l.UpgradeURL, AllowedViewers: l.AllowedViewers, OpenToAccessRules: l.OpenToAccessRules, AttachedTeamIDs: l.AttachedTeamIDs, Target: &target, RouteCount: 1,
+		UpgradeURL: l.UpgradeURL, AllowedViewers: l.AllowedViewers, OpenToAccessRules: l.OpenToAccessRules, OwnerTeamID: l.OwnerTeamID, AttachedTeamIDs: l.AttachedTeamIDs, Target: &target, RouteCount: 1,
 		Protocols: []string{protocol}, Domains: domains,
 		Lease: &Lease{OwnerSessionID: l.OwnerSessionID, OwnerSessionKind: l.OwnerSessionKind, Deadline: l.LeaseDeadline, LastRenewedAt: l.LastRenewedAt,
 			State: l.State, EndpointState: l.EndpointState, RouteID: l.RouteID},
@@ -112,7 +113,7 @@ func (t Tunnel) Leased() (Leased, error) {
 		Endpoint: t.StableEndpoint, EndpointState: t.Lease.EndpointState, LeaseDeadline: t.Lease.Deadline, UserDeadline: t.ExpiresAt,
 		State:     t.Lease.State,
 		CreatedAt: t.CreatedAt, LastRenewedAt: t.Lease.LastRenewedAt, Domains: t.Domains, RouteID: t.Lease.RouteID,
-		EffectiveAccess: t.EffectiveAccess, UpgradeURL: t.UpgradeURL, AllowedViewers: t.AllowedViewers, OpenToAccessRules: t.OpenToAccessRules, AttachedTeamIDs: t.AttachedTeamIDs,
+		EffectiveAccess: t.EffectiveAccess, UpgradeURL: t.UpgradeURL, AllowedViewers: t.AllowedViewers, OpenToAccessRules: t.OpenToAccessRules, OwnerTeamID: t.OwnerTeamID, AttachedTeamIDs: t.AttachedTeamIDs,
 		Generation: t.Generation, ETag: t.ETag,
 	}, nil
 }

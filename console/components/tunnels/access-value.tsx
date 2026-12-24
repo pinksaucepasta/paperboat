@@ -6,6 +6,7 @@ import { errorToast } from "@/components/error-reference"
 import {
   AudienceChoice,
   audiences,
+  choicesOf,
   isGated,
   linkAudience,
   modeFor,
@@ -93,7 +94,7 @@ export function AccessValue({ link }: { link: Tunnel }) {
               onChange={choose}
               disabled={save.isPending}
               upgradeUrl={link.upgrade_url}
-              team={Boolean(link.owner_team_id)}
+              {...choicesOf(link)}
             />
           )
         }

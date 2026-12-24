@@ -91,7 +91,7 @@ export function Choice({
 export function ChoiceText({ label, detail }: { label: string; detail?: string }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
-      <span className="truncate">{label}</span>
+      <span className="wrap-anywhere">{label}</span>
       {detail && <span className="text-muted-foreground">{detail}</span>}
     </span>
   )

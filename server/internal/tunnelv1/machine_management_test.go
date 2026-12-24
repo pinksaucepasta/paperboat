@@ -133,9 +133,10 @@ func TestSharedTunnelManagementOnPostgres(t *testing.T) {
 func TestSharedTunnelManagementKeepsActorAndDeniesPublication(t *testing.T) {
 	repo := &fakeTunnelRepository{managementOwner: "owner_other", managementShared: true}
 	service := testService(t, repo, sequentialID())
-	public := AccessPublic
-	if _, err := service.PatchTunnel(context.Background(), testRequest(false), "tun_1", PatchTunnelRequest{AccessMode: &public}); !errors.Is(err, ErrMachinePublicationDenied) {
-		t.Fatalf("public patch: %v", err)
+	for _, mode := range []string{AccessPublic, AccessTeam} {
+		if _, err := service.PatchTunnel(context.Background(), testRequest(false), "tun_1", PatchTunnelRequest{AccessMode: &mode}); !errors.Is(err, ErrMachinePublicationDenied) {
+			t.Fatalf("%s patch: %v", mode, err)
+		}
 	}
 	name := "new-name"
 	_, err := service.PatchTunnel(context.Background(), testRequest(false), "tun_1", PatchTunnelRequest{Name: &name, MutationInput: MutationInput{ExpectedGeneration: 1, IdempotencyKey: "shared-patch", RequestHash: testHash()}})

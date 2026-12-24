@@ -188,5 +188,15 @@ func authorizeAccessTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, mod
 	if mode == AccessPrivate {
 		return nil
 	}
+	if mode == AccessTeam { // on a team's machine only that team's own tunnel opens to a team
+		var other bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND owner_team_id IS NOT NULL AND owner_team_id IS DISTINCT FROM $2)`,
+			tunnel.CreatedByHostID, tunnel.OwnerTeamID).Scan(&other); err != nil {
+			return translate(err)
+		}
+		if other {
+			return ErrMachinePublicationDenied
+		}
+	}
 	return authorizeHostTx(ctx, tx, tunnel.AccountID, tunnel.CreatedByHostID, mode)
 }

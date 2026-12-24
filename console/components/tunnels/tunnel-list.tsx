@@ -18,6 +18,7 @@ import {
 import { usePageParam } from "@/lib/use-page-param"
 import { useLastCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
+import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
 import { useWorkspaceId } from "@/lib/workspace"
 import { CopyText } from "@/components/copy-button"
@@ -284,7 +285,8 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
           className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2"
         >
           <td>
-            <span className="flex min-w-0 items-center gap-2">
+            {/* The long answer goes on a line of its own, whole. */}
+            <span className={cn("flex min-w-0 items-center gap-2", link.open_to_access_rules && "max-[1399px]:flex-wrap")}>
               <Link
                 href={`/tunnels/${encodeURIComponent(link.id)}`}
                 className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
@@ -299,10 +301,14 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
                 </Badge>
               )}
               {(open || address) && linkAudience(link) !== "anyone" && (
-                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap min-[1400px]:hidden">
-                  <span className="max-w-36 truncate-x" title={whoOpens(link).label}>
-                    {whoOpens(link).label}
-                  </span>
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "font-normal text-muted-foreground min-[1400px]:hidden",
+                    link.open_to_access_rules ? "h-auto max-w-full justify-start text-left whitespace-normal" : "trim-cap",
+                  )}
+                >
+                  {whoOpens(link).label}
                 </Badge>
               )}
             </span>
@@ -323,7 +329,7 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
             )}
           </td>
           {/* Nobody can open what has ended. */}
-          <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell" title={whoOpens(link).label}>
+          <td className={cn("hidden text-muted-foreground min-[1400px]:table-cell", !link.open_to_access_rules && "truncate")} title={whoOpens(link).label}>
             {(open || address) && whoOpens(link).label}
           </td>
           <td className="hidden text-muted-foreground sm:table-cell">

@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { ApiError, useApiQuery } from "@/lib/api"
+import { ApiError, useApiQuery, useMachine } from "@/lib/api"
 import { saveViewerPolicy, viewerPolicyQuery, type Tunnel, type ViewerPolicy } from "@/lib/tunnels"
 import { savedViewers, viewerListProblem, viewerMutation, viewerSaveMessage } from "@/lib/viewer-access"
 import { ErrorMessage } from "@/components/error-reference"
@@ -40,6 +40,8 @@ export function ViewerAccess({ tunnel, onSaved }: { tunnel: Tunnel; onSaved: () 
 
 function ViewerForm({ tunnel, policy, onSaved }: { tunnel: Tunnel; policy: ViewerPolicy; onSaved: () => void }) {
   const queryClient = useQueryClient()
+  // A team's machine brings the team's rules too, also for a tunnel that is not the team's.
+  const machine = useMachine(tunnel.created_by_host_id).data
   const saved = savedViewers(policy)
   const [draft, setDraft] = useShellState<string[]>(`tunnels/viewer-access.tsx:${tunnel.id}:draft`, saved)
   // A team audience (set outside the console) has no list; saving replaces it.
@@ -73,7 +75,7 @@ function ViewerForm({ tunnel, policy, onSaved }: { tunnel: Tunnel; policy: Viewe
         disabled={save.isPending}
         onChange={setDraft}
         hint={
-          tunnel.owner_team_id && tunnel.access_mode === "private"
+          (tunnel.owner_team_id || machine?.owner_team_id) && tunnel.access_mode === "private"
             ? "They sign in with a verified email, and also need the team’s access. You can always open it."
             : "They sign in with a verified email. With nobody listed, only you can open it."
         }

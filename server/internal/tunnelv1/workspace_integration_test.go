@@ -235,3 +235,95 @@ func TestTeamAccessTunnelCreateInTeamWorkspaceOnPostgres(t *testing.T) {
 		t.Fatalf("a team TCP tunnel was not refused: %v", err)
 	}
 }
+
+// The page offers what the server takes. A team's tunnel says so and its maker can open it to the team, also on the team's
+// machine; there nobody opens one to anyone, a personal tunnel left on the machine stays private, and a teammate who
+// manages it can only close it.
+func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
+	f := newTRK07PostgresFixture(t)
+	ctx := context.Background()
+	owner, host := f.addAccount(t, "team-choice-owner")
+	member, _ := f.addAccount(t, "team-choice-member")
+	team := "ws-c-" + strings.ReplaceAll(f.suffix, "_", "-")
+	ids := []string{"choice-team-" + f.suffix, "choice-personal-" + f.suffix}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.database.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		exec(`DELETE FROM paperboat.tunnels WHERE id=ANY($1::text[])`, ids)
+		exec(`DELETE FROM paperboat.managed_hostnames WHERE resource_id=ANY($1::text[])`, ids)
+		exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, host)
+		exec(`DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, team)
+		exec(`DELETE FROM paperboat.teams WHERE team_id=$1`, team)
+	})
+	exec(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, host)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, member)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, "team:"+team, team)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, host, owner)
+	teamstest.SetMachineAccess(t, f.database, team, host, "", "tunnel_manage")
+	scope, err := workspace.Parse(team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, endpoint := ids[0], testutil.EndpointID(ids[0])
+	if _, err := f.repository.Create(workspace.WithContext(ctx, scope), CreateRecord{OperationID: "op-" + id, TunnelID: id, AccountID: owner, Name: "choice-team", AccessMode: AccessPrivate, StableEndpointID: endpoint, StableEndpoint: "https://" + testutil.EndpointLabel(endpoint) + ".tunnels.example.test",
+		HostID: host, ActorID: owner, AuditActorID: owner, ActorType: "host", AuditEventID: "audit-" + id, Origin: OriginRequest{Scheme: "http", Address: "127.0.0.1:3000"}, IdempotencyKey: id, RequestHash: sha256.Sum256([]byte(id)), CorrelationID: id, RequestID: id}); err != nil {
+		t.Fatal(err)
+	}
+	f.createTunnel(t, owner, host, ids[1], "choice-personal")
+	exec(`UPDATE paperboat.tunnels SET access_mode='private' WHERE id=$1`, ids[1])
+
+	service, err := NewService(f.repository, Config{EndpointBuilder: func(string, string) (string, error) { return "", errors.New("a tunnel keeps its address") }, CursorKey: []byte(strings.Repeat("k", 32))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	as := func(account, key string) tunnelapi.RequestContext {
+		return tunnelapi.RequestContext{Actor: tunnelapi.Actor{AccountID: account, ActorID: account, Role: "user", Scopes: []string{"tunnels:read", "tunnels:write"}}, RequestID: "req_" + key + f.suffix, CorrelationID: "corr_" + key + f.suffix}
+	}
+	reads := func(what, account, tunnel, ownerTeam, choices string) TunnelView {
+		t.Helper()
+		view, err := service.GetTunnel(ctx, as(account, "read"), tunnel)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if view.OwnerTeamID != ownerTeam || strings.Join(view.AccessChoices, " ") != choices {
+			t.Errorf("%s: team %q, choices %v; want %q, %s", what, view.OwnerTeamID, view.AccessChoices, ownerTeam, choices)
+		}
+		return view
+	}
+	open := func(account, tunnel, mode, key string) error {
+		t.Helper()
+		var generation int64
+		if err := f.database.SQL().QueryRowContext(ctx, `SELECT generation FROM paperboat.tunnels WHERE id=$1`, tunnel).Scan(&generation); err != nil {
+			t.Fatal(err)
+		}
+		_, err := service.PatchTunnel(ctx, as(account, key), tunnel, PatchTunnelRequest{AccessMode: &mode, MutationInput: MutationInput{ExpectedGeneration: generation, IdempotencyKey: key + f.suffix, RequestHash: sha256.Sum256([]byte(key))}})
+		return err
+	}
+	reads("a team's tunnel on its maker's machine", owner, ids[0], team, "private team public")
+	reads("a personal tunnel", owner, ids[1], "", "private public")
+	reads("a teammate who manages the team's tunnel", member, ids[0], team, "private")
+
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, host, team)
+	reads("a team's tunnel on the team's machine", owner, ids[0], team, "private team")
+	reads("a personal tunnel left on the team's machine", owner, ids[1], "", "private")
+	for what, refused := range map[string]error{
+		"a personal tunnel to the team":       open(owner, ids[1], AccessTeam, "personal-team"),
+		"the team's tunnel to anyone":         open(owner, ids[0], AccessPublic, "team-public"),
+		"another's tunnel, by who manages it": open(member, ids[0], AccessTeam, "member-team"),
+	} {
+		if !errors.Is(refused, ErrMachinePublicationDenied) {
+			t.Errorf("%s = %v, want ErrMachinePublicationDenied", what, refused)
+		}
+	}
+	if err := open(owner, ids[0], AccessTeam, "team-team"); err != nil {
+		t.Fatalf("the team's tunnel to the team: %v", err)
+	}
+	if view := reads("after opening it to the team", owner, ids[0], team, "private team"); view.AccessMode != AccessTeam {
+		t.Errorf("access = %q", view.AccessMode)
+	}
+}

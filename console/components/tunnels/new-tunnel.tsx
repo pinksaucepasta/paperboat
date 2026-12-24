@@ -65,7 +65,8 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
     onSuccess: ({ tunnel }) => {
       const workspace_kind = workspace?.kind ?? "personal"
       track("tunnel_created", { workspace_kind, access, temporary, own_address: Boolean(hostname) })
-      if (tunnel) queryClient.setQueryData(tunnelQuery(tunnel.id).queryKey, tunnel)
+      // Stale at once: only a read says everything its page shows, such as access_choices.
+      if (tunnel) queryClient.setQueryData(tunnelQuery(tunnel.id).queryKey, tunnel, { updatedAt: 0 })
     },
     // Also after an error: a machine that stopped answering may have created it.
     onSettled: () =>

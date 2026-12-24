@@ -82,12 +82,25 @@ export function useBrowserGated(): boolean {
   return billing.data?.browser_sign_in_required === true
 }
 
+/** The answers to offer: `closed`, never anyone, and `team`, also the team. The one it has is always among them. */
+export const offeredAudiences = ({ value, gated, closed, team }: { value: Audience; gated: boolean; closed?: boolean; team?: boolean }) =>
+  (["me", "people", "anyone", "team"] as const).filter(
+    (each) => each === "me" || each === "people" || each === value || (each === "anyone" ? !gated && !closed : team),
+  )
+
+/** What a tunnel's page offers, by the access modes the server takes from this reader. */
+export const choicesOf = ({ access_choices: modes = [] }: Pick<Tunnel, "access_choices">) => ({
+  closed: !modes.includes("public"),
+  team: modes.includes("team"),
+})
+
 /** Who can open it, as a choice: the menu compares the options, and names what Pro adds where the plan lacks it. */
 export function AudienceChoice({
   name,
   value,
   label,
   gated,
+  closed,
   onChange,
   disabled,
   upgradeUrl,
@@ -101,6 +114,8 @@ export function AudienceChoice({
   label?: string
   /** A public link signs browsers in first (the Free plan on a Paperboat edge). */
   gated: boolean
+  /** It cannot be opened to anyone, on any plan. */
+  closed?: boolean
   onChange: (value: Audience) => void
   disabled?: boolean
   upgradeUrl?: string
@@ -109,12 +124,6 @@ export function AudienceChoice({
   /** In a dialog: boxed like its other fields. */
   field?: boolean
 }) {
-  const offered: Audience[] = [
-    "me",
-    "people",
-    ...(gated ? [] : (["anyone"] as const)),
-    ...(team || value === "team" ? (["team"] as const) : []),
-  ]
   return (
     <Choice
       name={`audience:${name}`}
@@ -124,9 +133,10 @@ export function AudienceChoice({
       value={value}
       disabled={disabled}
       onChange={(next) => onChange(next as Audience)}
-      options={offered.map((each) => ({ value: each, ...audiences[each], ...(label && each === value && { label }) }))}
+      options={offeredAudiences({ value, gated, closed, team }).map((each) => ({ value: each, ...audiences[each], ...(label && each === value && { label }) }))}
       last={
-        gated && (
+        gated &&
+        !closed && (
           <DropdownMenuItem render={<Link href={upgradeHref(upgradeUrl)} />} className="gap-3 pr-2">
             <ChoiceText label={audiences.anyone.label} detail="In Pro, or on your own edge." />
             <span className="shrink-0 font-medium text-foreground">Upgrade</span>
