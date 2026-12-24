@@ -219,6 +219,9 @@ func writeTunnelErrorDetails(w http.ResponseWriter, r *http.Request, status int,
 }
 
 func writeTunnelErrorFull(w http.ResponseWriter, r *http.Request, status int, code, diagnosticCode, message, outcome string, retryable bool, repairAction string, details map[string]any, causes ...error) {
+	if ssoRefusal(r, status, code) {
+		status, code, diagnosticCode, message, repairAction, causes = http.StatusForbidden, "team_sso_required", "team_sso_required", ssoRequiredMessage, "sign_in", nil
+	}
 	httpaccess.NoteCode(r.Context(), code)
 	captureSupportFailure(r, status, diagnosticCode, sentry.NewStacktrace(), causes...)
 	writeJSON(w, status, ErrorResponse{Error: APIError{

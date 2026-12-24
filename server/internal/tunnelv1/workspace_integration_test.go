@@ -369,3 +369,74 @@ func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
 		t.Errorf("a machine that does not exist gives %+v, %v", right, err)
 	}
 }
+
+// A member's temporary tunnel on the team's machine is renewed by that machine after the member's SSO sign-in ran out;
+// the member starts and stops none until they sign in again, and leaving the team ends it.
+func TestAMachineRenewsATeamsTunnelWithoutItsMakersSSOOnPostgres(t *testing.T) {
+	f := newTRK07PostgresFixture(t)
+	ctx := context.Background()
+	owner, host := f.addAccount(t, "sso-renew-owner")
+	member, _ := f.addAccount(t, "sso-renew-member")
+	team, id := "ws-r-"+strings.ReplaceAll(f.suffix, "_", "-"), "sso-renew-"+f.suffix
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.database.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, id)
+		exec(`DELETE FROM paperboat.managed_hostnames WHERE resource_id=$1`, id)
+		exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, host)
+		exec(`DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, team)
+		exec(`DELETE FROM paperboat.teams WHERE team_id=$1`, team)
+	})
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, team, owner)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active,sso_verified_at) VALUES($1,$2,1,'admin',true,NULL),($1,$3,1,'member',true,now())`, team, owner, member)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, "team:"+team, team)
+	exec(`UPDATE paperboat.user_machines SET online=true,owner_team_id=$2 WHERE id=$1`, host, team)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3) ON CONFLICT DO NOTHING`, team, host, owner)
+	teamstest.SetMachineAccess(t, f.database, team, host, member, "tunnel_manage")
+	scope, err := workspace.Parse(team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := workspace.WithContext(ctx, scope)
+	store, err := tunnelstore.New(f.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	hash := sha256.Sum256([]byte(id))
+	lease, err := store.CreateTunnelLeaseV1(selected, tunnelstore.CreateTunnelLeaseV1Input{OperationID: "op-" + id, LeaseID: id, AuditEventID: "audit-" + id, AccountID: member, ActorID: member, ActorType: "host", OwnerMachineID: host, OwnerSessionID: "session-" + id, OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "private", Endpoint: "https://" + testutil.EndpointLabel(id) + ".tunnel.example.test", LeaseDeadline: now.Add(time.Minute), RequestHash: hash[:], IdempotencyKey: id, CorrelationID: id, RequestID: id, SourceMachineID: host, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	renew := func() error {
+		_, err := store.RenewTunnelLeaseV1(selected, tunnelstore.RenewTunnelLeaseV1Input{AccountID: member, ActorID: member, TunnelID: id, OwnerMachineID: host, OwnerSessionID: lease.Lease.OwnerSessionID, LeaseDeadline: now.Add(2 * time.Minute), Now: now})
+		return err
+	}
+	stands := func(want bool) {
+		t.Helper()
+		if _, got, err := store.TunnelLeaseStandsV1(ctx, id, true); err != nil || got != want {
+			t.Errorf("stands without the sign-in=%v, %v, want %v", got, err, want)
+		}
+	}
+	stands(false) // the ordinary check lets a signed-in maker's tunnel on
+	exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-interval '2 hours' WHERE team_id=$1 AND account_id=$2`, team, member)
+	if _, err := store.VerifyTunnelLeaseOwnerV1(selected, member, host, "private"); !errors.Is(err, tunnelstore.ErrOwnerNotFound) {
+		t.Errorf("a new tunnel without the sign-in: %v", err)
+	}
+	stands(true)
+	if err := renew(); err != nil {
+		t.Errorf("renewal after the sign-in ran out: %v", err)
+	}
+	if _, err := store.StopTunnelLeaseV1(selected, tunnelstore.StopTunnelLeaseV1Input{ManagementAccountID: member, OperationID: "stop-" + id, AuditEventID: "stop-audit-" + id, AccountID: member, ActorID: member, ActorType: "user", TunnelID: id, OwnerMachineID: host, OwnerSessionID: lease.Lease.OwnerSessionID, ExpectedGeneration: lease.Lease.Generation, RequestHash: hash[:], IdempotencyKey: "stop-" + id, CorrelationID: id, RequestID: id, Now: now}); !errors.Is(err, tunnelstore.ErrNotFound) {
+		t.Errorf("a person's stop without the sign-in: %v", err)
+	}
+	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, member)
+	stands(false)
+	if err := renew(); !errors.Is(err, tunnelstore.ErrNotFound) {
+		t.Errorf("renewal after leaving the team: %v", err)
+	}
+}

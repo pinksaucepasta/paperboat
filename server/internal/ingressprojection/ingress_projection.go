@@ -153,7 +153,7 @@ JOIN machine_control_sessions identity ON identity.machine_id=m.id AND identity.
 JOIN control_tunnel_nodes node ON node.id=x.edge_node_id AND node.process_epoch=x.edge_process_epoch
 WHERE x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.desired='active' AND node.tunnel_endpoints_epoch=x.edge_process_epoch
  AND ra.route_id IN (SELECT route_id FROM valid_carrier)
- AND (t.owner_team_id IS NULL OR (paperboat.team_paid_entitled(t.owner_team_id) AND paperboat.workspace_tunnel_management_allowed(t.account_id,t.owner_team_id,t.id)))
+ AND (t.owner_team_id IS NULL OR (paperboat.team_paid_entitled(t.owner_team_id) AND paperboat.workspace_tunnel_stands(t.account_id,t.owner_team_id,t.id)))
  AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline>$1))
  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$1)
  AND environment.desired_state='active' AND environment.revoked_at IS NULL

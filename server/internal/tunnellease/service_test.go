@@ -533,6 +533,10 @@ func (f *tunnelLeaseFake) ResolveTunnelLeaseMachineAccountV1(_ context.Context, 
 	return "", tunnelstore.ErrOwnerNotFound
 }
 
+func (f *tunnelLeaseFake) TunnelLeaseStandsV1(context.Context, string, bool) (bool, bool, error) {
+	return false, false, nil
+}
+
 func TestSharedLeaseKeepsRequesterOwnershipAndBoundsRenewal(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	fake := newTunnelLeaseFake()

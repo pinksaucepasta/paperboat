@@ -16,7 +16,8 @@ UPDATE user_machine_maintenance_approvals
 SET status = 'consumed', version = version + 1, updated_at = now()
 WHERE id = $1 AND user_machine_id = $2
   AND status = 'approved' AND expires_at > now()
-  AND machine_management_allowed(decided_by_user_id,user_machine_id)
+  AND machine_removal_allowed(decided_by_user_id,user_machine_id)
+  AND NOT EXISTS(SELECT 1 FROM user_machines m JOIN teams t ON t.team_id=m.owner_team_id WHERE m.id=user_machine_id AND t.suspended)
 RETURNING id, user_machine_id, user_id, schema, action, target_version, reason, status,
           idempotency_key, request_hash, expires_at, decided_at, decided_by_user_id,
           version, created_at, updated_at
@@ -27,6 +28,7 @@ type ConsumeUserMachineMaintenanceApprovalParams struct {
 	UserMachineID string
 }
 
+// The machine takes what was approved, so whoever approved it is not asked for the SSO sign-in again.
 func (q *Queries) ConsumeUserMachineMaintenanceApproval(ctx context.Context, arg ConsumeUserMachineMaintenanceApprovalParams) (UserMachineMaintenanceApproval, error) {
 	row := q.db.QueryRow(ctx, consumeUserMachineMaintenanceApproval, arg.ID, arg.UserMachineID)
 	var i UserMachineMaintenanceApproval
