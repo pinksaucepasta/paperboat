@@ -149,7 +149,7 @@ func chooseRuleFrom(rules []RouteRule, index *ruleIndex, host, requestPath strin
 	if !found {
 		return RouteRule{}, ErrNoMatch
 	}
-	if tied {
+	if tied || best.rule.Refused {
 		return RouteRule{}, ErrMatchConflict
 	}
 	return best.rule, nil

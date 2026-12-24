@@ -101,6 +101,9 @@ type RouteRule struct {
 	DesiredState  string
 	ObservedState string
 	Reason        string
+	// Refused holds the address and path of a route that is left out: a request there is refused like a tie, and never
+	// answered by a less specific route without this one's rules.
+	Refused bool
 }
 
 type RouteMatch struct {
@@ -795,7 +798,7 @@ func Ties(rules []RouteRule) []string {
 	groups := make(map[place][]string)
 	for _, rule := range rules {
 		rule, err := normalizeRule(rule.Generation, rule)
-		if err != nil || !routeAccepting(rule) {
+		if err != nil || rule.Refused || !routeAccepting(rule) {
 			continue
 		}
 		at := place{class: 3, host: rule.Hostname, path: rule.PathPrefix, priority: rule.Priority}
@@ -972,7 +975,7 @@ func (g *GenerationRegistry) httpsRules(host string) []RouteRule {
 }
 
 func httpsHostnameMatch(rule RouteRule, host string) bool {
-	if !routeAccepting(rule) || rule.Kind == TunnelTCP || rule.Kind == TunnelUDP || rule.Kind == TunnelTLS || rule.Kind == TunnelPrivateTCP {
+	if rule.Refused || !routeAccepting(rule) || rule.Kind == TunnelTCP || rule.Kind == TunnelUDP || rule.Kind == TunnelTLS || rule.Kind == TunnelPrivateTCP {
 		return false
 	}
 	if rule.MatchType == MatchCatchAll {

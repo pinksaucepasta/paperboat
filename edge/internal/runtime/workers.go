@@ -919,9 +919,13 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 			return route.ErrGenerationNotReady
 		}
 		var selectedAssignments []control.RouteAssignment
-		var refused []string
+		var refused []control.RouteAssignment
 		desired, selectedAssignments, refused = selectCanonicalAssignments(desired, w.NodeID, w.ProcessEpoch)
-		w.reportRefused(ctx, "routes_left_out", refused, route.ErrInvalid)
+		refusedIDs := make([]string, 0, len(refused))
+		for _, assignment := range refused {
+			refusedIDs = append(refusedIDs, assignment.RouteID)
+		}
+		w.reportRefused(ctx, "routes_left_out", refusedIDs, route.ErrInvalid)
 		if w.DurableAdmissions == nil {
 			return route.ErrGenerationNotReady
 		}
@@ -947,7 +951,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 		// matcher generation while it probes the replacement. Fence the old
 		// route first, canceling its stream leases and acknowledging detach only
 		// after those leases have released.
-		if err := w.fenceChangedViewerPolicy(ctx, desired, selectedAssignments); err != nil {
+		if err := w.fenceChangedViewerPolicy(ctx, desired, selectedAssignments, refused); err != nil {
 			return err
 		}
 		// A complete snapshot can contain assignments for several tunnels. A
@@ -955,7 +959,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 		// assignment. Resolve each tunnel independently so a ready tunnel can
 		// still be published while another tunnel keeps its LKG (or remains
 		// pending when it has no LKG yet).
-		candidateHash := canonicalRouteHash(selectedAssignments)
+		candidateHash := canonicalRouteHash(slices.Concat(selectedAssignments, refused))
 		probeCandidate := !w.canonicalSet || candidateHash != w.canonicalHash || !w.Registry.HasActiveGeneration()
 		// Carrier probing is authenticated by the durable admission authority.
 		// Install the exact candidate/LKG pending set before opening any probe
@@ -1003,9 +1007,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 		supersededSelection := append(append([]control.RouteAssignment(nil), activeAssignments...), failedAssignments...)
 		supersededAssignments := canonicalSupersededAssignments(desired, supersededSelection)
 		httpAssignments, _, _ := splitCanonicalAssignments(activeAssignments)
-		rules := CanonicalRouteRules(httpAssignments)
+		rules := append(CanonicalRouteRules(httpAssignments), refusalRules(refused, httpAssignments)...)
 		sortRouteRules(rules)
-		contentHash := canonicalRouteHash(activeAssignments)
+		contentHash := canonicalRouteHash(slices.Concat(activeAssignments, refused))
 		localGeneration := w.canonicalGeneration
 		changed := !w.canonicalSet || contentHash != w.canonicalHash || !w.Registry.HasActiveGeneration()
 		if changed {
@@ -1195,9 +1199,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 }
 
 // selectCanonicalAssignments returns the rows of desired this edge can act on and, of those, the serving set. A row that
-// fails validation, and a route whose rows contradict each other, are in neither: refused names their routes, so one bad
-// route costs only itself and never the generation.
-func selectCanonicalAssignments(desired []control.RouteAssignment, nodeID, processEpoch string) (usable, serving []control.RouteAssignment, refused []string) {
+// fails validation, and a route whose rows contradict each other, are in neither but in refused, so one bad route costs only
+// itself and never the generation.
+func selectCanonicalAssignments(desired []control.RouteAssignment, nodeID, processEpoch string) (usable, serving, refused []control.RouteAssignment) {
 	selected := make(map[string]control.RouteAssignment)
 	contradicting := make(map[string]bool)
 	for _, assignment := range desired {
@@ -1208,7 +1212,7 @@ func selectCanonicalAssignments(desired []control.RouteAssignment, nodeID, proce
 			continue
 		}
 		if validateCanonicalAssignment(assignment, nodeID, processEpoch) != nil || !withdrawnAssignment(assignment) && !matcherTakes(assignment) {
-			refused = append(refused, assignment.RouteID)
+			refused = append(refused, assignment)
 			continue
 		}
 		usable = append(usable, assignment)
@@ -1234,13 +1238,12 @@ func selectCanonicalAssignments(desired []control.RouteAssignment, nodeID, proce
 		}
 		policies[key] = assignment
 	}
-	for key, assignment := range policies {
-		if contradicting[key] {
-			refused = append(refused, assignment.RouteID)
-		}
-	}
 	usable = slices.DeleteFunc(usable, func(a control.RouteAssignment) bool {
-		return isCanonicalAssignment(a) && !withdrawnAssignment(a) && contradicting[canonicalPolicyRouteKey(a)]
+		out := isCanonicalAssignment(a) && !withdrawnAssignment(a) && contradicting[canonicalPolicyRouteKey(a)]
+		if out {
+			refused = append(refused, a)
+		}
+		return out
 	})
 	serving = make([]control.RouteAssignment, 0, len(selected))
 	for _, assignment := range selected {
@@ -1265,6 +1268,24 @@ func withdrawnAssignment(assignment control.RouteAssignment) bool {
 // one it refuses would stop the whole generation.
 func matcherTakes(assignment control.RouteAssignment) bool {
 	return !slices.ContainsFunc(CanonicalRouteRules([]control.RouteAssignment{assignment}), func(rule route.RouteRule) bool { return rule.Valid() != nil })
+}
+
+// refusalRules hold the addresses of the refused web routes, unless another row of the route is served. A row whose address
+// or path cannot be read has none, nor has one without a hostname: it would refuse every name.
+func refusalRules(refused, served []control.RouteAssignment) []route.RouteRule {
+	var rules []route.RouteRule
+	seen := make(map[string]bool)
+	for _, assignment := range served {
+		seen[assignment.RouteID] = true
+	}
+	for _, rule := range CanonicalRouteRules(slices.DeleteFunc(slices.Clone(refused), func(a control.RouteAssignment) bool { return withdrawnAssignment(a) || seen[a.RouteID] })) {
+		rule = route.RouteRule{ID: "refused " + rule.ID, RouteID: rule.RouteID, TunnelID: rule.TunnelID, Kind: rule.Kind, MatchType: rule.MatchType, Hostname: rule.Hostname,
+			WildcardSuffix: rule.WildcardSuffix, PathPrefix: rule.PathPrefix, Priority: rule.Priority, Target: "refused", DesiredState: rule.DesiredState, Refused: true}
+		if rule.Hostname+rule.WildcardSuffix != "" && rule.Valid() == nil {
+			rules = append(rules, rule)
+		}
+	}
+	return rules
 }
 
 // reportRefused logs the routes an event refuses and sends one failure for them, when they are not the ones reported last.
@@ -2047,7 +2068,7 @@ func canonicalRouteHash(assignments []control.RouteAssignment) [sha256.Size]byte
 // or viewer-policy generation is probed. Existing StreamLeases are canceled
 // and fully released before the old assignment is acknowledged as detached.
 // Unaffected routes in the complete local snapshot remain active.
-func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, selected []control.RouteAssignment) error {
+func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, selected, refused []control.RouteAssignment) error {
 	if w == nil || len(w.canonicalAssignments) == 0 || len(selected) == 0 {
 		return nil
 	}
@@ -2094,7 +2115,7 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 	if generation == 0 {
 		return route.ErrInvalid
 	}
-	rules := CanonicalRouteRules(remaining)
+	rules := append(CanonicalRouteRules(remaining), refusalRules(refused, remaining)...)
 	sortRouteRules(rules)
 	for index := range rules {
 		rules[index].Generation = generation

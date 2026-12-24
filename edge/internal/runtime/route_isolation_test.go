@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
 
 // One bad route, or a conflict, costs only the routes concerned, on a fresh start and on an update: another account's
@@ -53,13 +54,13 @@ func TestOneBadRouteOrConflictCostsOnlyTheRoutesConcerned(t *testing.T) {
 		{"a name that is none", "routes_left_out", []control.RouteAssignment{of("bad", func(a *control.RouteAssignment) { a.MatchHostname = "-.example.test" })}, route.ErrNoMatch},
 		{"a domain that is none", "routes_left_out", []control.RouteAssignment{of("bad", func(a *control.RouteAssignment) {
 			a.DomainBindings = []control.DomainBinding{{ID: "domain_bad", Generation: 1, Hostname: "a_b.example.test", MatchType: route.MatchExact}}
-		})}, route.ErrNoMatch},
-		{"an unknown state", "routes_left_out", []control.RouteAssignment{of("bad", func(a *control.RouteAssignment) { a.State = "paused" })}, route.ErrNoMatch},
+		})}, route.ErrMatchConflict},
+		{"an unknown state", "routes_left_out", []control.RouteAssignment{of("bad", func(a *control.RouteAssignment) { a.State = "paused" })}, route.ErrMatchConflict},
 		{"a withdrawn row without its machine", "routes_left_out", []control.RouteAssignment{of("bad", func(a *control.RouteAssignment) { a.State, a.HostID = "draining", "" })}, route.ErrNoMatch},
-		{"two active rows of one route", "routes_left_out", []control.RouteAssignment{of("bad", nil), of("bad", func(a *control.RouteAssignment) { a.AssignmentID = "assignment_bad2" })}, route.ErrNoMatch},
+		{"two active rows of one route", "routes_left_out", []control.RouteAssignment{of("bad", nil), of("bad", func(a *control.RouteAssignment) { a.AssignmentID = "assignment_bad2" })}, route.ErrMatchConflict},
 		{"one route with two audiences", "routes_left_out", []control.RouteAssignment{of("bad", nil), of("bad", func(a *control.RouteAssignment) {
 			a.AssignmentID, a.ConnectorID, a.AccessMode = "assignment_bad2", "connector_bad2", "private"
-		})}, route.ErrNoMatch},
+		})}, route.ErrMatchConflict},
 		{"two routes of a tunnel at one place", "routes_in_conflict", second(func(*control.RouteAssignment) {}), route.ErrMatchConflict},
 		{"routes of two accounts at one place", "routes_in_conflict", second(func(a *control.RouteAssignment) {
 			a.AccountID, a.HostID, a.TunnelID, a.ConnectorID, a.ConnectorSessionID = "account_x", "host_x", "tunnel_x", "connector_x", "session_x"
@@ -158,6 +159,67 @@ func TestOneBadRouteOrConflictCostsOnlyTheRoutesConcerned(t *testing.T) {
 					t.Errorf("the end of it is not logged: %s", log.String())
 				}
 			})
+		}
+	}
+}
+
+// A route left out never opens its path through a shorter one: /admin had rules of its own, so it is refused, not answered by
+// "/", on a fresh start, on an update, and while another route's audience changes.
+func TestARouteLeftOutKeepsItsPathClosed(t *testing.T) {
+	publicKey, thumbprint := durableWorkerIdentity(t)
+	root := durableWorkerAssignmentForTunnel(publicKey, thumbprint, "app")
+	admin := root
+	admin.RouteID, admin.AssignmentID, admin.PathPrefix, admin.Protocol = "route_admin", "assignment_admin", "/admin", "http"
+	admin.RewriteRules = &tunnelrouterules.Rules{RequestHeaders: []tunnelrouterules.HeaderRule{{Op: tunnelrouterules.OpRemove, Name: "X-Role"}}}
+	bad := admin
+	bad.HostOverride = "not a host"
+	nameless := bad
+	nameless.RouteID, nameless.AssignmentID, nameless.PathPrefix = "route_nameless", "assignment_nameless", "/"
+	nameless.PublicHost, nameless.MatchHostname, nameless.MatchType = "", "", route.MatchCatchAll
+	other := durableWorkerAssignmentForTunnel(publicKey, thumbprint, "other")
+	members := other
+	members.AccessMode, members.ViewerPolicyGeneration, members.AssignmentGeneration = "private", 2, 2
+
+	registry := route.NewRegistry("")
+	admissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := &workerSnapshotSource{}
+	var probing error
+	worker := &RouteWorker{
+		Registry: registry, Source: source, Observer: &appendRouteObserver{}, State: node.New("edge_1"),
+		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", Carrier: &workerCarrierProbe{}, DurableAdmissions: admissions,
+		Ready: func(context.Context, []route.RouteRule) error { return probing }, Pulse: make(chan time.Time), DrainTimeout: time.Second,
+	}
+	for _, step := range []struct {
+		name    string
+		rows    []control.RouteAssignment
+		probing error
+		admin   error
+	}{
+		{"fresh start", []control.RouteAssignment{root, bad, nameless, other}, nil, route.ErrMatchConflict},
+		{"repaired", []control.RouteAssignment{root, admin, other}, nil, nil},
+		{"bad again", []control.RouteAssignment{root, bad, nameless, other}, nil, route.ErrMatchConflict},
+		{"another route's audience changes and is not ready", []control.RouteAssignment{root, bad, nameless, members}, errors.New("not ready"), route.ErrMatchConflict},
+		{"its audience has changed", []control.RouteAssignment{root, bad, nameless, members}, nil, route.ErrMatchConflict},
+	} {
+		source.snapshot = control.RouteSnapshot{Routes: step.rows, Complete: true, Canonical: true}
+		probing = step.probing
+		if err := worker.reconcile(context.Background()); err != nil && step.probing == nil {
+			t.Errorf("%s: %v", step.name, err)
+		}
+		for path, id := range map[string]string{"/admin": "route_admin", "/admin/x": "route_admin", "/": "route_app", "/administration": "route_app"} {
+			var want error
+			if id == "route_admin" && step.admin != nil {
+				id, want = "", step.admin
+			}
+			if match, err := registry.Match(root.PublicHost, path); !errors.Is(err, want) || match.Rule.RouteID != id {
+				t.Errorf("%s: %s = %q, %v; want %q, %v", step.name, path, match.Rule.RouteID, err, id, want)
+			}
+		}
+		if _, err := registry.Match("unknown.example.test", "/"); !errors.Is(err, route.ErrNoMatch) {
+			t.Errorf("%s: a route without a name refuses every name: %v", step.name, err)
 		}
 	}
 }
