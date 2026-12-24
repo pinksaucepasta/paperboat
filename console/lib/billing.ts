@@ -187,6 +187,20 @@ export function formatPrice(product: BillingProduct) {
   return formatMoney(product.unit_amount, product.currency)
 }
 
+/**
+ * How much less a year of a plan costs than twelve months of it, in whole percent (rounded as the marketing site does).
+ * Undefined without both verified prices, or when a year saves nothing.
+ */
+export function yearlySaving(products: BillingProduct[] | undefined, type: "personal_subscription" | "team_subscription") {
+  const price = (interval: BillingInterval) =>
+    products?.find((p) => p.catalog_type === type && p.interval === interval && p.price_verified)?.unit_amount
+  const month = price("month")
+  const year = price("year")
+  if (!month || !year) return undefined
+  const off = Math.round((1 - year / (12 * month)) * 100)
+  return off > 0 ? off : undefined
+}
+
 /** The rows of a plan card, the same on every card. */
 const planRow = (traffic: string, relayMbit: number, limit: (kind: "machines" | "publications" | "browser_terminals" | "raw_tunnels") => string) => [
   { label: "Traffic included", value: traffic },
