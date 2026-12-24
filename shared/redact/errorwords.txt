@@ -1184,7 +1184,6 @@ claim_binding
 claim_code_expired
 claim_code_mismatch
 claim_id
-claim_port
 claimed
 claimed_helper_id
 claimed_machine_id
@@ -2008,7 +2007,6 @@ distribution_unavailable
 distributions
 distributor
 dns
-dns-or-ip
 dns_addresses
 dns_challenge_pending
 dns_challenge_unavailable
@@ -2429,7 +2427,6 @@ establishment
 eta_seconds
 etag
 etag_invalid
-eu-west
 event
 event_id
 event_type
@@ -3376,7 +3373,6 @@ installed_version
 installer
 installer_base_url
 installer_server_url
-installer_url
 installer_version
 installing
 installing_service
@@ -4610,7 +4606,6 @@ nobody
 node
 node_capacity
 node_capacity_daily
-node_domain
 node_down
 node_generation
 node_heartbeat
@@ -5562,7 +5557,6 @@ ports_checking
 ports_full
 ports_high
 ports_need_private_access
-ports_unreachable
 positional
 positive
 posix
@@ -7176,7 +7170,6 @@ server_code
 server_correlation_id
 server_error
 server_exists
-server_flags
 server_header
 server_heartbeat
 server_id
