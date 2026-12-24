@@ -123,7 +123,7 @@ const painted = async (page) => {
 }
 
 async function desktop() {
-  const { context, page, errors } = await open({ viewport: { width: 1280, height: 800 } })
+  const { context, page, errors } = await open({ viewport: { width: 1440, height: 900 } })
   const step = steps("history", page)
   const began = Date.now()
   await page.goto(`${origin}/terminals/term_1`)
@@ -170,7 +170,7 @@ async function desktop() {
     await page.keyboard.type("needle")
     await page.getByRole("status").filter({ hasText: "1 of 1" }).waitFor()
     await page.locator(".term-row", { hasText: "the needle is here" }).waitFor()
-    if (out) await page.screenshot({ path: `${out}/light-1280-search.png` })
+    if (out) await page.screenshot({ path: `${out}/light-1440-search.png` })
     expect((await inputs()) === sent, "the field's keys reached the shell")
     await field.fill("ENTRY")
     await page.getByRole("status").filter({ hasText: "More than 10,000" }).waitFor()
@@ -208,13 +208,13 @@ async function pictures() {
   if (!out) return
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }
   for (const colorScheme of ["light", "dark"])
-    for (const [width, options] of [[1280, { viewport: { width: 1280, height: 800 } }], [390, phone]]) {
+    for (const [width, options] of [[1440, { viewport: { width: 1440, height: 900 } }], [390, phone]]) {
       const { context, page } = await open({ ...options, colorScheme }, { lines: 2000, pageMs: 0 })
       await page.goto(`${origin}/terminals/term_1`)
       await complete(page)
       await page.getByRole("button", { name: "Search", exact: true }).click()
-      await page.getByRole("textbox", { name: "Search terminal" }).fill("needle")
-      await page.getByRole("status").filter({ hasText: "1 of 1" }).waitFor()
+      await page.getByRole("textbox", { name: "Search terminal" }).fill("entry 0199")
+      await page.getByRole("status").filter({ hasText: "of 10" }).waitFor()
       await page.mouse.move(width / 2, 600)
       await page.waitForTimeout(700)
       await page.screenshot({ path: `${out}/${colorScheme}-${width}-search.png` })

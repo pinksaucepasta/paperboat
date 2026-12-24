@@ -153,7 +153,7 @@ const drag = async (page, locator, dx) => {
 }
 
 async function desktop() {
-  const { context, page, seen } = await open({ viewport: { width: 1280, height: 800 } })
+  const { context, page, seen } = await open({ viewport: { width: 1440, height: 900 } })
   const step = steps("desktop", page)
   const button = (name) => page.getByRole("button", { name, exact: true })
   await page.goto(`${origin}/terminals/term_1`)
@@ -281,7 +281,7 @@ async function desktop() {
     expect(big.filter((pane) => pane.visible).length === 1 && one.id === "term_1" && Math.abs(one.width - area.width) <= 2, big)
     expect(same(big.filter((pane) => !pane.visible), before.filter((pane) => pane.id !== "term_1")), { before, big })
     expect((await button("Zoom pane").getAttribute("aria-pressed")) === "true", "the button is not pressed")
-    if (out) await page.screenshot({ path: `${out}/light-1280-big.png` })
+    if (out) await page.screenshot({ path: `${out}/light-1440-big.png` })
     await button("Zoom pane").click()
     await settle(page)
     expect(same(await panes(page), before), await panes(page))
@@ -409,11 +409,11 @@ async function narrow() {
 async function pictures() {
   if (!out) return
   for (const colorScheme of ["light", "dark"])
-    for (const [width, options] of [[1280, { viewport: { width: 1280, height: 800 } }], [390, phone]]) {
+    for (const [width, options] of [[1440, { viewport: { width: 1440, height: 900 } }], [390, phone]]) {
       const { context, page } = await open({ ...options, colorScheme })
       // With the pointer out of the way, so no tooltip stays in the picture.
       const shot = async (what) => {
-        if (width === 1280 && what !== "tooltip") await page.mouse.move(640, 600)
+        if (width === 1440 && what !== "tooltip") await page.mouse.move(640, 600)
         await settle(page)
         await page.screenshot({ path: `${out}/${colorScheme}-${width}-${what}.png` })
       }
@@ -433,7 +433,7 @@ async function pictures() {
       await shot("two")
       await split("Split down", 3)
       await shot("three")
-      if (width === 1280) {
+      if (width === 1440) {
         await page.keyboard.press("Control+Shift+Enter")
         await settle(page)
         await shot("big")
