@@ -12,7 +12,7 @@ func privateAccessTestRequest(now time.Time) PrivateAccessRequest {
 	return PrivateAccessRequest{
 		AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "tunnel_1",
 		Audience: "paperboat-tunnel-http", MachineID: "machine_1", SessionID: "installation_4",
-		InstallationGeneration: 4, ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", OperationID: "operation_1",
+		InstallationGeneration: 4, ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", ConnectorID: "connector_1",
 		CarrierSessionID: "session_1", RouteGeneration: 1, ProcessGeneration: 2, ConfigGeneration: 3,
 		SessionGeneration: 4, AssignmentGeneration: 5, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1",
 		Protocol: "http", Method: http.MethodConnect, Host: "private.tunnel.example.test", Path: "/",

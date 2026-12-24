@@ -456,7 +456,7 @@ func (s *Service) Stop(ctx context.Context, request tunnelapi.RequestContext, tu
 		CorrelationID: request.CorrelationID, RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(),
 	})
 	if err != nil {
-		return StopResult{}, err
+		return StopResult{}, s.permanentMeanwhile(ctx, current, err)
 	}
 	view, err := s.view(ctx, result.Lease.ID)
 	if err != nil {

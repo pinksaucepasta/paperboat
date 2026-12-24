@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// pb preview --host-header: the Host the origin receives is stored with the lease and read back by Get and
+// pb tunnel <port> --host-header: the Host the origin receives is stored with the lease and read back by Get and
 // List; the database refuses one on a target with no HTTP request to rewrite.
 func TestLeaseHostHeaderOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

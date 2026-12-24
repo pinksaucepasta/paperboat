@@ -74,7 +74,7 @@ func (e *e2eCore) assertAccessKey() {
 			return err
 		}
 		if err := json.Unmarshal([]byte(out), &leased); err != nil || leased.ID == "" {
-			return fmt.Errorf("pb preview printed no id: %v: %s", err, lastBytes(out, 400))
+			return fmt.Errorf("pb tunnel printed no id: %v: %s", err, lastBytes(out, 400))
 		}
 		private = publicHostname(out)
 		for i := range 6 {

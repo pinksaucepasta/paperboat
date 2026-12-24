@@ -30740,7 +30740,7 @@
                 "temporary"
               ]
             },
-            "description": "temporary: tunnels that end with their lease (pb preview). lasting: all others."
+            "description": "temporary: tunnels that end with their lease (pb tunnel 3000). lasting: all others."
           },
           {
             "name": "state",

@@ -34,7 +34,7 @@ func (e *e2eCore) assertTunnelThroughput() {
 				return err
 			}
 			if hostname = publicHostname(out); hostname == "" {
-				return fmt.Errorf("pb preview printed no public URL: %s", lastBytes(out, 400))
+				return fmt.Errorf("pb tunnel printed no public URL: %s", lastBytes(out, 400))
 			}
 			return nil
 		})

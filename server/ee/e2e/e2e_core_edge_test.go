@@ -341,7 +341,7 @@ func (e *e2eCore) permanentLease(phase, machine string) error {
 	}
 	var lease struct{ ID string }
 	if err := json.Unmarshal([]byte(out), &lease); err != nil || lease.ID == "" {
-		return fmt.Errorf("pb preview printed no id: %v: %s", err, lastBytes(out, 400))
+		return fmt.Errorf("pb tunnel printed no id: %v: %s", err, lastBytes(out, 400))
 	}
 	host := publicHostname(out)
 	client, err := e.clientTrusting(filepath.Join(e.work, "pebble-roots.pem"), func(ctx context.Context, network, _ string) (net.Conn, error) {

@@ -21022,7 +21022,7 @@ export interface operations {
                 workspace?: string;
                 /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. */
                 q?: string;
-                /** @description temporary: tunnels that end with their lease (pb preview). lasting: all others. */
+                /** @description temporary: tunnels that end with their lease (pb tunnel 3000). lasting: all others. */
                 lifetime?: "lasting" | "temporary";
                 /** @description Without lifetime: live, paused or ended (stopped tunnels and those past their time limit); left out, everything but the ended ones. lifetime=lasting: active, paused or deleted; left out, all but the deleted ones. lifetime=temporary: a lease state, active (every live one) or ended (its exact complement). */
                 state?: "live" | "paused" | "ended" | "active" | "deleted" | "allocating" | "connecting" | "ready" | "owner_disconnected" | "expired" | "stopped";

@@ -43,7 +43,7 @@ class TemporaryPublicationBudget(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'user TTL expired'):
                 temporary_manage.main()
         self.assertEqual(set(leases), ended)
-        self.assertEqual(2, len(ended))
+        self.assertEqual(1, len(ended))
         self.assertTrue(any(call[1] == 'delete' for call in calls))
 
 

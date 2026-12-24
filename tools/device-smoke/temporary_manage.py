@@ -68,7 +68,7 @@ def main():
     if registration() != before:
         raise RuntimeError('temporary tunnel management changed the enrolled identity')
     print(json.dumps({'check': 'temporary-manage', 'target': args.target, 'status': 'PASS',
-                      'phases': ['list', 'status', 'stop', 'delete', 'ttl'], 'enrollment_unchanged': True}))
+                      'phases': ['list', 'show', 'delete', 'ttl'], 'enrollment_unchanged': True}))
 
 
 if __name__ == '__main__':

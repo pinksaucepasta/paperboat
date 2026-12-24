@@ -215,7 +215,7 @@ consumers. 1.4c's shared admission/reattach packages also move into `shared/`.
 
 Generic UDP, SDK, WebTransport browser terminal, remote desktop,
 PostHog, agent skill (all in WHITEBOARD.md), desktop app, e2e harness. Operator admin
-console frontend: **USER DECIDES**. Inspector capture/replay: `pb preview inspect/replay` ships only if
+console frontend: **USER DECIDES**. Inspector capture/replay: `pb tunnel inspect/replay` ships only if
 it already works (F7-07 checks it); the console inspector is F17 (user decision 2026-10-22).
 
 ---
@@ -426,17 +426,17 @@ or another folder explicitly; then macOS asks once for that choice.
 ### F7. Previews
 
 **What:** share a local port as a temporary public (or private/team) URL `<name>.pprbt.app`.
-**Surfaces:** `pb preview …`; console Previews (create, stop, list).
+**Surfaces:** `pb tunnel <port|url|path>`; console Tunnels (create, delete, list).
 **Known:** owner-preview discovery fix from Phase B (re-verify); console/NOTES.md "Previews
 and tunnels" (no stop time, no ETag in preview leases, `team` access mode not exposed).
 
-- F7-01: `pb preview <port>` foreground and `--background`; URL opens in a browser from another network — on L, M, W.
+- F7-01: `pb tunnel <port>` foreground and `--background`; URL opens in a browser from another network — on L, M, W.
 - F7-02: `--ttl` expiry, `stop`, `delete`, `list`, `status` behave as documented.
 - F7-03: `--private` (only you) and `--team` (team grant) enforce access; others are refused.
 - F7-04: Preview survives daemon restart (background) and ends cleanly when the origin stops.
 - F7-05: HTTP/1.1, HTTP/2, HTTP/3, WebSocket and large bodies work through a preview.
 - F7-06: Console: create a preview, see stop/expiry times, stop it.
-- F7-07: `pb preview inspect/replay`: verify if it works; otherwise hide it from the product.
+- F7-07: `pb tunnel inspect/replay`: verify if it works; otherwise hide it from the product.
 
 ### F8. Tunnels
 
@@ -596,7 +596,7 @@ the machine (`cli/internal/inspector`); the console reads them over the same end
 encrypted browser channel as the browser terminal, never through the server.
 **Surfaces:** console preview or tunnel page → See requests (one page for both; a tunnel per address); daemon browser capability; server
 browser-credential authorization. Same capture store, redaction and replay rules as
-`pb preview inspect/replay` (F7-07). maintainer owns the feature across cli/ (A), server/ (B) and
+`pb tunnel inspect/replay` (F7-07). maintainer owns the feature across cli/ (A), server/ (B) and
 console/ (C), keeping each change small and logging what it touched.
 
 **Design (coordinator approved option B, 2026-10-22).** A machine-scoped browser channel with no
@@ -671,7 +671,7 @@ parts (no per-role login lists, no conditions language).
   the owner's alone). One rule's targets are all machines/tags, all previews/tunnels, or ENV.
 - **Actions.** Today's machine capabilities (`teams.MachineCapabilities`, one owner):
   `terminal`, `exec`, `managed_ssh` (pb ssh/scp/sftp/rsync), `files`, `preview_manage`,
-  `tunnel_manage`, `private_access`; `inspect` and `replay` (F17 inspector and `pb preview
+  `tunnel_manage`, `private_access`; `inspect` and `replay` (F17 inspector and `pb tunnel
   inspect/replay`, also tunnels; on a machine they cover every preview and tunnel it
   publishes; exact-match as today: nothing implies them and `inspect` does not imply
   `replay`); `env_read`, `env_write` on `env:team`. `"*"` = every machine action.
@@ -1104,10 +1104,10 @@ shape so secret scanners find leaks.
 
 #### 1. Three recipes
 
-**CI runner: tests with ENV and a preview** (`ci.toml`)
+**CI runner: tests with ENV and a temporary tunnel** (`ci.toml`)
 
 ```toml
-# A GitHub Actions runner: canary secrets for the tests, a 2-hour preview of the app.
+# A GitHub Actions runner: canary secrets for the tests, a 2-hour link to the app.
 tags = ["ci"]
 max_machines = 20
 remove_after_offline = "30m"
@@ -1115,7 +1115,7 @@ remove_after_offline = "30m"
 [env]
 vaults = ["canary-env"]
 
-[[preview]]
+[[tunnel]]
 port = 3000
 ttl = "2h"
 ```
@@ -1125,7 +1125,7 @@ ttl = "2h"
 - run: curl -fsSL https://get.pprbt.dev/install | bash
   env: { PB_RECIPE: "${{ secrets.PB_RECIPE }}" }
 - run: pb env run -- npm test
-- run: npm start &        # the recipe's preview serves port 3000 for 2 hours
+- run: npm start &        # the recipe's tunnel serves port 3000 for 2 hours
 ```
 
 **Homelab VM fleet: config pulled from a repo, a tunnel per VM** (`homelab.toml`)
@@ -1252,7 +1252,6 @@ Error: ci.toml:9:1: unknown section [envs]. Did you mean [env]?
 Error: ci.toml:4:16: max_machines must be a whole number, like max_machines = 20.
 Error: ci.toml:5:24: remove_after_offline must be a duration like "30m", "12h" or "7d" (5m to 30d).
 Error: ci.toml:2:1: expires must be at most 365d. Rotate the recipe to extend it.
-Error: ci.toml:12:1: [[preview]] needs port, like port = 3000.
 Error: ci.toml:16:1: [[tunnel]] needs port or from, not both.
 Error: ci.toml:19:7: allow has unknown action "ssh". Did you mean "managed_ssh"? Actions: pb policy schema
 Error: vault "canary" does not exist in workspace acme. Your vaults: canary-env, prod-env. Did you mean "canary-env"?
@@ -1304,7 +1303,7 @@ Paperboat: this machine is already paired to workspace other-team as build-3. To
 this recipe instead, remove it first (pb uninstall), then run the installer again.
 
 Paperboat: paired fv-az512-118, but the preview did not start: workspace acme has reached its
-plan's preview limit. Stop a preview (pb preview list, pb preview stop <name>). Paperboat
+plan's preview limit. Delete one (pb tunnel list, pb tunnel delete <name>). Paperboat
 retries every few minutes; pb doctor shows the state. (exit status 3)
 ```
 
@@ -1329,10 +1328,8 @@ JSON strictly again (`shared/recipe`) and stores both (the source keeps comments
 | `[env]` `vaults` | vault names in the recipe's workspace, required in `[env]` | ENV delivery + `pb env load` / `pb env run`, decrypting with the recipe key |
 | `[env]` `shell` | bool, default `true` | `pb env hook --install` for the installing user |
 | `[config]` `repository` | a connected repository's name, required in `[config]` | `pb config repository connect` (already done by the creator) + `pb config sync apply --repository <name>` with machine mode `pull_only`; approval = the recipe's creation |
-| `[[preview]]` `port` | 1–65535, required | `pb preview <port> --background` |
-| `[[preview]]` `ttl`, `private`, `team`, `host_header`, `domain` | as the flags; `ttl` default `1h`, max `24h` | `--ttl`, `--private`, `--team`, `--host-header`, `--domain` |
 | `[[tunnel]]` `name` | default the machine name (tunnel names need not be unique) | `pb tunnel create <name>` |
-| `[[tunnel]]` `port` or `from`, `private`, `team`, `domain`, `duration` | exactly one of `port`/`from` | `--port`, `--from`, `--private`, `--team`, `--domain`, `--duration` |
+| `[[tunnel]]` `port` or `from`, `private`, `team`, `domain`, `ttl` | exactly one of `port`/`from` | `--port`, `--from`, `--private`, `--team`, `--domain`, `--ttl` |
 
 Rules: config is pull only (many machines must not push to one repository); new repository
 revisions apply without review only if the repository's shared file sets
@@ -1615,7 +1612,7 @@ closed (stream reset, one rate-limited diagnostic) for an unknown or expired rou
 worker or daemon restart (endpoint ids, routes, lease deadlines) is persisted in the existing worker state root, so
 previews/tunnels return on the same URL after restart or update (F14-02).
 
-*Preview (step 3).* `pb preview <port>` -> local API -> worker: `Register(kind=preview, one http route, lease)`; the URL is
+*Preview (step 3).* `pb tunnel <port>` -> local API -> worker: `Register(kind=preview, one http route, lease)`; the URL is
 printed when `Handle.Ready()` fires (one control round trip, no dial); the lease renews through the same call
 (`owner_lease*`, `owner_sessions`, `session_renew` become the endpoint lease renewer); stop/expiry = `Release`. Private/team
 previews keep today's access checks (`private_access`, binding validation) inside the route policy; origin health and
@@ -3466,7 +3463,7 @@ Ruled out, with evidence:
 Edge side fixed (maintainer, 2026-10-26): a request to a preview admitted on the edge but not yet attached got a 404 (RouteState hides pending admissions); it now waits up to 3 s for the route, else 503 `preview_starting` with Retry-After 1 (TestAdmittedPreviewWaitsForItsRouteInsteadOfNotFound). Still open: the edge answering the first requests before the new preview's route serves them (a no-cors fetch
 resolves on an edge error too), or the carrier's run restarting (its exit Revokes the policy and captures). The
 check now reports unsent requests, stops when nothing arrives, and leaves capture on. ~/lanei/loop.sh logs the
-origin's hits and the daemon's own list (pb preview inspect), so the next occurrence names the side.
+origin's hits and the daemon's own list (pb tunnel inspect), so the next occurrence names the side.
 
 
 #### Managed SSH: review and fixes (maintainer, review 2026-10-26, waits for coordinator review)
