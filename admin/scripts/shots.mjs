@@ -60,6 +60,9 @@ const pages = [
     ["selfhost-file", "/settings?tab=file"],
   ].map(([name, path, act]) => [name, path, act, undefined, "admin-selfhost"]),
   ["selfhost-login", "/login", undefined, undefined, "nobody-selfhost"], ["admin-login-code", "/login", toCode, undefined, "nobody"],
+  ["admin-login-half", "/login", async (p) => { await toCode(p); await p.getByLabel("6-digit code").fill("123") }, undefined, "nobody"],
+  ["admin-login-full", "/login", async (p) => { await p.route("**/mfa/verify", () => {}); await toCode(p); await p.getByLabel("6-digit code").fill("123456") }, undefined, "nobody"],
+  ["admin-login-wrong", "/login", async (p) => { await p.unroute("**/mfa/verify"); await toCode(p); await p.getByLabel("6-digit code").fill("000000"); await p.locator("[data-login-error]").waitFor() }, undefined, "nobody"],
   ["admin-login-recovery", "/login", async (p) => { await toCode(p); await p.getByRole("button", { name: "Use a recovery code" }).click(); await p.getByLabel("Recovery code").waitFor() }, undefined, "nobody"], ["selfhost-link", "/link#token=fixture", undefined, undefined, "nobody-selfhost"],
 ]
 const looks = [
