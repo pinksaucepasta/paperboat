@@ -510,7 +510,6 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 		if err := tx.QueryRow(ctx, q, key).Scan(&grant, &account, &storedHost, &skind, &sid, &storedGen, &storedRoute, &storedPolicyGeneration, &leaseOwner, &owner, &mode, &storedTeam, &storedTG, &storedMG, &storedBG, &storedGG, &trustedSessionID, &sessionVersion, &issued, &expiry, &absolute, &authExpiry, &storedPolicyTeam, &storedPolicyTeamGeneration, &storedPolicyMembershipGeneration, &storedPolicyBindingGeneration); err != nil {
 			return refusedAuthorize(ctx, mapMissing(err), "session_not_found", kind, id, route, "", "", "")
 		}
-		edgeRoute := route
 		kind, id, route, selectorErr := storedSelectors(ctx, tx, skind, sid, storedGen, kind, id, route, now)
 		if selectorErr != nil {
 			return selectorErr
@@ -551,18 +550,10 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 				return err
 			}
 		}
-		out = Authorization{AccountID: account, OwnerAccountID: owner, ResourceKind: kind, ResourceID: id, ResourceGeneration: a.generation, RouteID: servedRoute(a, edgeRoute), RouteGeneration: a.routeGeneration, ViewerPolicyGeneration: effectiveViewerPolicyGeneration(a), Hostname: host, AccessMode: mode, GrantID: grant, TeamID: a.team, TeamGeneration: int64(a.td.TeamGeneration), MembershipGeneration: int64(a.td.MembershipGeneration), BindingGeneration: int64(a.td.BindingGeneration), GrantGeneration: int64(a.td.GrantGeneration), IssuedAt: now, ExpiresAt: minTime(now.Add(decisionTTL), newExpiry, a.expires), SessionExpiresAt: newExpiry, NavigationGated: a.gated}
+		out = Authorization{AccountID: account, OwnerAccountID: owner, ResourceKind: kind, ResourceID: id, ResourceGeneration: a.generation, RouteID: a.route, RouteGeneration: a.routeGeneration, ViewerPolicyGeneration: effectiveViewerPolicyGeneration(a), Hostname: host, AccessMode: mode, GrantID: grant, TeamID: a.team, TeamGeneration: int64(a.td.TeamGeneration), MembershipGeneration: int64(a.td.MembershipGeneration), BindingGeneration: int64(a.td.BindingGeneration), GrantGeneration: int64(a.td.GrantGeneration), IssuedAt: now, ExpiresAt: minTime(now.Add(decisionTTL), newExpiry, a.expires), SessionExpiresAt: newExpiry, NavigationGated: a.gated}
 		return nil
 	})
 	return out, err
-}
-
-// servedRoute is the route the edge asked about, by the id it has there (tunnelRoute); empty means the resource's own.
-func servedRoute(a authority, edgeRoute string) string {
-	if a.kind == "tunnel" && edgeRoute == a.id {
-		return edgeRoute
-	}
-	return a.route
 }
 
 func sameTeamAuthority(a authority, team *string, tg, mg, bg, gg *int64) bool {

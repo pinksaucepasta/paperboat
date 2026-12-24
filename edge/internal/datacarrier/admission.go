@@ -41,7 +41,6 @@ var (
 type ExpectedAdmission struct {
 	Schema                               string
 	EdgeNodeID                           string
-	TunnelID                             string // the temporary tunnel an endpoint route belongs to
 	Identity                             Identity
 	InstallationGeneration               uint64
 	ConfigGeneration                     uint64
@@ -50,7 +49,6 @@ type ExpectedAdmission struct {
 	EdgeProcessEpoch                     string
 	EdgeCarrierServerSPKISHA256          string
 	EdgeCarrierServerCertificateChainPEM string
-	AccessMode                           string
 	RouteKind                            string
 	Hostname                             string
 	RouteRevision                        uint64
