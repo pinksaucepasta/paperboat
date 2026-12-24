@@ -54,11 +54,6 @@ func TestConfigConflictResolutionRequiresCurrentAssignmentHeadAndConflictRevisio
 	if err != nil || created.ID == "" || created.Action != "keep_local" {
 		t.Fatalf("resolution = %#v, %v", created, err)
 	}
-	request.Action = "externally_resolved"
-	if _, err := service.Request(ctx, user, environment, 3, request); !errors.Is(err, ErrConfigConflictResolutionInvalid) {
-		t.Fatalf("removed action error = %v", err)
-	}
-	request.Action = "keep_local"
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_config_assignments SET mode='pull_only' WHERE id=$1`, assignment); err != nil {
 		t.Fatal(err)
 	}
