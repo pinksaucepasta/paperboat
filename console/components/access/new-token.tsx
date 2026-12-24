@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useId } from "react"
 import { clientConfigQuery, useApiQuery, useMachines, useWorkspace } from "@/lib/api"
 import {
@@ -32,7 +33,7 @@ import { useTimeFormat } from "@/lib/use-time-format"
 import { TokenMachines } from "@/components/access/token-machines"
 import { CommandBlock } from "@/components/command-block"
 import { NativeSelect } from "@/components/native-select"
-import { SecretOnce } from "@/components/secret-once"
+import { OneTimeSecret } from "@/components/one-time-secret"
 import { SectionHeading } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -415,30 +416,28 @@ function PermissionList({ actions, onChange }: { actions: string[]; onChange: (a
 /** The token, shown this once, then two ways to use it: with pb, and with any HTTP client. */
 function Created({ name, secret }: { name: string; secret: string }) {
   const api = useApiQuery(clientConfigQuery).data?.issuer
+  const router = useRouter()
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3">
-        <SectionHeading title={`Token ${name} created`} />
-        <div data-token-secret>
-          <SecretOnce secret={secret} />
-        </div>
-      </section>
-      <section className="flex flex-col gap-3">
-        <SectionHeading title="Use it" />
-        <span className="text-sm text-muted-foreground">With pb</span>
-        <CommandBlock command={`pb login --api-token ${secret}`} />
-        {api && (
-          <>
-            <span className="text-sm text-muted-foreground">With the API</span>
-            <CommandBlock command={`curl -H "Authorization: Bearer ${secret}" ${api}/v1/machines`} />
-          </>
-        )}
-      </section>
-      <div>
-        <Button size="lg" variant="outline" render={<Link href={apiTokensPage.href} />}>
-          Done
-        </Button>
-      </div>
-    </div>
+    <section className="flex flex-col gap-3">
+      <SectionHeading title={`Token ${name} created`} />
+      <OneTimeSecret
+        secrets={[{ value: secret, copyLabel: "Copy token" }]}
+        onDone={() => router.push(apiTokensPage.href)}
+        className="gap-6"
+        start
+      >
+        <section className="flex flex-col gap-3">
+          <SectionHeading title="Use it" />
+          <span className="text-sm text-muted-foreground">With pb</span>
+          <CommandBlock command={`pb login --api-token ${secret}`} />
+          {api && (
+            <>
+              <span className="text-sm text-muted-foreground">With the API</span>
+              <CommandBlock command={`curl -H "Authorization: Bearer ${secret}" ${api}/v1/machines`} />
+            </>
+          )}
+        </section>
+      </OneTimeSecret>
+    </section>
   )
 }

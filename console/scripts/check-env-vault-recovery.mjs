@@ -40,7 +40,7 @@ async function step(name, run) {
   }
 }
 
-/** Ticks "I saved my recovery code" and presses the step's button. */
+/** Ticks "I saved it" and presses the step's button. */
 async function confirmSaved(label) {
   await page.getByRole("checkbox").check()
   await button(label).click()
