@@ -102,7 +102,7 @@ type Service struct {
 	ownAccounts bool
 }
 
-// UseOwnAccounts: a token is made only from where people may sign in (signinrules).
+// UseOwnAccounts has a token made only from where people may sign in (signinrules).
 func (s *Service) UseOwnAccounts() { s.ownAccounts = true }
 
 func New(store *db.DB, writer *audit.Writer, limits config.APITokens, encryptionKey string) *Service {

@@ -95,7 +95,7 @@ type Service struct {
 	changed func(ctx context.Context, tx *db.Tx, userID string) error
 }
 
-// UseOwnAccounts: whoever joins the admin panel is an account of this server already. changed ends an account's sign-ins after
+// UseOwnAccounts says whoever joins the admin panel is an account of this server already. changed ends an account's sign-ins after
 // its second factor was reset.
 func (s *Service) UseOwnAccounts(changed func(ctx context.Context, tx *db.Tx, userID string) error) {
 	s.changed = changed

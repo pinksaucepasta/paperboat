@@ -17,7 +17,7 @@ import (
 // Browser sessions of a server with its own accounts. Package signin proves who somebody is; the session is made here, and
 // every request checks it as it checks one a provider stands behind.
 
-// UseOwnAccounts: sign-ins last as long as the sign-in rules say, counted from the sign-in.
+// UseOwnAccounts makes sign-ins last as long as the sign-in rules say, counted from the sign-in.
 func (s *Service) UseOwnAccounts() { s.ownAccounts = true }
 
 // CreateOwnSessionTx signs userID in on this browser.
@@ -183,7 +183,7 @@ func (s *DeviceService) EndSignInsTx(ctx context.Context, tx *db.Tx, userID, kee
 	return nil
 }
 
-// UseOwnAccounts: pb and the phone app stay signed in as long as the sign-in rules say, counted from their sign-in.
+// UseOwnAccounts keeps pb and the phone app signed in as long as the sign-in rules say, counted from their sign-in.
 func (s *DeviceService) UseOwnAccounts() { s.ownAccounts = true }
 
 // signInOverTx ends a session of pb or the phone app that is older than a sign-in may be. The login of a joined computer
