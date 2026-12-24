@@ -55,7 +55,7 @@ const pages = [
     ["selfhost-updates", "/releases"], ["selfhost-update-dialog", "/releases", press("Update to 2027.01.06")],
     ["selfhost-servers", "/servers"], ["selfhost-server", "/servers", async (p) => { await p.getByRole("button", { name: "box-1" }).click(); await p.getByRole("dialog").waitFor() }], ["selfhost-server-add", "/servers", press("Add machine")],
     ["selfhost-sign-in", "/settings?tab=sign-in"], ["selfhost-join-rules", "/settings?tab=sign-in", async (p) => { await p.getByRole("button", { name: "Change", exact: true }).first().click(); await p.getByRole("dialog").waitFor() }], ["selfhost-provider", "/settings?tab=sign-in", press("Add provider")],
-    ["selfhost-passwords-off", "/settings?tab=sign-in", async (p) => { await p.getByRole("button", { name: "Change", exact: true }).nth(1).click(); await p.getByRole("dialog").getByLabel("Password", { exact: true }).click(); await p.getByRole("menuitemradio", { name: "Off", exact: true }).click(); await p.getByRole("link", { name: "Show them" }).waitFor() }],
+    ["selfhost-passwords-off", "/settings?tab=sign-in", async (p) => { await p.getByRole("button", { name: "Change", exact: true }).nth(1).click(); await p.getByRole("dialog").getByRole("button", { name: /^Password: / }).click(); await p.getByRole("menuitemradio", { name: "Off", exact: true }).click(); await p.getByRole("link", { name: "Show them" }).waitFor() }],
     ["selfhost-file", "/settings?tab=file"],
   ].map(([name, path, act]) => [name, path, act, undefined, "admin-selfhost"]),
   ["selfhost-login", "/login", undefined, undefined, "nobody-selfhost"], ["admin-login-code", "/login", toCode, undefined, "nobody"],

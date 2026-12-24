@@ -56,7 +56,7 @@ export function selfhost(method, path, body, mail = true) {
     return { ...invited("farah@example.test"), state: "pending", created_by: "acc_1", display_name: "Acme", created_by_email: "ben@example.test", created_by_name: "Ben Osei", created_at: ago(2 * day), last_sent_at: null, delivery_state: "unconfigured" }
   if (path === "auth/password/sign-in")
     return { state: body.email?.startsWith("factor") ? "second_factor" : body.email?.startsWith("setup") ? "second_factor_setup" : "signed_in" }
-  if (path === "auth/second-factor/verify" && body.code === "000000") return { refused: 401, code: "wrong_code", message: "That code was not accepted. Use the current one from your authenticator, or a recovery code." }
+  if (path === "auth/second-factor/verify" && body.code === "000000") return { refused: 401, code: "wrong_code", message: "That code was not accepted." }
   if (path === "auth/links/inspect") return { kind: "invitation", expires_at: ahead(day), email: "lisa@example.test", team_name: "Acme", needs_name: true, needs_password: true }
   if (path === "auth/second-factor/setup") return { secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", otpauth_url: "otpauth://totp/Paperboat:lisa?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Paperboat" }
   if (path === "auth/second-factor/setup/confirm") return { recovery_codes }

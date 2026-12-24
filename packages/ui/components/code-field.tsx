@@ -3,7 +3,6 @@
 import { REGEXP_ONLY_DIGITS } from "input-otp"
 import { useEffect, useId, useRef, useState } from "react"
 import { FieldName, TextField } from "@/components/fields"
-import { Field } from "@/components/ui/field"
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp"
 
 const digits = 6
@@ -58,7 +57,7 @@ export function CodeField({
       </div>
     )
   return (
-    <Field className="gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <FieldName htmlFor={id}>{label}</FieldName>
       <InputOTP
         ref={input}
@@ -82,6 +81,6 @@ export function CodeField({
         </InputOTPGroup>
       </InputOTP>
       {recovery && other("recovery", "Use a recovery code")}
-    </Field>
+    </div>
   )
 }

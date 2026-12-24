@@ -32,7 +32,7 @@ const pages = [
   ["login-signup", "/login", press("Create account"), true],
   ["login-forgot", "/login", press("Forgot password?"), true],
   ["login-second-factor", "/login", all(signIn("factor@example.test"), (p) => p.getByRole("heading", { name: "Second factor" }).waitFor()), true],
-  ["login-wrong-code", "/login", all(signIn("factor@example.test"), async (p) => { await p.getByLabel("6-digit code").fill("000000"); await p.getByText("That code was not accepted").waitFor(); await p.waitForFunction(() => document.activeElement?.autocomplete === "one-time-code" && document.activeElement.value === "") }), true],
+  ["login-wrong-code", "/login", all(signIn("factor@example.test"), async (p) => { await p.getByLabel("6-digit code").fill("000000"); await p.getByText("Wrong code").waitFor(); await p.waitForFunction(() => document.activeElement?.autocomplete === "one-time-code" && document.activeElement.value === "") }), true],
   ["login-recovery-code", "/login", all(signIn("factor@example.test"), press("Use a recovery code"), (p) => p.getByLabel("Recovery code").waitFor()), true],
   ["login-factor-setup", "/login", all(signIn("setup@example.test"), (p) => p.getByAltText("Code for your authenticator app").waitFor()), true],
   ["login-recovery-codes", "/login", all(signIn("setup@example.test"), async (p) => { await p.getByLabel("6-digit code").fill("123456"); await p.getByRole("button", { name: "I saved them" }).waitFor() }), true],
