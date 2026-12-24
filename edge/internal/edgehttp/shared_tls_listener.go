@@ -158,7 +158,10 @@ func (l *SharedTLSListener) run() {
 		if errors.As(err, &temporary) && temporary.Temporary() {
 			delay = min(max(2*delay, 5*time.Millisecond), time.Second)
 			l.observe("public_tcp_listener", err)
-			time.Sleep(delay)
+			select {
+			case <-l.ctx.Done():
+			case <-time.After(delay):
+			}
 			continue
 		}
 		delay = 0
