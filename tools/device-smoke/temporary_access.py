@@ -51,7 +51,7 @@ def main():
                 receipt_value(lease, 'stable_endpoint')
                 owned.append((lease['id'], flags))
                 if lease['access_mode'] != mode:
-                    raise RuntimeError('preview access mode is %s, not %s' % (lease['access_mode'], mode))
+                    raise RuntimeError('tunnel access mode is %s, not %s' % (lease['access_mode'], mode))
                 status, body = visit(lease['stable_endpoint'])
                 if mode == 'public':
                     # The name is still reaching resolvers: wait until it serves, then judge.
@@ -77,7 +77,7 @@ def main():
                     raise
                 failure.add_note('Exact temporary tunnel cleanup failed: ' + str(error))
     if registration() != before:
-        raise RuntimeError('preview access check changed the enrolled identity')
+        raise RuntimeError('tunnel access check changed the enrolled identity')
     print(json.dumps({'check': 'temporary-access', 'target': args.target, 'status': 'PASS',
                       'public_serves': True, 'private_refuses_stranger': True, 'team_refuses_stranger': True,
                       'statuses': results, 'enrollment_unchanged': True}))

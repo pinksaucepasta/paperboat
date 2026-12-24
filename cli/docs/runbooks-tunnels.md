@@ -18,7 +18,7 @@ the requested TTL can end startup earlier. Waiting never extends `--ttl`.
    state, and the edge attachment generation.
 3. Keep the managed hostname and owner identity unchanged while the origin or
    carrier reconnects. Do not create a second temporary tunnel as recovery.
-4. Stop a terminal or unwanted lease with `pb preview stop <tunnel>`. An
+4. Stop a terminal or unwanted lease with `pb tunnel delete <tunnel>`. An
    expired, stopped, or ownership-lost temporary tunnel must not return after reboot.
 
 ## Private URL fails

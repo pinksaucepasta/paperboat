@@ -78,7 +78,7 @@ func tunnelListCommand() *cobra.Command {
 			return err
 		}
 		out, err := retryTunnelRead(ctx, func() (api.TunnelPage, error) {
-			return client.ListTunnelsV1Filtered(ctx, cursor, limit, inventoryFilters(command))
+			return client.ListTunnelsV1(ctx, cursor, limit, inventoryFilters(command))
 		})
 		if err != nil {
 			return err

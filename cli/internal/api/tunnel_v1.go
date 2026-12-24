@@ -13,11 +13,7 @@ import (
 
 // ListTunnelsV1 is one page of every tunnel of the workspace, what is live first. A state (live, paused or ended) filters
 // it; without one the ended ones are left out. The filter lifetime=temporary or lasting lists one kind by its own states.
-func (c *Client) ListTunnelsV1(ctx context.Context, cursor string, limit int) (TunnelPage, error) {
-	return c.ListTunnelsV1Filtered(ctx, cursor, limit, nil)
-}
-
-func (c *Client) ListTunnelsV1Filtered(ctx context.Context, cursor string, limit int, filters url.Values) (TunnelPage, error) {
+func (c *Client) ListTunnelsV1(ctx context.Context, cursor string, limit int, filters url.Values) (TunnelPage, error) {
 	q, e := pageQuery(cursor, limit)
 	if e != nil {
 		return TunnelPage{}, e

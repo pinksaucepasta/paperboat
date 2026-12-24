@@ -367,10 +367,10 @@ func TestTunnelV1RejectsUnsafeAndOversizedPages(t *testing.T) {
 		}
 		writeTunnelTestData(t, w, TunnelPage{Items: items})
 	})
-	if _, err := client.ListTunnelsV1(context.Background(), "", 2); !errors.Is(err, ErrUnsafeTunnelResponse) {
+	if _, err := client.ListTunnelsV1(context.Background(), "", 2, nil); !errors.Is(err, ErrUnsafeTunnelResponse) {
 		t.Fatalf("error = %v", err)
 	}
-	if _, err := client.ListTunnelsV1(context.Background(), "", 201); err == nil {
+	if _, err := client.ListTunnelsV1(context.Background(), "", 201, nil); err == nil {
 		t.Fatal("expected limit error")
 	}
 	if _, err := client.GetTunnelV1(context.Background(), "../secret"); err == nil {
@@ -434,7 +434,7 @@ func TestTunnelV1RejectsTrailingResponseJSON(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(body))
 			})
-			if _, err := client.ListTunnelsV1(context.Background(), "", 10); err == nil {
+			if _, err := client.ListTunnelsV1(context.Background(), "", 10, nil); err == nil {
 				t.Fatal("expected strict decode error")
 			}
 		})
@@ -550,7 +550,7 @@ func TestTunnelV1RejectsDuplicateAndTrailingJSON(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(body))
 		})
-		if _, err := client.ListTunnelsV1(context.Background(), "", 10); err == nil {
+		if _, err := client.ListTunnelsV1(context.Background(), "", 10, nil); err == nil {
 			t.Fatalf("body %q was accepted", body)
 		}
 	}
@@ -746,7 +746,7 @@ func TestTunnelV1ListPassesTheMachineFilter(t *testing.T) {
 		}
 		writeTunnelTestData(t, w, TunnelPage{})
 	})
-	if _, err := client.ListTunnelsV1Filtered(context.Background(), "", 10, url.Values{"machine_id": {"mch_1"}}); err != nil {
+	if _, err := client.ListTunnelsV1(context.Background(), "", 10, url.Values{"machine_id": {"mch_1"}}); err != nil {
 		t.Fatal(err)
 	}
 }

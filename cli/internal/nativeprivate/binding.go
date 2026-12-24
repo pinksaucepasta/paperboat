@@ -57,11 +57,6 @@ func (b Binding) Validate(now time.Time) error {
 	return nil
 }
 
-// CaptureID is the route the request inspector keeps this connection under.
-func (b Binding) CaptureID() string {
-	return b.RouteID
-}
-
 // ValidateShape checks a previously admitted binding without reapplying its
 // credential deadline during live resource/revocation checks.
 func (b Binding) ValidateShape() error {

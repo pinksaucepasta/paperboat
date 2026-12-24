@@ -187,7 +187,7 @@ func TestTheZoneAndItsCompanyAreFound(t *testing.T) {
 		}
 		return nil, &net.DNSError{IsNotFound: true}
 	}
-	zone, servers, err := Zone(t.Context(), lookup, "*.Preview.boat.example.co.uk.")
+	zone, servers, err := Zone(t.Context(), lookup, "*.Link.boat.example.co.uk.")
 	if company, ok := Find(servers); err != nil || zone != "example.co.uk" || !ok || company.Name != "cloudflare" {
 		t.Errorf("zone %q at %q, %v", zone, company.Name, err)
 	}

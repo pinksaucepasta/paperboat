@@ -13,22 +13,6 @@ var (
 	ErrPrivateTCPClientUnavailable = errors.New("private temporary tunnel TCP carrier unavailable")
 )
 
-// AuthorizedPrivateTCPStreamSource opens one already-authorized, ephemeral
-// carrier stream. The source owns control-plane grant acquisition and current
-// route/session fencing. This package never receives or stores the grant.
-type AuthorizedPrivateTCPStreamSource func(context.Context) (io.ReadWriteCloser, error)
-
-// PrivateTCPProxyConfig describes a literal-loopback client for one private
-// tunnel target. The listener is always created by privatetunnelproxy on
-// 127.0.0.1. TargetPort is sent through the bounded private-tunnel preface;
-// no origin address or credential is sent to the carrier source.
-type PrivateTCPProxyConfig struct {
-	ListenPort         uint16
-	TargetPort         uint16
-	MaximumConnections int
-	OpenStream         AuthorizedPrivateTCPStreamSource
-}
-
 // PrivateTCPAccessRequest is the narrow hostd API seam used by the future
 // `pb access tunnel` command. RouteID is server-owned safe metadata. The
 // caller cannot supply an origin address, carrier identity, or credential.

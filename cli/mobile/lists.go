@@ -173,7 +173,7 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 		return nil, err
 	}
 	defer cancel()
-	page, err := client.ListTunnelsV1Filtered(ctx, a.str("cursor"), limit, filters)
+	page, err := client.ListTunnelsV1(ctx, a.str("cursor"), limit, filters)
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list your tunnels", err)
 	}

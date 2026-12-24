@@ -115,7 +115,7 @@ try {
   await dialog.getByText("have to stop before you switch").waitFor()
   const list = dialog.getByRole("list", { name: "Running on the current regions" })
   const items = (await list.locator("li").allInnerTexts()).map((text) => text.replace(/\s+/g, " "))
-  log(items.length === 2 && items.some((t) => t.includes("calm-otter.preview.example.test") && t.includes("ends")), "the first named by its address, and said to end", items[0])
+  log(items.length === 2 && items.some((t) => t.includes("calm-otter-41") && t.includes("ends")), "the temporary tunnel named, and said to end", items[0])
   log(items.some((t) => t.includes("api tunnel") && t.includes("is paused")), "tunnel named, and said to pause")
 
   const confirm = dialog.getByRole("button", { name: "Stop these and switch" })

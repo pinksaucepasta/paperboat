@@ -109,7 +109,7 @@ route generation is stale, or its source identity is invalid.
 
 1. Identify the temporary tunnel, machine, operation, connector session, and config generation
    without recording source paths, public URLs, request data, or credentials.
-2. Use `pb preview stop <tunnel>` to converge server and host-runtime state. Do not remove
+2. Use `pb tunnel delete <tunnel>` to converge server and host-runtime state. Do not remove
    only the route or terminate only the carrier.
 3. For a replaced or escaping source, keep the temporary tunnel stopped and have the owner select
    the intended target again. Never weaken the stored source identity check.

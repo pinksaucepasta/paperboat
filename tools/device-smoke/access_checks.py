@@ -10,7 +10,7 @@ machine containers on SMOKE_FIXTURE_HOST, runs the existing check script against
   policy-team          F18-02, F18-04, F18-05, F18-07, F18-08: policy_team.py with two throwaway accounts and a team paid in Stripe's
                        sandbox, then group and tag rules, per-action deny over allow, private access by port, and a removed rule ending a running exec.
   tunnel-ip-rules      F8-13, C280: ip_rules_rows.py --kind tunnel; address A is this controller, B is SMOKE_OBSERVER_SSH.
-  temporary-ip-rules     F7-09, C281: ip_rules_rows.py --kind temporary.
+  temporary-ip-rules     F7-09, C280: ip_rules_rows.py --kind temporary.
   tunnel-route-rules   F8-16: route_rules_rows.py.
   policy-capabilities  F18-02: terminal, browser terminal, managed SSH, files, tunnel manage, inspect, replay, one action at a time.
   tunnel-origin        F8-09, F8-10, F8-11, F8-12: tunnel_origin_rows.py on the machine (headers, keep-alive, quiet WebSocket, TLS modes

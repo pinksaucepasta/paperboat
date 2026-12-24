@@ -154,7 +154,7 @@ func (d *shareData) loadLinks(ctx context.Context, command *cobra.Command, more 
 	}
 	var page api.TunnelPage
 	var group sync.WaitGroup
-	group.Go(func() { page, err = client.ListTunnelsV1Filtered(ctx, d.cursor, shareLinkPage, d.filters) })
+	group.Go(func() { page, err = client.ListTunnelsV1(ctx, d.cursor, shareLinkPage, d.filters) })
 	if d.defaults == (policy.DefaultAccess{}) {
 		group.Go(func() { d.defaults = workspaceDefaultAccess(ctx, client) })
 	}

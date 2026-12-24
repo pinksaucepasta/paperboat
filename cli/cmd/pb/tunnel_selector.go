@@ -21,7 +21,7 @@ func findTunnelByExactName(ctx context.Context, client *api.Client, name string)
 	seen := make(map[string]struct{})
 	for pageNumber := 0; pageNumber < 10; pageNumber++ {
 		page, err := retryTunnelRead(ctx, func() (api.TunnelPage, error) {
-			return client.ListTunnelsV1Filtered(ctx, cursor, 200, selectorFilter(name))
+			return client.ListTunnelsV1(ctx, cursor, 200, selectorFilter(name))
 		})
 		if err != nil {
 			return api.Tunnel{}, err
@@ -61,7 +61,7 @@ func resolveTunnelSelector(ctx context.Context, client *api.Client, value string
 	matches := make(map[string]struct{})
 	for pageNumber := 0; pageNumber < 10; pageNumber++ {
 		page, err := retryTunnelRead(ctx, func() (api.TunnelPage, error) {
-			return client.ListTunnelsV1Filtered(ctx, cursor, 200, selectorFilter(value))
+			return client.ListTunnelsV1(ctx, cursor, 200, selectorFilter(value))
 		})
 		if err != nil {
 			return "", err

@@ -297,7 +297,7 @@ never create competing carriers or per-tunnel operating-system services.
 `--background` transfers owner lifetime to the daemon only after readiness; without `--ttl`
 it runs until stopped or the computer restarts (`--ttl` cannot exceed 24 hours); a reboot
 always releases it. Tunnels are the permanent feature.
-`pb preview list` and `status` read canonical server resources. `stop` and `delete` revoke the
+`pb tunnel list` and `show` read canonical server resources. `pb tunnel delete` revokes the
 lease and converges the route, carrier registration, and owner session. `--domain` attaches
 a verified custom domain. `--private` uses the hostd-owned narrow local proxy/PAC route so
 browser traffic carries no Paperboat credential or browser login state.

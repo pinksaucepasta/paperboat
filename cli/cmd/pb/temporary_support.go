@@ -19,7 +19,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
-	"github.com/spf13/cobra"
 )
 
 var (
@@ -37,10 +36,6 @@ var (
 // the CLI must not invent a fake ready state when the runtime has not attached
 // a production carrier yet.
 type temporaryCarrierFactory func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error)
-
-func productionTunnelClientForCommand(command *cobra.Command) (*api.Client, error) {
-	return backendClient(actionContext(command, nil))
-}
 
 type temporaryFailureError struct {
 	message string

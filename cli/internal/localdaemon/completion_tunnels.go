@@ -21,7 +21,7 @@ func tunnelCompletionItems(ctx context.Context, client *api.Client, machines []a
 		}
 		seen[cursor] = true
 		// Live tunnels only, as the list answers without a state: walking ended history cost ~600 ms per page on every daemon each minute.
-		page, err := client.ListTunnelsV1Filtered(ctx, cursor, min(200, maximum-len(items)), nil)
+		page, err := client.ListTunnelsV1(ctx, cursor, min(200, maximum-len(items)), nil)
 		if err != nil {
 			return nil, err
 		}

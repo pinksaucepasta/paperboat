@@ -22,7 +22,7 @@ app starts", the address answers "App not responding", and it serves the app
 within seconds of the app starting. Only invalid input (a bad port or target, a
 tunnel the account may not create) is refused. It waits for authenticated edge
 readiness before printing the managed URL. A readiness timeout includes the last
-observed allocation, edge, and origin states. `--json` omits progress messages.
+observed state. `--json` omits progress messages.
 Keep it running in the foreground. Ctrl+C stops the owner session and
 withdraws the tunnel, and it is not restored after reboot. To keep it, add `--background`, or use
 `pb tunnel create`.
@@ -39,10 +39,10 @@ pb preview 3000 --json
 ```
 
 Background mode transfers ownership to the running daemon before returning. It
-runs until `pb preview stop` (or its `--ttl`, at most 24 hours) or until the computer restarts.
+runs until `pb tunnel delete` (or its `--ttl`, at most 24 hours) or until the computer restarts.
 It keeps the same URL through a restart of the daemon or the host service (an update restarts
-it); after a reboot the tunnel is released. Use a tunnel (`pb tunnel create`) for something
-permanent, or `pb preview make-permanent <tunnel> [--name NAME]` to turn this one into it: the
+it); after a reboot the tunnel is released. Use `pb tunnel create` for something
+permanent, or `pb tunnel make-permanent <tunnel> [--name NAME]` to turn this one into it: the
 address, who can open it, IP rules, custom domains and team sharing stay, and only the time limit goes. A
 `pb preview` still running in a terminal then ends cleanly and says the link stays up. A shared file cannot be
 made permanent.
@@ -52,15 +52,13 @@ The managed Paperboat URL becomes usable as soon as
 the tunnel is ready; a custom alias must be under a verified workspace domain (`pb domain add`) and
 is ready once its certificate copy reaches the edges. Wildcards match one label only.
 
-List or stop them:
+Every other command is the same for both kinds. A temporary tunnel is deleted without a question:
 
 ```console
-pb preview list
-pb preview list --json
-pb preview status <tunnel>
-pb preview make-permanent <tunnel>
-pb preview stop <tunnel>
-pb preview delete <tunnel>
+pb tunnel list
+pb tunnel show <tunnel>
+pb tunnel make-permanent <tunnel>
+pb tunnel delete <tunnel>
 ```
 
 ## Private tunnels
@@ -122,7 +120,7 @@ curl -H 'Paperboat-Access-Token: <key>' https://<address>/hook
 - A key in the header opens everything, pages too. A key in the link never opens a page in a browser: a person still
   signs in.
 - A deleted key is refused within 10 seconds.
-- A tunnel has at most 10 keys. `pb preview key` does the same for a temporary tunnel. A key stops working when the tunnel is
+- A tunnel has at most 10 keys. A key stops working when the tunnel is
   deleted, or when whoever made it can no longer manage the tunnel.
 
 ## Create a durable tunnel
@@ -429,7 +427,7 @@ For recovery procedures, see
 
 ### Inspecting requests
 
-`pb preview inspect`, `pb tunnel inspect` and the console's Requests page show the requests the machine captured, as
+`pb tunnel inspect` and the console's Requests page show the requests the machine captured, as
 sent, cookies and tokens included. **Whoever may inspect and replay can act as the captured visitor on your service**:
 give that right only to people you trust with your visitors' sessions. Captures stay in the machine's memory for at
 most 24 hours, and capture is off until you turn it on.
