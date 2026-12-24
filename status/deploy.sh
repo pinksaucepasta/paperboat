@@ -13,7 +13,6 @@
 #   sentry.dsn      the DSN of the GlitchTip project `status`: the Worker reports its own failures to it (optional); glitchtip.token (optional) uploads the bundle's source maps
 #   host-deploy.key the signing key (32 characters or more) the deploy scripts post their outcome with
 #   github-webhook.secret  the secret of the repository's webhook (POST /api/github; events: issues, workflow_runs)
-#   errors.token    a read-only token of the error tracker, with ERRORS_URL in deploy.env (.../api/0/organizations/<org>/issues/)
 #   ACCESS_TEAM, ACCESS_AUD in deploy.env (optional): the Cloudflare Access team name and application audience that guard /problems; the page does not exist without them
 #   alerts.token    the bearer token of the read-only alert log (GET /api/alerts), for the relay that forwards canary alerts (optional)
 #   alert-mail-to   where problem mail goes, kept as a Worker secret (needs mail.key; problems are only on the page without it)
@@ -35,12 +34,11 @@ wr d1 execute paperboat-status --remote --file schema.sql >/dev/null
 mail=(); [ ! -f "$cfg/mail.key" ] || mail=(--var "MAIL_HOST:$MAIL_HOST" --var "MAIL_USER:$MAIL_USER" --var "MAIL_FROM:$MAIL_FROM" ${MAIL_IDEMPOTENCY_HEADER:+--var "MAIL_IDEMPOTENCY_HEADER:$MAIL_IDEMPOTENCY_HEADER"})
 nodes=(); [ ! -f "$cfg/nodes.token" ] || nodes=(--var "STATUS_NODES_URL:${STATUS_NODES_URL:?STATUS_NODES_URL is needed with nodes.token}")
 edge=(); [ -z "${EDGE_CHECK_URL:-}" ] || edge=(--var "EDGE_CHECK_URL:$EDGE_CHECK_URL" --var "EDGE_EXPECT:${EDGE_EXPECT:-}")
-errors=(); [ ! -f "$cfg/errors.token" ] || errors=(--var "ERRORS_URL:${ERRORS_URL:?ERRORS_URL is needed with errors.token}")
 access=(); [ -z "${ACCESS_AUD:-}" ] || access=(--var "ACCESS_TEAM:${ACCESS_TEAM:?ACCESS_TEAM is needed with ACCESS_AUD}" --var "ACCESS_AUD:$ACCESS_AUD")
 # Error reports name the build by its commit; the bundle's source maps go to GlitchTip under that release (below), so an event shows the original file:line.
 release=$(git -C "$here" rev-parse HEAD)
 out=$(umask 077; mktemp -d); trap 'rm -rf "$out"' EXIT
-wr deploy --outdir "$out/bundle" --upload-source-maps --var "RELEASE:$release" --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_CHECK_URL" ${mail[@]+"${mail[@]}"} ${nodes[@]+"${nodes[@]}"} ${edge[@]+"${edge[@]}"} ${errors[@]+"${errors[@]}"} ${access[@]+"${access[@]}"} >/dev/null
+wr deploy --outdir "$out/bundle" --upload-source-maps --var "RELEASE:$release" --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_CHECK_URL" ${mail[@]+"${mail[@]}"} ${nodes[@]+"${nodes[@]}"} ${edge[@]+"${edge[@]}"} ${access[@]+"${access[@]}"} >/dev/null
 
 # Source maps of the deployed bundle to GlitchTip (project `status`), best effort: a failed upload only warns and the events stay in bundle coordinates.
 # Needs sentry.dsn (its host is the GlitchTip) and glitchtip.token in the config directory, and sentry-cli on PATH (or SENTRY_CLI).
@@ -70,8 +68,6 @@ if os.path.exists(f"{cfg}/host-deploy.key"):
     out["HOST_KEYS"] = json.dumps({"deploy": key})
 if os.path.exists(f"{cfg}/github-webhook.secret"):
     out["GITHUB_WEBHOOK_SECRET"] = read("github-webhook.secret")
-if os.path.exists(f"{cfg}/errors.token"):
-    out["ERRORS_TOKEN"] = read("errors.token")
 if os.path.exists(f"{cfg}/mail.key"):
     out["MAIL_KEY"] = read("mail.key")
 if os.path.exists(f"{cfg}/nodes.token"):

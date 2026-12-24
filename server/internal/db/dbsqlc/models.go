@@ -1838,6 +1838,7 @@ type InstallationHealth struct {
 	MailedMorning sql.NullTime
 	Disks         []byte
 	Elsewhere     []byte
+	Errors        []byte
 }
 
 type InstallationJoinCode struct {

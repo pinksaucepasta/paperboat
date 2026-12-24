@@ -1,6 +1,6 @@
 import { WINDOW_MS } from "./decide.ts"
 import { alertMailEnabled, sendProblems } from "./mail.ts"
-import { advance, dueMorning, dueNow, ERRORS_OFTEN, findings, MAILED, morningOf, SILENT, type DeployState, type ErrorIssue, type ErrorsState, type GitHubState, type Problem, type RefusedState, type Unit, type World } from "./problems.ts"
+import { advance, dueMorning, dueNow, findings, MAILED, morningOf, SILENT, type DeployState, type GitHubState, type Problem, type RefusedState, type Unit, type World } from "./problems.ts"
 import type { Answer } from "./alerts.ts"
 import type { Decided } from "./store.ts"
 import type { Catalog, Env } from "./types.ts"
@@ -98,44 +98,6 @@ export async function postGitHub(env: Env, request: Request, body: string, now: 
   return { status: 200, body: { ok: true } }
 }
 
-/** The error tracker's open and solved issues, asked every five minutes: its webhooks are unsigned and fire once in an issue's life. */
-export async function refreshErrors(env: Env, now: number): Promise<void> {
-  if (!env.ERRORS_URL || !env.ERRORS_TOKEN) return
-  const ask = async (query: string): Promise<Record<string, any>[]> => {
-    const url = new URL(env.ERRORS_URL!)
-    url.search = new URLSearchParams({ query, sort: "-last_seen", limit: "50" }).toString()
-    const res = await fetch(url, { headers: { authorization: `Bearer ${env.ERRORS_TOKEN}` }, signal: AbortSignal.timeout(8000), redirect: "manual" })
-    const list = res.ok ? await res.json() : null
-    if (!Array.isArray(list)) throw new Error(`error tracker answered ${res.status}`)
-    // Without these every issue would look new and quiet: better no answer, which is a problem on the page after a while.
-    if (!list.every((i) => [i?.count, Date.parse(i?.firstSeen), Date.parse(i?.lastSeen)].every((n) => n != null && Number.isFinite(Number(n))))) throw new Error("the error tracker's issues have no count or dates")
-    return list
-  }
-  const [open, solved, row] = await Promise.all([ask("is:unresolved"), ask("is:resolved"), env.DB.prepare("SELECT state FROM sources WHERE id = 'errors'").first<{ state: string }>()])
-  await putSource(env.DB, "errors", now, nextErrors(row ? parse<ErrorsState>(row.state) : null, open, solved, now, new URL(env.ERRORS_URL).origin)).run()
-}
-
-/** The first look only learns what is already there: an issue counts as new when it was first seen after that. */
-export function nextErrors(old: ErrorsState | null, open: Record<string, any>[], solved: Record<string, any>[], now: number, origin: string): ErrorsState {
-  const since = old?.since ?? now, wasSolved = new Set(old?.resolved ?? [])
-  const id = (i: Record<string, any>) => (/^\d{1,18}$/.test(String(i?.id)) ? String(i.id) : "")
-  const issues: Record<string, ErrorIssue> = {}
-  for (const i of open) {
-    const key = id(i)
-    if (!key) continue
-    const before = old?.issues?.[key], count = Number(i.count) || 0, last = time(i.lastSeen, now), first = time(i.firstSeen, now)
-    if (now - last > 86_400_000) continue
-    let counts = before?.counts ?? ([before || first < since ? count : 0, now, count, now] as ErrorIssue["counts"])
-    if (now - counts[3] >= 30 * 60_000) counts = [counts[2], counts[3], count, now]
-    else counts = [counts[0], counts[1], Math.max(count, counts[2]), counts[3]]
-    const back = before?.back ?? (wasSolved.has(key) ? now : undefined)
-    const rate = counts[2] - counts[0], often = rate >= ERRORS_OFTEN || (before?.often === true && rate > 0)
-    const opened = before?.opened ?? (first >= since || back || often ? now : undefined)
-    issues[key] = { title: oneLine(i.title, 140) || "Error without a title", url: `${origin}/${oneLine(i.organization?.slug ?? "", 40) || "paperboat"}/issues/${key}`, first, last, counts, back, opened, often }
-  }
-  return { since, issues, resolved: solved.map(id).filter(Boolean) }
-}
-
 /** The alert lines of a probe device's canary (lib/alerts.ts stores the log): red adds the step, recovered removes it. */
 export function probeLines(db: D1Database, vantage: string, lines: { kind: string; step: string; text: string; at: string }[], now: number): D1PreparedStatement[] {
   const id = `probe:${vantage}`
@@ -176,10 +138,10 @@ export async function runHub(env: Env, cat: Catalog, decided: Decided, heard: Ma
   const writes: D1PreparedStatement[] = []
   const put = (k: string, v: string) => db.prepare("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v)
   // A source that is set up but has never reported counts as silent from now on, not as fine.
-  const expected = [...(env.STATUS_NODES_URL && env.STATUS_NODES_TOKEN ? ["nodes"] : []), ...(env.GITHUB_WEBHOOK_SECRET ? ["github"] : []), ...(env.ERRORS_URL && env.ERRORS_TOKEN ? ["errors"] : [])]
+  const expected = [...(env.STATUS_NODES_URL && env.STATUS_NODES_TOKEN ? ["nodes"] : []), ...(env.GITHUB_WEBHOOK_SECRET ? ["github"] : [])]
   for (const id of expected) if (!rows.some((r) => r.id === id)) { rows.push({ id, seen: now, state: "{}" }); writes.push(db.prepare("INSERT OR IGNORE INTO sources (id, seen, state) VALUES (?, ?, '{}')").bind(id, now)) }
   // And one whose key or address was taken away is not watched any more.
-  const gone = rows.filter((r) => (["nodes", "github", "errors"].includes(r.id) ? !expected.includes(r.id) : r.id.startsWith("probe:") && !cat.vantages.includes(r.id.slice(6))))
+  const gone = rows.filter((r) => (["nodes", "github"].includes(r.id) ? !expected.includes(r.id) : r.id.startsWith("probe:") && !cat.vantages.includes(r.id.slice(6))))
   for (const r of gone) { rows.splice(rows.indexOf(r), 1); writes.push(db.prepare("DELETE FROM sources WHERE id = ?").bind(r.id)) }
 
   const w = world(cat, decided, rows, open, heard, Boolean(env.NET_CHECK_URL), now)
@@ -247,7 +209,6 @@ export async function viewProblems(env: Env, cat: Catalog, at: number, now: numb
   const watched = [
     one("site", "Site and sign-in checks", fine(count("site"), "All fine"), count("site"), site),
     ...(rows.has("github") ? [one("github", "Tests and GitHub issues", fine(count("github"), "All fine"), count("github"), [{ name: "GitHub", seen: rows.get("github")!.seen, note: `${Object.keys(github.runs ?? {}).length} workflows known`, ok: count("github") === 0 }])] : []),
-    ...(rows.has("errors") ? [one("errors", "Errors and crashes", fine(count("errors"), "Nothing new"), count("errors"), [{ name: "Error tracking", seen: rows.get("errors")!.seen, note: `${Object.keys(parse<ErrorsState>(rows.get("errors")!.state).issues ?? {}).length} seen today`, ok: count("errors") === 0 }])] : []),
     ...(hostKeys(env).deploy ? [one("releases", "Releases", fine(count("deploy"), deploy.result ? "Last one went fine" : "None reported yet"), count("deploy"), [{ name: deploy.what || "Last release", seen: deploy.at ?? null, note: "", ok: count("deploy") === 0 }])] : []),
     ...cat.vantages.slice(1).map((d) => one(`probe-${d}`, `Probe ${d}`, fine(count(`probe:${d}`, `device:${d}`), "All fine"), count(`probe:${d}`, `device:${d}`), [{ name: "Last report", seen: heard.get(d) ?? null, note: "", ok: now - (heard.get(d) ?? 0) <= SILENT.device }])),
   ]

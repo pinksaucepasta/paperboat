@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -190,5 +191,21 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	list, err = service.List(ctx)
 	if err != nil || len(mine(list.Open)) != 0 || len(mine(list.Fixed)) != 1 {
 		t.Fatalf("fixed: %+v %v", list, err)
+	}
+	// What the error tracker said is kept from one check to the next: what comes after the first answer is new.
+	var issues []operatorreporting.Issue
+	service.Tracker = func(_ context.Context, search string) ([]operatorreporting.Issue, error) {
+		if search == "is:unresolved" {
+			return issues, nil
+		}
+		return nil, nil
+	}
+	check()
+	at = at.Add(errorsEvery)
+	issues = []operatorreporting.Issue{{ID: "7", ShortID: "SERVER-7", Count: 1, FirstSeen: at, LastSeen: at}}
+	check()
+	list, err = service.List(ctx)
+	if err != nil || !slices.ContainsFunc(list.Open, func(e Entry) bool { return e.Title == "New error SERVER-7" && e.Level == Later }) {
+		t.Fatalf("a new error: %+v %v", list.Open, err)
 	}
 }

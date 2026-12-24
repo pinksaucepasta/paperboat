@@ -2398,6 +2398,7 @@ epoch_change
 equal
 errno
 error
+error_back
 error_chain
 error_class
 error_code
@@ -2406,6 +2407,8 @@ error_if_incomplete
 error_invalid
 error_log
 error_message
+error_new
+error_often
 error_page
 error_page_served
 error_tracker
