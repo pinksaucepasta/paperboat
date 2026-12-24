@@ -411,7 +411,6 @@ func TestTemporaryTunnelDomainHolderSeeded(t *testing.T) {
 		f.serve(t, tag, 1, f.node, "epoch_endpoint", session, tag != waiting)
 	}
 	f.exec(t, `UPDATE tunnel_leases SET lease_deadline=now()-interval '1 minute' WHERE tunnel_id=$1`, expired+"_1")
-	f.exec(t, `UPDATE tunnel_leases SET end_reason='stopped' WHERE tunnel_id=$1`, ended+"_1")
 	exact, wild, pending := "app-"+dns+".example.test", "wild-"+dns+".example.test", "pending-"+dns+".example.test"
 	f.alias(t, "exact_"+f.prefix, ok+"_1", exact, "exact", "ready")
 	f.alias(t, "wild_"+f.prefix, ok+"_1", "*."+wild, "one_label_wildcard", "ready")
@@ -419,6 +418,8 @@ func TestTemporaryTunnelDomainHolderSeeded(t *testing.T) {
 	f.alias(t, "waiting_"+f.prefix, waiting+"_1", "waiting-"+dns+".example.test", "exact", "ready")
 	f.alias(t, "expired_"+f.prefix, expired+"_1", "expired-"+dns+".example.test", "exact", "ready")
 	f.alias(t, "ended_"+f.prefix, ended+"_1", "ended-"+dns+".example.test", "exact", "ready")
+	// As EndTunnelLeasesV1 does it: the lease keeps why, the tunnel is deleted.
+	f.exec(t, `WITH ended AS (UPDATE tunnel_leases SET end_reason='stopped' WHERE tunnel_id=$1) UPDATE tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`, ended+"_1")
 	got, _ := allHolders(t, f, f.node, 0)
 	want := map[string][]string{
 		leaseHost(ok, 1): {f.node}, exact: {f.node}, nodemesh.WildcardKey(wild): {f.node}, pending: {f.node},
