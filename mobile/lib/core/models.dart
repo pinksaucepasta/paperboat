@@ -155,6 +155,25 @@ class LanService {
       id.isNotEmpty && !subnet && (host ?? '').isNotEmpty;
 }
 
+/// What a published host's last Wake-on-LAN became, and whether it can be woken at all.
+@immutable
+class WakeStatus {
+  const WakeStatus({this.mac = '', this.state = '', this.error = ''});
+
+  factory WakeStatus.fromJson(Json j) => WakeStatus(
+    mac: asText(j['mac']) ?? '',
+    state: asText(j['state']) ?? '',
+    error: asText(j['error']) ?? '',
+  );
+
+  /// '' until the publishing machine has seen the device on.
+  final String mac;
+
+  /// `waiting`, `on`, `no_answer`, `not_sent`, or '' when nothing was asked lately.
+  final String state;
+  final String error;
+}
+
 /// What only a phone has: a signed-in Paperboat app, which receives files and hosts nothing.
 @immutable
 class PhoneInfo {

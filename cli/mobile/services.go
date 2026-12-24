@@ -4,6 +4,7 @@ package mobile
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"strings"
 	"time"
@@ -192,7 +193,37 @@ func (c *Core) wakeService(a arguments) (any, error) {
 	}
 	defer cancel()
 	if err := client.WakeService(ctx, id); err != nil {
+		var refused *api.APIError
+		if errors.As(err, &refused) && (refused.Code == "machine_offline" || refused.Code == "no_mac") {
+			return nil, failure(refused.Code, "Paperboat could not wake it.", err) // the app says it with the names
+		}
 		return nil, apiFailure("Paperboat could not wake it", err)
 	}
 	return nil, nil
+}
+
+// wakeStatus is what the console's Wake section shows for each host a machine publishes: its network card ("" until
+// the machine has seen it on) and what became of the last wake.
+func (c *Core) wakeStatus(a arguments) (any, error) {
+	client, ctx, cancel, done, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	services, err := client.ListServices(ctx, a.str("machineId"))
+	if err != nil {
+		return nil, apiFailure("Paperboat could not check Wake-on-LAN", err)
+	}
+	rows := []map[string]any{}
+	for _, s := range services {
+		if s.Kind != wire.KindHost {
+			continue
+		}
+		row := map[string]any{"id": s.ID, "mac": s.MAC}
+		if s.Wake != nil {
+			row["state"], row["error"] = s.Wake.State, s.Wake.Error
+		}
+		rows = append(rows, row)
+	}
+	return map[string]any{"items": rows}, done()
 }
