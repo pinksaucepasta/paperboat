@@ -96,6 +96,16 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
  observed_records=jsonb_build_array('home.'||hostname||' CNAME '||paperboat.tunnel_region_label_v1('account',$2,'home',true)||'.public.example.test') WHERE id=$1`, domain, u.account); err != nil {
 				return err
 			}
+			if err := waitFor(2*time.Minute, func() error {
+				var state, failure string
+				err := database.SQL().QueryRowContext(t.Context(), `SELECT certificate_state,coalesce(certificate_failure_code,'') FROM paperboat.workspace_domains WHERE id=$1`, domain).Scan(&state, &failure)
+				if err == nil && state != "ready" {
+					err = fmt.Errorf("the certificate of %s is %s %s", u.domain, state, failure)
+				}
+				return err
+			}); err != nil {
+				return err
+			}
 			return waitFor(2*time.Minute, func() error {
 				data, err := u.api(http.MethodGet, "/v1/regions/own", nil)
 				if want := "home." + u.domain; err == nil && data["default_hostname"] != want {
