@@ -130,7 +130,12 @@ func (s *Session) admit(
 			}
 		}
 		end := diagnostics.ReconnectStep(ctx, "admission_ack")
-		err := readAdmissionAck(ctx, connection)
+		ackCtx, ended := s.untilSilent(ctx)
+		err := readAdmissionAck(ackCtx, connection)
+		if err != nil && ackCtx.Err() != nil && ctx.Err() == nil {
+			err = context.Cause(ackCtx)
+		}
+		ended(nil)
 		err = TypedAdmissionRefusal(err)
 		end(err)
 		if err == nil {

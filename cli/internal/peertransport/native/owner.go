@@ -239,6 +239,7 @@ type Owner struct {
 	sessions         map[*Session]struct{}
 	closingUntil     time.Time                 // latest end of a closed session's closing period; guarded by mu
 	shared           map[sharedKey]*sharedDial // guarded by mu
+	replacing        map[string]chan struct{}  // peers with a replaceShared dial running, closed when it ends; guarded by mu
 	handshakes       map[string]*peerHandshake
 	restart          restartTracker // clean closes of peers, the short handshake waits they open, measured handshakes; guarded by mu
 	workers          sync.WaitGroup
