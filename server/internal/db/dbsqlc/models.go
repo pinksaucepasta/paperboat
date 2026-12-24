@@ -2635,6 +2635,20 @@ type PeerNetworkRegistrationOperation struct {
 	CreatedAt     time.Time
 }
 
+type PersonalBucket struct {
+	AccountID   string
+	Endpoint    string
+	Region      string
+	Bucket      string
+	Prefix      string
+	PathStyle   bool
+	AccessKeyID string
+	Secret      []byte
+	CheckedAt   time.Time
+	UpdatedAt   time.Time
+	UseFiles    bool
+}
+
 type Phone struct {
 	ID               string
 	UserID           string
@@ -3260,12 +3274,18 @@ type SessionRecording struct {
 	ExitCode         sql.NullInt32
 	NameSealed       []byte
 	KeySealed        []byte
+	ArchiveOnServer  bool
 }
 
 type Shared443NamesV1 struct {
 	Owner       interface{}
 	Passthrough bool
 	Hostname    string
+}
+
+type StorageCleanup struct {
+	Prefix   string
+	QueuedAt time.Time
 }
 
 type StripeEvent struct {
