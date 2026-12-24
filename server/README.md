@@ -14,8 +14,9 @@ while Goose owns forward-only Postgres migration execution from `internal/db/mig
 There are two builds. `./ee/cmd/paperboat-server` is the full server we run and release. `./cmd/paperboat-server` is the
 same server without [`ee/`](ee): nothing outside `ee/` may import it, and `tools/check_server_core.py` checks that in CI.
 The core has no billing, so everything is included: no plan, seat, speed or traffic limit applies, only the ceilings that
-protect the server (`config.WithoutPlans`). The end-to-end test `TestE2ECoreEdition` runs it. It is not usable yet: it has no
-sign-in, says so when it starts, and nobody can sign in or create a team until it has accounts of its own.
+protect the server (`config.WithoutPlans`). The core has its own accounts and sign-in (`internal/signin`): the first admin
+is made with a one-time link (`paperboat-server admin link`, which `pbh` runs). The end-to-end test `TestE2ECoreEdition`
+runs it.
 
 A server writes into its database which build it is. The core refuses a database the full server has used.
 

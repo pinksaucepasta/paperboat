@@ -27,6 +27,15 @@ const (
 	silentAfter = 3 * time.Minute
 )
 
+// NoMail is what a watcher says when the server has no mail server for it to tell anybody with.
+const NoMail = "This watcher can see a dead server but cannot tell you. Set a mail server."
+
+// CannotTell reports whether the watcher whose state is in dir was told there is no mail server.
+func CannotTell(dir string) bool {
+	state, err := newWatcher(Options{StateDir: dir}).read()
+	return err == nil && state.Watch != nil && state.Watch.Mail.Host == ""
+}
+
 // watchFile holds the mail server's password: owner only.
 const watchFile = "watch.json"
 
@@ -127,8 +136,8 @@ func (w *watcher) look(ctx context.Context, now time.Time, up bool) error {
 	if err != nil {
 		return fmt.Errorf("read the watcher's file: %w", err)
 	}
-	if state.Watch == nil {
-		return nil // the server never said how to send mail
+	if state.Watch == nil || state.Watch.Mail.Host == "" {
+		return nil // the server never said how to send mail, or has no way
 	}
 	host := w.o.ServerURL
 	if u, err := url.Parse(w.o.ServerURL); err == nil && u.Host != "" {
@@ -190,6 +199,9 @@ func (w *watcher) run(ctx context.Context) {
 		}
 		if err := w.look(ctx, time.Now(), up); err != nil {
 			log.print("the watcher could not send its mail: " + err.Error())
+		}
+		if CannotTell(w.o.StateDir) {
+			log.print(NoMail)
 		}
 		select {
 		case <-ctx.Done():

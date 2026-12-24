@@ -265,6 +265,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 				return servedError{err}
 			}
 		}
+		if !existing && !*unattended { // the link is a key to the admin panel
+			firstScreen(ctx, *dir, c, databaseIn(file), out)
+		}
 		if err := protect(ctx, *dir, file, c.Images.Server, backups, *unattended, out); err != nil {
 			return servedError{err}
 		}
