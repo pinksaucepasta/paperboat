@@ -263,7 +263,7 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *se
 		fmt.Fprintf(out, "Preparing image %s\n", image)
 		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
 		var login *containers.RegistryLogin
-		if containers.SameRegistry(image, c.Images.Server) {
+		if c.Images.Server == "" || containers.SameRegistry(image, c.Images.Server) { // without the server all come from the release's registry
 			login = known
 		}
 		err := containers.EnsureImage(pull, image, login)
