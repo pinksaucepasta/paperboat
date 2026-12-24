@@ -16,7 +16,7 @@ import {
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
-import { SecretOnce } from "@/components/secret-once"
+import { OneTimeSecret } from "@/components/one-time-secret"
 import { Section } from "@/components/section"
 import { Time } from "@/components/time"
 import { linkAudience } from "@/components/tunnels/free-browser-gate"
@@ -119,15 +119,14 @@ function CreateKey({ kind, id, address, onClose }: Target & { address: string; o
   })
   const secret = create.data?.secret
   return (
-    // Once the key is shown, only Done closes it: a stray click outside would lose the key.
+    // While the key is shown, only Done closes it: a stray click outside would lose the key.
     <Dialog open onOpenChange={(next) => !next && !create.isPending && !secret && onClose()}>
       <DialogContent className="gap-4 sm:max-w-lg" showCloseButton={!secret}>
         <DialogHeader>
           <DialogTitle>{secret ? create.data?.name : "Create access key"}</DialogTitle>
         </DialogHeader>
         {secret ? (
-          <div className="flex min-w-0 flex-col gap-4">
-            <SecretOnce secret={secret} label="Copy key" />
+          <OneTimeSecret secrets={[{ value: secret, copyLabel: "Copy key" }]} onDone={onClose}>
             <div className="flex min-w-0 flex-col gap-1.5">
               <span className="text-sm text-muted-foreground">In a script</span>
               <CommandBlock command={`curl -H "Paperboat-Access-Token: ${secret}" ${address}`} />
@@ -136,12 +135,7 @@ function CreateKey({ kind, id, address, onClose }: Target & { address: string; o
               <span className="text-sm text-muted-foreground">As a webhook link</span>
               <CommandBlock command={`${address}/?paperboat-access-token=${secret}`} label="Copy link" />
             </div>
-            <DialogFooter>
-              <Button size="lg" onClick={onClose}>
-                Done
-              </Button>
-            </DialogFooter>
-          </div>
+          </OneTimeSecret>
         ) : (
           <form
             className="flex min-w-0 flex-col gap-4"

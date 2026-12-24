@@ -12,7 +12,7 @@ import { ServerTable } from "@/components/network/server-table"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
-import { DangerZone, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
@@ -117,12 +117,14 @@ export function RegionPage({ id }: { id?: string }) {
           </section>
         )}
         {manage && (region || loading) && (
-          <DangerZone
-            title="Remove region"
-            description="Only a region with no nodes that no workspace uses can be removed."
-            action="Remove"
-            onAction={() => region && setDialog("remove")}
-          />
+          <DangerZone>
+            <DangerRow
+              title="Remove region"
+              description="Only a region with no nodes that no workspace uses can be removed."
+              action="Remove"
+              onAction={() => region && setDialog("remove")}
+            />
+          </DangerZone>
         )}
       </PageMain>
 

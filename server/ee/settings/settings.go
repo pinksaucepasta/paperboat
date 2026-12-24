@@ -18,10 +18,8 @@ import (
 // Settings are written under the same names as the core's sections.
 type Settings struct {
 	// RegionalDomain names each server region's API origin, https://<region>.<regional_domain>; empty publishes no
-	// control regions. RegionalDNSZoneID is the Cloudflare zone holding those names; empty publishes no records.
-	// RegionalHTTPSAddress is where a regional server serves its name (empty: :443).
+	// control regions. RegionalHTTPSAddress is where a regional server serves its name (empty: :443).
 	RegionalDomain       string `json:"regional_domain"`
-	RegionalDNSZoneID    string `json:"regional_dns_zone_id"`
 	RegionalHTTPSAddress string `json:"regional_https_address"`
 
 	Billing   Billing   `json:"billing"`
@@ -89,7 +87,6 @@ func (s *Settings) Load(file []byte, env config.Env) error {
 		s.Business.StripeTax = on
 	}
 	setString("PAPERBOAT_REGIONAL_DOMAIN", &s.RegionalDomain)
-	setString("PAPERBOAT_REGIONAL_DNS_ZONE_ID", &s.RegionalDNSZoneID)
 	setString("PAPERBOAT_REGIONAL_HTTPS_ADDRESS", &s.RegionalHTTPSAddress)
 	setString("PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID", &s.Billing.PersonalPortalConfigurationID)
 	setString("PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID", &s.Billing.TeamPortalConfigurationID)

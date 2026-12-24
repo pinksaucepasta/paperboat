@@ -27,7 +27,7 @@ import { MachineUpdate, UpdateAttention, updateNeedsAttention } from "@/componen
 import { useKeepAwake } from "@/components/machine-actions"
 import { InPlaceOf } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
-import { DangerZone as DangerZonePanel, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone as DangerZonePanel, SectionHeading } from "@/components/section"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -108,12 +108,14 @@ function OverviewSkeleton() {
       </Section>
       <Network />
       {/* Shown to those who manage the machine, the usual case; Remove works once it loads. */}
-      <DangerZonePanel
-        title="Remove machine"
-        description="It loses access right away and its open sessions end."
-        action="Remove"
-        onAction={() => {}}
-      />
+      <DangerZonePanel>
+        <DangerRow
+          title="Remove machine"
+          description="It loses access right away and its open sessions end."
+          action="Remove"
+          onAction={() => {}}
+        />
+      </DangerZonePanel>
     </div>
   )
 }

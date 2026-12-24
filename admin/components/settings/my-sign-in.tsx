@@ -16,7 +16,7 @@ export function CodeField({ label = "Authenticator code", value, onChange }: { l
   return <TextField label={label} value={value} onChange={onChange} inputMode="numeric" autoComplete="one-time-code" maxLength={8} hint="The 6 digits your app shows now." />
 }
 
-const codesOf = (result: { recovery_codes: string[] }) => [{ label: "Recovery codes", value: result.recovery_codes.join("\n") }]
+const codesOf = (result: { recovery_codes: string[] }) => [{ label: "Recovery codes", value: result.recovery_codes.join("\n"), file: "paperboat-admin-recovery-codes.txt" }]
 
 function NameDialog({ present, ...control }: { present: string } & DialogControl) {
   const [name, setName] = useState(present)

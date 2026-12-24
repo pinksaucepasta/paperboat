@@ -122,6 +122,11 @@ String? blockedWord(Blocked why) => switch (why) {
 String browserUrl(String host, {required bool? certInstalled}) =>
     '${certInstalled == true ? 'https' : 'http'}://$host';
 
+/// "port 80", "ports 22, 80, 8000-8100": [ports] as the server stores it.
+String portsText(String ports) =>
+    '${ports.contains(RegExp('[,-]')) ? 'ports' : 'port'} '
+    '${ports.split(',').join(', ')}';
+
 bool forcedHttps(String host) {
   final h = host.toLowerCase();
   return h.endsWith('.dev') || h.endsWith('.app');

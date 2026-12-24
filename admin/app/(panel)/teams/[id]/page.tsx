@@ -13,9 +13,10 @@ import { OwnServers } from "@/components/customers/own-servers"
 import { TunnelsList } from "@/components/customers/tunnels"
 import { ErrorBlock } from "@/components/error-block"
 import { Owner, teamName } from "@/components/links"
-import { DangerRow, dangerChip, DangerZone, Page, RecordHeader, Tabbed } from "@/components/page"
+import { Page, RecordHeader, Tabbed } from "@/components/page"
 import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
+import { DangerRow, DangerZone } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { planName } from "@/lib/customers"
@@ -68,11 +69,7 @@ export default function TeamPage() {
                 )}
                 {admin && t && !t.deleted_at && !t.banned_at && (
                   <DangerZone>
-                    <DangerRow title="Ban" description="Its members lose access and its tunnels stop. Its data is kept.">
-                      <Button variant="secondary" size="lg" className={dangerChip} onClick={() => setDialog("ban")}>
-                        Ban
-                      </Button>
-                    </DangerRow>
+                    <DangerRow title="Ban" description="Its members lose access and its tunnels stop. Its data is kept." action="Ban" onAction={() => setDialog("ban")} />
                   </DangerZone>
                 )}
               </>

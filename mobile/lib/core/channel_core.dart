@@ -171,31 +171,6 @@ class ChannelCore implements Core {
       _call('service.wake', {'serviceId': serviceId});
 
   @override
-  Future<String> publishService(
-    String machineId, {
-    required String kind,
-    String name = '',
-    int port = 0,
-    String target = '',
-    String ports = '',
-  }) async =>
-      asText(
-        (await _call('service.publish', {
-          'machineId': machineId,
-          'kind': kind,
-          'name': name,
-          'port': port,
-          'target': target,
-          'ports': ports,
-        }))['host'],
-      ) ??
-      name;
-
-  @override
-  Future<void> setExitOffer(String machineId, bool offered) =>
-      _call('exit.offer', {'machineId': machineId, 'offered': offered});
-
-  @override
   Future<ExitNodes> exitNodes() async =>
       ExitNodes.fromJson(await _call('exit.list'));
 

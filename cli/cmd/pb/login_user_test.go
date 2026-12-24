@@ -43,11 +43,11 @@ func TestEveryAdministratorOpsCommandStaysRoot(t *testing.T) {
 	t.Setenv("PB_RECIPE", "")
 	commands := map[adminapi.Op][]string{
 		adminapi.OpTrust:       {"trust"},
+		adminapi.OpJoinVersion: {joinVersionCommandName, "2026.12.10.1"},
 		adminapi.OpUninstall:   {"uninstall"},
 		adminapi.OpUpdateFrom:  {"update", "--from", "/tmp/pb"},
 		adminapi.OpSetUser:     {"set", "--user", "alice"},
 		adminapi.OpRecipeBind:  {"pair", "pbr_abc"},
-		adminapi.OpJoinVersion: {joinVersionCommandName, "2026.12.24.1"},
 	}
 	for op, role := range adminapi.Required {
 		if role != adminapi.RoleAdmin {
