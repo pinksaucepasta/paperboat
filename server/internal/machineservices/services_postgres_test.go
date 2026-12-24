@@ -430,7 +430,7 @@ func TestServicesNeedAWorkingTeamAndItsSSOSignInOnPostgres(t *testing.T) {
 	if _, e = f.publish(f.member, f.teamScope, in); e != nil {
 		t.Errorf("after the SSO sign-in: %v", e)
 	}
-	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by='test' WHERE team_id=$1`, f.team)
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, f.team)
 	refused("suspended team's owner", f.owner, workspace.ErrForbidden)
 	refused("suspended team's admin", f.member, workspace.ErrForbidden)
 }
@@ -455,7 +455,7 @@ func TestASuspendedTeamManagesNoMachineOnPostgres(t *testing.T) {
 		}
 	}
 	works("a working team")
-	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by='test' WHERE team_id=$1`, f.team)
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, f.team)
 	added, moved := app, app
 	added.Name, moved.Port = "new", 3000
 	for _, actor := range []string{f.owner, f.member} {
