@@ -122,9 +122,8 @@ type peerConn struct {
 	tokenGeneration uint64
 	ended           peerEnd // for the failure line: see peer_end.go
 	sent            bool    // it sent an authorized packet (guarded by Server.mu; dupset.go)
-	// sessions are its WireGuard sessions by the peer's route key (guarded by Server.mu; dupset.go).
-	sessions       map[key.NodePublic]peerSession
-	sessionsPruned time.Time
+	// sessions are the peers that belong to it, by route key (guarded by Server.mu; dupset.go).
+	sessions map[key.NodePublic]peerSession
 }
 
 type pairMemo struct {
@@ -488,21 +487,25 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	// An admitted grant's fence refuses older grants and a conflicting grant of its generation; a
 	// revocation's fence (no signed grant) holds min_generation and refuses only below it. A reissue of
 	// the same authority (a staged carrier generation refreshing its own copy) is not a conflict.
-	if previous, ok := s.fences[id]; ok && (g.Generation < previous.Generation || !merging && previous.AccountID != "" && g.Generation == previous.Generation && g.signedHash != previous.signedHash && !sameGrantAuthority(previous.Grant, g)) {
+	// The fence of a newer worker's grant does not refuse the renewal of an older worker still registered beside it: a
+	// revocation ends every connection below min_generation, so one still here was not revoked, and it may not go below
+	// the generation it was admitted with.
+	renewal := !p.key.IsZero()
+	older := renewal && s.registeredLocked(p) && g.Generation >= p.grant.Generation
+	if previous, ok := s.fences[id]; ok && (g.Generation < previous.Generation && !(older && previous.AccountID != "") || !merging && previous.AccountID != "" && g.Generation == previous.Generation && g.signedHash != previous.signedHash && !sameGrantAuthority(previous.Grant, g)) {
 		return fmt.Errorf("fence (generation %d, held %d): %w", g.Generation, previous.Generation, ErrAdmission)
 	}
 	if !p.key.IsZero() && (p.key != k || p.grant.AccountID != g.AccountID || p.grant.EndpointID != g.EndpointID) {
 		return fmt.Errorf("connection identity changed: %w", ErrAdmission)
 	}
 	// A renewal on a connection that was ended meanwhile (revoked, handed over, past the cap) must not register it again.
-	renewal := !p.key.IsZero()
 	if renewal && !s.registeredLocked(p) {
 		return fmt.Errorf("connection no longer registered: %w", ErrAdmission)
 	}
 	// The route keeps its other connections (dupset.go): only another endpoint, or an older grant, is refused.
 	old := s.peers[routeKey(k, p.namespace)]
 	if old != nil && old != p {
-		if old.grant.AccountID != g.AccountID || old.grant.EndpointID != g.EndpointID || g.Generation < old.grant.Generation {
+		if old.grant.AccountID != g.AccountID || old.grant.EndpointID != g.EndpointID || g.Generation < old.grant.Generation && !older {
 			return fmt.Errorf("route owned by another grant: %w", ErrAdmission)
 		}
 	}
@@ -521,8 +524,11 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 		}
 	}
 	// A merged part only adds peers to the admitted grant: its fence stays. Comparing the whole authority costs every peer the endpoint names, on every part.
-	if previous := s.fences[id]; previous != nil && (merging || sameGrantAuthority(previous.Grant, g)) {
-		previous.Grant = g
+	// An older worker's renewal never lowers it.
+	if previous := s.fences[id]; previous != nil && (g.Generation < previous.Generation || merging || sameGrantAuthority(previous.Grant, g)) {
+		if g.Generation >= previous.Generation {
+			previous.Grant = g
+		}
 		previous.retainUntil = max(previous.retainUntil, now.Add(MaxGrantLifetime+MaxClockSkew).Unix())
 	} else {
 		next := newGrantFence(g, now)
@@ -573,13 +579,17 @@ func (s *Server) route(p *peerConn, msg packet) {
 	allowed := func(q *peerConn) bool {
 		return s.authorizedLocked(p, q, now) || msg.control && p != nil && q != nil && s.registeredLocked(p) && s.registeredLocked(q) && controlAdmitted(p.grant, q.grant)
 	}
+	if s.strangerLocked(p, dst, msg) {
+		s.drop(DroppedNotHolder)
+		return
+	}
 	q := s.peers[dst]
 	if d := s.dups[dst]; d != nil {
 		q = s.memberForLocked(d, dst, routeKey(p.key, p.namespace), msg, now, allowed)
 	}
 	if q == nil && s.forwardLocked(p, dst, msg) {
 		s.noteSendLocked(p)
-		p.noteHandshakeLocked(dst, msg, now)
+		s.noteSentLocked(p, dst, msg)
 		return
 	}
 	if !allowed(q) {
@@ -587,7 +597,7 @@ func (s *Server) route(p *peerConn, msg packet) {
 		return
 	}
 	s.noteSendLocked(p) // an authorized send makes p its route's active connection (dupset.go)
-	p.noteHandshakeLocked(dst, msg, now)
+	s.noteSentLocked(p, dst, msg)
 	msg.peer = p.key
 	if !q.out.push(queued{packet: msg, source: p}) {
 		s.drop(DroppedQueueFull)
@@ -931,13 +941,14 @@ const (
 	DroppedRateLimited
 	DroppedShaping
 	DroppedInvalidLease
+	DroppedNotHolder
 	packetDropReasons
 )
 
 // RefusalReasonNames and DropReasonNames are the fixed metric label values, indexed by reason.
 var (
 	RefusalReasonNames = [refusalReasons]string{"draining", "admission_limit", "session_rejected"}
-	DropReasonNames    = [packetDropReasons]string{"unauthorized", "queue_full", "rate_limited", "shaping_exhausted", "invalid_lease"}
+	DropReasonNames    = [packetDropReasons]string{"unauthorized", "queue_full", "rate_limited", "shaping_exhausted", "invalid_lease", "not_holder"}
 )
 
 func (s *Server) deny(reason int) { s.denied.Add(1); s.deniedBy[reason].Add(1) }

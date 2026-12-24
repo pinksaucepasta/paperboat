@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -344,6 +345,13 @@ func TestAPeerKeepsTheWorkerItHasItsSessionWith(t *testing.T) {
 		receive(t, first, ka, initiation)
 		send(first, ka, response)
 		receive(t, a, kb, response)
+		for range 2 { // slow to answer, but its connection is alive
+			if err := a.SendControl(kb, question(1).data); err != nil {
+				t.Fatal(err)
+			}
+			receive(t, first, ka, question(1).data)
+			time.Sleep(silentWait + 50*time.Millisecond)
+		}
 	}
 
 	first.Close()
@@ -372,37 +380,141 @@ func TestAHandshakeLeftUnansweredGoesToTheNextWorker(t *testing.T) {
 			t.Fatalf("after %s: worker %d, want %d", after, slices.Index(p, got), slices.Index(p, want))
 		}
 	}
-	p[2].noteHandshakeLocked(peer, fake, now)
+	s.noteSentLocked(p[2], peer, fake)
 	to(data, 0, p[2])
-	p[1].noteHandshakeLocked(peer, response, now)
+	s.noteSentLocked(p[1], peer, response)
 	to(data, time.Second, p[1])
 	to(initiation, 2*time.Second, p[1])
 	to(initiation, 7*time.Second, p[1]) // the first was lost
-	p[1].noteHandshakeLocked(peer, response, now.Add(7*time.Second))
+	s.noteSentLocked(p[1], peer, response)
 	to(initiation, 20*time.Second, p[1]) // answered: the wait starts anew
 	to(fake, 29*time.Second, p[1])       // no handshake
 	to(initiation, 29*time.Second, p[0])
 	to(data, 30*time.Second, p[0])
 	to(initiation, 38*time.Second, p[2])
 	to(initiation, 47*time.Second, p[1])
-	p[0].noteHandshakeLocked(peer, initiation, now.Add(48*time.Second))
+	s.noteSentLocked(p[0], peer, initiation)
 	to(data, 49*time.Second, p[0])
-	to(data, 48*time.Second+sessionLife, p[2]) // no session is left: the active one
+	to(data, time.Hour, p[0]) // on a direct path all that time, now back: still the worker with its session
 
 	// A worker the peer may not reach (yet) neither holds it nor takes its turn.
-	p[0].noteHandshakeLocked(peer, response, now.Add(300*time.Second))
-	p[2].noteHandshakeLocked(peer, response, now.Add(301*time.Second))
+	s.noteSentLocked(p[2], peer, response)
 	refused = p[2]
-	to(data, 302*time.Second, p[0])
-	to(initiation, 303*time.Second, p[0])
-	to(initiation, 312*time.Second, p[1])
-	to(data, 301*time.Second+2*sessionLife, p[1]) // the active one is refused: the newest that is not
+	to(data, 302*time.Second, p[1]) // the active one is refused: the newest that is not
+	to(initiation, 303*time.Second, p[1])
+	to(initiation, 312*time.Second, p[0])
 
 	// Answered on a direct path, unseen here: the next handshake, two minutes later, is a new one.
 	refused = nil
-	p[1].noteHandshakeLocked(peer, response, now.Add(1000*time.Second))
+	s.noteSentLocked(p[1], peer, response)
 	to(initiation, 1001*time.Second, p[1])
 	to(initiation, 1121*time.Second, p[1])
+}
+
+func control(text string) packet { return packet{data: []byte(text), control: true} }
+
+// question is what the CLI's process start asks before it dials (peertransport/mesh/disco.go EncodeMeowPing).
+func question(start byte) packet {
+	return control("meow\x01" + strings.Repeat("k", 72) + strings.Repeat(string(rune(start)), 8))
+}
+
+// On a direct route the relay sees only the question who is there: it goes to the worker that has the peer, and no other
+// worker answers it or tells the peer its addresses. A dead one's connection stays registered for up to 45 s: silent, it
+// does not keep the peer, whose repeats reach the newest worker within its dial.
+func TestAPeersQuestionGoesToTheWorkerThatHasIt(t *testing.T) {
+	k, peer, now := key.NewNode().Public(), key.NewNode().Public(), time.Now()
+	answer, address, data := control("meow\x02"+strings.Repeat("n", 16)), control("TS\U0001f4ac call me maybe"), packet{data: make([]byte, 64)}
+	data.data[0] = 4
+	s := bareServer()
+	p := conns(s, k, 3)
+	to := func(msg packet, after time.Duration, want *peerConn) {
+		t.Helper()
+		if got := s.memberForLocked(s.dups[k], k, peer, msg, now.Add(after), func(*peerConn) bool { return true }); got != want {
+			t.Fatalf("after %s: worker %d, want %d", after, slices.Index(p, got), slices.Index(p, want))
+		}
+	}
+	stranger := func(from *peerConn, want bool) {
+		t.Helper()
+		if s.strangerLocked(from, peer, answer) != want || s.strangerLocked(from, peer, address) != want {
+			t.Fatalf("worker %d may not answer: %v, want %v", slices.Index(p, from), !want, want)
+		}
+	}
+	s.noteSendLocked(p[0])
+	to(question(1), 0, p[2]) // nobody has it: the newest, though an older one sends
+	s.noteSentLocked(p[0], peer, answer)
+	to(question(1), 10*time.Second, p[0])
+	stranger(p[0], false)
+	stranger(p[2], true)
+	to(question(1), 10*time.Second+100*time.Millisecond, p[0])
+	to(question(1), 10*time.Second+300*time.Millisecond, p[2])
+	to(question(1), 10*time.Second+700*time.Millisecond, p[1])
+	stranger(p[2], false)
+	to(data, 11*time.Second, p[0]) // nobody else answered yet
+	s.noteSentLocked(p[0], peer, answer)
+	stranger(p[2], true) // it was only slow
+	to(question(1), 20*time.Second, p[0])
+	to(question(1), 20*time.Second+300*time.Millisecond, p[2])
+	s.noteSentLocked(p[2], peer, answer)
+	to(data, 21*time.Second, p[2])
+	stranger(p[0], true)
+	s.noteSentLocked(p[0], peer, data) // the worker the peer left goes on sending
+	to(data, 22*time.Second, p[2])
+
+	s.noteSentLocked(p[0], peer, wireGuardResponsePacket)
+	to(question(2), 30*time.Second, p[2]) // the peer itself restarted: it has no session
+
+	// The worker lost its relay connection and made a new one: its data shows whose the peer is.
+	s.noteSentLocked(p[0], peer, wireGuardResponsePacket)
+	again := &peerConn{key: k}
+	s.registerLocked(k, again)
+	s.noteSentLocked(again, peer, data)
+	if got := s.memberForLocked(s.dups[k], k, peer, data, now, func(*peerConn) bool { return true }); got != again {
+		t.Fatal("the worker's new connection did not get its peer")
+	}
+}
+
+var wireGuardResponsePacket = packet{data: append([]byte{2, 0, 0, 0}, make([]byte, 88)...)}
+
+// An older worker shows its grant again beside a newer one, a further part of it or a fresh one: refused, its connection
+// and every stream on it ended. A revocation still ends it, and nobody gets in with its generation.
+func TestAnOlderWorkerRenewsItsGrantUntilItIsRevoked(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	k, cert := key.NewNode().Public(), certificate(t)
+	g := f.grant(k, cert, "b")
+	g.Generation = 2
+	old := f.client(address, cert, g)
+	connect(t, old)
+	g.Generation = 3
+	next := f.client(address, cert, g)
+	connect(t, next)
+	s.mu.Lock()
+	older := s.dups[k].members[0]
+	part := older.grant
+	s.mu.Unlock()
+	part.signedHash[0] ^= 1
+	if err := s.admit(older, part, time.Now()); err != nil {
+		t.Fatalf("a further part of the older worker's grant: %v", err)
+	}
+	below := part
+	below.Generation = 1
+	if err := s.admit(older, below, time.Now()); !errors.Is(err, ErrAdmission) {
+		t.Fatalf("a grant below the worker's own: %v", err)
+	}
+	if err := s.admit(&peerConn{}, part, time.Now()); !errors.Is(err, ErrAdmission) {
+		t.Fatalf("a new connection with the older generation: %v", err)
+	}
+	if err := s.Revoke("account", "b", 3); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return !alive(old) })
+	if err := s.admit(older, part, time.Now()); !errors.Is(err, ErrAdmission) || !alive(next) {
+		t.Fatalf("the revoked worker's grant: %v; the newer worker alive: %v", err, alive(next))
+	}
+	if err := s.Revoke("account", "b", 4); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return !alive(next) })
 }
 
 // A peer may send as soon as one worker of the key admits it: a new worker's grant arrives in parts, and until it is
@@ -431,7 +543,7 @@ func TestAPeerMaySendWhileOneWorkerAdmitsIt(t *testing.T) {
 func TestTheCapKeepsTheWorkerAPeerHasItsSessionWith(t *testing.T) {
 	s, k, peer := bareServer(), key.NewNode().Public(), key.NewNode().Public()
 	holder := conns(s, k, 1)[0]
-	holder.noteSessionLocked(peer, peerSession{at: time.Now()}, time.Now())
+	s.takeLocked(holder, peer, peerSession{})
 	for range 2 * maxRouteConnections {
 		next := &peerConn{key: k}
 		if dropped := s.registerLocked(k, next); dropped == holder {
@@ -448,17 +560,13 @@ func TestTheCapKeepsTheWorkerAPeerHasItsSessionWith(t *testing.T) {
 	}
 }
 
-// A connection's notes are bounded and forget sessions that ended.
+// A connection's notes are bounded.
 func TestSessionNotesAreBounded(t *testing.T) {
-	p, now := &peerConn{}, time.Now()
+	s, p := bareServer(), &peerConn{key: key.NewNode().Public()}
 	for range maxPeerSessions + 10 {
-		p.noteSessionLocked(key.NewNode().Public(), peerSession{at: now}, now)
+		s.takeLocked(p, key.NewNode().Public(), peerSession{})
 	}
 	if len(p.sessions) != maxPeerSessions {
 		t.Fatalf("%d notes", len(p.sessions))
-	}
-	later := now.Add(sessionLife)
-	if p.noteSessionLocked(key.NewNode().Public(), peerSession{at: later}, later); len(p.sessions) != 1 {
-		t.Fatalf("%d notes after they ended", len(p.sessions))
 	}
 }
