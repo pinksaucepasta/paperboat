@@ -9,6 +9,7 @@ import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/terminal/terminal_prefs.dart';
+import 'package:paperboat/ui/terminal/terminal_themes.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 
 import 'fake_core.dart';
@@ -582,6 +583,11 @@ Future<List<String>> screensFlow(
     phase(TerminalPhase.attached);
     await tap(find.byTooltip('More'));
     await shot('29b-terminal-menu');
+    await tap(find.text('Search'));
+    await tester.enterText(find.byType(TextField), 'error');
+    await shot('29b2-terminal-search');
+    await tap(find.byTooltip('Close search'));
+    await tap(find.byTooltip('More'));
     await tap(find.text('Close terminal'));
     await shot('29c-terminal-close');
     await tap(find.text('Cancel'));
@@ -685,8 +691,96 @@ Future<List<String>> screensFlow(
 
 Widget _same(Widget app) => app;
 
-/// The native terminal is not here: a dark surface stands in, with none of the test placeholder's text.
+/// The native terminal is not here: a few rows stand in, drawn as the view draws a search (the marked match on the
+/// selection colour, the other matches underlined), so the pictures of what lies over a terminal can be judged.
 Widget _blankTerminal(BuildContext context, TerminalViewRequest request) {
-  request.onCreated(FakeTerminalController()..request = request);
-  return const ColoredBox(color: Color(0xFF14161B));
+  final controller = _StandInController()..request = request;
+  request.onCreated(controller);
+  return _StandIn(controller, request.theme);
+}
+
+class _StandInController extends FakeTerminalController {
+  final searched = ValueNotifier('');
+
+  @override
+  Future<({int total, int index})> search(String text, int step) async {
+    searched.value = text;
+    return (total: 41, index: 2);
+  }
+}
+
+const _rows = [
+  r'~/api $ go test ./...',
+  'ok    api/auth      0.412s',
+  'ok    api/billing   1.038s',
+  '--- FAIL: TestRetry (0.02s)',
+  '    retry.go:41: error: timeout',
+  '    retry.go:52: error: no route',
+  'FAIL  api/store     2.114s',
+  r'~/api $ grep -c error build.log',
+  '41',
+  r'~/api $ ',
+];
+
+class _StandIn extends StatelessWidget {
+  const _StandIn(this.controller, this.theme);
+
+  final _StandInController controller;
+  final TerminalTheme theme;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontFamily: 'JetBrainsMono',
+      fontSize: 12,
+      height: 1.5,
+      color: theme.foregroundColor,
+    );
+    return ColoredBox(
+      color: theme.backgroundColor,
+      child: ValueListenableBuilder(
+        valueListenable: controller.searched,
+        builder: (context, needle, _) {
+          // The newest match is at the bottom; the third newest is the marked one, as the count says.
+          final total = needle.isEmpty
+              ? 0
+              : _rows.fold(0, (n, row) => n + row.split(needle).length - 1);
+          var seen = 0;
+          TextSpan line(String row) {
+            if (needle.isEmpty) return TextSpan(text: '$row\n');
+            final parts = row.split(needle);
+            return TextSpan(
+              children: [
+                for (var i = 0; i < parts.length; i++) ...[
+                  TextSpan(text: parts[i]),
+                  if (i < parts.length - 1)
+                    TextSpan(
+                      text: needle,
+                      style: ++seen == total - 2
+                          ? TextStyle(
+                              backgroundColor: Color(0xFF000000 | theme.selection),
+                            )
+                          : const TextStyle(
+                              decoration: TextDecoration.underline,
+                            ),
+                    ),
+                ],
+                const TextSpan(text: '\n'),
+              ],
+            );
+          }
+
+          return Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text.rich(
+              TextSpan(children: [for (final row in _rows) line(row)]),
+              style: style,
+              softWrap: false,
+              overflow: TextOverflow.clip,
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
