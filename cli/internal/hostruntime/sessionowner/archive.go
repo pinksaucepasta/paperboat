@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 // NewArchiveReader runs inside the current account-user owner. Root hostd
@@ -63,18 +64,27 @@ func NewArchiveReader(root string, active Descriptor, maximum int) (func(context
 		if err != nil {
 			return out, err
 		}
-		snapshots := make([]session.Snapshot, 0, len(records))
-		for _, record := range records {
-			snapshot, err := session.StoppedSnapshot(record)
-			if errors.Is(err, session.ErrUpdateBusy) {
-				return out, nil
-			}
-			if err != nil {
-				return out, err
-			}
-			snapshots = append(snapshots, snapshot)
+		if snapshots, stopped := stoppedSnapshots(records); stopped {
+			out.Available, out.Snapshots = true, snapshots
 		}
-		out.Available, out.Snapshots = true, snapshots
 		return out, nil
 	}, nil
+}
+
+// stoppedSnapshots is an archived owner's history, or false while one of its sessions may still run. A record that
+// describes no stopped session is left out: it must not keep the machine from opening terminals.
+func stoppedSnapshots(records []store.Session) ([]session.Snapshot, bool) {
+	snapshots := make([]session.Snapshot, 0, len(records))
+	for _, record := range records {
+		snapshot, err := session.StoppedSnapshot(record)
+		if errors.Is(err, session.ErrUpdateBusy) {
+			return nil, false
+		}
+		if err != nil {
+			diagnosticlog.TryWarn("an archived terminal record was left out", "state", record.State, "error", err.Error())
+			continue
+		}
+		snapshots = append(snapshots, snapshot)
+	}
+	return snapshots, true
 }
