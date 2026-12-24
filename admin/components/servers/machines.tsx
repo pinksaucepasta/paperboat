@@ -117,7 +117,17 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
             m.cpu_percent !== undefined && ["CPU", `${Math.round(m.cpu_percent)}%`],
             m.memory_bytes !== undefined && ["Memory", used(m.memory_used_bytes ?? 0, m.memory_bytes)],
             ...m.disks.map((disk) => [`Disk ${disk.path}`, used(disk.used_bytes, disk.bytes)] as [string, React.ReactNode]),
-            ...m.certificates.map((cert) => [`Certificate ${cert.name}`, <Time key={cert.name} iso={cert.expires_at} relative />] as [string, React.ReactNode]),
+            // One label: a certificate's name is too long for the label column.
+            m.certificates.length > 0 && [
+              "Certificates",
+              <span key="c" className="flex flex-col wrap-anywhere">
+                {m.certificates.map((cert) => (
+                  <span key={cert.name}>
+                    {cert.name}, expires <Time iso={cert.expires_at} relative />
+                  </span>
+                ))}
+              </span>,
+            ],
             // A machine that has not reported yet says nothing about backups or files.
             m.parts.includes("database") && m.last_report_at !== undefined && ["Backups", m.backup ? "On" : "Off"],
             m.backup?.last_good_at !== undefined && ["Last backup", <Time key="b" iso={m.backup.last_good_at} relative />],
