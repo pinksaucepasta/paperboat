@@ -11,7 +11,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
@@ -119,8 +118,6 @@ func writeBucketResult(w http.ResponseWriter, r *http.Request, out any, err erro
 		writeError(w, r, http.StatusConflict, "bucket_has_pending_files", teambucket.ErrInUse.Error())
 	case errors.Is(err, teambucket.ErrNeedsTeam):
 		writeError(w, r, http.StatusConflict, "team_plan_required", "The team bucket is part of the Team plan.")
-	case errors.Is(err, teams.ErrSSORequired):
-		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "team_bucket_unavailable", "The bucket is unavailable. Try again.", err)
 	}

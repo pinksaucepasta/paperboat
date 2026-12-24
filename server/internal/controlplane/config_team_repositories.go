@@ -58,7 +58,7 @@ func (s *ConfigAssignmentService) SetTeamRepositoryCheck(check func(ctx context.
 // teamManagerTx refuses everyone but the team's owner and admins.
 func teamManagerTx(ctx context.Context, tx *db.Tx, userID, teamID string) error {
 	err := workspace.ValidateTx(ctx, tx, userID, workspace.Scope{ID: teamID, TeamID: teamID})
-	if errors.Is(err, workspace.ErrForbidden) || errors.Is(err, workspace.ErrInvalid) {
+	if workspace.Refused(err) {
 		return ErrAssignmentForbidden
 	}
 	if err != nil {

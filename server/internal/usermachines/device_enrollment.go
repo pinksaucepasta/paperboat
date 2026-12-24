@@ -73,7 +73,7 @@ func (e DeviceEnroller) ValidateWorkspace(ctx context.Context, tx *db.Tx, userID
 	if err == nil {
 		err = workspace.ValidateTx(ctx, tx, userID, scope)
 	}
-	if errors.Is(err, workspace.ErrInvalid) || errors.Is(err, workspace.ErrForbidden) {
+	if workspace.Refused(err) {
 		return auth.ErrWorkspaceForbidden
 	}
 	return err

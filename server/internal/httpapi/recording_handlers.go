@@ -12,8 +12,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams"
-	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
@@ -166,8 +164,6 @@ func writeRecordingResult(w http.ResponseWriter, r *http.Request, out any, err e
 		writeError(w, r, 429, "too_many_pending", "Too many replays are open at once. Wait a few minutes and retry.")
 	case errors.Is(err, recordings.ErrDeleted):
 		writeError(w, r, 410, recording.ErrorRecordingDeleted, "The recording was deleted from its machine.")
-	case errors.Is(err, teams.ErrSSORequired):
-		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	default:
 		writeError(w, r, 503, "recordings_unavailable", "Session recordings are unavailable. Try again.", err)
 	}

@@ -125,6 +125,9 @@ func WorkspaceTx(ctx context.Context, tx *db.Tx, account, team string, manage bo
 		if !member {
 			return out, ErrWorkspaceForbidden
 		}
+		if err := teams.SSOGuardTx(ctx, tx, team, account); err != nil {
+			return out, err
+		}
 		if manage && !out.CanManage {
 			return out, ErrWorkspaceForbidden
 		}

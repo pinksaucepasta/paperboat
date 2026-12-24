@@ -101,8 +101,10 @@ func (s *Store) authorizeWorkspaceLeaseTx(ctx context.Context, tx *db.Tx, actor,
 	if !selected {
 		return nil
 	}
-	if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
+	if err := workspace.ValidateTx(ctx, tx, actor, ws); workspace.Refused(err) {
 		return ErrNotFound
+	} else if err != nil {
+		return err
 	}
 	var allowed bool
 	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_tunnel_management_allowed($1,$2,$3)`, actor, nullableText(ws.TeamID), leased).Scan(&allowed); err != nil {

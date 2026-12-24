@@ -110,6 +110,9 @@ func (s *Service) ResendInvitation(ctx context.Context, account, team, id string
 		if !ok || t.Deleted || !Allowed(m.Role, PermissionMembersManage) {
 			return ErrForbidden
 		}
+		if err := SSOGuardTx(ctx, tx, team, account); err != nil {
+			return err
+		}
 		if t.Suspended {
 			return ErrSuspended
 		}

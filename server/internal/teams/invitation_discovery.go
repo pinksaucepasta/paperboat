@@ -31,7 +31,29 @@ func (s *Service) InvitationInventory(ctx context.Context, account, team, q, sta
 	if direction != "received" && direction != "sent" {
 		return nil, 0, ErrInvalid
 	}
+	if team != "" {
+		if err := s.invitationSSO(ctx, account, team, ""); err != nil {
+			return nil, 0, err
+		}
+	}
 	return s.invitationInventory(ctx, account, team, "", q, state, owner, direction, limit, offset)
+}
+
+// invitationSSO refuses a member the invitations of a team, named or that of invitation id, until their SSO sign-in in it
+// (ErrSSORequired). The inventory leaves them out, and keeps the invitations to the account itself.
+func (s *Service) invitationSSO(ctx context.Context, account, team, id string) error {
+	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var member string
+		err := tx.QueryRow(ctx, `SELECT m.team_id FROM team_members m JOIN teams t USING(team_id) WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL
+ AND m.team_id=coalesce(nullif($2,''),(SELECT team_id FROM team_invitations WHERE invitation_id=$3))`, account, team, id).Scan(&member)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return SSOGuardTx(ctx, tx, member, account)
+	})
 }
 func (s *Service) Invitation(ctx context.Context, account, id string) (InvitationSummary, error) {
 	items, _, err := s.invitationInventory(ctx, account, "", id, "", "", "", "", 1, 0)
@@ -39,6 +61,9 @@ func (s *Service) Invitation(ctx context.Context, account, id string) (Invitatio
 		return InvitationSummary{}, err
 	}
 	if len(items) == 0 {
+		if err := s.invitationSSO(ctx, account, "", id); err != nil {
+			return InvitationSummary{}, err
+		}
 		return InvitationSummary{}, ErrNotFound
 	}
 	return items[0], nil
@@ -48,7 +73,7 @@ func (s *Service) invitationInventory(ctx context.Context, account, team, id, q,
 		return nil, 0, ErrInvalid
 	}
 	predicate := ` FROM team_invitations i JOIN teams t USING(team_id) JOIN users creator ON creator.id=i.created_by LEFT JOIN LATERAL (SELECT u.primary_email,u.display_name FROM users u WHERE u.id=i.recipient_account OR (i.recipient_account IS NULL AND u.status='active' AND u.email_verified AND paperboat.canonical_email_address(u.primary_email)=i.recipient_email) ORDER BY u.id LIMIT 1) invitee ON true JOIN users viewer ON viewer.id=$1 AND viewer.status='active' WHERE t.deleted_at IS NULL
- AND (` + invitationRecipientSQL + ` OR EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=i.team_id AND m.account_id=$1 AND m.active AND team_role_allows(CASE WHEN t.owner_account=$1 THEN 'owner' ELSE m.role END,'members.manage')))
+ AND (` + invitationRecipientSQL + ` OR EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=i.team_id AND m.account_id=$1 AND m.active AND team_role_allows(CASE WHEN t.owner_account=$1 THEN 'owner' ELSE m.role END,'members.manage') AND team_member_sso_ok(m.team_id,m.account_id)))
  AND ($2='' OR i.team_id=$2) AND ($3='' OR i.invitation_id=$3)
  AND ($4='' OR position(lower($4) in lower(i.team_id||' '||coalesce(i.recipient_account,'')||' '||coalesce(i.recipient_email,'')||' '||i.invitation_id))>0)
  AND ($5='' OR CASE WHEN i.accepted_at IS NOT NULL THEN 'accepted' WHEN i.cancelled_at IS NOT NULL THEN 'cancelled' WHEN i.expires_at<=now() THEN 'expired' ELSE 'pending' END=$5)

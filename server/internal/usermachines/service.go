@@ -578,7 +578,7 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 	}
 	if team := options.WorkspaceTeamID; team != "" {
 		if err := workspace.Validate(ctx, s.db, userID, workspace.Scope{ID: team, TeamID: team}); err != nil {
-			if errors.Is(err, workspace.ErrForbidden) || errors.Is(err, workspace.ErrInvalid) {
+			if workspace.Refused(err) {
 				return EnrollmentStart{}, ErrWorkspaceForbidden
 			}
 			return EnrollmentStart{}, err

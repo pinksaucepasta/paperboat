@@ -655,7 +655,7 @@ func (s *ConfigAssignmentService) ownedMachineEnvironment(ctx context.Context, u
 	}
 	if scope, selected := workspace.FromContext(ctx); selected {
 		if err := workspace.Validate(ctx, s.store, userID, scope); err != nil {
-			if errors.Is(err, workspace.ErrForbidden) || errors.Is(err, workspace.ErrInvalid) {
+			if workspace.Refused(err) {
 				return "", ErrAssignmentForbidden
 			}
 			return "", err

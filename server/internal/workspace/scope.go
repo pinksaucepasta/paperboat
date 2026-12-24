@@ -27,6 +27,12 @@ func (ssoRequired) Is(target error) bool {
 	return target == ErrForbidden || target == teams.ErrSSORequired
 }
 
+// Refused reports whether err says the workspace is not the account's to select, which callers answer in their own words.
+// A missing SSO sign-in is not that: it goes on as it is, so the person is told to sign in.
+func Refused(err error) bool {
+	return errors.Is(err, ErrInvalid) || errors.Is(err, ErrForbidden) && !errors.Is(err, teams.ErrSSORequired)
+}
+
 var teamSlug = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // Scope is a request-local selection. ID is "personal" or the canonical team

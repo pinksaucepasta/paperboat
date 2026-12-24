@@ -25,7 +25,7 @@ func (r *SQLRepository) CertificateAuthority(ctx context.Context, request IssueC
 		q := tx.Queries()
 		row, err := q.ResolveMachineSSHCertificateAuthority(ctx, dbsqlc.ResolveMachineSSHCertificateAuthorityParams{CLIClientSessionID: request.CLIClientSessionID, UserID: request.UserID, MachineID: request.UserMachineID, MachineGeneration: int64(request.MachineGeneration)})
 		if err != nil {
-			return authorityError(err)
+			return authorityError(machineaccess.Refusal(ctx, q, dbsqlc.GetUserMachineForCapabilityParams{ID: request.UserMachineID, UserID: request.UserID, Capability: "managed_ssh"}, err))
 		}
 		if _, pinned := workspace.Pinned(ctx); pinned {
 			if _, err := machineaccess.ForCapability(ctx, q, dbsqlc.GetUserMachineForCapabilityParams{ID: request.UserMachineID, UserID: request.UserID, Capability: "managed_ssh"}); err != nil {

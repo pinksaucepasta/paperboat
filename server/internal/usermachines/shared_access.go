@@ -445,13 +445,17 @@ func (s *Service) transferSessionHost(ctx context.Context, userID, sessionID str
 			return ErrTerminalSessionNotFound
 		}
 		if !selected {
-			if err := workspace.ValidateTx(ctx, tx, userID, stored); err != nil {
+			if err := workspace.ValidateTx(ctx, tx, userID, stored); workspace.Refused(err) {
 				return ErrTerminalSessionNotFound
+			} else if err != nil {
+				return err
 			}
 			boundContext = workspace.WithContext(ctx, stored)
 		} else {
-			if err := workspace.ValidateTx(ctx, tx, userID, requested); err != nil {
+			if err := workspace.ValidateTx(ctx, tx, userID, requested); workspace.Refused(err) {
 				return ErrTerminalSessionNotFound
+			} else if err != nil {
+				return err
 			}
 			boundContext = ctx
 		}
@@ -525,12 +529,16 @@ func lockTransferSession(ctx context.Context, tx *db.Tx, userID, sessionID strin
 
 func getTerminalSession(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineTerminalSessionParams) (dbsqlc.UserMachineTerminalSession, error) {
 	workspaceSet, teamID := machineaccess.WorkspaceTeam(ctx)
+	var row dbsqlc.UserMachineTerminalSession
+	var err error
 	if !workspaceSet {
-		return q.GetUserMachineTerminalSession(ctx, in)
+		row, err = q.GetUserMachineTerminalSession(ctx, in)
+	} else {
+		row, err = q.GetUserMachineTerminalSessionInWorkspace(ctx, dbsqlc.GetUserMachineTerminalSessionInWorkspaceParams{
+			ID: in.ID, UserMachineID: in.UserMachineID, UserID: in.UserID, WorkspaceTeamID: teamID,
+		})
 	}
-	return q.GetUserMachineTerminalSessionInWorkspace(ctx, dbsqlc.GetUserMachineTerminalSessionInWorkspaceParams{
-		ID: in.ID, UserMachineID: in.UserMachineID, UserID: in.UserID, WorkspaceTeamID: teamID,
-	})
+	return row, machineaccess.Refusal(ctx, q, dbsqlc.GetUserMachineForCapabilityParams{ID: in.UserMachineID, UserID: in.UserID, Capability: "terminal"}, err)
 }
 
 // listTerminalSessions is getTerminalSession for a page of one machine's sessions, in the order of ids; a session
@@ -575,10 +583,23 @@ func getTerminalSessionByIdempotencyKey(ctx context.Context, q *dbsqlc.Queries, 
 
 func lockTerminalSessions(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.LockUserMachineTerminalSessionsParams) (string, error) {
 	workspaceSet, teamID := machineaccess.WorkspaceTeam(ctx)
+	var id string
+	var err error
 	if !workspaceSet {
-		return q.LockUserMachineTerminalSessions(ctx, in)
+		id, err = q.LockUserMachineTerminalSessions(ctx, in)
+	} else {
+		id, err = q.LockUserMachineTerminalSessionsInWorkspace(ctx, dbsqlc.LockUserMachineTerminalSessionsInWorkspaceParams{
+			UserMachineID: in.UserMachineID, UserID: in.UserID, WorkspaceTeamID: teamID,
+		})
 	}
-	return q.LockUserMachineTerminalSessionsInWorkspace(ctx, dbsqlc.LockUserMachineTerminalSessionsInWorkspaceParams{
-		UserMachineID: in.UserMachineID, UserID: in.UserID, WorkspaceTeamID: teamID,
-	})
+	return id, machineaccess.Refusal(ctx, q, dbsqlc.GetUserMachineForCapabilityParams{ID: in.UserMachineID, UserID: in.UserID, Capability: "terminal"}, err)
+}
+
+// launchTeamTx checks that userID may act in team, which a terminal of it runs in though the request named no workspace.
+// Without it the host's credential is refused later, behind an answer that said yes.
+func launchTeamTx(ctx context.Context, tx *db.Tx, userID string, team sql.NullString) error {
+	if !team.Valid {
+		return nil
+	}
+	return workspace.ValidateTx(ctx, tx, userID, workspace.Scope{ID: team.String, TeamID: team.String})
 }

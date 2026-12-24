@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 type MachineAuthorizer struct {
@@ -131,6 +132,7 @@ func expectedTerminalRejection(err error) bool {
 		usermachines.ErrTerminalSessionNotFound,
 		usermachines.ErrTerminalBrowserSessionClosed,
 		teams.ErrSSORequired,
+		workspace.ErrSSORequired,
 	)
 }
 

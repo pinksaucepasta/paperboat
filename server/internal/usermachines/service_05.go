@@ -396,8 +396,10 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 		}
 		_, err := lockTerminalSessions(ctx, tx.Queries(), dbsqlc.LockUserMachineTerminalSessionsParams{UserMachineID: userMachineID, UserID: userID})
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+			if errors.Is(err, sql.ErrNoRows) || errors.Is(err, teams.ErrSSORequired) {
 				s.recordAccessDenied(ctx, tx.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: userMachineID, UserID: userID, Capability: "terminal"}, "")
+			}
+			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
 			return err
@@ -438,8 +440,11 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 			ownerTeamID := sql.NullString{}
 			if scoped && scope.TeamID != "" {
 				ownerTeamID = sql.NullString{String: scope.TeamID, Valid: true}
-			} else if !scoped && lockedMachine.OwnerTeamID.Valid {
+			} else if !scoped {
 				ownerTeamID = lockedMachine.OwnerTeamID
+				if err := launchTeamTx(ctx, tx, userID, ownerTeamID); err != nil {
+					return err
+				}
 			}
 			created, createErr := tx.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, OwnerTeamID: ownerTeamID, ID: id, UserMachineID: userMachineID, Name: sessionName, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true}})
 			if createErr != nil {
@@ -611,6 +616,11 @@ func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine
 		}
 		if err != nil {
 			return err
+		}
+		if !scoped {
+			if err := launchTeamTx(ctx, tx, userID, row.OwnerTeamID); err != nil {
+				return err
+			}
 		}
 		operation := "close"
 		var n int64

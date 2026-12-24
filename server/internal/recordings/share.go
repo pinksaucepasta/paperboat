@@ -141,7 +141,7 @@ func visitorTx(ctx context.Context, tx *db.Tx, row shareRow, visitor string) err
 		return nil
 	}
 	_, err = authorizeReadTx(ctx, tx, visitor, row.recordingID)
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrForbidden) || errors.Is(err, ErrNeedsTeam) || errors.Is(err, teams.ErrSSORequired) {
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrForbidden) || errors.Is(err, ErrNeedsTeam) {
 		return ErrShareNotAllowed
 	}
 	return err
