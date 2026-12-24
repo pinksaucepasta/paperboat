@@ -66,16 +66,16 @@
   const team = document.cookie.match(/pb-workspace=([a-z0-9-]+)/)?.[1] ?? "personal"
   const current = (workspaces?.items ?? []).find((w) => w.id === team)
   const isPersonal = current?.kind !== "team"
-  // A team's owners and admins connect its repositories with their own GitHub account, so they see it too.
+  // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them too.
   const teamAdmin = !isPersonal && ["owner", "admin"].includes(current?.role)
   const pageText = main()?.innerText ?? ""
   if (isPersonal) {
-    pass("GitHub block names the account, not a repository", !/config in /.test(pageText))
+    pass("GitHub block names the accounts, not a repository", !/config in /.test(pageText))
     pass("Repositories section has a Connect button", /Repositories/.test(pageText) && /Connect/.test(pageText))
     pass("a Personal workspace shows no team repositories", !/Team repositories/.test(pageText))
   } else {
     pass("team repositories show to a team's owners and admins only", /Team repositories/.test(pageText) === teamAdmin)
-    pass("the GitHub account shows to a team's owners and admins only", /GitHub account/.test(pageText) === teamAdmin)
+    pass("the GitHub accounts show to a team's owners and admins only", /GitHub accounts/.test(pageText) === teamAdmin)
   }
   // Each repository says how many machines use it; your own list is shown only in the Personal workspace.
   const repositories = isPersonal ? ((await get("config-repositories?workspace=personal&limit=20"))?.items ?? []) : []

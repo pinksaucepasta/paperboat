@@ -50,8 +50,9 @@ func task44ConfigProvider(t *testing.T, ctx context.Context, store *db.DB, cfg c
 		t.Fatal("fixture credential encryption failed")
 	}
 	defer clear(encrypted)
-	for _, actor := range actors {
-		if err := store.Queries().UpsertGitHubOAuthToken(ctx, dbsqlc.UpsertGitHubOAuthTokenParams{UserID: actor, TokenCiphertext: encrypted, Scopes: []string{"repo", "read:org", "gist", "workflow", "delete_repo"}, ProviderAccountLogin: user.Login}); err != nil {
+	for i, actor := range actors {
+		// One provider principal for every actor: a GitHub account belongs to one person, so each gets its own number.
+		if _, err := store.Queries().UpsertGitHubAccount(ctx, dbsqlc.UpsertGitHubAccountParams{AccountID: user.ID + int64(i), UserID: actor, TokenCiphertext: encrypted, Scopes: []string{"repo", "read:org", "gist", "workflow", "delete_repo"}, Login: user.Login}); err != nil {
 			t.Fatal("encrypted provider fixture provisioning failed")
 		}
 	}
@@ -87,8 +88,8 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 	leases.ConfigureMode(policy.Mode)
 	statuses := controlplane.NewConfigStatusService(store, enrollment, policy.SummaryLimit)
 	statuses.SetAccountPolicy(policy)
-	access := controlplane.NewConfigRepositoryAccessService(store, leases, controlplane.ConfigRepositoryAccessIssuerFuncs{Issue: func(ctx context.Context, actor, id, permission string) (controlplane.ScopedRepositoryCredential, error) {
-		issued, err := provider.IssueUserRepositoryAccess(ctx, actor, id, permission)
+	access := controlplane.NewConfigRepositoryAccessService(store, leases, controlplane.ConfigRepositoryAccessIssuerFuncs{Issue: func(ctx context.Context, actor, account, id, permission string) (controlplane.ScopedRepositoryCredential, error) {
+		issued, err := provider.IssueUserRepositoryAccess(ctx, actor, account, id, permission)
 		return controlplane.ScopedRepositoryCredential{Token: issued.Token, ExpiresAt: issued.ExpiresAt}, err
 	}}, encryptionKey)
 	conflicts := controlplane.NewConfigConflictService(store, leases, writer)

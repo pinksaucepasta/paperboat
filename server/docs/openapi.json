@@ -19135,12 +19135,14 @@
           "default_branch"
         ]
       },
-      "GitHubStatus": {
+      "GitHubAccount": {
         "type": "object",
         "additionalProperties": false,
+        "description": "One GitHub account the person connected.",
         "properties": {
-          "connected": {
-            "type": "boolean"
+          "id": {
+            "type": "string",
+            "description": "GitHub's own number for the account. It stays when the login is renamed."
           },
           "login": {
             "type": "string"
@@ -19165,11 +19167,64 @@
             "format": "date-time"
           },
           "install_required": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The Paperboat app is not installed on this account. Start OAuth with its account_id to install it."
           },
           "reconnect_required": {
             "type": "boolean",
-            "description": "Connected, but GitHub refuses the stored credential (account suspended or deleted, or access revoked on GitHub). Start OAuth again with switch_account to connect any account in its place."
+            "description": "GitHub refuses the stored credential (account suspended or deleted, or access revoked or expired). Start OAuth with its account_id to connect it again. The other accounts are not affected."
+          }
+        },
+        "required": [
+          "id",
+          "login",
+          "scopes",
+          "missing_scopes",
+          "last_validated_at",
+          "install_required",
+          "reconnect_required"
+        ]
+      },
+      "GitHubAccountFailure": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A connected GitHub account whose repositories could not be listed. The items of the other accounts are complete.",
+        "properties": {
+          "account_id": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "github_app_not_installed",
+              "github_reconnect_required",
+              "provider_unavailable"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "login",
+          "code",
+          "message"
+        ]
+      },
+      "GitHubStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/GitHubAccount"
+            }
           },
           "config_repo_provisioned": {
             "type": "boolean"
@@ -19185,12 +19240,8 @@
           }
         },
         "required": [
-          "connected",
-          "scopes",
-          "missing_scopes",
-          "config_repo_provisioned",
-          "install_required",
-          "reconnect_required"
+          "accounts",
+          "config_repo_provisioned"
         ]
       },
       "MachineEnrollment": {
@@ -30139,7 +30190,7 @@
     "/v1/config-repositories/candidates": {
       "get": {
         "summary": "List private repositories eligible for config connection",
-        "description": "Returns bounded GitHub repository identifiers and display metadata available through the user's current authorization. No provider credential is returned.",
+        "description": "Returns bounded GitHub repository identifiers and display metadata available through the user's current authorizations: every connected GitHub account takes part in a page, so a repository two accounts reach can come twice. An account that failed is named in failed_accounts and does not hide the others. No provider credential is returned. 409 github_required without a connected account.",
         "security": [
           {
             "cookieSession": []
@@ -30174,11 +30225,18 @@
                         },
                         "next_cursor": {
                           "type": "string"
+                        },
+                        "failed_accounts": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/GitHubAccountFailure"
+                          }
                         }
                       },
                       "required": [
                         "items",
-                        "next_cursor"
+                        "next_cursor",
+                        "failed_accounts"
                       ]
                     }
                   }
@@ -37231,7 +37289,7 @@
     },
     "/v1/github/status": {
       "get": {
-        "summary": "GitHub connection status",
+        "summary": "Connected GitHub accounts",
         "responses": {
           "200": {
             "description": "OK",
@@ -37260,7 +37318,7 @@
     },
     "/v1/github/repositories": {
       "get": {
-        "summary": "List connected GitHub repositories",
+        "summary": "List the repositories of all connected GitHub accounts",
         "security": [
           {
             "cookieSession": []
@@ -37308,7 +37366,8 @@
               "type": "string"
             }
           }
-        ]
+        ],
+        "description": "Like /v1/config-repositories/candidates, with public repositories too: items, next_cursor and failed_accounts."
       }
     },
     "/v1/github/oauth/start": {
@@ -37356,10 +37415,13 @@
           },
           "400": {
             "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
           }
         },
         "operationId": "post_v1_github_oauth_start",
-        "description": "Optional return_to: a console path (starts with /, not //) added to the result page redirect. Optional switch_account (boolean): authorize with GitHub's account picker (prompt=select_account) to connect a different GitHub account, or to replace a connection GitHub refuses (reconnect_required)."
+        "description": "Optional return_to: a console path (starts with /, not //) added to the result page redirect. Without account_id another GitHub account is added (with GitHub's account picker once one is connected). With account_id, one from GET /v1/github/status, that account is finished or repaired: the app's installation page when install_required, else GitHub's authorization."
       }
     },
     "/v1/github/oauth/callback": {
@@ -37408,8 +37470,15 @@
                           "properties": {
                             "return_to": {
                               "type": "string"
+                            },
+                            "connected_account_id": {
+                              "type": "string",
+                              "description": "The account this added or renewed."
                             }
-                          }
+                          },
+                          "required": [
+                            "connected_account_id"
+                          ]
                         }
                       ]
                     }
@@ -37460,7 +37529,8 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "operationId": "post_v1_github_config_repositories_provision"
+        "operationId": "post_v1_github_config_repositories_provision",
+        "description": "On the GitHub account connected first."
       }
     },
     "/v1/operations/{operation_id}": {
@@ -53131,7 +53201,7 @@
     "/v1/operations/status/nodes": {
       "get": {
         "operationId": "get_status_nodes",
-        "summary": "Read the managed nodes and machines the status page and the operators' problems page watch",
+        "summary": "Read the managed nodes the status page checks, and the ones the server has not heard from",
         "security": [
           {
             "bearerStatusNodes": []
@@ -53139,7 +53209,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The enrolled, enabled managed nodes with an endpoint, one entry per role; every managed machine with its last usage report; and counts of work stuck on the server.",
+            "description": "The enrolled, enabled managed nodes with an endpoint, one entry per role, and the ids of the nodes whose machine has not reported for three minutes.",
             "content": {
               "application/json": {
                 "schema": {
@@ -53154,8 +53224,7 @@
                       "additionalProperties": false,
                       "required": [
                         "nodes",
-                        "machines",
-                        "counts"
+                        "quiet"
                       ],
                       "properties": {
                         "nodes": {
@@ -53204,74 +53273,10 @@
                             }
                           }
                         },
-                        "machines": {
+                        "quiet": {
                           "type": "array",
-                          "maxItems": 200,
                           "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "required": [
-                              "id",
-                              "name",
-                              "nodes",
-                              "age_seconds",
-                              "usage"
-                            ],
-                            "properties": {
-                              "id": {
-                                "type": "string"
-                              },
-                              "name": {
-                                "type": "string"
-                              },
-                              "nodes": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string"
-                                }
-                              },
-                              "age_seconds": {
-                                "type": "integer",
-                                "minimum": 0
-                              },
-                              "usage": {
-                                "type": "object",
-                                "additionalProperties": false,
-                                "properties": {
-                                  "cpu": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 100
-                                  },
-                                  "memory": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 100
-                                  },
-                                  "files": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 100
-                                  },
-                                  "disks": {
-                                    "type": "object",
-                                    "maxProperties": 8,
-                                    "additionalProperties": {
-                                      "type": "integer",
-                                      "minimum": 0,
-                                      "maximum": 100
-                                    }
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        },
-                        "counts": {
-                          "type": "object",
-                          "additionalProperties": {
-                            "type": "integer",
-                            "minimum": 0
+                            "type": "string"
                           }
                         }
                       }
@@ -64781,11 +64786,11 @@
         }
       }
     },
-    "/v1/github/connection": {
+    "/v1/github/accounts/{account_id}": {
       "delete": {
-        "summary": "Disconnect GitHub",
-        "description": "Revokes the stored authorization; the grant stays in the user's GitHub settings. 409 github_connection_in_use while config sync uses it.",
-        "operationId": "delete_v1_github_connection",
+        "summary": "Disconnect a GitHub account",
+        "description": "Forgets this account's authorization and its repositories that no machine uses; the grant stays in the account's GitHub settings. 409 github_connection_in_use, naming the repository, while a machine syncs with one of them. Other accounts are not affected.",
+        "operationId": "delete_v1_github_accounts_account_id",
         "responses": {
           "200": {
             "description": "OK",
@@ -64813,8 +64818,21 @@
           },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/v1/account/deletion-preview": {

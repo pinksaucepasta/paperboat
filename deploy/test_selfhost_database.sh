@@ -137,6 +137,8 @@ until on a grep -q 'dropped WAL file' /var/log/pgbackrest/paperboat-archive-push
 done
 docker start "$id-sftp" >/dev/null
 on sftp /usr/sbin/sshd
+# A queue smaller than one WAL file (16 MiB) drops all of them for good; a real one is 1 GiB or more.
+on a sed -i 's/^archive-push-queue-max=.*/archive-push-queue-max=1GiB/' /etc/pgbackrest/pgbackrest.conf
 full=$(backups)
 on a pbh database check >"$work/out" 2>&1 || { cat "$work/out" >&2; fail "check after a drop"; }
 grep -q 'making a new full backup' "$work/out" || fail "no full backup after dropped changes: $(cat "$work/out")"
