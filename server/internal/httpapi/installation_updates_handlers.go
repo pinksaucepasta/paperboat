@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"net/http"
 
@@ -49,13 +48,15 @@ func registerInstallationUpdates(mux *http.ServeMux, opts Options) {
 			return service.SetSettings(r.Context(), operator, in)
 		}).ServeHTTP(w, r)
 	})))
-	for path, run := range map[string]func(ctx context.Context, operator, id string) (installation.UpdateRun, error){
-		"{run_id}/retry": service.Retry, "{run_id}/continue": service.Continue, "regions/{region}": service.UpdateRegion,
-	} {
-		mux.Handle("POST /v1/admin/updates/"+path, operatorRoute(opts, updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
-			return run(r.Context(), operator, r.PathValue("run_id")+r.PathValue("region")) // a path has one of them
-		})))
-	}
+	mux.Handle("POST /v1/admin/updates/runs/{run_id}/retry", operatorRoute(opts, updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
+		return service.Retry(r.Context(), operator, r.PathValue("run_id"))
+	})))
+	mux.Handle("POST /v1/admin/updates/runs/{run_id}/continue", operatorRoute(opts, updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
+		return service.Continue(r.Context(), operator, r.PathValue("run_id"))
+	})))
+	mux.Handle("POST /v1/admin/updates/regions/{region}", operatorRoute(opts, updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
+		return service.UpdateRegion(r.Context(), operator, r.PathValue("region"))
+	})))
 }
 
 func updatesAnswer(status int, run func(r *http.Request, operator string) (any, error)) http.Handler {

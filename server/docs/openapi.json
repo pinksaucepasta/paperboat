@@ -74876,9 +74876,9 @@
         }
       }
     },
-    "/v1/admin/updates/{run_id}/retry": {
+    "/v1/admin/updates/runs/{run_id}/retry": {
       "post": {
-        "operationId": "post_v1_admin_updates_run_id_retry",
+        "operationId": "post_v1_admin_updates_runs_run_id_retry",
         "summary": "Try the failed step again",
         "description": "Error codes: update_running.",
         "security": [
@@ -74960,9 +74960,9 @@
         }
       }
     },
-    "/v1/admin/updates/{run_id}/continue": {
+    "/v1/admin/updates/runs/{run_id}/continue": {
       "post": {
-        "operationId": "post_v1_admin_updates_run_id_continue",
+        "operationId": "post_v1_admin_updates_runs_run_id_continue",
         "summary": "Go on with the other regions",
         "description": "Error codes: update_running.",
         "security": [
