@@ -120,3 +120,25 @@ func TestOriginHealthCodeNamesTheFailure(t *testing.T) {
 		}
 	}
 }
+
+// With checkNow (temporary tunnels) an app that is dead at the start is reported before a second probe is due, and its
+// return at the first success.
+func TestOriginHealthChecksAtOnceWhenAsked(t *testing.T) {
+	prober := &switchableProber{}
+	prober.set(&originProbeError{syscall.ECONNREFUSED})
+	reporter := &recordingReporter{reports: make(chan OriginHealthReport, 8)}
+	stop := StartOriginHealth(t.Context(), "tun_1", []hoststate.TunnelConfigRoute{{ID: "route_1", DesiredState: "active"}}, prober, reporter, time.Second, true)
+	defer stop()
+	select {
+	case report := <-reporter.reports:
+		if report.Routes[0].State != "unreachable" || report.Routes[0].Code != "refused" {
+			t.Fatalf("down report %+v", report)
+		}
+	case <-time.After(700 * time.Millisecond):
+		t.Fatal("a dead app was not reported at once")
+	}
+	prober.set(nil)
+	if up := nextReport(t, reporter); up.Routes[0].State != "reachable" {
+		t.Fatalf("recovery report %+v", up)
+	}
+}
