@@ -95,7 +95,7 @@ func writeVersionFile(repo, version, artifacts, app string) error {
 			return err
 		}
 	}
-	data, err := json.Marshal(releaseindex.Version{Version: version, Assets: assets})
+	data, err := json.Marshal(releaseindex.Version{Version: version, DataFormat: releaseindex.DataFormat, Assets: assets})
 	if err != nil {
 		return err
 	}

@@ -159,12 +159,10 @@ github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy
 github.com/pinksaucepasta/paperboat/cli/internal/procdiag
 github.com/pinksaucepasta/paperboat/cli/internal/processlaunch
 github.com/pinksaucepasta/paperboat/cli/internal/processlifetime
-github.com/pinksaucepasta/paperboat/cli/internal/prompt
 github.com/pinksaucepasta/paperboat/cli/internal/recipeenroll
 github.com/pinksaucepasta/paperboat/cli/internal/recipekey
 github.com/pinksaucepasta/paperboat/cli/internal/recording
 github.com/pinksaucepasta/paperboat/cli/internal/resolver
-github.com/pinksaucepasta/paperboat/cli/internal/selector
 github.com/pinksaucepasta/paperboat/cli/internal/selfupdate
 github.com/pinksaucepasta/paperboat/cli/internal/sendlist
 github.com/pinksaucepasta/paperboat/cli/internal/serve
@@ -427,6 +425,7 @@ github.com/pinksaucepasta/paperboat/shared/peernetwork
 github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity
 github.com/pinksaucepasta/paperboat/shared/policy
 github.com/pinksaucepasta/paperboat/shared/previewdispatch
+github.com/pinksaucepasta/paperboat/shared/prompt
 github.com/pinksaucepasta/paperboat/shared/proxyprotocol
 github.com/pinksaucepasta/paperboat/shared/quicdial
 github.com/pinksaucepasta/paperboat/shared/quicend
@@ -445,6 +444,7 @@ github.com/pinksaucepasta/paperboat/shared/routeobservation
 github.com/pinksaucepasta/paperboat/shared/runtimeattachment
 github.com/pinksaucepasta/paperboat/shared/safego
 github.com/pinksaucepasta/paperboat/shared/schemagen
+github.com/pinksaucepasta/paperboat/shared/selector
 github.com/pinksaucepasta/paperboat/shared/serverclock
 github.com/pinksaucepasta/paperboat/shared/serverfeature
 github.com/pinksaucepasta/paperboat/shared/sessionname
@@ -461,6 +461,7 @@ github.com/pinksaucepasta/paperboat/shared/terminalend
 github.com/pinksaucepasta/paperboat/shared/terminalprotocol
 github.com/pinksaucepasta/paperboat/shared/tlscertwire
 github.com/pinksaucepasta/paperboat/shared/tufroot
+github.com/pinksaucepasta/paperboat/shared/tuilook
 github.com/pinksaucepasta/paperboat/shared/tunnelrouterules
 github.com/pinksaucepasta/paperboat/shared/tunnelv1
 github.com/pinksaucepasta/paperboat/shared/udpflow

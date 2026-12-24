@@ -72,7 +72,7 @@ func DemoStates() map[string]State {
 		"loading-machines": with(func(s *State) { s.Machines, s.MachinesKnown = nil, false }),
 		"empty-workspace":  with(func(s *State) { s.Machines = nil }),
 		"inbox":            with(func(s *State) { s.Inbox = 2 }),
-		"update-available": with(func(s *State) { s.Update.Available = "2026.12.18.0" }),
+		"update-available": with(func(s *State) { s.Update.Available, s.Update.State = "2026.12.18.0", "waiting" }),
 		"updating": with(func(s *State) {
 			s.Update.Available, s.Updating = "2026.12.18.0", true
 		}),

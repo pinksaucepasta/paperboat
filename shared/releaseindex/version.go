@@ -49,10 +49,15 @@ func SelfhostAsset(architecture string) string {
 	return "paperboat-selfhost-linux-" + architecture + ".tar.gz"
 }
 
+// DataFormat is the number of the format pb keeps its data in on a computer (the root and the user side). Raise it in the change
+// after which an older pb could not read what this one writes: going to an older version is only offered between equal numbers.
+const DataFormat = 1
+
 // Version is everything one release published, by asset name (AssetName, SelfhostAsset, AndroidAsset).
 type Version struct {
-	Version string                  `json:"version"`
-	Assets  map[string]VersionAsset `json:"assets"`
+	Version    string                  `json:"version"`
+	DataFormat int                     `json:"data_format"` // DataFormat of that release
+	Assets     map[string]VersionAsset `json:"assets"`
 }
 
 type VersionAsset struct {
@@ -65,7 +70,7 @@ type VersionAsset struct {
 // ParseVersion reads version's file. Every asset must be a release asset of that version in repository.
 func ParseVersion(data []byte, repository, version string) (Version, error) {
 	var v Version
-	if len(data) > maxVersionFileBytes || json.Unmarshal(data, &v) != nil || v.Version != version || !versionPattern.MatchString(version) || len(v.Assets) == 0 || len(v.Assets) > maxVersionAssets {
+	if len(data) > maxVersionFileBytes || json.Unmarshal(data, &v) != nil || v.Version != version || !versionPattern.MatchString(version) || v.DataFormat < 1 || len(v.Assets) == 0 || len(v.Assets) > maxVersionAssets {
 		return Version{}, fmt.Errorf("the signed file of release %q is not valid", version)
 	}
 	for name, asset := range v.Assets {

@@ -188,7 +188,7 @@ func TestAnOlderStableVersionInstallsFromItsSignedFile(t *testing.T) {
 	bundle := []byte("self-host bundle " + old)
 	sum := sha256.Sum256(bundle)
 	name := releaseindex.SelfhostAsset("amd64")
-	file, err := json.Marshal(releaseindex.Version{Version: old, Assets: map[string]releaseindex.VersionAsset{
+	file, err := json.Marshal(releaseindex.Version{Version: old, DataFormat: releaseindex.DataFormat, Assets: map[string]releaseindex.VersionAsset{
 		name: {URL: releaseindex.DownloadURL(repository, "selfhost-"+old, name), SHA256: hex.EncodeToString(sum[:]), Length: int64(len(bundle))}}})
 	if err != nil {
 		t.Fatal(err)

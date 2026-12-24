@@ -231,3 +231,76 @@ func TestClientUpdatePolicyPostgres(t *testing.T) {
 		t.Fatalf("audit count %d %v", count, e)
 	}
 }
+
+// A server release brings its own minimum at its first start, with time to update; an operator's higher one stays, and nobody
+// goes below the server's own.
+func TestTheServersOwnMinimumPostgres(t *testing.T) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated remote PostgreSQL")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	if err := db.Migrate(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	original, err := New(store, nil, "").Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(minimum string, enforceAt *time.Time) {
+		t.Helper()
+		if _, err := store.Pool().Exec(ctx, `UPDATE paperboat.client_update_policy SET minimum_version=$1, enforce_at=$2 WHERE component='pb'`, minimum, enforceAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		if _, err := store.Pool().Exec(ctx, `UPDATE paperboat.client_update_policy SET revision=$1, minimum_version=$2, reason=$3, enforce_at=$4 WHERE component='pb'`, original.Revision, original.MinimumVersion, original.Reason, original.EnforceAt); err != nil {
+			t.Error(err)
+		}
+	}()
+	policy := func(version string) Policy {
+		t.Helper()
+		service := New(store, nil, version)
+		if err := service.RaiseToOldest(ctx); err != nil {
+			t.Fatal(err)
+		}
+		p, err := service.Get(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	const own, higher = "2027.12.30.1", "2027.12.29.1"
+	set("", nil)
+	if p := policy("development"); p.MinimumVersion != "" || p.ServerVersion != "" {
+		t.Fatalf("a test build set %+v", p)
+	}
+	raised := policy(own)
+	if raised.MinimumVersion != OldestPB || raised.EnforceAt == nil || !raised.EnforceAt.After(time.Now()) || raised.ServerVersion != own {
+		t.Fatalf("first start = %+v", raised)
+	}
+	if again := policy(own); again.Revision != raised.Revision {
+		t.Fatalf("raised twice: %+v", again)
+	}
+	set(higher, nil)
+	if p := policy(own); p.MinimumVersion != higher {
+		t.Fatalf("an operator's minimum was lowered to %q", p.MinimumVersion)
+	}
+	for _, minimum := range []string{"", "2026.01.01.1"} {
+		in := Input{ExpectedRevision: policy(own).Revision, MinimumVersion: minimum}
+		if minimum != "" {
+			in.Reason = "test"
+		}
+		if _, err := New(store, nil, own).Put(ctx, "nobody", uuid.NewString(), "test_reference", in); !errors.Is(err, ErrBelowOldest) {
+			t.Fatalf("minimum %q: %v", minimum, err)
+		}
+	}
+}

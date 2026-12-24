@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 )
 
 func TestDoctorSummaryCountsProblems(t *testing.T) {

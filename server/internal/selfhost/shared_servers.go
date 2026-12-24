@@ -468,6 +468,14 @@ func settleRole(ctx context.Context, tx *db.Tx, server, capability string, scope
 	}
 	switch {
 	case !wanted && !draining:
+		// Whoever turned it off last keeps it until the drain ends (selfhost_node_scopes); the others left before.
+		last := "tunnels_last"
+		if capability == "relay" {
+			last = "relay_last"
+		}
+		if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET `+last+`=$2 WHERE server_id=$1`, server, scope.Kind+":"+scope.ID); err != nil {
+			return "", err
+		}
 		return node, drainAndMove(ctx, tx, node)
 	case on:
 		return "", startUsing(ctx, tx, node, capability, scope)

@@ -142,7 +142,10 @@ func New(opts Options) (*App, error) {
 	auditWriter := audit.NewWriter(store)
 	var parts Parts
 	if opts.Edition.Parts != nil {
-		if parts, err = opts.Edition.Parts(Core{Config: opts.Config, Store: store, Audit: auditWriter}); err != nil {
+		if parts, err = opts.Edition.Parts(Core{Config: opts.Config, Store: store, Audit: auditWriter}); err == nil {
+			err = parts.check()
+		}
+		if err != nil {
 			_ = store.Close()
 			return nil, err
 		}
@@ -836,7 +839,7 @@ func New(opts Options) (*App, error) {
 	recipeService := recipes.New(store, auditWriter, userMachineService.Delete)
 	accountDeletion := accountdeletion.New(store, userMachineService, opts.Config.Mail)
 	accountDeletionOutbox := accountDeletion.Worker(parts.SignIn, parts.Subscriptions)
-	clientUpdatePolicy := clientupdate.New(store, auditWriter, opts.Config.ReleaseDirectory)
+	clientUpdatePolicy := clientupdate.New(store, auditWriter, buildinfo.Version)
 	operatorAuthService := &operatorauth.Service{Store: store, BootstrapEmail: opts.Config.OperatorBootstrapEmail, SecretKey: opts.Config.Secrets.EncryptionKey}
 	breakGlass, err := breakglass.New(breakglass.Config{
 		Store: store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
@@ -1207,6 +1210,7 @@ func New(opts Options) (*App, error) {
 	application := &App{
 		draining:             draining,
 		maintenance:          maintenanceMode,
+		updatePolicy:         clientUpdatePolicy,
 		warmed:               warmed,
 		warm:                 warmUp(store, edgeControlService, peerNetworkService, opts.Logger),
 		machineEvents:        machineEventHub,

@@ -49,8 +49,8 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/updates":                                          {"admin", "", "updates", "update.started", false},
 	"PUT /v1/admin/updates/settings":                                  {"admin", "", "updates", "update.settings_changed", false},
 	"POST /v1/admin/updates/check":                                    {"operations", "", "updates", "", false},
-	"POST /v1/admin/updates/{run_id}/retry":                           {"admin", "run_id", "", "update.retried", false},
-	"POST /v1/admin/updates/{run_id}/continue":                        {"admin", "run_id", "", "update.continued", false},
+	"POST /v1/admin/updates/runs/{run_id}/retry":                      {"admin", "run_id", "", "update.retried", false},
+	"POST /v1/admin/updates/runs/{run_id}/continue":                   {"admin", "run_id", "", "update.continued", false},
 	"POST /v1/admin/updates/regions/{region}":                         {"admin", "region", "", "update.region_started", false},
 	"GET /v1/admin/settings/file":                                     {"admin", "", "settings-file", "", false},
 	"GET /v1/admin/problems":                                          {"operations", "", "problems", "", false},
@@ -326,7 +326,7 @@ var operatorTargetKinds = map[string]string{
 	"regions": "region", "nodes": "node", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "selfhost/installations": "selfhost_installation", "breakglass/runs": "emergency_run", "mint/signing-keys": "signing_key",
 	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/enrollments": "node", "server-nodes/enrollments": "node",
-	"updates": "update", "updates/regions": "region", "main-servers": "main_server", "main-servers/join-codes": "main_server", "control-operations": "job", "problems": "problem", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
+	"updates": "update", "updates/settings": "update", "updates/runs": "update", "updates/regions": "region", "main-servers": "main_server", "main-servers/join-codes": "main_server", "control-operations": "job", "problems": "problem", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
 }
 
 type operatorResponse struct {
