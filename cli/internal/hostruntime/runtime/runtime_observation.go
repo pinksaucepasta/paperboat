@@ -453,6 +453,9 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		listed[state.ID] = state.State
 	}
 	services := s.machineServicesObservationWithin(ctx, within)
+	if s.leavesMachineServices(time.Now()) {
+		services = nil
+	}
 	body, err := json.Marshal(struct {
 		MachineServices    *clientapi.MachineServicesSnapshot `json:"machine_services,omitempty"`
 		LazyRuntime        *lazyRuntimeObservation            `json:"lazy_runtime,omitempty"`

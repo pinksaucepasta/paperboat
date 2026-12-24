@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 )
 
 // Private access across an update. The server binds every private grant to the boot id and generation of the machine's
@@ -35,9 +36,9 @@ const (
 	// machineServicesLead is how far a worker that takes over raises the generation: both workers announce until the old
 	// one retires, and whatever the old one still counts up stays below, so the server refuses it.
 	machineServicesLead = 1 << 20
-	// machineServicesSuccessorWait is how long a refused worker leaves the announcement to its successor. A worker that is
-	// not retired by then has none (the takeover failed after the new worker announced) and speaks for the machine again.
-	machineServicesSuccessorWait = 30 * time.Second
+	// machineServicesSuccessorWait is how long a refused worker leaves the announcement to its successor: as long as a
+	// handover may take. A worker not retired by then has none (the takeover failed) and speaks for the machine again.
+	machineServicesSuccessorWait = hostdproto.HandoverCommitTimeout
 )
 
 type machineServicesHandover struct {
@@ -78,14 +79,16 @@ func readMachineServicesHandover(path string) (machineServicesHandover, error) {
 	if err != nil {
 		return machineServicesHandover{}, err
 	}
+	if !info.Mode().IsRegular() { // before the open, which waits on a pipe
+		return machineServicesHandover{}, errors.New("not a regular file")
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return machineServicesHandover{}, err
 	}
 	defer file.Close()
-	// What was opened is what was looked at: no link, not replaced in between.
-	if opened, err := file.Stat(); err != nil || !info.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return machineServicesHandover{}, errors.Join(errors.New("not a regular file"), err)
+	if opened, err := file.Stat(); err != nil || !os.SameFile(info, opened) {
+		return machineServicesHandover{}, errors.Join(errors.New("replaced while it was opened"), err)
 	}
 	data, err := io.ReadAll(io.LimitReader(file, machineServicesHandoverLimit))
 	if err != nil {
@@ -159,11 +162,17 @@ func (s *runtimeObservationSender) machineServicesConflict(now time.Time) {
 	defer s.machineServicesMu.Unlock()
 	if s.machineServicesConflictAt.IsZero() {
 		s.machineServicesConflictAt = now
-		return
-	}
-	if now.Sub(s.machineServicesConflictAt) >= machineServicesSuccessorWait {
+	} else if now.Sub(s.machineServicesConflictAt) >= machineServicesSuccessorWait {
 		s.machineServicesGeneration += 2 * machineServicesLead // above the failed successor's
 	}
+}
+
+// leavesMachineServices reports whether the worker that takes over announces the ports. This one's observations go on
+// without them: refused as a whole, they would show the machine offline while a slow successor starts.
+func (s *runtimeObservationSender) leavesMachineServices(now time.Time) bool {
+	s.machineServicesMu.Lock()
+	defer s.machineServicesMu.Unlock()
+	return !s.machineServicesConflictAt.IsZero() && now.Sub(s.machineServicesConflictAt) < machineServicesSuccessorWait
 }
 
 // Retire ends this worker's observations once the next worker took over: that one speaks for the machine now. The private

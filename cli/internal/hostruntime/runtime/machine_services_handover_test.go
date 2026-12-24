@@ -42,12 +42,14 @@ func TestPrivateGrantsOutliveTheWorkerThatAnnouncedThem(t *testing.T) {
 		if during != nil {
 			during()
 		}
-		if status != http.StatusOK {
+		if status != http.StatusOK && (body.MachineServices.BootID != "" || refusal != "machine_services_conflict") {
 			w.WriteHeader(status)
 			_, _ = w.Write([]byte(`{"error":{"code":"` + refusal + `"}}`))
 			return
 		}
-		announced = body.MachineServices
+		if body.MachineServices.BootID != "" {
+			announced = body.MachineServices
+		}
 		_, _ = w.Write([]byte(accepted))
 	}))
 	defer server.Close()
@@ -102,11 +104,10 @@ func TestPrivateGrantsOutliveTheWorkerThatAnnouncedThem(t *testing.T) {
 		return old.machineServicesObservation(t.Context()).Generation
 	}
 	status, refusal = http.StatusConflict, "machine_services_conflict" // the next worker announced first
-	for range 2 {
-		if generation := refused(); generation >= successor {
-			t.Fatalf("the replaced worker announces generation %d over its successor's %d", generation, successor)
-		}
+	if generation := refused(); generation >= successor {
+		t.Fatalf("the replaced worker announces generation %d over its successor's %d", generation, successor)
 	}
+	send(old) // still reports that the machine is there, without the ports
 	if err := old.validateMachineService(t.Context(), grant); err != nil {
 		t.Fatalf("a refused stale announcement withdrew the port of an open connection: %v", err)
 	}
