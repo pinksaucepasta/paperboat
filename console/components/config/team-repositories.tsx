@@ -18,7 +18,7 @@ import { CopyButton } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { Section } from "@/components/section"
+import { SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -33,46 +33,60 @@ export function TeamRepositories({ team }: { team: string }) {
   const items = query.data?.items ?? []
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
   return (
-    <Section
-      title="Team repositories"
-      action={
-        <Button variant="outline" size="lg" onClick={() => setConnecting(true)}>
-          <PlusIcon data-icon="inline-start" />
-          Connect a repository
-        </Button>
-      }
-    >
-      {query.isError ? (
-        <LoadError what="team repositories" error={query.error} retry={() => query.refetch()} />
-      ) : !query.data ? (
-        <div className="flex min-h-14 items-center border-b border-divider">
-          <Skeleton className="h-4 w-48" />
-        </div>
-      ) : items.length === 0 ? (
-        <p className="border-b border-divider py-3 text-sm text-muted-foreground">
-          Machines read a team repository without their owner needing GitHub. Which machines use it is in the access
-          policy, under <code className="font-mono text-code">config_sync</code>.
-        </p>
-      ) : (
-        items.map((repository) => (
-          <Repository key={repository.repository_id} team={team} repository={repository} onChange={refresh} />
-        ))
-      )}
-      {connecting && (
-        <ConnectDialog
-          team={team}
-          onClose={() => setConnecting(false)}
-          onDone={() => {
-            setConnecting(false)
-            void refresh()
-          }}
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <SectionHeading
+          title="Team repositories"
+          action={
+            <Button variant="outline" size="lg" onClick={() => setConnecting(true)}>
+              <PlusIcon data-icon="inline-start" />
+              Connect a repository
+            </Button>
+          }
         />
-      )}
-    </Section>
+        <p className="text-xs text-muted-foreground sm:text-sm">Change files in GitHub. Machines pick them up on the next sync.</p>
+      </div>
+      <div className="flex flex-col border-t border-divider">
+        {query.isError ? (
+          <LoadError what="team repositories" error={query.error} retry={() => query.refetch()} />
+        ) : !query.data ? (
+          <div className="flex min-h-14 items-center border-b border-divider">
+            <Skeleton className="h-4 w-48" />
+          </div>
+        ) : items.length === 0 ? (
+          <p className="border-b border-divider py-3 text-sm text-muted-foreground">
+            Machines read a team repository without their owner needing GitHub. Which machines use it is in the access
+            policy, under <code className="font-mono text-code">config_sync</code>.
+          </p>
+        ) : (
+          items.map((repository) => (
+            <Repository key={repository.repository_id} team={team} repository={repository} onChange={refresh} />
+          ))
+        )}
+        {connecting && (
+          <ConnectDialog
+            team={team}
+            onClose={() => setConnecting(false)}
+            onDone={() => {
+              setConnecting(false)
+              void refresh()
+            }}
+          />
+        )}
+      </div>
+    </section>
   )
 }
 
-function Repository({ team, repository, onChange }: { team: string; repository: TeamRepository; onChange: () => unknown }) {
+function Repository({
+  team,
+  repository,
+  onChange,
+}: {
+  team: string
+  repository: TeamRepository
+  onChange: () => unknown
+}) {
   const [removing, setRemoving] = useState(false)
   const again = useMutation({
     mutationFn: () => connectTeamRepository(team, repository.repository_id),
@@ -83,17 +97,33 @@ function Repository({ team, repository, onChange }: { team: string; repository: 
     <div className="flex flex-col gap-2 border-b border-divider py-2 text-sm" data-team-repository={repository.state}>
       <div className="flex min-h-10 items-center gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium" title={repository.url}>
+          <a
+            href={repository.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="max-w-full self-start truncate font-medium underline-offset-4 hover:underline"
+          >
             {repository.display_name}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {repository.connected_by ? `Connected by ${repository.connected_by}` : "Connected"} ·{" "}
-            <Time iso={repository.connected_at} relative />
-            <span className="sm:hidden"> · {machineCount(repository.machine_count)}</span>
-          </span>
+          </a>
+          {ended ? (
+            <span className="truncate text-xs text-destructive">Paperboat lost access on GitHub</span>
+          ) : (
+            <span className="truncate text-xs text-muted-foreground">
+              <span className="sm:hidden">{machineCount(repository.machine_count)} · </span>
+              <span className="max-sm:hidden">Connected {repository.connected_by && "by "}</span>
+              {repository.connected_by && `${repository.connected_by} · `}
+              <Time iso={repository.connected_at} relative />
+            </span>
+          )}
         </div>
         <span className="hidden text-muted-foreground sm:inline">{machineCount(repository.machine_count)}</span>
-        <CopyButton value={configSyncRule(repository)} label="Copy config_sync rule" />
+        {ended ? (
+          <Button variant="outline" disabled={again.isPending} onClick={() => again.mutate()}>
+            {again.isPending ? "Connecting…" : "Connect again"}
+          </Button>
+        ) : (
+          <CopyButton value={configSyncRule(repository)} label="Copy config_sync rule" />
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger
             render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${repository.display_name}`} />}
@@ -107,14 +137,6 @@ function Repository({ team, repository, onChange }: { team: string; repository: 
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {ended && (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="min-w-0 flex-1 basis-52 text-destructive">GitHub no longer gives Paperboat access.</span>
-          <Button variant="outline" disabled={again.isPending} onClick={() => again.mutate()}>
-            {again.isPending ? "Connecting…" : "Connect again"}
-          </Button>
-        </div>
-      )}
       {again.isError && (
         <p className="text-destructive">
           <ErrorMessage error={again.error} />

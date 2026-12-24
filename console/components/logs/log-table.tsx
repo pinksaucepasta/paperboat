@@ -131,7 +131,7 @@ export function LogDrawer({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className="gap-0 overflow-y-auto text-sm sm:max-w-md"
+        className="gap-0 overflow-y-auto text-sm data-[side=right]:w-full sm:max-w-md"
         data-log-drawer
         finalFocus={() =>
           document.querySelector<HTMLElement>(`[data-log-row="${CSS.escape(rowId)}"] button`) ?? undefined

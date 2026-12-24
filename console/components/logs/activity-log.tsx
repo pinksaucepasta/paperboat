@@ -69,7 +69,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                 </time>
               </td>
               {!place.personal && <td className="hidden truncate sm:table-cell">{actor(event)}</td>}
-              <td className={event.area === "agents" ? undefined : "truncate"}>
+              <td className="truncate">
                 {/* The whole row opens the details; links in other cells sit above this button. */}
                 <button
                   type="button"

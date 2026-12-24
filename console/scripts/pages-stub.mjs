@@ -447,6 +447,11 @@ const apiTokens = [
     permissions: { machines: "read", tunnels: "change", config_sync: "read", logs: "read" },
   }),
   apiToken("tok_2", "backup-job", {}),
+  // Every permission there is.
+  apiToken("tok_3", "release-bot", {
+    scope: [{ dst: ["machine:*"], allow: ["terminal", "exec", "managed_ssh", "files", "preview_manage", "tunnel_manage", "private_access", "inspect", "replay"] }],
+    permissions: { machines: "change", tunnels: "change", recipes: "change", config_sync: "change", env: "change", access_policy: "change", members: "change", logs: "read", regions_domains: "change" },
+  }),
 ]
 const team = named("TeamTeam", {
   env_status: "ready",
