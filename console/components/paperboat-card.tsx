@@ -12,14 +12,43 @@ const serverVersionQuery = queryOptions({
   queryFn: ({ signal }) => api<{ version: string }>("server-version", { signal }),
 })
 
+/** Left and top in percent, size in px, how far into its fade each star starts. */
+const stars = [
+  [58, 12, 2, 0],
+  [66, 34, 1.5, -2],
+  [72, 14, 1.5, -4],
+  [80, 46, 2, -1],
+  [93, 40, 1.5, -3],
+  [63, 54, 1.5, -5],
+  [95, 12, 2, -2.5],
+  [52, 30, 1.5, -3.5],
+  [47, 58, 1.5, -1.5],
+  [88, 58, 1.5, -4.5],
+]
+
 /** The overview's second card on a server without billing: thanks and its version over a sea the boat sails on. */
 export function PaperboatCard() {
   const version = useApiQuery(serverVersionQuery).data?.version
   const now = useNow(60_000)
   // The server does not know the viewer's hour (`now` is 0 there and while hydrating), so it paints no sky.
   if (!now) return <StripedPanel className="min-h-37.5" />
+  const sky = skyAt(new Date(now).getHours())
   return (
-    <div className="sky relative min-h-37.5 min-w-0 overflow-hidden rounded-xl p-4 text-white" data-sky={skyAt(new Date(now).getHours())} data-paperboat-card>
+    <div className="sky relative min-h-37.5 min-w-0 overflow-hidden rounded-xl p-4 text-white" data-sky={sky} data-paperboat-card>
+      <div aria-hidden>
+        {sky === "night" ? (
+          <>
+            {stars.map(([left, top, size, delay]) => (
+              <i key={left} className="sky-star" style={{ left: `${left}%`, top: `${top}%`, width: size, height: size, animationDelay: `${delay}s` }} />
+            ))}
+            <svg className="sky-moon" viewBox="0 0 24 24">
+              <path d="M15 2a10 10 0 1 0 7 13.5A8.5 8.5 0 0 1 15 2Z" />
+            </svg>
+          </>
+        ) : (
+          <div className="sky-sun" />
+        )}
+      </div>
       <p className="relative text-xl leading-6 font-semibold tracking-tight">
         Thank you for
         <br />

@@ -3,8 +3,8 @@
 @source "../";
 
 /*
- * The sea on the overview (components/paperboat-card.tsx): a quiet sky by the viewer's hour, two smooth waves and the boat
- * crossing slowly. Linear transforms only, so nothing jitters.
+ * The sea on the overview (components/paperboat-card.tsx): a quiet sky by the viewer's hour, sun or moon and stars, two smooth
+ * waves and the boat crossing slowly. Only transform and opacity move, so nothing jitters.
  */
 .sky {
   container-type: size;
@@ -29,6 +29,54 @@
   --sky: linear-gradient(#141b33, #26345e);
   --wave-a: #ffffff12;
   --wave-d: #1b2747;
+}
+/* High by day, low behind the waves at dawn and dusk. */
+.sky-sun {
+  position: absolute;
+  right: 34px;
+  top: 20px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #fff3c4;
+  box-shadow: 0 0 28px 8px #fff3c466;
+}
+.sky[data-sky="dawn"] .sky-sun,
+.sky[data-sky="dusk"] .sky-sun {
+  right: 56px;
+  top: 92px;
+  width: 36px;
+  height: 36px;
+  background: #ffe0b0;
+  box-shadow: 0 0 36px 12px #ffd9a266;
+}
+.sky[data-sky="dusk"] .sky-sun {
+  top: 94px;
+  background: #ffb98a;
+  box-shadow: 0 0 36px 12px #ff9f6e59;
+}
+.sky-moon {
+  position: absolute;
+  right: 30px;
+  top: 18px;
+  width: 28px;
+  height: 28px;
+  fill: #f3eed9;
+  filter: drop-shadow(0 0 10px #f3eed955);
+}
+.sky-star {
+  position: absolute;
+  border-radius: 50%;
+  background: white;
+  animation: sky-twinkle 6s ease-in-out infinite alternate;
+}
+@keyframes sky-twinkle {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.85;
+  }
 }
 /* Each wave is wider than the card by one tile and slides back by exactly one, so the loop has no seam. */
 .sky-wave {
@@ -80,7 +128,8 @@
 /* Still: the boat past the words. */
 @media (prefers-reduced-motion: reduce) {
   .sky-wave,
-  .sky-sail {
+  .sky-sail,
+  .sky-star {
     animation: none;
   }
   .sky-sail {
