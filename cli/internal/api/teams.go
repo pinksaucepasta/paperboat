@@ -93,8 +93,6 @@ type TeamMutationRequest struct {
 	AccountID          string `json:"account_id"`
 	Role               string `json:"role"`
 	Confirmation       string `json:"confirmation"`
-	// ApproveNewMachines is the value for the machine_approval action.
-	ApproveNewMachines *bool `json:"approve_new_machines,omitempty"`
 	// ENVNamesListable is the value for the env_names action.
 	ENVNamesListable *bool `json:"env_names_listable,omitempty"`
 }

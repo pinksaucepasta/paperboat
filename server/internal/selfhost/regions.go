@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -63,10 +64,11 @@ type Region struct {
 }
 
 // regionNodesSQL (args: scope kind, scope id) is the distinct machines of the scope (one installation key, however many
-// components, each with its own node) per region with their readiness, over non-retired nodes; managed nodes never count.
+// components, each with its own node) per region with their readiness, over non-retired nodes; managed nodes never count, a node
+// another account shares with the scope does.
 const regionNodesSQL = `SELECT coalesce(n.region,'') AS region, i.installation_public_key AS machine, bool_or(` + installationReadySQL + `) AS ready, bool_or(i.claim_complete) AS complete
- FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
- WHERE i.scope_kind=$1 AND i.scope_id=$2 AND i.state='active' AND n.state<>'retired' AND coalesce(n.region,'')<>''
+ FROM paperboat.selfhost_node_scopes u JOIN paperboat.selfhost_installations i ON i.id=u.installation_id JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+ WHERE u.scope_kind=$1 AND u.scope_id=$2 AND i.state='active' AND n.state<>'retired' AND coalesce(n.region,'')<>''
   AND NOT EXISTS(SELECT 1 FROM paperboat.managed_node_authority m WHERE m.node_id=n.id)
  GROUP BY n.region, i.installation_public_key`
 
@@ -293,11 +295,17 @@ func (s *Service) withRegionTx(ctx context.Context, actor string, scope Scope, f
 	return tx.Commit()
 }
 
-// CreateRegion stores a new region named name and returns it, with the slug derived from the name.
-func (s *Service) CreateRegion(ctx context.Context, actor string, scope Scope, name string) (Region, error) {
+// regionIDPattern is an id a person picks: a DNS label that starts with a letter, as it stands in <id>.<their domain>.
+var regionIDPattern = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$`)
+
+// CreateRegion stores a new region named name under the slug id and returns it. Without an id the slug is derived from the name.
+func (s *Service) CreateRegion(ctx context.Context, actor string, scope Scope, name, id string) (Region, error) {
 	name, err := validRegionName(name)
 	if err != nil {
 		return Region{}, err
+	}
+	if id != "" && !regionIDPattern.MatchString(id) {
+		return Region{}, invalidRegion("The ID takes lowercase letters, digits and dashes, at most %d. It starts with a letter and does not end with a dash.", regionSlugMax)
 	}
 	scope, err = s.regionScope(ctx, actor, scope, true)
 	if err != nil {
@@ -319,7 +327,12 @@ func (s *Service) CreateRegion(ctx context.Context, actor string, scope Scope, n
 		if count >= regionLimit {
 			return regionLimitError()
 		}
-		slug := uniqueRegionSlug(regionSlugBase(name), taken.slugs)
+		slug := id
+		if slug == "" {
+			slug = uniqueRegionSlug(regionSlugBase(name), taken.slugs)
+		} else if taken.slugs[slug] {
+			return &regionError{message: fmt.Sprintf("The ID %q is taken. Choose another.", slug), base: ErrRegionExists}
+		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_regions(scope_kind,scope_id,slug,display_name) VALUES($1,$2,$3,$4)`, scope.Kind, scope.ID, slug, name); err != nil {
 			return regionConflict(err, name)
 		}
@@ -433,7 +446,7 @@ func (s *Service) DeleteRegion(ctx context.Context, actor string, scope Scope, i
 			return err
 		}
 		if machines {
-			return &regionError{message: fmt.Sprintf("%s still has machines. Remove them (or drain and remove them) first, then remove the region.", name), base: ErrRegionInUse}
+			return &regionError{message: fmt.Sprintf("%s still has servers. Remove them first, then remove the region.", name), base: ErrRegionInUse}
 		}
 		if pairs {
 			return &regionError{message: fmt.Sprintf("Workspaces still use %s. Switch their regions first, then remove it.", name), base: ErrRegionInUse}

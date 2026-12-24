@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit/audittest"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 // F13-03: when a debit uses up the fair-use bandwidth, the owner (personal) or owner and admins (team)
@@ -62,16 +63,15 @@ func TestBandwidthThrottleNoticeGoesOnceToOwnerAndAdminsPostgres(t *testing.T) {
 	}
 	at := time.Now().UTC().Truncate(time.Second)
 	start, end := at.Add(-time.Hour), at.AddDate(0, 1, 0)
-	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{"allowance_bytes":100}')`, product)
+	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{}')`, product)
 	soloWorkspace, teamWorkspace := "personal:"+solo, "team:"+team
 	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,period_start,period_end,bandwidth_anchor) VALUES($1,$2,'active',$3,$4,$5,$4)`, soloWorkspace, solo, product, start, end)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,period_start,period_end,bandwidth_anchor) VALUES($1,$2,'active',$3,$4,$5,$4)`, teamWorkspace, team, product, start, end)
 
 	s := billing.NewWorkspaceService(store, nil, "")
 	s.ConfigureNotificationMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>", ConsoleOrigin: "https://console.example.test"}, true)
-	fair := config.Default().Billing.FairUse
-	fair.TeamPerSeatBytes = 100 // a team of one seat has 100 bytes, as the product does for the personal workspace below
-	s.SetThrottleRates(fair)
+	includes(t, limits.Pro, 100)
+	includes(t, limits.Team, 100) // one seat
 	debit := func(workspace string, n int64) bool {
 		t.Helper()
 		var exhausted bool

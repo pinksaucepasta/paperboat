@@ -16,6 +16,7 @@ const cookies = (JSON.parse(readFileSync(STATE, "utf8")).cookies as { name: stri
 const day = 86_400_000
 const queries: Record<string, string> = {
   "/v1/selfhost/installations": "limit=5&scope_kind=account",
+  "/v1/selfhost/servers": "scope_kind=account",
   "/v1/machines/summary": "workspace=personal",
   "/v1/machines/running-counts": "workspace=personal",
   "/v1/usage": `workspace=personal&start=${new Date(Date.now() - 7 * day).toISOString()}&end=${new Date().toISOString()}`,

@@ -64,9 +64,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config sync path](pb_config_sync_path.md) | Show the authoritative machine configuration path |
 | [pb config sync schema](pb_config_sync_schema.md) | Print the config sync file JSON Schema |
 | [pb config sync validate](pb_config_sync_validate.md) | Review the effective file configuration on this machine |
-| [pb config team-default-adopt](pb_config_team-default-adopt.md) | Adopt a team default using your provider access |
-| [pb config team-default-set](pb_config_team-default-set.md) | Set a team's default pull repository |
-| [pb config team-default-unadopt](pb_config_team-default-unadopt.md) | Stop inheriting a team configuration default |
 | [pb config unassign](pb_config_unassign.md) | Remove a config repository assignment |
 | [pb config unset](pb_config_unset.md) | Remove a local configuration value |
 | [pb connect](pb_connect.md) | Open a terminal on a machine |
@@ -261,7 +258,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team leave](pb_team_leave.md) | Leave a team |
 | [pb team list](pb_team_list.md) | List teams |
 | [pb team machine](pb_team_machine.md) | Share machines and manage exact team access |
-| [pb team machine approval](pb_team_machine_approval.md) | Set whether machines members add wait for an owner or admin |
 | [pb team machine approve](pb_team_machine_approve.md) | Accept a machine a member asked to add to the team |
 | [pb team machine decline](pb_team_machine_decline.md) | Decline a machine a member asked to add to the team |
 | [pb team machine grant](pb_team_machine_grant.md) | Set all-member or selected-member machine capabilities |

@@ -39,9 +39,6 @@ func TestClientConfigurationPublishesDashboardURLs(t *testing.T) {
 	if response.Data.Version != "1" {
 		t.Fatalf("version=%q", response.Data.Version)
 	}
-	if response.Data.MailEnabled {
-		t.Fatal("mail_enabled without a mail server")
-	}
 	if response.Data.CLIVerificationURL != cfg.CLIAuth.VerificationURL {
 		t.Fatalf("cli_verification_url=%q", response.Data.CLIVerificationURL)
 	}
@@ -79,6 +76,7 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			for field, want := range map[string]string{
 				"issuer":                   "https://api." + base,
 				"installer_base_url":       "https://get." + base,
+				"installer_server_url":     "https://api." + base,
 				"console_url":              "https://console." + base,
 				"local_access_base_domain": "local." + base,
 				"preview_base_domain":      "public." + base,
@@ -97,10 +95,11 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			if c, _ := response.Data["purchase_consent"].(map[string]any); c["version"] != consent.Version || c["text"] != consent.Text {
 				t.Errorf("purchase_consent=%v", response.Data["purchase_consent"])
 			}
+			cfg.ReleaseDirectory = "/releases" // the server that publishes the releases: pb is built for it
 			w = httptest.NewRecorder()
 			clientConfiguration(Options{Config: cfg}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
-			if w.Code != 200 || strings.Contains(w.Body.String(), "purchase_consent") {
-				t.Errorf("without terms to sell under: %d %s", w.Code, w.Body)
+			if w.Code != 200 || strings.Contains(w.Body.String(), "purchase_consent") || strings.Contains(w.Body.String(), "installer_server_url") {
+				t.Errorf("without terms to sell under, on our own server: %d %s", w.Code, w.Body)
 			}
 		})
 	}

@@ -455,7 +455,8 @@ func (e *e2eCore) startServer(first bool) error {
 	// The server lives as long as TestE2ECore may (tools/ci-job.sh e2e_job: -timeout 60m); at 30m it died mid-matrix
 	// once the P3 cells waited for maintenance windows.
 	cmd := exec.Command(os.Args[0], "-test.run", "^TestE2EServe$", "-test.v", "-test.timeout", "60m")
-	cmd.Env = append(os.Environ(), "PAPERBOAT_E2E_DIR="+e.work, "PAPERBOAT_E2E_MINT_KEY="+e.mintKey, "PAPERBOAT_E2E_URL=https://"+e.host+":"+e.port,
+	_, to := p3Versions() // the server names the P3 channel's TO: its machines go up to the server's version, no further
+	cmd.Env = append(os.Environ(), "PAPERBOAT_E2E_SERVER_VERSION="+to, "PAPERBOAT_E2E_DIR="+e.work, "PAPERBOAT_E2E_MINT_KEY="+e.mintKey, "PAPERBOAT_E2E_URL=https://"+e.host+":"+e.port,
 		"PAPERBOAT_E2E_LISTEN=0.0.0.0:"+e.port, "PAPERBOAT_E2E_INTERNAL="+e.internal, "PAPERBOAT_E2E_TLS_CERT="+filepath.Join(e.work, "tls.pem"), "PAPERBOAT_E2E_TLS_KEY="+filepath.Join(e.work, "tls.key"),
 		"PAPERBOAT_E2E_ACME_URL="+e.acmeDirectory(), "PAPERBOAT_E2E_EDGE_CREDENTIAL="+e.mintKey+"-edge-credential",
 		"PAPERBOAT_E2E_CAA_RESOLVER="+e.caaResolver, "PAPERBOAT_E2E_RELEASE_DIR="+filepath.Join(e.work, "release"), "SSL_CERT_FILE="+filepath.Join(e.work, "server-roots.pem"))
@@ -593,20 +594,16 @@ func (e *e2eCore) pairWith(name, token string) error {
 	return e.pairToken(name, token)
 }
 
+// keepVersion is the docker exec flag of a command that joins the server: pb first takes the server's version unless it
+// was already started for that one, so a machine that must join as the build it holds says it was. dev-e2e builds ignore it.
+func keepVersion() []string {
+	_, to := p3Versions()
+	return []string{"-e", "PAPERBOAT_JOINED_VERSION=" + to}
+}
+
 // pairToken pairs the installed pb of the machine with an enrollment token.
 func (e *e2eCore) pairToken(name, token string) error {
-	tokenFile := filepath.Join(e.work, "token-"+name)
-	if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
-		return err
-	}
-	if _, err := e.run(time.Minute, "docker", "cp", tokenFile, e.ctr(name)+":/home/pbt/token"); err != nil {
-		return err
-	}
-	if _, err := e.docker(name, "bash", "-c", "chown pbt:pbt /home/pbt/token && chmod 600 /home/pbt/token"); err != nil {
-		return err
-	}
-	out, err := e.run(2*time.Minute, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt",
-		e.ctr(name), "/usr/local/bin/pb", "--server", e.serverURL(), "pair", "--enrollment-token-file", "/home/pbt/token", "--name", name, "--json")
+	out, err := e.runPair(name, token, 2*time.Minute, keepVersion()...)
 	if err != nil {
 		return err
 	}
@@ -616,6 +613,22 @@ func (e *e2eCore) pairToken(name, token string) error {
 	}
 	_, err = e.docker(name, "rm", "-f", "/home/pbt/token")
 	return err
+}
+
+// runPair runs `pb pair` with the token in the machine; flags are more docker exec flags.
+func (e *e2eCore) runPair(name, token string, bound time.Duration, flags ...string) (string, error) {
+	tokenFile := filepath.Join(e.work, "token-"+name)
+	if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
+		return "", err
+	}
+	if _, err := e.run(time.Minute, "docker", "cp", tokenFile, e.ctr(name)+":/home/pbt/token"); err != nil {
+		return "", err
+	}
+	if _, err := e.docker(name, "bash", "-c", "chown pbt:pbt /home/pbt/token && chmod 600 /home/pbt/token"); err != nil {
+		return "", err
+	}
+	args := append([]string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt"}, flags...)
+	return e.run(bound, "docker", append(args, e.ctr(name), "/usr/local/bin/pb", "--server", e.serverURL(), "pair", "--enrollment-token-file", "/home/pbt/token", "--name", name, "--json")...)
 }
 
 // diagnose prints what the server answered and what each daemon logged, for the failing step.

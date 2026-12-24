@@ -74,7 +74,7 @@ func (s *Service) checkNodePorts(ctx context.Context, role string, v4, v6 netip.
 			continue
 		}
 		for _, rule := range edgeports.InboundRules(role, edgeports.Claim) {
-			if port, err := strconv.Atoi(rule.Ports); err == nil && !(tcpOnly && rule.Protocol == "udp") {
+			if port, err := strconv.Atoi(rule.Ports); err == nil && rule.Ports != edgeports.HTTPRedirect && !(tcpOnly && rule.Protocol == "udp") {
 				out = append(out, PortCheck{Protocol: rule.Protocol, Port: port, Family: family})
 			}
 		}
@@ -94,9 +94,9 @@ func (s *Service) checkNodePorts(ctx context.Context, role string, v4, v6 netip.
 			if c.Protocol == "udp" {
 				check = answersSTUN
 			}
-			probe := probeNodePort(ctx, []netip.Addr{ip}, c.Protocol, c.Port, check, s.ingressIP, dial)
+			probe := probeNodePort(ctx, []netip.Addr{ip}, c.Protocol, c.Port, check, s.ingressFor("global"), dial)
 			c.Detail = probe.Detail
-			c.Reachable = probe.Reachable || probe.Detail == "refused" || probe.Detail == "nonce_mismatch"
+			c.Reachable = hostAnswered(probe)
 		})
 	}
 	wg.Wait()

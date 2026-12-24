@@ -135,17 +135,18 @@ type AnnouncementReceipt struct {
 }
 
 type ApiToken struct {
-	ID         string
-	AccountID  string
-	TeamID     sql.NullString
-	Name       string
-	SecretHash []byte
-	Scope      []byte
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	LastUsedAt sql.NullTime
-	RevokedAt  sql.NullTime
-	RevokedBy  sql.NullString
+	ID          string
+	AccountID   string
+	TeamID      sql.NullString
+	Name        string
+	SecretHash  []byte
+	Scope       []byte
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	LastUsedAt  sql.NullTime
+	RevokedAt   sql.NullTime
+	RevokedBy   sql.NullString
+	Permissions []byte
 }
 
 type ApiTokenCreateRequest struct {
@@ -363,6 +364,13 @@ type BillingOperatorPolicy struct {
 	RenewalGraceSeconds    int32
 }
 
+type BillingPlanLimit struct {
+	Plan      string
+	Limits    []byte
+	Revision  int64
+	UpdatedAt time.Time
+}
+
 type BillingPortalOperation struct {
 	IdempotencyKey   string
 	UserID           string
@@ -515,6 +523,7 @@ type BillingWorkspaceUsagePeriod struct {
 	ObservedBytes int64
 	Paid          bool
 	BudgetStart   sql.NullTime
+	SeatBytes     sql.NullInt64
 }
 
 type BreakglassRun struct {
@@ -1070,6 +1079,7 @@ type ControlServerNode struct {
 	LastSeenAt    time.Time
 	CreatedAt     time.Time
 	PublicAddress sql.NullString
+	Maintenance   string
 }
 
 type ControlServerNodeAcmeCache struct {
@@ -1821,6 +1831,108 @@ type InstallationEdition struct {
 	Edition   string
 }
 
+type InstallationHealth struct {
+	Singleton     bool
+	CheckedAt     time.Time
+	MailedNowAt   sql.NullTime
+	MailedMorning sql.NullTime
+	Disks         []byte
+	Elsewhere     []byte
+}
+
+type InstallationJoinCode struct {
+	CodeHash  []byte
+	Parts     []string
+	CreatedBy string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	MachineID sql.NullString
+	UsedAt    sql.NullTime
+}
+
+type InstallationMachine struct {
+	MachineID      string
+	Name           string
+	Parts          []string
+	PublicKey      []byte
+	Address        string
+	Version        string
+	JoinedAt       time.Time
+	LastReportAt   sql.NullTime
+	Report         []byte
+	NodePublicKey  []byte
+	NodeRegion     sql.NullString
+	ReportSignedAt sql.NullTime
+}
+
+type InstallationProblem struct {
+	ProblemID  string
+	Key        string
+	Source     string
+	Title      string
+	Detail     string
+	Level      string
+	Since      time.Time
+	EndedAt    sql.NullTime
+	Shown      bool
+	Mailed     int16
+	MutedUntil sql.NullTime
+}
+
+type InstallationRecovery struct {
+	OnlyRow   bool
+	Locked    []byte
+	UpdatedAt time.Time
+}
+
+type InstallationSetting struct {
+	Name      string
+	Value     []byte
+	UpdatedAt time.Time
+	UpdatedBy string
+}
+
+type InstallationUpdate struct {
+	RunID           string
+	Version         string
+	State           string
+	StartedBy       string
+	ShortStop       bool
+	StopAfterServer bool
+	OnlyRegion      string
+	HoldSeconds     int32
+	StartedAt       time.Time
+	FinishedAt      sql.NullTime
+}
+
+type InstallationUpdateReport struct {
+	MachineID string
+	Version   string
+	CheckedAt time.Time
+	Server    []byte
+}
+
+type InstallationUpdateStep struct {
+	RunID        string
+	Position     int32
+	Part         string
+	Region       string
+	RegionName   string
+	Name         string
+	MachineID    string
+	NodeID       string
+	Task         string
+	State        string
+	Broke        bool
+	Late         bool
+	Attempt      int32
+	FromVersion  string
+	Version      string
+	Message      string
+	ChangedAt    time.Time
+	HealthySince sql.NullTime
+}
+
 type IpBlock struct {
 	ID        string
 	Seq       sql.NullInt64
@@ -1941,6 +2053,7 @@ type LiveUserMachine struct {
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
 	PresenceServer                 sql.NullString
+	OwnedSince                     sql.NullTime
 }
 
 type MachineControlRenewal struct {
@@ -2110,6 +2223,18 @@ type MachineTopicGeneration struct {
 	Topic      string
 	Generation int64
 	UpdatedAt  time.Time
+}
+
+type Maintenance struct {
+	ID                 bool
+	Enabled            bool
+	Body               string
+	ExpectedEnd        sql.NullTime
+	Since              time.Time
+	OperatorID         sql.NullString
+	Host               string
+	EndedAt            sql.NullTime
+	PaymentsCaughtUpAt sql.NullTime
 }
 
 type ManagedHostUsage struct {
@@ -2955,6 +3080,35 @@ type SelfhostInstallation struct {
 	ClaimID               string
 	ClaimComplete         bool
 	EndpointAddresses     []string
+	ServerID              sql.NullString
+}
+
+type SelfhostJoinToken struct {
+	ID                    string
+	TokenHash             []byte
+	ScopeKind             string
+	ScopeID               string
+	Region                string
+	Slug                  string
+	Name                  string
+	CreatedBy             string
+	CreatedAt             time.Time
+	ExpiresAt             time.Time
+	InstallationPublicKey []byte
+	ServerID              sql.NullString
+	UsedAt                sql.NullTime
+	Failure               string
+}
+
+type SelfhostNodeScope struct {
+	InstallationID string
+	NodeID         string
+	ServerID       sql.NullString
+	Capability     string
+	ScopeKind      string
+	ScopeID        string
+	Owner          bool
+	Uses           sql.NullBool
 }
 
 type SelfhostPlacement struct {
@@ -2985,6 +3139,42 @@ type SelfhostRegion struct {
 	DisplayName string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type SelfhostServer struct {
+	ServerID         string
+	ScopeKind        string
+	ScopeID          string
+	Slug             string
+	Name             string
+	Region           string
+	Address          string
+	RunsTunnels      bool
+	RunsRelay        bool
+	Ports            []byte
+	PortsFirewall    string
+	PortsCheckedAt   sql.NullTime
+	PortsRequestedAt sql.NullTime
+	CreatedAt        time.Time
+	TunnelsLast      string
+	RelayLast        string
+}
+
+type SelfhostServerAccount struct {
+	ServerID    string
+	ScopeKind   string
+	ScopeID     string
+	AccountRef  string
+	RunsTunnels bool
+	RunsRelay   bool
+	CreatedAt   time.Time
+}
+
+type SelfhostShareCode struct {
+	CodeHash  []byte
+	ServerID  string
+	CreatedBy string
+	ExpiresAt time.Time
 }
 
 type SelfhostUpdateRequest struct {
@@ -3186,6 +3376,18 @@ type TeamConfigDefaultAdoption struct {
 	DefaultVersion int64
 	RepositoryID   string
 	AdoptedAt      time.Time
+}
+
+type TeamConfigRepository struct {
+	TeamID               string
+	ExternalRepositoryID string
+	InstallationID       int64
+	DisplayName          string
+	CloneUrl             string
+	DefaultBranch        string
+	ConnectedBy          sql.NullString
+	ConnectedAt          time.Time
+	EndedAt              sql.NullTime
 }
 
 type TeamDirectoryGroupRole struct {
@@ -3875,6 +4077,7 @@ type UserMachine struct {
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
 	PresenceServer                 sql.NullString
+	OwnedSince                     sql.NullTime
 }
 
 type UserMachineAccessSession struct {

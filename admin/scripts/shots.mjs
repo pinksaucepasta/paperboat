@@ -38,7 +38,7 @@ const pages = [
   ["releases", "/releases"], ["announcements", "/announcements"], ["announcements-new", "/announcements", press("New announcement")],
   ["analytics", "/analytics"], ["analytics-console", "/analytics?tab=console"],
   ["audit", "/audit"], ["audit-event", "/audit", async (p) => { await p.locator("tbody tr").first().click(); await p.getByRole("dialog").waitFor() }],
-  ["settings", "/settings"], ["settings-plans", "/settings?tab=plans"], ["settings-me", "/settings?tab=me"],
+  ["settings", "/settings"], ["settings-plans", "/settings?tab=plans"], ["settings-plan-pro", "/settings?tab=plans", async (p) => { await p.getByRole("button", { name: "Pro", exact: true }).click(); await p.getByRole("dialog").getByLabel("Tunnels", { exact: true }).fill("20"); await p.getByText("36 customers use more now.").waitFor() }], ["settings-plan-team", "/settings?tab=plans", async (p) => { await p.getByRole("button", { name: "Team", exact: true }).click(); await p.getByRole("dialog").waitFor() }], ["settings-me", "/settings?tab=me"],
   ["emergency-before", "/settings?tab=emergency", undefined, emergency({ ready: false, run: undefined })], ["emergency-start", "/settings?tab=emergency", undefined, emergency({ ready: true, run: undefined })],
   ["emergency-running", "/settings?tab=emergency", undefined, emergency({ ready: true, run: emergencyRun("pickup") })], ["emergency-after", "/settings?tab=emergency", undefined, emergency({ ready: true, run: emergencyRun("done") })],
 ]

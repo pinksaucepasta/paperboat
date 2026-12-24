@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 func testStore(t *testing.T) *db.DB {
@@ -115,10 +116,7 @@ func TestMachineLimitsAtTheirBoundariesPostgres(t *testing.T) {
 	if u := usage[Machines]; u.Used != 150 || u.Limit != nil {
 		t.Fatalf("team usage %+v, want 150 used and no advertised limit", u)
 	}
-	limits := config.Default().Billing.Limits
-	limits.Machines.TeamCeiling = 150
-	Configure(limits, "")
-	t.Cleanup(func() { Configure(config.Default().Billing.Limits, "") })
+	limits.SetForTest(t, limits.Team, func(l *limits.Limits) { l.Machines = 150 })
 	refused(t, check(t, store, Scope{Team: team}, Machines), Team, 150)
 }
 
@@ -127,10 +125,7 @@ func TestMachineLimitsAtTheirBoundariesPostgres(t *testing.T) {
 func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	limits := config.Default().Billing.Limits
-	limits.Publications.Free, limits.BrowserTerminals.Free = 2, 1
-	Configure(limits, "")
-	t.Cleanup(func() { Configure(config.Default().Billing.Limits, "") })
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications, l.BrowserTerminals = 2, 1 })
 	x := fmt.Sprint(time.Now().UnixNano())
 	user, machine := "pl_pu_"+x, "pl_pm_"+x
 	exec := func(q string, args ...any) {
@@ -198,7 +193,7 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	}
 	refused(t, browser("term_b_"+x), Free, 1)
 
-	// A workspace on its own edges has no plan limit on previews and tunnels, only the internal ceiling (config, never a plan limit).
+	// A workspace on its own edges has no limit on previews and tunnels.
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state) VALUES($1,$2,'t',$5,$4,$3,$2,'active')`, "pl_tn2_"+x, user, machine, "https://pltn2-"+x+".tunnel.example.test", "endpoint_"+uuid.NewString())
 	refused(t, check(t, store, personal, Publications), Free, 2)
 	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,'{}')`, user)
@@ -230,15 +225,6 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	if u := usage(Machines); u.Limit == nil || u.SelfHosted {
 		t.Fatalf("machines are not an edge limit: %+v", u)
 	}
-	// The ceiling still protects the database: set tiny here, it refuses the next one.
-	ceiling := limits
-	ceiling.SelfHostedCeiling = 1
-	Configure(ceiling, "")
-	var refusal *LimitError
-	if err := check(t, store, personal, Publications); !errors.As(err, &refusal) || refusal.Limit != 1 {
-		t.Fatalf("the internal ceiling did not apply: %v", err)
-	}
-	Configure(limits, "")
 	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, user)
 	refused(t, check(t, store, personal, Publications), Free, 2)
 }
@@ -371,15 +357,6 @@ func TestRawTunnelLimitsPostgres(t *testing.T) {
 	if err := checkRoute(personal, "a new tunnel"); err != nil {
 		t.Fatalf("a self-hosted workspace was limited: %v", err)
 	}
-	// Only the internal ceiling bounds the numbers it holds, and a stopped tunnel holds its number too.
-	exec(`UPDATE paperboat.tunnels SET desired_state='paused' WHERE account_id=$1`, user)
-	ceiling := config.Default().Billing.Limits
-	ceiling.SelfHostedCeiling = 1
-	Configure(ceiling, "")
-	if err := checkRoute(personal, "a new tunnel"); !errors.As(err, &refusal) || refusal.Limit != 1 || refusal.Used != 1 {
-		t.Fatalf("the ceiling on held ports did not apply: %v", err)
-	}
-	Configure(config.Default().Billing.Limits, "https://console.example.test/billing")
 	exec(`UPDATE paperboat.tunnels SET desired_state='active' WHERE account_id=$1`, user)
 	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, user)
 	// Pro: 10 per account.

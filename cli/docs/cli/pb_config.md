@@ -45,9 +45,6 @@ pb config [flags]
 * [pb config status](pb_config_status.md)	 - Show configuration synchronization status
 * [pb config status-bar](pb_config_status-bar.md)	 - Configure the interactive terminal status bar
 * [pb config sync](pb_config_sync.md)	 - Validate and apply this machine's configuration file
-* [pb config team-default-adopt](pb_config_team-default-adopt.md)	 - Adopt a team default using your provider access
-* [pb config team-default-set](pb_config_team-default-set.md)	 - Set a team's default pull repository
-* [pb config team-default-unadopt](pb_config_team-default-unadopt.md)	 - Stop inheriting a team configuration default
 * [pb config unassign](pb_config_unassign.md)	 - Remove a config repository assignment
 * [pb config unset](pb_config_unset.md)	 - Remove a local configuration value
 

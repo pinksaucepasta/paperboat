@@ -144,7 +144,7 @@ func TestTeamMachineAuthenticatedHTTPLifecycle(t *testing.T) {
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/invitations", teams.InviteRequest{OperationID: "invite", ExpectedGeneration: team.Generation, Email: memberEmail, Role: "admin"}, 200, &invite)
 	var invitation map[string]any
 	call(ownerToken, http.MethodGet, "/v1/team-invitations/"+invite.InvitationID, nil, 200, &invitation)
-	if invitation["email"] != memberEmail || invitation["display_name"] != "Member" || invitation["created_by_email"] != ownerEmail || invitation["role"] != "admin" {
+	if invitation["email"] != memberEmail || invitation["display_name"] != "Member" || invitation["created_by_email"] != ownerEmail || invitation["created_by_name"] != "Owner" || invitation["role"] != "admin" {
 		t.Fatal("invitation identity contract missing")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, invitation["created_at"].(string)); err != nil {
@@ -194,7 +194,17 @@ func TestTeamMachineAuthenticatedHTTPLifecycle(t *testing.T) {
 	var page activity.Page
 	activityPath := "/v1/activity?workspace=" + teamID + "&limit=2"
 	call("", http.MethodGet, activityPath, nil, 401, nil)
-	call(memberToken, http.MethodGet, activityPath, nil, 403, nil)
+	ownOnly := func(token, account, path string) {
+		t.Helper()
+		var limited activity.Page
+		call(token, http.MethodGet, path, nil, 200, &limited)
+		for _, item := range limited.Items {
+			if mine := account == owner && item.Machine != nil && item.Machine.ID == machine; item.Actor.ID != account && !mine {
+				t.Fatalf("a member reads what %s did: %s", item.Actor.ID, item.Action)
+			}
+		}
+	}
+	ownOnly(memberToken, member, activityPath)
 	call(ownerToken, http.MethodGet, activityPath, nil, 200, &page)
 	if len(page.Items) != 2 || page.NextCursor == "" {
 		t.Fatal("activity pagination missing")
@@ -203,10 +213,10 @@ func TestTeamMachineAuthenticatedHTTPLifecycle(t *testing.T) {
 	call(memberToken, http.MethodGet, activityPath, nil, 200, &page)
 	call(memberToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "admin_delete", ExpectedGeneration: team.Generation, Action: "delete", Confirmation: teamID}, 403, nil)
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "demote", ExpectedGeneration: team.Generation, Action: "role", AccountID: member, Role: "member"}, 200, &team)
-	call(memberToken, http.MethodGet, activityPath+"&cursor="+page.NextCursor, nil, 403, nil)
+	ownOnly(memberToken, member, activityPath+"&cursor="+page.NextCursor)
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "owner_leave", ExpectedGeneration: team.Generation, Action: "leave"}, 403, nil)
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "transfer", ExpectedGeneration: team.Generation, Action: "transfer", AccountID: member}, 200, &team)
-	call(ownerToken, http.MethodGet, activityPath, nil, 403, nil)
+	ownOnly(ownerToken, owner, activityPath)
 	call(memberToken, http.MethodGet, activityPath, nil, 200, &page)
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "leave", ExpectedGeneration: team.Generation, Action: "leave"}, 200, &team)
 	call(ownerToken, http.MethodGet, "/v1/teams/"+teamID, nil, 403, nil)

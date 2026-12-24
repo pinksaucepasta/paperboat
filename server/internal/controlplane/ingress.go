@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/ingressprojection"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 // HTTP01Source supplies the http-01 responses an edge must serve. ForEdge also
@@ -124,23 +125,23 @@ func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch strin
 	return decisions, throttled, blocked, ipRules, offline, unavailable, err
 }
 
-// attachedTerminal is one runtime hostname with a console browser terminal attached on this edge, the workspace that pays for it and the
-// number of edges that workspace's terminals are attached on.
+// attachedTerminal is one runtime hostname with a console browser terminal, or another counted channel, attached on this
+// edge, the workspace that pays for it and the number of edges that workspace's terminals are attached on.
 type attachedTerminal struct {
 	workspace, host string
 	edges           int64
 }
 
-// attachedTerminals lists the console browser terminals attached on this edge. Terminals have no ingress decision of their own; the
+// attachedTerminals lists the console browser terminals and counted channels attached on this edge. Terminals have no ingress decision of their own; the
 // attachments (native usage authorities, renewed while attached) say which workspaces and hosts to list.
 func (s *EdgeService) attachedTerminals(ctx context.Context, nodeID string) ([]attachedTerminal, error) {
-	rows, err := s.store.SQL().QueryContext(ctx, `SELECT DISTINCT n.workspace_id,r.public_host,
+	rows, err := s.store.SQL().QueryContext(ctx, `SELECT n.workspace_id,r.public_host,
  (SELECT count(DISTINCT a.edge_node_id) FROM paperboat.native_usage_authorities a WHERE a.workspace_id=n.workspace_id AND a.resource_kind='terminal' AND coalesce(a.attached_until,a.expires_at)>now())
 FROM paperboat.native_usage_authorities n
 JOIN paperboat.user_machines m ON m.id=n.machine_id
 JOIN paperboat.control_routes r ON r.environment_id=m.environment_id AND r.kind='runtime_https_wss' AND r.applied_node_id=$1
-WHERE n.resource_kind='terminal' AND n.edge_node_id=$1 AND coalesce(n.attached_until,n.expires_at)>now()
-`, nodeID)
+WHERE n.resource_kind IN ('terminal','machine') AND n.edge_node_id=$1 AND coalesce(n.attached_until,n.expires_at)>now()
+GROUP BY n.workspace_id,r.public_host`, nodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -160,8 +161,8 @@ WHERE n.resource_kind='terminal' AND n.edge_node_id=$1 AND coalesce(n.attached_u
 // (its anti-abuse cap), so the two buckets never mix.
 func fileThrottleHost(host string) string { return "files:" + host }
 
-// addFileThrottles lists, for each workspace past its included traffic that has a terminal attached here, the terminal's file-transfer key,
-// so the edge paces the files the browser tags (see edgehttp.terminalPacing) with the workspace's allowance bucket like its other
+// addFileThrottles lists, for each workspace past its included traffic that has a terminal or a counted channel attached here, its
+// file-transfer key, so the edge paces the files sent and downloaded (see edgehttp.terminalPacing) with the workspace's allowance bucket like its other
 // public traffic. The gate is cached and fails open (a slow database never throttles an upload). Typing and terminal output are not
 // listed: they are neither counted nor slowed by the allowance.
 func (s *EdgeService) addFileThrottles(ctx context.Context, attached []attachedTerminal, throttled []wire.IngressThrottle) []wire.IngressThrottle {
@@ -178,8 +179,8 @@ func (s *EdgeService) addFileThrottles(ctx context.Context, attached []attachedT
 }
 
 // addTerminalCaps lists each attached terminal's runtime hostname with this edge's share of the workspace's terminal cap
-// (config.FairUse.TerminalMbit divided by the edges the workspace's terminals are attached on), so all the workspace's terminal traffic
-// together stays under the cap however many sessions or edges carry it. The cap is anti-abuse only.
+// (config.FairUse.TerminalMbit divided by the edges the workspace's terminals are attached on), so all the workspace's typing and output
+// together stays under the cap however many sessions or edges carry it. The cap is anti-abuse only; file transfers are not under it.
 func (s *EdgeService) addTerminalCaps(attached []attachedTerminal, throttled []wire.IngressThrottle) []wire.IngressThrottle {
 	capBytes := int64(s.fairUse.TerminalMbit * 125_000)
 	for _, t := range attached {
@@ -191,8 +192,8 @@ func (s *EdgeService) addTerminalCaps(attached []attachedTerminal, throttled []w
 // minThrottleBytesPerSecond keeps one edge's share of a throttled workspace able to move a request at all.
 const minThrottleBytesPerSecond = 1024
 
-// assignThrottleRates gives each throttle entry this edge's share of its workspace's slow speed: Free's or a paid plan's
-// rate (config.FairUse) divided by the number of edges that carry the workspace, so the workspace as a whole stays at the
+// assignThrottleRates gives each throttle entry this edge's share of its workspace's slow speed: its plan's
+// rate (limits.PlanSet.SlowMbit) divided by the number of edges that carry the workspace, so the workspace as a whole stays at the
 // plan's rate however many edges serve it (an idle edge's share is not handed to the busy one).
 // shortcut: the share is fixed per snapshot, not rebalanced by live use; rebalance if workspaces regularly span edges unevenly.
 func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.IngressThrottle) error {
@@ -201,18 +202,20 @@ func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.
 		workspace := throttled[i].Workspace
 		rate, known := rates[workspace]
 		if !known {
-			var paid bool
+			var paid, team bool
 			var edges int64
 			if err := s.store.SQL().QueryRowContext(ctx, `SELECT
- coalesce((SELECT w.product_code IS NOT NULL AND billing_workspace_paid_until(w)>now() FROM billing_workspaces w WHERE w.id=$1),false),
- (SELECT count(DISTINCT a.edge_node_id) FROM usage_accounting_authorities a WHERE a.workspace_id=$1 AND a.admission_expires_at>now())`, workspace).Scan(&paid, &edges); err != nil {
+ coalesce((SELECT w.product_code IS NOT NULL AND billing_workspace_paid_until(w)>now() FROM billing_workspaces w WHERE w.id=$1),false),starts_with($1,'team:'),
+ (SELECT count(DISTINCT a.edge_node_id) FROM usage_accounting_authorities a WHERE a.workspace_id=$1 AND a.admission_expires_at>now())`, workspace).Scan(&paid, &team, &edges); err != nil {
 				return err
 			}
-			base := s.fairUse.EdgeFreeBytesPerSecond
-			if paid {
-				base = s.fairUse.EdgeBytesPerSecond
+			plan := limits.Free
+			if paid && team {
+				plan = limits.Team
+			} else if paid {
+				plan = limits.Pro
 			}
-			rate = max(base/max(edges, 1), minThrottleBytesPerSecond)
+			rate = max(limits.ForPlan(plan).SlowBytesPerSecond()/max(edges, 1), minThrottleBytesPerSecond)
 			rates[workspace] = rate
 		}
 		throttled[i].BytesPerSecond = rate

@@ -10,13 +10,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // Bandwidth an operator granted is part of the workspace's allowance everywhere the allowance is read: what the customer's
 // billing answer says, whether the debit admits traffic, and the exhaustion gate the hot paths use. It ends with the grant
-// (revoked or past its end), and a workspace with an unlimited allowance stays unlimited.
+// (revoked or past its end).
 func TestGrantedBandwidthIsPartOfTheAllowanceEverywherePostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
@@ -24,17 +25,9 @@ func TestGrantedBandwidthIsPartOfTheAllowanceEverywherePostgres(t *testing.T) {
 	user, operator := "usr_gb_"+x, "operator_gb_"+x
 	workspace := "personal:" + user
 	insertUser(t, store, user, user+"@example.test")
-	// A small personal allowance for this test; the policy row is shared, so it is put back.
-	var before *int64
-	if err := store.SQL().QueryRowContext(ctx, `SELECT personal_allowance_bytes FROM paperboat.billing_operator_policy WHERE singleton`).Scan(&before); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=1000 WHERE singleton`); err != nil {
-		t.Fatal(err)
-	}
+	includes(t, limits.Free, 1000)
 	t.Cleanup(func() {
 		bg := context.Background()
-		store.SQL().ExecContext(bg, `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=$1 WHERE singleton`, before)
 		store.SQL().ExecContext(bg, `DELETE FROM paperboat.billing_workspace_grants WHERE workspace_id=$1`, workspace)
 		store.SQL().ExecContext(bg, `DELETE FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1`, workspace)
 		store.SQL().ExecContext(bg, `DELETE FROM paperboat.billing_workspaces WHERE id=$1`, workspace)
@@ -133,16 +126,6 @@ func TestGrantedBandwidthIsPartOfTheAllowanceEverywherePostgres(t *testing.T) {
 	store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_workspace_grants SET ends_at=now()-interval '1 second' WHERE workspace_id=$1 AND revoked_at IS NULL`, workspace)
 	if w := overview(); w.AllowanceBytes == nil || *w.AllowanceBytes != 1000 || w.AllowanceGrantedBytes != 0 {
 		t.Fatalf("overview after the grant ended: allowance=%v granted=%d", w.AllowanceBytes, w.AllowanceGrantedBytes)
-	}
-
-	// An unlimited allowance stays unlimited whatever is granted.
-	store.SQL().ExecContext(ctx, `DELETE FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1`, workspace)
-	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=NULL WHERE singleton`); err != nil {
-		t.Fatal(err)
-	}
-	grant(777)
-	if w := overview(); w.AllowanceBytes != nil || w.AllowanceGrantedBytes != 0 {
-		t.Fatalf("an unlimited allowance reads as limited: %v granted=%d", w.AllowanceBytes, w.AllowanceGrantedBytes)
 	}
 }
 

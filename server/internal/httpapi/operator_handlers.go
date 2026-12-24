@@ -43,6 +43,16 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/selfhost/enrollments":                             {"admin", "body:address", "selfhost", "server.enrolled", false},
 	"POST /v1/admin/selfhost/port-checks":                             {"admin", "body:address", "selfhost", "", false},
 	"POST /v1/admin/server-nodes/enrollments":                         {"admin", "body:address", "server-nodes", "node.enrolled", false},
+	"POST /v1/admin/main-servers/join-codes":                          {"admin", "", "main-servers", "main_server.line_created", false},
+	"DELETE /v1/admin/main-servers/{machine_id}":                      {"admin", "machine_id", "", "main_server.removed", true},
+	"GET /v1/admin/updates":                                           {"operations", "", "updates", "", false},
+	"POST /v1/admin/updates":                                          {"admin", "", "updates", "update.started", false},
+	"PUT /v1/admin/updates/settings":                                  {"admin", "", "updates", "update.settings_changed", false},
+	"POST /v1/admin/updates/check":                                    {"operations", "", "updates", "", false},
+	"POST /v1/admin/updates/runs/{run_id}/retry":                      {"admin", "run_id", "", "update.retried", false},
+	"POST /v1/admin/updates/runs/{run_id}/continue":                   {"admin", "run_id", "", "update.continued", false},
+	"POST /v1/admin/updates/regions/{region}":                         {"admin", "region", "", "update.region_started", false},
+	"GET /v1/admin/settings/file":                                     {"admin", "", "settings-file", "", false},
 	"GET /v1/admin/problems":                                          {"operations", "", "problems", "", false},
 	"POST /v1/admin/problems/{problem_id}/mute":                       {"operations", "problem_id", "", "problem.muted", false},
 	"GET /v1/admin/main-servers":                                      {"operations", "", "main-servers", "", false},
@@ -99,14 +109,16 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/control-operations":                                              {"operations", "", "control-operations", "", false},
 	"GET /v1/admin/transactional-mails":                                             {"operations", "", "transactional-mails", "", false},
 	"GET /v1/admin/billing/products":                                                {"billing", "", "billing-products", "", false},
-	"PUT /v1/admin/billing/products/{code}":                                         {"admin", "code", "", "plan_price.changed", false},
-	"GET /v1/admin/config/billing":                                                  {"billing", "", "billing-policy", "", false},
-	"PUT /v1/admin/config/billing":                                                  {"admin", "", "billing-policy", "plan_allowances.changed", false},
+	"GET /v1/admin/plans":                                                           {"billing", "", "plans", "", false},
+	"PUT /v1/admin/plans/{plan}":                                                    {"admin", "plan", "", "plan_settings.changed", false},
+	"GET /v1/admin/plans/{plan}/above":                                              {"admin", "plan", "", "", false},
 	"POST /v1/admin/accounts/{account_id}/ban":                                      {"admin", "account_id", "", "user.banned", true},
 	"POST /v1/admin/accounts/{account_id}/unban":                                    {"admin", "account_id", "", "user.unbanned", false},
 	"POST /v1/admin/accounts/{account_id}/sessions/revoke":                          {"admin", "account_id", "", "user.signed_out_everywhere", true},
 	"POST /v1/admin/billing/workspaces/{workspace_id}/grant":                        {"admin", "workspace_id", "", "plan.granted", true},
 	"POST /v1/admin/billing/workspaces/{workspace_id}/revoke":                       {"admin", "workspace_id", "", "plan.grant_ended", true},
+	"GET /v1/admin/maintenance":                                                     {"admin", "", "maintenance", "", false},
+	"PUT /v1/admin/maintenance":                                                     {"admin", "", "maintenance", "maintenance.changed", false},
 	"GET /v1/admin/announcements":                                                   {"admin", "", "announcements", "", false},
 	"POST /v1/admin/announcements":                                                  {"admin", "", "announcements", "announcement.created", false},
 	"PUT /v1/admin/announcements/{announcement_id}":                                 {"admin", "announcement_id", "", "announcement.changed", false},
@@ -314,7 +326,7 @@ var operatorTargetKinds = map[string]string{
 	"regions": "region", "nodes": "node", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "selfhost/installations": "selfhost_installation", "breakglass/runs": "emergency_run", "mint/signing-keys": "signing_key",
 	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/enrollments": "node", "server-nodes/enrollments": "node",
-	"control-operations": "job", "problems": "problem", "transactional-mails": "mail", "billing/products": "plan_price", "config/billing": "plan_allowances", "client-update-policy": "oldest_version",
+	"updates": "update", "updates/settings": "update", "updates/runs": "update", "updates/regions": "region", "main-servers": "main_server", "main-servers/join-codes": "main_server", "control-operations": "job", "problems": "problem", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
 }
 
 type operatorResponse struct {
@@ -358,6 +370,9 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	if opts.Announcements != nil {
 		registerOperatorAnnouncements(mux, opts)
 	}
+	if opts.Maintenance != nil {
+		registerOperatorMaintenance(mux, opts)
+	}
 	if opts.CustomerNotices != nil {
 		registerOperatorNotices(mux, opts)
 	}
@@ -392,26 +407,6 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	}
 	mux.Handle("GET /v1/admin/audit/export", requireOperator(opts, operatorAuditExport(opts)))
 	mux.Handle("GET /v1/admin/status", operatorRoute(opts, operatorStatus(opts)))
-}
-
-// operatorFeatures are the parts of the panel this server has something for; the panel leaves out the others. A server
-// someone runs themselves sells no plans, publishes no releases and has no status service or error tracker.
-func operatorFeatures(opts Options) []string {
-	features := []string{}
-	for _, f := range []struct {
-		name string
-		has  bool
-	}{
-		{"billing", opts.SellsPlans},
-		{"status_page", opts.StatusNodesToken != ""},
-		{"releases", opts.Config.ReleaseDirectory != ""},
-		{"error_tracker", opts.OperatorReporting != nil},
-	} {
-		if f.has {
-			features = append(features, f.name)
-		}
-	}
-	return features
 }
 
 // trackerIssues lists what the error tracker has collected, also what no customer was shown.

@@ -9,9 +9,20 @@ import (
 	"strings"
 )
 
-// LocalImage is one repository:tag row of `docker image ls`.
+// LocalImage is one row of `docker image ls --digests`. An image pulled by its digest has no tag ("<none>").
 type LocalImage struct {
-	Repo, Tag, ID string
+	Repo, Tag, Digest, ID string
+}
+
+// ref names the row for docker rmi: by tag, or by digest when it has no tag. Empty for a dangling image.
+func (i LocalImage) ref() string {
+	switch {
+	case i.Tag != "" && i.Tag != "<none>":
+		return i.Repo + ":" + i.Tag
+	case strings.HasPrefix(i.Digest, "sha256:"):
+		return i.Repo + "@" + i.Digest
+	}
+	return ""
 }
 
 // runtimeRepos are the repositories a role's images come from: release images on ghcr and the
@@ -65,9 +76,9 @@ type RoleImages struct {
 	CurrentRef, CurrentID, PreviousRef, PreviousID string
 }
 
-// PruneSet returns the repo:tag refs to remove. Per role it keeps the current image, the
+// PruneSet returns the image refs to remove. Per role it keeps the current image, the
 // previous installed image (rollback) and, when the previous is unknown or the same as the
-// current, the highest version below the current one. Only the role's own repositories (and
+// current, the highest version below the current one and every image without a tag (its version is unknown). Only the role's own repositories (and
 // those of its current/previous refs) are considered; images used by any container are kept.
 func PruneSet(local []LocalImage, roles map[string]RoleImages, inUse map[string]bool) []string {
 	var remove []string
@@ -88,7 +99,7 @@ func PruneSet(local []LocalImage, roles map[string]RoleImages, inUse map[string]
 		keep := map[string]bool{r.CurrentID: true}
 		var imgs []LocalImage
 		for _, img := range local {
-			if repos[img.Repo] && img.ID != "" && img.Tag != "" && img.Tag != "<none>" {
+			if repos[img.Repo] && img.ID != "" && img.ref() != "" {
 				imgs = append(imgs, img)
 			}
 		}
@@ -97,6 +108,11 @@ func PruneSet(local []LocalImage, roles map[string]RoleImages, inUse map[string]
 		} else {
 			_, curTag := refRepoTag(r.CurrentRef)
 			sort.SliceStable(imgs, func(i, j int) bool { return versionLess(imgs[j].Tag, imgs[i].Tag) })
+			for _, img := range imgs {
+				if img.Tag == "" || img.Tag == "<none>" {
+					keep[img.ID] = true
+				}
+			}
 			for _, img := range imgs {
 				if img.ID == r.CurrentID || versionKey(img.Tag) == nil {
 					continue
@@ -110,7 +126,7 @@ func PruneSet(local []LocalImage, roles map[string]RoleImages, inUse map[string]
 		}
 		for _, img := range imgs {
 			if !keep[img.ID] && !inUse[img.ID] {
-				remove = append(remove, img.Repo+":"+img.Tag)
+				remove = append(remove, img.ref())
 			}
 		}
 	}
@@ -141,15 +157,15 @@ func PruneRuntimeImages(ctx context.Context, current, previous Images) {
 	if len(roles) == 0 {
 		return
 	}
-	out, err := docker(ctx, "image", "ls", "--no-trunc", "--format", "{{.Repository}}\t{{.Tag}}\t{{.ID}}")
+	out, err := docker(ctx, "image", "ls", "--no-trunc", "--digests", "--format", "{{.Repository}}\t{{.Tag}}\t{{.Digest}}\t{{.ID}}")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pbh: image cleanup skipped: list images failed")
 		return
 	}
 	var local []LocalImage
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if f := strings.Split(line, "\t"); len(f) == 3 {
-			local = append(local, LocalImage{Repo: f[0], Tag: f[1], ID: f[2]})
+		if f := strings.Split(line, "\t"); len(f) == 4 {
+			local = append(local, LocalImage{Repo: f[0], Tag: f[1], Digest: f[2], ID: f[3]})
 		}
 	}
 	used, err := docker(ctx, "ps", "-a", "--no-trunc", "--format", "{{.ID}}")
@@ -167,7 +183,7 @@ func PruneRuntimeImages(ctx context.Context, current, previous Images) {
 		}
 	}
 	for _, ref := range PruneSet(local, roles, inUse) {
-		// By tag, no --force: Docker itself refuses an image a container still uses.
+		// By name, no --force: Docker itself refuses an image a container still uses.
 		if _, err := docker(ctx, "rmi", ref); err != nil {
 			fmt.Fprintf(os.Stderr, "pbh: remove old runtime image %s failed\n", ref)
 		}

@@ -6,15 +6,15 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 var ErrBillingPolicyUnconfigured = errors.New("workspace accounting period is ambiguous")
 
 func (s *WorkspaceService) usageOverviewTx(ctx context.Context, tx *db.Tx, w *Workspace) error {
 	at := time.Now().UTC()
-	policy, err := workspaceUsagePolicyTx(ctx, tx, w.ID, at, s.throttle.TeamPerSeatBytes)
+	policy, err := workspaceUsagePolicyTx(ctx, tx, w.ID, at)
 	if err != nil {
 		return err
 	}
@@ -22,15 +22,16 @@ func (s *WorkspaceService) usageOverviewTx(ctx context.Context, tx *db.Tx, w *Wo
 	if err != nil {
 		return err
 	}
-	if err = syncTeamIncludedTx(ctx, tx, w.ID, policy, &window); err != nil {
+	if err = syncIncludedTx(ctx, tx, w.ID, policy, &window); err != nil {
 		return err
 	}
 	w.AllowancePeriodStart = window.budget
 	w.AllowancePeriodEnd = policy.end
-	w.RelayMbit = s.relayMbit(window.paid)
-	if policy.seats > 0 {
+	plan := planOf(w.ID, window.paid)
+	w.RelayMbit = plan.RelayMbit
+	if policy.plan == limits.Team {
 		// A paid team's pool is the per-seat amount times its seats, shared by the team.
-		w.AllowanceSeats, w.AllowancePerSeatBytes = int(policy.seats), s.throttle.TeamPerSeatBytes
+		w.AllowanceSeats, w.AllowancePerSeatBytes = int(policy.seats), window.seatBytes.Int64
 	}
 	w.AllowanceBytes = nil
 	var allowance sql.NullInt64
@@ -50,9 +51,9 @@ WHERE p.workspace_id=$1 AND p.period_start<=$2 AND p.period_end>$2`, w.ID, at).S
 		total := allowance.Int64 + w.AllowanceGrantedBytes
 		w.AllowanceBytes = &total
 		// Throttled: the fair-use amount is used up (a paid plan's top-ups come first) and no operator lifted it.
-		w.ThrottleMbit = s.throttleMbit(window.paid)
+		w.ThrottleMbit = plan.SlowMbit
 		w.Throttled = consumed >= total && !w.ThrottleLifted
-		if w.Throttled && policy.paid && window.paid {
+		if w.Throttled && policy.paid() && window.paid {
 			remaining, err := WorkspaceTopupRemainingTx(ctx, tx, w.ID, at)
 			if err != nil {
 				return err
@@ -61,16 +62,6 @@ WHERE p.workspace_id=$1 AND p.period_start<=$2 AND p.period_end>$2`, w.ID, at).S
 		}
 	}
 	return nil
-}
-
-// InitializeAllowancePolicy seeds first-boot configuration without replacing
-// later operator changes. Nil means unlimited; zero is an explicit zero limit.
-func (s *WorkspaceService) InitializeAllowancePolicy(ctx context.Context, personal *int64) error {
-	if s.store == nil || (personal != nil && *personal < 0) {
-		return ErrBillingPolicyUnconfigured
-	}
-	_, err := s.store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_operator_policy(singleton,personal_allowance_bytes) VALUES(true,$1) ON CONFLICT(singleton) DO NOTHING`, personal)
-	return err
 }
 
 // DebitWorkspaceBandwidthTx records every observed byte in the authenticated
@@ -86,7 +77,7 @@ func (s *WorkspaceService) DebitWorkspaceBandwidthTx(ctx context.Context, tx *db
 
 // CheckWorkspaceBandwidthTx creates the authoritative period before admission and reports whether the
 // workspace used its fair-use bandwidth, so its edge traffic is throttled (never refused). Zero allowance
-// throttles from the first request; nil remains unlimited.
+// throttles from the first request.
 func (s *WorkspaceService) CheckWorkspaceBandwidthTx(ctx context.Context, tx *db.Tx, workspaceID string, at time.Time) (bool, error) {
 	_, exhausted, err := s.workspaceBandwidthTx(ctx, tx, workspaceID, 0, at)
 	return exhausted, err
@@ -96,7 +87,7 @@ func (s *WorkspaceService) workspaceBandwidthTx(ctx context.Context, tx *db.Tx, 
 	if tx == nil || workspaceID == "" || bytes < 0 {
 		return 0, false, ErrBillingPolicyUnconfigured
 	}
-	policy, err := workspaceUsagePolicyTx(ctx, tx, workspaceID, at, s.throttle.TeamPerSeatBytes)
+	policy, err := workspaceUsagePolicyTx(ctx, tx, workspaceID, at)
 	if err != nil {
 		return 0, false, err
 	}
@@ -104,7 +95,7 @@ func (s *WorkspaceService) workspaceBandwidthTx(ctx context.Context, tx *db.Tx, 
 	if err != nil {
 		return 0, false, err
 	}
-	if err = syncTeamIncludedTx(ctx, tx, workspaceID, policy, &window); err != nil {
+	if err = syncIncludedTx(ctx, tx, workspaceID, policy, &window); err != nil {
 		return 0, false, err
 	}
 	var consumed int64
@@ -145,7 +136,7 @@ WHERE workspace_id=$1 AND paid=$2 AND coalesce(budget_start,period_start)=$3`, w
 		}
 	}
 	exhausted := included.Valid && consumed+granted >= included.Int64
-	if exhausted && policy.paid && window.paid {
+	if exhausted && policy.paid() && window.paid {
 		used, err := ConsumeWorkspaceTopupsTx(ctx, tx, workspaceID, bytes-granted, at)
 		if err != nil {
 			return 0, false, err
@@ -194,13 +185,4 @@ func subscriptionUsageMonth(start, at time.Time) (time.Time, time.Time) {
 	}
 	to := anchor(months + 1)
 	return from, to
-}
-
-func operatorPolicyTx(ctx context.Context, tx *db.Tx) (OperatorPolicy, error) {
-	var out OperatorPolicy
-	err := scanPolicy(tx.QueryRow(ctx, `SELECT personal_allowance_bytes,revision FROM billing_operator_policy WHERE singleton`), &out)
-	if err == pgx.ErrNoRows {
-		return out, ErrBillingPolicyUnconfigured
-	}
-	return out, err
 }

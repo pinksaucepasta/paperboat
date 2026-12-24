@@ -140,6 +140,9 @@ func (d *Dispatcher) OpenStream(ctx context.Context, authorization Authorization
 	if capability == machinechannel.Capability && outcome.ErrorCode == "" {
 		return d.openMachineStream(authorization, payload, outcome)
 	}
+	if capability == "file-transfer.v1" && outcome.ErrorCode == "" {
+		return d.openBrowserUpload(ctx, authorization, payload)
+	}
 	if capability == "exec.v1" && outcome.ErrorCode == "" {
 		var request execRequest
 		if decodeStrict(payload, &request) != nil || request.OperationID == "" || request.Action != "start" && request.Action != "attach" {

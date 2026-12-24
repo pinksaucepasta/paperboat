@@ -14,7 +14,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -113,8 +112,7 @@ type ConfigAccountEnvironment struct {
 	AutomaticUpdates       bool               `json:"automatic_updates"`
 	ApprovedPullRevision   string             `json:"approved_pull_revision,omitempty"`
 	AdoptedTeamID          string             `json:"adopted_team_id,omitempty"`
-	AdoptedDefaultVersion  int64              `json:"adopted_default_version,omitempty"`
-	Source                 string             `json:"source,omitempty"` // machine, tag_rule, recipe or team_default
+	Source                 string             `json:"source,omitempty"` // machine, tag_rule, recipe or team
 	RepositoryName         string             `json:"repository_name,omitempty"`
 	Mode                   string             `json:"mode,omitempty"`
 	ConsentState           string             `json:"consent_state,omitempty"`
@@ -217,10 +215,9 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 			}(),
 			PushRepositoryID: row.PushRepositoryID.String, AutomaticUpdates: row.AutomaticUpdates.Bool,
 			ApprovedPullRevision: row.ApprovedPullRevision.String, AdoptedTeamID: row.AdoptedTeamID.String,
-			AdoptedDefaultVersion: row.AdoptedDefaultVersion.Int64,
-			Source:                row.Source,
-			Mode:                  row.Mode.String,
-			ConsentState:          row.ConsentState.String, WarningRevision: row.WarningRevision.String,
+			Source:       row.Source,
+			Mode:         row.Mode.String,
+			ConsentState: row.ConsentState.String, WarningRevision: row.WarningRevision.String,
 			InstallationGeneration: row.InstallationGeneration,
 			PolicyRevision:         row.PolicyRevision.String,
 			SyncRevision:           row.SyncRevision.Int64, RemoteRevision: row.RemoteRevision.String,
@@ -367,18 +364,10 @@ func (s *ConfigStatusService) Record(ctx context.Context, identityToken string, 
 		return errors.Join(ErrConfigStatusInvalid, errConfigStatusReport)
 	}
 	now := s.clock().UTC()
-	// A publishing report of a team-adopted repository audits into the team, so it is ordered against that team's
-	// writes (membership), but never against other teams or other reports (FIX-TEAMLOCK). READ COMMITTED: every
-	// report reads and rewrites its own row of a small hot table, and serializable page-level predicate locks made
-	// reports of different machines abort each other (40001); the status row is locked FOR UPDATE, the upsert is
-	// gated on the assignment in one statement, and the audit row is idempotent, so nothing relies on a snapshot.
-	lockTeam := configStatusLockTeam(assignment, report)
+	// READ COMMITTED: every report reads and rewrites its own row of a small hot table, and serializable page-level
+	// predicate locks made reports of different machines abort each other (40001); the upsert is gated on the assignment
+	// in one statement, so nothing relies on a snapshot.
 	err = s.store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if lockTeam != "" {
-			if err := db.LockTeamReadsFor(ctx, tx, lockTeam); err != nil {
-				return err
-			}
-		}
 		currentAssignment, err := tx.Queries().GetControlConfigAssignment(ctx, identity.EnvironmentID)
 		if err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -388,14 +377,8 @@ func (s *ConfigStatusService) Record(ctx context.Context, identityToken string, 
 		}
 		if currentAssignment.ID != report.AssignmentID || !currentAssignment.RepositoryID.Valid ||
 			currentAssignment.RepositoryID.String != report.RepositoryID || !currentAssignment.WarningRevision.Valid ||
-			currentAssignment.WarningRevision.String != report.WarningRevision || currentAssignment.Mode != report.Mode ||
-			configStatusLockTeam(currentAssignment, report) != lockTeam {
+			currentAssignment.WarningRevision.String != report.WarningRevision || currentAssignment.Mode != report.Mode {
 			return errors.Join(ErrConfigStatusInvalid, errConfigStatusAssign)
-		}
-		var previousPublished sql.NullString
-		previousErr := tx.QueryRow(ctx, `SELECT last_published_revision FROM control_config_sync_statuses WHERE environment_id=$1 FOR UPDATE`, report.EnvironmentID).Scan(&previousPublished)
-		if previousErr != nil && !errors.Is(previousErr, sql.ErrNoRows) {
-			return previousErr
 		}
 		_, err = tx.Queries().RecordControlConfigSyncStatus(ctx, dbsqlc.RecordControlConfigSyncStatusParams{
 			EnvironmentID: report.EnvironmentID, RepositoryID: report.RepositoryID, AssignmentID: report.AssignmentID,
@@ -411,23 +394,7 @@ func (s *ConfigStatusService) Record(ctx context.Context, identityToken string, 
 			LastAttemptAt: nullableTimePointer(report.LastAttemptAt), LastSuccessfulAt: nullableTimePointer(report.LastSuccessfulAt),
 			MachineUpdatedAt: report.UpdatedAt.UTC(), ObservedAt: now,
 		})
-		if err != nil {
-			return err
-		}
-		publishedRevision, newlyPublished := newlyPublishedRevision(previousPublished, report.LastPublishedRevision)
-		if !currentAssignment.AdoptedTeamID.Valid || !newlyPublished {
-			return nil
-		}
-		member, err := teamMemberTx(ctx, tx, identity.UserID, currentAssignment.AdoptedTeamID.String)
-		if err != nil {
-			return err
-		}
-		if !member {
-			return nil
-		}
-		return teams.AuditTx(ctx, tx, identity.UserID, currentAssignment.AdoptedTeamID.String, "config.published",
-			"config-published:"+report.AssignmentID+":"+publishedRevision,
-			map[string]any{"repository_id": report.RepositoryID, "assignment_id": report.AssignmentID, "machine_id": report.MachineID, "published_revision": publishedRevision})
+		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrConfigStatusStale
@@ -436,19 +403,6 @@ func (s *ConfigStatusService) Record(ctx context.Context, identityToken string, 
 		return errors.Join(err, errConfigStatusPersist)
 	}
 	return err
-}
-
-// configStatusLockTeam is the team a report must be ordered against: the adopting team when it publishes.
-func configStatusLockTeam(assignment dbsqlc.ControlConfigAssignment, report ConfigStatusReport) string {
-	if assignment.AdoptedTeamID.Valid && strings.TrimSpace(report.LastPublishedRevision) != "" {
-		return assignment.AdoptedTeamID.String
-	}
-	return ""
-}
-
-func newlyPublishedRevision(previous sql.NullString, reported string) (string, bool) {
-	revision := strings.TrimSpace(reported)
-	return revision, revision != "" && (!previous.Valid || previous.String != revision)
 }
 
 func marshalConfigStatusList[T any](values []T) ([]byte, error) {

@@ -97,7 +97,10 @@ func clientUpdatePolicyPut(s ClientUpdatePolicyAPI) http.HandlerFunc {
 		out, e := s.Put(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), r.Header.Get("Operator-Reason"), input)
 		switch {
 		case expectedHTTPErrorOnly(e, clientupdate.ErrFloorUnavailable):
-			writeError(w, r, 400, "validation_failed", "The requested floor is newer than the release published for every platform of this component. Publish a release at or above this version first.")
+			writeError(w, r, 400, "validation_failed", "The requested floor is newer than the newest version of this component. For pb that is this server's own version: update the server first.")
+			return
+		case expectedHTTPErrorOnly(e, clientupdate.ErrBelowOldest):
+			writeError(w, r, 400, "validation_failed", "This server release needs pb "+clientupdate.OldestPB+" or newer. The minimum cannot be lower or removed.")
 			return
 		case expectedHTTPErrorOnly(e, clientupdate.ErrInvalid):
 			writeError(w, r, 400, "validation_failed", "Use a valid date version available on every published platform, a reason of at most 256 bytes, and an expected revision. Clearing requires an empty reason and no enforcement date.")

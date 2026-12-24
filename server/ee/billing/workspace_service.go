@@ -33,7 +33,6 @@ type WorkspaceService struct {
 	portals          PortalConfigurations
 	mail             config.TransactionalMail
 	mailEnabled      bool
-	throttle         config.FairUse // the speeds notices and the overview promise a throttled workspace (SetThrottleRates)
 }
 
 var ErrProductChanged = errors.New("billing product price changed")
@@ -60,19 +59,22 @@ type WorkspaceProduct struct {
 	MaxQuantity   *int   `json:"max_quantity"`
 	// Plan is what a subscription gives, for the page that sells it; only Products fills it.
 	Plan *PlanFacts `json:"plan,omitempty"`
-	// allowanceBytes is the catalog's monthly traffic of a personal subscription.
-	allowanceBytes *int64
 }
 
-// PlanFacts is a plan's limits as this deployment enforces them.
+// PlanFacts is what a plan includes now.
 type PlanFacts struct {
-	// AllowanceBytes is the traffic included each month, per seat for a team; nil when the catalog names none.
-	AllowanceBytes *int64 `json:"allowance_bytes"`
+	// AllowanceBytes is the traffic included each month, per seat for a team.
+	AllowanceBytes int64 `json:"allowance_bytes"`
 	// RelayMbit is the relay speed, ThrottleMbit the speed once the included traffic is used up.
 	RelayMbit    float64 `json:"relay_mbit"`
 	ThrottleMbit float64 `json:"throttle_mbit"`
 	// Limits holds each count limit, nil where the plan has none; raw_tunnels is per seat for a team.
 	Limits map[planlimits.Kind]*int `json:"limits"`
+}
+
+func planFacts(plan limits.Plan, counts map[planlimits.Kind]*int) *PlanFacts {
+	set := limits.ForPlan(plan)
+	return &PlanFacts{AllowanceBytes: set.TrafficBytes, RelayMbit: set.RelayMbit, ThrottleMbit: set.SlowMbit, Limits: counts}
 }
 
 type PortalConfigurations struct{ Personal, Team string }
@@ -136,7 +138,7 @@ func workspaceProduct(row interface{ Scan(...any) error }) (WorkspaceProduct, er
 	if err := parseProductMetadata(metadata, &product); err != nil {
 		return p, err
 	}
-	p.UnitBytes, p.allowanceBytes = product.BytesAmount, product.AllowanceBytes
+	p.UnitBytes = product.BytesAmount
 	p.Name = product.DisplayName
 	if p.Name == "" {
 		p.Name = p.Code
@@ -184,11 +186,9 @@ func (s *WorkspaceService) Products(ctx context.Context, account, team string, l
 			case "top_up":
 				p.MaxQuantity = &s.topupMaxQuantity
 			case "personal_subscription":
-				p.Plan = &PlanFacts{AllowanceBytes: p.allowanceBytes, RelayMbit: s.relayMbit(true), ThrottleMbit: s.throttleMbit(true),
-					Limits: planlimits.Advertised(planlimits.Scope{Account: account}, p.Code)}
+				p.Plan = planFacts(limits.Pro, planlimits.Advertised(planlimits.Scope{Account: account}, p.Code))
 			case "team_subscription":
-				p.Plan = &PlanFacts{AllowanceBytes: &s.throttle.TeamPerSeatBytes, RelayMbit: s.relayMbit(true), ThrottleMbit: s.throttleMbit(true),
-					Limits: planlimits.Advertised(planlimits.Scope{Account: account, Team: "any"}, p.Code)}
+				p.Plan = planFacts(limits.Team, planlimits.Advertised(planlimits.Scope{Account: account, Team: "any"}, p.Code))
 			}
 			out.Items = append(out.Items, p)
 		}

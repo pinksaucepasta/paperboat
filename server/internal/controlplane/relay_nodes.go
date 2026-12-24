@@ -22,6 +22,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 )
 
@@ -287,13 +289,14 @@ func (s *EdgeService) ObserveRelayNode(ctx context.Context, in relayNodeObservat
 // split among them is max-min fair as in Doorman's FairShare (github.com/youtube/doorman); a central bucket would put the control plane on every
 // packet's path.
 func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand map[string]relayshare.Demand, set relaySubjectSet, now time.Time, out *relayNodeLeaseDocument) error {
-	if s.fairUse.RelayMbitPaid == 0 { // no plans (config.WithoutPlans): the relay's own ceiling
+	if planlimits.NoPlans() { // the relay's own ceiling
 		return nil
 	}
 	if customerOwned, err := s.customerOwnedNode(ctx, nodeID); err != nil || customerOwned {
 		return err // a customer-owned relay is never limited, and its accounts' demand is not Paperboat's to divide
 	}
-	out.AccountMbit = s.fairUse.RelayMbitFree // an account the plan lookup did not list: Free's speed
+	free := limits.ForPlan(limits.Free)
+	out.AccountMbit = free.RelayMbit // an account the plan lookup did not list: Free's speed
 	accounts := make([]string, 0, len(set.list))
 	listed := map[string]bool{}
 	for _, subject := range set.list {
@@ -306,12 +309,12 @@ func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand ma
 	if s.speeds.RelayPool != nil {
 		slow = s.speeds.RelayPool.DeniedAmong(ctx, accounts, now, relayPoolFreshLookups)
 	}
-	// One plan lookup for every listed account: paid ones run at the paid speed, or the paid slow speed once their pool is used up.
-	var paid map[string]bool
-	if s.speeds.Paid != nil {
+	// One plan lookup for every listed account: each runs at its plan's speed, or at its plan's slow speed once a pool is used up.
+	var plans map[string][]limits.Plan
+	if s.speeds.Plans != nil {
 		var err error
-		if paid, err = s.speeds.Paid(ctx, accounts); err != nil {
-			paid, slow = nil, nil // fail-safe: a failed plan lookup leaves the accounts at the Free speed this round
+		if plans, err = s.speeds.Plans(ctx, accounts); err != nil {
+			plans, slow = nil, nil // fail-safe: a failed plan lookup leaves the accounts at the Free speed this round
 		}
 	}
 	isSlow := make(map[string]bool, len(slow))
@@ -320,18 +323,20 @@ func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand ma
 	}
 	plan := make(map[string]float64, len(accounts))
 	for _, account := range accounts {
-		mbit := s.fairUse.RelayMbitFree
-		if paid[account] {
-			mbit = s.fairUse.RelayMbitPaid
+		// The best of its plans. The slow speed is the one its edge traffic runs at (one pool, one slow speed).
+		fast, slowest := 0.0, 0.0
+		for _, name := range plans[account] {
+			set := limits.ForPlan(name)
+			fast, slowest = max(fast, set.RelayMbit), max(slowest, set.SlowMbit)
 		}
-		if isSlow[account] {
-			// the plan's slow speed, the same one the account's edge traffic runs at (one pool, one slow speed)
-			mbit = float64(s.fairUse.EdgeFreeBytesPerSecond) * 8 / 1e6
-			if paid[account] {
-				mbit = float64(s.fairUse.EdgeBytesPerSecond) * 8 / 1e6
-			}
+		switch {
+		case fast == 0:
+			plan[account] = free.RelayMbit
+		case isSlow[account]:
+			plan[account] = slowest
+		default:
+			plan[account] = fast
 		}
-		plan[account] = mbit
 	}
 	// An account more than one relay carries gets this relay's share of its speed (a new connection here starts at the start
 	// allowance, not at the full speed); one carried here alone is listed when its plan speed is not the default.
@@ -340,7 +345,7 @@ func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand ma
 		mbit := plan[account]
 		if share, shared := shares[account]; shared {
 			mbit = share
-		} else if mbit == s.fairUse.RelayMbitFree {
+		} else if mbit == free.RelayMbit {
 			continue
 		}
 		out.AccountSpeeds = append(out.AccountSpeeds, relayAccountSpeed{Account: account, Mbit: mbit})

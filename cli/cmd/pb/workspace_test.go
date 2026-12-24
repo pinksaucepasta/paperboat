@@ -18,7 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 )
 
 func TestSwitchWorkspaceValidatesAndPersistsServerBoundDefault(t *testing.T) {

@@ -78,8 +78,9 @@ type Gateway struct {
 	RecordUsageResumed func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error
 	// RecordUsageDetached leaves an attachment that a resume on another connection extended past until.
 	RecordUsageDetached func(ctx context.Context, attachment string, until time.Time) error
-	// RecordShareUsage counts a shared recording's bytes toward the machine's workspace, as a preview's visitors count.
-	RecordShareUsage func(ctx context.Context, attachment, machine, node string, expires time.Time) error
+	// RecordChannelUsage counts what the machine sends a channel without a terminal (the machine's Inbox, a shared
+	// recording) toward the machine's workspace, as a preview's visitors count. actor is empty for a visitor.
+	RecordChannelUsage func(ctx context.Context, attachment, machine, node, actor string, expires time.Time) error
 	// HoldsCarrier reports whether the edge process holds a valid carrier for the route the decision names: the
 	// browser may redeem its ticket at any edge that does. Nil refuses every admission.
 	HoldsCarrier   func(ctx context.Context, d Decision, nodeID, processEpoch string) (bool, error)
@@ -89,8 +90,8 @@ type Gateway struct {
 	Issuer         string
 	AllowedOrigins []string
 	// MaxPerSession bounds the live attachments one browser login holds (inspector and recording channels
-	// included); 0 is unbounded. It is the plan ceiling: the plan limit itself is CheckBrowserTerminalLimit.
-	MaxPerSession int
+	// included); nil is unbounded. It is the plan ceiling: the plan limit itself is CheckBrowserTerminalLimit.
+	MaxPerSession func() int
 	mu            sync.Mutex
 	active        map[string]int
 }
@@ -214,8 +215,15 @@ func (g *Gateway) hold(ticket Ticket) (release func(), ok bool) {
 	}, true
 }
 
+func (g *Gateway) maxPerSession() int {
+	if g.MaxPerSession == nil {
+		return 0
+	}
+	return g.MaxPerSession()
+}
+
 func (g *Gateway) acquire(browserSessionID string) bool {
-	return g.acquireUpTo(browserSessionID, g.MaxPerSession)
+	return g.acquireUpTo(browserSessionID, g.maxPerSession())
 }
 
 func (g *Gateway) acquireUpTo(browserSessionID string, limit int) bool {

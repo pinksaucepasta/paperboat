@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func TestE2EEdgeMoves(t *testing.T) {
 
 	e.step("the workspace's own server starts", func() error {
 		config, _ := json.Marshal(map[string]any{
-			"name": own, "endpoint_host": "@ip@", "listen": "0.0.0.0:7443",
+			"name": own, "endpoint_host": "@ip@", "listen": "0.0.0.0:7277",
 			"components": []map[string]any{
 				{"capability": "tunnel", "tcp_port": 7272, "quic_port": 7273, "region": "home", "failure_domain": "home"},
 				{"capability": "relay", "tcp_port": 7274, "quic_port": 7275, "region": "home", "failure_domain": "home"},
@@ -73,7 +74,17 @@ exec /e2e/selfhost-node.test -test.run '^TestE2ESelfhostNode$' -test.v -test.tim
 			return err
 		}
 		address, _, _ = net.SplitHostPort(claim.Address)
-		if _, err := api(http.MethodPost, "/v1/selfhost/enrollments", map[string]any{"address": claim.Address, "code": claim.Code}); err != nil {
+		if _, err := api(http.MethodPost, "/v1/selfhost/regions", map[string]any{"id": "home", "name": "Home"}); err != nil {
+			return err
+		}
+		join, err := api(http.MethodPost, "/v1/selfhost/joins", map[string]any{"region": "home", "id": "home-1", "name": own})
+		if err != nil {
+			return err
+		}
+		line, _ := join["command"].(string)
+		_, line, _ = strings.Cut(line, "PAPERBOAT_JOIN=")
+		token, _, _ := strings.Cut(line, " ")
+		if _, err := api(http.MethodPost, "/v1/selfhost/join", map[string]any{"token": token, "address": claim.Address, "code": claim.Code}); err != nil {
 			return err
 		}
 		return waitFor(2*time.Minute, func() error {

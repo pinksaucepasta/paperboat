@@ -49,7 +49,7 @@ const (
  OR (a.audience_kind='user' AND a.audience_value=$1)
  OR (a.audience_kind='team' AND EXISTS(SELECT 1 FROM paperboat.team_members m WHERE m.team_id=a.audience_value AND m.account_id=$1 AND m.active))
  OR (a.audience_kind='plan' AND a.audience_value='free' AND NOT EXISTS(SELECT 1 FROM paperboat.billing_workspaces b WHERE b.user_id=$1 AND b.product_code IS NOT NULL AND ` + paidStates + `))
- OR (a.audience_kind='plan' AND EXISTS(SELECT 1 FROM paperboat.billing_workspaces b WHERE b.product_code=a.audience_value AND ` + paidStates + `
+ OR (a.audience_kind='plan' AND EXISTS(SELECT 1 FROM paperboat.billing_workspaces b WHERE b.product_code LIKE a.audience_value||'-%' AND ` + paidStates + `
    AND (b.user_id=$1 OR b.team_id IN (SELECT m.team_id FROM paperboat.team_members m WHERE m.account_id=$1 AND m.active)))))`
 	live = `a.retracted_at IS NULL AND a.starts_at<=now() AND (a.ends_at IS NULL OR a.ends_at>now())`
 )

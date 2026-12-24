@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -153,18 +154,18 @@ func (s *Reader) retention(class string) time.Duration {
 	return s.cfg.FlowRetentionFree
 }
 
-// authorizeTx is the activity log's reader check (personal owner or team audit.read) with the flow retention.
+// authorizeTx is the activity log's reader check and its limit (nil: everything) with the flow retention.
 // A plan whose flow retention is 0 has no flow logs: ErrPlanRequired.
-func (s *Reader) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, error) {
-	class, err := activity.AuthorizeReadTx(ctx, tx, account, scope)
+func (s *Reader) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, *audit.Own, error) {
+	reader, err := activity.AuthorizeReadTx(ctx, tx, account, scope)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	retention := s.retention(class)
+	retention := s.retention(reader.Class)
 	if retention <= 0 {
-		return 0, ErrPlanRequired
+		return 0, nil, ErrPlanRequired
 	}
-	return retention, nil
+	return retention, reader.Own, nil
 }
 
 // position is a cursor: the last row's (started_at, id). Rows sort by started_at DESC, id ASC (the index order).
@@ -202,28 +203,52 @@ func optionalTime(t time.Time) any {
 	return t
 }
 
-// flowsSQL selects one workspace's flows newest first. $1 workspace, $2 retention seconds, $3 cursor
-// started_at (NULL = first page), $4 cursor id, $5 machine, $6 source account, $7 consumer, $8 outcome,
-// $9 since, $10 until, $11 row limit. The retention cutoff is the prune rule's (coalesce(ended_at,last_seen)).
-const flowsSQL = `SELECT ` + Columns + ` FROM flow_events
- WHERE workspace_id=$1 AND coalesce(ended_at,last_seen)>=now()-make_interval(secs=>$2)
+// flowsWhere picks a workspace's flows: $1 workspace, $2 retention seconds, $3 cursor started_at (NULL = first page),
+// $4 cursor id, $5 machine, $6 source account, $7 consumer, $8 outcome, $9 since, $10 until, and $11 is the row limit.
+// The retention cutoff is the prune rule's (coalesce(ended_at,last_seen)).
+const flowsWhere = ` WHERE workspace_id=$1 AND coalesce(ended_at,last_seen)>=now()-make_interval(secs=>$2)
   AND ($3::timestamptz IS NULL OR started_at<$3 OR (started_at=$3 AND id>$4))
   AND ($5='' OR dst_machine_id=$5)
   AND ($6='' OR src_account_id=$6)
   AND ($7='' OR consumer=$7)
   AND ($8='' OR outcome=$8)
   AND ($9::timestamptz IS NULL OR started_at>=$9)
-  AND ($10::timestamptz IS NULL OR started_at<$10)
- ORDER BY started_at DESC, id ASC LIMIT $11`
+  AND ($10::timestamptz IS NULL OR started_at<$10)`
+
+const newestFlows = ` ORDER BY started_at DESC, id ASC LIMIT $11`
+
+const flowsSQL = `SELECT ` + Columns + ` FROM flow_events` + flowsWhere + newestFlows
+
+// ownFlowsSQL is flowsSQL for a limited reader (audit.Own): $12 the account, $13 its own machines, $14 since when each
+// is theirs. The newest of the account and of each machine come from an index each; one condition over all of them read
+// the whole workspace (435 ms at a million flows).
+const ownFlowsSQL = `SELECT ` + Columns + ` FROM (
+ (SELECT * FROM flow_events` + flowsWhere + ` AND src_account_id=$12` + newestFlows + `)
+ UNION ALL
+ (SELECT f.* FROM unnest($13::text[],$14::timestamptz[]) AS mine(machine,theirs_since) CROSS JOIN LATERAL (
+  SELECT * FROM flow_events` + flowsWhere + ` AND dst_machine_id=mine.machine AND started_at>=mine.theirs_since AND src_account_id IS DISTINCT FROM $12` + newestFlows + `) f)
+) own` + newestFlows
+
+// limits are own as query arguments.
+func limits(own *audit.Own) (account any, machines []string, since []time.Time) {
+	if own == nil {
+		return nil, nil, nil
+	}
+	return own.Account, own.Machines, own.Since
+}
 
 // scan reads flows after p, newest first, calling emit for each until it returns false. It returns the
 // position of the last row emitted.
-func scan(ctx context.Context, tx *db.Tx, ws string, retention time.Duration, p position, q Query, rowLimit int, emit func(Flow) bool) (position, error) {
+func scan(ctx context.Context, tx *db.Tx, ws string, own *audit.Own, retention time.Duration, p position, q Query, rowLimit int, emit func(Flow) bool) (position, error) {
 	var at any
 	if p.id != 0 {
 		at = p.at
 	}
-	rows, err := tx.Query(ctx, flowsSQL, ws, retention.Seconds(), at, p.id, q.MachineID, q.SrcAccountID, q.Consumer, q.Outcome, optionalTime(q.Since), optionalTime(q.Until), rowLimit)
+	query, args := flowsSQL, []any{ws, retention.Seconds(), at, p.id, q.MachineID, q.SrcAccountID, q.Consumer, q.Outcome, optionalTime(q.Since), optionalTime(q.Until), rowLimit}
+	if own != nil {
+		query, args = ownFlowsSQL, append(args, own.Account, own.Machines, own.Since)
+	}
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return p, err
 	}
@@ -242,12 +267,13 @@ func scan(ctx context.Context, tx *db.Tx, ws string, retention time.Duration, p 
 }
 
 // droppedSQL sums the hourly counters' dropped of the workspace (or of its one filtered machine) in the window.
-// $1 workspace, $2 retention seconds, $3 machine, $4 since, $5 until.
+// $1 workspace, $2 retention seconds, $3 machine, $4 since, $5 until; $6 to $8 are ownFlowsSQL's $12 to $14, or NULL.
 const droppedSQL = `SELECT coalesce(sum(h.dropped),0)::bigint FROM flow_ingest_hours h
  WHERE h.workspace_id=$1 AND ($3='' OR h.machine_id=$3)
   AND h.hour>=date_trunc('hour',now()-make_interval(secs=>$2))
   AND ($4::timestamptz IS NULL OR h.hour>=date_trunc('hour',$4::timestamptz))
-  AND ($5::timestamptz IS NULL OR h.hour<$5)`
+  AND ($5::timestamptz IS NULL OR h.hour<$5)
+  AND ($6::text IS NULL OR h.machine_id=ANY($7::text[]) AND h.hour>=($8::timestamptz[])[array_position($7::text[],h.machine_id)])`
 
 // List returns one page of the workspace's flows, newest first.
 func (s *Reader) List(ctx context.Context, account string, scope workspace.Scope, q Query) (Page, error) {
@@ -267,12 +293,12 @@ func (s *Reader) List(ctx context.Context, account string, scope workspace.Scope
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		out = Page{Flows: []Flow{}}
-		retention, err := s.authorizeTx(ctx, tx, account, scope)
+		retention, own, err := s.authorizeTx(ctx, tx, account, scope)
 		if err != nil {
 			return err
 		}
 		out.RetentionDays = int(retention / (24 * time.Hour))
-		if _, err = scan(ctx, tx, ws, retention, after, q, limit+1, func(f Flow) bool {
+		if _, err = scan(ctx, tx, ws, own, retention, after, q, limit+1, func(f Flow) bool {
 			if len(out.Flows) == limit {
 				out.NextCursor = out.Flows[limit-1].position().String()
 				return false
@@ -282,7 +308,8 @@ func (s *Reader) List(ctx context.Context, account string, scope workspace.Scope
 		}); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, droppedSQL, ws, retention.Seconds(), q.MachineID, optionalTime(q.Since), optionalTime(q.Until)).Scan(&out.Dropped)
+		limited, machines, theirs := limits(own)
+		return tx.QueryRow(ctx, droppedSQL, ws, retention.Seconds(), q.MachineID, optionalTime(q.Since), optionalTime(q.Until), limited, machines, theirs).Scan(&out.Dropped)
 	})
 	return out, err
 }

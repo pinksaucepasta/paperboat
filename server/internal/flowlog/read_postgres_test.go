@@ -124,8 +124,8 @@ func keys(p Page) []string {
 	return out
 }
 
-// Readers are the activity log's: personal owner, team owner/admin/auditor; member and billing are refused,
-// and a non-member is refused the team.
+// Readers of everything are the activity log's: personal owner, team owner/admin/auditor. A non-member is refused the
+// team; what a member and a billing admin read is TestPostgresFlowsOwnOnly's.
 func TestPostgresFlowsReadAuthorization(t *testing.T) {
 	f := newReadFixture(t)
 	f.add(flow{key: "team", ws: "team:" + f.team, machine: f.teamMachine, src: f.member, outcome: "allowed", started: time.Hour, seen: time.Minute},
@@ -138,16 +138,64 @@ func TestPostgresFlowsReadAuthorization(t *testing.T) {
 			t.Fatalf("%s: team flows = %v, %v", u, keys(p), err)
 		}
 	}
-	for _, u := range []string{f.member, f.billing, f.outsider} {
-		if _, err := r.List(ctx, u, f.teamScope(), Query{}); !errors.Is(err, workspace.ErrForbidden) {
-			t.Fatalf("%s read the team's flows: %v", u, err)
-		}
+	if _, err := r.List(ctx, f.outsider, f.teamScope(), Query{}); !errors.Is(err, workspace.ErrForbidden) {
+		t.Fatalf("an outsider read the team's flows: %v", err)
 	}
 	if p, err := r.List(ctx, f.owner, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Flows) != 1 || p.Flows[0].Destination.MachineID != f.ownerMachine {
 		t.Fatalf("personal owner flows = %v, %v", keys(p), err)
 	}
 	if p, err := r.List(ctx, f.outsider, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Flows) != 0 {
 		t.Fatalf("another account's personal flows leaked: %v, %v", keys(p), err)
+	}
+}
+
+// A member and a billing admin read the flows they made and those to machines they own, since each is theirs: in the
+// list, its filters, the dropped count and the export. A filter on anything else answers as if it did not exist.
+func TestPostgresFlowsOwnOnly(t *testing.T) {
+	f := newReadFixture(t)
+	for _, u := range []string{f.member, f.billing} {
+		mine := "fl_mine_" + u
+		f.exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owned_since) VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',true,1,now()-interval '3 hours')`, mine, u)
+		f.exec(`DELETE FROM flow_events WHERE workspace_id=$1`, "team:"+f.team)
+		f.exec(`DELETE FROM flow_ingest_hours WHERE workspace_id=$1`, "team:"+f.team)
+		ws := "team:" + f.team
+		f.add(flow{key: u + "did", ws: ws, machine: f.teamMachine, src: u, consumer: "exec", outcome: "allowed", started: time.Hour, seen: time.Minute},
+			flow{key: u + "mine", ws: ws, machine: mine, src: f.admin, consumer: "ssh", outcome: "allowed", started: 2 * time.Hour, seen: time.Minute},
+			flow{key: u + "teams", ws: ws, machine: mine, src: f.admin, consumer: "ssh", outcome: "allowed", started: 4 * time.Hour, seen: time.Minute},
+			flow{key: u + "other", ws: ws, machine: f.teamMachine, src: f.admin, outcome: "allowed", started: time.Hour, seen: time.Minute},
+			flow{key: u + "nobody", ws: ws, machine: f.teamMachine, outcome: "denied", started: time.Hour, seen: time.Hour})
+		f.exec(`INSERT INTO flow_ingest_hours(machine_id,workspace_id,hour,rows,dropped) VALUES($1,$3,date_trunc('hour',now()),1,3),($2,$3,date_trunc('hour',now()),1,50),($1,$3,date_trunc('hour',now())-interval '5 hours',1,700)`, mine, f.teamMachine, ws)
+		r, ctx := f.reader(), t.Context()
+		did, onMine := f.teamMachine+"/exec/allowed", mine+"/ssh/allowed"
+		for name, c := range map[string]struct {
+			q       Query
+			want    []string
+			dropped int64
+		}{
+			"all":             {Query{}, []string{did, onMine}, 3},
+			"themselves":      {Query{SrcAccountID: u}, []string{did}, 3},
+			"another person":  {Query{SrcAccountID: f.owner}, nil, 3},
+			"their machine":   {Query{MachineID: mine}, []string{onMine}, 3},
+			"a team machine":  {Query{MachineID: f.teamMachine}, []string{did}, 0},
+			"foreign machine": {Query{MachineID: f.otherMachine}, nil, 0},
+			"denied":          {Query{Outcome: "denied"}, nil, 3},
+		} {
+			if p, err := r.List(ctx, u, f.teamScope(), c.q); err != nil || !slices.Equal(keys(p), c.want) || p.Dropped != c.dropped {
+				t.Errorf("%s, %s: %v, %d dropped, %v; want %v, %d", u, name, keys(p), p.Dropped, err, c.want, c.dropped)
+			}
+		}
+		var out strings.Builder
+		if err := r.Export(ctx, u, f.teamScope(), Query{}, "csv", &out); err != nil || strings.Count(out.String(), "\n") != 3 {
+			t.Errorf("%s export: %v\n%s", u, err, out.String())
+		}
+		if p, err := r.List(ctx, f.auditor, f.teamScope(), Query{}); err != nil || len(p.Flows) != 5 || p.Dropped != 753 {
+			t.Errorf("the auditor reads %d flows, %d dropped, %v; want 5 and 753", len(p.Flows), p.Dropped, err)
+		}
+		// Moved into the team, the machine is the team's.
+		f.exec(`UPDATE user_machines SET owner_team_id=$2 WHERE id=$1`, mine, f.team)
+		if p, err := r.List(ctx, u, f.teamScope(), Query{}); err != nil || !slices.Equal(keys(p), []string{did}) || p.Dropped != 0 {
+			t.Errorf("%s still reads the team's machine: %v, %d dropped, %v", u, keys(p), p.Dropped, err)
+		}
 	}
 }
 
@@ -298,10 +346,10 @@ func TestPostgresFlowsExport(t *testing.T) {
 	if err := NewReader(f.store, config.Default().Business).Export(ctx, f.owner, workspace.Scope{ID: "personal"}, Query{}, "csv", &out); !errors.Is(err, ErrPlanRequired) || out.Len() != 0 {
 		t.Fatalf("personal export with flow logs off = %v (%d bytes)", err, out.Len())
 	}
-	if err := r.Export(ctx, f.member, f.teamScope(), Query{}, "csv", &out); !errors.Is(err, workspace.ErrForbidden) || out.Len() != 0 {
-		t.Fatalf("member export = %v", err)
+	if err := r.Export(ctx, f.outsider, f.teamScope(), Query{}, "csv", &out); !errors.Is(err, workspace.ErrForbidden) || out.Len() != 0 {
+		t.Fatalf("outsider export = %v", err)
 	}
-	if n := f.exportEvents(f.member); n != 0 {
+	if n := f.exportEvents(f.outsider); n != 0 {
 		t.Fatalf("a refused export wrote %d flow_log.exported events", n)
 	}
 	if err := r.Export(ctx, f.auditor, f.teamScope(), Query{}, "csv", &out); err != nil {

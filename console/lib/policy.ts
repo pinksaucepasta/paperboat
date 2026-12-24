@@ -236,7 +236,7 @@ export const apiTokensQuery = (workspace: string, state: "active" | "ended", q =
 
 export function createApiToken(
   workspace: string,
-  fields: { name: string; expires_in_days: number; scope?: ScopeEntry[] },
+  fields: { name: string; expires_in_days: number; scope?: ScopeEntry[]; permissions?: Schemas["ApiTokenPermissions"] },
 ) {
   return call<Data<"/v1/workspaces/{ws}/api-tokens", "post">>("Creating the token", `${ws(workspace)}/api-tokens`, {
     method: "POST",
@@ -313,12 +313,8 @@ export type PolicyRule = {
   note?: string
 }
 
-export type DefaultAccess = Record<"previews" | "tunnels", "public" | "private" | "team">
-
 export type PolicyFile = {
   allow_private_access?: boolean
-  /** Who can open a new preview or tunnel when nobody chooses; what is unset is public. */
-  default_access?: Partial<DefaultAccess>
   /** Whom a recording may be shared with by link; unset is anyone. */
   recording_sharing?: "anyone" | "emails" | "off"
   groups?: Record<string, string[]>
@@ -367,55 +363,23 @@ export function parsePolicy(text: string): PolicyFile | undefined {
   }
 }
 
-/** Where the file's top-level object and its `key` value start and end, skipping comments and strings. */
-function topLevel(text: string, key: string) {
-  let depth = 0
-  let object = -1
-  let value: [number, number] | undefined
-  let start = -1
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (c === '"') {
-      const from = i
-      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++
-      if (depth === 1 && start < 0 && text.slice(from + 1, i) === key) start = from
-    } else if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++
-    } else if (c === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2)
-      i = end < 0 ? text.length : end + 1
-    } else if (c === "{" || c === "[") {
-      if (depth++ === 0) object = i
-    } else if (c === "}" || c === "]") {
-      if (--depth === 1 && start >= 0 && !value) value = [start, i + 1]
-    }
-  }
-  return { object, value }
+/** A policy's `user:<e-mail>` as the person's name: their e-mail when they have none, and beside it when two share the name. */
+export function personName({ user_names }: Pick<Policy["names"], "user_names">, user: string) {
+  const email = user.replace(/^user:/, "")
+  const name = user_names[email]
+  if (!name) return email
+  return Object.values(user_names).filter((other) => other === name).length > 1 ? `${name} (${email})` : name
 }
 
-/**
- * The file with this default access for new links, leaving the rest of its text and comments alone. Undefined when the
- * file does not parse, or would not say so afterwards.
- */
-export function setDefaultAccess(text: string, kind: keyof DefaultAccess, mode: DefaultAccess[typeof kind]) {
-  const file = parsePolicy(text)
-  if (!file) return undefined
-  const next = { ...file.default_access, [kind]: mode }
-  const entry = `"default_access": { ${Object.entries(next)
-    .map(([name, value]) => `"${name}": "${value}"`)
-    .join(", ")} }`
-  const { object, value } = topLevel(text, "default_access")
-  const out = value
-    ? text.slice(0, value[0]) + entry + text.slice(value[1])
-    : `${text.slice(0, object + 1)}\n  ${entry}${Object.keys(file).length ? "," : "\n"}${text.slice(object + 1)}`
-  return JSON.stringify(parsePolicy(out)?.default_access) === JSON.stringify(next) ? out : undefined
-}
+/** Who made something (`user:<e-mail>`): "You" for your own, else their name. */
+export const madeBy = (user: string, name: string, me?: string) =>
+  user.replace(/^user:/, "").toLowerCase() === me?.toLowerCase() ? "You" : name || user.replace(/^user:/, "")
 
-/** " by <who>" for the policy's last save; empty when the server saved it. */
-export function savedBy(policy: Policy) {
+/** " by <who>" for the policy's last save; empty when the server saved it. A personal workspace has one person, so it names nobody. */
+export function savedBy(policy: Policy, me?: string) {
   if (!policy.updated_by) return ""
-  const who = policy.updated_by.replace(/^user:/, "")
-  return ` by ${who}${policy.updated_with_api_token ? ` with API token ${policy.updated_with_api_token}` : ""}${policy.updated_with_recipe ? ` with recipe ${policy.updated_with_recipe}` : ""}`
+  const who = madeBy(policy.updated_by, personName(policy.names, policy.updated_by), me).replace(/^You$/, "you")
+  return `${policy.workspace === "personal" ? "" : ` by ${who}`}${policy.updated_with_api_token ? ` with API token ${policy.updated_with_api_token}` : ""}${policy.updated_with_recipe ? ` with recipe ${policy.updated_with_recipe}` : ""}`
 }
 
 /** Shown wherever the signed-in member may look but not change the policy. */

@@ -2,6 +2,7 @@ import {
   consoleOrigin,
   controlPlaneFetch,
   cookieAttributes,
+  maintenancePage,
   redirectUri,
   relayCookies,
 } from "@/lib/server/control-plane"
@@ -10,14 +11,17 @@ import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { connection } from "next/server"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 import { traceFrom } from "@/lib/error-reference"
+import { maintenanceFrom } from "@/lib/maintenance"
 
 export async function GET(request: Request): Promise<Response> {
   // Every sign-in needs a fresh WorkOS state; never prerender this redirect.
   await connection()
   const clientId = process.env.WORKOS_CLIENT_ID
   if (!clientId) return failed()
+  const returnTo = safeReturnPath(new URL(request.url).searchParams.get("return_to"))
   try {
     const stateResponse = await controlPlaneFetch("/v1/auth/workos/state", { headers: consoleClientIpHeaders(request.headers) })
+    if (await maintenanceFrom(stateResponse)) return maintenancePage(returnTo)
     const body = stateResponse.ok ? ((await stateResponse.json()) as { data?: { state?: string } }) : undefined
     const state = body?.data?.state
     if (!state) {
@@ -39,7 +43,6 @@ export async function GET(request: Request): Promise<Response> {
 
     const response = new Response(null, { status: 302, headers: { location: authorize.toString() } })
     relayCookies(stateResponse, response)
-    const returnTo = safeReturnPath(new URL(request.url).searchParams.get("return_to"))
     // No return_to keeps a pb-return set by sign-out (account switch); the callback clears it after use.
     if (returnTo) response.headers.append("set-cookie", `pb-return=${encodeURIComponent(returnTo)}; ${cookieAttributes("/auth", 600)}`)
     response.headers.set("cache-control", "no-store")

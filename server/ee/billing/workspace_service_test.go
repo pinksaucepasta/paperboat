@@ -202,7 +202,7 @@ func TestWorkspaceServicePersonalCheckoutReplayScopeAndWebhook(t *testing.T) {
 	code := "personal-pro-" + suffix
 	price := "price_" + suffix
 	insertUser(t, store, user, "workspace-"+suffix+"@example.com")
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active) VALUES($1,$2,'stripe',$3,$4,'personal_subscription',$5,true)`, "bp_"+suffix, code, "prod_"+suffix, price, `{"display_name":"Paperboat Pro","allowance_bytes":4096}`); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active) VALUES($1,$2,'stripe',$3,$4,'personal_subscription',$5,true)`, "bp_"+suffix, code, "prod_"+suffix, price, `{"display_name":"Paperboat Pro"}`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

@@ -3,7 +3,7 @@
   "info": {
     "title": "Paperboat Server API",
     "version": "0.11.0",
-    "description": "Production control-plane HTTP API for Paperboat dashboard and CLI clients."
+    "description": "Production control-plane HTTP API for Paperboat dashboard and CLI clients. While the server is in maintenance, almost every path answers 503 with the code maintenance (the Maintenance response)."
   },
   "servers": [
     {
@@ -347,7 +347,6 @@
         "additionalProperties": false,
         "required": [
           "key",
-          "manual_start",
           "viewers",
           "can_create"
         ],
@@ -362,13 +361,6 @@
               }
             ],
             "description": "The current generation; null until an admin sets the key up."
-          },
-          "manual_start": {
-            "type": "string",
-            "enum": [
-              "anyone",
-              "admins"
-            ]
           },
           "viewers": {
             "type": "array",
@@ -446,23 +438,6 @@
             "const": true
           }
         }
-      },
-      "RecordingSettings": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "manual_start"
-        ],
-        "properties": {
-          "manual_start": {
-            "type": "string",
-            "enum": [
-              "anyone",
-              "admins"
-            ]
-          }
-        },
-        "description": "Who may start a recording by hand."
       },
       "Recording": {
         "type": "object",
@@ -3270,8 +3245,7 @@
           "preview_base_domain",
           "tunnel_base_domain",
           "runtime_base_domain",
-          "features",
-          "mail_enabled"
+          "features"
         ],
         "properties": {
           "version": {
@@ -3327,6 +3301,15 @@
             "type": "string",
             "format": "uri"
           },
+          "installer_server_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The address an install line gives the installer as PB_SERVER; absent on the server pb is built for."
+          },
+          "installer_version": {
+            "type": "string",
+            "description": "The release an install line gives the installer as PB_VERSION; absent when the installer takes the newest."
+          },
           "console_url": {
             "type": "string",
             "format": "uri"
@@ -3355,10 +3338,6 @@
           "runtime_base_domain": {
             "type": "string",
             "format": "hostname"
-          },
-          "mail_enabled": {
-            "type": "boolean",
-            "description": "False when this server has no mail server: it sends no invitation, notice or receipt by email, and clients offer another way."
           }
         }
       },
@@ -7069,9 +7048,6 @@
                 "adopted_team_id": {
                   "type": "string"
                 },
-                "adopted_default_version": {
-                  "type": "integer"
-                },
                 "source": {
                   "type": "string",
                   "description": "Who chose the repository: machine (the owner, for this machine), tag_rule (a policy config_sync rule), recipe (the machine's recipe [config]) or team_default (the adopted team default). Absent without an assignment.",
@@ -7079,7 +7055,7 @@
                     "machine",
                     "tag_rule",
                     "recipe",
-                    "team_default"
+                    "team"
                   ]
                 },
                 "consent_state": {
@@ -7580,7 +7556,8 @@
           },
           "error_code": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "description": "Why a failed or undone update failed, or what a waiting (deferred) one waits for: waiting_ssh, waiting_tunnel, waiting_transfer, automatic_off, below_minimum, version_withdrawn or version_unknown. None: it waits for the computer's nightly window."
           },
           "observed_at": {
             "type": "string",
@@ -10228,7 +10205,6 @@
               "transfer",
               "delete",
               "rename",
-              "machine_approval",
               "private_access",
               "env_names"
             ]
@@ -10246,10 +10222,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
-          },
-          "approve_new_machines": {
-            "type": "boolean",
-            "description": "With action machine_approval: whether machines members add need an owner or admin to accept them."
           },
           "allow_private_access": {
             "type": "boolean",
@@ -11500,12 +11472,10 @@
             ],
             "properties": {
               "allowance_bytes": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
+                "type": "integer",
                 "minimum": 0,
-                "description": "Traffic included each month, per seat for a team. Null when the catalog names none."
+                "description": "Traffic included each month, per seat for a team.",
+                "format": "int64"
               },
               "relay_mbit": {
                 "type": "number",
@@ -13248,66 +13218,6 @@
           }
         }
       },
-      "AdminBillingProductInput": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "provider_price_id": {
-            "type": "string"
-          },
-          "catalog_type": {
-            "type": "string",
-            "enum": [
-              "personal_subscription",
-              "team_subscription",
-              "top_up",
-              "team_addon"
-            ]
-          },
-          "active": {
-            "type": "boolean"
-          },
-          "allowance_bytes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "format": "int64"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "bytes_amount": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "format": "int64"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Top-up products only: the bytes one unit adds (must equal the fixed top-up unit)."
-          }
-        },
-        "required": [
-          "version",
-          "display_name",
-          "provider_price_id",
-          "catalog_type",
-          "active",
-          "allowance_bytes"
-        ]
-      },
       "AdminBillingProduct": {
         "type": "object",
         "additionalProperties": false,
@@ -13343,17 +13253,6 @@
               "one_time"
             ]
           },
-          "allowance_bytes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "format": "int64"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "active": {
             "type": "boolean"
           },
@@ -13385,7 +13284,6 @@
           "unit_amount",
           "currency",
           "interval",
-          "allowance_bytes",
           "active",
           "version",
           "price_verified",
@@ -13413,31 +13311,6 @@
         "required": [
           "products",
           "total"
-        ]
-      },
-      "AdminBillingOperatorPolicy": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "personal_allowance_bytes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "format": "int64"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revision": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "required": [
-          "personal_allowance_bytes",
-          "revision"
         ]
       },
       "AbuseReportInput": {
@@ -14242,20 +14115,6 @@
           },
           "scope": {
             "$ref": "#/components/schemas/SelfhostScope"
-          },
-          "expect_region": {
-            "type": "string",
-            "maxLength": 63,
-            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-            "description": "Refuse a machine that was not installed for this region (pbh install --region). Checked before anything is reserved; 400 invalid_request names the region the machine reports. On a retry the stored region must equal it too."
-          },
-          "expect_capability": {
-            "type": "string",
-            "enum": [
-              "relay",
-              "tunnel"
-            ],
-            "description": "Refuse a machine that was not installed as this role (relay, or tunnel for an edge). When either expectation is given the machine must advertise exactly one component and it must match; a machine running both roles is refused with 400 invalid_request."
           }
         }
       },
@@ -14303,6 +14162,11 @@
             "minLength": 1,
             "maxLength": 48,
             "description": "Display name, 1 to 48 printable characters (surrounding spaces are trimmed). Unique within the scope without regard to case, counting each region without a stored name under its slug."
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$",
+            "description": "The region's id: a DNS label, unique in the scope and not one of Paperboat's regions. It is part of the addresses of TCP and UDP tunnels (<id>.<domain>:<port>) and never changes. Derived from the name when left out."
           },
           "scope": {
             "$ref": "#/components/schemas/SelfhostScope"
@@ -15222,6 +15086,11 @@
             "maxLength": 256,
             "description": "Public nonsecret support reason, bounded to 256 UTF-8 bytes."
           },
+          "server_version": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The version of pb this server names: its own. Absent when the server is no release."
+          },
           "enforce_at": {
             "type": "string",
             "format": "date-time"
@@ -15312,9 +15181,9 @@
             "type": "integer",
             "description": "Machines whose live config assignment pulls from or pushes to this repository (listed repositories)."
           },
-          "team_default": {
-            "type": "boolean",
-            "description": "In a team workspace, whether this repository is the team's config default."
+          "team_id": {
+            "type": "string",
+            "description": "The team whose GitHub connection reads this repository; absent for the owner's own."
           }
         },
         "required": [
@@ -16203,6 +16072,10 @@
             "type": "string",
             "format": "email"
           },
+          "created_by_name": {
+            "type": "string",
+            "description": "What they are called; empty when they gave no name."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -16238,6 +16111,7 @@
           "email",
           "display_name",
           "created_by_email",
+          "created_by_name",
           "created_at",
           "last_sent_at",
           "delivery_state"
@@ -18478,6 +18352,13 @@
               "type": "string"
             }
           },
+          "user_names": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What each of users is called, by email; who has no name is left out."
+          },
           "machines": {
             "type": "array",
             "items": {
@@ -18511,6 +18392,7 @@
         },
         "required": [
           "users",
+          "user_names",
           "machines",
           "previews",
           "tunnels",
@@ -19030,6 +18912,10 @@
           "created_by": {
             "type": "string"
           },
+          "created_by_name": {
+            "type": "string",
+            "description": "What they are called; empty when they gave no name."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -19077,6 +18963,7 @@
           "source",
           "recipe",
           "created_by",
+          "created_by_name",
           "created_at",
           "updated_at",
           "expires_at",
@@ -19246,82 +19133,6 @@
           "external_id",
           "display_name",
           "default_branch"
-        ]
-      },
-      "ConfigTeamDefault": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "team_id": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "external_repository_id": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "branch": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "team_id",
-          "provider",
-          "external_repository_id",
-          "display_name",
-          "branch",
-          "version"
-        ]
-      },
-      "ConfigTeamDefaultAdoption": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "team_id": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "external_repository_id": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "branch": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer"
-          },
-          "repository_id": {
-            "type": "string"
-          },
-          "adopted_version": {
-            "type": "integer"
-          },
-          "update_pending": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "team_id",
-          "provider",
-          "external_repository_id",
-          "display_name",
-          "branch",
-          "version",
-          "repository_id",
-          "adopted_version",
-          "update_pending"
         ]
       },
       "GitHubStatus": {
@@ -19798,6 +19609,10 @@
           "created_by": {
             "type": "string"
           },
+          "created_by_name": {
+            "type": "string",
+            "description": "What they are called; empty when they gave no name."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -19819,6 +19634,9 @@
             "items": {
               "$ref": "#/components/schemas/ApiTokenScopeEntry"
             }
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/ApiTokenPermissions"
           }
         },
         "required": [
@@ -19826,9 +19644,11 @@
           "name",
           "workspace",
           "created_by",
+          "created_by_name",
           "created_at",
           "expires_at"
-        ]
+        ],
+        "description": "A token with neither scope nor permissions may do what its person may, except buying, sign-in settings, making tokens, and deleting, leaving or giving away a team."
       },
       "EnvVaultWrap": {
         "type": "object",
@@ -19987,7 +19807,9 @@
         "additionalProperties": false,
         "required": [
           "matched",
-          "state"
+          "state",
+          "allow_other_repository",
+          "read_only"
         ],
         "properties": {
           "matched": {
@@ -20010,7 +19832,7 @@
           },
           "repository_id": {
             "type": "string",
-            "description": "The owner's connected repository with this URL and branch."
+            "description": "The repository the team connected at this address, or the owner's connected repository with this URL and branch."
           },
           "state": {
             "type": "string",
@@ -20020,6 +19842,14 @@
               "connect_on_apply"
             ],
             "description": "connect_on_apply: pb config sync apply connects the repository for the owner."
+          },
+          "allow_other_repository": {
+            "type": "boolean",
+            "description": "False: the server refuses another repository for this machine."
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "The team's GitHub connection reads the repository; nothing is written to it."
           }
         }
       },
@@ -20204,13 +20034,23 @@
             "items": {
               "type": "string",
               "enum": [
+                "analytics",
+                "audit_streams",
                 "billing",
-                "status_page",
+                "config_sync",
+                "error_tracker",
+                "mail",
+                "own_accounts",
+                "personal_bucket",
                 "releases",
-                "error_tracker"
+                "server_nodes",
+                "server_storage",
+                "status_page",
+                "team_scim",
+                "team_sso"
               ]
             },
-            "description": "The parts of the panel this server has something for: plans to sell, a status page, releases it publishes, an error tracker. The panel leaves out the others."
+            "description": "The optional things this server has, the same list as in GET /v1/client-configuration. The panel leaves out the parts for the others."
           }
         }
       },
@@ -21617,7 +21457,7 @@
           "audience_value": {
             "type": "string",
             "maxLength": 128,
-            "description": "A plan code (or free), a team ID or a user ID; empty for all and paid."
+            "description": "free, pro or team, a team ID or a user ID; empty for all and paid."
           },
           "dry_run": {
             "type": "boolean"
@@ -21804,7 +21644,7 @@
           "audience_value": {
             "type": "string",
             "maxLength": 128,
-            "description": "A plan code (or free), a team id or a user id; empty for all."
+            "description": "free, pro or team, a team id or a user id; empty for all."
           },
           "starts_at": {
             "type": "string",
@@ -22307,6 +22147,10 @@
           "installer_url": {
             "type": "string",
             "format": "uri"
+          },
+          "version": {
+            "type": "string",
+            "description": "The pbh release an install line gives the installer as PB_VERSION; absent when it takes the newest."
           },
           "node_domain": {
             "type": "string",
@@ -23733,7 +23577,8 @@
               "server",
               "region",
               "console",
-              "admin"
+              "admin",
+              "machine"
             ]
           },
           "region": {
@@ -25051,6 +24896,668 @@
             "description": "Their last payment failed."
           }
         }
+      },
+      "AdminPlanLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "traffic_bytes",
+          "machines",
+          "publications",
+          "browser_terminals",
+          "raw_tunnels",
+          "viewers_per_shared_terminal",
+          "relay_mbit",
+          "slow_mbit"
+        ],
+        "properties": {
+          "traffic_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Public traffic a month; for Team, for each seat."
+          },
+          "machines": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "publications": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Tunnels running at once."
+          },
+          "browser_terminals": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "raw_tunnels": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Tunnels with public TCP or UDP; for Team, for each seat."
+          },
+          "viewers_per_shared_terminal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "relay_mbit": {
+            "type": "number",
+            "description": "One account's speed through our relays."
+          },
+          "slow_mbit": {
+            "type": "number",
+            "description": "The speed once the traffic is used up."
+          }
+        }
+      },
+      "AdminPlanInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "limits",
+          "price_month",
+          "price_year",
+          "revision"
+        ],
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/AdminPlanLimits"
+          },
+          "price_month": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "US cents, for new customers; null on Free and before Stripe has a price."
+          },
+          "price_year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "US cents, for new customers; null on Free and before Stripe has a price."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminPlan": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "plan",
+          "limits",
+          "price_month",
+          "price_year",
+          "revision"
+        ],
+        "properties": {
+          "plan": {
+            "type": "string",
+            "enum": [
+              "free",
+              "pro",
+              "team"
+            ]
+          },
+          "limits": {
+            "$ref": "#/components/schemas/AdminPlanLimits"
+          },
+          "price_month": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "US cents, for new customers; null on Free and before Stripe has a price."
+          },
+          "price_year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "US cents, for new customers; null on Free and before Stripe has a price."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ApiTokenPermissions": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "What a limited token may do by area. change includes read; an area left out is closed. The token's person must have the right too, at each request.",
+        "properties": {
+          "machines": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "tunnels": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "recipes": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "config_sync": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "env": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "access_policy": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "members": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "logs": {
+            "type": "string",
+            "enum": [
+              "read"
+            ]
+          },
+          "regions_domains": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          }
+        }
+      },
+      "TeamConfigRepository": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository_id",
+          "display_name",
+          "url",
+          "default_branch",
+          "connected_at",
+          "state",
+          "machine_count"
+        ],
+        "properties": {
+          "repository_id": {
+            "type": "string",
+            "description": "GitHub's id of the repository."
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The address a config_sync rule names it by."
+          },
+          "default_branch": {
+            "type": "string"
+          },
+          "connected_by": {
+            "type": "string",
+            "description": "The name of the person who connected it."
+          },
+          "connected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "ended"
+            ],
+            "description": "ended: GitHub no longer gives Paperboat access; connecting it again repairs it."
+          },
+          "machine_count": {
+            "type": "integer"
+          }
+        }
+      },
+      "SelfhostServerRole": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on",
+          "ready"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "What the owner chose."
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A role that was turned off keeps running until then, while its work moves to other servers."
+          }
+        }
+      },
+      "SelfhostServerPort": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "protocol",
+          "ports",
+          "use"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "tcp",
+              "udp"
+            ]
+          },
+          "ports": {
+            "type": "string",
+            "description": "A port or a low-high range.",
+            "pattern": "^[0-9]+(-[0-9]+)?$"
+          },
+          "use": {
+            "type": "string",
+            "enum": [
+              "pairing",
+              "https",
+              "http3",
+              "http",
+              "carrier",
+              "tcp_tunnels",
+              "udp_tunnels",
+              "relay",
+              "relay_address",
+              "relay_web"
+            ]
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "The server works without it."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "description": "What the last check from outside saw; absent while nobody looked."
+          }
+        }
+      },
+      "SelfhostServerPorts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rules",
+          "checking"
+        ],
+        "properties": {
+          "rules": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/components/schemas/SelfhostServerPort"
+            }
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checking": {
+            "type": "boolean",
+            "description": "pbh has not done its part of the check yet."
+          },
+          "firewall": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "The server's own firewall, when it lacks pbh's rules; absent: closed ports are closed in front of the server, at the cloud provider."
+          }
+        }
+      },
+      "SelfhostServer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "server_id",
+          "id",
+          "name",
+          "region",
+          "address",
+          "created_at",
+          "paired",
+          "tunnels",
+          "relay",
+          "ports"
+        ],
+        "properties": {
+          "server_id": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Never changes."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$",
+            "description": "The ID its owner typed; unique in the workspace, can change at any time."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 63
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paired": {
+            "type": "boolean",
+            "description": "false when adding it stopped half way."
+          },
+          "tunnels": {
+            "$ref": "#/components/schemas/SelfhostServerRole"
+          },
+          "relay": {
+            "$ref": "#/components/schemas/SelfhostServerRole"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string"
+          },
+          "update_available": {
+            "type": "string"
+          },
+          "update_required": {
+            "type": "string"
+          },
+          "update": {
+            "$ref": "#/components/schemas/SelfhostUpdateStatus"
+          },
+          "ports": {
+            "$ref": "#/components/schemas/SelfhostServerPorts"
+          }
+        }
+      },
+      "SelfhostServerChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "tunnels": {
+            "type": "boolean"
+          },
+          "relay": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SelfhostJoin": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "join_id",
+          "expires_at"
+        ],
+        "properties": {
+          "join_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "server_id": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The server, once it is added."
+          },
+          "failure": {
+            "type": "string",
+            "maxLength": 400,
+            "description": "Why the last try failed; pbh keeps trying while it can."
+          },
+          "command": {
+            "type": "string",
+            "description": "The install line. Only in the answer that creates it."
+          }
+        }
+      },
+      "SelfhostJoinCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "region",
+          "id",
+          "name"
+        ],
+        "properties": {
+          "region": {
+            "type": "string",
+            "maxLength": 63
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        }
+      },
+      "SelfhostServerRun": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tunnels",
+          "relay",
+          "check_ports"
+        ],
+        "properties": {
+          "tunnels": {
+            "type": "boolean"
+          },
+          "relay": {
+            "type": "boolean"
+          },
+          "check_ports": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MaintenanceDetails": {
+        "type": "object",
+        "description": "The details of a request refused with the code maintenance.",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "What the operator wrote, one line."
+          },
+          "expected_end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MaintenanceError": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/APIError"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "const": "maintenance"
+                  },
+                  "details": {
+                    "$ref": "#/components/schemas/MaintenanceDetails"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "MaintenanceStatus": {
+        "type": "object",
+        "required": [
+          "on",
+          "text",
+          "servers",
+          "servers_on",
+          "servers_on_by_file"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Whether the switch every server follows is on."
+          },
+          "text": {
+            "type": "string"
+          },
+          "expected_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the operator expects it to be over. Only shown: maintenance never ends by itself."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string",
+            "description": "The operator's email address, or the machine whose command switched it on."
+          },
+          "servers": {
+            "type": "integer",
+            "description": "Servers that answer now."
+          },
+          "servers_on": {
+            "type": "integer",
+            "description": "Of those, how many refuse requests."
+          },
+          "servers_on_by_file": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Servers that are in maintenance by a file on their own machine. Only `paperboat-server maintenance off` there ends that."
+          }
+        }
+      },
+      "MaintenanceInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "expected_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the operator expects it to be over. Only shown: maintenance never ends by itself."
+          }
+        }
       }
     },
     "responses": {
@@ -25060,6 +25567,26 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "Maintenance": {
+        "description": "The server is in maintenance. Every path except the ones for operators, health, node updates and signed releases may answer this, before it looks at the caller. It says nothing about the caller's account, session or machine.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before a program asks again, different for each request.",
+            "schema": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 180
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MaintenanceError"
             }
           }
         }
@@ -26237,126 +26764,6 @@
         }
       }
     },
-    "/v1/teams/{team_id}/recording-settings": {
-      "put": {
-        "operationId": "team_recording_settings",
-        "summary": "Set team recording settings",
-        "description": "Owner or admin. Machines receive the change through their recording policy.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "team_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordingSettings"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The stored settings.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/RecordingSettings"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "validation_failed: the body does not match the schema; invalid_request: a value is out of bounds.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "unauthenticated.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "recording_forbidden: the team's policy does not allow this; team_sso_required: sign in through the team's SSO.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "recording_not_found: the recording or team is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "recordings_unavailable: retry.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/recordings/{recording_id}/name": {
       "put": {
         "operationId": "recording_rename",
@@ -27381,63 +27788,6 @@
       }
     },
     "/v1/selfhost/installations/{installationID}": {
-      "delete": {
-        "operationId": "delete_v1_selfhost_installations_installation_id",
-        "summary": "Retire an owned personal or team installation",
-        "security": [
-          {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Operation completed in a data envelope."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "410": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Retires node/runtime authorization; requires owner/admin for a team. Does not stop the external process."
-      },
       "get": {
         "operationId": "get_v1_selfhost_installation_id",
         "summary": "Read one currently authorized active installation",
@@ -30196,221 +30546,6 @@
         ]
       }
     },
-    "/v1/teams/{team_id}/config-default": {
-      "get": {
-        "summary": "Read a team default pull repository",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ConfigTeamDefault"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "get_v1_teams_team_id_config_default"
-      },
-      "put": {
-        "summary": "Set a team default pull repository",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ConfigTeamDefault"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "put_v1_teams_team_id_config_default"
-      },
-      "delete": {
-        "summary": "Delete a team default pull repository",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Team configuration default deleted."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "delete_v1_teams_team_id_config_default"
-      }
-    },
-    "/v1/config-sync/team-default-adoption": {
-      "get": {
-        "summary": "Read the authenticated account's adopted team default",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ConfigTeamDefaultAdoption"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "get_v1_config_sync_team_default_adoption",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ]
-      },
-      "put": {
-        "summary": "Explicitly adopt one team default using personal provider access",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ConfigTeamDefaultAdoption"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "put_v1_config_sync_team_default_adoption",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ]
-      },
-      "delete": {
-        "summary": "Unadopt the current team default without changing personal targets",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Team default unadopted."
-          }
-        },
-        "operationId": "delete_v1_config_sync_team_default_adoption",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ]
-      }
-    },
     "/v1/machines/{machine_id}/config-assignment/warning": {
       "get": {
         "summary": "Read the current server-authoritative machine config warning",
@@ -31557,7 +31692,7 @@
       },
       "put": {
         "summary": "Choose a workspace's primary and backup region",
-        "description": "Pass kind managed with two region ids from GET /v1/edges, or kind self_hosted with two regions of your own servers (the region you named when enrolling them). The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of the two regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 previews_running (details.count, and details.items: the first 50 running things as {kind: preview|tunnel, id, name}) while the workspace has running previews or tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.",
+        "description": "Pass kind managed with region ids from GET /v1/edges, or kind self_hosted with regions of your own servers. One region is enough; fallback_region is an optional second one, and both serve. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of these regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 previews_running (details.count, and details.items: the first 50 running things as {kind: preview|tunnel, id, name}) while the workspace has running previews or tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.",
         "security": [
           {
             "bearerAccess": []
@@ -31591,8 +31726,7 @@
                 "additionalProperties": false,
                 "required": [
                   "kind",
-                  "primary_region",
-                  "fallback_region"
+                  "primary_region"
                 ],
                 "properties": {
                   "kind": {
@@ -31608,7 +31742,8 @@
                   },
                   "fallback_region": {
                     "type": "string",
-                    "maxLength": 63
+                    "maxLength": 63,
+                    "description": "The backup region. Without one the workspace is served from primary_region alone; Paperboat adds a second of its own regions by itself while kind is managed."
                   }
                 }
               }
@@ -49483,329 +49618,6 @@
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
-    "/v1/admin/billing/products/{code}": {
-      "put": {
-        "operationId": "put_v1_admin_billing_products_code",
-        "summary": "Operator code",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Stale resource revision or conflicting idempotency request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/AdminBillingProduct"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "code",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminBillingProductInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/admin/config/billing": {
-      "get": {
-        "operationId": "get_v1_admin_config_billing",
-        "summary": "Operator billing",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/AdminBillingOperatorPolicy"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "billing",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      },
-      "put": {
-        "operationId": "put_v1_admin_config_billing",
-        "summary": "Operator billing",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Stale resource revision or conflicting idempotency request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/AdminBillingOperatorPolicy"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminBillingOperatorPolicy"
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/admin/ip-blocks": {
       "post": {
         "operationId": "post_v1_admin_ip_blocks",
@@ -55792,72 +55604,6 @@
         }
       }
     },
-    "/v1/selfhost/enrollments": {
-      "post": {
-        "operationId": "post_v1_selfhost_enrollments",
-        "summary": "Enroll installed capabilities into an authorized personal or team scope",
-        "security": [
-          {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Result in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SelfhostInventoryEnvelope"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "410": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Authorize scope before probing the exact address. The code pins the bootstrap certificate, then signed inspection and claim receipt establish enrollment. Team writes require current owner/admin authority. Global enrollment uses separate operator authentication.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SelfhostEnrollment"
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/selfhost/regions": {
       "get": {
         "operationId": "get_v1_selfhost_regions",
@@ -56010,7 +55756,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Derives the slug from the name (NFKD, non-ASCII dropped, lowercase, runs of anything but a-z0-9 become -, a leading letter guaranteed with the prefix r-, at most 40 characters; selfhost, Paperboat's region ids and the scope's existing slugs get -2, -3 ...). 409 region_exists names the region that already has the name (stored, or an implicit region under its slug). 429 selfhost_limit past 64 stored regions.",
+        "description": "Without an id, derives it from the name (NFKD, non-ASCII dropped, lowercase, runs of anything but a-z0-9 become -, a leading letter guaranteed with the prefix r-, at most 40 characters; selfhost, Paperboat's region ids and the scope's existing slugs get -2, -3 ...). 409 region_exists: the id is taken, or it names the region that already has the name (stored, or an implicit region under its slug). 429 selfhost_limit past 64 stored regions.",
         "requestBody": {
           "required": true,
           "content": {
@@ -56111,7 +55857,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Changes only the display name; the slug, the servers, pairs and pools are untouched. A region that has no stored name yet (it exists only as its servers' region string) is stored by its first rename. 404 region_not_found; 409 region_exists names the region that already has the name.",
+        "description": "Changes only the display name; the slug, the servers, pairs and pools are untouched. A region that has no stored name yet (it exists only as its servers' region string) is stored by its first rename. 404 region_not_found; 409 region_exists: the id is taken, or it names the region that already has the name.",
         "requestBody": {
           "required": true,
           "content": {
@@ -56196,221 +55942,6 @@
           }
         },
         "description": "Removes the stored region. 409 region_in_use (the message says what to do) while any server of the scope is enrolled in it (remove it, or drain and remove it, first) or a workspace's pair names it (switch the pair's regions first). Serialized with enrollment, so a server cannot join while the region is removed. 404 region_not_found."
-      }
-    },
-    "/v1/selfhost/installations/{installationID}/verify-ingress": {
-      "post": {
-        "operationId": "post_v1_selfhost_installations_installation_id_verify_ingress",
-        "summary": "Verify enrolled tunnel public ingress",
-        "security": [
-          {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Operation completed in a data envelope."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "410": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/selfhost/installations/{installationID}/drain": {
-      "post": {
-        "operationId": "post_v1_selfhost_installations_installation_id_drain",
-        "summary": "Drain one of your own servers",
-        "security": [
-          {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The installation in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SelfhostInstallation"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Stops new connections to the installation's node. With move=true its machines are also woken to re-attach now and existing connections end after 90 seconds; otherwise they finish within 10 minutes. Servers of the same region keep serving.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "move": {
-                    "type": "boolean"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/selfhost/installations/{installationID}/resume": {
-      "post": {
-        "operationId": "post_v1_selfhost_installations_installation_id_resume",
-        "summary": "Resume a drained server of your own",
-        "security": [
-          {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The installation in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SelfhostInstallation"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Returns a drained node to service; it becomes ready again on its next heartbeat.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false
-              }
-            }
-          }
-        }
       }
     },
     "/v1/selfhost/placements/{resourceKind}/{resourceID}": {
@@ -63412,7 +62943,28 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "{name, expires_in_days, scope?}"
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "expires_in_days": {
+                    "type": "integer"
+                  },
+                  "scope": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ApiTokenScopeEntry"
+                    },
+                    "description": "Machine actions the token may use, and where."
+                  },
+                  "permissions": {
+                    "$ref": "#/components/schemas/ApiTokenPermissions"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
               }
             }
           }
@@ -70770,73 +70322,6 @@
         }
       }
     },
-    "/v1/selfhost/installations/{installationID}/update": {
-      "post": {
-        "operationId": "post_v1_selfhost_installations_installation_id_update",
-        "summary": "Ask the node to update to the newest self-host release at its next check-in",
-        "security": [
-          {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The update request in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SelfhostUpdateStatus"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/admin/selfhost/installations/{installationID}/update": {
       "post": {
         "operationId": "admin_post_selfhost_installation_update",
@@ -70930,7 +70415,7 @@
     "/v1/selfhost/update/check": {
       "post": {
         "operationId": "selfhost_update_check",
-        "summary": "pbh check-in: report its release and learn a requested update",
+        "summary": "pbh check-in: report its release, learn a requested update and what to run",
         "security": [
           {
             "bearerSelfhostRuntime": []
@@ -70984,7 +70469,7 @@
         },
         "responses": {
           "200": {
-            "description": "The update request in a data envelope.",
+            "description": "The update request, and on a workspace's own server what to run, in a data envelope.",
             "content": {
               "application/json": {
                 "schema": {
@@ -70998,6 +70483,9 @@
                       "properties": {
                         "update": {
                           "$ref": "#/components/schemas/SelfhostUpdateStatus"
+                        },
+                        "run": {
+                          "$ref": "#/components/schemas/SelfhostServerRun"
                         }
                       }
                     }
@@ -75016,7 +74504,6 @@
       "get": {
         "operationId": "get_v1_admin_updates",
         "summary": "Read versions, the running update and its settings",
-        "x-planned": "lane 6",
         "security": [
           {
             "operatorCookie": []
@@ -75068,7 +74555,6 @@
       "post": {
         "operationId": "post_v1_admin_updates",
         "summary": "Update every machine",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running, update_not_ready, needs_short_stop.",
         "security": [
           {
@@ -75171,7 +74657,6 @@
       "put": {
         "operationId": "put_v1_admin_updates_settings",
         "summary": "Change when and in which order updates run",
-        "x-planned": "lane 6",
         "security": [
           {
             "operatorCookie": [],
@@ -75256,7 +74741,6 @@
       "post": {
         "operationId": "post_v1_admin_updates_check",
         "summary": "Check whether an update can start",
-        "x-planned": "lane 6",
         "security": [
           {
             "operatorCookie": [],
@@ -75327,11 +74811,10 @@
         }
       }
     },
-    "/v1/admin/updates/{run_id}/retry": {
+    "/v1/admin/updates/runs/{run_id}/retry": {
       "post": {
-        "operationId": "post_v1_admin_updates_run_id_retry",
+        "operationId": "post_v1_admin_updates_runs_run_id_retry",
         "summary": "Try the failed step again",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running.",
         "security": [
           {
@@ -75412,11 +74895,10 @@
         }
       }
     },
-    "/v1/admin/updates/{run_id}/continue": {
+    "/v1/admin/updates/runs/{run_id}/continue": {
       "post": {
-        "operationId": "post_v1_admin_updates_run_id_continue",
+        "operationId": "post_v1_admin_updates_runs_run_id_continue",
         "summary": "Go on with the other regions",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running.",
         "security": [
           {
@@ -75501,7 +74983,6 @@
       "post": {
         "operationId": "post_v1_admin_updates_regions_region",
         "summary": "Bring one region to the server's version",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running.",
         "security": [
           {
@@ -75586,7 +75067,6 @@
       "post": {
         "operationId": "post_v1_selfhost_servers_serverid_share_code",
         "summary": "Make a code that lets another account use your node",
-        "x-planned": "lane 6",
         "description": "One use, 15 minutes.",
         "security": [
           {
@@ -75667,7 +75147,6 @@
       "get": {
         "operationId": "get_v1_selfhost_servers_serverid_accounts",
         "summary": "Who else uses your node",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": []
@@ -75755,7 +75234,6 @@
       "delete": {
         "operationId": "delete_v1_selfhost_servers_serverid_accounts_account_ref",
         "summary": "End another account's use of your node",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": [],
@@ -75814,7 +75292,6 @@
       "post": {
         "operationId": "post_v1_selfhost_share_codes_inspect",
         "summary": "What a share code gives",
-        "x-planned": "lane 6",
         "description": "Error codes: share_code_invalid.",
         "security": [
           {
@@ -75914,7 +75391,6 @@
       "get": {
         "operationId": "get_v1_selfhost_shared_servers",
         "summary": "Nodes of others you use",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": []
@@ -75969,7 +75445,6 @@
       "post": {
         "operationId": "post_v1_selfhost_shared_servers",
         "summary": "Use a node with a code",
-        "x-planned": "lane 6",
         "description": "Error codes: share_code_invalid, already_shared.",
         "security": [
           {
@@ -76044,7 +75519,6 @@
       "patch": {
         "operationId": "patch_v1_selfhost_shared_servers_serverid",
         "summary": "Change your switches or your name for the region",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": [],
@@ -76130,7 +75604,6 @@
       "delete": {
         "operationId": "delete_v1_selfhost_shared_servers_serverid",
         "summary": "Stop using this node",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": [],
@@ -76394,7 +75867,6 @@
       "post": {
         "operationId": "post_v1_admin_main_servers_join_codes",
         "summary": "Make the line that adds a machine",
-        "x-planned": "lane 1",
         "description": "Error codes: part_runs_elsewhere.",
         "security": [
           {
@@ -76517,7 +75989,6 @@
       "delete": {
         "operationId": "delete_v1_admin_main_servers_machine_id",
         "summary": "Remove a machine from this installation",
-        "x-planned": "lane 1",
         "description": "Error codes: machine_runs_server.",
         "security": [
           {
@@ -76587,7 +76058,6 @@
       "get": {
         "operationId": "get_v1_admin_settings_file",
         "summary": "Show the settings file, without its secrets",
-        "x-planned": "lane 1",
         "security": [
           {
             "operatorCookie": []
@@ -77920,6 +77390,1856 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/admin/plans": {
+      "get": {
+        "operationId": "get_v1_admin_plans",
+        "summary": "Plans",
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "plans"
+                      ],
+                      "properties": {
+                        "plans": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AdminPlan"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [],
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "billing",
+        "description": "What each plan includes, and what it costs a new customer. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+      }
+    },
+    "/v1/admin/plans/{plan}": {
+      "put": {
+        "operationId": "put_v1_admin_plans_plan",
+        "summary": "Change a plan",
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale resource revision or conflicting idempotency request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdminPlan"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "free",
+                "pro",
+                "team"
+              ]
+            }
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "csrfHeader": [],
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "description": "Counts on every server within half a minute. A lower limit refuses new ones only; less traffic counts from each customer's next month. A new price is made in Stripe and holds for new customers. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPlanInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/plans/{plan}/above": {
+      "get": {
+        "operationId": "get_v1_admin_plans_plan_above",
+        "summary": "Customers above new limits",
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "traffic",
+                        "machines",
+                        "publications",
+                        "browser_terminals",
+                        "raw_tunnels"
+                      ],
+                      "properties": {
+                        "traffic": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "machines": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "publications": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "browser_terminals": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "raw_tunnels": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "free",
+                "pro",
+                "team"
+              ]
+            }
+          },
+          {
+            "name": "traffic_bytes",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "machines",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "publications",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "browser_terminals",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "raw_tunnels",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "description": "How many customers of the plan use more now than these limits allow. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+      }
+    },
+    "/v1/teams/{team_id}/config-repositories": {
+      "get": {
+        "summary": "List the GitHub repositories the team connected (owners and admins)",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "items"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/TeamConfigRepository"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_teams_team_id_config_repositories",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/teams/{team_id}/config-repositories/{repository_id}": {
+      "put": {
+        "summary": "Connect a GitHub repository for the team, or repair its connection",
+        "description": "The person must be an owner or admin of the team and an admin of the repository on GitHub, which their own GitHub connection proves. From then on the team's machines read it with the GitHub App's installation.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Connected."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "put_v1_teams_team_id_config_repositories_repository_id",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Remove a GitHub repository from the team",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed; machines that used it stop syncing."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "delete_v1_teams_team_id_config_repositories_repository_id",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/selfhost/servers": {
+      "get": {
+        "operationId": "get_v1_selfhost_servers",
+        "summary": "List your own servers",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "maxItems": 256,
+                      "items": {
+                        "$ref": "#/components/schemas/SelfhostServer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Every server of the workspace by name, with what it runs and what the last port check saw."
+      }
+    },
+    "/v1/selfhost/servers/{serverID}": {
+      "get": {
+        "operationId": "get_v1_selfhost_servers_server_id",
+        "summary": "Read one of your own servers",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "An unknown server and one of another workspace answer alike."
+      },
+      "patch": {
+        "operationId": "patch_v1_selfhost_servers_server_id",
+        "summary": "Rename a server or change what it runs",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Turning a role off moves its work to other servers first; the server stops it at until. pbh follows at its next check-in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfhostServerChange"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_v1_selfhost_servers_server_id",
+        "summary": "Remove one of your own servers",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Removes the server and both its roles from the workspace at once."
+      }
+    },
+    "/v1/selfhost/servers/{serverID}/update": {
+      "post": {
+        "operationId": "post_v1_selfhost_servers_server_id_update",
+        "summary": "Update a server to the newest release",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "pbh on the server starts it at its next check-in."
+      }
+    },
+    "/v1/selfhost/servers/{serverID}/port-check": {
+      "post": {
+        "operationId": "post_v1_selfhost_servers_server_id_port_check",
+        "summary": "Check a server's ports from outside",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Connects to the server's public address on the ports of what it runs and stores what it saw; pbh does its part (the tunnel port range and the server's own firewall) within about a minute (ports.checking)."
+      }
+    },
+    "/v1/selfhost/ports": {
+      "get": {
+        "operationId": "get_v1_selfhost_ports",
+        "summary": "What a server's firewall must let in",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "$ref": "#/components/schemas/SelfhostServerPort"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "The ports of a server that runs tunnels and a relay, before there is a server."
+      }
+    },
+    "/v1/selfhost/joins": {
+      "post": {
+        "operationId": "post_v1_selfhost_joins",
+        "summary": "Make the install line for a new server",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostJoin"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "The line installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the line cannot be read again.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfhostJoinCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/selfhost/joins/{joinID}": {
+      "get": {
+        "operationId": "get_v1_selfhost_joins_join_id",
+        "summary": "Follow a server that is being added",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "joinID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostJoin"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "server_id appears once it is added; failure says why the last try failed."
+      }
+    },
+    "/v1/selfhost/installation/join": {
+      "post": {
+        "operationId": "selfhost_installation_join",
+        "summary": "pbh: add this machine to the installation",
+        "security": [],
+        "description": "Without a public key: what the code's machine runs, asked before anything is installed. With it: the machine is added; the request is signed with that key. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. Refusals are join_unknown, join_used, join_expired and part_runs_elsewhere. Rate limited per address.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "writeOnly": true
+                  },
+                  "public_key": {
+                    "type": "string",
+                    "maxLength": 43
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 253
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "region": {
+                    "type": "string",
+                    "maxLength": 32
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "parts"
+                      ],
+                      "properties": {
+                        "machine_id": {
+                          "type": "string",
+                          "maxLength": 128
+                        },
+                        "parts": {
+                          "type": "array",
+                          "maxItems": 7,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 16
+                          }
+                        },
+                        "node": {
+                          "type": "object",
+                          "required": [
+                            "region",
+                            "endpoint_host",
+                            "preview_domain",
+                            "tunnel_domain",
+                            "runtime_domain"
+                          ],
+                          "properties": {
+                            "region": {
+                              "type": "string",
+                              "maxLength": 63
+                            },
+                            "endpoint_host": {
+                              "type": "string",
+                              "maxLength": 253
+                            },
+                            "preview_domain": {
+                              "type": "string",
+                              "maxLength": 253
+                            },
+                            "tunnel_domain": {
+                              "type": "string",
+                              "maxLength": 253
+                            },
+                            "runtime_domain": {
+                              "type": "string",
+                              "maxLength": 253
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/selfhost/installation/node": {
+      "post": {
+        "operationId": "selfhost_installation_node",
+        "summary": "pbh: have the node of this machine claimed for everyone",
+        "security": [],
+        "description": "The server connects to the machine at the address it joined with, with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 92,
+                    "writeOnly": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/selfhost/join": {
+      "post": {
+        "operationId": "selfhost_join",
+        "summary": "pbh: add this server with its install line's token",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "region": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "writeOnly": true
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "code": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "maxLength": 92
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/selfhost/port-report": {
+      "post": {
+        "operationId": "selfhost_port_report",
+        "summary": "pbh: this server's part of a port check",
+        "security": [
+          {
+            "bearerSelfhostRuntime": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Stored."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Whether test connections from outside reached the tunnel port range, and the host firewall that lacks pbh's rules. The control plane then looks at the other ports.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tcp_range": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "open",
+                      "closed"
+                    ]
+                  },
+                  "udp_range": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "open",
+                      "closed"
+                    ]
+                  },
+                  "firewall": {
+                    "type": "string",
+                    "maxLength": 32
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/maintenance": {
+      "get": {
+        "operationId": "admin_get_maintenance",
+        "summary": "Read maintenance mode",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "responses": {
+          "200": {
+            "description": "The switch and how many servers follow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MaintenanceStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin operator required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "admin_put_maintenance",
+        "summary": "Switch maintenance mode on or off",
+        "description": "While it is on, every other request gets the Maintenance response and background work stops. Putting it on again changes the text and the expected end.",
+        "security": [
+          {
+            "csrfHeader": [],
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The switch after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MaintenanceStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid text or missing operator confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin operator, CSRF and allowed Origin required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/selfhost/installation/update": {
+      "post": {
+        "operationId": "selfhost_installation_update",
+        "summary": "pbh: ask what this machine has to do for an update",
+        "security": [],
+        "description": "Every machine of the installation asks once a minute, and every few seconds while it works on a task. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "server": {
+                    "type": "object",
+                    "description": "Only from the machine that runs the server.",
+                    "properties": {
+                      "channel": {
+                        "type": "string",
+                        "maxLength": 16
+                      },
+                      "available": {
+                        "type": "string",
+                        "maxLength": 32
+                      },
+                      "images_problem": {
+                        "type": "string",
+                        "maxLength": 400
+                      },
+                      "hold_seconds": {
+                        "type": "integer"
+                      },
+                      "room": {
+                        "type": "object",
+                        "properties": {
+                          "memory_needed": {
+                            "type": "integer"
+                          },
+                          "memory_free": {
+                            "type": "integer"
+                          },
+                          "disk_needed": {
+                            "type": "integer"
+                          },
+                          "disk_free": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "task": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "state"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "state": {
+                        "type": "string",
+                        "maxLength": 16,
+                        "enum": [
+                          "running",
+                          "succeeded",
+                          "rolled_back",
+                          "failed"
+                        ]
+                      },
+                      "detail": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "support_reference": {
+                        "type": "string",
+                        "maxLength": 128
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "task": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "kind",
+                            "version"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "maxLength": 128
+                            },
+                            "kind": {
+                              "type": "string",
+                              "maxLength": 16,
+                              "enum": [
+                                "backup",
+                                "update"
+                              ]
+                            },
+                            "version": {
+                              "type": "string",
+                              "maxLength": 32
+                            },
+                            "short_stop": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        "run": {
+                          "$ref": "#/components/schemas/UpdateRun"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/selfhost/installation/update/start": {
+      "post": {
+        "operationId": "selfhost_installation_update_start",
+        "summary": "pbh: start the update of the whole installation",
+        "security": [],
+        "description": "Only from the machine that runs the server. The same run_id never starts a second update. Refusals are update_running, update_not_ready and needs_short_stop. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "run_id",
+                  "version"
+                ],
+                "properties": {
+                  "run_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "short_stop": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UpdateRun"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }

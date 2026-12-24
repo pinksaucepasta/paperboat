@@ -14,7 +14,7 @@ func TestWithoutPlansIncludesEverything(t *testing.T) {
 		t.Fatalf("edge limits = %+v, %v", c.EdgeIngressLimits, err)
 	}
 	b := c.Business
-	if !c.Billing.Limits.NoPlans || c.Billing.FairUse.RelayMbitPaid != 0 || b.AuditRetentionFree != b.AuditRetentionTeam || b.FlowRetentionFree != b.FlowRetentionTeam || b.validate() != nil {
+	if !c.Billing.Limits.NoPlans || b.AuditRetentionFree != b.AuditRetentionTeam || b.FlowRetentionFree != b.FlowRetentionTeam || b.validate() != nil {
 		t.Fatalf("limits = %+v, business = %+v", c.Billing, b)
 	}
 }

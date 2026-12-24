@@ -139,7 +139,7 @@ export function RowMenus({
   row,
 }: {
   label: string
-  /** What the row's object is mostly for, as a button beside the "…" (a machine's terminal, a phone's Send files). */
+  /** What the row's object is mostly for, as a button beside the "…" (a phone's Send files). */
   action?: { label: string; icon: Icon; disabled?: boolean; onSelect: () => void }
   entries: Entry[]
   dialogs?: React.ReactNode

@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"log/slog"
 	"net/http"
@@ -32,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/clientupdate"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
@@ -53,6 +55,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
@@ -95,6 +98,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/updates"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -139,7 +143,10 @@ func New(opts Options) (*App, error) {
 	auditWriter := audit.NewWriter(store)
 	var parts Parts
 	if opts.Edition.Parts != nil {
-		if parts, err = opts.Edition.Parts(Core{Config: opts.Config, Store: store, Audit: auditWriter}); err != nil {
+		if parts, err = opts.Edition.Parts(Core{Config: opts.Config, Store: store, Audit: auditWriter}); err == nil {
+			err = parts.check()
+		}
+		if err != nil {
 			_ = store.Close()
 			return nil, err
 		}
@@ -259,7 +266,24 @@ func New(opts Options) (*App, error) {
 	deviceAuthService := auth.NewDeviceService(store, auditWriter, opts.Config.CLIAuth, opts.Config.Secrets.SessionKeys)
 	deviceAuthService.ConfigureAuthorizationEncryptionKey(opts.Config.Secrets.EncryptionKey)
 	githubService := pbgithub.NewService(store, auditWriter, githubClient(opts.Config), opts.Config)
+	if opts.Config.Secrets.GitHubAppPrivateKey != "" {
+		appTokens, err := pbgithub.NewAppTokens(opts.Config.Providers.GitHub.BaseURL, opts.Config.GitHub.AppID, opts.Config.Secrets.GitHubAppPrivateKey, ProviderHTTPClient("github", opts.Config.HTTP.RequestTimeout))
+		if err != nil {
+			_ = store.Close()
+			return nil, err
+		}
+		githubService.SetAppTokens(appTokens)
+	}
 	mintKeys, err := mintKeyProvider(opts.Config)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	// Read before the first request: a server that starts while maintenance is on refuses from the start.
+	maintenanceMode := maintenance.New(store, opts.Config.StateDirectory, opts.Logger)
+	maintenanceContext, cancelMaintenance := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
+	err = maintenanceMode.Refresh(maintenanceContext)
+	cancelMaintenance()
 	if err != nil {
 		_ = store.Close()
 		return nil, err
@@ -309,7 +333,7 @@ func New(opts Options) (*App, error) {
 	}
 	draining := new(atomic.Bool)
 	warmed := new(atomic.Bool)
-	checker := readinessChecker{edition: parts.Ready, db: store, draining: draining, warmed: warmed}
+	checker := readinessChecker{edition: parts.Ready, db: store, maintenance: maintenanceMode, draining: draining, warmed: warmed}
 	flowLog := flowlog.New(store, opts.Config.Business)
 	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{Flows: flowLog, ExpiredAccessSessionRetention: opts.Config.UserMachines.ExpiredAccessSessionRetention, PairingLifetime: opts.Config.UserMachines.PairingLifetime, OfflineAfter: opts.Config.UserMachines.OfflineAfter, AllowedPlatforms: opts.Config.UserMachines.AllowedPlatforms, TerminalCreateMaxAttempts: opts.Config.TerminalSessions.MaxAttemptsBeforeAlert, TerminalOperationMaxAge: opts.Config.TerminalSessions.OperationMaxAge}, parts.Billing)
 	teamInboxService, err := teaminbox.New(store, opts.Config.Access.FileTransfer)
@@ -347,7 +371,14 @@ func New(opts Options) (*App, error) {
 	if releaseBaseURL == "" {
 		releaseBaseURL = publicBaseURL
 	}
-	userMachineService.ConfigureBootstrapCommand("curl -fsSL " + releaseBaseURL + " | sh")
+	installerVariables := ""
+	if server, version := opts.Config.InstallerSelection(); server != "" {
+		installerVariables = "PB_SERVER='" + server + "' "
+		if version != "" {
+			installerVariables += "PB_VERSION='" + version + "' "
+		}
+	}
+	userMachineService.ConfigureBootstrapCommand("curl -fsSL " + releaseBaseURL + " | " + installerVariables + "sh")
 	if err := userMachineService.ConfigureRuntimeRoute(opts.Config.RuntimeBaseDomain, opts.Config.UserMachines.RuntimeListenPort); err != nil {
 		return nil, err
 	}
@@ -411,6 +442,11 @@ func New(opts Options) (*App, error) {
 		},
 	)
 	configAssignmentService := controlplane.NewConfigAssignmentService(store, auditWriter, opts.Config.ConfigSync.WarningRevision)
+	configAssignmentService.SetTeamRepositoryCheck(func(ctx context.Context, userID, repositoryID string) (controlplane.TeamRepositoryGrant, error) {
+		repository, err := githubService.TeamRepository(ctx, userID, repositoryID)
+		return controlplane.TeamRepositoryGrant{InstallationID: repository.InstallationID, RepositoryID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name,
+			CloneURL: repository.CloneURL, Branch: repository.DefaultBranch}, err
+	})
 	configAssignmentService.SetRepositoryResolver(controlplane.ConfigRepositoryResolverFunc(func(ctx context.Context, userID, provider, externalID string) (controlplane.ConfigRepositoryConnection, error) {
 		if provider != "github" || githubService == nil {
 			return controlplane.ConfigRepositoryConnection{}, controlplane.ErrAssignmentForbidden
@@ -471,6 +507,13 @@ func New(opts Options) (*App, error) {
 		controlplane.ConfigRepositoryAccessIssuerFuncs{
 			Issue: func(ctx context.Context, userID, repositoryID, contentsPermission string) (controlplane.ScopedRepositoryCredential, error) {
 				issued, issueErr := githubService.IssueUserRepositoryAccess(ctx, userID, repositoryID, contentsPermission)
+				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
+					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
+				}
+				return controlplane.ScopedRepositoryCredential{Token: issued.Token, ExpiresAt: issued.ExpiresAt}, issueErr
+			},
+			IssueTeam: func(ctx context.Context, installationID int64, repositoryID string) (controlplane.ScopedRepositoryCredential, error) {
+				issued, issueErr := githubService.IssueTeamRepositoryAccess(ctx, installationID, repositoryID)
 				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
 					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
 				}
@@ -762,7 +805,7 @@ func New(opts Options) (*App, error) {
 	teamInboxService.SetBuckets(teamBuckets)
 	browserTerminalGateway := &browserterminal.Gateway{
 		AdmissionLifetime: opts.Config.CLIAuth.MintProofLifetime,
-		MaxPerSession:     opts.Config.Billing.Limits.BrowserTerminals.TeamCeiling,
+		MaxPerSession:     func() int { return planlimits.TeamCeiling(planlimits.BrowserTerminals) },
 		RecordUsageAdmission: func(ctx context.Context, attachment, machine, terminal, node, actor string, expires time.Time) error {
 			// File transfers through the terminal count toward the workspace's allowance: the edge reports their bytes under this attachment.
 			if err := userMachineService.AdmitBrowserTerminalIngress(ctx, attachment, machine, actor, node, expires); err != nil {
@@ -771,8 +814,11 @@ func New(opts Options) (*App, error) {
 			return resourceUsageService.RecordBrowserAdmission(ctx, attachment, machine, terminal, node, actor, expires)
 		},
 		RecordUsageAttached: resourceUsageService.RecordBrowserAttached,
-		RecordShareUsage: func(ctx context.Context, attachment, machine, node string, expires time.Time) error {
-			return userMachineService.AdmitBrowserTerminalIngress(ctx, attachment, machine, "", node, expires)
+		RecordChannelUsage: func(ctx context.Context, attachment, machine, node, actor string, expires time.Time) error {
+			if err := userMachineService.AdmitBrowserTerminalIngress(ctx, attachment, machine, actor, node, expires); err != nil {
+				return err
+			}
+			return resourceUsageService.RecordBrowserChannel(ctx, attachment, machine, node, actor, expires)
 		},
 		RecordUsageResumed: func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error {
 			err := resourceUsageService.ResumeBrowserAttached(ctx, attachment, terminal, node, since, until)
@@ -797,7 +843,7 @@ func New(opts Options) (*App, error) {
 	recipeService := recipes.New(store, auditWriter, userMachineService.Delete)
 	accountDeletion := accountdeletion.New(store, userMachineService, opts.Config.Mail)
 	accountDeletionOutbox := accountDeletion.Worker(parts.SignIn, parts.Subscriptions)
-	clientUpdatePolicy := clientupdate.New(store, auditWriter, opts.Config.ReleaseDirectory)
+	clientUpdatePolicy := clientupdate.New(store, auditWriter, buildinfo.Version)
 	operatorAuthService := &operatorauth.Service{Store: store, BootstrapEmail: opts.Config.OperatorBootstrapEmail, SecretKey: opts.Config.Secrets.EncryptionKey}
 	breakGlass, err := breakglass.New(breakglass.Config{
 		Store: store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
@@ -820,17 +866,23 @@ func New(opts Options) (*App, error) {
 			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
 		mcpAuthorizer, mcpAgents = authorizer, authorizer
 	}
+	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Audit: auditWriter, Now: time.Now,
+		PreviewDomain: opts.Config.Preview.BaseDomain, TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain}
 	installationProblems := &problems.Service{Store: store, Audit: auditWriter, Mail: opts.Config.Mail, MailPassword: opts.Config.Secrets.SMTPPassword,
 		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, StorageEndpoint: opts.Config.Diagnostics.ObjectEndpoint, DatabaseDSN: opts.Config.Database.DSN}
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
 	}
+	installationUpdates := &updates.Service{Store: store, Machines: installationMachines, Audit: auditWriter, Answers: selfhostService.VerifyIngress, Version: buildinfo.Version, Now: time.Now}
 	router := httpapi.NewRouter(httpapi.Options{
 		InstallationHealth:       installationProblems,
+		InstallationMachines:     installationMachines,
+		InstallationUpdates:      installationUpdates,
 		MCPVerifier:              mcpVerifier,
 		MCPAuthorizer:            mcpAuthorizer,
 		MCPAgents:                mcpAgents,
 		BreakGlass:               breakGlass,
+		Maintenance:              maintenanceMode,
 		ClientUpdatePolicy:       clientUpdatePolicy,
 		NodeUpdatePolicies:       nodeFloorAPIs,
 		SupportReports:           supportService,
@@ -894,7 +946,6 @@ func New(opts Options) (*App, error) {
 		Activity:                 activityLog,
 		Flows:                    flowlog.NewReader(store, opts.Config.Business),
 		Extend:                   parts.Routes,
-		SellsPlans:               parts.Sells,
 		PurchaseConsent:          parts.PurchaseConsent,
 		Providers:                parts.Providers,
 		Features:                 append(connected(opts.Config, mailEnabled), parts.Features...),
@@ -935,6 +986,7 @@ func New(opts Options) (*App, error) {
 	progress.OnIteration = func(name string, interval time.Duration) { // the F21-55 per-job run count
 		opts.Logger.Debug("worker iteration", "worker", name, "interval", interval)
 	}
+	progress.Gate = maintenanceGate(maintenanceMode, progress)
 	serverWorkers := []workers.Worker{
 		observedWorker(supportService, "worker_transactional_mail", mailService.Run, progress),
 		observedWorker(supportService, "worker_account_deletion", accountDeletionOutbox.Run, progress),
@@ -960,8 +1012,10 @@ func New(opts Options) (*App, error) {
 			return workspaceDomainWorker.IssueCertificates(ctx, 50)
 		}), progress))
 	if analyticsCapture != nil {
-		serverWorkers = append(serverWorkers, analyticsCapture.Run, func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) })
+		serverWorkers = append(serverWorkers, progress.Gate("analytics_capture", analyticsCapture.Run),
+			progress.Gate("analytics_tail", func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) }))
 	}
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", periodicPreviewTunnelWorker(5*time.Second, installationUpdates.Tick), progress))
 	// Owners (and operators, for global nodes) hear in the bell when a self-hosted node is outdated or below its floor.
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_node_update_notices", periodicPreviewTunnelWorker(10*time.Minute, func(ctx context.Context) error {
 		return selfhostService.NotifyNodeUpdates(ctx, func(ctx context.Context, component, version string) (string, string) {
@@ -1055,8 +1109,13 @@ func New(opts Options) (*App, error) {
 		supportService.Operation(ctx, "worker_team_entitlements", outcome, "", -1)
 		return ctx.Err()
 	}), progress))
+	var everyServer []workers.Worker
 	for _, w := range parts.Workers {
-		serverWorkers = append(serverWorkers, observedWorker(supportService, w.Name, w.worker(supportService), progress))
+		if w.EveryServer {
+			everyServer = append(everyServer, observedWorker(supportService, w.Name, w.worker(supportService), progress))
+		} else {
+			serverWorkers = append(serverWorkers, observedWorker(supportService, w.Name, w.worker(supportService), progress))
+		}
 	}
 	if teamInboxReceiptWorker != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_inbox", teamInboxReceiptWorker.Run, progress))
@@ -1089,12 +1148,15 @@ func New(opts Options) (*App, error) {
 	// Every process listens for its own key withdrawals and event waits, leader or not: a retired
 	// server keeps serving held connections after it hands over leadership (F21-04), and the new
 	// one serves waits before it wins it.
-	processListeners := workers.NewSupervisor(
+	processListeners := workers.NewSupervisor(append(everyServer,
 		observedWorker(supportService, "worker_mint_withdrawals", listenerWorker(24*time.Second, func(ctx context.Context) error {
 			return mintWithdrawals.ListenFor(ctx, 24*time.Second)
 		}), progress),
 		observedWorker(supportService, "worker_machine_events", listenerWorker(24*time.Second, func(ctx context.Context) error {
 			return machineEventHub.ListenFor(ctx, 24*time.Second)
+		}), progress),
+		observedWorker(supportService, "worker_maintenance", listenerWorker(24*time.Second, func(ctx context.Context) error {
+			return maintenanceMode.ListenFor(ctx, 24*time.Second)
 		}), progress),
 		// Every replica keeps its own in-memory peer policy documents in sync from the same notifications.
 		observedWorker(supportService, "worker_peer_policy", listenerWorker(24*time.Second, func(ctx context.Context) error {
@@ -1105,7 +1167,7 @@ func New(opts Options) (*App, error) {
 		// Each server process records its own CPU and memory for the operator capacity page.
 		observedWorker(supportService, "worker_node_capacity", periodicPreviewTunnelWorker(30*time.Second, serverCapacityRecorder(store, opts.Config.Reporting.Instance)), progress),
 		// Managed relays above the load-out percent leave the relay candidate list; whatever the wildcard DNS flag says.
-		observedWorker(supportService, "worker_node_load", periodicPreviewTunnelWorker(10*time.Second, newRelayLoad(store, opts.Config).Sync), progress))
+		observedWorker(supportService, "worker_node_load", periodicPreviewTunnelWorker(10*time.Second, newRelayLoad(store, opts.Config).Sync), progress))...)
 	sweeps := 0
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_sets", periodicPreviewTunnelWorker(edgeset.SweepEvery, func(ctx context.Context) error {
 		reconcileContext, cancel := context.WithTimeout(ctx, opts.Config.HTTP.RequestTimeout)
@@ -1124,7 +1186,7 @@ func New(opts Options) (*App, error) {
 		return ctx.Err()
 	}), progress))
 	if opts.Config.Certificates.Enabled && opts.Config.Certificates.DNSZoneID != "" {
-		dnsWorker, dnsErr := newEdgeDNSWorker(store, opts.Config)
+		dnsWorker, dnsErr := newEdgeDNSWorker(store, opts.Config, maintenanceMode.Settling)
 		if dnsErr != nil {
 			_ = store.Close()
 			return nil, dnsErr
@@ -1150,6 +1212,8 @@ func New(opts Options) (*App, error) {
 	}
 	application := &App{
 		draining:             draining,
+		maintenance:          maintenanceMode,
+		updatePolicy:         clientUpdatePolicy,
 		warmed:               warmed,
 		warm:                 warmUp(store, edgeControlService, peerNetworkService, opts.Logger),
 		machineEvents:        machineEventHub,
