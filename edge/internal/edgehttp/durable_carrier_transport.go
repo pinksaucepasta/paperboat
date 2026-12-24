@@ -62,6 +62,8 @@ type dataCarrierRouteEntry struct {
 	done                      chan struct{}
 	once                      sync.Once
 	state                     ReplicaState
+	// confirmed is the assignment generation of each route this carrier's machine said it serves (ProbeRoutes).
+	confirmed map[string]uint64
 }
 
 // ReplicaState is the edge-local, secret-free selection observation for one
@@ -346,7 +348,7 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 		if !carrierForRoute(entry, rule) {
 			continue
 		}
-		if !readyRouteReplica(entry, rule) {
+		if !readyRouteReplica(entry, rule) || unconfirmedSuccessor(entry, rule) || replacedCarrier(entry, rule) {
 			continue
 		}
 		eligible = append(eligible, entry)
@@ -369,6 +371,40 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 		return replicaLess(eligible[i], eligible[j], requestID)
 	})
 	return eligible, nil
+}
+
+// unconfirmedSuccessor reports a carrier of the worker that takes over from rule's own (pb update) whose machine has not
+// said yet that it serves the route: it ends every stream until then, so requests stay on the old carrier.
+func unconfirmedSuccessor(entry *dataCarrierRouteEntry, rule route.RouteRule) bool {
+	routeID := carrierRouteID(rule)
+	binding, ok := replicaRouteBinding(entry.state.RouteBindings, routeID)
+	return ok && binding.AssignmentID == rule.AssignmentID && binding.AssignmentGeneration > rule.AssignmentGeneration &&
+		entry.confirmed[routeID] != binding.AssignmentGeneration
+}
+
+// replacedCarrier reports a carrier of the worker that rule's own one replaced: its requests are the successor's now.
+func replacedCarrier(entry *dataCarrierRouteEntry, rule route.RouteRule) bool {
+	binding, ok := replicaRouteBinding(entry.state.RouteBindings, carrierRouteID(rule))
+	return ok && binding.AssignmentID == rule.AssignmentID && binding.AssignmentGeneration < rule.AssignmentGeneration &&
+		entry.identity.SessionID != rule.ConnectorSessionID
+}
+
+// confirm records whether the machine behind rule's own carrier serves the route.
+func (r *DataCarrierRouteRegistry) confirm(rule route.RouteRule, serves bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry := r.byKey[carrierRouteIdentityKey(assignedCarrier(rule))]
+	if entry == nil {
+		return
+	}
+	if !serves {
+		delete(entry.confirmed, carrierRouteID(rule))
+		return
+	}
+	if entry.confirmed == nil {
+		entry.confirmed = make(map[string]uint64)
+	}
+	entry.confirmed[carrierRouteID(rule)] = rule.AssignmentGeneration
 }
 
 // assignedCarrier is the carrier a rule's assignment names.
@@ -491,6 +527,7 @@ func (r *DataCarrierRouteRegistry) ProbeRoutes(ctx context.Context, rules []rout
 			}
 		}
 		cancel()
+		r.confirm(rule, err == nil)
 		if err != nil {
 			return err
 		}

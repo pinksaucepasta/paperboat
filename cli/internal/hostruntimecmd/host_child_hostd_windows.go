@@ -87,6 +87,9 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 			}
 		}
 	}
+	if err := setTakeover(handover != nil); err != nil {
+		return err
+	}
 	host, err := newHost(ctx, buildinfo.Version, os.Getenv)
 	if err != nil {
 		return runtimeFailure("hostd initialization failed", err)
