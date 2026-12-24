@@ -676,6 +676,7 @@ become
 been
 before
 before_id
+before_sequence
 began
 begin
 begin_update
@@ -2207,6 +2208,7 @@ edge_starting
 edge_state
 edge_target_changed
 edge_tls_visitor_closed
+edge_trouble
 edge_unavailable
 edge_url
 edge_wake_drain_failed
@@ -3028,6 +3030,7 @@ histogram_sum
 history
 history_gap
 history_retention
+history_unavailable
 hmac
 hold
 hold_seconds
@@ -4563,6 +4566,7 @@ newly
 newnetstack
 next
 next_after
+next_before
 next_check
 next_check_at
 next_cursor
