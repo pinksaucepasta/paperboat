@@ -27,7 +27,7 @@ answers() { # over HTTPS on this machine's port 443, with the certificate checke
 step "a stand-in for Let's Encrypt, which only takes proof over DNS"
 here=$(hostname -I | cut -d' ' -f1) acme=acme-v02.api.letsencrypt.org
 printf '{\n\tskip_install_trust\n}\n%s {\n\ttls internal\n\troute {\n\t\trewrite /directory /acme/local/directory\n\t\tacme_server {\n\t\t\tchallenges dns-01\n\t\t\tresolvers %s:53\n\t\t}\n\t}\n}\n' "$acme" "$here" >"$work/ca.conf"
-docker run -d --name pb-test-ca -v "$work/ca.conf:/etc/caddy/Caddyfile:ro" "$proxy" >/dev/null
+docker run -d --name pb-test-ca --dns "$here" -v "$work/ca.conf:/etc/caddy/Caddyfile:ro" "$proxy" >/dev/null
 for _ in $(seq 30); do docker cp pb-test-ca:/data/caddy/pki/authorities/local/root.crt "$work/ca.crt" >/dev/null 2>&1 && break; sleep 1; done
 sudo install -m 0644 "$work/ca.crt" /usr/local/share/ca-certificates/pb-test-ca.crt
 sudo update-ca-certificates >/dev/null
@@ -572,7 +572,7 @@ for line in WORKOS_CLIENT_ID=client_test "WORKOS_REDIRECT_URI=https://app.$other
 done
 grep -q STATUS_ADMIN_TOKEN "$work/console" && fail "the console holds the admin panel's token"
 grep -qx STATUS_ADMIN_TOKEN=status-token-0123456789 "$work/admin" || fail "the admin panel does not get the status page's token"
-pbh admin link | grep -q "setup token" || fail "there is no way into the admin panel"
+pbh admin link >"$work/link" && grep -q "setup token" "$work/link" && [ "$(wc -l <"$work/link")" = 2 ] || fail "there is no way into the admin panel"
 console=$(docker ps -qf name=console-)
 sudo sed -i 's|^PAPERBOAT_DOCS_URL=.*|PAPERBOAT_DOCS_URL=https://help.example.test|' "$settings"
 pbh apply >/dev/null
