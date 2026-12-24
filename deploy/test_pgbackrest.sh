@@ -6,7 +6,7 @@
 set -eu
 cd "$(dirname "$0")"
 ct=pgbackrest-test-$$
-trap 'docker rm -f "$ct" >/dev/null 2>&1' EXIT
+trap 'docker rm -fv "$ct" >/dev/null 2>&1' EXIT
 docker run -d --name "$ct" postgres:17 sleep infinity >/dev/null
 docker cp ../helper/internal/database/backup.sh "$ct:/tmp/backup.sh"
 docker exec -i "$ct" sh -eu <<'TEST'
@@ -99,6 +99,46 @@ paperboat-backup restore-undo
 [ "$(q "select count(*) from paperboat.users where id = 'present'")" = 1 ] || fail "restore-undo lost the present state"
 q checkpoint; [ "$(timeline)" = "$before" ] || fail "timeline $(timeline) after restore-undo, was $before"
 q "insert into paperboat.users values ('after-undo')"; runuser -u postgres -- pgbackrest --stanza=paperboat check
+# The database is never deleted before it is safely kept aside: mv fails, or a signal comes before, during or after the move.
+mkdir /tmp/fake
+cat > /tmp/fake/mv <<'MV'
+#!/bin/sh
+case "$*" in
+  *before-restore) [ ! -e /tmp/fake/used ] || exec /bin/mv "$@"; touch /tmp/fake/used ;;
+  *) exec /bin/mv "$@" ;;
+esac
+case $FAKE in
+  fails) exit 1 ;;
+  before) kill -TERM "$PPID"; exit 143 ;;
+  during) kill -TERM "$PPID"; /bin/mv "$@"; exit 143 ;;
+  after) /bin/mv "$@"; kill -TERM "$PPID" ;;
+esac
+MV
+chmod +x /tmp/fake/mv
+live=/var/lib/postgresql/17/main
+for FAKE in fails before during after; do
+  export FAKE; rm -f /tmp/fake/used
+  ! PATH=/tmp/fake:$PATH paperboat-backup restore-back "$at" >/tmp/move.out 2>&1 || fail "the restore went on although the move: $FAKE"
+  [ -e /tmp/fake/used ] || fail "$FAKE: the move was not tried: $(cat /tmp/move.out)"
+  [ "$(q "select count(*) from paperboat.users where id = 'after-undo'")" = 1 ] || fail "$FAKE: the database is lost: $(tail -n 5 /tmp/move.out)"
+  [ ! -e $live.before-restore ] || fail "$FAKE: the restore is left unfinished"
+done
+# An undo that was stopped halfway is run again; one more has nothing to undo and deletes nothing.
+paperboat-backup restore-back "$at"
+pg_ctlcluster 17 main stop && mv $live $live.given-up
+paperboat-backup restore-undo
+[ "$(q "select count(*) from paperboat.users where id = 'after-undo'")" = 1 ] && [ ! -e $live.given-up ] || fail "an undo run again"
+! paperboat-backup restore-undo 2>/dev/null || fail "an undo without a restore"
+mkdir $live.before-restore  # not a database: it must never take the place of the live one
+! paperboat-backup restore-undo 2>/dev/null || fail "an undo to an empty folder"
+rmdir $live.before-restore; [ "$(q 'select 1')" = 1 ] || fail "a refused undo touched the live database"
+# Two restores at once: one is refused, and the other one is not disturbed.
+paperboat-backup restore-back latest >/tmp/one.out 2>&1 & one=$!
+paperboat-backup restore-back latest >/tmp/two.out 2>&1 & two=$!
+won=0; wait $one && won=$((won + 1)); wait $two && won=$((won + 1))
+[ $won = 1 ] || fail "$won of two restores at once worked: $(tail -n 3 /tmp/one.out /tmp/two.out)"
+paperboat-backup restore-undo
+[ "$(q "select count(*) from paperboat.users where id = 'after-undo'")" = 1 ] || fail "two restores at once lost the present state"
 # A restore that fails (no backup is that old) returns by itself.
 ! paperboat-backup restore-back '2020-01-01 00:00:00' >/tmp/old.out 2>&1 || fail "restored to before the first backup"
 [ "$(q "select count(*) from paperboat.users where id = 'after-undo'")" = 1 ] || fail "a failed restore lost the present state: $(cat /tmp/old.out)"

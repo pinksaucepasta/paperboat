@@ -86,17 +86,20 @@ const regionPart = (r: Schemas["OperatorRegion"]): Part => ({
 function Service() {
   const status = useApiQuery<Data<"/v1/admin/status">>(["server-status"], "/v1/admin/status", 60_000)
   const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", "items", 60_000)
-  const problems = useProblems().data
-  const machines = problems?.configured ? (problems.watched.find((w) => w.id === "machines")?.rows ?? []) : []
-  const failed = [status, regions].find((q) => q.isError && !q.data)
+  const mains = useApiQuery<Data<"/v1/admin/main-servers">>(["main-servers"], "/v1/admin/main-servers", 60_000)
+  const failed = [status, regions, mains].find((q) => q.isError && !q.data)
   if (failed) return <ErrorBlock what="the service" error={failed.error!} retry={() => failed.refetch()} />
   const ready = status.data?.readiness === "ready"
-  const watchedPart = (name: string): Part[] => machines.filter((r) => r.name === name).map((r) => ({ key: name, name, note: r.note, href: "/regions", state: r.ok ? "Running" : "Has a problem", tone: r.ok ? "ok" : "now" }))
+  const mainPart = (kind: "database" | "console", name: string): Part[] =>
+    (mains.data?.machines ?? []).filter((m) => m.parts.includes(kind)).map((m) => {
+      const bad = m.silent || m.problems > 0
+      return { key: `${kind}:${m.machine_id}`, name, note: m.name, href: "/regions", state: bad ? "Has a problem" : "Running", tone: bad ? "now" : "ok" }
+    })
   const parts: Part[] | undefined = status.data &&
     regions.data && [
       { key: "server", name: "Server", note: status.data.build.version, href: "/regions", state: ready ? "Running" : "Not ready", tone: ready ? "ok" : "now" },
-      ...watchedPart("Database"),
-      ...watchedPart("Console"),
+      ...mainPart("database", "Database"),
+      ...mainPart("console", "Console"),
       ...(status.data.configuration?.mail_mode === "off" ? [{ key: "mail", name: "Mail", note: "No mail server is set", href: "/announcements", state: "Off", tone: "later" as const }] : []),
       ...regions.data.map(regionPart),
     ]

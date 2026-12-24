@@ -39,7 +39,7 @@ func TestEdgeGuardDropsUDPNobodyListensFor(t *testing.T) {
 			t.Skipf("no private network namespace with nftables here: %v %s", err, out)
 		}
 	}
-	guard := edgeGuardRules([]string{"pub0"})
+	guard := edgeGuardRules([]string{"pub0"}, true)
 	if strings.Contains(guard, "socket wildcard") {
 		t.Fatal("nft before 0.9.7 refuses the whole guard, the TCP limits included, for \"socket wildcard\"")
 	}

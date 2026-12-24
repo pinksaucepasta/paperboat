@@ -271,6 +271,16 @@ type Enroller struct {
 	Dial func(ctx context.Context, address string) (string, error)
 }
 
+// NewEnroller dials only public addresses, unless selfhost_allow_private_ingress (refused in production) allows a
+// staging stack's private and loopback addresses, as for self-host enrollment.
+func NewEnroller(store *db.DB, cfg config.Config) *Enroller {
+	e := &Enroller{DB: store, Config: cfg}
+	if cfg.SelfhostAllowPrivateIngress {
+		e.Dial = func(_ context.Context, address string) (string, error) { return address, nil }
+	}
+	return e
+}
+
 // Enroll claims the node behind address with code and returns its recorded status.
 func (e *Enroller) Enroll(ctx context.Context, actor, address, code string) (Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)

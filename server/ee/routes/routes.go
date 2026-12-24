@@ -1,5 +1,5 @@
 // Package routes serves the HTTP API of server/ee: plans and payments, company sign-in and directory sync, audit log
-// streaming and the WorkOS and Stripe webhooks. It registers beside the core's routes (httpapi.Options.Extend) and
+// streaming, several server machines and the WorkOS and Stripe webhooks. It registers beside the core's routes (httpapi.Options.Extend) and
 // answers with the core's own helpers.
 package routes
 
@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/ee/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
+	"github.com/pinksaucepasta/paperboat/server/ee/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/ee/teamidentity"
 	"github.com/pinksaucepasta/paperboat/server/ee/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
@@ -33,6 +34,7 @@ var (
 	operatorRoute        = httpapi.OperatorRoute
 	operatorMutation     = httpapi.OperatorMutation
 	operatorRead         = httpapi.OperatorRead
+	operatorPageLimit    = httpapi.OperatorPageLimit
 )
 
 // SuccessResponse is the core's success envelope.
@@ -45,6 +47,8 @@ type Services struct {
 	OperatorBilling *billing.OperatorService
 	TeamIdentity    *teamidentity.Service
 	AuditStreams    *auditstream.Service
+	// ServerNodes is the list of server machines of this installation.
+	ServerNodes *servernodes.Enroller
 	// TestFixtures is nil without a fixtures token; its routes are then absent.
 	TestFixtures *testfixtures.Service
 	// StripeWebhookSecret and WorkOSActionsSecret verify the providers' calls.
@@ -92,4 +96,5 @@ func Register(mux *http.ServeMux, opts httpapi.Options, s Services) {
 	registerOperatorBilling(mux, opts, s.OperatorBilling)
 	registerOperatorRecords(mux, opts)
 	registerTestFixtureRoutes(mux, s.TestFixtures)
+	registerServerNodes(mux, opts, s.ServerNodes)
 }

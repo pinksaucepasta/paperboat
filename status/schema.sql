@@ -46,9 +46,9 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE INDEX IF NOT EXISTS alerts_received ON alerts (vantage, received);
 -- sources: the latest state of everything that reports to us (lib/hub.ts): one row each, replaced, never a history.
 CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, seen INTEGER NOT NULL, state TEXT NOT NULL DEFAULT '{}');
--- problems: one row while it is open (shown = 0 until it has lasted long enough), kept 14 days after it ended. mailed: 0 no, 1 in a morning mail, 2 at once.
+-- problems: one row while it is open, kept 14 days after it ended. mailed: 0 no, 1 in a morning mail, 2 at once.
 CREATE TABLE IF NOT EXISTS problems (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, source TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, link TEXT NOT NULL DEFAULT '',
-  level TEXT NOT NULL, since INTEGER NOT NULL, ended INTEGER, shown INTEGER NOT NULL DEFAULT 0, mailed INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0);
+  level TEXT NOT NULL, since INTEGER NOT NULL, ended INTEGER, mailed INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS problems_open ON problems (key) WHERE ended IS NULL;
 CREATE INDEX IF NOT EXISTS problems_ended ON problems (ended);

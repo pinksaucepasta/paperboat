@@ -47,7 +47,7 @@ func TestConfigNativeRepositoryAndConsentAuthorization(t *testing.T) {
 	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"config-native-machine"})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	assignments := controlplane.NewConfigAssignmentService(store, writer, "native-warning")
-	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, ConfigAssignments: assignments, ConfigRepositoryAccess: controlplane.NewConfigRepositoryAccessService(store, nil, controlplane.ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string) (controlplane.ScopedRepositoryCredential, error) {
+	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, ConfigAssignments: assignments, ConfigRepositoryAccess: controlplane.NewConfigRepositoryAccessService(store, nil, controlplane.ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (controlplane.ScopedRepositoryCredential, error) {
 		return controlplane.ScopedRepositoryCredential{Token: "private-provider-fixture", ExpiresAt: time.Now().Add(time.Hour)}, nil
 	}}, "")})}
 	suffix := fmt.Sprint(time.Now().UnixNano())

@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -538,5 +539,31 @@ func TestOriginHTTPTransportRestoresPublicHostAfterHostRewrite(t *testing.T) {
 	cookies := response.Header.Values("Set-Cookie")
 	if response.Header.Get("Location") != "https://app.example.test/login?next=%2F" || len(cookies) != 2 || strings.Contains(cookies[0], "Domain") || !strings.Contains(cookies[0], "HttpOnly") || !strings.Contains(cookies[1], "Domain=example.test") {
 		t.Fatalf("location=%q cookies=%q", response.Header.Get("Location"), cookies)
+	}
+}
+
+// Behind a gated tunnel the app gets the signed-in visitor in the same headers as over private access; a visitor's own
+// copies, however spelled, are dropped on every tunnel.
+func TestOriginHTTPTransportNamesTheSignedInVisitor(t *testing.T) {
+	seen := make(chan http.Header, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) { seen <- request.Header }))
+	defer server.Close()
+	route := hoststate.TunnelConfigRoute{ID: "route_01", Protocol: "http", OriginScheme: "http", OriginAddress: server.Listener.Addr().String(), PreserveHost: true, TLSVerification: "not_applicable", ConnectTimeoutMs: 1000, IdleTimeoutMs: 2000, DesiredState: "active"}
+	assertion := "h." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"usr_1","email":"ada@example.test","name":"Ada"}`)) + ".s"
+	for _, test := range []struct{ assertion, email string }{{assertion, "ada@example.test"}, {"", ""}} {
+		request, _ := http.NewRequest(http.MethodGet, "http://public.example.test/", nil)
+		request.Header = http.Header{"Paperboat-User-Email": {"mallory"}, "Paperboat-Token-Name": {"mallory"}, "Paperboat_user_name": {"mallory"}}
+		if test.assertion != "" {
+			request.Header.Set("Paperboat-Visitor-Assertion", test.assertion)
+		}
+		response, err := (&OriginHTTPTransport{}).RoundTrip(context.Background(), route, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		header := <-seen
+		if header.Get("Paperboat-User-Email") != test.email || header.Get("Paperboat-Token-Name") != "" || header["Paperboat_user_name"] != nil {
+			t.Fatalf("with assertion %q the app got %v", test.assertion, header)
+		}
 	}
 }

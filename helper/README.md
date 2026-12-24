@@ -12,7 +12,8 @@ from Docker's official apt repository when missing), and public inbound connecti
 
 ```sh
 curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  # copy the whole line from the console
-curl -fsSL https://get.pprbt.dev/selfhost | sh                                      # upgrades it later, and keeps your data
+curl -fsSL https://get.pprbt.dev/selfhost | sh                                      # a new machine: asks what to set up
+sudo pbh update                                                                    # the newest version later, keeps your data
 ```
 
 The token is for one server and lasts one hour. The console shows which ports the server's firewall must let in, and checks

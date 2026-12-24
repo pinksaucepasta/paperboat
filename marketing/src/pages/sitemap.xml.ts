@@ -22,6 +22,7 @@ export const paths = [
   "/contact/",
   "/docs/",
   "/docs/put-any-server-behind-paperboat/",
+  "/docs/build-on-paperboat/",
   "/report-abuse/",
   "/use-cases/",
   "/blog/",

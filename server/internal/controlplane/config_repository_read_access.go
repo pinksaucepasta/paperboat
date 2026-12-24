@@ -70,7 +70,7 @@ func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, use
 			}
 			issued, issueErr = s.issueTeam(ctx, repository)
 		} else {
-			issued, issueErr = s.issuer.IssueRepositoryAccess(ctx, userID, repository.ExternalRepositoryID.String, "read")
+			issued, issueErr = s.issuer.IssueRepositoryAccess(ctx, userID, repository.ProviderAccountID.String, repository.ExternalRepositoryID.String, "read")
 		}
 		if issueErr != nil {
 			if errors.Is(issueErr, ErrConfigRepositoryUnreachable) {
