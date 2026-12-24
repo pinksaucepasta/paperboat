@@ -206,7 +206,7 @@ func teamSSOCommand() *cobra.Command {
 		return openTeamPortal(c, args[0], intent)
 	}}
 	setup.Flags().String("step", "sso", "domain (verify a domain) or sso (connect the identity provider)")
-	enforce := &cobra.Command{Use: "enforce <team> <on|off>", Short: "Turn Require SSO on or off (shows who loses access first)", Long: "Turn Require SSO on or off. When on, members reach the team only after an SSO sign-in within the SSO session length, set with --session. Turning it on first lists the members who would lose access until they sign in through SSO and asks; a script gets the exact command with --confirm to proceed. Open connections keep running.", Args: commandArgs(cobra.ExactArgs(2)), RunE: runSSOEnforce}
+	enforce := &cobra.Command{Use: "enforce <team> <on|off>", Short: "Turn Require SSO on or off (shows who loses access first)", Long: "Turn Require SSO on or off. When on, members reach the team only after an SSO sign-in within the SSO session length, set with --session. Turning it on first lists the members who would lose access until they sign in through SSO and asks; a script gets the exact command with --confirm to proceed. Open terminals and private access end soon after a member's sign-in runs out.", Args: commandArgs(cobra.ExactArgs(2)), RunE: runSSOEnforce}
 	enforce.Flags().String("session", "", "SSO session length, e.g. 24h or 7d (1–30 days)")
 	enforce.Flags().String("confirm", "", "the review code printed when turning Require SSO on")
 	enforce.Flags().Bool("json", false, "print JSON")

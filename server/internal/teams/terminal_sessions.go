@@ -122,7 +122,7 @@ func (s *Service) ResolveTerminalSessionInTeam(ctx context.Context, account, ses
 		 LEFT JOIN team_terminal_session_grants all_grant ON all_grant.team_id=b.team_id AND all_grant.terminal_session_id=b.resource_id AND all_grant.audience='all_members'
 		 WHERE s.id=$2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL AND team_paid_entitled(b.team_id) AND ($3='' OR b.team_id=$3)
 		  AND CASE WHEN selected.account_id IS NOT NULL THEN selected.active ELSE all_grant.active END
-		) d WHERE d.role IN ('viewer','interactive') OR NOT d.signed_in ORDER BY d.signed_in DESC,d.team_id LIMIT 1`, account, session, team).Scan(&out.TeamID, &out.SessionID, &out.Role, &out.TargetKind, &out.TargetID, &out.MachineID, &out.OwnerAccount, &out.TeamGeneration, &out.MembershipGeneration, &out.BindingGeneration, &out.GrantGeneration, &out.ProcessGeneration, &signedIn)
+		) d WHERE d.role IN ('viewer','interactive') OR d.role='' AND NOT d.signed_in ORDER BY d.signed_in DESC,d.team_id LIMIT 1`, account, session, team).Scan(&out.TeamID, &out.SessionID, &out.Role, &out.TargetKind, &out.TargetID, &out.MachineID, &out.OwnerAccount, &out.TeamGeneration, &out.MembershipGeneration, &out.BindingGeneration, &out.GrantGeneration, &out.ProcessGeneration, &signedIn)
 		if err == nil && !signedIn {
 			return ErrSSORequired
 		}

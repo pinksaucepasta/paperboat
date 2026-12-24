@@ -31,6 +31,11 @@ type LimitChecker interface {
 	CheckBrowserTerminalLimit(context.Context, Decision) error
 }
 
+// TeamSSOGuard records a team's browser link opened without the team's SSO sign-in by somebody who may (teams.SSOGuardTx).
+type TeamSSOGuard interface {
+	GuardTeamSSO(context.Context, Decision) error
+}
+
 var ErrBrowserKeyInvalid = errors.New("browser terminal key digest is invalid")
 
 type Decision struct {
@@ -52,6 +57,7 @@ type Decision struct {
 	TeamGeneration        int64
 	MembershipGeneration  int64
 	BindingGeneration     int64
+	TeamID                string // the team whose browser link lets a member in; empty for the owner, a guest and an email share
 }
 
 // Authorizer owns current browser policy and the host's observed PTY process
@@ -156,6 +162,13 @@ func (g *Gateway) issue(ctx context.Context, in Ticket) (Ticket, string, Decisio
 	// machine's carrier forwards the TLS stream to the one that does. No edge is named, so none is pinned.
 	streamURL := runtimeURL.String()
 	ticket, err := g.Tickets.Issue(ctx, Ticket{GuestSessionID: in.GuestSessionID, UserID: in.UserID, BrowserSessionID: in.BrowserSessionID, TerminalSessionID: terminalSessionID, InspectorCredentialID: in.InspectorCredentialID, RecordingID: in.RecordingID, RecordingShareID: in.RecordingShareID, MachineID: in.MachineID, Origin: origin, Role: decision.Role, PolicyGeneration: decision.PolicyGeneration, TeamGeneration: decision.TeamGeneration, MembershipGeneration: decision.MembershipGeneration, BindingGeneration: decision.BindingGeneration, BrowserPublicKeySHA256: browserPublicKeySHA256})
+	if guard, ok := g.Authorizer.(TeamSSOGuard); ok && err == nil && decision.TeamID != "" {
+		if err := guard.GuardTeamSSO(ctx, decision); errors.Is(err, teams.ErrSSORequired) {
+			return Ticket{}, "", Decision{}, teams.ErrSSORequired
+		} else if err != nil {
+			return Ticket{}, "", Decision{}, unavailableCause(err)
+		}
+	}
 	return ticket, streamURL, decision, err
 }
 

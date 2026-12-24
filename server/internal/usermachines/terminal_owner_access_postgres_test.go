@@ -138,6 +138,11 @@ VALUES('control_plane_signed',$1,$2,$3,$4,$1,'https://machine.invalid',$1,ARRAY[
 			if _, err := f.service.JoinTerminalWithCode(f.ctx, theirs, shared.Code, "Late"); !errors.Is(err, ErrTerminalCodeInvalid) {
 				t.Errorf("the old code still joins: %v", err)
 			}
+			broken, cancel := context.WithCancel(f.ctx)
+			cancel()
+			if err := f.service.terminalNotListed(broken, mate, theirs); !errors.Is(err, context.Canceled) {
+				t.Errorf("a database that does not answer: %v, want its error", err)
+			}
 			if listed(mate)[theirs] || listed(f.account)[theirs] {
 				t.Error("the terminal is still listed")
 			}

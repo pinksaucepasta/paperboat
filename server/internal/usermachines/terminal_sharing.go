@@ -102,7 +102,7 @@ const terminalInventoryQuery = `WITH browser_policies AS (
  SELECT p.terminal_session_id,p.team_id FROM users actor JOIN team_members member ON member.account_id=actor.id AND member.active
   JOIN teams team ON team.team_id=member.team_id AND team.deleted_at IS NULL AND NOT team.suspended
   JOIN terminal_browser_access_policies p ON p.audience='team' AND p.team_id=team.team_id
-  WHERE actor.id=$1 AND actor.status='active' AND (NOT $3::boolean OR p.team_id=$4::text) AND team_paid_entitled(p.team_id)
+  WHERE actor.id=$1 AND actor.status='active' AND (NOT $3::boolean OR p.team_id=$4::text) AND team_paid_entitled(p.team_id) AND team_member_sso_ok(team.team_id,$1)
 ), browser_candidates AS (
  SELECT p.id FROM browser_policies p JOIN user_machine_terminal_sessions target ON target.id=p.id
  WHERE target.owner_account<>$1 AND target.deleted_at IS NULL AND target.desired_state='open'
@@ -339,6 +339,12 @@ func (s *Service) terminalNotListed(ctx context.Context, account, sessionID stri
 		_, browser := s.ResolveTerminalBrowserRole(ctx, account, sessionID)
 		if errors.Is(native, teams.ErrSSORequired) || errors.Is(browser, teams.ErrSSORequired) {
 			return teams.ErrSSORequired
+		}
+		if native != nil && !errors.Is(native, teams.ErrNotFound) {
+			return native
+		}
+		if browser != nil && !errors.Is(browser, ErrTerminalSessionNotFound) && !errors.Is(browser, ErrTerminalBrowserSessionClosed) && !errors.Is(browser, ErrMachineCapabilityUnavailable) {
+			return browser
 		}
 	}
 	return ErrTerminalSessionNotFound

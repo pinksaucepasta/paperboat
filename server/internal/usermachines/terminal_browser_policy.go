@@ -268,6 +268,11 @@ WHERE s.id=$1 AND s.deleted_at IS NULL AND machine_capability_allowed(s.owner_ac
 	return s.completeTerminalBrowserRoute(ctx, decision)
 }
 
+// GuardTeamSSO is teams.SSOGuardTx in a transaction of its own, for a team's browser link that was just opened.
+func (s *Service) GuardTeamSSO(ctx context.Context, team, account string) error {
+	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return teams.SSOGuardTx(ctx, tx, team, account) })
+}
+
 func (s *Service) completeTerminalBrowserRoute(ctx context.Context, decision TerminalBrowserDecision) (TerminalBrowserDecision, error) {
 	// The process generation comes from a fresh host snapshot, not the team
 	// binding's cached generation. The current helper route is included so the

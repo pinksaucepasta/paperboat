@@ -70,9 +70,15 @@ never sees SAML metadata or provider credentials.
 **Require SSO.** When turned on, members reach the team (console, API, CLI, API tokens, new
 connections) only after an SSO sign-in within the team's **SSO session length** (default 7 days,
 1–30). Without one, requests get `403 team_sso_required`; the member signs in again with their
-work email. Connections already open keep running. While Require SSO is on, invitations go only
-to addresses in verified domains. Before turning it on, Paperboat lists the members who would lose
-access until they sign in through SSO; you confirm that list.
+work email. While Require SSO is on, invitations go only to addresses in verified domains. Before
+turning it on, Paperboat lists the members who would lose access until they sign in through SSO; you
+confirm that list.
+
+A member's open connections end at their next check once the sign-in runs out: browser terminals,
+recordings and private access to the team's machines within about 10 seconds; `pb` terminals, exec,
+SSH and file transfers when the machine next renews its list of who may connect, at most 25 minutes
+later while it reaches Paperboat. The team's tunnels and their inspector do not ask for the SSO
+sign-in and keep running.
 
 **Break-glass.** The owner, and up to `business.sso_exempt_max` (5) members marked **SSO exempt**,
 keep access without SSO, so a broken provider never locks the team out; the owner can always turn
