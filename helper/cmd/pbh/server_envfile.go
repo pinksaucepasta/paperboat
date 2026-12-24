@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // settingsPath is the one settings file (prior art: Headscale's one config file whose secrets are a value or a file
@@ -97,6 +98,8 @@ func serverSettings(file *settings.File, extra map[string]string, secretsDir str
 				}
 				value = string(data)
 			}
+		case name == reporting.RequiredEnv && !slices.Contains(known.Plain, name):
+			continue // pbh reads it
 		case isFile || !slices.Contains(known.Plain, name):
 			err = refusedSetting(s.Name)
 		}

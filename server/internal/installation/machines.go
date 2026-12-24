@@ -59,8 +59,6 @@ var (
 	errCodeExpired = &selfhost.JoinError{Code: "join_expired", Message: "This install line has expired: it is good for one hour. " + joinAgain}
 
 	versionPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
-	addressPattern = regexp.MustCompile(`^[A-Za-z0-9.:-]{1,253}$`)
-	regionPattern  = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 )
 
 const joinAgain = "In the admin panel open Main servers, choose Add a machine and run the new line."
@@ -169,7 +167,6 @@ type JoinRequest struct {
 	Name      string `json:"name,omitempty"`
 	Address   string `json:"address,omitempty"`
 	Version   string `json:"version,omitempty"`
-	Region    string `json:"region,omitempty"` // of its node; empty: the first region
 }
 
 // Joined is what the machine runs and, for a node, how it is set up.
@@ -191,8 +188,8 @@ func (in JoinRequest) valid() (ed25519.PublicKey, bool) {
 	key, err := base64url.Decode(in.PublicKey)
 	named := in.Name != "" && in.Name == strings.TrimSpace(in.Name) && utf8.ValidString(in.Name) && utf8.RuneCountInString(in.Name) <= 80 &&
 		!strings.ContainsFunc(in.Name, func(r rune) bool { return !unicode.IsPrint(r) })
-	return key, err == nil && len(key) == ed25519.PublicKeySize && named && addressPattern.MatchString(in.Address) &&
-		versionPattern.MatchString(in.Version) && (in.Region == "" || regionPattern.MatchString(in.Region))
+	return key, err == nil && len(key) == ed25519.PublicKeySize && named && installation.ValidAddress(in.Address) &&
+		versionPattern.MatchString(in.Version)
 }
 
 // Join adds the machine that sent r with body. It may send the same request again as long as the code is good.
@@ -233,6 +230,9 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		if err != nil {
 			return err
 		}
+		if err := sameAddress(ctx, tx, id, in.Address); err != nil {
+			return err
+		}
 		// A machine that is in already gets the new parts beside those it has.
 		if err := tx.QueryRow(ctx, `INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address,version) VALUES($1,$2,$3,$4,$5,$6)
  ON CONFLICT (machine_id) DO UPDATE SET name=excluded.name,address=excluded.address,version=excluded.version,
@@ -240,7 +240,7 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 			id, in.Name, code.parts, []byte(key), in.Address, in.Version).Scan(&out.Parts); err != nil {
 			return err
 		}
-		if out.Node, err = m.node(ctx, tx, id, out.Parts, in.Region); err != nil || again {
+		if out.Node, err = m.node(ctx, tx, id, out.Parts); err != nil || again {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE paperboat.installation_join_codes SET machine_id=$2,used_at=$3 WHERE code_hash=$1`, hash(in.Code), id, m.Now().UTC()); err != nil {
@@ -252,6 +252,23 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		return Joined{}, err
 	}
 	return out, nil
+}
+
+// sameAddress refuses another address for machine id once its node is claimed: the node is reached at the one it was claimed at.
+func sameAddress(ctx context.Context, tx *db.Tx, id, address string) error {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM paperboat.installation_machines WHERE machine_id=$1 FOR UPDATE`, id); err != nil { // a claim that ends meanwhile
+		return err
+	}
+	var claimed string
+	err := tx.QueryRow(ctx, `SELECT m.address FROM paperboat.installation_machines m WHERE m.machine_id=$1 AND m.address<>$2 AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i
+ WHERE i.installation_public_key=m.node_public_key AND i.scope_kind='global' AND i.state='active' AND i.claim_complete)`, id, address).Scan(&claimed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return &selfhost.JoinError{Code: "join_refused", Message: "The node of this machine was added at " + claimed + " and stays there. Set " + installation.Address + " back to it, or remove the node in the admin panel and set it up again."}
 }
 
 type rowReader interface {
@@ -281,17 +298,14 @@ func (m *Machines) code(ctx context.Context, from rowReader, text string) (c cod
 
 // node is how the machine's node is set up. Its DNS name carries a piece of the machine's id, so it is the same on every try and
 // never the name of another machine.
-func (m *Machines) node(ctx context.Context, tx *db.Tx, id string, parts []string, region string) (*Node, error) {
+func (m *Machines) node(ctx context.Context, tx *db.Tx, id string, parts []string) (*Node, error) {
 	if !slices.Contains(parts, string(installation.Node)) {
 		return nil, nil
 	}
 	// The region stays once the node is there.
-	var bound string
-	if err := tx.QueryRow(ctx, `SELECT coalesce(node_region,'') FROM paperboat.installation_machines WHERE machine_id=$1 AND node_public_key IS NOT NULL`, id).Scan(&bound); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	var region string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(node_region,'') FROM paperboat.installation_machines WHERE machine_id=$1 AND node_public_key IS NOT NULL`, id).Scan(&region); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
-	}
-	if bound != "" {
-		region = bound
 	}
 	if region == "" {
 		err := tx.QueryRow(ctx, `SELECT id FROM paperboat.operator_regions WHERE enabled ORDER BY created_at,id LIMIT 1`).Scan(&region)

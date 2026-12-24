@@ -45447,7 +45447,6 @@ export interface operations {
                     name?: string;
                     address?: string;
                     version?: string;
-                    region?: string;
                 };
             };
         };

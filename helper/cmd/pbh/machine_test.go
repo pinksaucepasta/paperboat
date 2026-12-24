@@ -61,7 +61,7 @@ func TestAJoinedMachineIsHeldToWhatItRuns(t *testing.T) {
 	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: server.url, ControlCA: server.ca}, "pbm_1", "a", "203.0.113.7", "1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := joinedMachine(dir, server.url, []installation.Part{installation.Node}); err != nil {
+	if _, err := joinedMachine(dir, strings.ToUpper(server.url)+"/", []installation.Part{installation.Node}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := joinedMachine(dir, server.url, []installation.Part{installation.Watcher}); err == nil {
