@@ -161,12 +161,12 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
   )
 }
 
-/** What a line adds. A node is added under Regions; the database is there before the server. */
+/** What a command adds. A node is added under Regions; the database is there before the server. */
 const offered: Part[] = ["console", "admin", "watcher"]
 
 type Code = { command: string; expires_at: string }
 
-/** Choose what the machine runs, get the one line, run it there. */
+/** Choose what the machine runs, get the one command, run it there. */
 function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [parts, setParts] = useState<Part[]>([])
   const [code, setCode] = useState<Code>()
@@ -176,7 +176,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="gap-4 sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Run this on the machine</DialogTitle>
+            <DialogTitle>Run this command on the machine</DialogTitle>
           </DialogHeader>
           <CommandBlock command={code.command} wrap />
           <p className="text-sm text-muted-foreground">
@@ -198,7 +198,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
       onOpenChange={onOpenChange}
       title="Add a machine"
       target="main-servers"
-      submitLabel="Get install line"
+      submitLabel="Get install command"
       keepOpen
       valid={parts.length > 0}
       run={async (h) => setCode(await operatorAction<Code>("POST", "/v1/admin/main-servers/join-codes", h, { parts }))}

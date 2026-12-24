@@ -372,10 +372,10 @@ try {
     await dialog().getByLabel("Name").fill("Oslo")
     await dialog().getByLabel("ID", { exact: true }).fill("osl-1")
     await shot("add-1-form")
-    await dialog().getByRole("button", { name: "Get the install line" }).click()
-    await dialog().getByRole("heading", { name: "Run this on Oslo" }).waitFor()
+    await dialog().getByRole("button", { name: "Get install command" }).click()
+    await dialog().getByRole("heading", { name: "Run this command on Oslo" }).waitFor()
     expect(sentLast().path === "/v1/admin/selfhost/joins" && sentLast().target === "eu" && JSON.stringify(sentLast().body) === JSON.stringify({ region: "eu", id: "osl-1", name: "Oslo" }), JSON.stringify(sentLast()))
-    expect((await dialog().locator("code").count()) === 1, "not one line")
+    expect((await dialog().locator("code").count()) === 1, "not one command")
     await dialog().getByText("Waiting for the node").waitFor()
     await shot("add-2-line")
     w.join = { ...w.join, failure: "TCP 7272 on 203.0.113.7 does not answer. Open it in the node’s firewall and at your cloud provider.", ports: { rules: joinRules(["tcp 7272"]), checked_at: new Date().toISOString(), checking: false } }

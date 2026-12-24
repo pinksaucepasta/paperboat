@@ -89,8 +89,11 @@ export function UpdatesPage() {
 function Newest({ available }: { available: NonNullable<Updates["available"]> }) {
   return (
     <span className="flex items-center gap-3 whitespace-nowrap">
-      <span className="min-w-0 truncate">
-        <span className="font-mono text-code">{available.version}</span>, <Time iso={available.published_at} relative />
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span className="font-mono text-code">{available.version}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          <Time iso={available.published_at} relative />
+        </span>
       </span>
       {available.notes_url && (
         <a href={available.notes_url} target="_blank" rel="noopener noreferrer" className="ml-auto shrink-0 underline underline-offset-4">
