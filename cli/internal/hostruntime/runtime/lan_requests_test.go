@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,9 +60,9 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 	defer srv.Close()
 	client := api.New(srv.URL, clientconfig.Credential{}, srv.Client())
 	client.SetMachineAuth(lanTestMachineAuth{})
-	operations := 0
+	var operations atomic.Int32
 	var woke []string
-	service := &lanRequestService{client: client, operationID: func() (string, error) { operations++; return fmt.Sprintf("operation_%d", operations), nil },
+	service := &lanRequestService{client: client, operationID: func() (string, error) { return fmt.Sprintf("operation_%d", operations.Add(1)), nil },
 		scan: func(_ context.Context, warm bool) ([]wire.Neighbor, error) {
 			if !warm {
 				t.Error("warm request not passed on")
