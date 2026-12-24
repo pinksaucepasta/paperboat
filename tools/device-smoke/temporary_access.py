@@ -46,7 +46,7 @@ def main():
         try:
             for mode, flags in [('public', []), ('private', ['--private']),
                                 ('team', ['--team', '--workspace', TEAM_WORKSPACE])]:
-                lease = invoke(binary, 'preview', str(port), '--background', '--ttl', '10m',
+                lease = invoke(binary, 'tunnel', str(port), '--background', '--ttl', '10m',
                                *flags, '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
                 receipt_value(lease, 'stable_endpoint')
                 owned.append((lease['id'], flags))

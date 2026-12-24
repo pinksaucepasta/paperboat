@@ -140,7 +140,7 @@ def temporary_and_tunnel(t, rigged, env):
     of the mode under test (None in pac mode: the system PAC must carry pb)."""
     body = f'PB_G59_WEB_{t.unique("web")}'
     port = rigged.serve_http(body)
-    temporary = common.pb_json(t, rigged, 'preview', str(port), '--background', '--ttl', '30m', '--json',
+    temporary = common.pb_json(t, rigged, 'tunnel', str(port), '--background', '--ttl', '30m', '--json',
                              timeout=300, env=env)
     temporary_id = temporary['id']
     temporary_url = temporary['stable_endpoint'].rstrip('/')
@@ -176,7 +176,7 @@ def temporary_and_tunnel(t, rigged, env):
                  'ping, exec and ssh work in both directions behind the rig',
                  'the OS trust store carries the company CA: pb works through the inspecting proxy with it, '
                  'fails bounded naming certificate trust without it, and works again once restored',
-                 'pb preview and pb tunnel serve the local origin through the rig and tear down',
+                 'a temporary and a lasting tunnel serve the local origin through the rig and tear down',
                  'in pac mode pb works through the system PAC with no proxy env vars (macOS, Windows; Linux pac is env)',
                  'mitmproxy proxy.log shows CONNECT to <region>-<label>.<runtime_base_domain>:443 and none to :7272 or :7274'],
         timeout=1800, needs=['account', 'devices:2'],
@@ -246,7 +246,7 @@ def run(t):
             rigged.daemon_restart()
         rigged.pb('ping', outside.name, '--timeout', '60s', timeout=180, env=PROXY_ENV).ok()
 
-    with t.step('pb preview and pb tunnel serve through the rig and tear down', independent=True):
+    with t.step('a temporary and a lasting tunnel serve through the rig and tear down', independent=True):
         temporary_and_tunnel(t, rigged, PROXY_ENV)
 
     with t.step('pac mode: pb works through the system PAC with no proxy env vars', independent=True):

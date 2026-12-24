@@ -364,7 +364,7 @@ def main():
             run(['ssh', args.owner_ssh, 'nohup python3 -m http.server 8124 --bind 127.0.0.1 >/dev/null 2>&1 &'])
             cleanup.append(lambda: run(['ssh', args.owner_ssh, 'pkill -f "http.server 8124"; true']))
         temporary = None
-        code, value = parse(*owner_raw('preview', port, '--background', '--private', '--ttl', '15m', '--json', timeout=180))
+        code, value = parse(*owner_raw('tunnel', port, '--background', '--private', '--ttl', '15m', '--json', timeout=180))
         if isinstance(value, dict):
             temporary = value.get('id')
         if not temporary:
@@ -373,13 +373,13 @@ def main():
             owner_raw('tunnel', 'delete', temporary, '--json')
             owner_raw('tunnel', 'delete', temporary, '--json')
         cleanup.append(stop)
-        owner('team', 'attach', team, 'preview', temporary, '--generation', generation())
-        owner('team', 'grant', team, member_id, 'preview', temporary, 'use', '--generation', generation())
-        mine = [g for g in member('team', 'get', team).get('grants', []) if g.get('resource_kind') == 'preview' and g.get('resource_id') == temporary and g.get('active')]
+        owner('team', 'attach', team, 'tunnel', temporary, '--generation', generation())
+        owner('team', 'grant', team, member_id, 'tunnel', temporary, 'use', '--generation', generation())
+        mine = [g for g in member('team', 'get', team).get('grants', []) if g.get('resource_kind') == 'tunnel' and g.get('resource_id') == temporary and g.get('active')]
         if not mine:
             raise Failure('the member does not see the active temporary tunnel grant')
-        owner('team', 'grant', team, member_id, 'preview', temporary, 'use', '--active=false', '--generation', generation())
-        owner('team', 'attach', team, 'preview', temporary, '--active=false', '--generation', generation())
+        owner('team', 'grant', team, member_id, 'tunnel', temporary, 'use', '--active=false', '--generation', generation())
+        owner('team', 'attach', team, 'tunnel', temporary, '--active=false', '--generation', generation())
 
     def delete_tunnel(tunnel):
         owner_raw('tunnel', 'delete', tunnel, '--yes', '--json')

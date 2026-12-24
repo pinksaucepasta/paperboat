@@ -4,7 +4,7 @@
 Runs on an enrolled Linux machine. A workspace domain in the given DNS zone is added (pb domain add),
 its records written through the fixtures endpoint (token file, zone name from the command line) and
 verified; a durable tunnel then serves a hostname under it over HTTPS, the domain refuses removal
-while used, and hostname and domain are removed. Before that `pb preview
+while used, and hostname and domain are removed. Before that `pb tunnel
 --background` starts a temporary tunnel and `pb tunnel delete` ends it. Everything created (tunnel, domain,
 DNS records) is removed on every exit path.
 """
@@ -78,7 +78,7 @@ def fetch(url):
 
 
 def temporary_start_stop(binary, port):
-    started = invoke(binary, 'preview', str(port), '--json', '--background', '--ttl', '10m',
+    started = invoke(binary, 'tunnel', str(port), '--json', '--background', '--ttl', '10m',
                      timeout=120)
     identifier = started['id']
     try:

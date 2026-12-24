@@ -269,11 +269,11 @@ def flows(run, rigged, outside, token):
         run.flow(name, ssh_flow)
     code, out = rigged.serve(marker)
     if code:
-        run.flow('preview', lambda: (False, 'the local web server did not start: ' + out))
+        run.flow('temporary', lambda: (False, 'the local web server did not start: ' + out))
         return
 
     def temporary():
-        code, out = rigged.pb_run('preview', str(WEB_PORT), '--background', '--ttl', '30m', '--json', timeout=300)
+        code, out = rigged.pb_run('tunnel', str(WEB_PORT), '--background', '--ttl', '30m', '--json', timeout=300)
         found = URL.search(out)
         if code or not found:
             return False, out
@@ -288,7 +288,7 @@ def flows(run, rigged, outside, token):
             return False, out
         ok, detail = fetch(found[1].rstrip('/') + '/marker.txt', marker)
         return ok, out + '\n' + detail
-    run.flow('preview', temporary)
+    run.flow('temporary', temporary)
     run.flow('tunnel', tunnel)
 
 

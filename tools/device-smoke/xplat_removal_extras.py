@@ -28,8 +28,9 @@ def jl(dev, *args):
 
 
 def mine(dev, kind, machine_id):
-    items = jl(dev, kind, 'list')
-    return [i for i in items if i.get('created_by_host_id') == machine_id]
+    """The machine's tunnels of a kind: a temporary one has a lease."""
+    return [i for i in jl(dev, 'tunnel', 'list')
+            if i.get('created_by_host_id') == machine_id and bool(i.get('lease')) == (kind == 'temporary')]
 
 
 def flow(key):
@@ -42,12 +43,12 @@ def flow(key):
     time.sleep(3)
     t = target.pb('tunnel', 'create', 'rx41b-t-' + tag, '--port', '18041', '--json')
     assert t.rc == 0, 'tunnel create: ' + (t.text + t.errtext)[-200:]
-    p = target.pb('preview', '18041', '--background', '--json')
+    p = target.pb('tunnel', '18041', '--background', '--json')
     assert p.rc == 0, 'temporary tunnel: ' + (p.text + p.errtext)[-200:]
     for o in obs:
-        tun, pre = mine(o, 'tunnel', old_id), mine(o, 'preview', old_id)
+        tun, pre = mine(o, 'tunnel', old_id), mine(o, 'temporary', old_id)
         assert tun and pre, '%s does not list both tunnels of %s before the removal (%d/%d)' % (o.name, target.name, len(tun), len(pre))
-    out.append('before: both observers list the tunnel (%s) and the temporary tunnel (%s) of %s' % (mine(obs[0], 'tunnel', old_id)[0]['summary_code'], mine(obs[0], 'preview', old_id)[0]['state'], target.name))
+    out.append('before: both observers list the tunnel (%s) and the temporary tunnel (%s) of %s' % (mine(obs[0], 'tunnel', old_id)[0]['summary_code'], mine(obs[0], 'temporary', old_id)[0]['lease']['state'], target.name))
     for o in obs:
         rem.works(o, target); rem.ssh_works(o, target)
     # open flows: a shared terminal started from obs[0] and joined from obs[1], plus a long exec from each observer
@@ -91,8 +92,8 @@ def flow(key):
     rem.seen_gone(obs[0], target, old_id)
     time.sleep(20)
     for o in obs:
-        tun, pre = mine(o, 'tunnel', old_id), mine(o, 'preview', old_id)
-        out.append('after: %s lists tunnel %s, preview %s of the revoked %s' % (o.name, [(i['desired_state'], i['summary_code']) for i in tun], [i['lease']['state'] for i in pre], target.name))
+        tun, pre = mine(o, 'tunnel', old_id), mine(o, 'temporary', old_id)
+        out.append('after: %s lists tunnel %s, temporary tunnel %s of the revoked %s' % (o.name, [(i['desired_state'], i['summary_code']) for i in tun], [i['lease']['state'] for i in pre], target.name))
         for i in tun:
             o.pb('tunnel', 'delete', i['id'], '--json', timeout=60)
     try:

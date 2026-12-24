@@ -1,6 +1,5 @@
 {
   "version": 1,
-  "port_action": "preview",
   "tui": {
     "theme": "terminal",
     "density": "comfortable",

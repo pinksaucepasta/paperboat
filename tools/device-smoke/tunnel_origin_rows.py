@@ -656,9 +656,9 @@ def edges_scenario():
     origin = serve(Origin)
     port = origin.server_address[1]
     name, host, route = create(s, '--port', str(port))
-    temporary = pb('preview', 'http://127.0.0.1:%d' % port, '--background', '--ttl', '1h', timeout=240)
+    temporary = pb('tunnel', 'http://127.0.0.1:%d' % port, '--background', '--ttl', '1h', timeout=240)
     try:
-        for kind, public in (('tunnel', host), ('preview', temporary['stable_endpoint'].split('://', 1)[1].rstrip('/'))):
+        for kind, public in (('tunnel', host), ('temporary', temporary['stable_endpoint'].split('://', 1)[1].rstrip('/'))):
             started, first, bad = time.time(), {}, {}
             ips = edge_ips(public)
             while time.time() - started < BOTH_EDGES and len(first) < len(ips):
@@ -713,8 +713,8 @@ def edge_loss_scenario():
     origin = serve(Origin)
     port = origin.server_address[1]
     name, host, route = create(s, '--port', str(port))
-    temporary = pb('preview', 'http://127.0.0.1:%d' % port, '--background', '--ttl', '1h', timeout=240)
-    public = {'tunnel': host, 'preview': temporary['stable_endpoint'].split('://', 1)[1].rstrip('/')}
+    temporary = pb('tunnel', 'http://127.0.0.1:%d' % port, '--background', '--ttl', '1h', timeout=240)
+    public = {'tunnel': host, 'temporary': temporary['stable_endpoint'].split('://', 1)[1].rstrip('/')}
     blocked = None
     try:
         def serve_on(kind, ip, seconds):
@@ -755,7 +755,7 @@ class TemporaryOrigin(Origin):
 
 
 def temporary_scenario():
-    s = 'preview'
+    s = 'temporary'
     origin = serve(Origin)
     selfp, selfk, _, _ = make_cert('app.local', ['localhost'])
     https = serve(TemporaryOrigin, tls=(write('prev.crt', selfp), write('prev.key', selfk)))
@@ -764,7 +764,7 @@ def temporary_scenario():
     def publish(target):
         for attempt in range(3):  # creating the temporary tunnel is setup, not the behaviour under test
             try:
-                data = pb('preview', target, '--background', '--ttl', '3h', timeout=240)
+                data = pb('tunnel', target, '--background', '--ttl', '3h', timeout=240)
                 break
             except RuntimeError as failure:
                 if attempt == 2 or not ('did not become ready' in str(failure) or 'did not keep the temporary tunnel open' in str(failure)):

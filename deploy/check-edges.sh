@@ -77,7 +77,7 @@ for _ in \$(seq 50); do
 	sleep 0.2
 done
 exit 1" || { echo "edge gate: FAIL (the probe origin never listened on port $port)"; exit 1; }
-json=$(probe "pb preview $port --background --ttl 30m --json")
+json=$(probe "pb tunnel $port --background --ttl 30m --json")
 id=$(printf '%s' "$json" | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d.get("data",d); print(d["id"])')
 url=$(printf '%s' "$json" | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d.get("data",d); print(d.get("url") or d["stable_endpoint"])')
 host=${url#https://}; host=${host%%/*}

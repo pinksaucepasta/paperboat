@@ -1945,7 +1945,7 @@ class TeamFamily(unittest.TestCase):
         check.pbj = lambda *args: events.append(args) or {'stable_endpoint': 'https://audit.example.test', 'id': 'tunnel_1'}
         with patch.object(winhost, 'device', lambda: SimpleNamespace(forward=forward)):
             self.assertEqual(('https://audit.example.test', 'tunnel_1'), team_business.tunnel(check, '8099'))
-            self.assertEqual([('open', 8099), ('preview', '18099', '--background')], events)
+            self.assertEqual([('open', 8099), ('tunnel', '18099', '--background')], events)
             check.close()
         self.assertEqual(('closed', 8099), events[-1])
 
@@ -2035,12 +2035,12 @@ class TeamFamily(unittest.TestCase):
             (['auth', 'status'], lambda command, words: (0, {'account': {'id': command}})),
             (['team', 'get'], (0, {'generation': 3, 'members': [{'account_id': 'windows-teammate', 'active': True}]})),
             (['tunnel', 'create'], (1, {'error': {'code': 'refused'}})),
-            (['preview', '41234'], lambda command, words: (events.append('preview') or 1, {'error': {'code': 'refused'}})),
+            (['tunnel', '41234'], lambda command, words: (events.append('temporary') or 1, {'error': {'code': 'refused'}})),
         ]
         with patch.object(winhost, 'device', lambda: SimpleNamespace(origin=lambda body: Origin())):
             code, printed, calls = self.two_account(replies, '--skip', 'share,approval,approval_rows,suspension,transfer')
         self.assertEqual(1, code)
-        self.assertEqual(['start', 'preview', 'stop'], events)
+        self.assertEqual(['start', 'temporary', 'stop'], events)
         self.assertIn('FAIL  F12-05 attach temporary', printed)
 
     def test_runner_rows_and_fixtures(self):

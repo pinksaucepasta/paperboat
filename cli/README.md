@@ -37,9 +37,9 @@ pb doctor                    # find out what is wrong and repair it
 pb Studio -- git status      # execute an exact argv vector on a machine
 pb exec Studio --cwd /src -- make test
 pb config path|show          # inspect the local config
-pb preview 3000              # publish a local port (pb 3000 does the same)
-pb preview unix:///tmp/app.sock # publish a local Unix socket
-pb preview 3000 --private    # only you can open it (--allow EMAIL adds people)
+pb tunnel 3000              # publish a local port (pb 3000 does the same)
+pb tunnel unix:///tmp/app.sock # publish a local Unix socket
+pb tunnel 3000 --private    # only you can open it (--allow EMAIL adds people)
 pb tunnel access TUNNEL --allow ana@example.com # add or remove people later
 ```
 
@@ -64,9 +64,9 @@ From anywhere on home, Ctrl+S shares a port and Ctrl+T sends files. Typing a por
 
 Screens need a terminal. Scripts use the commands with `--json`; without a terminal no command asks a question.
 
-`pb preview` or `pb tunnel` without a target opens the same Share a port screen: it lists the ports something
+`pb tunnel` without a target opens the Share a port screen: it lists the ports something
 listens on here and the links you already have. Enter makes a link and copies it; Tab sets who can open it,
-how long it lives and a permanent name on one screen. With `pb preview PORT` in a terminal, `o` opens the URL, `c`
+how long it lives and a permanent name on one screen. With `pb tunnel PORT` in a terminal, `o` opens the URL, `c`
 copies it, `b` hands the temporary tunnel to the daemon, `t` makes it permanent, and `s` or Ctrl+C stops it. Both keep the URL: a permanent
 one becomes a tunnel with the same access and custom domains and no time limit, as `pb tunnel make-permanent TUNNEL` does. Redirected and JSON output do not start a screen.
 
@@ -93,8 +93,7 @@ For example:
     "mac": {"command": ["ssh"], "args": ["mac", "{args}"]},
     "upload": {"command": ["scp"], "args": ["{args}", "{1}", "mac:{2}"]}
   },
-  "port_action": "preview",
-  "defaults": {"preview": {"ttl": "30m"}},
+  "defaults": {"tunnel": {"ttl": "30m"}},
   "tui": {
     "theme": "dark",
     "accent": "#7C9CFF",
@@ -135,9 +134,8 @@ pb --no-customization config path --json
 pb config customize reset
 ```
 
-Typing `pb 3000` starts a temporary tunnel. Setting `port_action` to `tunnel` selects durable
-creation and asks for a tunnel name interactively; scripts use the explicit
-`pb tunnel create NAME --port 3000` command. Explicit command flags override configured
+Typing `pb 3000` is short for `pb tunnel 3000`: a tunnel that ends by itself. `pb tunnel create NAME 3000` makes one
+that stays. Explicit command flags override configured
 defaults, which override built-in defaults. Authentication, secret inputs, confirmations,
 JSON output, and config/server selection cannot be supplied as command defaults.
 `--no-customization` bypasses the preference file entirely for predictable automation
@@ -195,17 +193,17 @@ after the next command or terminal starts, not before.
 
 ## Share a local target
 
-`pb preview <port|url|path>` exposes a local service through a
+`pb tunnel <port|url|path>` exposes a local service through a
 temporary Paperboat tunnel. The stable host runtime owns the authenticated carrier and
 keeps the server lease, route, and origin readiness synchronized.
 
 ```sh
-pb preview 3000
-pb preview http://127.0.0.1:8080
-pb preview unix:///tmp/app.sock --ttl 1h
-pb preview 3000 --background --ttl 1h
-pb preview 3000 --domain tunnel.example.com
-pb preview 3000 --private
+pb tunnel 3000
+pb tunnel http://127.0.0.1:8080
+pb tunnel unix:///tmp/app.sock --ttl 1h
+pb tunnel 3000 --background --ttl 1h
+pb tunnel 3000 --domain tunnel.example.com
+pb tunnel 3000 --private
 ```
 
 Tunnel list commands accept `--cursor` and `--limit`, with `--q`, `--state`, and `--owner`

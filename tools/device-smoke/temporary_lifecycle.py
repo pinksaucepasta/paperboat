@@ -75,13 +75,13 @@ def exposed(local_port):
 
 
 def start_foreground(binary, arguments, root):
-    """Run `pb preview ... --json` in the foreground and return (first receipt with an endpoint, stop function).
+    """Run `pb tunnel <port> --json` in the foreground and return (first receipt with an endpoint, stop function).
 
     stop() sends SIGINT on Unix; Windows has no console signal to a hidden process, so its process tree is killed
     and the caller's `pb tunnel delete` removes the lease."""
     device = winhost.device()
     if device:
-        scratch = device.temp_dir('pb-preview-foreground')
+        scratch = device.temp_dir('pb-tunnel-foreground')
         directory = scratch.__enter__()
         process = device.spawn([str(binary), *arguments], directory)
 
@@ -142,7 +142,7 @@ def main():
         lease = None
         failure = None
         try:
-            arguments = ['preview', str(port), '--ttl', '5m', '--json']
+            arguments = ['tunnel', str(port), '--ttl', '5m', '--json']
             if args.mode == 'background':
                 arguments.append('--background')
                 lease = invoke(binary, *arguments, timeout=TEMPORARY_COMMAND_TIMEOUT)

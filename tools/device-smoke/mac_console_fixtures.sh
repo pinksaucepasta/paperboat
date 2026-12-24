@@ -34,7 +34,7 @@ mine() { python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["machine
 case ${1:-} in
 temporary-up)
   origin_up $PORT_P temporary-origin || exit 1
-  json=$("$PB" preview $PORT_P --background --ttl 30m --json) || { echo "FAIL temporary tunnel start" >&2; exit 1; }
+  json=$("$PB" tunnel $PORT_P --background --ttl 30m --json) || { echo "FAIL temporary tunnel start" >&2; exit 1; }
   id=$(jf 'd["id"]' <<<"$json") || exit 1
   echo "$id" >"$D/temporary.id"
   echo "TEMPORARY_ID=$id"; echo "TEMPORARY_HOST=$(jf 'd["stable_endpoint"].split("//")[1]' <<<"$json")" ;;

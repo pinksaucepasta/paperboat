@@ -329,7 +329,7 @@ def policy_capabilities(m):
     if code:
         raise RuntimeError('team tunnel: ' + out[-300:])
     tunnel = parsed(out)['tunnel']['id']
-    code, out = pb(owner, '--workspace %s preview 9317 --team --background --ttl 45m --json' % team, timeout=200)
+    code, out = pb(owner, '--workspace %s tunnel 9317 --team --background --ttl 45m --json' % team, timeout=200)
     if code:
         raise RuntimeError('team temporary tunnel: ' + out[-300:])
     value = parsed(out)

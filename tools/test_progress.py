@@ -9,7 +9,7 @@ class PlatformProgressTest(unittest.TestCase):
         sections = progress.parse("""## F7. Temporary tunnels
 | F7-01 | create | [x] | [!] | [~] | receipt |
 | F7-02 | list | [x] | [x] | n/a | receipt |
-| C082 | pb preview | expose | [x] | [ ] | [ ] | receipt |
+| C082 | pb tunnel | expose | [x] | [ ] | [ ] | receipt |
 """)
         rows = sections[0]["feature"] + sections[0]["command"]
         self.assertEqual(progress.count(rows, 0), (3, 0, 3))

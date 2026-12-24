@@ -97,10 +97,10 @@ def run(t):
     with t.setup('a local web server on the machine'):
         port = machine.serve_http(marker)
     with t.step('a temporary tunnel and a public tunnel serve'):
-        temporary = common.pb_json(t, machine, 'preview', str(port), '--background', '--ttl', '30m', '--json', timeout=180)
+        temporary = common.pb_json(t, machine, 'tunnel', str(port), '--background', '--ttl', '30m', '--json', timeout=180)
         live['temporary'].append(temporary['id'])
         urls['temporary'] = (temporary.get('url') or temporary.get('stable_endpoint') or '').rstrip('/') + '/'
-        t.check(urls['temporary'].startswith('https://'), f'pb preview gave no https address: {sorted(temporary)}')
+        t.check(urls['temporary'].startswith('https://'), f'pb tunnel gave no https address: {sorted(temporary)}')
         created = common.pb_json(t, machine, 'tunnel', 'create', t.unique('g62tun'), '--port', str(port),
                                  '--ttl', '1h', '--wait', '--timeout', '90s', '--json', timeout=180)
         live['tunnel'].append(created['tunnel']['id'])

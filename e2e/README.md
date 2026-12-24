@@ -526,7 +526,7 @@ Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and del
 PL-10, PL-11, PL-13, PL-14, PL-17 and PL-18 (W3-MAP Part A). On one paired Linux machine of a throwaway Free account:
 `tools/device-smoke/free_plan.py` runs as-is (PL-10, through `fixtures/smokerun.py`); a public TCP tunnel is refused with
 the Pro wording (PL-11); a 129-byte ENV name and a 256 KiB + 1 byte ENV value are refused, while a small value still sets
-(PL-13); a 4.9 MiB config file syncs from a local bare repository and a 5 MiB + 1 byte file does not (PL-14); `pb preview
+(PL-13); a 4.9 MiB config file syncs from a local bare repository and a 5 MiB + 1 byte file does not (PL-14); `pb tunnel
 --ttl 25h` is refused naming the 24 h maximum, and `--ttl 2m` closes on time with its URL stopped (PL-18). Every refusal
 asserts a non-zero exit, that nothing was created, and that no raw Go error appears in the output.
 

@@ -38,7 +38,7 @@ func (o shareOptions) args() []string {
 		}
 		args = []string{"tunnel", "create", o.name, "--from", origin}
 	} else {
-		args = []string{"preview", o.target}
+		args = []string{"tunnel", o.target}
 		if o.lifetime != lifetimeWindow {
 			args = append(args, "--background")
 		}

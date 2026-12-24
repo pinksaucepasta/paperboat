@@ -528,10 +528,10 @@ class Reporting(unittest.TestCase):
                 "net_urls": ["http://a.test", "http://b.test"], "checks": [{"unit": "api_health", "kind": "http", "url": "http://x.test"}]}
 
     def test_a_temporary_that_a_retry_served_does_not_count_against_the_public_page(self):
-        steps = [{"step": "preview", "ok": False, "recovered": True, "error": "first_attempt=404, ok after 2.1 s"},
+        steps = [{"step": "temporary", "ok": False, "recovered": True, "error": "first_attempt=404, ok after 2.1 s"},
                  {"step": "edge_x", "ok": False, "error": "first_attempt=404, still failing after 20.0 s"}]
-        got = sr.step_results(steps, {"preview": "preview", "edge_x": "edge"})
-        self.assertEqual([(r["unit"], r["ok"]) for r in got], [("preview", True), ("edge", False)])
+        got = sr.step_results(steps, {"temporary": "temporary", "edge_x": "edge"})
+        self.assertEqual([(r["unit"], r["ok"]) for r in got], [("temporary", True), ("edge", False)])
         self.assertEqual(got[0]["error"], "")
 
     def test_steps_map_to_units_and_unknown_steps_are_dropped(self):

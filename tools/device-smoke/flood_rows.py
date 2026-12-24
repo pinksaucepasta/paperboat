@@ -200,7 +200,7 @@ def main():
             during.append(fetch([], url))
             if bystander is None and len(during) == 4:
                 # a bystander's NEW publication while the flood runs: created, then served to a third address within the normal bound
-                made = good('preview', ORIGIN_PORT, '--background', '--ttl', '30m', timeout=200)
+                made = good('tunnel', ORIGIN_PORT, '--background', '--ttl', '30m', timeout=200)
                 temporary_id = made.get('id')
                 cleanup.append(lambda: machine.pb('tunnel', 'delete', temporary_id, '--json'))
                 temporary_url = find_url(made)

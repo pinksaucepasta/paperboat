@@ -114,9 +114,9 @@ def t_send(src, dst):
 
 
 def t_temporary(dev):
-    port, marker = port_for(dev, 'preview'), 'x22-temporary-' + dev.os
+    port, marker = port_for(dev, 'temporary'), 'x22-temporary-' + dev.os
     with Origin(dev, 'http', '127.0.0.1', str(port), marker):
-        done = dev.pb('preview', str(port), '--background', '--ttl', '5m', '--json', timeout=180)
+        done = dev.pb('tunnel', str(port), '--background', '--ttl', '5m', '--json', timeout=180)
         text = done.text
         urls = re.findall(r'https://[A-Za-z0-9._-]+', text)
         ident = re.search(r'"id"\s*:\s*"([^"]+)"', text)
@@ -125,7 +125,7 @@ def t_temporary(dev):
             for _ in range(10):
                 out = curl(urls[0] + '/', '--http1.1').stdout.decode().rsplit('\n', 1)
                 if out[0] == marker:
-                    return 'preview %s serves the marker' % urls[0].split('//')[1][:14]
+                    return 'temporary tunnel %s serves the marker' % urls[0].split('//')[1][:14]
                 time.sleep(4)
             raise AssertionError('temporary tunnel does not serve the marker: %r' % out[-1])
         finally:

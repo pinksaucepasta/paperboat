@@ -11,7 +11,7 @@ in their help include those examples in both formats.
 
 ```sh
 pb --help
-pb preview --help
+pb tunnel --help
 pb tunnel create --help
 pb config customize --help
 pb tunnel create --help --json
@@ -23,7 +23,7 @@ from the `cli/` directory of the repository:
 
 ```sh
 man -l docs/man/man1/pb.1
-man -l docs/man/man1/pb-preview.1
+man -l docs/man/man1/pb-tunnel.1
 # Install for your own account, without root:
 make install-man MANDIR="$HOME/.local/share/man"
 man -M "$HOME/.local/share/man" pb
@@ -55,14 +55,12 @@ Every command in this reference also runs directly from the shell. Nested action
 `--config` and `--server` settings. Input validation appears beside the field.
 Long results can be scrolled with Page Up and Page Down.
 
-`pb preview` without a target opens the Share a port screen: the ports in use here and your
-links, new links private unless you change it. `pb preview 3000` starts a
+`pb tunnel` without a target opens the Share a port screen: the ports in use here and your
+links, new links private unless you change it. `pb tunnel 3000` starts a
 foreground temporary tunnel console in a terminal. Its default keys are `o` to open the
-URL, `b` for background handoff, `t` for durable tunnel creation, and `s` or Ctrl+C
-to stop. Background handoff requires a matching updated daemon and preserves the
-URL. Durable creation waits for readiness and creates a new URL. Custom domains
-are not automatically moved between those resources. See the [temporary tunnel reference](cli/pb_preview.md)
-and [tunnel guide](tunnels.md).
+URL, `b` for background handoff, `t` to keep the tunnel for good, and `s` or Ctrl+C
+to stop. The URL and its custom domains stay the same in each case. See the
+[command reference](cli/pb_tunnel.md) and [tunnel guide](tunnels.md).
 
 [Customization](cli/pb_config_customize.md) supports local command shortcuts,
 command defaults, themes, keybindings, menu ordering and visibility, favorites,

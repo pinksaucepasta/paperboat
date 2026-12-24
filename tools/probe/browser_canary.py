@@ -140,7 +140,7 @@ for _ in $(seq 50); do p=$(sed -n 's/^Serving HTTP on .* port \\([0-9]*\\) .*/\\
 [ -n "$p" ] && echo $p || {{ echo "temporary tunnel origin did not start: $(tail -c 200 $d/log)" >&2; exit 1; }}""")
     if not re.fullmatch(r"\d+", port):
         raise RuntimeError(f"temporary tunnel origin answered {port[:100]!r}, not its port")
-    answer = on_machine(cfg, f"{cfg.pb} preview {port} --background --ttl {(life + 59) // 60}m --json", 90)
+    answer = on_machine(cfg, f"{cfg.pb} tunnel {port} --background --ttl {(life + 59) // 60}m --json", 90)
     try:
         body = json.loads(answer)
         body = body.get("data", body)

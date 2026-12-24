@@ -35,7 +35,7 @@ from the server in a follow-up:
 | session and retention windows | 30 d login, 12 h / 30 min resource | server/internal/config/browser_sessions.go:17, retention.go:83-86 |
 | user-facing rate limits | sign-in 30/min etc. | server/internal/config/config.go:669 |
 | name lengths, public TCP port range | 63 / 64; 10000-59999 | shared/machinename/machinename.go:15, shared/edgeports/ports.go:16 |
-| `pb preview --ttl` | 24 h | cli/cmd/pb/temporary_support.go:111 |
+| `pb tunnel <port> --ttl` | 24 h | cli/cmd/pb/temporary_support.go:111 |
 | announcements | 20 shown, title 80 / body 280 | server/internal/announcements/user.go:13, announcements.go:40-41 |
 | API tokens per member | 100 | server/internal/config/config.go:670 (config) |
 

@@ -4,7 +4,7 @@ and the operator's Drain and Drain-and-move do what they promise. Prints one JSO
 
 Before running (operator steps, done once):
   * both nodes are enrolled into the same region (admin panel, Infrastructure), ready, public ingress verified;
-  * a workspace whose edge pair names that region has a paired machine running `pb preview <port>` for a local server that
+  * a workspace whose edge pair names that region has a paired machine running `pb tunnel <port>` for a local server that
     answers a known marker; pass its URL as --temporary-url and the marker as --marker;
   * --node NODE_ID=PUBLIC_IP twice (the operator API's node id and that node's public ingress address);
   * --cred: the operator credential file (line 1 email, line 2 password, line 3 base32 key of the authenticator), never printed.

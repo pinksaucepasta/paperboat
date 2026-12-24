@@ -13,7 +13,7 @@ import (
 )
 
 // pb domain: domains added once to the workspace, then used by any tunnel hostname under them
-// (`pb tunnel create --domain app.example.com`, `pb preview --domain app.example.com`), or by the machines' private names.
+// (`pb tunnel create --domain app.example.com`, `pb tunnel 3000 --domain app.example.com`), or by the machines' private names.
 func domainCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "domain", Short: "Add your own domains to the workspace", Long: `Add a domain you control (example.com or dev.example.com) once. After its DNS records
 are in place and it shows verified, any name one level under it (app.example.com) can be used by

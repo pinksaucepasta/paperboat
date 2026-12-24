@@ -370,7 +370,7 @@ def t_manage(team, o, m, oid):
         made = o.pb('--workspace', team.id, 'tunnel', 'create', name, '--port', str(port), '--team', '--json', timeout=120)
         assert made.rc == 0, 'tunnel create: ' + (made.text + made.errtext)[-300:]
         tunnel = json.loads(made.text)['tunnel']['id']
-        started = o.pb('--workspace', team.id, 'preview', str(port), '--team', '--background', '--ttl', '15m', '--json', timeout=180)
+        started = o.pb('--workspace', team.id, 'tunnel', str(port), '--team', '--background', '--ttl', '15m', '--json', timeout=180)
         assert started.rc == 0, 'temporary tunnel: ' + (started.text + started.errtext)[-300:]
         value = json.loads(started.text)
         temporary = value.get('id')

@@ -22,7 +22,7 @@ def main():
     with serving('Paperboat synthetic temporary tunnel fixture') as port:
 
         def create(ttl):
-            lease = invoke(binary, 'preview', str(port), '--background', '--ttl', ttl, '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+            lease = invoke(binary, 'tunnel', str(port), '--background', '--ttl', ttl, '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
             receipt_value(lease, 'stable_endpoint')
             owned.add(lease['id'])
             return lease

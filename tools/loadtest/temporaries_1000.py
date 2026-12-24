@@ -20,7 +20,7 @@ def run(args, timeout=120):
 
 def create(port, tunnel=None):
     started = time.time()
-    args = ["tunnel", "create", tunnel, "--from", f"http://127.0.0.1:{port}", "--json"] if tunnel else ["preview", str(port), "--background", "--ttl", "3h", "--json"]
+    args = ["tunnel", "create", tunnel, "--from", f"http://127.0.0.1:{port}", "--json"] if tunnel else ["tunnel", str(port), "--background", "--ttl", "3h", "--json"]
     try:
         done = run(args)
     except subprocess.TimeoutExpired:  # a create that never returned is a result, not a crash

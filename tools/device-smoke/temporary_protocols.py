@@ -142,7 +142,7 @@ def main():
                                timeout=TEMPORARY_COMMAND_TIMEOUT)['tunnel']
                 endpoint = lease['stable_endpoint']
             else:
-                lease = invoke(binary, 'preview', str(port), '--background', '--ttl', '5m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+                lease = invoke(binary, 'tunnel', str(port), '--background', '--ttl', '5m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
                 endpoint = receipt_value(lease, 'stable_endpoint')
             gate, refused = root / 'verified', root / 'failed'
             print(json.dumps({'state': 'temporary_protocol_required', 'target': args.target,

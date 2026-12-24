@@ -101,7 +101,7 @@ func (s *mcpServer) localTools() []mcpcatalog.Tool {
 				if in.Access == "" {
 					in.Access = "private"
 				}
-				args := []string{"preview", "--background", "--json", "--" + in.Access}
+				args := []string{"tunnel", "--background", "--json", "--" + in.Access}
 				if in.ExpiresIn != "" {
 					args = append(args, "--ttl="+in.ExpiresIn)
 				}

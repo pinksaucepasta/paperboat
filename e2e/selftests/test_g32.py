@@ -517,7 +517,7 @@ class RequestLoop(unittest.TestCase):
             if [ "$out" = body-temporary ]; then printf BODY > "$out"; printf 200; else printf 000; exit 28; fi
             '''))
         (folder / 'curl').chmod(0o755)
-        (folder / 'probe.sh').write_text(g32.probe_script({'tunnel': 't.example.test', 'preview': 'p.example.test'},
+        (folder / 'probe.sh').write_text(g32.probe_script({'tunnel': 't.example.test', 'temporary': 'p.example.test'},
                                                           US_IP, 'BODY'))
         process = subprocess.Popen(['sh', str(folder / 'probe.sh')],
                                    env=dict(os.environ, PATH=f'{folder}:{os.environ["PATH"]}'))
@@ -530,17 +530,17 @@ class RequestLoop(unittest.TestCase):
         process.wait(30)
         found = g32.samples((folder / 'log').read_text())
         self.assertEqual({(kind, code, matched) for _, kind, code, matched in found},
-                         {('tunnel', '000-curl-failed', False), ('preview', '200', True)})
+                         {('tunnel', '000-curl-failed', False), ('temporary', '200', True)})
         self.assertEqual(set((folder / 'pins').read_text().split()),
                          {f't.example.test:443:{US_IP}', f'p.example.test:443:{US_IP}'})
 
     def test_one_failed_request_fails_and_too_few_prove_nothing(self):
         t = types.SimpleNamespace(check=lambda condition, message: T.check(None, condition, message))
-        hosts = {'tunnel': 'a', 'preview': 'b'}
+        hosts = {'tunnel': 'a', 'temporary': 'b'}
         good = [(100 + i, kind, '200', True) for i in range(g32.MIN_SAMPLES) for kind in hosts]
         g32.judge(t, good, 100, hosts)
-        for bad in ((90, 'tunnel', '502', False), (101, 'preview', '200', False),
-                    (101, 'preview', '000-curl-failed', False)):
+        for bad in ((90, 'tunnel', '502', False), (101, 'temporary', '200', False),
+                    (101, 'temporary', '000-curl-failed', False)):
             with self.assertRaises(V.CheckFailed):
                 g32.judge(t, good + [bad], 100, hosts)
         with self.assertRaises(V.SetupError):
@@ -598,7 +598,7 @@ class Product:
             return {'secret': 'pbk_fixture'}
         if args[:2] == ('tunnel', 'create'):
             return {'tunnel': {'id': 'tun_1', 'stable_endpoint': 'https://t.example.test'}}
-        if args[0] == 'preview':
+        if args[0] == 'tunnel' and '://' in args[1]:
             return {'id': 'tunnel_1', 'stable_endpoint': 'https://p.example.test'}
         return {}
 

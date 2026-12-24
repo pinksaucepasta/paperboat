@@ -23,29 +23,28 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// temporaryCommand is `pb preview`: it makes a tunnel that ends by itself. Everything else about one is `pb tunnel`.
-func temporaryCommand() *cobra.Command {
-	command := &cobra.Command{
-		Use:           "preview <port|url|path>",
-		Short:         "Share a local app with a tunnel that ends by itself",
-		Args:          commandArgs(temporaryTargetArgs),
-		RunE:          runTemporaryCobra,
-		SilenceUsage:  true,
-		SilenceErrors: true,
-	}
+// addTemporaryFlags are the flags of `pb tunnel <port|url|path>`, which makes a tunnel that ends by itself.
+func addTemporaryFlags(command *cobra.Command) {
 	addLinkFlags(command)
 	command.Flags().Bool("background", false, "hand it to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; pb tunnel create makes one that stays)")
 	command.Flags().Bool("json", false, "print the tunnel as JSON")
-	return command
 }
 
+// temporaryTargetArgs takes one port, URL or socket path. Any other word is a mistyped command and shares nothing.
 func temporaryTargetArgs(command *cobra.Command, args []string) error {
-	jsonOutput, _ := command.Flags().GetBool("json")
-	if len(args) == 0 && !jsonOutput && tunnelDependenciesOf(command.Context()).isTerminal(command) {
-		return nil
-	}
 	if len(args) == 0 {
+		if command.Flags().NFlag() == 0 || !jsonOutputRequested(command) && tunnelDependenciesOf(command.Context()).isTerminal(command) {
+			return nil
+		}
 		return localArgumentError("Name the port or address to share. For example: `" + command.CommandPath() + " 3000`")
+	}
+	if !isDecimal(args[0]) && !strings.ContainsAny(args[0], ":/") {
+		err := commandInvocationError(command, cobra.NoArgs(command, args))
+		if usage := (usageError{}); errors.As(err, &usage) && usage.publicMessage != "" {
+			usage.publicMessage += " To share an app, name its port, URL or socket path: `" + command.CommandPath() + " 3000`."
+			return usage
+		}
+		return err
 	}
 	if len(args) != 1 {
 		return localArgumentError("Share one port or address at a time. For example: `" + command.CommandPath() + " 3000`")
@@ -61,6 +60,9 @@ func temporaryInvalid(kind error, message string) error {
 
 func runTemporaryCobra(command *cobra.Command, args []string) error {
 	if len(args) == 0 {
+		if !tunnelDependenciesOf(command.Context()).isTerminal(command) {
+			return command.Help()
+		}
 		return runShareScreen(command)
 	}
 	target, err := parseTemporaryTarget(args[0])
@@ -313,7 +315,7 @@ func runTemporaryWithDomains(command *cobra.Command, target tunnellease.LeaseTar
 		readinessTimeout = 15 * time.Minute
 	}
 	foreground, err := servepkg.StartForeground(foregroundCtx, servepkg.ForegroundConfig{
-		Name:           "preview",
+		Name:           "tunnel",
 		Target:         &targetCopy,
 		Duration:       sessionDuration,
 		UserDeadline:   userDeadline,
@@ -329,7 +331,7 @@ func runTemporaryWithDomains(command *cobra.Command, target tunnellease.LeaseTar
 	starting.End(err == nil)
 	if err != nil {
 		if errors.Is(err, tunnellease.ErrCustomDomainRequired) {
-			return temporaryFailure("this workspace requires a customer-owned domain on its own edges; rerun with `pb preview --domain <hostname>`, add the displayed DNS records, and retry", err)
+			return temporaryFailure("this workspace requires a customer-owned domain on its own edges; rerun with `pb tunnel <port> --domain <hostname>`, add the displayed DNS records, and retry", err)
 		}
 		if errors.Is(err, servepkg.ErrLeaseReadinessTimeout) {
 			if onlyCause(err, servepkg.ErrLeaseReadinessTimeout) {
@@ -598,7 +600,7 @@ func newTemporaryOwnerSessionID() (string, error) {
 	return "session_" + id.String(), nil
 }
 
-// temporaryHoldsTerminal is the first thing a foreground pb preview says.
+// temporaryHoldsTerminal is the first thing a foreground `pb tunnel 3000` says.
 const temporaryHoldsTerminal = "Runs in this terminal: Ctrl+C ends it. To keep it, add --background, or use pb tunnel create.\n"
 
 func writeTemporaryReady(writer io.Writer, endpoint string, target tunnellease.LeaseTarget) error {

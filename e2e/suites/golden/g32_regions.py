@@ -515,7 +515,7 @@ def publish(t, origin, port):
                              '--wait', '--timeout', '90s', '--json', timeout=150)
     identity = created['tunnel']['id']
     t.cleanup(lambda: confirmed(t, origin, 'tunnel', 'delete', identity), f'tunnel {identity}')
-    temporary = common.pb_json(t, origin, 'preview', f'http://127.0.0.1:{port}', '--background', '--ttl', '30m',
+    temporary = common.pb_json(t, origin, 'tunnel', f'http://127.0.0.1:{port}', '--background', '--ttl', '30m',
                              '--json', timeout=240)
     t.cleanup(lambda: origin.pb('tunnel', 'delete', temporary['id'], timeout=90).ok(), f'temporary tunnel {temporary["id"]}')
     urls = {'tunnel': (identity, created['tunnel']['stable_endpoint']), 'temporary tunnel': (temporary['id'], temporary['stable_endpoint'])}

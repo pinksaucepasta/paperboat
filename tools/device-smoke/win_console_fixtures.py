@@ -48,8 +48,8 @@ def main():
     with device.origin('paperboat console fixture') as port:
         values, undo = {'PORT': str(port)}, None
         try:
-            if fixture == 'preview':
-                made = pb(device, 'preview', str(port), '--background', '--ttl', '30m')
+            if fixture == 'temporary':
+                made = pb(device, 'tunnel', str(port), '--background', '--ttl', '30m')
                 values.update(TEMPORARY_ID=made['id'], TEMPORARY_HOST=made['stable_endpoint'].split('//')[1])
                 undo = lambda: device.run([device.pb_exe, 'tunnel', 'delete', made['id'], '--json'])
             elif fixture == 'tunnel':

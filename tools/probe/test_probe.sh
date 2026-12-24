@@ -15,8 +15,7 @@ case \$1 in
   machine) echo '{"data":{"items":[{"name":"b"},{"name":"a"}]}}' ;;
   send) cp "\$2" "\$HOME/Paperboat/Inbox/"; echo "\$(basename \$2): delivered to \$HOME/Paperboat/Inbox on peer" ;;
   inbox) echo '{"data":{"path":"'"\$HOME"'/Paperboat/Inbox"}}' ;;
-  tunnel) ;;
-  preview) [ -z "\${FAKE_TEMPORARY_FAIL:-}" ] || exit 1
+  tunnel) [ "\$2" != delete ] || exit 0; [ -z "\${FAKE_TEMPORARY_FAIL:-}" ] || exit 1
     port=\$2; [ -z "\${FAKE_EDGE_PORT:-}" ] || { echo "\$2" >"$d/origin-port"; port=\$FAKE_EDGE_PORT; }
     echo '{"data":{"id":"p1","stable_endpoint":"http://'"\${FAKE_TEMPORARY_HOST:-127.0.0.1}"':'"\$port"'"}}' ;;
 esac

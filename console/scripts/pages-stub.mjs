@@ -173,7 +173,7 @@ const tunnel = (id, name, over = {}) =>
     protocols: ["http"],
     ...over,
   })
-/** A tunnel that ends with its lease (`pb preview`): `lease` is what differs from one that serves. */
+/** A tunnel that ends with its lease (`pb tunnel 3000`): `lease` is what differs from one that serves. */
 const temporary = (id, name, { lease, ...over } = {}) =>
   tunnel(id, name, {
     created_at: ago(15 * minute),

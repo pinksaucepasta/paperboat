@@ -98,7 +98,7 @@ T=[threading.Thread(target=loop,args=('exec_short',[pb,'exec',tgt,'--','true'],0
    threading.Thread(target=stdin_echo,args=('exec_stdin_large',1<<20,10.0)),
    threading.Thread(target=send,args=('send',os.path.join(os.path.dirname(out),'small.bin'),1.0,60)),
    threading.Thread(target=send,args=('send_big',os.path.join(os.path.dirname(out),'big.bin'),10.0,120))]
-if temporary!='-':T.append(threading.Thread(target=http,args=('preview',temporary,0.2)))
+if temporary!='-':T.append(threading.Thread(target=http,args=('temporary',temporary,0.2)))
 if tunnel!='-':T.append(threading.Thread(target=http,args=('tunnel',tunnel,0.2)))
 for t in T+[threading.Thread(target=_refresh)]:t.daemon=True;t.start()
 while not stop():time.sleep(0.5)

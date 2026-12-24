@@ -209,7 +209,7 @@ WS_ORIGIN
 (setsid sh -c \"timeout $life python3 -u \$d/origin.py \$d/www >\$d/log 2>&1; rm -rf \$d\" >/dev/null 2>&1 &)
 for _ in \$(seq 50); do p=\$(sed -n 's/^Serving HTTP on .* port \\([0-9]*\\) .*/\\1/p' \$d/log 2>/dev/null); [ -n \"\$p\" ] && break; sleep 0.1; done
 [ -n \"\$p\" ] && echo \$p || { echo \"temporary tunnel origin did not start: \$(tail -c 200 \$d/log)\" >&2; exit 1; }") || return 1
-  on "$side" "$pb preview $p --background --ttl $ttl --json" >"$tmp/temporary.json" || { head -c 600 "$tmp/temporary.json" >&2; return 1; }
+  on "$side" "$pb tunnel $p --background --ttl $ttl --json" >"$tmp/temporary.json" || { head -c 600 "$tmp/temporary.json" >&2; return 1; }
   local id url
   id=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d["id"])' "$tmp/temporary.json") &&
     url=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d.get("data",d);print(d.get("url") or d["stable_endpoint"])' "$tmp/temporary.json") ||

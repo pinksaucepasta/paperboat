@@ -42,15 +42,14 @@ type TUI struct {
 }
 
 type Document struct {
-	Version    int                          `json:"version"`
-	Shortcuts  map[string]Shortcut          `json:"shortcuts,omitempty"`
-	PortAction string                       `json:"port_action,omitempty"`
-	Defaults   map[string]map[string]string `json:"defaults,omitempty"`
-	TUI        TUI                          `json:"tui,omitempty"`
+	Version   int                          `json:"version"`
+	Shortcuts map[string]Shortcut          `json:"shortcuts,omitempty"`
+	Defaults  map[string]map[string]string `json:"defaults,omitempty"`
+	TUI       TUI                          `json:"tui,omitempty"`
 }
 
 func Default() Document {
-	return Document{Version: 1, PortAction: "preview", TUI: TUI{
+	return Document{Version: 1, TUI: TUI{
 		Theme: "terminal", Density: "comfortable", Mouse: "on",
 		Keys:         map[string]string{"up": "up", "down": "down", "select": "enter", "back": "esc", "tunnel_open": "o", "tunnel_background": "b", "tunnel_permanent": "t", "tunnel_stop": "s"},
 		Columns:      map[string][]string{"machines": {"status", "platform"}, "sessions": {"machine", "state"}, "tunnels": {"state", "access", "endpoint"}},
@@ -68,9 +67,6 @@ func TunnelPanelIDs() []string           { return slices.Clone(tunnelPanelIDs) }
 func Effective(doc Document) Document {
 	result := Clone(doc)
 	defaults := Default()
-	if result.PortAction == "" {
-		result.PortAction = defaults.PortAction
-	}
 	if result.TUI.Theme == "" {
 		result.TUI.Theme = defaults.TUI.Theme
 	}
@@ -253,9 +249,6 @@ func SaveIfUnchanged(path string, doc Document, revision string) error {
 func Validate(doc Document) error {
 	if doc.Version != 1 {
 		return errors.New("preferences version must be 1")
-	}
-	if doc.PortAction != "" && doc.PortAction != "preview" && doc.PortAction != "tunnel" {
-		return errors.New("port_action must be preview or tunnel")
 	}
 	if len(doc.Shortcuts) > 64 || len(doc.Defaults) > 64 {
 		return errors.New("preferences contain too many shortcuts or command defaults")

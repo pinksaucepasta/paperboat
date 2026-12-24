@@ -115,15 +115,15 @@ def run(t):
 
     with t.step('--ttl above 24h is refused and makes no temporary', independent=True):
         t.equal(len(temporaries(t, machine)), 0, 'temporary tunnels before the refusal')
-        text = refused(t, machine.pb('preview', str(port), '--ttl', S.TTL_OVER, timeout=60), 'a temporary tunnel with --ttl 25h')
+        text = refused(t, machine.pb('tunnel', str(port), '--ttl', S.TTL_OVER, timeout=60), 'a temporary tunnel with --ttl 25h')
         t.check(TTL_REFUSAL in text, f'the refusal does not name the 24 h maximum: {text[-300:]}')
         t.equal(len(temporaries(t, machine)), 0, 'temporary tunnels after the refusal')
 
     with t.step('a 2 minute temporary tunnel closes on time and its URL stops serving', independent=True):
-        result = machine.pb('preview', str(port), '--ttl', '2m', timeout=240)
-        t.equal(result.code, 0, f'pb preview --ttl 2m exit: {(result.stdout + result.stderr)[-400:]}')
+        result = machine.pb('tunnel', str(port), '--ttl', '2m', timeout=240)
+        t.equal(result.code, 0, f'pb tunnel --ttl 2m exit: {(result.stdout + result.stderr)[-400:]}')
         found = TEMPORARY_URL.search(result.stdout + result.stderr)
-        t.check(found, 'pb preview printed no public URL')
+        t.check(found, 'pb tunnel printed no public URL')
         url = found[0]
         t.wait_until(lambda: not temporaries(t, machine), CLOSE_BOUND, 'the 2 minute temporary tunnel to leave the list', interval=5)
         t.wait_until(common.gone(url + '/', BODY), CLOSE_BOUND, f'{url} to stop serving after its ttl', interval=5)

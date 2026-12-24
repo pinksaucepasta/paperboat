@@ -36,9 +36,9 @@ def run(t):
         port = machine.serve_http(marker)
 
     with t.step('publish a temporary tunnel and a tunnel'):
-        temporary = common.pb_json(t, machine, 'preview', str(port), '--background', '--ttl', '30m', '--json', timeout=180)
+        temporary = common.pb_json(t, machine, 'tunnel', str(port), '--background', '--ttl', '30m', '--json', timeout=180)
         temporary_url = (temporary.get('url') or temporary.get('stable_endpoint') or '').rstrip('/')
-        t.check(temporary_url.startswith('https://'), f'pb preview gave no https address: {sorted(temporary)}')
+        t.check(temporary_url.startswith('https://'), f'pb tunnel gave no https address: {sorted(temporary)}')
         if temporary.get('id'):
             t.cleanup(lambda: machine.pb('tunnel', 'delete', temporary['id'], timeout=60), 'stop the temporary')
         created = common.pb_json(t, machine, 'tunnel', 'create', t.unique('gate'), '--port', str(port),

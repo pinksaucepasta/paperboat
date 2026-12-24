@@ -177,7 +177,7 @@ def main():
                 pb('tunnel', 'delete', resource['id'], '--json', '--yes')
             cleanup.append(delete)
         else:
-            created = good('preview', ORIGIN_PORT, '--background', '--ttl', '30m', timeout=200)
+            created = good('tunnel', ORIGIN_PORT, '--background', '--ttl', '30m', timeout=200)
             resource['id'] = created.get('id')
             resource['url'] = find_url(created)
             if not resource['id'] or not resource['url']:

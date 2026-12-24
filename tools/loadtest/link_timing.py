@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""How long a link takes to work, to stop and to come back, for `pb preview` and `pb tunnel create`.
+"""How long a link takes to work, to stop and to come back, for `pb tunnel <port>` and `pb tunnel create`.
 
   link_timing.py --edge ADDRESS [--edge ADDRESS ...] [--cacert FILE] [--runs N] [--restart COMMAND]
 
@@ -96,8 +96,8 @@ class Link:
         self.kind, self.watches = kind, []
         self.name = "timing-" + uuid.uuid4().hex[:8]
         began = time.monotonic()
-        if kind == "preview":
-            answer = pb("preview", str(port), "--background", "--public", "--ttl", "2h", "--json")
+        if kind == "temporary":
+            answer = pb("tunnel", str(port), "--background", "--public", "--ttl", "2h", "--json")
         else:
             answer = pb("tunnel", "create", self.name, "--from", f"http://127.0.0.1:{port}", "--public", "--json")["tunnel"]
         self.times = {f"{kind}_returns": time.monotonic() - began}
@@ -115,7 +115,7 @@ class Link:
             raise
 
     def remove(self):
-        pb(*(["tunnel", "delete", self.id] if self.kind == "preview" else ["tunnel", "delete", self.name, "--yes"]), "--json")
+        pb(*(["tunnel", "delete", self.id] if self.kind == "temporary" else ["tunnel", "delete", self.name, "--yes"]), "--json")
 
     def stop(self):
         began = time.monotonic()
@@ -181,12 +181,12 @@ def main():
         threading.Thread(target=origin.serve_forever, daemon=True).start()
         make = lambda kind: Link(kind, origin.server_port, options.edge, marker, context)
         for _ in range(options.runs):
-            for kind in ("preview", "tunnel"):
+            for kind in ("temporary", "tunnel"):
                 time.sleep(random.uniform(0, 5))  # edges also work on a 5 s tick: meet it at every phase
                 record(make(kind).stop())
         links = []
         try:
-            for kind in ("preview", "tunnel"):
+            for kind in ("temporary", "tunnel"):
                 links.append(make(kind))
             for _ in range(options.runs):
                 record(restart(links, options.restart))

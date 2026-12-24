@@ -395,7 +395,8 @@ func newRootCommand() *cobra.Command {
 		Long: `Run pb alone in a terminal to see your machines and running sessions, share a port and send files.
 In scripts, use the commands below with --json: they never open a menu or ask a question.
 
-pb 3000 shares that port. pb COMMAND --help explains a command; add --json for a structured version.
+pb 3000 shares that port with a link that ends by itself (short for pb tunnel 3000).
+pb COMMAND --help explains a command; add --json for a structured version.
 Shortcuts and command defaults come from your settings (pb config customize); flags you type always win and
 --no-customization ignores them.`,
 		Example: "  pb                            open home\n  pb ls                         your machines and whether they are online\n  pb connect studio             a terminal on studio\n  pb 3000                       a link to port 3000 on this computer\n  pb send photo.jpg --to studio\n  pb exec studio -- uptime\n  pb doctor                     what is wrong and how to fix it",
@@ -594,7 +595,6 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	logout.Flags().Bool("json", false, "print JSON")
 	root.AddCommand(logout)
 	root.AddCommand(configCobraCommand())
-	root.AddCommand(temporaryCommand())
 	root.AddCommand(tunnelCobraCommandV1())
 	root.AddCommand(domainCobraCommand())
 	root.AddCommand(portCobraCommand(), discoverCobraCommand(), wakeCobraCommand(), exitCobraCommand())

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`pb preview --host-header`: the origin receives the Host you name, through the real edge.
+"""`pb tunnel --host-header`: the origin receives the Host you name, through the real edge.
 
 A disposable enrolled machine (--machine-cmd, a command prefix such as
 `ssh Linux test VM sudo -n docker exec -i -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 small-t1`) runs an origin that, like a
@@ -70,9 +70,9 @@ def main():
         return code, value
 
     def start(*flags):
-        code, value = pb('preview', ORIGIN_PORT, '--background', '--ttl', '30m', *flags, '--json', timeout=200)
+        code, value = pb('tunnel', ORIGIN_PORT, '--background', '--ttl', '30m', *flags, '--json', timeout=200)
         if code != 0:
-            raise Failure('preview %s: %s' % (' '.join(flags), str(value)[:300]))
+            raise Failure('tunnel %s: %s' % (' '.join(flags), str(value)[:300]))
         ident = value.get('id')
         url = find_url(value)
         if not ident or not url:
@@ -122,10 +122,10 @@ def main():
 
     def refusals():
         for bad in ('bad host', ALLOWED_HOST + ':8080', 'a/b', 'user@host'):
-            code, value = pb('preview', ORIGIN_PORT, '--background', '--host-header', bad, '--json')
+            code, value = pb('tunnel', ORIGIN_PORT, '--background', '--host-header', bad, '--json')
             if code == 0:
                 raise Failure('--host-header %r was accepted' % bad)
-        code, value = pb('preview', 'unix:/tmp/none.sock', '--background', '--host-header', ALLOWED_HOST, '--json')
+        code, value = pb('tunnel', 'unix:/tmp/none.sock', '--background', '--host-header', ALLOWED_HOST, '--json')
         if code == 0:
             raise Failure('--host-header on a unix target was accepted')
 

@@ -76,7 +76,7 @@ ROWS = {
     'G-13': last('pair', 30, 'rotates the target\'s sshd host keys and restarts its daemon; later rows must trust it anew'),
     'G-14': shared('publish', 'scp/sftp/rsync between two paired machines; removes the files it made', box='scp/sftp/rsync over the managed ssh path; sshsetup.py already sets sshd up in a stock container'),
     'G-15': shared('team', 'send/approve over the shared team and machines; shares and inbox policy only on its receiver', box='send/approve/decline between machines, as G-07 already proves in containers'),
-    'G-16': shared('publish', 'pb preview on a paired machine; Ctrl+C stops it, list agrees', box='a temporary tunnel is a local port and the edge'),
+    'G-16': shared('publish', 'pb tunnel <port> on a paired machine; Ctrl+C stops it, list agrees', box='a temporary tunnel is a local port and the edge'),
     'G-17': shared('publish', 'tunnel create and delete on a paired machine', box='a tunnel is a local port and the edge'),
     'G-18': shared('publish', 'temporary and lasting tunnel torn down in the row; a signed-out visitor and the owner in browsers', box='temporary and lasting tunnel as above; the visitors are browsers on the browser runner'),
     'G-19': shared('web-pages', 'reads console pages of the cell account; a machine is removed only under its sabotage switch', box='reads console pages; the machine only has to be Online'),

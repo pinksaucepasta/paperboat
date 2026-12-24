@@ -13,8 +13,8 @@
 # throughput check: it fails only on failures and reports MB/s before the window and its lowest inside it.
 import json,sys,datetime,pathlib,collections
 LO,HI,LIMIT=2.0,10.0,1.0
-FEATS=['exec_short','exec_long','exec_stdin','exec_stdin_large','ssh_stream','ssh_connect','send','send_big','preview','tunnel','term_cli','term_web']
-STREAMS={'exec_long','ssh_stream','term_cli','term_web','preview','tunnel'}
+FEATS=['exec_short','exec_long','exec_stdin','exec_stdin_large','ssh_stream','ssh_connect','send','send_big','temporary','tunnel','term_cli','term_web']
+STREAMS={'exec_long','ssh_stream','term_cli','term_web','temporary','tunnel'}
 iso=lambda s:datetime.datetime.fromisoformat(s.strip()).timestamp()
 hms=lambda t:datetime.datetime.fromtimestamp(t,datetime.timezone.utc).strftime('%H:%M:%S.%f')[:-3]
 

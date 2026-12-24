@@ -70,11 +70,11 @@ def main():
             for attempt in range(args.count):
                 started = time.monotonic()
                 try:
-                    lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '10m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+                    lease = invoke(PB, 'tunnel', str(port), '--background', '--ttl', '10m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
                     created.append(lease['id'])
                     endpoint = receipt_value(lease, 'stable_endpoint')
                     endpoints.append(endpoint)
-                    wait_for(lambda: marker in body(endpoint), 'preview %d to serve' % attempt)
+                    wait_for(lambda: marker in body(endpoint), 'temporary tunnel %d to serve' % attempt)
                 except Exception as error:  # one receipt line per failed create, then keep going
                     failures.append({'attempt': attempt, 'after_s': round(time.monotonic() - started, 1), 'error': type(error).__name__})
                 time.sleep(args.interval)

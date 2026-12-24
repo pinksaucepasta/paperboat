@@ -20,7 +20,7 @@ Do these without asking. Only the person gets access. Names and ports here are e
 
 | When | Do |
 |---|---|
-| You started or changed a web app they may want to see | `pb preview 3000 --private --ttl 8h --background --json` with the app's port |
+| You started or changed a web app they may want to see | `pb tunnel 3000 --private --ttl 8h --background --json` with the app's port |
 | They want to see a plan, report, comparison or design of more than a few lines | Write one HTML page and link to it: [Pages](references/pages.md) |
 | You made a file for their own phone or other computer | `pb send app.apk --to pixel` |
 | The project's own program needs a secret that is not set | `pb env names --json`; if the name is there, `pb env run -- npm start` |

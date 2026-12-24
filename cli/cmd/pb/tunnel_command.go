@@ -8,12 +8,9 @@ import (
 )
 
 func tunnelCobraCommandV1() *cobra.Command {
-	root := &cobra.Command{Use: "tunnel", Short: "Share a port on an address that stays the same", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
-		if tunnelDependenciesOf(command.Context()).isTerminal(command) {
-			return runShareScreen(command)
-		}
-		return command.Help()
-	}, SilenceUsage: true, SilenceErrors: true}
+	root := &cobra.Command{Use: "tunnel [port|url|path]", Short: "Share a local app, and manage every link you made",
+		Args: commandArgs(temporaryTargetArgs), RunE: runTemporaryCobra, SilenceUsage: true, SilenceErrors: true}
+	addTemporaryFlags(root)
 	root.AddCommand(tunnelCreateCommand(), tunnelListCommand(), tunnelShowCommand(), tunnelRenameCommand(), tunnelAddressCommand(), tunnelExtendCommand(), tunnelMakePermanentCommand())
 	root.AddCommand(tunnelStatusCommand(), tunnelDoctorCommand(), tunnelLogsCommand())
 	root.AddCommand(tunnelInspectCommand(), tunnelReplayCommand())

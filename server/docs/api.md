@@ -125,7 +125,7 @@ A key works in every access mode that is not open to anyone. It ends when it is 
 person who made it can no longer manage the link (`stopped` in the list): within 10 seconds, requests it opened that are
 still running end and new ones are refused. A temporary tunnel made permanent keeps its keys.
 
-`pb preview --allow` and `pb tunnel create --allow` create the resource private and then save
+`pb tunnel --allow` and `pb tunnel create --allow` create the resource private and then save
 this policy, so it is open to nobody but its owner until the list is in place.
 
 Changes revoke existing browser sessions. The saved tunnel policy reports

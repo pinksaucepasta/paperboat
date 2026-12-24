@@ -7,16 +7,31 @@ status.`
 
 var tunnelHelpTexts = map[string]helpText{
 	"pb tunnel": {
-		Long: `Manage tunnels. A tunnel keeps its address, routes, domains and access rules across sessions and restarts; manage it with create, list,
-show, route, domain, policy, pause, resume and delete. In a terminal, pb tunnel
-with no subcommand opens the share screen: the apps on this computer and every link.
+		Long: `Share a local app: pb tunnel 3000 gives port 3000 a public address that works at once and ends with this command (Ctrl+C).
+pb 3000 is short for it. The target is a port (3000 means http://127.0.0.1:3000), an http, https, h2c or tcp URL (http and https
+default to ports 80 and 443; a path opens the printed link there), or an absolute Unix socket path (also written unix:///path).
+In a terminal, pb tunnel alone opens the share screen: the apps on this computer and every link you made.
 
-For a link that ends by itself use pb preview; pb tunnel make-permanent turns it into a tunnel
-at the same address.`,
+It is public unless your workspace's policy sets another default (default_access). On the
+Free plan a public tunnel is open only to you and the people you add, who sign in. --public,
+--private (only you) and --team (teammates you grant) choose for this
+one, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
+link stays up, at most 24h. --domain serves it at a
+verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
+different Host to the app, for servers that allow-list one (a bare name without a port).
+
+To keep it without the terminal, --background hands it to this computer's background service and returns once it is ready; it
+runs until pb tunnel delete (or --ttl) or until the computer restarts. For an address that stays, use pb tunnel create, or
+pb tunnel make-permanent to keep the link you already have.
+
+The commands below work on every tunnel, whichever way it was made.`,
 		Example: `
+  pb tunnel 3000
+  pb tunnel https://127.0.0.1:8443 --private --ttl 2h
+  pb tunnel 3000 --host-header myapp.test
+  pb tunnel 3000 --background --json
   pb tunnel create web 8080
-  pb tunnel list
-  pb tunnel status web`},
+  pb tunnel list`},
 	"pb tunnel create": {
 		Long: `Create a tunnel that serves a service on this machine. The machine must be enrolled
 first (pb pair). Give the tunnel a name of 1 to 63 letters, digits, ".", "_" or "-",
@@ -335,30 +350,4 @@ requests and WebSockets that use the key end and new ones are refused.`, Example
   pb tunnel ip-rules web
   pb tunnel ip-rules web --allow 203.0.113.0/24 --deny 203.0.113.7
   pb tunnel ip-rules web --clear`},
-	"pb preview": {
-		Long: `Share a local app with a tunnel that ends by itself: it runs in this terminal until Ctrl+C. The target is a bare port (3000
-means http://127.0.0.1:3000), an http, https, h2c or tcp URL (http and https default to ports
-80 and 443; a path opens the printed link there), or an absolute Unix socket path (also written
-unix:///path).
-
-It is public unless your workspace's policy sets another default (default_access). On the
-Free plan a public tunnel is open only to you and the people you add, who sign in. --public,
---private (only you) and --team (teammates you grant) choose for this
-one, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
-link stays up, at most 24h; without it the tunnel stays until you stop it. --domain serves it at a
-verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
-different Host to the app, for servers that allow-list one (a bare name without a port).
-
-To keep it without the terminal, --background hands it to this computer's background service and returns once it is ready; it runs until pb tunnel delete (or --ttl) or until the computer
-restarts. pb tunnel make-permanent keeps the same link for good, and pb tunnel
-create makes one that stays from the start.
-
-In a terminal, pb preview without a target opens the share screen: it lists the apps listening
-on this computer, and Enter makes a link and copies it.`,
-		Example: `
-  pb preview
-  pb preview 3000
-  pb preview https://127.0.0.1:8443 --private --ttl 2h
-  pb preview 3000 --host-header myapp.test
-  pb preview 3000 --background --json`},
 }

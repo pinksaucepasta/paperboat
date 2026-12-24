@@ -90,7 +90,7 @@ func (c *temporaryDomainLeaseClient) becameTunnel(ctx context.Context, tunnelID 
 	return c.permanent.Load()
 }
 
-// endPermanentTunnel is how `pb preview` ends once its temporary tunnel became a lasting one: the watch of the lease, the owner
+// endPermanentTunnel is how `pb tunnel 3000` ends once its temporary tunnel became a lasting one: the watch of the lease, the owner
 // session, the domains or Ctrl+C may end it first, so every end asks the server once.
 func endPermanentTunnel(command *cobra.Command, leases *temporaryDomainLeaseClient, tunnelID string, said, jsonOutput bool, ended error) error {
 	if said {

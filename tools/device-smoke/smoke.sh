@@ -465,7 +465,7 @@ test_temporary() { # on a Unix device: serve a marker on loopback, publish, fetc
   local d=$1 port=$(( 18000 + RANDOM % 1000 )) marker="pv-$RUN_ID" t0 out url id status stopped
   t0=$(now)
   out=$(on "$d" "mkdir -p /tmp/$RUN_ID-pv && cd /tmp/$RUN_ID-pv && echo $marker > index.html && (nohup python3 -m http.server $port --bind 127.0.0.1 >/dev/null 2>&1 & echo \$! > srv.pid) && sleep 1 && \
-    $( [ "$d" = "$MACOS_TARGET" ] && echo "$PB_MACOS" || echo "$PB_LINUX" ) preview $port --background --ttl 10m --json" 2>&1)
+    $( [ "$d" = "$MACOS_TARGET" ] && echo "$PB_MACOS" || echo "$PB_LINUX" ) tunnel $port --background --ttl 10m --json" 2>&1)
   status=$?
   id=$(python3 "$HERE/temporary_receipt.py" id <<<"$out" 2>/dev/null)
   url=$(python3 "$HERE/temporary_receipt.py" stable_endpoint <<<"$out" 2>/dev/null)

@@ -5,7 +5,7 @@ answer in the chat. If the person or the project wants a Markdown file, write th
 
 ## Make the link
 
-`pb preview` serves a port, not a file, so a small web server hands out the page.
+`pb tunnel` serves a port, not a file, so a small web server hands out the page.
 
 1. Make a new folder and write the page there as `index.html`. Never serve the project folder or your home folder: they
    can hold keys and `.env` files.
@@ -33,7 +33,7 @@ answer in the chat. If the person or the project wants a Markdown file, write th
 
    ```sh
    curl -s http://127.0.0.1:8765/
-   pb preview 8765 --private --ttl 8h --background --json
+   pb tunnel 8765 --private --ttl 8h --background --json
    ```
 
 4. Give the person the link with a summary of two or three lines, so that they can also answer without opening it:

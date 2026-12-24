@@ -16,7 +16,7 @@ STUBS = {
     'probe': '''#!/bin/sh
 s=$(cat)
 case "$s" in *create_connection*) [ -e "$T/origin-down" ] && exit 1 ;; esac
-case "$s" in *"pb preview "*"--json"*) echo '{"data":{"id":"temporary_1","url":"https://p1.temporary.example.test"}}' ;; esac
+case "$s" in *"pb tunnel "*"--json"*) echo '{"data":{"id":"temporary_1","url":"https://p1.temporary.example.test"}}' ;; esac
 ''',
     # Read-only psql: online machines, machines offline since the start, 5xx count.
     'psql': '''#!/bin/sh

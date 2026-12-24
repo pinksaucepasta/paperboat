@@ -54,7 +54,7 @@ def main():
     identity = None
     failure = None
     try:
-        lease = invoke(binary, 'preview', str(port), '--background', '--ttl', '10m', '--json',
+        lease = invoke(binary, 'tunnel', str(port), '--background', '--ttl', '10m', '--json',
                        timeout=TEMPORARY_COMMAND_TIMEOUT)
         receipt_value(lease, 'stable_endpoint')
         identity = lease['id']

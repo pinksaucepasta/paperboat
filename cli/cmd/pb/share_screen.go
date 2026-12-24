@@ -493,7 +493,7 @@ func copyNamed(command *cobra.Command, name, text string) {
 	selector.SetNotice(name + " sent to your terminal's clipboard. If it did not arrive, select it above with Shift+drag.")
 }
 
-// runShareScreen opens the share screen for `pb preview` and `pb tunnel`.
+// runShareScreen opens the share screen for `pb tunnel`.
 func runShareScreen(command *cobra.Command) error {
 	defer selector.BeginScreen(command.ErrOrStderr())()
 	return actionShare(command)

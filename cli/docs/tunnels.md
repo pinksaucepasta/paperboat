@@ -1,6 +1,6 @@
 # Tunnels
 
-A tunnel gives something on your machine an address. `pb preview` is the quick way: a
+A tunnel gives something on your machine an address. `pb tunnel 3000` is the quick way: a
 tunnel that ends by itself, normally with the terminal it runs in. `pb tunnel create` makes one
 that stays, through connector, network, service, and host restarts. Both keep one stable
 endpoint while their live connector or edge assignment changes.
@@ -10,9 +10,9 @@ endpoint while their live connector or edge assignment changes.
 Expose a local port, URL, or Unix socket:
 
 ```console
-pb preview 3000
-pb preview http://127.0.0.1:8080
-pb preview unix:///tmp/app.sock
+pb tunnel 3000
+pb tunnel http://127.0.0.1:8080
+pb tunnel unix:///tmp/app.sock
 ```
 
 Human output shows preparation immediately. The tunnel is published even when
@@ -31,11 +31,11 @@ Set an optional maximum lifetime, request account-private access, or attach
 custom domains:
 
 ```console
-pb preview 3000 --ttl 2h
-pb preview 3000 --background --ttl 1h
-pb preview 3000 --private
-pb preview 3000 --domain demo.example.com
-pb preview 3000 --json
+pb tunnel 3000 --ttl 2h
+pb tunnel 3000 --background --ttl 1h
+pb tunnel 3000 --private
+pb tunnel 3000 --domain demo.example.com
+pb tunnel 3000 --json
 ```
 
 Background mode transfers ownership to the running daemon before returning. It
@@ -44,10 +44,10 @@ It keeps the same URL through a restart of the daemon or the host service (an up
 it); after a reboot the tunnel is released. Use `pb tunnel create` for something
 permanent, or `pb tunnel make-permanent <tunnel> [--name NAME]` to turn this one into it: the
 address, who can open it, IP rules, custom domains and team sharing stay, and only the time limit goes. A
-`pb preview` still running in a terminal then ends cleanly and says the link stays up. A shared file cannot be
+`pb tunnel 3000` still running in a terminal then ends cleanly and says the link stays up. A shared file cannot be
 made permanent.
 `--public`, `--private`, `--team`, `--allow`, `--ttl`, `--domain` and `--host-header` mean the same for
-`pb preview` and `pb tunnel create`. `--domain` is repeatable.
+`pb tunnel <port>` and `pb tunnel create`. `--domain` is repeatable.
 The managed Paperboat URL becomes usable as soon as
 the tunnel is ready; a custom alias must be under a verified workspace domain (`pb domain add`) and
 is ready once its certificate copy reaches the edges. Wildcards match one label only.
@@ -87,7 +87,7 @@ unavailable. Responses do not reveal another account's resource.
 they sign in to Paperboat with a verified email address. You can always open it yourself.
 
 ```console
-pb preview 3000 --allow ana@example.com,*@company.com
+pb tunnel 3000 --allow ana@example.com,*@company.com
 pb tunnel create api --port 8080 --allow ana@example.com --allow '*@company.com'
 ```
 
@@ -95,7 +95,7 @@ pb tunnel create api --port 8080 --allow ana@example.com --allow '*@company.com'
   `company.com`, not at `dev.company.com`. A bare `*` or a domain without a dot is refused, and
   a list holds up to 100 entries. Quote `*` so your shell does not expand it.
 - `--allow` implies `--private`, so the address is never public. The resource is created
-  private and the list is saved next. If saving fails, only you can open it: `pb preview` ends
+  private and the list is saved next. If saving fails, only you can open it: `pb tunnel <port>` ends
   the tunnel, and `pb tunnel create` keeps the tunnel and tells you how to retry.
 - On a team's tunnel (or one on a team machine), a listed person also needs the
   team's access to it. The list only narrows.

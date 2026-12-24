@@ -442,7 +442,7 @@ def streams(c, team):
 def tunnel(c, target):
     if c.windows:
         target = str(c.forwards.enter_context(winhost.device().forward(int(target))))
-    d = c.pbj('preview', target, '--background')
+    d = c.pbj('tunnel', target, '--background')
     return d.get('stable_endpoint', ''), d.get('id', '')
 
 

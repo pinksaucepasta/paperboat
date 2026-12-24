@@ -16,7 +16,7 @@ pb login              # sign in and add this computer
 pb                    # your machines, running sessions, links and files
 pb ls                 # list your machines
 pb <machine>          # open a terminal on one
-pb preview 3000       # share a local port with a tunnel that ends by itself
+pb tunnel 3000       # share a local port with a tunnel that ends by itself
 ```
 
 The [install guide](cli/docs/install.md), [CLI guide](cli/docs/cli.md) and

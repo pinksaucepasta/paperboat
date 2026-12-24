@@ -12,7 +12,7 @@ which waits for DNS and certificate checks). DNS queueing or outages
 can exhaust it; this is not a publication SLA. Canceling, a terminal lease, or
 the requested TTL can end startup earlier. Waiting never extends `--ttl`.
 
-1. Confirm the foreground `pb preview` process and stable host runtime are
+1. Confirm the foreground `pb tunnel <port>` process and stable host runtime are
    running.
 2. Check origin reachability, the temporary tunnel owner lease, absolute expiry, carrier
    state, and the edge attachment generation.

@@ -17,7 +17,7 @@ started() { # started NAME: a fresh temporary for step NAME, or a FAIL line for 
 new_temporary() { # new_temporary: a fresh background temporary of a marker origin; sets ID and PHOST
   X 'curl -fs -o /dev/null http://127.0.0.1:8080/ || (nohup python3 -m http.server 8080 >/dev/null 2>&1 &) ; sleep 1' >/dev/null
   local json
-  json=$(X 'timeout 120 /usr/local/bin/pb preview 8080 --background --ttl 30m --json') || return 1
+  json=$(X 'timeout 120 /usr/local/bin/pb tunnel 8080 --background --ttl 30m --json') || return 1
   ID=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("data",d)["id"])' "$json") || return 1
   PHOST=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("data",d)["stable_endpoint"].split("//")[1])' "$json")
 }

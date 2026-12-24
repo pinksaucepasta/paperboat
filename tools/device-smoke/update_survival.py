@@ -147,7 +147,7 @@ def main():
         sender = None
         try:
             if not args.transfer_only:
-                lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '40m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+                lease = invoke(PB, 'tunnel', str(port), '--background', '--ttl', '40m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
                 temporary_id, temporary_url = lease['id'], receipt_value(lease, 'stable_endpoint')
                 created = tunnel('create', name, '--port', str(port), '--ttl', '40m', '--wait', '--timeout', '90s')
                 tunnel_id, tunnel_url = created['tunnel']['id'], created['tunnel']['stable_endpoint']

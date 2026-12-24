@@ -14,11 +14,11 @@ class TemporaryPublicationBudget(unittest.TestCase):
 
         def invoke(binary, *arguments, timeout=180, **kwargs):
             calls.append(arguments)
-            if arguments[1] not in ('status', 'list', 'stop', 'delete'):
+            if arguments[1] not in ('show', 'list', 'delete'):
                 # A CLI publication completing after one minute is still inside
                 # its existing two-minute bound. A 60s subprocess kills it.
                 if timeout < 125:
-                    raise subprocess.TimeoutExpired('pb preview', timeout)
+                    raise subprocess.TimeoutExpired('pb tunnel', timeout)
                 ttl = arguments[arguments.index('--ttl') + 1]
                 if ttl == '60s':
                     raise RuntimeError('user TTL expired while publication was pending')
@@ -30,12 +30,12 @@ class TemporaryPublicationBudget(unittest.TestCase):
             operation, identity = arguments[1:3]
             if operation == 'list':
                 return {'items': [dict(leases[arguments[3]])]}
-            if operation in ('stop', 'delete'):
+            if operation == 'delete':
                 ended.add(identity)
             result = dict(leases[identity])
             if identity in ended:
                 result['lease'] = {'state': 'stopped'}
-            return result
+            return {'tunnel': result, 'operation': None} if operation == 'delete' else result
 
         with patch.object(temporary_manage, 'invoke', side_effect=invoke), \
                 patch.object(temporary_manage, 'registration', return_value={}), \

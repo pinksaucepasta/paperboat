@@ -86,8 +86,8 @@ while the machine is offline).`,
 		Long: `Open private access to something that is never published: a service on one of your
 enrolled machines (machine) or an existing private tunnel route (tunnel). Each command opens a
 listener on a loopback address of this computer and runs in the foreground; Ctrl-C closes it
-and the access ends with it. Nothing here makes a public URL; public access is pb tunnel and
-pb preview. Access is authorized for the exact machine, port or route, and team machines also
+and the access ends with it. Nothing here makes a public URL; public access is pb tunnel.
+Access is authorized for the exact machine, port or route, and team machines also
 need the matching grant.`,
 		Example: `
   pb access machine db --port 5432

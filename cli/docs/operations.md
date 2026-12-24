@@ -289,8 +289,8 @@ plane too.
 separate `__runtime-config` service and starts only while the local machine has an
 assignment. Neither process initializes temporary tunnel monitoring.
 
-`pb preview <port|url|path>` creates one temporary server lease and dispatches it to the
-stable host runtime. The host runtime owns the machine-wide authenticated carrier, origin
+`pb tunnel <port|url|path>` creates one tunnel with a lease, which the stable host
+runtime finds in its tunnel list and serves. The host runtime owns the machine-wide authenticated carrier, origin
 probe, owner-session heartbeat, recovery, and cleanup. CLI processes observe the lease and
 never create competing carriers or per-tunnel operating-system services.
 

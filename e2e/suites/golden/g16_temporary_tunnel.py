@@ -1,4 +1,4 @@
-"""G-16: pb preview publishes a local port; Ctrl+C takes the URL down; pb tunnel list agrees."""
+"""G-16: pb tunnel <port> publishes a local port; Ctrl+C takes the URL down; pb tunnel list agrees."""
 import re
 import shlex
 
@@ -18,8 +18,8 @@ def leases(t, machine):
     return common.pb_json(t, machine, 'tunnel', 'list', '--json', timeout=60).get('items') or []
 
 
-@golden('G-16', title='pb preview: public URL serves, Ctrl+C stops it, list agrees', platforms=P.HOSTS,
-        asserts=['`pb preview <port>` prints a public https URL that returns the local server body',
+@golden('G-16', title='pb tunnel: public URL serves, Ctrl+C stops it, list agrees', platforms=P.HOSTS,
+        asserts=['`pb tunnel <port>` prints a public https URL that returns the local server body',
                  '`pb tunnel list` shows exactly that temporary tunnel as ready',
                  'after Ctrl+C the URL stops serving the body within 60 s',
                  '`pb tunnel list` no longer shows it as active',
@@ -41,8 +41,8 @@ def run(t):
     with t.setup('a local web server on the machine'):
         port = machine.serve_http(body)
 
-    with t.step('pb preview prints a public URL'):
-        process = machine.spawn_pb('preview', str(port), pty=True)
+    with t.step('pb tunnel prints a public URL'):
+        process = machine.spawn_pb('tunnel', str(port), pty=True)
         url = process.expect(r'https://[A-Za-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?=[/\s\x1b])', 180)[0]
         t.note('temporary_url', url)
         listed = [p['id'] for p in leases(t, machine) if (p.get('stable_endpoint') or '').rstrip('/') == url]

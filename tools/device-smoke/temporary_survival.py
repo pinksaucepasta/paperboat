@@ -62,7 +62,7 @@ def main():
         (Path(directory) / 'index.html').write_text('<p>' + marker + '</p>')
         port, stop_origin = stoppable_origin(directory, '<p>' + marker + '</p>')  # on the device itself for Windows
         try:
-            lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '15m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+            lease = invoke(PB, 'tunnel', str(port), '--background', '--ttl', '15m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
             endpoint = receipt_value(lease, 'stable_endpoint')
             identifier = lease['id']
             wait_for(lambda: marker in body(endpoint), 'the temporary tunnel to serve its marker')
@@ -90,7 +90,7 @@ def main():
             result['stop_ends'] = True
             result['host_restart'] = 'not_run'
             if winhost.device() or platform.system() == 'Linux':
-                lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '15m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+                lease = invoke(PB, 'tunnel', str(port), '--background', '--ttl', '15m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
                 identifier, endpoint = lease['id'], receipt_value(lease, 'stable_endpoint')
                 wait_for(lambda: marker in body(endpoint), 'the second temporary tunnel to serve')
                 host_service('restart')

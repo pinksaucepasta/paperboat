@@ -11,10 +11,10 @@
 
 ## Temporary tunnels
 
-A temporary tunnel serves a port of the computer that `pb preview` runs on.
+A temporary tunnel serves a port of the computer that `pb tunnel` runs on.
 
 ```sh
-pb preview 3000 --private --ttl 8h --background --json
+pb tunnel 3000 --private --ttl 8h --background --json
 pb tunnel list --json
 pb tunnel delete tunnel_abc123
 ```
@@ -23,7 +23,7 @@ pb tunnel delete tunnel_abc123
 - `--ttl 2h` ends the link by itself; the most is 24h. The link shows the app as it is now, so a change needs no new one.
 - Start the app so that it runs on after your command ends, or the link shows "App not responding".
 - The person opens a private link in any browser, also on their phone, signed in to the same Paperboat account.
-- For an app on another machine, run it there: `pb exec homelab -- pb preview 3000 --private --ttl 8h --background --json`.
+- For an app on another machine, run it there: `pb exec homelab -- pb tunnel 3000 --private --ttl 8h --background --json`.
 - If a dev server refuses the public host name, add `--host-header localhost`.
 - `pb tunnel make-permanent tunnel_abc123 --name web` keeps the same link for good.
 

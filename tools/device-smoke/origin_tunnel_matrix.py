@@ -239,7 +239,7 @@ class Lab:
         """A temporary tunnel of url (kind=temporary); returns (host, temporary tunnel id)."""
         for attempt in range(3):  # creating the temporary tunnel is setup, not the behaviour under test: a temporary tunnel that did not become ready is made again
             try:
-                data = self.pb('preview', url, '--background', '--ttl', '3h', timeout=240)
+                data = self.pb('tunnel', url, '--background', '--ttl', '3h', timeout=240)
                 break
             except RuntimeError as failure:
                 if attempt == 2 or 'did not become ready' not in str(failure):
@@ -393,7 +393,7 @@ class Lab:
             try:
                 self.inside(self.args.pb, 'tunnel', 'delete', identity, '--json', check=False, timeout=120)
             except Exception as exc:
-                print('cleanup: preview %s not stopped: %s' % (identity, exc), file=sys.stderr)
+                print('cleanup: temporary tunnel %s not stopped: %s' % (identity, exc), file=sys.stderr)
         if self.args.windows:
             winhost.device().ps('stop app', "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*tun-app.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
             return

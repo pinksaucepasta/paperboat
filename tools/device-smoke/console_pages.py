@@ -123,11 +123,11 @@ def shell(m, label, argv, state, env=None, timeout=900):
 def inspector_refusals(m, owner_state, stranger_state, prefix):
     """F17-02 from the browser's side: only the owner gets an inspector credential for a live temporary tunnel."""
     f = fx()
-    made = json.loads(m.at(prefix, '%s preview 18088 --background --ttl 20m --json' % f.PB, timeout=180).stdout)
+    made = json.loads(m.at(prefix, '%s tunnel 18088 --background --ttl 20m --json' % f.PB, timeout=180).stdout)
     temporary = (made.get('data') or made)['id']
     try:
         # the request console/lib/inspector/channel.ts sends
-        request = {'resource_kind': 'preview', 'resource_id': temporary, 'route_id': temporary, 'action': 'inspect', 'ttl_seconds': 300}
+        request = {'resource_kind': 'tunnel', 'resource_id': temporary, 'route_id': temporary, 'action': 'inspect', 'ttl_seconds': 300}
         empty = os.path.join(console_rows.private_directory(m, 'console-anon-'), 'state.json')
         with open(empty, 'w') as handle:
             json.dump({'cookies': [], 'origins': []}, handle)
@@ -366,7 +366,7 @@ def console_account_delete(m):
     name, machine_id, prefix = machine(m, 'del', state)
     serve(m, prefix, 18088)
     shown = lambda done: (lambda v: v.get('data') or v)(json.loads(done.stdout))
-    temporary = shown(m.at(prefix, '%s preview 18088 --background --ttl 1h --json' % f.PB, timeout=180))
+    temporary = shown(m.at(prefix, '%s tunnel 18088 --background --ttl 1h --json' % f.PB, timeout=180))
     tunnel = shown(m.at(prefix, '%s tunnel create del-%s --port 18088 --wait --json' % (f.PB, m.run_id[-4:]), timeout=300))
     tunnel_url = tunnel.get('stable_endpoint') or (tunnel.get('tunnel') or {}).get('stable_endpoint') or ''
     vault = f.secret_file(m, prefix, 'vault.pw')
@@ -422,7 +422,7 @@ def console_tunnels(m):
     results = [paste(m, 'check-tunnels.js', '/tunnels', state, {'__tunnel': 'test-f808', '__port': '18088'}, timeout=900)]
     tunnel = next(t for t in data(m, state, '/v1/tunnels?workspace=personal')['items'] if t['name'] == 'test-f808')['id']
     results.append(json_steps(console_rows.script(m, 'route-rules', 'console_route_rules.mjs', tunnel, state=state, timeout=600)))
-    made = json.loads(m.at(prefix, '%s preview 18088 --background --ttl 30m --json' % f.PB, timeout=180).stdout)
+    made = json.loads(m.at(prefix, '%s tunnel 18088 --background --ttl 30m --json' % f.PB, timeout=180).stdout)
     temporary = (made.get('data') or made)['id']
     results.append(node_check(m, 'check-ip-rules.mjs', state=state, env={'TUNNEL': tunnel, 'TEMPORARY': temporary}, timeout=900))
     m.at(prefix, '%s tunnel delete %s --json' % (f.PB, temporary), check=False, timeout=120)
@@ -631,7 +631,7 @@ def console_access_login(m):
     _, stranger = m.account('access-other')
     _, _, prefix = machine(m, 'al', state)
     serve(m, prefix, 18088)
-    made = json.loads(m.at(prefix, '%s preview 18088 --private --background --ttl 20m --json' % f.PB, timeout=180).stdout)
+    made = json.loads(m.at(prefix, '%s tunnel 18088 --private --background --ttl 20m --json' % f.PB, timeout=180).stdout)
     made = made.get('data') or made
     try:
         result = console_rows.script(m, 'access-login', 'console_access_login.mjs', made['stable_endpoint'], state=state,

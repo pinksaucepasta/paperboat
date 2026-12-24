@@ -80,7 +80,7 @@ def parse(stdout, rc):
 
 
 def alert_after(name):
-    return 1 if name in ACCOUNT_STEPS or name == "preview" or name.startswith(("edge_", "ws_", "browser_")) else ALERT_AFTER
+    return 1 if name in ACCOUNT_STEPS or name == "temporary" or name.startswith(("edge_", "ws_", "browser_")) else ALERT_AFTER
 
 
 def trace(step):

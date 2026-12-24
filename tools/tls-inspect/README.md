@@ -45,7 +45,7 @@ the rig goes up on the rigged host and these flows run, each PASS or FAIL:
 | connect | `pb ping <outside>` from the rigged host |
 | exec, ssh | rigged → outside: `pb exec` / `pb ssh` echo a marker |
 | exec-in, ssh-in | outside → rigged |
-| temporary tunnel, tunnel | a local web server on the rigged host, `pb preview --background` and `pb tunnel create`; the URL is fetched from the controller (outside the rig) until it serves the marker |
+| temporary tunnel, tunnel | a local web server on the rigged host, `pb tunnel --background` and `pb tunnel create`; the URL is fetched from the controller (outside the rig) until it serves the marker |
 
 Evidence in `--out` (default `~/tls-inspect-runs/<time>-<host>`): `results.json`, one log per flow, `proxy.log` and
 `rig-status.txt` (every CONNECTed host: everything Paperboat reached went through mitmproxy; the firewall's dropped
