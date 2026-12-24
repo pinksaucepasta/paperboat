@@ -53,14 +53,14 @@ func TestEnvironmentVariableCommandSurfaceKeepsValuesOutOfArguments(t *testing.T
 			t.Fatalf("find new command %v: command=%v err=%v", path, command, err)
 		}
 	}
-	if cancel, _, _ := root.Find([]string{"env", "rotate", "cancel"}); cancel.Flags().Lookup("confirm") == nil {
-		t.Fatal("rotation cancel omitted typed confirmation")
+	if cancel, _, _ := root.Find([]string{"env", "rotate", "cancel"}); cancel.Flags().Lookup("yes") == nil {
+		t.Fatal("rotation cancel omitted --yes")
 	}
-	if remove, _, _ := root.Find([]string{"env", "remove"}); remove.Flags().Lookup("confirm") == nil {
-		t.Fatal("vault remove omitted local-custody confirmation")
+	if remove, _, _ := root.Find([]string{"env", "remove"}); remove.Flags().Lookup("yes") == nil {
+		t.Fatal("vault remove omitted --yes")
 	}
-	if reset, _, _ := root.Find([]string{"env", "reset"}); reset.Flags().Lookup("confirm") == nil || reset.Flags().Lookup("recovery-file") == nil {
-		t.Fatal("vault reset omitted confirmation or recovery file")
+	if reset, _, _ := root.Find([]string{"env", "reset"}); reset.Flags().Lookup("yes") == nil || reset.Flags().Lookup("recovery-file") == nil {
+		t.Fatal("vault reset omitted --yes or recovery file")
 	}
 }
 
