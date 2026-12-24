@@ -53,7 +53,7 @@ export function TerminalJoin({ id, withCode }: { id: string; withCode: boolean }
   const signedIn = me.data
   const ssoDue = access.error instanceof ApiError && access.error.code === "team_sso_required"
   if (!askCode) return <NoAccess id={id} signedIn={signedIn} ssoDue={ssoDue} onCode={() => setAskCode(true)} />
-  return <JoinForm id={id} signedIn={signedIn} />
+  return <JoinForm id={id} signedIn={signedIn} ssoDue={ssoDue} />
 }
 
 const signInHref = (id: string) => `/auth/sign-in?return_to=${encodeURIComponent(`/terminal/${id}`)}`
@@ -130,7 +130,7 @@ function NoAccess({
   )
 }
 
-function JoinForm({ id, signedIn }: { id: string; signedIn?: Me }) {
+function JoinForm({ id, signedIn, ssoDue }: { id: string; signedIn?: Me; ssoDue: boolean }) {
   const queryClient = useQueryClient()
   const [code, setCode] = useState("")
   const [name, setName] = useState(signedIn?.display_name ?? "")
@@ -170,9 +170,11 @@ function JoinForm({ id, signedIn }: { id: string; signedIn?: Me }) {
           <div className="flex flex-col gap-1.5">
             <h1 className="text-xl font-semibold">Join a terminal</h1>
             <p className="text-sm text-muted-foreground">
-              {signedIn
-                ? `Enter the code you were sent. You’ll join as a guest, since ${signedIn.email} isn’t on this terminal.`
-                : "Enter the code you were sent. No account needed."}
+              {ssoDue
+                ? "Enter the code you were sent to join as a guest."
+                : signedIn
+                  ? `Enter the code you were sent. You’ll join as a guest, since ${signedIn.email} isn’t on this terminal.`
+                  : "Enter the code you were sent. No account needed."}
             </p>
           </div>
           <Field className="gap-1.5">
@@ -209,11 +211,14 @@ function JoinForm({ id, signedIn }: { id: string; signedIn?: Me }) {
           <Button type="submit" size="lg" disabled={join.isPending || !code.trim() || !name.trim()}>
             {join.isPending ? "Joining…" : "Join"}
           </Button>
-          {!signedIn && (
+          {(ssoDue || !signedIn) && (
             <p className="text-center text-sm text-muted-foreground">
-              Was it shared with your email?{" "}
-              <a className="font-medium text-foreground underline-offset-4 hover:underline" href={signInHref(id)}>
-                Sign in instead
+              {ssoDue ? "It’s shared with your team." : "Was it shared with your email?"}{" "}
+              <a
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+                href={ssoDue ? signInAgainHref(id) : signInHref(id)}
+              >
+                {ssoDue ? "Sign in with your company’s SSO" : "Sign in instead"}
               </a>
             </p>
           )}

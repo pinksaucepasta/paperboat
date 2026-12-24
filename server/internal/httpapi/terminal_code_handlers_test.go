@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -162,6 +163,27 @@ func TestTerminalCodeBrowserAuthorizationPostgres(t *testing.T) {
 	if !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" || !strings.HasPrefix(cookie.Name, "__Host-") {
 		t.Fatal("guest cookie missing protected attributes")
 	}
+	// Shared with a team whose SSO sign-in is due, the link leads to that sign-in; a guest's code goes on working.
+	team := "code-http-team-" + suffix
+	t.Cleanup(func() {
+		store.SQL().ExecContext(ctx, `DELETE FROM billing_workspaces WHERE team_id=$1`, team)
+		store.SQL().ExecContext(ctx, `DELETE FROM teams WHERE team_id=$1`, team)
+	})
+	exec(`INSERT INTO teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, team, ownerID)
+	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) SELECT $1,id,1,'member',true FROM users WHERE primary_email IN ($2,$3)`, team, ownerEmail, otherEmail)
+	exec(`INSERT INTO billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, team)
+	exec(`UPDATE terminal_browser_access_policies SET audience='team',team_id=$2 WHERE terminal_session_id=$1`, terminal, team)
+	due := call("GET", path+"/browser-session", nil, otherCookies, "", "")
+	check(due, 403)
+	if !strings.Contains(due.Body.String(), `"team_sso_required"`) {
+		t.Fatalf("SSO due: %s", due.Body.String())
+	}
+	asGuest := call("GET", path+"/browser-session", nil, append(slices.Clone(otherCookies), cookie), "", "")
+	check(asGuest, 200)
+	if !strings.Contains(asGuest.Body.String(), `"access_method":"code"`) {
+		t.Fatalf("a guest whose SSO is due: %s", asGuest.Body.String())
+	}
+	exec(`UPDATE terminal_browser_access_policies SET audience='owner',team_id=NULL WHERE terminal_session_id=$1`, terminal)
 	// A cancelled request does not own the cleanup deadline, and cleanup is
 	// exact-resource scoped: it cannot discard a guest from another terminal.
 	abandonedGuest, err := machines.JoinTerminalWithCode(ctx, terminal, state.Code, "Cancelled join")
