@@ -584,6 +584,7 @@ func publicAddress(ctx context.Context, network string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	//paperboat:allow-source-policy default-http owner=pbh reason=owned-clone-bounded-timeout
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	defer transport.CloseIdleConnections()
 	transport.DialContext = func(ctx context.Context, _, address string) (net.Conn, error) {
