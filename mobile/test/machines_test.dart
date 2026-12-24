@@ -1039,6 +1039,7 @@ void main() {
             name: 'game',
             url: 'game.tunnel.example.test:24567',
             state: 'active',
+            status: 'ready',
           ),
         ];
       await openDetails(tester, core);
