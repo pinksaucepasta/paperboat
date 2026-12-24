@@ -432,9 +432,12 @@ func (r *Router) create(ctx context.Context, body json.RawMessage) (json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	if routed, exists := image.byID[args.Request.ID]; exists && image.hung[routed.generation] {
-		// A second, empty shell under this ID would hide the one that still runs there.
-		return nil, ownerUnavailable("owner of session did not answer")
+	// A second shell under one ID would hide the first: a running one, or an ended one with its history.
+	if routed, exists := image.byID[args.Request.ID]; exists {
+		if image.hung[routed.generation] {
+			return nil, ownerUnavailable("owner of session did not answer")
+		}
+		return nil, session.ErrSessionExists
 	}
 	if nameExists(image.snapshots, args.Request.Name) {
 		return nil, session.ErrSessionExists
