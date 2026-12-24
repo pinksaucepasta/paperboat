@@ -71,7 +71,7 @@ test("the pair is saved as regions, and a node is changed by its own ID, in its 
   await switchEdgesStoppingLive("personal", choice)
   await changeServer({ kind: "team", id: "acme" }, { server_id: "srv/1" } as Server, { tunnels: false })
   expect(sent).toEqual([
-    'PUT edges/pair {"kind":"self_hosted","primary_region":"r1","fallback_region":"r2"}',
+    'PUT edges/pair?workspace=personal {"kind":"self_hosted","primary_region":"r1","fallback_region":"r2"}',
     'PATCH selfhost/servers/srv%2F1?scope_kind=team&scope_id=acme {"tunnels":false}',
   ])
 })
