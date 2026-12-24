@@ -96,6 +96,8 @@ type TunnelRepository interface {
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
 	// ViewFacts returns, per tunnel id of the accounts, the address change, whether the Free plan's browser gate applies, the teams it is attached to and where it leads.
 	ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error)
+	// AccessChoices is what the account may change who can open the tunnel to (tunnelstore.AccessChoices).
+	AccessChoices(ctx context.Context, accountID, tunnelID string) ([]string, error)
 	MakeLasting(context.Context, LastingRecord) (MutationRecord, error)
 	Transition(context.Context, StateRecord) (MutationRecord, error)
 	ReconcileExpired(context.Context, ExpiryRecord) ([]MutationRecord, error)

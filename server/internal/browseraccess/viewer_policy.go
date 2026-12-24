@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/accessrights"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
 
@@ -70,7 +72,7 @@ func (s *Service) GetViewerPolicy(ctx context.Context, actor, kind, id string) (
 		if err != nil {
 			return err
 		}
-		if err = requirePolicyManager(ctx, tx, actor, kind, id, target.owner); err != nil {
+		if err = requirePolicyManager(ctx, tx, actor, id, accessrights.Person(ctx), true); err != nil {
 			return err
 		}
 		out = ViewerPolicy{ResourceKind: kind, ResourceID: id, OwnerAccountID: target.owner, NativeAccessMode: target.mode, BrowserSignInRequired: target.gated}
@@ -93,16 +95,20 @@ func (s *Service) SetViewerPolicy(ctx context.Context, in SetViewerPolicyRequest
 	now := s.now()
 	var out ViewerPolicy
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if policy.Audience == AudienceTeam { // before the resource's row, in the order every other writer takes them
-			if err := teams.Lock(ctx, tx); err != nil {
-				return err
-			}
+		// Before the resource's row, in the order every other writer takes them: the right to change the list comes from a
+		// team's policy, and must not end while it is saved.
+		lock := teams.LockReads
+		if policy.Audience == AudienceTeam {
+			lock = teams.Lock
+		}
+		if err := lock(ctx, tx); err != nil {
+			return err
 		}
 		target, err := loadPolicyTarget(ctx, tx, in.ResourceKind, in.ResourceID, now)
 		if err != nil {
 			return err
 		}
-		if err = requirePolicyManager(ctx, tx, in.ActorAccountID, in.ResourceKind, in.ResourceID, target.owner); err != nil {
+		if err = requirePolicyManager(ctx, tx, in.ActorAccountID, in.ResourceID, accessrights.Person(ctx), false); err != nil {
 			return err
 		}
 		if policy.Audience == AudienceTeam {
@@ -258,21 +264,14 @@ func loadPolicyTarget(ctx context.Context, tx *db.Tx, kind, id string, now time.
 	return target, nil
 }
 
-func requirePolicyManager(ctx context.Context, tx *db.Tx, actor, kind, id, owner string) error {
-	var allowed bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(
- SELECT 1 FROM users actor JOIN users owner ON owner.id=$3
- WHERE actor.id=$1 AND actor.status='active' AND owner.status='active'
- AND (actor.id=owner.id OR EXISTS(
-  SELECT 1 FROM team_resource_bindings b JOIN teams t ON t.team_id=b.team_id
-  LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=actor.id AND m.active
-  WHERE b.resource_kind=$2 AND b.resource_id=$4 AND b.owner_account=owner.id AND b.active
-   AND t.deleted_at IS NULL AND NOT t.suspended AND team_role_allows(CASE WHEN t.owner_account=actor.id THEN 'owner' ELSE m.role END,'settings.manage')
- ))
-)`, actor, kind, owner, id).Scan(&allowed); err != nil {
+// requirePolicyManager admits an account that may change the tunnel's people and make access keys (accessrights), or with
+// see only read them.
+func requirePolicyManager(ctx context.Context, tx *db.Tx, actor, id string, person, see bool) error {
+	right, _, _, err := tunnelstore.AccessRight(ctx, tx, actor, id, person)
+	if err != nil {
 		return err
 	}
-	if !allowed {
+	if !right.Change && !(see && right.See) {
 		return ErrNotAuthorized
 	}
 	return nil

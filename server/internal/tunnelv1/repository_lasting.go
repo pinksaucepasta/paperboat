@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/accessrights"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -175,8 +178,14 @@ WHERE l.tunnel_id=$1 AND t.account_id=$2 FOR UPDATE OF l`, tunnelID, accountID).
 	return ErrTemporary
 }
 
-// authorizeAccessTx allows a new access mode: opening a tunnel to more people passes the checks of creating one, since its
-// machine may have changed hands, and an on-demand tunnel takes its access from its policy.
+// AccessChoices is what the account may change who can open the tunnel to.
+func (r *SQLRepository) AccessChoices(ctx context.Context, accountID, tunnelID string) ([]string, error) {
+	return tunnelstore.AccessChoices(ctx, r.db.Pool(), accountID, tunnelID, accessrights.Person(ctx))
+}
+
+// authorizeAccessTx allows a new access mode: AccessChoices decides who may give it, and opening a tunnel to more people
+// passes the checks of creating one, since its machine may have changed hands. An on-demand tunnel takes its access from
+// its policy.
 func authorizeAccessTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, mode string) error {
 	var lazy bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnel_leases WHERE tunnel_id=$1 AND owner_session_kind='lazy_runtime')`, tunnel.ID).Scan(&lazy); err != nil {
@@ -185,18 +194,33 @@ func authorizeAccessTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, mod
 	if lazy {
 		return ErrTemporary
 	}
+	scope, managed := ctx.Value(tunnelManagementKey{}).(tunnelManagementScope)
+	if !managed {
+		scope.actor = tunnel.AccountID
+	}
+	choices, err := tunnelstore.AccessChoices(ctx, tx, scope.actor, tunnel.ID, scope.host == "" && accessrights.Person(ctx))
+	if err != nil {
+		return translate(err)
+	}
+	if !slices.Contains(choices, mode) {
+		return ErrMachinePublicationDenied
+	}
 	if mode == AccessPrivate {
 		return nil
 	}
-	if mode == AccessTeam { // on a team's machine only that team's own tunnel opens to a team
-		var other bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND owner_team_id IS NOT NULL AND owner_team_id IS DISTINCT FROM $2)`,
-			tunnel.CreatedByHostID, tunnel.OwnerTeamID).Scan(&other); err != nil {
-			return translate(err)
+	if mode == AccessTeam && tunnel.OwnerTeamID.Valid { // also without a selected workspace: its team pays, and may require SSO
+		team := tunnel.OwnerTeamID.String
+		if err := workspace.ValidateTx(ctx, tx, scope.actor, workspace.Scope{ID: team, TeamID: team}); errors.Is(err, teams.ErrSSORequired) {
+			return workspace.ErrSSORequired
+		} else if err != nil {
+			return err
 		}
-		if other {
-			return ErrMachinePublicationDenied
+		if err := tunnelstore.RequireWorkspacePublisherEntitlementTx(ctx, tx, team); err != nil {
+			return err
 		}
+	}
+	if !slices.Contains(choices, AccessPublic) {
+		return nil // a team's machine: managing its tunnels is the right, not the maker's right to the machine
 	}
 	return authorizeHostTx(ctx, tx, tunnel.AccountID, tunnel.CreatedByHostID, mode)
 }

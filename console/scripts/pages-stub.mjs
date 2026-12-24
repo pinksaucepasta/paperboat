@@ -949,7 +949,7 @@ function answer(path, url, scenario, wrote) {
   // On Free a public link is gated in browsers; one resource read also says which teams it is attached to.
   const gate = (row) =>
     row.access_mode === "public" && scenario !== "pro" ? { ...row, effective_access: "signin_required_free" } : row
-  const one = (row) => row && { ...gate(row), attached_team_ids: /_[pt]1$/.test(row.id) ? ["acme"] : [], access_choices: ["private", "public"] }
+  const one = (row) => row && { ...gate(row), attached_team_ids: /_[pt]1$/.test(row.id) ? ["acme"] : [], access_choices: ["private", "people", "public"] }
   let m
   switch (path) {
     case "auth/csrf":

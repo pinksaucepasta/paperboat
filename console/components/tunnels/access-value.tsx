@@ -1,11 +1,12 @@
 "use client"
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { meQuery, useApiQuery } from "@/lib/api"
 import { hostOf, patchTunnel, type Tunnel } from "@/lib/tunnels"
 import { errorToast } from "@/components/error-reference"
 import {
   AudienceChoice,
-  audiences,
+  audienceWords,
   choicesOf,
   isGated,
   linkAudience,
@@ -29,7 +30,7 @@ import {
 import { useShellState } from "@/lib/use-shell-state"
 
 /** What changing to it would do, where that deserves a yes: letting more in, or dropping the people listed. */
-function warning(to: Audience, link: Tunnel): { title: string; text: string; action: string } | undefined {
+function warning(to: Audience, link: Tunnel, theirs?: boolean): { title: string; text: string; action: string } | undefined {
   const { name } = link
   const host = hostOf(link.stable_endpoint)
   if (to === "anyone")
@@ -40,9 +41,9 @@ function warning(to: Audience, link: Tunnel): { title: string; text: string; act
     }
   if ((to === "me" || to === "team") && link.allowed_viewers)
     return {
-      title: to === "me" ? "Only you?" : "Only your team?",
+      title: to === "team" ? "Only your team?" : theirs ? "Only its owner?" : "Only you?",
       text: `The people you added to ${name} lose access, and the list is emptied.`,
-      action: audiences[to].label,
+      action: audienceWords(to, theirs).label,
     }
 }
 
@@ -50,6 +51,8 @@ function warning(to: Audience, link: Tunnel): { title: string; text: string; act
 export function AccessValue({ link }: { link: Tunnel }) {
   const queryClient = useQueryClient()
   const workspaceGated = useBrowserGated()
+  const me = useApiQuery(meQuery).data
+  const theirs = me !== undefined && me.id !== link.account_id
   // The server's own answer for this link; for a private one, whether making it public would be gated.
   const gated = isGated(link) || (link.access_mode !== "public" && !link.owner_team_id && workspaceGated)
   const [asked, setAsked] = useShellState<Audience | undefined>("tunnels/access-value.tsx:asked", undefined)
@@ -72,34 +75,36 @@ export function AccessValue({ link }: { link: Tunnel }) {
     if (to === audience) return
     if (to === "people" && link.access_mode === "private") return setInviting(true)
     if (to === "me" && current === "me" && link.access_mode === "private") return setInviting(false)
-    if (warning(to, link)) setAsked(to)
+    if (warning(to, link, theirs)) setAsked(to)
     else save.mutate(to)
   }
   // The edge cannot ask who connects to a TCP or UDP port; an on-demand tunnel takes its access from its policy.
   const scheme = link.target?.scheme
-  const fixed = scheme === "tcp" || scheme === "udp" || link.lease?.owner_session_kind === "lazy_runtime"
-  const ask = asked && warning(asked, link)
+  // Without choices the server takes no change from this reader.
+  const fixed = scheme === "tcp" || scheme === "udp" || link.lease?.owner_session_kind === "lazy_runtime" || !link.access_choices?.length
+  const ask = asked && warning(asked, link, theirs)
   return (
     <>
       <AudienceRow
-        {...(audience === current ? whoOpens(link) : audiences[audience])}
+        {...(audience === current ? whoOpens(link, theirs) : audienceWords(audience, theirs))}
         {...(save.isPending && { detail: "Saving…" })}
         choice={
           fixed ? undefined : (
             <AudienceChoice
               name="tunnel"
               value={audience}
-              label={audience === current ? whoOpens(link).label : undefined}
+              label={audience === current ? whoOpens(link, theirs).label : undefined}
               gated={gated}
               onChange={choose}
               disabled={save.isPending}
+              theirs={theirs}
               upgradeUrl={link.upgrade_url}
               {...choicesOf(link)}
             />
           )
         }
       />
-      {audience === "people" && <ViewerAccess tunnel={link} onSaved={() => setInviting(false)} />}
+      {audience === "people" && choicesOf(link).people && <ViewerAccess tunnel={link} onSaved={() => setInviting(false)} />}
       <AlertDialog open={Boolean(ask)} onOpenChange={(open) => !open && setAsked(undefined)}>
         <AlertDialogContent>
           <AlertDialogHeader>

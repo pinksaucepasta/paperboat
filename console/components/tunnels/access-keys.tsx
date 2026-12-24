@@ -3,7 +3,7 @@
 import { TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { useApiQuery } from "@/lib/api"
+import { ApiError, useApiQuery } from "@/lib/api"
 import {
   accessKeysQuery,
   createAccessKey,
@@ -18,7 +18,7 @@ import { LoadError } from "@/components/load-error"
 import { OneTimeSecret } from "@/components/one-time-secret"
 import { Section } from "@/components/section"
 import { Time } from "@/components/time"
-import { linkAudience } from "@/components/tunnels/free-browser-gate"
+import { choicesOf, linkAudience } from "@/components/tunnels/free-browser-gate"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,7 +38,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 /** The keys scripts and webhooks open a web link with. A link open to anyone needs none, so it shows only the ones it has. */
 export function AccessKeys({ link }: { link: Tunnel }) {
   const address = link.stable_endpoint
-  if (!isWebAddress(address)) return null
+  if (!isWebAddress(address) || !choicesOf(link).people) return null
   return (
     <Keys id={link.id} address={address.replace(/\/$/, "")} open={linkAudience(link) === "anyone"} />
   )
@@ -50,6 +50,8 @@ function Keys({ id, address, open }: Target & { address: string; open: boolean }
   const query = useApiQuery(accessKeysQuery(id))
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<AccessKey | null>(null)
+  // The team doesn't let this person in, so a key of theirs would open nothing.
+  if (query.error instanceof ApiError && query.error.status === 404) return null
   if (open && !query.data?.items.length) return null
   const loading = (
     <div className="flex h-12 items-center border-b border-divider">

@@ -57,12 +57,17 @@ export const linkAudience = (link: Tunnel): Audience => {
   return link.allowed_viewers ? "people" : "me"
 }
 
-/** The same in words, for the list and the link's page. */
-export function whoOpens(link: Tunnel): { label: string; detail?: string } {
-  if (isPort(link))
-    return portAudiences[link.access_mode === "public" ? "public" : "private"]
-  return link.open_to_access_rules ? openToRules : audiences[linkAudience(link)]
+/** The same in words, for the list and the link's page. `theirs`: another person made it, so "only me" is not the reader. */
+export function whoOpens(link: Tunnel, theirs?: boolean): { label: string; detail?: string } {
+  // Rules first: a tunnel whose first service is a port can have a hostname too.
+  if (link.open_to_access_rules) return openToRules
+  if (isPort(link)) return portAudiences[link.access_mode === "public" ? "public" : "private"]
+  return audienceWords(linkAudience(link), theirs)
 }
+
+/** One answer's words, for the person who made the tunnel or for somebody else who manages it. */
+export const audienceWords = (audience: Audience, theirs?: boolean) =>
+  audience === "me" && theirs ? { label: "Only its owner" } : audiences[audience]
 
 /** Who can open a link that has just been made, said plainly. */
 export const whoCanOpen = (link: Tunnel) =>
@@ -82,15 +87,28 @@ export function useBrowserGated(): boolean {
   return billing.data?.browser_sign_in_required === true
 }
 
-/** The answers to offer: `closed`, never anyone, and `team`, also the team. The one it has is always among them. */
-export const offeredAudiences = ({ value, gated, closed, team }: { value: Audience; gated: boolean; closed?: boolean; team?: boolean }) =>
-  (["me", "people", "anyone", "team"] as const).filter(
-    (each) => each === "me" || each === "people" || each === value || (each === "anyone" ? !gated && !closed : team),
-  )
+/** The answers to offer: `closed`, never anyone, `people` false, no list, and `team`, also the team. The one it has is always among them. */
+export const offeredAudiences = ({
+  value,
+  gated,
+  closed,
+  people = true,
+  team = false,
+}: {
+  value: Audience
+  gated: boolean
+  closed?: boolean
+  people?: boolean
+  team?: boolean
+}) => {
+  const offered: Record<Audience, boolean> = { me: true, people, anyone: !gated && !closed, team }
+  return (["me", "people", "anyone", "team"] as const).filter((each) => each === value || offered[each])
+}
 
-/** What a tunnel's page offers, by the access modes the server takes from this reader. */
+/** What a tunnel's page offers, by what the server takes from this reader. */
 export const choicesOf = ({ access_choices: modes = [] }: Pick<Tunnel, "access_choices">) => ({
   closed: !modes.includes("public"),
+  people: modes.includes("people"),
   team: modes.includes("team"),
 })
 
@@ -104,7 +122,9 @@ export function AudienceChoice({
   onChange,
   disabled,
   upgradeUrl,
+  people,
   team,
+  theirs,
   field,
 }: {
   /** Names this menu among those on a page: an open menu survives the static shell → server page swap. */
@@ -119,8 +139,12 @@ export function AudienceChoice({
   onChange: (value: Audience) => void
   disabled?: boolean
   upgradeUrl?: string
+  /** False: its list of people is not the reader's to change. */
+  people?: boolean
   /** Also offers "My team": for a team's own link. */
   team?: boolean
+  /** Another person made it. */
+  theirs?: boolean
   /** In a dialog: boxed like its other fields. */
   field?: boolean
 }) {
@@ -133,7 +157,7 @@ export function AudienceChoice({
       value={value}
       disabled={disabled}
       onChange={(next) => onChange(next as Audience)}
-      options={offeredAudiences({ value, gated, closed, team }).map((each) => ({ value: each, ...audiences[each], ...(label && each === value && { label }) }))}
+      options={offeredAudiences({ value, gated, closed, people, team }).map((each) => ({ value: each, ...audienceWords(each, theirs), ...(label && each === value && { label }) }))}
       last={
         gated &&
         !closed && (

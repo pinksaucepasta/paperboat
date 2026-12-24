@@ -43,6 +43,9 @@ func (f *privatePolicyFixture) makeLastingIn(ctx context.Context, actor, id, nam
 	if err == nil && result.Tunnel.ID != id {
 		f.t.Fatalf("made lasting as %q, want the same tunnel %q", result.Tunnel.ID, id)
 	}
+	if err == nil && f.policies(id) > 0 && result.Tunnel.AllowedViewers == nil {
+		f.t.Errorf("made lasting, %q does not say that a list limits it", id)
+	}
 	return err
 }
 

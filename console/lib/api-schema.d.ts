@@ -12321,8 +12321,8 @@ export interface components {
             allowed_viewers?: number;
             /** @description True for a private tunnel of a team, or on a team's machine, that has no list: its owner opens it, and whoever an access rule of the team allows. Absent otherwise: then only its owner opens a private tunnel that lets in nobody by its list. */
             open_to_access_rules?: boolean;
-            /** @description The access modes you may give it. team: only a tunnel its team owns. public: not on a machine a team owns. Somebody who manages another person's tunnel may only make it private. Only on a read of one tunnel. */
-            access_choices?: ("private" | "team" | "public")[];
+            /** @description What you may change who can open it to: an access mode, or people for its list of people and its access keys. On a team's machine whoever may manage its tunnels gets private and people, and team where that team owns the tunnel too, never public; through an API token only private. On a personal machine private is for whoever manages its tunnels, people for the tunnel's owner, and team and public for an owner whose own machine it is. An owner or admin of a team it is shared with may change people. team is named only for a tunnel a team owns. Only on a read of one tunnel; absent when you may change nothing. */
+            access_choices?: ("private" | "people" | "team" | "public")[];
             /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
             attached_team_ids?: string[];
             /**

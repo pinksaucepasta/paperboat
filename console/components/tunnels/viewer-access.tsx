@@ -76,8 +76,8 @@ function ViewerForm({ tunnel, policy, onSaved }: { tunnel: Tunnel; policy: Viewe
         onChange={setDraft}
         hint={
           (tunnel.owner_team_id || machine?.owner_team_id) && tunnel.access_mode === "private"
-            ? "They sign in with a verified email, and also need the team’s access. You can always open it."
-            : "They sign in with a verified email. With nobody listed, only you can open it."
+            ? "They sign in with a verified email, and also need the team’s access. Its owner can always open it."
+            : "They sign in with a verified email. With nobody listed, only its owner can open it."
         }
       />
       {problem && <FieldError>{problem}</FieldError>}

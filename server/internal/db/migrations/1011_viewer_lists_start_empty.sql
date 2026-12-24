@@ -1,4 +1,5 @@
 -- +goose Up
+SET LOCAL lock_timeout = '5s';
 -- A tunnel could have a list for each route, and none of them says who may open the others. So no list is kept: each
 -- resource keeps one row that lets in its owner only, at a generation above all it had, which ends every sign-in and
 -- edge decision made under them. Preview rows, which nothing reads any more, take the same path: the new key covers them.

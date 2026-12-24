@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/accessrights"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
@@ -68,13 +69,13 @@ func keyedLink(ctx context.Context, tx *db.Tx, actor, kind, id string, now time.
 	if err := tx.QueryRow(ctx, query, id, now).Scan(&a.owner, &a.machine, &a.ownerTeam); err != nil {
 		return a, mapMissing(err)
 	}
-	return applyKeyCreator(ctx, tx, a, actor)
+	return applyKeyCreator(ctx, tx, a, actor, accessrights.Person(ctx))
 }
 
 // applyKeyCreator admits an account that may change who can open the link and, where a team governs it, is still let in by
-// that team.
-func applyKeyCreator(ctx context.Context, tx *db.Tx, a authority, account string) (authority, error) {
-	if err := requirePolicyManager(ctx, tx, account, a.kind, a.id, a.owner); err != nil {
+// that team. person: the request is their own, not an API token's (accessrights).
+func applyKeyCreator(ctx context.Context, tx *db.Tx, a authority, account string, person bool) (authority, error) {
+	if err := requirePolicyManager(ctx, tx, account, a.id, person, true); err != nil {
 		return a, err
 	}
 	team, err := privateGoverningTeam(ctx, tx, a)
@@ -115,7 +116,7 @@ func (s *Service) ListAccessKeys(ctx context.Context, actor, kind, id string) ([
 			if keys[i].creator == actor {
 				continue
 			}
-			switch _, err := applyKeyCreator(ctx, tx, link, keys[i].creator); err {
+			switch _, err := applyKeyCreator(ctx, tx, link, keys[i].creator, true); err {
 			case nil:
 			case ErrNotAuthorized:
 				keys[i].Stopped = true
@@ -224,7 +225,7 @@ func (s *Service) authorizeAccessKey(ctx context.Context, host, kind, id, route,
 		if err != nil {
 			return err
 		}
-		if a, err = applyKeyCreator(ctx, tx, a, creator); err != nil {
+		if a, err = applyKeyCreator(ctx, tx, a, creator, true); err != nil {
 			return err
 		}
 		var mode string

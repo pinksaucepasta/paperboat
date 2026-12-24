@@ -4767,11 +4767,12 @@
               "type": "string",
               "enum": [
                 "private",
+                "people",
                 "team",
                 "public"
               ]
             },
-            "description": "The access modes you may give it. team: only a tunnel its team owns. public: not on a machine a team owns. Somebody who manages another person's tunnel may only make it private. Only on a read of one tunnel."
+            "description": "What you may change who can open it to: an access mode, or people for its list of people and its access keys. On a team's machine whoever may manage its tunnels gets private and people, and team where that team owns the tunnel too, never public; through an API token only private. On a personal machine private is for whoever manages its tunnels, people for the tunnel's owner, and team and public for an owner whose own machine it is. An owner or admin of a team it is shared with may change people. team is named only for a tunnel a team owns. Only on a read of one tunnel; absent when you may change nothing."
           },
           "attached_team_ids": {
             "type": "array",

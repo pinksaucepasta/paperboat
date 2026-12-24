@@ -458,14 +458,15 @@ SELECT DISTINCT r.tunnel_id,'protocol',CASE r.protocol WHEN 'private_tcp' THEN '
 FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
 WHERE t.account_id=ANY($1::text[]) AND r.tunnel_id=ANY($2::text[]) AND r.desired_state='active' AND r.deleted_at IS NULL
 UNION ALL
-SELECT p.resource_id,'viewers','','',NULL::timestamptz,CASE p.audience WHEN 'specific_emails' THEN cardinality(p.allowed_emails) WHEN 'team' THEN 1 WHEN 'email_domain' THEN 1 ELSE 0 END
-FROM paperboat.browser_viewer_policies p JOIN paperboat.tunnels t ON t.id=p.resource_id AND t.account_id=ANY($1::text[])
+SELECT p.resource_id,'viewers','','',NULL::timestamptz,CASE p.audience WHEN 'specific_emails' THEN cardinality(p.allowed_emails) WHEN 'team' THEN (t.access_mode='public')::int WHEN 'email_domain' THEN 1 ELSE 0 END
+FROM paperboat.browser_viewer_policies p JOIN paperboat.tunnels t ON t.id=p.resource_id AND t.account_id=p.owner_account_id AND t.account_id=ANY($1::text[])
 WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND (t.access_mode='private' OR t.access_mode='public' AND p.audience<>'public')
 UNION ALL
 -- Who opens these browseraccess decides: applyPrincipal, with the team of the tunnel or of its machine.
 SELECT t.id,'rules','','',NULL::timestamptz,0 FROM paperboat.tunnels t
 WHERE t.account_id=ANY($1::text[]) AND t.id=ANY($2::text[]) AND t.access_mode='private'
- AND (t.owner_team_id IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.user_machines m WHERE m.id=t.created_by_host_id AND m.owner_team_id IS NOT NULL))
+ AND (t.owner_team_id IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.user_machines m WHERE m.id=t.created_by_host_id AND m.user_id=t.account_id AND m.owner_team_id IS NOT NULL
+  AND m.revoked_at IS NULL AND m.deleted_at IS NULL))
  AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http' AND r.desired_state='active' AND r.deleted_at IS NULL)
  AND NOT EXISTS(SELECT 1 FROM paperboat.browser_viewer_policies p WHERE p.resource_kind='tunnel' AND p.resource_id=t.id AND p.owner_account_id=t.account_id)
 UNION ALL

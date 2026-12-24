@@ -1,10 +1,14 @@
 package browseraccess
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
@@ -220,4 +224,78 @@ func TestPrivateTunnelSaysWhomItLetsInPostgres(t *testing.T) {
 	defer f.exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
 	says("a tunnel of a team's machine", own, true, -1)
 	f.admits(ownHost, map[string]bool{f.domain: true, f.other: false})
+	f.exec(`UPDATE paperboat.user_machines SET revoked_at=now() WHERE id=$1`, f.machine)
+	says("a tunnel of a removed machine", own, false, -1)
+	f.exec(`UPDATE paperboat.user_machines SET revoked_at=NULL WHERE id=$1`, f.machine)
+
+	// A list of a team, from when it was public, lets nobody in while it is private.
+	f.exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,team_id,generation,updated_by_account) VALUES('tunnel',$1,$2,'team',$3,1,$2)`, own, f.owner, team)
+	says("a private tunnel with a team's list", own, false, 0)
+	f.exec(`DELETE FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, own) // it names the team, which goes first
+}
+
+// User decision 2026-12-24: on a team's machine whoever may manage its tunnels changes who can open one, its people and its
+// access keys; having made the tunnel is no right there. On a personal machine they stay its maker's.
+func TestWhoManagesATeamsMachineChangesWhoCanOpenItsTunnelsPostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	manager, member, outsider, admin := f.domain, f.listed, f.other, f.subdomain
+	team, rival := f.paidTeam("manages", manager, member, admin), f.paidTeam("rival", outsider)
+	// The maker is an ordinary member: the team is somebody else's.
+	f.exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, team, admin)
+	f.exec(`UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['tunnel_host'] WHERE id=$1`, f.machine)
+	f.bind(team, "machine", f.machine)
+	f.bind(rival, "machine", f.machine)
+	teamstest.SetMachineAccess(t, f.store, team, f.machine, manager, "tunnel_manage")
+	teamstest.SetMachineAccess(t, f.store, rival, f.machine, outsider, "tunnel_manage")
+	id, route, host := f.tunnelOwned("manages", "private", team)
+	f.bind(team, "tunnel", id, f.owner, manager, member, admin)
+
+	people := func(ctx context.Context, actor string) error {
+		t.Helper()
+		var generation int64
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT coalesce(max(generation),0) FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, id).Scan(&generation); err != nil {
+			t.Fatal(err)
+		}
+		_, err := f.svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: actor, ResourceKind: "tunnel", ResourceID: id, Audience: AudienceSpecificEmails, AllowedEmails: []string{"*@company.test"}, ExpectedGeneration: generation})
+		return err
+	}
+	keys := 0
+	may := func(who, actor string, want bool) {
+		t.Helper()
+		keys++
+		_, reads := f.svc.GetViewerPolicy(f.ctx, actor, "tunnel", id)
+		_, makes := f.svc.CreateAccessKey(f.ctx, actor, "tunnel", id, fmt.Sprint("key ", keys))
+		for what, err := range map[string]error{"reading the list": reads, "changing the list": people(f.ctx, actor), "making a key": makes} {
+			if want && err != nil || !want && !errors.Is(err, ErrNotAuthorized) {
+				t.Errorf("%s, %s: %v, want allowed %v", who, what, err, want)
+			}
+		}
+	}
+	may("the maker on their own machine", f.owner, true)
+	may("who manages tunnels on another's personal machine", manager, false)
+
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, team)
+	defer f.exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
+	may("a manager who did not make it", manager, true)
+	may("the maker without the right", f.owner, false)
+	may("a member without the right", member, false)
+	may("another team's manager", outsider, false)
+	may("the team's owner, whom its policy gives nothing", admin, true)
+
+	token := auth.WithAPIToken(f.ctx, "tok")
+	for _, actor := range []string{manager, admin} {
+		if err := people(token, actor); !errors.Is(err, ErrNotAuthorized) {
+			t.Errorf("%s changes the list through an API token: %v", actor, err)
+		}
+	}
+
+	key := f.key(manager, "tunnel", id, "the manager's")
+	if _, err := f.useKey(key.Secret, host, "tunnel", id, route); err != nil {
+		t.Fatalf("a manager's key: %v", err)
+	}
+	teamstest.SetMachineAccess(t, f.store, team, f.machine, manager)
+	may("who no longer manages it", manager, false)
+	if _, err := f.useKey(key.Secret, host, "tunnel", id, route); !errors.Is(err, ErrNotAuthorized) {
+		t.Errorf("a key outlived its maker's right: %v", err)
+	}
 }

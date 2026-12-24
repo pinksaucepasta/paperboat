@@ -46,8 +46,9 @@ type Tunnel struct {
 	OpenToAccessRules bool `json:"open_to_access_rules,omitempty"`
 	// OwnerTeamID is the team it belongs to; absent for a personal one.
 	OwnerTeamID string `json:"owner_team_id,omitempty"`
-	// AccessChoices are the access modes the reader may give it: private always, team on a team's tunnel, public never on a
-	// team's machine, and neither to somebody who manages another person's tunnel. On a read of one tunnel only.
+	// AccessChoices is what the reader may change who can open it to: an access mode, or people for its list of people and
+	// its access keys (server tunnelstore.AccessChoices); team only for a team's tunnel. On a read of one tunnel only, and
+	// absent when they may change nothing.
 	AccessChoices []string `json:"access_choices,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
