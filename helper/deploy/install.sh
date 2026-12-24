@@ -1,6 +1,6 @@
 #!/bin/sh
-# Paperboat self-host installer for Linux: installs pbh, which runs the relay and the edge on this host, and adds the server to
-# the region its install line was made for.
+# Paperboat self-host installer for Linux: installs pbh. On a new machine pbh then asks what to set up; with an install line it adds
+# the machine to the region or the Paperboat the line was made for.
 #
 # Finds the newest `selfhost-<version>` GitHub release (or PB_VERSION), downloads the package for this CPU
 # with that release's SHA256SUMS and SHA256SUMS.sig, verifies the signature with the release key below, and
@@ -10,7 +10,8 @@
 # Usage:
 #   curl -fsSL <installer address>/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  (the console's Add server gives this line)
 #   curl -fsSL <installer address>/selfhost | sh -s -- --relay|--edge|--both [pbh install options]  (nodes Paperboat runs)
-#   curl -fsSL <installer address>/selfhost | sh                                      (upgrades an existing installation)
+#   curl -fsSL <installer address>/selfhost | sh      (a new machine, or one whose setup was not finished: asks what to set up;
+#                                                      an existing installation is upgraded)
 #
 # Environment (all optional):
 #   PB_VERSION  install this self-host version (like 2026.11.18.1) instead of the newest
@@ -29,6 +30,8 @@ docker_docs='install Docker Engine (docs.docker.com/engine/install) and rerun'
 docker_key_fingerprint=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 lib=/usr/local/lib/paperboat-selfhost
 unit=/etc/systemd/system/paperboat-selfhost.service
+settings=/etc/paperboat/paperboat.env
+state=/var/lib/paperboat-selfhost
 images=/var/lib/paperboat-selfhost/images.json # what this host runs; $lib/images.json is what the release offers
 
 say() { printf '%s\n' "$*" >&2; }
@@ -52,8 +55,8 @@ check_host() {
   done
 }
 
-# A new server needs to know where it belongs: the console's install line (PAPERBOAT_JOIN and --api) says it, and Paperboat's own
-# nodes name what they run (--relay, --edge or --both). An existing installation keeps what it has.
+# The console's install line (PAPERBOAT_JOIN and --api) says where a server belongs, and Paperboat's own nodes name what they run
+# (--relay, --edge or --both).
 check_arguments() {
   components=0 api='' control_ca='' previous=''
   for arg in "$@"; do
@@ -67,10 +70,32 @@ check_arguments() {
     usage_error "The install line is incomplete; copy it again from the console."
   fi
   [ "$components" -le 1 ] || usage_error "Choose only one of --relay, --edge and --both."
-  [ "$components" -eq 0 ] && [ -z "$join" ] || return 0
-  ! systemctl cat paperboat-selfhost.service >/dev/null 2>&1 || return 0
-  say "Copy the install line from the Paperboat console: Network, your region, Add server. It adds this server to that region."
-  exit 2
+}
+
+# The line alone: pbh asks what this machine becomes, or goes on with a setup that was not finished. An existing installation keeps
+# what it has. The settings file tells a Paperboat of one's own from a relay or edge.
+choose_setup() {
+  setup=false unit_there=false
+  [ "$#" -eq 0 ] && [ -z "$join" ] || return 0
+  ! systemctl cat paperboat-selfhost.service >/dev/null 2>&1 || unit_there=true
+  if $elevate test -f "$settings"; then
+    [ "$unit_there" = false ] || { ! $elevate test -f "$state/server.json" && ! $elevate test -f "$state/machine.json"; } || return 0
+  elif [ "$unit_there" = true ]; then
+    return 0
+  elif $elevate test -f "$state/selfhost.json"; then
+    say "This machine kept the data of a server that was uninstalled. To use it again copy the install line from the Paperboat console: Network, your region, Add server. To start new, delete $state first."
+    exit 2
+  fi
+  setup=true
+}
+
+# Stdin is this script, so the questions are answered on the terminal itself.
+run_setup() {
+  if ! (: < /dev/tty) 2>/dev/null; then
+    say "pbh is installed. There is no terminal to ask questions on; run this on one: sudo pbh setup"
+    return 0
+  fi
+  $elevate "$lib/pbh" setup "$@" < /dev/tty
 }
 
 # Root helper found like NetBird's installer (release_files/install.sh 25-30): sudo, else doas, unless already root.
@@ -237,7 +262,8 @@ install_docker() {
   $elevate apt-get update -qq && $elevate env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-ce docker-ce-cli containerd.io
 }
 
-# Keeps the previous files for cleanup, stops the service, then replaces pbh atomically and lets it install.
+# Keeps the previous files for cleanup, stops the service, then replaces pbh atomically and lets it install; setup comes later, because
+# questions that are left do not take pbh away again.
 install_pbh() {
   if [ -f "$lib/pbh" ]; then cp "$lib/pbh" "$work/previous-pbh"; fi
   if [ -f "$lib/images.json" ]; then cp "$lib/images.json" "$work/previous-list"; fi
@@ -254,7 +280,7 @@ install_pbh() {
   $elevate mv "$lib/pbh.new" "$lib/pbh"
   $elevate install -m 0644 "$work/images.json" "$lib/images.json"
   $elevate install -m 0755 "$work/pbh" /usr/local/bin/pbh
-  $elevate "$lib/pbh" install "$@"
+  [ "$setup" = true ] || $elevate "$lib/pbh" install "$@"
   installation_complete=true
 }
 
@@ -264,6 +290,7 @@ main() {
   check_host
   check_arguments "$@"
   find_elevate
+  choose_setup "$@"
   work=$(mktemp -d)
   previous_active=false mutation_started=false installation_complete=false
   trap cleanup EXIT
@@ -286,6 +313,7 @@ main() {
   if [ -n "$join" ]; then "$work/pbh" check-host --api "$api" --join-file "$work/join" ${control_ca:+--control-ca "$control_ca"} ${proxy_file:+--proxy-file "$proxy_file"}; else "$work/pbh" check-host; fi
   ensure_docker
   install_pbh "$@"
+  [ "$setup" = false ] || run_setup "$@"
 }
 
 main "$@"

@@ -263,19 +263,6 @@ true''')
             self.assertIn(message, result.stderr)
             self.assertEqual(pm, [])
 
-    def test_the_log_sizes_reach_pbh_install_through_the_root_helper(self):
-        self.shim("docker", 'case "$1" in --version) echo "Docker version 27.5.1, build abc" ;; esac')
-        self.shim("mv", 'true')
-        real_env = shutil.which("env")
-        self.shim("env", f'case "$1" in PAPERBOAT_LOG_*) printf "env %s\\n" "$*" >> "$PM_LOG" ;; *) exec {real_env} "$@" ;; esac')
-        env = {**os.environ, "PATH": str(self.limited), "TMPDIR": str(self.root), "FAKE_RELEASES": str(self.releases), "FAKE_REPO": REPO,
-               "FAKE_LOG": str(self.root / "log"), "PB_REPO": REPO, "PB_VERSION": VERSION, "PM_LOG": str(self.root / "pm"),
-               "CAPTURE": str(self.root / "capture"), "PAPERBOAT_LOG_MAX_SIZE": "20G", "PAPERBOAT_LOG_KEEP_FREE": "5G"}
-        result = subprocess.run([shutil.which("sh"), str(self.installer), "--relay"], env=env, capture_output=True, text=True, timeout=60)
-        pm = (self.root / "pm").read_text().splitlines() if (self.root / "pm").exists() else []
-        self.assertIn("env PAPERBOAT_LOG_MAX_SIZE=20G PAPERBOAT_LOG_KEEP_FREE=5G /usr/local/lib/paperboat-selfhost/pbh install --relay", pm,
-                      result.stdout + result.stderr)
-
     def test_without_apt_the_installer_points_at_dockers_documentation(self):
         (self.limited / "apt-get").unlink()
         result, pm = self.run_docker()

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One machine, for real (tools/ci-job.sh helper, on a throwaway CI machine): this commit's pbh and core server (without
-# server/ee) are built, the settings file is put in place, and pbh apply sets the machine up with systemd and Docker, until
+# server/ee) are built and released to a stand-in for GitHub. The one install line fetches pbh from there, the settings file is put in
+# place, and pbh apply sets the machine up with systemd and Docker, until
 # the server answers over HTTPS. Then a changed setting, a refused one, and uninstall, which must leave nothing.
 set -euo pipefail
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
@@ -15,7 +16,7 @@ diagnose() {
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; kill "${origin:-}" 2>/dev/null || true; docker rm -f pb-test-postgres pb-test-registry >/dev/null 2>&1 || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   sudo curl -fsS --max-time 10 --cacert "$state/server/internal-ca.crt" --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/healthz" >/dev/null
 }
@@ -52,12 +53,75 @@ docker push -q "$registry/console:1" >/dev/null
 docker push -q "$registry/admin:1" >/dev/null
 docker logout 127.0.0.1:5000 >/dev/null
 listed() { echo "$registry/$1:1@$(docker image inspect -f '{{index .RepoDigests 0}}' "$registry/$1:1" | sed 's/.*@//')"; }
-printf '{"version":"development","images":{"server":"%s","relay":"%s","edge":"%s","console":"%s","admin":"%s","caddy":"%s"}}\n' "$(listed server)" "$(listed relay)" "$(listed edge)" "$(listed console)" "$(listed admin)" "$proxy" >"$work/images.json"
+printf '{"version":"2026.12.24.1","images":{"server":"%s","relay":"%s","edge":"%s","console":"%s","admin":"%s","caddy":"%s"}}\n' "$(listed server)" "$(listed relay)" "$(listed edge)" "$(listed console)" "$(listed admin)" "$proxy" >"$work/images.json"
 docker rmi -f "$image:1" "$image:2" >/dev/null # so pbh has to fetch them; relay and edge are public images, which need no login
-(cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -o "$work/pbh" ./cmd/pbh)
-sudo install -D -m 0755 "$work/pbh" /usr/local/lib/paperboat-selfhost/pbh
-sudo install -m 0644 "$work/images.json" /usr/local/lib/paperboat-selfhost/images.json
-sudo install -m 0755 "$work/pbh" /usr/local/bin/pbh
+(cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=2026.12.24.1" -o "$work/pbh" ./cmd/pbh)
+
+step "release it to a stand-in for GitHub"
+site=$work/site; mkdir "$site"
+case $(uname -m) in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
+tar -czf "$site/paperboat-selfhost-linux-$arch.tar.gz" -C "$work" pbh images.json
+# A throwaway key stands in for the release key: the installer is a copy that embeds its public half.
+ssh-keygen -q -t ed25519 -N '' -f "$work/signkey"
+sed "s|^allowed_signers=.*|allowed_signers='paperboat-release namespaces=\"paperboat-release\" $(cut -d' ' -f1,2 "$work/signkey.pub")'|" "$root/helper/deploy/install.sh" >"$site/selfhost"
+sh "$root/cli/tools/sign-release-assets.sh" "$site" selfhost-2026.12.24.1 "$work/signkey" "$site/selfhost"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=origin -addext subjectAltName=DNS:github.com,DNS:get.example.test -keyout "$work/origin.key" -out "$work/origin.crt" 2>/dev/null
+cat >"$work/origin.py" <<'ORIGIN'
+import http.server, ssl, sys
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args): super().__init__(*args, directory=sys.argv[1])
+    def translate_path(self, path): return super().translate_path("/" + path.rsplit("/", 1)[-1])
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 8443), Handler)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(sys.argv[2] + ".crt", sys.argv[2] + ".key")
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
+ORIGIN
+python3 -I "$work/origin.py" "$site" "$work/origin" >"$work/origin.log" 2>&1 & origin=$!
+printf 'connect-to = "%s:443:127.0.0.1:8443"\n' github.com get.example.test >~/.curlrc
+printf 'cacert = "%s"\n' "$work/origin.crt" >>~/.curlrc
+export PB_REPO=example/paperboat PB_VERSION=2026.12.24.1
+line='curl -fsSL https://get.example.test/selfhost | sh'
+for _ in $(seq 20); do curl -fsS -o /dev/null https://get.example.test/selfhost 2>/dev/null && break; sleep 0.5; done
+install_line() { # on a machine without a terminal
+  setsid sh -c "$line" </dev/null >"$work/line" 2>&1 || { cat "$work/line"; fail "the install line"; }
+  grep -q "sudo pbh setup" "$work/line" || fail "it does not say how setup starts: $(cat "$work/line")"
+}
+asked() { # TEXT: the line on a terminal shows TEXT; then Esc
+  python3 - "$line" "$1" <<'TERMINAL' >"$work/line" 2>&1 || { cat "$work/line"; fail "the install line does not ask '$1'"; }
+import fcntl, os, pty, select, struct, sys, termios, time
+line, want = sys.argv[1:]
+pid, terminal = pty.fork()
+if pid == 0: os.execvpe("sh", ["sh", "-c", line], {**os.environ, "TERM": "xterm"})
+fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
+shown, found, end = b"", False, time.monotonic() + 300
+while time.monotonic() < end:
+    if select.select([terminal], [], [], 1)[0]:
+        try: part = os.read(terminal, 65536)
+        except OSError: break
+        if not part: break
+        shown += part
+    if want.encode() in shown and not found:
+        found = True; time.sleep(1); os.write(terminal, b"\x1b")
+else: os.kill(pid, 9)
+os.waitpid(pid, 0)
+print(shown.decode(errors="replace"))
+sys.exit(0 if found and b"Nothing was changed" in shown else 1)
+TERMINAL
+}
+
+step "the install line on an empty machine asks what to set up"
+asked "What do you want to do?"
+[ -x /usr/local/bin/pbh ] && [ ! -e "$settings" ] && ! systemctl cat paperboat-selfhost >/dev/null 2>&1 || fail "a setup that was left changed more than pbh"
+
+step "the line again goes on with a setup that was not finished"
+sudo install -d -m 0755 /etc/paperboat
+echo "PAPERBOAT_PARTS=server,console" | sudo install -m 0600 /dev/stdin "$settings"
+asked "Which domain should Paperboat use?"
+sudo rm -r /etc/paperboat
+
+step "the line without a terminal"
+install_line
 
 step "a database"
 docker run -d --name pb-test-postgres -e POSTGRES_USER=paperboat -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=paperboat -p 127.0.0.1:55432:5432 postgres:17 >/dev/null
@@ -198,8 +262,6 @@ done
 [ ! -e /var/lib/paperboat/backup ] || sudo test ! -e /var/lib/paperboat/backup/keys.json || fail "the backup keys are still there"
 
 # From here on pbh runs the database too, backs it up, takes it back in time, and brings it back on a machine that has nothing.
-settle() { sudo install -D -m 0755 "$work/pbh" /usr/local/lib/paperboat-selfhost/pbh; sudo install -m 0644 "$work/images.json" /usr/local/lib/paperboat-selfhost/images.json
-  sudo install -m 0755 "$work/pbh" /usr/local/bin/pbh; }
 sql() { sudo runuser -u postgres -- psql -X -Atq -v ON_ERROR_STOP=1 -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -d paperboat -c "$1"; }
 people() { sql "select string_agg(id, ',' order by id) from paperboat.users where id like 'test-%'"; }
 person() { sql "insert into paperboat.users(id, workos_subject, primary_email, status) values ('$1', 'sub_$1', '$1@example.test', 'active')"; }
@@ -208,7 +270,7 @@ printf 'PAPERBOAT_BACKUP_TO_TYPE=disk\nPAPERBOAT_BACKUP_TO_DIR=/srv/pb-backups\n
 
 step "the database on this machine, with backups"
 docker rm -f pb-test-postgres >/dev/null
-settle
+install_line
 sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
 PAPERBOAT_PARTS=server,database
@@ -245,7 +307,7 @@ sudo runuser -u postgres -- pgbackrest --stanza=paperboat --log-level-console=er
 made=$(sudo sha256sum "$state/server/data/session_keys")
 pbh uninstall --remove-data --confirm-remove-data
 sudo rm -f /root/registry-token
-settle
+install_line
 sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key --tls internal
 answers || fail "the restored server does not answer"
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"

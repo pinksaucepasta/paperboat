@@ -13,7 +13,7 @@ Usage: pbh <command> [flags]
 
 Commands:
   install         install or upgrade this server and its systemd service
-  (no command)    ask what to set up here, or show the settings to change them
+  setup           ask what to set up here, or show the settings to change them (also without a command)
   apply           make this machine what /etc/paperboat/paperboat.env says (--check only checks)
   restore         bring Paperboat back from a backup, or take it back in time (--to)
   admin link      print a one-time link into the admin panel, for the first or a locked-out admin
@@ -47,6 +47,9 @@ load and replace machines without downtime. An upgrade keeps the stored region. 
 --no-service is given.
 Examples:
   pbh install --both --endpoint-host edge.example.com`,
+	"setup": `Ask what this machine becomes: your own Paperboat, one restored from a backup, or a part of one. The answers go into
+/etc/paperboat/paperboat.env. Run it again to go on where you stopped, or to change a line. Needs a terminal and root (it
+re-runs itself with sudo).`,
 	"apply": `Make this machine what the settings file /etc/paperboat/paperboat.env says: the parts named in
 PAPERBOAT_PARTS, with the settings of the server and of pbh in one file. KEY=VALUE lines with # comments, owner root,
 mode 0600; a secret is NAME=value or NAME_FILE=<path>, and containers get only its path. A name nobody knows is

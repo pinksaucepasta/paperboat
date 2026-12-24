@@ -17,9 +17,6 @@ run() { PATH="$tmp/bin:$PATH" setsid sh "$installer" "$@" < /dev/null 2>&1; } # 
 out=$(run --relay --edge) && fail "two component flags were accepted"
 grep -q 'only one of' <<< "$out" || fail "two flags error: $out"
 
-out=$(run) && fail "a new server without an install line did not fail"
-grep -q 'Add server' <<< "$out" || fail "no word about where the install line is: $out"
-! grep -q STUB <<< "$out" || fail "installer went on without an install line"
 out=$(installed=1 run || true)
 grep -q 'STUB curl' <<< "$out" || fail "an upgrade asked for an install line: $out"
 for flag in --relay --edge --both; do
@@ -46,6 +43,38 @@ grep -q '^pbh check-host --api https://api.example.test --join-file ' "$join_log
 [ "$(sed -n 2p "$join_log")" = 600 ] && [ "$(sed -n 3p "$join_log")" = pbj_secret ] || fail "the token file: $(cat "$join_log")"
 [ "$(wc -l < "$join_log")" -eq 3 ] || fail "something ran after pbh refused the line: $(cat "$join_log")"
 ! grep -q pbj_secret <<< "$(sed -n 1p "$join_log")" || fail "the token is in a command line"
+# The line alone. Files the installer looks for on this machine are the ones in $kept; everything it runs is a stub that says so.
+mkdir -p "$tmp/alone"; cp "$tmp"/join/* "$tmp/alone"
+printf '#!/bin/sh\n[ "$1" = -tzf ] && exit 0\nfor last; do :; done\nprintf "#!/bin/sh\\necho pbh \\"\\$@\\" >> $alone_log\\n" > "$last/pbh"\nchmod +x "$last/pbh"\necho "{}" > "$last/images.json"\n' > "$tmp/alone/tar"
+printf '#!/bin/sh\n[ "$1" = -n ] && exit 0\ncase "$1 $2" in "test -f") case ",$kept," in *",${3##*/},"*) exit 0 ;; esac; exit 1 ;; */pbh\\ *) echo "pbh $2" >> "$alone_log"; exit 0 ;; docker*) exit 0 ;; esac\nexit 0\n' > "$tmp/alone/sudo"
+printf '#!/bin/sh\necho "Docker version 27.1.0, build x"\n' > "$tmp/alone/docker"
+printf '#!/bin/sh\n[ "$1" = -u ] && echo 1000\n' > "$tmp/alone/id"
+printf '#!/bin/sh\n[ "$1" != is-active ] && [ -n "$installed" ]\n' > "$tmp/alone/systemctl"
+chmod +x "$tmp"/alone/*
+export alone_log=$tmp/alone.log
+alone() { : > "$alone_log"; PATH="$tmp/alone:$PATH" PB_VERSION=2026.12.24.1 "$@" sh "$installer" < /dev/null 2>&1; }
+ran() { grep -v check-host "$alone_log" | tr '\n' ' '; }
+# A terminal of its own, although stdin is not one, as with curl | sh.
+terminal() { python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' "$@"; }
+case=0
+while read -r installed kept want; do
+  case=$((case + 1)); export installed=${installed#no} kept
+  out=$(alone terminal) || [ "$want" = refused ] || fail "the line alone, case $case: $out"
+  [ "$want" != refused ] || { grep -q 'was uninstalled' <<< "$out" || fail "case $case: $out"; want=; }
+  [ "$(ran)" = "${want:+pbh $want }" ] || fail "the line alone, case $case, ran '$(ran)', not '$want': $out"
+done <<'CASES'
+no - setup
+no paperboat.env setup
+yes paperboat.env setup
+yes paperboat.env,server.json install
+yes selfhost.json install
+no selfhost.json refused
+CASES
+export installed='' kept=''
+out=$(alone setsid) || fail "without a terminal: $out"
+grep -q 'sudo pbh setup' <<< "$out" && [ -z "$(ran)" ] || fail "without a terminal: $out, ran $(ran)"
+unset installed kept
+
 # Elevation (only as a normal user): a passwordless sudo is never asked to validate (-v would prompt);
 # a sudo that needs a password still prompts once with -v.
 if [ "$(id -u)" -ne 0 ]; then

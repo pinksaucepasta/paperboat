@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -81,11 +82,33 @@ const (
 	saveOnly  = "save"
 )
 
-// setup is `pbh` without a command.
-func setup(ctx context.Context, out io.Writer) error {
-	if os.Geteuid() != 0 {
-		return elevated(ctx, nil, out)
+// setupCommand is `pbh setup`, and `pbh` without a command. The installer starts it with the proxy of its shell, which setup offers.
+func setupCommand(ctx context.Context, args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
+	fs.String("proxy-file", "", "a file with the web proxy to offer (the installer passes the one of its shell)")
+	if done, err := parseFlags(fs, args, out); done {
+		return err
 	}
+	if fs.NArg() != 0 {
+		return usage("unexpected setup arguments")
+	}
+	if !isTerminal(os.Stdin) {
+		return usage("pbh setup asks questions and needs a terminal; without one put the settings into " + settingsPath + " and run pbh apply")
+	}
+	if os.Geteuid() != 0 {
+		return elevated(ctx, append([]string{"setup"}, args...), out)
+	}
+	proxy, err := lineProxy(fs)
+	if err != nil {
+		return err
+	}
+	if proxy != "" {
+		shellProxy = proxy
+	}
+	return setup(ctx, out)
+}
+
+func setup(ctx context.Context, out io.Writer) error {
 	ask := terminalAsker(ctx, out)
 	file, err := settings.Load(settingsPath)
 	if errors.Is(err, os.ErrNotExist) {
