@@ -10,7 +10,6 @@ import {
   endedTunnelsQuery,
   hostOf,
   isTemporary,
-  isWebAddress,
   originLabel,
   publicationsQuery,
   tunnelAddress,
