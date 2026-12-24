@@ -356,6 +356,12 @@ func TestReportsOnlyWhileEveryAccountIsOnTheBuildsServer(t *testing.T) {
 			if left, err := os.ReadFile(path); err != nil || len(left) != 0 {
 				t.Fatalf("the crash file still holds %q, %v", left, err)
 			}
+			// A core opened before the phone's storage could be read decides again when the app starts.
+			reportsAllowed.Store(false)
+			call(t, c, "reporting.set", `{"on":true}`)
+			if c.ReportsAllowed() != tc.allowed {
+				t.Fatalf("at the app's start allowed = %t, want %t", c.ReportsAllowed(), tc.allowed)
+			}
 			if !tc.allowed {
 				return
 			}
@@ -374,9 +380,15 @@ func TestErrorReportsSwitchStopsReporting(t *testing.T) {
 	sent := &sentEvents{}
 	defer errorreport.Install(errorreport.NewReporterOn(sent))()
 	t.Setenv("PB_TELEMETRY", "on")
-	t.Cleanup(func() { reportsOff.Store(false) })
-	c := testCore(t)
-	allowReports(t)
+	t.Cleanup(func() { reportsOff.Store(false); reportsAllowed.Store(false) })
+	p := &apiPlatform{eventPlatform: eventPlatform{events: make(chan map[string]any, 1024)}, secrets: map[string]string{}}
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	signInSlot(t, c, "acct_me")
+	c.decideReports()
 	if out := call(t, c, "reporting.set", `{"on":false}`); out["on"] != false {
 		t.Fatalf("reporting.set = %v", out)
 	}

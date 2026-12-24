@@ -406,7 +406,8 @@ func (c *Core) reportingSet(a arguments) (any, error) {
 		err = os.WriteFile(path, nil, 0o600)
 	}
 	reportsOff.Store(!on)
-	applyReporting() // now, even when saving the choice failed: the person asked for it
+	c.decideReports() // the app sends its choice at every start: a core the VPN opened at boot may not have read the accounts yet
+	applyReporting()  // now, even when saving the choice failed: the person asked for it
 	if err != nil {
 		return nil, failure("internal", "Paperboat could not save the error reports choice; it applies until the app restarts.", err)
 	}
