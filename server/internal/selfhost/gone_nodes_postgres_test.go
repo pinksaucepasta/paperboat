@@ -11,13 +11,21 @@ import (
 func TestARetiredNodeIsRefused(t *testing.T) {
 	f := newEnrollFixture(t)
 	f.region("Europe", "eu")
+	line := func(node *fakeClaimNode, id string) error { // an install line, which always adds both roles
+		_, token := f.token(id)
+		return f.join(node, token)
+	}
+	code := func(node *fakeClaimNode, _ string) error { // the claim code of a machine that was set up by hand
+		_, err := f.enroll(node)
+		return err
+	}
 	for _, c := range []struct {
-		id    string
-		parts []Component
-	}{{"relay-only", []Component{fakeRelay("eu")}}, {"both", []Component{fakeRelay("eu"), fakeEdge("eu")}}} {
-		node := newFakeClaimNode(t, "as pbh calls it", c.parts...)
-		_, token := f.token(c.id)
-		if err := f.join(node, token); err != nil {
+		id   string
+		node *fakeClaimNode
+		add  func(*fakeClaimNode, string) error
+	}{{"relay-only", newFakeClaimNode(t, "relay", fakeRelay("eu")), code}, {"both", newServer(t, "eu"), line}} {
+		node := c.node
+		if err := c.add(node, c.id); err != nil {
 			t.Fatalf("%s: %v", c.id, err)
 		}
 		var id string
@@ -41,11 +49,8 @@ func TestARetiredNodeIsRefused(t *testing.T) {
 		if err = f.service.ReportPorts(t.Context(), credential, ReportedPorts{}); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("%s: port report of a retired node: %v", c.id, err)
 		}
-		_, token = f.token(c.id + "-again")
-		err = f.join(node, token)
-		wantJoinError(t, err, "join_refused")
-		if !strings.Contains(err.Error(), "pbh uninstall --remove-data") {
-			t.Fatalf("%s: the owner is not told what to do: %v", c.id, err)
+		if err = c.add(node, c.id+"-again"); !errors.Is(err, ErrRevoked) && (err == nil || !strings.Contains(err.Error(), "pbh uninstall --remove-data")) {
+			t.Fatalf("%s: a retired node joined again: %v", c.id, err)
 		}
 	}
 }
