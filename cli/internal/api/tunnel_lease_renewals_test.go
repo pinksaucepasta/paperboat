@@ -21,8 +21,8 @@ func renewalTestLease(id string) TunnelLease {
 		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "local_lease",
 		Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public",
 		Endpoint: "https://" + id + ".tunnel.example.test", EndpointState: "ready", LeaseDeadline: time.Now().Add(30 * time.Minute).UTC(),
-		State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now,
-		ETag: renewalTestETag(id, 1),
+		State: "ready", CreatedAt: now, LastRenewedAt: now,
+		Generation: 1, ETag: renewalTestETag(id, 1),
 	}
 }
 
@@ -61,6 +61,7 @@ func TestRenewTunnelLeasesAnswersEachItemAlone(t *testing.T) {
 				continue
 			}
 			renewed := renewalTestLease(item.TunnelID)
+			renewed.Generation, renewed.ETag = 2, renewalTestETag(item.TunnelID, 2)
 			results = append(results, map[string]any{"tunnel_id": item.TunnelID, "status": 200, "etag": renewalTestETag(item.TunnelID, 2), "tunnel": renewed})
 		}
 		writeTunnelLeaseEnvelope(t, w, map[string]any{"results": results})
@@ -70,7 +71,7 @@ func TestRenewTunnelLeasesAnswersEachItemAlone(t *testing.T) {
 	client.SetMachineAuth(machineAuthTestSource{})
 	items := []TunnelLeaseRenewal{}
 	for _, id := range []string{"prv_a", "prv_b", "prv_c"} {
-		items = append(items, TunnelLeaseRenewal{Lease: renewalTestLease(id), OwnerSessionID: "session_1"})
+		items = append(items, TunnelLeaseRenewal{TunnelID: id, OwnerSessionID: "session_1"})
 	}
 	results, err := client.RenewTunnelLeases(context.Background(), items, "batch-key")
 	if err != nil || len(results) != 3 || requests != 1 {
@@ -90,28 +91,5 @@ func TestRenewTunnelLeasesRefusesAnOversizedBatchBeforeSending(t *testing.T) {
 	items := make([]TunnelLeaseRenewal, MaxTunnelLeaseRenewals+1)
 	if _, err := client.RenewTunnelLeases(context.Background(), items, "batch-key"); !errors.Is(err, ErrTunnelLeaseInvalid) {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-// A temporary tunnel made permanent loses its time limit, and its machine serves it until the edges serve the tunnel: the renewal
-// that says so is a success. A limit that goes away otherwise is another lease.
-func TestRenewalOfALeaseMadePermanentIsAccepted(t *testing.T) {
-	limited := renewalTestLease("prv_a")
-	deadline := time.Now().Add(time.Hour).UTC()
-	limited.UserDeadline = &deadline
-	answer := func(permanent bool) TunnelLeaseRenewalResult {
-		renewed := renewalTestLease("prv_a")
-		renewed.UserDeadline, renewed.Permanent = nil, permanent
-		body, err := json.Marshal(renewed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return renewalResult(limited, http.StatusOK, renewalTestETag("prv_a", 2), body, nil)
-	}
-	if got := answer(true); got.Err != nil || !got.Lease.Permanent {
-		t.Fatalf("renewal of a permanent temporary tunnel = %+v", got)
-	}
-	if got := answer(false); !errors.Is(got.Err, ErrTunnelLeaseInvalid) {
-		t.Fatalf("a time limit gone without a tunnel = %v", got.Err)
 	}
 }

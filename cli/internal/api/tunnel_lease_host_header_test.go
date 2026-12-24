@@ -17,7 +17,7 @@ func TestTunnelTargetHostHeader(t *testing.T) {
 		{TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000", HostHeader: "app.example.test:8080"}, false},
 		{TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000", HostHeader: strings.Repeat("a", 254)}, false},
 	} {
-		if err := validateTunnelTarget(test.target); (err == nil) != test.ok {
+		if err := ValidateTunnelTarget(test.target); (err == nil) != test.ok {
 			t.Errorf("%+v: err = %v, want ok = %v", test.target, err, test.ok)
 		}
 	}

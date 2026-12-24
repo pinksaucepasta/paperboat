@@ -77,7 +77,7 @@ func TestCreateTunnelLeaseMachineMutationThenClientRead(t *testing.T) {
 		ID: "prv_01", AccountID: "acct_01", ActorID: "actor_01",
 		OwnerMachineID: "machine_01", OwnerSessionID: "session_01", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"},
 		AccessMode: "public", Endpoint: "https://quiet-river-7.tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour),
-		State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now,
+		State: "connecting", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzAx:1"`,
 	}
 	var methods []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

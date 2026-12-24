@@ -33,7 +33,7 @@ func addUnknownFields(value any) any {
 func TestResponseTypesIgnoreFieldsAddedByANewerServer(t *testing.T) {
 	for _, prototype := range []any{
 		PeerTransportKeySet{}, EndpointCertificateDocument{},
-		TunnelLeasePage{}, TunnelLease{}, DiagnosticUploadIntent{},
+		TunnelPage{}, TunnelLease{}, DiagnosticUploadIntent{},
 		InspectorAccess{}, []InspectorTarget{}, NativePrivateGrant{}, WorkspaceDomain{}, clientapi.WorkspacePage{},
 		clientapi.WorkspacePage{Items: []clientapi.Workspace{{ID: "personal", Name: "Personal", Kind: "personal", Role: "owner"}}},
 	} {

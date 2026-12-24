@@ -17,7 +17,7 @@ func (f renewableCredentialSource) Credential() (config.Credential, error) { ret
 
 func TestLeasePollUsesCurrentAccountCredential(t *testing.T) {
 	now := time.Now().UTC()
-	lease := TunnelLease{ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", EndpointState: "custom_domain_not_ready", LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now}
+	lease := TunnelLease{ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", EndpointState: "custom_domain_not_ready", LeaseDeadline: now.Add(time.Hour), State: "connecting", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzE:1"`}
 	current := "old-access"
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

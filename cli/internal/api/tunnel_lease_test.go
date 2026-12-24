@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func TestTunnelLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
@@ -20,8 +21,8 @@ func TestTunnelLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 		ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
 		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"},
 		AccessMode: "public", Endpoint: "", EndpointState: "custom_domain_not_ready",
-		LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown",
-		CreatedAt: now, LastRenewedAt: now,
+		LeaseDeadline: now.Add(time.Hour), State: "connecting",
+		CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzE:1"`,
 	}
 	var methods []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -29,7 +30,8 @@ func TestTunnelLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer access-token" {
 			t.Errorf("authorization = %q", r.Header.Get("Authorization"))
 		}
-		if got := r.Header.Get("Accept-Encoding"); got != "identity" {
+		// A read compares its ETag header with the document, so no proxy may weaken it.
+		if got := r.Header.Get("Accept-Encoding"); r.Method == http.MethodGet && got != "identity" {
 			t.Errorf("Accept-Encoding = %q, want identity for strong ETag preservation", got)
 		}
 		switch {
@@ -54,17 +56,14 @@ func TestTunnelLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 			writeTunnelLeaseEnvelope(t, w, lease)
 		case r.Method == http.MethodPost && r.URL.Path == runtimePrefix+"/v1/tunnel-lease-renewals":
 			lease.Endpoint, lease.EndpointState = "https://tunnel.customer.example.test", "ready"
-			lease.State, lease.AllocationState, lease.EdgeState, lease.OriginState = "ready", "ready", "ready", "ready"
+			lease.State, lease.Generation, lease.ETag = "ready", 2, `"ptv1:tunnel:cHJ2XzE:2"`
 			lease.LastRenewedAt = time.Now().UTC()
 			writeTunnelLeaseEnvelope(t, w, map[string]any{"results": []map[string]any{{"tunnel_id": "prv_1", "status": 200, "etag": `"ptv1:tunnel:cHJ2XzE:2"`, "tunnel": lease}}})
 		case r.Method == http.MethodDelete && r.URL.Path == runtimePrefix+"/v1/tunnels/prv_1":
-			if r.Header.Get("If-Match") != `"ptv1:tunnel:cHJ2XzE:2"` || r.Header.Get("Idempotency-Key") == "" {
+			if r.Header.Get("If-Match") != `"ptv1:tunnel:cHJ2XzE:2"` || r.Header.Get("Idempotency-Key") != "stop-key" || r.Header.Get(tunnelv1.EndLeaseHeader) != "1" {
 				t.Errorf("stop headers = %#v", r.Header)
 			}
-			lease.Endpoint, lease.EndpointState = "", "custom_domain_not_ready"
-			lease.State, lease.AllocationState, lease.EdgeState = "stopped", "released", "down"
-			w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzE:3"`)
-			writeTunnelLeaseEnvelope(t, w, lease)
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
 		}
@@ -80,7 +79,7 @@ func TestTunnelLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 	if created.ETag != `"ptv1:tunnel:cHJ2XzE:1"` || created.ID != "prv_1" || created.CreateOperationID != "op_1" || created.Endpoint != "" || created.EndpointState != "custom_domain_not_ready" {
 		t.Fatalf("created lease = %#v", created)
 	}
-	results, err := client.RenewTunnelLeases(context.Background(), []TunnelLeaseRenewal{{Lease: created, OwnerSessionID: "session_1"}}, "renew-key")
+	results, err := client.RenewTunnelLeases(context.Background(), []TunnelLeaseRenewal{{TunnelID: created.ID, OwnerSessionID: "session_1"}}, "renew-key")
 	if err != nil || results[0].Err != nil {
 		t.Fatal(err, results)
 	}
@@ -88,12 +87,8 @@ func TestTunnelLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 	if renewed.ETag != `"ptv1:tunnel:cHJ2XzE:2"` || renewed.State != "ready" || renewed.Endpoint != "https://tunnel.customer.example.test" || renewed.EndpointState != "ready" {
 		t.Fatalf("renewed lease = %#v", renewed)
 	}
-	stopped, err := client.StopTunnelLease(context.Background(), renewed, "stop-key")
-	if err != nil {
+	if err := client.EndTunnelLease(context.Background(), renewed.ID, renewed.Generation, "stop-key"); err != nil {
 		t.Fatal(err)
-	}
-	if stopped.State != "stopped" || stopped.Endpoint != "" || stopped.EndpointState != "custom_domain_not_ready" || stopped.ETag != `"ptv1:tunnel:cHJ2XzE:3"` {
-		t.Fatalf("stopped lease = %#v", stopped)
 	}
 	if strings.Join(methods, ",") != "POST "+runtimePrefix+"/v1/tunnels,GET "+runtimePrefix+"/v1/tunnels/prv_1,POST "+runtimePrefix+"/v1/tunnel-lease-renewals,DELETE "+runtimePrefix+"/v1/tunnels/prv_1" {
 		t.Fatalf("methods = %v", methods)
@@ -109,7 +104,8 @@ func TestTunnelLeaseClientRejectsUnsafeResource(t *testing.T) {
 	}
 	unsafe := TunnelLease{
 		ID: "prv_1", AccountID: "acct_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
-		AccessMode: "public", Endpoint: "http://unsafe.example.test", EndpointState: "ready", LeaseDeadline: time.Now().Add(time.Hour), ETag: `"etag"`,
+		AccessMode: "public", Endpoint: "http://unsafe.example.test", EndpointState: "ready", LeaseDeadline: time.Now().Add(time.Hour), State: "ready", CreatedAt: time.Now(), LastRenewedAt: time.Now(), Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzE:1"`,
+		Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, ActorID: "actor_1",
 	}
 	if err := validateTunnelLease(unsafe); !errors.Is(err, ErrTunnelLeaseInvalid) {
 		t.Fatalf("unsafe endpoint error = %v", err)
@@ -124,65 +120,23 @@ func writeTunnelLeaseEnvelope(t *testing.T, writer http.ResponseWriter, value an
 	}
 }
 
-func TestLeaseStopRefreshesRenewalConflictWithSameKey(t *testing.T) {
-	now := time.Now().UTC()
-	lease := TunnelLease{ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://quiet-river-7.tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, ETag: `"ptv1:tunnel:cHJ2XzE:1"`}
-	deletes := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodDelete {
-			deletes++
-			if r.Header.Get("Idempotency-Key") != "stop-key" {
-				t.Error("mutation key changed")
-			}
-			if deletes == 1 {
-				w.WriteHeader(409)
-				_, _ = w.Write([]byte(`{"error":{"code":"generation_conflict","message":"renewed"}}`))
-				return
-			}
-			if r.Header.Get("If-Match") != `"ptv1:tunnel:cHJ2XzE:2"` {
-				t.Error("stale generation reused")
-			}
-			lease.State = "stopped"
-			lease.AllocationState = "released"
-			lease.EdgeState = "down"
-		}
-		w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzE:2"`)
-		writeTunnelLeaseEnvelope(t, w, lease)
-	}))
-	defer server.Close()
-	client := New(server.URL, config.Credential{AccessToken: "access-token"}, server.Client())
-	stopped, err := client.StopTunnelLease(context.Background(), lease, "stop-key")
-	if err != nil || stopped.State != "stopped" || deletes != 2 {
-		t.Fatalf("state=%s deletes=%d error=%v", stopped.State, deletes, err)
-	}
-}
-
-func TestLeaseStopConflictRetriesAreBounded(t *testing.T) {
-	now := time.Now().UTC()
-	lease := TunnelLease{ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://quiet-river-7.tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, ETag: `"ptv1:tunnel:cHJ2XzE:1"`}
-	for _, code := range []string{"generation_conflict", "forbidden"} {
+// A tunnel that is already gone is ended; one made lasting since is refused and kept.
+func TestEndTunnelLeaseOfAGoneOrLastingTunnel(t *testing.T) {
+	for code, status := range map[string]int{"not_found": http.StatusNotFound, "tunnel_permanent": http.StatusConflict} {
 		t.Run(code, func(t *testing.T) {
-			deletes, reads := 0, 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodDelete {
-					deletes++
-					w.WriteHeader(409)
-					_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code}})
-					return
-				}
-				reads++
-				w.Header().Set("ETag", lease.ETag)
-				writeTunnelLeaseEnvelope(t, w, lease)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code}})
 			}))
 			defer server.Close()
-			client := New(server.URL, config.Credential{AccessToken: "access-token"}, server.Client())
-			_, err := client.StopTunnelLease(context.Background(), lease, "same-key")
-			want := 1
-			if code == "generation_conflict" {
-				want = 3
-			}
-			if err == nil || deletes != want || reads != want-1 {
-				t.Fatalf("deletes=%d reads=%d error=%v", deletes, reads, err)
+			err := New(server.URL, config.Credential{AccessToken: "access-token"}, server.Client()).EndTunnelLease(context.Background(), "prv_1", 1, "end-key")
+			var refusal *APIError
+			if status == http.StatusNotFound {
+				if err != nil {
+					t.Fatalf("a gone tunnel = %v", err)
+				}
+			} else if !errors.As(err, &refusal) || refusal.Code != code {
+				t.Fatalf("a lasting tunnel = %v", err)
 			}
 		})
 	}
@@ -190,11 +144,11 @@ func TestLeaseStopConflictRetriesAreBounded(t *testing.T) {
 
 func TestLeaseResponseValidationDoesNotExposePayload(t *testing.T) {
 	now := time.Now().UTC()
-	lease := TunnelLease{ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now}
+	lease := TunnelLease{ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzE:1"`}
 	for _, field := range []string{"etag", "access_mode", "endpoint_state"} {
 		t.Run(field, func(t *testing.T) {
 			response := lease
-			etag := `"ptv1:tunnel:cHJ2XzE:1"`
+			etag := lease.ETag
 			if field == "etag" {
 				etag = "PRIVATE_TOKEN"
 			} else if field == "access_mode" {
@@ -208,7 +162,7 @@ func TestLeaseResponseValidationDoesNotExposePayload(t *testing.T) {
 			}))
 			defer server.Close()
 			_, err := New(server.URL, config.Credential{}, server.Client()).GetTunnelLease(context.Background(), "prv_1")
-			if !errors.Is(err, ErrTunnelLeaseInvalid) || strings.Contains(err.Error(), "PRIVATE_TOKEN") {
+			if !errors.Is(err, ErrUnsafeTunnelResponse) || strings.Contains(err.Error(), "PRIVATE_TOKEN") {
 				t.Fatalf("unsafe or untyped validation error: %v", err)
 			}
 		})
@@ -217,7 +171,6 @@ func TestLeaseResponseValidationDoesNotExposePayload(t *testing.T) {
 	unavailable.Endpoint = ""
 	unavailable.EndpointState = "custom_domain_not_ready"
 	unavailable.State = "connecting"
-	unavailable.AllocationState = "pending"
 	if err := validateTunnelLease(unavailable); err != nil {
 		t.Fatalf("explicitly unavailable custom-domain projection rejected: %v", err)
 	}
@@ -253,8 +206,8 @@ func TestTunnelLeaseAcceptsEndedOnlyForTerminalLeases(t *testing.T) {
 		ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
 		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"},
 		AccessMode: "public", EndpointState: "ended",
-		LeaseDeadline: now.Add(time.Hour), AllocationState: "pending", EdgeState: "pending", OriginState: "unknown",
-		CreatedAt: now, LastRenewedAt: now,
+		LeaseDeadline: now.Add(time.Hour),
+		CreatedAt:     now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzE:1"`,
 	}
 	for _, state := range []string{"owner_disconnected", "expired", "stopped"} {
 		lease.State = state

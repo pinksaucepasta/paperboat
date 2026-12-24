@@ -50,14 +50,14 @@ func TestNormalizeLeaseDomainsCanonicalizesIDNAAndOrdering(t *testing.T) {
 
 func TestTunnelLeaseIdempotencyKeyIsStrictAndBounded(t *testing.T) {
 	valid := "tunnel_01ABCxyz-_.~"
-	if err := validateTunnelLeaseIdempotencyKey(valid); err != nil {
+	if _, err := mutationHeaders("", valid); err != nil {
 		t.Fatalf("valid key error = %v", err)
 	}
 	for _, value := range []string{
 		"", " key", "key ", "key\tvalue", "key\u00a0value", "key\u007fvalue",
 		strings.Repeat("k", 257),
 	} {
-		if err := validateTunnelLeaseIdempotencyKey(value); err == nil {
+		if _, err := mutationHeaders("", value); err == nil {
 			t.Fatalf("key %q was accepted", value)
 		}
 	}
@@ -74,9 +74,9 @@ func TestCreateTunnelLeaseSendsOrderedDomainsAndSafeSummaries(t *testing.T) {
 	lease := TunnelLease{
 		ID: "prv_domains", AccountID: "acct_1", ActorID: "actor_1",
 		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"},
-		AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "connecting",
-		AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now,
-		Domains: []TunnelDomain{testDomain("dom_1", "prv_domains", "app.example.com"), testDomain("dom_2", "prv_domains", "example.com")},
+		AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "connecting", CreatedAt: now, LastRenewedAt: now,
+		Domains:    []TunnelDomain{testDomain("dom_1", "prv_domains", "app.example.com"), testDomain("dom_2", "prv_domains", "example.com")},
+		Generation: 1, ETag: `"ptv1:tunnel:cHJ2X2RvbWFpbnM:1"`,
 	}
 	var request TunnelLeaseCreateRequest
 	posts := 0
@@ -123,8 +123,9 @@ func TestTunnelLeaseRejectsTheDomainOfAnotherTunnel(t *testing.T) {
 	now := time.Now().UTC()
 	lease := TunnelLease{
 		ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
-		Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now,
-		Domains: []TunnelDomain{testDomain("dom_1", "prv_other", "app.example.com")},
+		Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", CreatedAt: now, LastRenewedAt: now,
+		Domains:    []TunnelDomain{testDomain("dom_1", "prv_other", "app.example.com")},
+		Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzE:1"`,
 	}
 	if err := validateTunnelLease(lease); !errors.Is(err, ErrTunnelLeaseInvalid) {
 		t.Fatalf("error = %v, want ErrTunnelLeaseInvalid", err)
