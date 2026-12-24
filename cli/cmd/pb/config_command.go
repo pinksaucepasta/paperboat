@@ -93,7 +93,7 @@ func writeConfigValue(c *command.Context, cfg *config.Config, key, value, did st
 		if err != nil {
 			return usageError{err: err, publicMessage: "The server URL is invalid. Use an absolute HTTP or HTTPS URL without credentials, a query or a fragment."}
 		}
-		cfg.ServerURL = server
+		cfg.SetServer(server)
 	case "ssh-target-port":
 		port, parseErr := strconv.ParseUint(value, 10, 16)
 		if parseErr != nil || port == 0 {

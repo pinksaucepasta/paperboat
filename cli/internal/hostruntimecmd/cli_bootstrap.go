@@ -24,7 +24,7 @@ func installBootstrapCLI(ctx context.Context, session *bootstrap.ClientSession, 
 	if err != nil {
 		return err
 	}
-	cfg.ServerURL = strings.TrimRight(serverURL, "/")
+	cfg.SetServer(strings.TrimRight(serverURL, "/"))
 	// Dashboard bootstrap is non-interactive. On headless Linux there is no
 	// Secret Service session, so select the owner-only file store before any
 	// profile or E2EE material is written. Desktop sessions keep using the OS

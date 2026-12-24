@@ -8444,6 +8444,7 @@ unknown_op
 unknown_recipe
 unknown_repository
 unknown_role
+unknown_server
 unknown_service
 unknown_subject
 unknown_tag

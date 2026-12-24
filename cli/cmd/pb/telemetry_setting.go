@@ -42,6 +42,8 @@ func telemetryLine() string {
 		return fmt.Sprintf("Telemetry: %s (pb config set telemetry)", state)
 	case "other_server":
 		return "Telemetry: off (this server is not Paperboat's own; turn on with pb config set telemetry on)"
+	case "unknown_server":
+		return "Telemetry: off (no server is set up on this computer yet; turn on with pb config set telemetry on)"
 	case "unavailable":
 		return "Telemetry: off (not included in this build)"
 	}

@@ -60,6 +60,7 @@ func CompleteSignIn(ctx context.Context, cfg *config.Config, store config.Profil
 	if _, err = auth.CompleteLogin(ctx, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true, Me: &me}); err != nil {
 		return nil, fmt.Errorf("save the recipe session; run the same pb pair again: %w", err)
 	}
+	cfg.SetServer(issuer)
 	if err = cfg.Save(); err != nil {
 		return signIn, fmt.Errorf("save the configuration; run the same pb pair again: %w", err)
 	}
