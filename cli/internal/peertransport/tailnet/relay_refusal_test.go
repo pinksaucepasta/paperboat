@@ -3,15 +3,22 @@ package tailnet
 import (
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
-// A relay's word that a peer's grant is newer renews at once, also for the next change a few seconds later. While a
-// renewal does not settle it, the relay repeats it several times a second and the backoff decides.
+// A relay's word that a peer's grant is newer than this machine's renews it at once, for each of several team policies saved
+// within seconds, and once for each: the relay repeats it until the renewed grant has reached it. While renewals bring the
+// same rights again, they come on the backoff.
 func TestAnOutdatedGrantIsRenewedAtOnceAndUnsettledOnesOnTheBackoff(t *testing.T) {
 	a := &Authority{refreshNow: make(chan struct{}, 1)}
-	now := time.Unix(1_800_000_000, 0)
-	told := func(node string) (asked bool) {
-		a.grantOutdated(node, now)
+	now, generation := time.Unix(1_800_000_000, 0), uint64(0)
+	renewed := func(policy uint64) {
+		generation++
+		a.relay.grants = map[string]peernetwork.RelayGrant{"relay": {Generation: generation, Memberships: []peernetwork.Scope{{ResourceGeneration: policy}, {ResourceGeneration: 1}}}}
+	}
+	told := func(generation uint64) (asked bool) {
+		a.grantOutdated("relay", generation, now)
 		select {
 		case <-a.refreshNow:
 			return true
@@ -19,26 +26,31 @@ func TestAnOutdatedGrantIsRenewedAtOnceAndUnsettledOnesOnTheBackoff(t *testing.T
 			return false
 		}
 	}
-	for change := range 5 {
-		if !told("relay") {
-			t.Fatalf("change %d did not renew the grant", change)
+	renewed(7)
+	for policy := uint64(8); policy < 13; policy++ {
+		if !told(generation) {
+			t.Fatalf("the save of policy %d did not renew the grant at once", policy)
 		}
-		if told("relay") {
-			t.Fatal("the same change renewed the grant twice at once")
+		now = now.Add(250 * time.Millisecond)
+		if told(generation) {
+			t.Fatal("asked twice for one change")
 		}
-		now = now.Add(outdatedQuiet + time.Second)
-	}
-	if !told("relay") || !told("other relay") {
-		t.Fatal("two relays share one wait")
+		renewed(policy)
+		now = now.Add(250 * time.Millisecond)
+		if told(generation - 1) {
+			t.Fatal("asked again for a grant that is already renewed")
+		}
+		now = now.Add(1500 * time.Millisecond)
 	}
 	asked := 0
 	for range 4 * 60 {
 		now = now.Add(250 * time.Millisecond)
-		if told("relay") {
+		if told(generation) {
 			asked++
+			renewed(12)
 		}
 	}
 	if asked < 2 || asked > 8 {
-		t.Fatalf("a minute of the same unsettled word asked %d times", asked)
+		t.Fatalf("a minute of renewals that bring the same rights asked %d times", asked)
 	}
 }

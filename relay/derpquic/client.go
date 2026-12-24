@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"net/netip"
 	"sync"
@@ -27,7 +28,8 @@ type ClientConfig struct {
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
 	Connected       func() // when set, called on its own goroutine for every connection made
-	Outdated        func() // when set, called when a peer's grant is newer than this one; it must not block
+	// Outdated, when set, is called when a peer's grant is newer than this client's of the generation; it must not block.
+	Outdated func(generation uint64)
 }
 type Client struct {
 	config       ClientConfig
@@ -339,8 +341,12 @@ func (c *Client) readControl(cc *clientConn) {
 				return
 			}
 		case frameOutdated:
+			if len(b) != 8 {
+				cc.conn.CloseWithError(2, "invalid relay frame")
+				return
+			}
 			if c.config.Outdated != nil {
-				c.config.Outdated()
+				c.config.Outdated(binary.BigEndian.Uint64(b))
 			}
 		case framePong:
 			if len(b) != 8 {

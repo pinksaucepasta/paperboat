@@ -296,7 +296,7 @@ func TestMeshFollowsRenewedGrants(t *testing.T) {
 	ca.config.Credential = func(context.Context) (string, error) { return *tokenA.Load(), nil }
 	cb.config.Credential = func(context.Context) (string, error) { return *tokenB.Load(), nil }
 	var told atomic.Bool
-	ca.config.Outdated = func() { told.Store(true) }
+	ca.config.Outdated = func(uint64) { told.Store(true) }
 	connect(t, ca)
 	connect(t, cb)
 	eventually(t, func() bool { return a.mesh.holder(kb) != nil && b.mesh.holder(ka) != nil })

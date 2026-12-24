@@ -120,17 +120,17 @@ func TestTheRelayTellsWhoseGrantIsOutdated(t *testing.T) {
 				gm.Memberships[0].ExpiresAt, gh.Memberships[0].ExpiresAt = gm.ExpiresAt, gh.ExpiresAt
 				var told [2]atomic.Bool
 				h := fh.client(hostAddress, ch, gh)
-				h.config.Outdated = func() { told[1].Store(true) }
+				h.config.Outdated = func(uint64) { told[1].Store(true) }
 				connect(t, h)
 				var m Carrier
 				if carrier == "wss" {
 					w, _ := f.wss(s, cm, gm, nil)
-					w.config.Outdated = func() { told[0].Store(true) }
+					w.config.Outdated = func(uint64) { told[0].Store(true) }
 					connectWSS(t, w)
 					m = w
 				} else {
 					q := f.client(address, cm, gm)
-					q.config.Outdated = func() { told[0].Store(true) }
+					q.config.Outdated = func(uint64) { told[0].Store(true) }
 					connect(t, q)
 					m = q
 				}
