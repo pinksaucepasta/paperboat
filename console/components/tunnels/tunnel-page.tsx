@@ -43,7 +43,7 @@ import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
-import { TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
+import { RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
 import { endedAt, TunnelDot, tunnelWords, tunnelState } from "@/components/tunnels/tunnel-status"
 import { Button } from "@/components/button"
@@ -298,6 +298,7 @@ function TemporaryHostnames({ tunnel, over }: { tunnel: Tunnel; over: boolean })
           <span className="flex shrink-0 items-center gap-3 text-muted-foreground">
             <BindingDns hostname={domain.hostname} />
             {domain.state !== "ready" && (domainStates[domain.state] ?? "Setting up")}
+            <RenewalFailed domain={domain} />
           </span>
         </div>
       ))}

@@ -174,7 +174,7 @@ func temporaryDomainByHostname(domains []api.TunnelDomain, hostname string) (api
 }
 
 func temporaryDomainReady(domain api.TunnelDomain) bool {
-	return domain.State == "ready" && domain.Certificate.State == "ready"
+	return domain.State == "ready" // a certificate still serving is ready, whatever became of its renewal
 }
 
 func temporaryDomainObservationKey(domain api.TunnelDomain) string {

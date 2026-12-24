@@ -106,7 +106,8 @@ export function SwitchedEdges({
   const rows = shown.flatMap((tunnel, index) =>
     (domains[index]?.data ?? []).map((domain) => ({ tunnel: tunnel.name, ...domain })),
   )
-  const settled = rows.length > 0 && rows.every((row) => domainStates[row.state].tone === "ok")
+  const settled =
+    rows.length > 0 && rows.every((row) => domainStates[row.state].tone === "ok" && !row.certificate.failure)
   return (
     <div className="flex flex-col gap-4">
       {(stopped.length > 0 || toOwnServers) && (

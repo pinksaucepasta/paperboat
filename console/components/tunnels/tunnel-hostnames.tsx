@@ -136,6 +136,20 @@ export const domainStates: Record<TunnelDomain["state"], { label: string; tone: 
   quarantined: { label: "Blocked", tone: "bad" },
 }
 
+/** The hostname still works; only getting its next certificate failed. */
+export function RenewalFailed({ domain }: { domain: TunnelDomain }) {
+  const { failure, expires_at } = domain.certificate
+  if (domain.state !== "ready" || !failure || !expires_at) return null
+  return (
+    <span className="flex min-w-0 items-center gap-1 text-xs text-destructive">
+      <WarningCircleIcon weight="fill" className="size-3.5 shrink-0" />
+      <span className="trim-cap">
+        Renewal failed. Works until <Time iso={expires_at} />. {String(failure.message ?? "")}
+      </span>
+    </span>
+  )
+}
+
 export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
   const routes = useApiQuery(routesQuery(tunnel.id))
   const domains = useApiQuery(domainsQuery(tunnel.id))
@@ -195,8 +209,6 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
     onError: (error) => errorToast("Couldn’t change the hostname", error),
   })
   const state = domain && domainStates[domain.state]
-  // The hostname still works; only getting its next certificate failed.
-  const renewal = domain?.state === "ready" ? domain.certificate.failure : undefined
 
   const entries: Entry[] = [
     ...(alias
@@ -244,14 +256,7 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
               <span className="trim-cap">{state.label}</span>
             </span>
           )}
-          {renewal && domain?.certificate.expires_at && (
-            <span className="flex shrink-0 items-center gap-1 text-xs text-destructive" title={String(renewal.message)}>
-              <WarningCircleIcon weight="fill" className="size-3.5" />
-              <span className="trim-cap">
-                Renewal failed. Works until <Time iso={domain.certificate.expires_at} />
-              </span>
-            </span>
-          )}
+          {domain && <RenewalFailed domain={domain} />}
         </RouteLine>
       )}
       dialogs={

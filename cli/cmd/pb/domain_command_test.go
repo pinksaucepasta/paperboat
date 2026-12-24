@@ -18,7 +18,7 @@ func TestAFailedRenewalSaysUntilWhenItWorks(t *testing.T) {
 		t.Fatalf("text = %q, want %q", got, want)
 	}
 	domain.State = "tls_error"
-	if got := tunnelCertificateText(domain); got != "failed" {
+	if got := tunnelCertificateText(domain); got != "Certificate failed. Getting a certificate failed." {
 		t.Fatalf("no serving certificate: %q", got)
 	}
 	held := api.WorkspaceDomain{}
