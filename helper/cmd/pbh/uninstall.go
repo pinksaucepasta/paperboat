@@ -61,29 +61,37 @@ func defaultUninstallEnv() uninstallEnv {
 		unitDir: systemUnitDir, runtimeDir: systemdRuntimeDir,
 		paths: defaultHostPaths(defaultState), binaries: defaultBinaries, binary: "/usr/local/bin/pbh",
 		teardown: func(ctx context.Context) error {
+			var err error
 			if containers.ServerInstalled(defaultState) {
-				return containers.TeardownServer(ctx, defaultState, false)
+				err = containers.TeardownServer(ctx, defaultState, false)
 			}
-			return containers.Teardown(ctx, defaultState)
+			if !containers.ServerInstalled(defaultState) || nodeInstalled(defaultState) {
+				err = errors.Join(err, containers.Teardown(ctx, defaultState))
+			}
+			return err
 		},
 		removeLogs: containers.RemoveJournalSetup,
 		removeLocal: func() error {
-			if containers.ServerInstalled(defaultState) {
-				return removeServerLocal(defaultState)
+			if _, err := containers.LoadMachine(defaultState); containers.ServerInstalled(defaultState) || !errors.Is(err, os.ErrNotExist) {
+				return removeMainLocal(defaultState)
 			}
 			return selfhost.RemoveLocal(defaultState)
 		},
 	}
 }
 
-// removeServerLocal deletes a server installation's local data: the proxy's certificates and the state directory.
+// removeMainLocal deletes what a main machine keeps: the proxy's certificates, the settings and the state directory.
 // The database is the owner's and is never touched.
-func removeServerLocal(dir string) error {
+func removeMainLocal(dir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if err := containers.TeardownServer(ctx, dir, true); err != nil {
 		return err
 	}
+	if err := os.Remove(settingsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	_ = os.Remove(filepath.Dir(settingsPath)) // only when nothing else is in it
 	return os.RemoveAll(dir)
 }
 

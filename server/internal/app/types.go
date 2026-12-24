@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/server/internal/clientupdate"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
@@ -43,7 +44,9 @@ type Options struct {
 
 type App struct {
 	maintenance *maintenance.State
-	draining    *atomic.Bool
+	// updatePolicy names this server's version to pb and holds the oldest one it accepts.
+	updatePolicy *clientupdate.Service
+	draining     *atomic.Bool
 	// warmed turns true once warm has run (readinessChecker reports not ready until then); warm primes the
 	// pool and the heavy cutover queries.
 	warmed               *atomic.Bool

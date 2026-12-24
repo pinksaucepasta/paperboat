@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -17,9 +18,9 @@ import (
 )
 
 // The signed-metadata (TUF) discovery below: it
-// trusts only the embedded TUF root and the fixed stable release-index target (bootstrap.FetchVerifiedReleaseIndex,
-// bootstrap.FetchVerifiedReleaseComponent); no current.json, redirect, caller-selected target path, or unsigned
-// server field participates in update selection.
+// trusts only the embedded TUF root, the fixed release-index target of the channel and the signed file of one version
+// (bootstrap.FetchVerifiedVersion). The version the server names only picks which signed one; no current.json, redirect,
+// caller-selected target path or other unsigned server field takes part.
 
 var (
 	ErrInvalidRelease = errors.New("the signed release is invalid for this computer")
@@ -44,7 +45,8 @@ type Release struct {
 	Platform           string `json:"platform"`
 	Architecture       string `json:"architecture"`
 	AuthenticodeSigned bool   `json:"authenticode_signed,omitempty"`
-	ManifestSHA256     string `json:"manifest_sha256"`
+	ManifestSHA256     string `json:"manifest_sha256,omitempty"` // empty for a version that is not its channel's newest
+	DataFormat         int    `json:"data_format,omitempty"`     // releaseindex.DataFormat of the version; read by ResolveManual only
 }
 
 // DeferralSource reads the single local deferral record (releaseeligibility.FileStore in production).
@@ -62,30 +64,41 @@ type TUFSource struct {
 	Deferral      DeferralSource
 }
 
-// Resolve returns the newest signed, cohort-eligible release. found=false: nothing eligible.
-func (s TUFSource) Resolve(ctx context.Context) (Release, bool, error) { return s.resolve(ctx, false) }
+// Resolve finds version in our signed list. found=false: its rollout has not reached this computer.
+func (s TUFSource) Resolve(ctx context.Context, version string) (Release, bool, error) {
+	return s.resolve(ctx, version, false)
+}
 
 // ResolveManual bypasses only the signed cohort delay. It still verifies TUF, revocations, compatibility metadata,
 // and every artifact hash.
-func (s TUFSource) ResolveManual(ctx context.Context) (Release, bool, error) {
-	return s.resolve(ctx, true)
+func (s TUFSource) ResolveManual(ctx context.Context, version string) (Release, bool, error) {
+	return s.resolve(ctx, version, true)
 }
 
-func (s TUFSource) resolve(ctx context.Context, bypassCohort bool) (Release, bool, error) {
+func (s TUFSource) resolve(ctx context.Context, version string, manual bool) (Release, bool, error) {
 	now := s.now()
-	index, err := bootstrap.FetchVerifiedReleaseIndex(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "index"), s.HTTP, now)
+	found, err := bootstrap.FetchVerifiedVersion(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "index"), version, manual, s.HTTP, now)
 	if err != nil {
-		return Release{}, false, err
+		return Release{}, false, unavailableVersion(version, err)
 	}
-	eligible, err := s.eligible(ctx, index, now, bypassCohort)
-	if err != nil || !eligible {
-		return Release{}, false, err
+	if !activeVersionPermitted(found.Index, version) || found.Index.Version == version && found.Index.DeploymentPlan.RolloutState == releasepolicy.RolloutStateQuarantined {
+		return Release{}, false, withdrawnVersion(version)
 	}
-	release, ok := releaseFromIndex(index)
-	if !ok {
-		return Release{}, false, ErrInvalidRelease
+	if found.Index.Version == version { // the newest one still has a rollout; an older one is out for everybody
+		if eligible, err := s.eligible(ctx, found.Index, now, manual); err != nil || !eligible {
+			return Release{}, false, err
+		}
 	}
-	return release, true, nil
+	return releaseOf(version, found), true, nil
+}
+
+// releaseOf names this computer's pb of a verified version.
+func releaseOf(version string, found bootstrap.VerifiedVersion) Release {
+	release := Release{Version: version, SHA256: found.Asset.SHA256, Length: found.Asset.Length, Platform: runtime.GOOS, Architecture: runtime.GOARCH, AuthenticodeSigned: found.Asset.AuthenticodeSigned, DataFormat: found.DataFormat}
+	if found.Index.Version == version {
+		release.ManifestSHA256 = found.Index.ManifestSHA256
+	}
+	return release
 }
 
 func (s TUFSource) eligible(ctx context.Context, index releaseindex.Index, now time.Time, bypassCohort bool) (bool, error) {
@@ -119,19 +132,21 @@ func (s TUFSource) eligible(ctx context.Context, index releaseindex.Index, now t
 	return index.EligibleFor(releaseindex.EligibilityInput{MachineID: s.MachineID, Platform: index.Platform, Architecture: index.Architecture, FailureDomain: standaloneFailureDomain, Now: now, BypassCohort: bypassCohort}), nil
 }
 
-// Fetch returns the verified pb target for release, re-checking that the signed index still names exactly it.
+// Fetch returns the verified pb of release, re-checking that the signed list still names exactly it.
 // The stream is still untrusted until stage() has hash-, length-, format- and signature-checked the copy.
 func (s TUFSource) Fetch(ctx context.Context, release Release) (io.ReadCloser, error) {
-	now := s.now()
-	index, err := bootstrap.FetchVerifiedReleaseIndex(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "index"), s.HTTP, now)
+	found, err := bootstrap.FetchVerifiedVersion(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "index"), release.Version, false, s.HTTP, s.now())
+	if errors.Is(err, bootstrap.ErrVersionUnknown) {
+		return nil, ErrInvalidRelease
+	}
 	if err != nil {
 		return nil, err
 	}
-	selected, ok := releaseFromIndex(index)
-	if !ok || !activeVersionPermitted(index, release.Version) || selected != release {
+	release.DataFormat, found.DataFormat = 0, 0 // read only when the version was chosen
+	if !activeVersionPermitted(found.Index, release.Version) || releaseOf(release.Version, found) != release {
 		return nil, ErrInvalidRelease
 	}
-	path, err := bootstrap.FetchVerifiedReleaseComponent(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "targets"), index, "pb", s.HTTP, now)
+	path, err := bootstrap.DownloadVerifiedVersion(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "targets"), found, s.HTTP)
 	if err != nil {
 		return nil, err
 	}

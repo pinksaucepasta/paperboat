@@ -12,7 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/updateobservation"
 )
 
 func TestRuntimeUpdateObservationUsesPlatformChannelAndFences(t *testing.T) {
@@ -54,7 +56,7 @@ func TestRuntimeUpdateObservationUsesUpdaterStatus(t *testing.T) {
 	}
 	for _, result := range []string{"failed", "rolled_back"} {
 		status = &rootupdate.Status{Version: "2026.08.20.13", Last: &rootupdate.Outcome{Result: result, To: "2026.08.20.14"}}
-		if observation := sender.updateObservationFrom(now, nil, status, nil); observation == nil || observation.State != "failed" || observation.CurrentVersion != status.Version || observation.TargetVersion != status.Version || observation.ErrorCode != "update_failed" {
+		if observation := sender.updateObservationFrom(now, nil, status, nil); observation == nil || observation.State != result || observation.CurrentVersion != status.Version || observation.TargetVersion != "2026.08.20.14" || observation.ErrorCode != "update_failed" {
 			t.Fatalf("%s update observation=%+v", result, observation)
 		}
 	}
@@ -72,8 +74,10 @@ func TestRuntimeUpdateObservationReportsCandidateAndActivation(t *testing.T) {
 	}{
 		{"healthy", "healthy", "", &rootupdate.Status{Version: "2026.11.08.4"}},
 		{"up to date after a check", "healthy", "", &rootupdate.Status{Version: "2026.11.08.4", Last: &rootupdate.Outcome{Result: "up_to_date"}}},
-		{"deferred", "deferred", "2026.11.09.0", &rootupdate.Status{Version: "2026.11.08.4", Available: "2026.11.09.0"}},
+		{"waiting for the window", "deferred", "2026.11.09.0", &rootupdate.Status{Version: "2026.11.08.4", Available: "2026.11.09.0", State: "waiting"}},
 		{"a bad release is not offered", "healthy", "", &rootupdate.Status{Version: "2026.11.08.4", Available: "2026.11.09.0", Bad: []string{"2026.11.09.0"}}},
+		{"a newer version outranks an old failure", "deferred", "2026.11.09.0", &rootupdate.Status{Version: "2026.11.08.4", Available: "2026.11.09.0", State: "waiting", Last: &rootupdate.Outcome{Result: "rolled_back", To: "2026.11.08.9"}}},
+		{"newer than the server", "healthy", "", &rootupdate.Status{Version: "2026.11.08.4", ServerVersion: "2026.11.01.0", State: "newer"}},
 		{"activating", "activating", "2026.11.09.0", &rootupdate.Status{Version: "2026.11.08.4", Available: "2026.11.09.0", Pending: &rootupdate.Pending{From: "2026.11.08.4", To: "2026.11.09.0"}}},
 		// The pending update outranks the failure of an earlier one: it is the update in progress.
 		{"activating after an earlier failure", "activating", "2026.11.09.0", &rootupdate.Status{Version: "2026.11.08.4", Pending: &rootupdate.Pending{To: "2026.11.09.0"}, Last: &rootupdate.Outcome{Result: "failed"}}},
@@ -122,6 +126,21 @@ func TestRuntimeUpdateObservationSeparatesCustomChannel(t *testing.T) {
 			if observation == nil || observation.Channel != want {
 				t.Fatalf("distribution %s: %+v", distribution, observation)
 			}
+		}
+	}
+}
+
+// A waiting update names what it waits for, and a named version that cannot be installed is reported with the reason.
+func TestRuntimeUpdateObservationNamesWhatAnUpdateWaitsFor(t *testing.T) {
+	for _, tc := range []struct{ state, held, code string }{
+		{"available", "", updateobservation.AutomaticOff}, {"needed", "", updateobservation.BelowMinimum},
+		{"held", localapi.BusySSHStream, updateobservation.WaitingSSH}, {"held", localapi.BusyForward, updateobservation.WaitingTunnel},
+		{"held", localapi.BusyFileTransfer, updateobservation.WaitingTransfer},
+		{"withdrawn", "", updateobservation.VersionWithdrawn}, {"unknown", "", updateobservation.VersionUnknown},
+	} {
+		status := rootupdate.Status{Version: "2026.11.08.4", Available: "2026.11.09.0", ServerVersion: "2026.11.09.0", State: tc.state, Held: tc.held}
+		if state, target, code := updateStateOf(status, status.Version); state != "deferred" || target != "2026.11.09.0" || code != tc.code {
+			t.Errorf("%s %s: %s %s %s", tc.state, tc.held, state, target, code)
 		}
 	}
 }

@@ -1,0 +1,219 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
+)
+
+// partsHere are the parts PAPERBOAT_PARTS puts on this machine, in the order pbh starts them.
+func partsHere(file *settings.File) ([]installation.Part, error) {
+	var here []installation.Part
+	for _, name := range strings.Split(file.Get(installation.PartsHere), ",") {
+		part := installation.Part(strings.TrimSpace(name))
+		if part == "" {
+			continue
+		}
+		if !slices.Contains(installation.Parts, part) {
+			return nil, commandError(fmt.Sprintf("%s: %q is not a part; the parts are %s", installation.PartsHere, part, partNames(installation.Parts)))
+		}
+		here = append(here, part)
+	}
+	if len(here) == 0 {
+		return nil, commandError(installation.PartsHere + " is missing: name the parts this machine runs, from " + partNames(installation.Parts))
+	}
+	slices.SortFunc(here, func(a, b installation.Part) int {
+		return slices.Index(installation.Parts, a) - slices.Index(installation.Parts, b)
+	})
+	return slices.Compact(here), nil
+}
+
+func partNames(list []installation.Part) string {
+	names := make([]string, len(list))
+	for i, part := range list {
+		names[i] = string(part)
+	}
+	return strings.Join(names, ",")
+}
+
+// applyCommand is `pbh apply`: it makes this machine what the settings file says. With --check it only says whether the
+// settings are good and what would change.
+func applyCommand(ctx context.Context, args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
+	check := fs.Bool("check", false, "check the settings and say what would change, without changing anything")
+	tls := fs.String("tls", "", "acme: Let's Encrypt certificates (default); internal: the proxy's own CA, for tests")
+	addUpgradeFlags(fs)
+	dir := fs.String("state-dir", defaultState, "protected installation directory")
+	noService := fs.Bool("no-service", false, "write the configuration without starting anything (isolated testing)")
+	images := containers.ServerImages{}
+	fs.StringVar(&images.Server, "server-image", "", "server container image (default: the one this pbh release lists)")
+	fs.StringVar(&images.Proxy, "proxy-image", "", "Caddy container image (default: the one this pbh release lists)")
+	node := containers.Images{}
+	fs.StringVar(&node.Relay, "relay-image", "", "relay container image (default: the one this pbh release lists)")
+	fs.StringVar(&node.Edge, "edge-image", "", "edge container image (default: the one this pbh release lists)")
+	if done, err := parseFlags(fs, args, out); done {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return usage("unexpected apply arguments")
+	}
+	if err := containers.CheckHost(); err != nil {
+		return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
+	}
+	if !*noService {
+		if os.Geteuid() != 0 {
+			return elevated(ctx, append([]string{"apply"}, args...), out)
+		}
+		if *dir != defaultState {
+			return commandError("system service requires default state directory")
+		}
+		if err := servicePackageReady(filepath.Join(defaultBinaries, "pbh")); err != nil {
+			return err
+		}
+	}
+	file, err := loadSettings()
+	if err != nil {
+		return err
+	}
+	here, err := partsHere(file)
+	if err != nil {
+		return err
+	}
+	if err := runnable(here, true); err != nil {
+		return err
+	}
+	if err := releaseImages(map[string]*string{"relay": &node.Relay, "edge": &node.Edge}); err != nil {
+		return err
+	}
+	if !slices.Contains(here, installation.Server) {
+		if containers.ServerInstalled(*dir) {
+			return commandError("the server runs on this machine and pbh cannot take a single part away: put it back into " + installation.PartsHere + ", or run pbh uninstall")
+		}
+		return applyOtherMachine(ctx, *dir, file, here, node, *check, *noService, out)
+	}
+	upgrade, err := upgradeFromFlags(fs, file.Get)
+	if err != nil {
+		return err
+	}
+	previous, err := containers.LoadServerConfig(*dir)
+	existing := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	c := previous
+	if *tls != "" || !existing {
+		c.TLS = *tls
+	}
+	if c.TLS == "" {
+		c.TLS = containers.TLSACME
+	}
+	if images.Server == "" {
+		if images.Server, err = namedServerImage(file.Get(installation.ServerImage)); err != nil {
+			return err
+		}
+	}
+	if err := releaseImages(map[string]*string{"server": &images.Server, "caddy": &images.Proxy}); err != nil {
+		return err
+	}
+	c.Images = images // their defaults are this pbh release's own, so applying after a self-update upgrades
+	c.Domain, c.Email = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL")
+	if existing && c.Domain != previous.Domain {
+		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
+	}
+	api := "https://" + c.APIHost()
+	if _, err := joinedMachine(*dir, api, here); err != nil {
+		return err
+	}
+	if !*noService {
+		if err := ensureServerImages(ctx, c, file, out); err != nil {
+			return err
+		}
+	}
+	known, err := askServer(ctx, c.Images.Server)
+	if err != nil {
+		return withMessage("the server image does not say which settings it reads; nothing was changed", err)
+	}
+	env, err := serverSettings(file, nil, containers.ServerSecretsDir(*dir), known)
+	if err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
+	if *check {
+		return checkSettings(ctx, *dir, c, env, out)
+	}
+	c.BehindEdge = slices.Contains(here, installation.Node)
+	if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
+		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
+		return err
+	}
+	if err := containers.WriteShownSettings(*dir, shownSettings(file, known)); err != nil || *noService {
+		return err
+	}
+	machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
+	if c.TLS == containers.TLSInternal {
+		machine.controlCA = containers.ProxyCAFile(*dir)
+	}
+	return applyMachine(ctx, machine, out)
+}
+
+// shownSettings is the file for the admin panel. A value is shown only when it is known to be no secret.
+func shownSettings(file *settings.File, known containers.ServerSettingNames) []installation.ShownSetting {
+	shown := []installation.ShownSetting{}
+	for _, s := range file.All() {
+		name, isFile := strings.CutSuffix(s.Name, "_FILE")
+		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken ||
+			strings.HasSuffix(name, "_PROXY") && strings.Contains(s.Value, "@")
+		for _, prefix := range []string{installation.DNSPrefix, installation.BackupToPrefix, installation.BackupAlsoPrefix, installation.StorageToS3Prefix} {
+			hidden = hidden || strings.HasPrefix(name, prefix) && name != installation.DNSProvider
+		}
+		if hidden {
+			s.Value = ""
+		}
+		shown = append(shown, installation.ShownSetting{Name: name, Value: s.Value, Secret: hidden})
+	}
+	return shown
+}
+
+// checkSettings is pbh apply --check: the new server checks the settings itself, on a copy.
+func checkSettings(ctx context.Context, dir string, c containers.ServerConfig, env envFileChange, out io.Writer) error {
+	if err := c.Validate(); err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
+	if !containers.ServerInstalled(dir) {
+		fmt.Fprintf(out, "The names and the form of the settings are good. pbh apply sets this machine up for %s; the server checks their values then.\n", c.Domain)
+		return nil
+	}
+	staged, discard, err := containers.StageServerInputs(dir, env.secrets, env.content)
+	if err != nil {
+		return err
+	}
+	defer discard()
+	if containers.ServingServerSpec(ctx, dir) == containers.ServerSpec(ctx, dir, c, staged) {
+		fmt.Fprintln(out, "The settings are good and already in use. pbh apply changes nothing.")
+		return nil
+	}
+	if _, err := checkServer(ctx, dir, c, staged); err != nil {
+		return serverRefusal(err)
+	}
+	fmt.Fprintln(out, "The settings are good. pbh apply starts a new server beside the present one and moves everyone over to it.")
+	return nil
+}
+
+// writeServerSecrets stores the secrets given to this run, each owner-only.
+func writeServerSecrets(dir string, secrets map[string]string) error {
+	for name, value := range secrets {
+		if err := containers.WriteServerSecret(dir, name, value); err != nil {
+			return commandError(err.Error())
+		}
+	}
+	return nil
+}

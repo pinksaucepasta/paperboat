@@ -202,6 +202,24 @@ func (s *Service) JoinServer(ctx context.Context, token, address, code string) e
 	return errors.Join(err, storeErr)
 }
 
+// ClaimGlobal claims the machine at address, whose pbh made code, for everyone on this server, and returns the key it is known
+// by. The caller proved that an admin added the machine (installation.Machines).
+func (s *Service) ClaimGlobal(ctx context.Context, address, code string) (key []byte, err error) {
+	if _, port, err := net.SplitHostPort(address); err != nil || port != strconv.Itoa(edgeports.Claim) {
+		return nil, &JoinError{"join_refused", fmt.Sprintf("Paperboat adds a machine at its TCP port %d.", edgeports.Claim)}
+	}
+	if _, err = s.Enroll(ctx, "", EnrollRequest{Address: address, Code: code, Scope: Scope{Kind: "global"}}, true); err != nil {
+		return nil, joinFailure(err, address)
+	}
+	pin, _, err := parseCode(code) // what the machine proved to be
+	if err != nil {
+		return nil, err
+	}
+	err = s.database.SQL().QueryRowContext(ctx, `SELECT i.installation_public_key FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+ WHERE i.scope_kind='global' AND i.state='active' AND n.tls_spki_sha256=$1 LIMIT 1`, pin).Scan(&key)
+	return key, err
+}
+
 // joinFailure says what to do about a claim that failed on the machine's side; any other error passes unchanged.
 func joinFailure(err error, address string) error {
 	var refused *JoinError

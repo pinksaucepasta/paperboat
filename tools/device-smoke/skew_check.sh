@@ -8,6 +8,8 @@
 #   tools/device-smoke/skew_check.sh [previous-ref] [host]
 #   tools/device-smoke/skew_check.sh --preflight <host>  # only check the specified host
 # previous-ref is any git ref (a release tag, or origin/main before the first release exists).
+# The previous console and admin panel are checked by contract: what they read and send against this server's API document
+# (tools/api_compat.py).
 # Then the schema stage: the previous release's server and e2e on a database migrated to HEAD (expand/contract:
 # a rollback after migrations must work; see deploy/README.md "Migrations and rollback"). SKEW_CHECK_ONLY=schema
 # runs only that stage.

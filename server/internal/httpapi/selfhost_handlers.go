@@ -65,6 +65,10 @@ func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 	switch {
 	case expectedHTTPErrorOnly(e, selfhost.ErrServerNotFound):
 		status, code, message = 404, "server_not_found", "This server was not found. It may have been removed."
+	case expectedHTTPErrorOnly(e, selfhost.ErrShareCode):
+		status, code, message = 404, "share_code_invalid", e.Error()
+	case expectedHTTPErrorOnly(e, selfhost.ErrAlreadyShared):
+		status, code, message = 409, "already_shared", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrServerExists):
 		status, code, message = 409, "server_exists", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrInvalid):

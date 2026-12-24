@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,6 +118,19 @@ func TestRedactedJSONDoesNotExposeProviderSecrets(t *testing.T) {
 	}
 	if s.Secrets != kept {
 		t.Error("redacting changed the settings")
+	}
+}
+
+// The core does not know the regions' names, so its settings file refuses them.
+func TestOnlyThisEditionReadsTheRegionalNames(t *testing.T) {
+	for _, extension := range []config.Extension{nil, New()} {
+		names, err := config.Names(extension)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Contains(names.Plain, "PAPERBOAT_REGIONAL_DNS_ZONE_ID"); got != (extension != nil) {
+			t.Errorf("extension %T: names the regional DNS zone = %v", extension, got)
+		}
 	}
 }
 

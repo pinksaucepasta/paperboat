@@ -29,7 +29,11 @@ type trustFile struct {
 	certificate bool   // source must contain a PEM certificate
 }
 
-var controlCAFile = trustFile{kind: "control-ca", label: "control-plane CA certificate", certificate: true}
+var (
+	controlCAFile = trustFile{kind: "control-ca", label: "control-plane CA certificate", certificate: true}
+	// mainCAFile is the same certificate as a main machine keeps it: it outlives its node.
+	mainCAFile = trustFile{kind: "main-ca", label: "control-plane CA certificate", certificate: true}
+)
 
 const maxTrustFileBytes = 1 << 20
 
