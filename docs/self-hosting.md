@@ -76,7 +76,7 @@ sudo install -m 0600 /dev/stdin /etc/paperboat/dns-token <<'EOF'
 your Cloudflare API token
 EOF
 sudo install -m 0600 /dev/stdin /etc/paperboat/paperboat.env <<'EOF'
-PAPERBOAT_PARTS=server,console,admin,storage,database,node
+PAPERBOAT_PARTS=server,console,admin,storage,database,node,watcher
 PAPERBOAT_DOMAIN=boat.example.com
 PAPERBOAT_OPERATOR_EMAIL=you@example.com
 PAPERBOAT_DNS_PROVIDER=cloudflare
