@@ -237,20 +237,6 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 	}
 }
 
-// ReferenceFromContext is the support reference of the request ctx belongs to, or "".
-func ReferenceFromContext(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	if sc, ok := ctx.Value(signalContextKey{}).(signalContext); ok && sc.service != nil && ValidReference(sc.reference) {
-		return sc.reference
-	}
-	if identity, ok := ctx.Value(identityContextKey{}).(faultIdentity); ok {
-		return identity.reference
-	}
-	return ""
-}
-
 // dispatchTagKeys is the closed set of dispatch tags an event may carry.
 var dispatchTagKeys = []string{
 	"dispatch_machine_id", "dispatch_edge_node_id", "dispatch_edge_ip", "dispatch_attempts", "dispatch_edge_lookups",
