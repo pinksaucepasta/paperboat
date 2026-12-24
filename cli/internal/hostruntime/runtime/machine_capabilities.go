@@ -48,6 +48,9 @@ type machineCapabilityController struct {
 	// is unreachable (F5-08, F21-11); generation fences it to this installation.
 	statePath  string
 	generation uint64
+	// policyPath is statePath, kept after the next worker took over; saveFailed: that file lacks this worker's last policy.
+	policyPath string
+	saveFailed bool
 }
 
 type persistedMachineCapabilities struct {
@@ -65,7 +68,7 @@ func (c *machineCapabilityController) Persist(path string, generation uint64) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.statePath, c.generation = path, generation
+	c.statePath, c.policyPath, c.generation = path, path, generation
 	if saved, ok := savedMachineCapabilities(path, generation); ok {
 		c.desired = saved
 	}
@@ -112,6 +115,20 @@ func (c *machineCapabilityController) follow(ctx context.Context, every time.Dur
 	}
 }
 
+// managedSSHOn is whether the machine's newest policy has SSH on. The workers of a machine share one key file, so a worker
+// that lags behind asks this, not its own gate, before it changes the file.
+func (c *machineCapabilityController) managedSSHOn() bool {
+	c.mu.RLock()
+	path, generation, on, own := c.policyPath, c.generation, c.desired.ManagedSSH, c.saveFailed
+	c.mu.RUnlock()
+	if path != "" && !own {
+		if saved, ok := savedMachineCapabilities(path, generation); ok {
+			return saved.ManagedSSH
+		}
+	}
+	return on
+}
+
 func (c *machineCapabilityController) saveLocked() error {
 	if c.statePath == "" {
 		return nil
@@ -134,14 +151,19 @@ func (c *machineCapabilityController) SetReconciler(reconcile machineCapabilityR
 
 // reconcileMachineCapabilities closes whatever runs of a service that is off, whatever the previous policy was: work
 // started under a policy loaded from disk while Paperboat was unreachable is closed too.
-func (h *Host) reconcileMachineCapabilities(ctx context.Context, _, next machineCapabilitySelection) error {
+func (h *Host) reconcileMachineCapabilities(ctx context.Context, previous, next machineCapabilitySelection) error {
 	if h == nil {
 		return nil
 	}
 	var result error
 	if h.hostd != nil && h.hostd.Workloads().ManagedSSH != nil {
 		// First, for closing the rest can take long. The policy is why these sessions end, never an update.
-		if ssh := h.hostd.Workloads().ManagedSSH; next.ManagedSSH {
+		ssh := h.hostd.Workloads().ManagedSSH
+		service, refreshes := h.managedSSHSelection.(interface{ Refresh() })
+		if next.ManagedSSH && !previous.ManagedSSH && refreshes {
+			result = ssh.TurnOn()
+			service.Refresh()
+		} else if next.ManagedSSH {
 			result = ssh.Enable()
 		} else {
 			// It cuts them at once and then waits for them; one that hangs must not hold back the rest. The next try waits again.
@@ -223,10 +245,11 @@ func (c *machineCapabilityController) Apply(ctx context.Context, policy machineC
 		c.mu.Unlock()
 		return nil
 	}
-	previous := c.applied
+	previous := c.desired
 	c.desired = policy.Desired
 	// Before the cleanup, which can take long or fail: a retired worker closes its part from this file (follow).
-	if err := c.saveLocked(); err != nil {
+	err := c.saveLocked()
+	if c.saveFailed = err != nil; err != nil {
 		slog.Warn("machine capabilities could not be saved for a restart while Paperboat is unreachable", "error", err)
 	}
 	c.mu.Unlock()

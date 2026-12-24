@@ -25,6 +25,8 @@ import (
 // authenticated machine policy; local reachability grants no authority.
 type managedSSHService struct {
 	disable       chan chan error
+	refresh       chan struct{} // Refresh
+	host          *managedssh.Host
 	attemptCancel context.CancelFunc
 	gate          server.CapabilityGate
 	initialize    func(context.Context) (Service, error)
@@ -73,7 +75,9 @@ func newProductionManagedSSH(controlURL string, transport http.RoundTripper, reg
 	if err != nil {
 		return nil, nil, err
 	}
-	service := &managedSSHService{gate: gate, interval: 5 * time.Second, timeout: 45 * time.Second, cleanup: func(ctx context.Context) error { return cleanupProductionManagedSSH(ctx, registration) }, initialize: func(ctx context.Context) (Service, error) {
+	service := &managedSSHService{host: host, gate: gate, interval: 5 * time.Second, timeout: 45 * time.Second, cleanup: func(ctx context.Context) error {
+		return caSets.removeWhileOff(ctx, func() error { return cleanupProductionManagedSSH(ctx, registration) })
+	}, initialize: func(ctx context.Context) (Service, error) {
 		return initializeProductionManagedSSH(ctx, host, controlURL, transport, currentSSHPort(registration, registered), identity, caSets, generation, workerEpoch, keyEvents)
 	}}
 	service.answered = true
@@ -123,7 +127,7 @@ func (s *managedSSHService) Start(ctx context.Context) error {
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	s.cancel, s.done = cancel, make(chan struct{})
-	s.disable = make(chan chan error)
+	s.disable, s.refresh = make(chan chan error), make(chan struct{}, 1)
 	s.health = health.Capability{State: health.Unavailable, Reason: "disabled"}
 	go s.run(runCtx)
 	return nil
@@ -188,6 +192,7 @@ func (s *managedSSHService) run(ctx context.Context) {
 			s.mu.Lock()
 			s.attemptCancel = cancel
 			s.mu.Unlock()
+			epoch := s.host.RefreshEpoch()
 			candidate, err := s.initialize(attemptCtx)
 			if err == nil && candidate == nil {
 				err = ErrManagedSSHUnavailable
@@ -203,6 +208,7 @@ func (s *managedSSHService) run(ctx context.Context) {
 			s.attemptCancel = nil
 			s.mu.Unlock()
 			if err != nil {
+				s.host.RefreshEnded(epoch, false)
 				if candidate != nil {
 					shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), s.timeout)
 					cleanupErr := candidate.Shutdown(shutdownCtx)
@@ -247,6 +253,9 @@ func (s *managedSSHService) run(ctx context.Context) {
 				s.setHealth(health.Unavailable, "disabled")
 			}
 			acknowledgement <- err
+		case <-s.refresh:
+			// Turning SSH off did not end this authority: a new one asks at once, the old one on its own time.
+			cleanupPending = cleanupPending || authority != nil && s.host.NeedsRefresh()
 		case <-ticker.C:
 		}
 	}
@@ -312,6 +321,17 @@ func (s *managedSSHService) Shutdown(ctx context.Context) error {
 		return s.shutdownErr
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+}
+
+// Refresh asks for the keys and the revoked list now, not at the next tick: the policy turned SSH on.
+func (s *managedSSHService) Refresh() {
+	s.mu.Lock()
+	refresh := s.refresh
+	s.mu.Unlock()
+	select {
+	case refresh <- struct{}{}:
+	default:
 	}
 }
 

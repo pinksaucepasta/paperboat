@@ -859,7 +859,7 @@ func (s *productionNativePeerService) serveSSH(ctx context.Context, header strea
 	if header.LoginUser != "" {
 		ctx = managedssh.WithLoginUser(ctx, header.LoginUser)
 	}
-	target, ok := s.config.ssh.Target()
+	target, ok := s.config.ssh.AwaitTarget(ctx)
 	if !ok {
 		s.config.ssh.Refused(ctx, stream, 0, managedssh.RefusedNotSetUp)
 		return native.DenyUnavailable, managedssh.ErrSSHHostStale
