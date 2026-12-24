@@ -174,6 +174,7 @@ export const startShell = (machineId: string, workspace: string, key = idempoten
 export const startingSession = (machine: { id: string; name: string }, shell?: StartedShell): TerminalSession => ({
   id: shell?.id ?? "",
   name: shell?.name ?? "New terminal",
+  named: shell?.named ?? false,
   machine: machine.id,
   state: "running",
   desired_state: "open",
