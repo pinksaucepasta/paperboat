@@ -95,6 +95,7 @@ func services(s *machineservices.Service) http.HandlerFunc {
 				serviceError(w, r, wire.ErrInvalid)
 				return
 			}
+			r = withSSONamed(r, actor, in.MachineID)
 			out, e := s.PublishService(r.Context(), actor, scope, in)
 			if e != nil {
 				serviceError(w, r, e)

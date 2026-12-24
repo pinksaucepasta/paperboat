@@ -19,13 +19,22 @@ type Placement struct {
 	NodeID         *string `json:"node_id"`
 }
 
-func (s *Service) Placement(ctx context.Context, actor, tunnel string) (Placement, error) {
-	var exists bool
-	if err := s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnels WHERE id=$1 AND account_id=$2)`, tunnel, actor).Scan(&exists); err != nil {
-		return Placement{}, err
+// mayPlace: the tunnel is the person's own; one made for a team asks for that team's SSO sign-in too.
+func (s *Service) mayPlace(ctx context.Context, actor, tunnel string) error {
+	var may bool
+	if err := s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnels WHERE id=$1 AND account_id=$2
+ AND (owner_team_id IS NULL OR paperboat.team_member_sso_ok(owner_team_id,$2)))`, tunnel, actor).Scan(&may); err != nil {
+		return err
 	}
-	if !exists {
-		return Placement{}, ErrUnauthorized
+	if !may {
+		return ErrUnauthorized
+	}
+	return nil
+}
+
+func (s *Service) Placement(ctx context.Context, actor, tunnel string) (Placement, error) {
+	if err := s.mayPlace(ctx, actor, tunnel); err != nil {
+		return Placement{}, err
 	}
 	var installation, node string
 	err := s.database.SQL().QueryRowContext(ctx, `SELECT p.installation_id,i.node_id FROM paperboat.selfhost_placements p JOIN paperboat.selfhost_installations i ON i.id=p.installation_id WHERE p.resource_kind='tunnel' AND p.resource_id=$1`, tunnel).Scan(&installation, &node)
@@ -39,6 +48,9 @@ func (s *Service) Placement(ctx context.Context, actor, tunnel string) (Placemen
 }
 func (s *Service) SetPlacement(ctx context.Context, actor, tunnel string, installation *string) (Placement, error) {
 	var out Placement
+	if err := s.mayPlace(ctx, actor, tunnel); err != nil {
+		return out, err
+	}
 	err := s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (placeErr error) {
 		out, placeErr = setPlacementTx(ctx, tx, actor, tunnel, installation)
 		return placeErr
