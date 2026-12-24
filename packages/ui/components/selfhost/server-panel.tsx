@@ -10,10 +10,10 @@ import { PanelSection } from "@/components/panel-section"
 import { ServerPortsSection } from "@/components/selfhost/server-ports"
 import { ServerRuns } from "@/components/selfhost/server-runs"
 import { StatusDot } from "@/components/status-dot"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Input } from "@/components/input"
+import { SheetHeader, SheetTitle } from "@/components/sheet"
 
 /** One server, opened from its row: what it runs, its ports, version, name and ID, and Remove. */
 export function ServerPanel({

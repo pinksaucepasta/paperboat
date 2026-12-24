@@ -45,9 +45,9 @@ import type { PublishDraft } from "@/components/services/publish-dialog"
 import { typeLabels } from "@/components/services/service-types"
 import { ListSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Button } from "@/components/button"
+import { Input } from "@/components/input"
+import { SheetHeader, SheetTitle } from "@/components/sheet"
 
 /** Asks the publishing machine to wake a host (Wake-on-LAN). `told`: say so in a toast, where no panel shows what follows. */
 export function useWake(service: Service, told = false) {

@@ -7,7 +7,7 @@ import { attachResource } from "@/lib/teams"
 import { Choice } from "@/components/choice"
 import { Section, SettingRow } from "@/components/section"
 import { ResourceAccess } from "@/components/tunnels/resource-access"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -50,7 +50,6 @@ export function ShareWithTeam({
             <SettingRow label={entry.name} description="Members you give access to can use it.">
               <Button
                 variant="outline"
-                size="sm"
                 disabled={change.isPending}
                 onClick={() => change.mutate({ team: entry, active: false })}
               >
@@ -83,7 +82,6 @@ export function ShareWithTeam({
         >
           <Button
             variant="outline"
-            size="sm"
             disabled={change.isPending}
             onClick={() => change.mutate({ team: chosen, active: true })}
           >

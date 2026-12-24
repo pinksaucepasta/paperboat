@@ -7,7 +7,7 @@ import { accountCall, afterProvider, type SignInResult } from "@/lib/accounts"
 import { ApiError } from "@/lib/api"
 import { AfterSignIn, enterConsole } from "@/components/accounts/after-sign-in"
 import { AccountCard, Failed } from "@/components/accounts/parts"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** Back from a sign-in provider: hands its answer to the server once, then goes where the sign-in was headed. */

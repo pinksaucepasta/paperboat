@@ -9,7 +9,7 @@ import { DeviceIcon } from "@/components/device-icon"
 import { StatusDot } from "@/components/status-dot"
 import { canHostTerminal } from "@/components/terminal/new-terminal"
 import { Badge } from "@/components/ui/badge"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
 /** A machine can take files while it's online and its Paperboat service receives them. */

@@ -6,7 +6,7 @@ import { useState } from "react"
 import { isRouting, isTemporary, tunnelPoll, tunnelQuery } from "@/lib/tunnels"
 import { useNow } from "@/lib/use-now"
 import { LinkLive } from "@/components/tunnels/link-live"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { whoCanOpen } from "@/components/tunnels/free-browser-gate"
 import { ErrorMessage } from "@/components/error-reference"
 

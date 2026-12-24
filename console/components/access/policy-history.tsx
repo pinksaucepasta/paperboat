@@ -6,9 +6,9 @@ import { meQuery, useApiQuery } from "@/lib/api"
 import { madeBy, personName, policyVersionQuery, policyVersionsQuery, restorePolicy, type Policy, type PolicyVersion } from "@/lib/policy"
 import { ChangesDialog } from "@/components/access/changes-dialog"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -134,7 +134,6 @@ function VersionDiff({ workspace, version, current }: { workspace: string; versi
             onValueChange={(next) => next[0] && setStyle(next[0])}
             variant="outline"
             spacing={0}
-            size="sm"
             aria-label="Diff layout"
           >
             <ToggleGroupItem value="unified">Unified</ToggleGroupItem>

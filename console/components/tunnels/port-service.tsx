@@ -13,10 +13,10 @@ import { addressTips, phoneAddress } from "@/lib/machine-addresses"
 import { FixedField } from "@/components/crumb-picker"
 import { LinkLive } from "@/components/tunnels/link-live"
 import { MachineChoice, PortInput, type usePort } from "@/components/tunnels/machine-choice"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { useShellState } from "@/lib/use-shell-state"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 
 /** What listens on the port: a web app, or a TCP or UDP service, or one that needs both on the same port. */
 export type Service = "web" | "tcp" | "udp" | "both"

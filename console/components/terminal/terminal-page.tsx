@@ -61,7 +61,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+} from "@/components/alert-dialog"
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -70,7 +70,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -268,7 +268,7 @@ function Action({ tool }: { tool: Tool | false }) {
       <TooltipTrigger
         render={
           <Button
-            size="icon"
+            size="icon-lg"
             variant="ghost"
             aria-label={label}
             aria-pressed={pressed}
@@ -455,7 +455,7 @@ export function TerminalRoom({
                   }
                 }
               />
-              <TerminalThemeMenu size="icon" />
+              <TerminalThemeMenu />
               <Action tool={closeTool} />
               {!over && (
                 <>
@@ -551,7 +551,6 @@ export function TerminalRoom({
             {searching > 0 && !over && <TerminalSearch search={connection.search} asked={searching} onClose={closeSearch} />}
             {connection.sizedElsewhere && (
               <Button
-                size="xs"
                 variant="outline"
                 // Below the search field, which has the corner while it is open.
                 className={cn("absolute right-3 z-10 bg-popover shadow-sm", searching > 0 ? "top-14" : "top-2")}
@@ -644,7 +643,7 @@ function MoreMenu({ tools, people, close }: { tools: (Tool | false)[]; people: T
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button size="icon" variant="ghost" aria-label="More" className="-mr-2 text-muted-foreground sm:hidden" />}
+        render={<Button size="icon-lg" variant="ghost" aria-label="More" className="-mr-2 text-muted-foreground sm:hidden" />}
       >
         <DotsThreeVerticalIcon />
       </DropdownMenuTrigger>

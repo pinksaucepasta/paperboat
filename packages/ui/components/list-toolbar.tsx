@@ -13,10 +13,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+} from "@/components/alert-dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
+import { Input } from "@/components/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { FilterChip, FilterMenu, type ListFilter } from "@/components/filters"
 import { cn } from "@/lib/utils"

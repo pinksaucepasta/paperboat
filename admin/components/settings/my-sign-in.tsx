@@ -7,7 +7,7 @@ import { Panel } from "@/components/page"
 import { AuthenticatorCode } from "@/components/authenticator-code"
 import type { DialogControl } from "@/components/row-menu"
 import { SettingRow } from "@/components/section"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { post, useOperator } from "@/lib/api"
 
 const isCode = (text: string) => /^\d{6}$/.test(text.replaceAll(/\s/g, ""))

@@ -1,7 +1,7 @@
 "use client"
 
 import { CaretDownIcon } from "@phosphor-icons/react"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,7 +48,7 @@ export function DeviceTypePicker({
         disabled={disabled}
         render={
           compact ? (
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Icon" />
+            <Button type="button" variant="ghost" size="icon-lg" aria-label="Icon" />
           ) : (
             <Button id={id} type="button" variant="outline" className="w-full justify-start" aria-label="Icon" />
           )

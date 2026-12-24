@@ -16,8 +16,8 @@ import { Starting } from "@/components/tunnels/starting"
 import { MorePorts, needsConfirmation, PortLive, PrivatePort, ServiceChoice, serviceName, useFullPlan, type Service } from "@/components/tunnels/port-service"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { ErrorMessage } from "@/components/error-reference"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { whoCanOpen } from "@/components/tunnels/free-browser-gate"
 
 /** Creates the tunnel under the first free name: "homelab-3000", "homelab-3000-2" and so on. */

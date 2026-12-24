@@ -4,7 +4,7 @@ import { connection } from "next/server"
 import QRCode from "qrcode"
 import { Suspense } from "react"
 import { BrandScreen, brandPrimary } from "@/components/brand-screen"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { consoleOrigin, controlPlaneFetch } from "@/lib/server/control-plane"
 
 export const metadata: Metadata = { title: "Paperboat on your phone" }
