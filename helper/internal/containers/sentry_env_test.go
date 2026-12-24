@@ -10,9 +10,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
+// The images carry Paperboat's own DSN, so without a DSN of the owner's the containers are told to report nothing.
+var reportingOff = []string{"--env", "PAPERBOAT_SENTRY_ENABLED=false"}
+
 func TestSentryEnvironmentPassesTheDSNFilePathNeverTheDSN(t *testing.T) {
 	dir := t.TempDir()
-	if args, err := sentryEnvironment(dir, "2026.11.18.1", ""); err != nil || args != nil {
+	if args, err := sentryEnvironment(dir, "2026.11.18.1", ""); err != nil || !slices.Equal(args, reportingOff) {
 		t.Fatalf("no file: %v %v", args, err)
 	}
 	path := filepath.Join(dir, SentryDSNFile)
@@ -47,7 +50,7 @@ func TestSentryEnvironmentRefusesUnsafeFiles(t *testing.T) {
 		if err := prepare(path); err != nil {
 			t.Fatal(err)
 		}
-		if args, err := sentryEnvironment(dir, "2026.11.18.1", ""); args != nil || err == nil || !strings.Contains(err.Error(), path) {
+		if args, err := sentryEnvironment(dir, "2026.11.18.1", ""); !slices.Equal(args, reportingOff) || err == nil || !strings.Contains(err.Error(), path) {
 			t.Fatalf("%s: err=%v", name, err)
 		}
 	}
@@ -60,7 +63,7 @@ func TestSentryEnvironmentWithAnUnusableReleaseTurnsReportingOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, release := range []string{"", "has space", strings.Repeat("a", 129)} {
-		if args, err := sentryEnvironment(dir, release, ""); args != nil || err == nil {
+		if args, err := sentryEnvironment(dir, release, ""); !slices.Equal(args, reportingOff) || err == nil {
 			t.Fatalf("release %q: args=%v err=%v", release, args, err)
 		}
 	}

@@ -398,8 +398,8 @@ passed before and fails now is a regression: roll back first, investigate second
 line (rows, commit, image tag) and keep the previous image tag until the smoke run is green.
 
 **Error reporting on managed nodes.** `pbh` passes `PAPERBOAT_REPORTING_REQUIRED=1` to the relay and edge containers
-of a `global` claim (needs the new `pbh`, and applies when a container is created, so with the next image). Such a node
-without a usable DSN (see `helper/deploy/README.md`, the `sentry-dsn` file or the image's own) serves traffic and
+of a `global` claim whose host has the `sentry-dsn` file, or whose settings file says `PAPERBOAT_REPORTING_REQUIRED=1` (needs the new `pbh`, and applies when a container is created, so with the next image). Such a node
+without a usable DSN (see `helper/deploy/README.md`) serves traffic and
 heartbeats as before, but its private `/readyz` (edge `127.0.0.1:7278`, relay `127.0.0.1:7280`) answers 503 with
 `reporting_unconfigured`, and it logs `reporting_unconfigured` as an Error every 5 minutes. Launch checklist: on every
 managed node `curl -s 127.0.0.1:7278/metrics` and `curl -s 127.0.0.1:7280/metrics` show

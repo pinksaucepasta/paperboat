@@ -851,3 +851,79 @@ func TestDSNFileEnablesReportingWithImageRelease(t *testing.T) {
 		t.Fatal("oversized DSN file accepted")
 	}
 }
+
+// A report to the built-in address says nothing about whose machine it comes from; one to the owner's own address names the node.
+func TestTheBuiltInAddressGetsNothingThatNamesTheMachine(t *testing.T) {
+	originalDSN, originalRelease := DefaultDSN, DefaultRelease
+	DefaultDSN, DefaultRelease = "https://public@example.invalid/1", "paperboat-selfhost:1"
+	t.Cleanup(func() { DefaultDSN, DefaultRelease = originalDSN, originalRelease })
+	for name, value := range map[string]string{"PAPERBOAT_SENTRY_ENABLED": "", "PAPERBOAT_SENTRY_DSN_FILE": "", "PAPERBOAT_SENTRY_ENVIRONMENT": "",
+		"PAPERBOAT_SENTRY_RELEASE": "acme-1", "PAPERBOAT_SENTRY_REGION": "acme-region", "PAPERBOAT_SENTRY_INSTANCE": "slot-01",
+		"PAPERBOAT_SENTRY_NODE": "node_01234567-89ab-4def-8123-456789abcdef"} {
+		t.Setenv(name, value)
+	}
+	sent := func(nodeName string) (*sentry.Event, *sentry.Event, *sentry.Log) {
+		t.Helper()
+		r, err := NewOnNode("paperboat-selfhost", nodeName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		transport := &recordingTransport{}
+		options := r.client.Options()
+		options.Transport = transport
+		if r.client, err = sentry.NewClient(options); err != nil {
+			t.Fatal(err)
+		}
+		r.hub = sentry.NewHub(r.client, sentry.NewScope())
+		failure := errors.New("dial boat.example.test at 203.0.113.7 for owner@example.test: read /etc/paperboat/acme.pem: timeout")
+		r.CaptureFailure(context.Background(), "selfhost_command", failure)
+		r.CaptureLog(LogEvent{At: time.Now(), SourceFile: "main.go", SourceFunction: "main.run", SourceLine: 7, ErrorMessage: ErrorMessage(failure)})
+		log := options.BeforeSendLog(&sentry.Log{Attributes: map[string]attribute.Value{
+			"operation": attribute.StringValue("service_lifecycle"), "outcome": attribute.StringValue("failed"), "code": attribute.StringValue("service_failed"),
+			"error_message": attribute.StringValue(ErrorMessage(failure)), "server.address": attribute.StringValue("acme-host")}})
+		transport.mu.Lock()
+		defer transport.mu.Unlock()
+		if log == nil {
+			t.Fatal("the log was dropped")
+		}
+		var events []*sentry.Event
+		for _, event := range transport.events {
+			if event.Type == "" && len(event.Exception) > 0 {
+				events = append(events, event)
+			}
+		}
+		if len(events) != 2 {
+			t.Fatalf("%d events", len(events))
+		}
+		return events[0], events[1], log
+	}
+	number := NewInstallation()
+	event, logged, log := sent(number)
+	host, _ := os.Hostname()
+	for _, one := range []any{event, logged, log} {
+		data, err := json.Marshal(one)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, private := range []string{"example.test", "203.0.113.7", "owner", "/etc", "acme", "node_0", "error_message", host} {
+			if private != "" && bytes.Contains(data, []byte(private)) {
+				t.Errorf("%q leaves: %s", private, data)
+			}
+		}
+	}
+	for _, one := range []*sentry.Event{event, logged} {
+		if one.Environment != "self-hosted" || one.Tags["node_name"] != number || one.Tags["cause"] == "" {
+			t.Errorf("environment %q, tags %v", one.Environment, one.Tags)
+		}
+	}
+	if event, _, _ = sent("acme-host"); event.Tags["node_name"] != "" {
+		t.Errorf("a name that is no installation number leaves: %v", event.Tags)
+	}
+	t.Setenv("PAPERBOAT_SENTRY_ENABLED", "true")
+	t.Setenv("PAPERBOAT_SENTRY_DSN", "https://own@example.invalid/2")
+	event, _, _ = sent("europe-helsinki-1")
+	if event.Environment != "production" || event.Tags["node_name"] != "europe-helsinki-1" || event.Tags["error_message"] == "" || event.Release != "acme-1" {
+		t.Errorf("the owner's own tracker: environment %q, release %q, tags %v", event.Environment, event.Release, event.Tags)
+	}
+}

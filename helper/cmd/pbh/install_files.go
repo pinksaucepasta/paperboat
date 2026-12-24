@@ -145,7 +145,7 @@ func discardFreshInstall(dir string) error {
 			errs = append(errs, err)
 		}
 	}
-	for _, name := range []string{"selfhost.json", "images.json", "tls.crt", "tls.key", ".selfhost.lock", reporting.FloodStateFile} {
+	for _, name := range []string{"selfhost.json", "images.json", "tls.crt", "tls.key", ".selfhost.lock", reporting.FloodStateFile, installationFile} {
 		remove(filepath.Join(dir, name))
 	}
 	entries, err := os.ReadDir(dir)

@@ -122,6 +122,12 @@ func newOnNode(component, nodeName string) (*Reporter, error) {
 	}
 	dsn := firstNonempty(envDSN, DefaultDSN)
 	release := firstNonempty(os.Getenv("PAPERBOAT_SENTRY_RELEASE"), DefaultRelease)
+	// The built-in address is Paperboat's own, and the machine may be anybody's: such a report says what failed and where
+	// in the code, but nothing the owner wrote (their tags, an error's text), and an installation number instead of a name.
+	builtIn := envDSN == "" && strings.TrimSpace(DefaultDSN) != ""
+	if builtIn {
+		release = strings.TrimSpace(DefaultRelease)
+	}
 	if enabledText == "" && strings.TrimSpace(DefaultDSN) == "" {
 		return &Reporter{component: component, localFault: writeLocalFault}, nil
 	}
@@ -162,16 +168,30 @@ func newOnNode(component, nodeName string) (*Reporter, error) {
 	if !nodeNamePattern.MatchString(nodeName) {
 		nodeName = ""
 	}
+	if builtIn {
+		environment, region, instance, node = "self-hosted", "", "", ""
+		if !installationPattern.MatchString(nodeName) {
+			nodeName = ""
+		}
+	}
 	transport := sentry.NewHTTPTransport()
 	// Room for both allowances, so queued log events never crowd an explicit report out of the SDK's queue.
 	transport.BufferSize = maxEvents + LogEventBurst
 	transport.Timeout = flushTimeout
 	config := options(component, release, dsn, transport)
 	config.BeforeSend = func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
-		return sanitizeEnvironment(event, component, release, environment, region, instance, node, nodeName)
+		clean := sanitizeEnvironment(event, component, release, environment, region, instance, node, nodeName)
+		if clean != nil && builtIn {
+			delete(clean.Tags, "error_message")
+		}
+		return clean
 	}
 	config.BeforeSendLog = func(log *sentry.Log) *sentry.Log {
-		return sanitizeLog(log, component, release, environment, region, instance, node, nodeName)
+		clean := sanitizeLog(log, component, release, environment, region, instance, node, nodeName)
+		if clean != nil && builtIn {
+			delete(clean.Attributes, "error_message")
+		}
+		return clean
 	}
 	config.BeforeSendMetric = func(metric *sentry.Metric) *sentry.Metric {
 		return sanitizeMetric(metric, component, release, environment, region, instance, node, nodeName)
@@ -278,6 +298,20 @@ const NodeNameEnv = "PAPERBOAT_SENTRY_NODE_NAME"
 
 // nodeNamePattern is one DNS label: an operator's free-text self-hosted name is never sent.
 var nodeNamePattern = lazyre.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+var installationPattern = lazyre.New(`^installation-[0-9a-f]{16}$`)
+
+// NewInstallation is a random installation number: it tells the reports of two machines apart and means nothing else.
+func NewInstallation() string {
+	var raw [8]byte
+	if _, err := io.ReadFull(entropy, raw[:]); err != nil {
+		return ""
+	}
+	return "installation-" + hex.EncodeToString(raw[:])
+}
+
+// ValidInstallation reports whether value is an installation number.
+func ValidInstallation(value string) bool { return installationPattern.MatchString(value) }
 
 // NodeName is the optional node name from NodeNameEnv, the node_name tag of every event, log and metric; a value that
 // is not one DNS label is ignored.

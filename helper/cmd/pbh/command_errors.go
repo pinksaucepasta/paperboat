@@ -40,9 +40,11 @@ var errServed = errors.New("the new server serves every request")
 // diagnostic record on a command run by hand.
 var debug bool
 
-// takeDebug takes --debug out of a command line, wherever it stands.
-func takeDebug(args []string) (rest []string, found bool) {
-	rest = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--debug" })
+const noTelemetryFlag = "--no-telemetry"
+
+// takeFlag takes a flag every command has out of a command line, wherever it stands.
+func takeFlag(args []string, name string) (rest []string, found bool) {
+	rest = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == name })
 	return rest, len(rest) != len(args)
 }
 
@@ -95,6 +97,9 @@ func elevated(ctx context.Context, args []string, out io.Writer) error {
 	command := append([]string{binary}, args...)
 	if debug {
 		command = append(command, "--debug")
+	}
+	if noTelemetry {
+		command = append(command, noTelemetryFlag)
 	}
 	cmd := exec.CommandContext(ctx, "sudo", command...)
 	cmd.Stdin = os.Stdin
