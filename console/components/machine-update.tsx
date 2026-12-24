@@ -5,7 +5,7 @@ import { ArrowCircleUpIcon, WarningCircleIcon, CircleNotchIcon } from "@phosphor
 import { useState } from "react"
 import { updateView } from "@/lib/machine-update"
 import { approveUpdate, useWorkspace, type Machine } from "@/lib/api"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import {
   Dialog,
   DialogClose,
@@ -14,7 +14,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog"
+} from "@/components/dialog"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"

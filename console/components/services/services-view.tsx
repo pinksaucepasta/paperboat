@@ -49,9 +49,9 @@ import { serviceTypes, typeLabels, type ServiceType } from "@/components/service
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Sheet, SheetContent } from "@/components/ui/sheet"
+import { Sheet, SheetContent } from "@/components/sheet"
 import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 /**

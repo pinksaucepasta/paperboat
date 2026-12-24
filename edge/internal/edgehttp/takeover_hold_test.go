@@ -325,24 +325,41 @@ func TestSharedTLSAttachedCarrierWaitsForUnpublishedDecision(t *testing.T) {
 	}
 }
 
-// A peer forwarding a visitor of a name whose carrier is attached here is not refused because the server's answer
-// timed out: dispatch waits for it. Before, Admit refused and the forwarding edge answered 503 (12-03 anvit 17:36Z).
-func TestSharedTLSAdmitTakesAttachedCarrierAfterAuthorityTimeout(t *testing.T) {
-	match, _ := browserTestMatch()
-	raw, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+// slowAuthority does not answer a question asked again before the asker gives up.
+type slowAuthority struct{ noDecisions }
+
+func (slowAuthority) RefreshForHost(ctx context.Context, _ string) ([]connectorprotocol.IngressDecision, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// A peer forwards a visitor of a name whose route is here without a decision. The server is asked once more: a decision
+// or no answer in time takes the visitor (12-03 anvit 17:36Z: a timed-out answer gave the visitor a 503), an answer
+// without a decision refuses, so the peer tries the next holder instead of leaving the visitor waiting here.
+func TestSharedTLSAdmitAsksOnceForARouteWithoutDecision(t *testing.T) {
+	const host = "app.tunnels.example.test"
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return true }, "", func(string) bool { return false }, nil)
-	defer shared.Close()
-	if err := shared.Admit(match.Host); err != nil {
-		t.Fatalf("Admit of an attached carrier whose decision is not listed yet: %v, want taken", err)
+	never := &lateDecisionAuthority{host: host, after: 1 << 30}
+	for name, test := range map[string]struct {
+		authority PublicTCPAuthority
+		attached  bool
+		taken     bool
+	}{
+		"the answer has the decision": {refreshOnlyAuthority{server: &lateDecisionAuthority{host: host}}, true, true},
+		"the answer comes too late":   {slowAuthority{}, true, true},
+		"the answer has no decision":  {refreshOnlyAuthority{server: never}, true, false},
+		"no route here":               {refreshOnlyAuthority{server: &lateDecisionAuthority{host: host}}, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := prepareSharedTLSListener(nil, test.authority, registry, func(string) bool { return test.attached }, "", func(string) bool { return false }, nil)
+			defer l.cancel()
+			if err := l.Admit(host); (err == nil) != test.taken {
+				t.Fatalf("Admit = %v, want taken %v", err, test.taken)
+			}
+		})
 	}
-	unattached := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", func(string) bool { return false }, nil)
-	defer unattached.Close()
-	if err := unattached.Admit(match.Host); err == nil {
-		t.Fatal("Admit took a name with no carrier and no decision")
+	if asked := never.snapshots.Load(); asked != 1 {
+		t.Fatalf("a refused visitor cost %d questions to the server, want 1", asked)
 	}
 }

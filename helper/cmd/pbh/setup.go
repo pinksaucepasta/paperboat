@@ -390,7 +390,10 @@ func keepDNS(file *settings.File, company string, fields map[string]string) erro
 
 func shownDNS(file *settings.File) string {
 	company, _ := dnsrecords.Lookup(file.Get(installation.DNSProvider))
-	return company.Label + ", records made by pbh"
+	if on, err := strconv.ParseBool(file.Get("PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS")); err == nil && !on {
+		return company.Label + ", records made by you"
+	}
+	return company.Label + ", records made by Paperboat"
 }
 
 // partChoices are the parts "Let me choose" asks for; the server is what is being set up.

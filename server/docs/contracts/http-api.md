@@ -295,7 +295,6 @@ assignment, approval, and runtime API bodies remain JSON.
 - `POST /v1/github/oauth/start`
 - `POST /v1/github/oauth/callback`
 - `DELETE /v1/github/accounts/{account_id}`
-- `POST /v1/github/config-repositories/provision`
 
 A person connects several GitHub accounts, each known by GitHub's number for it (a login can be renamed). Connecting the
 same account again renews it. A config repository keeps the account it was connected through and is always used with that
@@ -782,15 +781,6 @@ an explicitly empty value selects the empty value exactly. Invalid, unsupported,
 repeated query parameters are rejected. Exhausted path pages preserve the resource and
 its totals. Every group and path is reachable by continuation; the response has no
 truncation flag.
-
-`POST /v1/config-sync/environments/{environment_id}/conflicts/{conflict_revision}/connection`
-authorizes an exact current conflict for a native CLI client. The request includes
-`assignment_version`, `path`, `expected_remote_revision`, the authenticated
-`cli_client_session_id`, and an owned `source_machine_id`. The response is a signed direct
-descriptor with `config:compare`. The grant binds assignment, version, path, conflict
-revision, remote revision, machine installation, and exact CLI client identity. No
-terminal is created. The endpoint never returns or persists private file payloads; the
-host sends the comparison through the native encrypted transport.
 
 `GET /v1/environment/layers` discovers the account's ENV-capable registered machines that
 need a host layer for the selected workspace. It returns `{items:[{recipient_account,

@@ -8,7 +8,7 @@ import { hostOf, isWebAddress } from "@/lib/tunnels"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { Detail } from "@/components/detail"
 import { SectionHeading } from "@/components/section"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /*

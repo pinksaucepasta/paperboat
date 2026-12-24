@@ -532,7 +532,6 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/e2ee/root", peerRead(e2eeRootGet(opts.PeerIdentity)))
 				mux.Handle("GET /v1/peer-keys", peerRead(transportKeysGet(opts.PeerIdentity)))
 				mux.Handle("GET /v1/e2ee/pending-endpoints", peerRead(pendingEndpoints(opts.PeerIdentity)))
-				mux.Handle("POST /v1/e2ee/endpoint-requests", peerWrite(cliEndpointRequest(opts.PeerIdentity)))
 				mux.Handle("POST /v1/e2ee/bootstrap", peerWrite(e2eeBootstrap(opts.PeerIdentity)))
 				mux.Handle("GET /v1/endpoints/{endpoint_id}/certificates/{generation}", peerRead(endpointCertificateGet(opts.PeerIdentity)))
 				mux.Handle("PUT /v1/endpoints/{endpoint_id}/certificates/{generation}", peerWrite(endpointCertificateRegister(opts.PeerIdentity)))
@@ -659,7 +658,6 @@ func NewRouter(opts Options) http.Handler {
 			}
 			userMachineAuth := func(scope string, next http.Handler) http.Handler { return userMachineAuthAny([]string{scope}, next) }
 			mux.HandleFunc("POST /v1/machines/pairings", userMachinePairings(opts.Machines))
-			mux.HandleFunc("POST /v1/machines/pairings/reset", userMachinePairingReset(opts.Machines))
 			mux.HandleFunc("POST /v1/machines/pairings/owner", userMachinePairingOwner(opts.Machines, opts.MintKeys))
 			if opts.DeviceAuth != nil {
 				if opts.NativePrivateAccess != nil {
@@ -1079,9 +1077,6 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("GET /v1/config-sync/environments/{environment_id}/status", accountRead(configSyncEnvironmentStatus(opts.ConfigStatuses)))
 	}
 	if opts.ConfigConflicts != nil {
-		if opts.Machines != nil {
-			mux.Handle("POST /v1/config-sync/environments/{environment_id}/conflicts/{conflict_revision}/connection", userAuth("machines:connect", requireCSRF(opts.Auth, configCompareConnection(opts.ConfigConflicts, opts.Machines))))
-		}
 		mux.Handle("POST /v1/config-sync/environments/{environment_id}/conflict-resolutions", userAuth("machines:connect", requireCSRF(opts.Auth, configConflictRequest(opts.ConfigConflicts))))
 		mux.Handle("POST /v1/config-sync/environments/{environment_id}/force", userAuth("machines:connect", requireCSRF(opts.Auth, configForceRequest(opts.ConfigConflicts))))
 	}
@@ -1129,7 +1124,6 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("POST /v1/github/oauth/start", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubOAuthStart(opts.Auth, opts.GitHub))))
 		mux.Handle("GET /v1/github/oauth/callback", githubOAuthBrowserCallback(opts.GitHub))
 		mux.Handle("POST /v1/github/oauth/callback", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubOAuthCallback(opts.Auth, opts.GitHub))))
-		mux.Handle("POST /v1/github/config-repositories/provision", requireAuth(opts.Auth, requireCSRF(opts.Auth, githubProvisionConfigRepo(opts.GitHub))))
 	}
 }
 

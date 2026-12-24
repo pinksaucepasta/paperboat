@@ -322,3 +322,66 @@ func TestAnInstallLineOnANodeKeepsWhoItIsFor(t *testing.T) {
 		t.Errorf("a workspace's node is one for everyone now: %v", err)
 	}
 }
+
+// The names of the nodes for everyone are theirs: a workspace's node can neither take one nor keep a node from its own.
+func TestAWorkspacesNodeTakesNoNameOfANodeForEveryone(t *testing.T) {
+	f := newEnrollFixture(t)
+	operator, region := f.operator(), f.globalRegion()
+	f.region("Europe", "eu")
+	f.service.Names = &NodeNames{DB: f.service.database, Domain: "nodes.example.test", Publisher: &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}}}
+	f.service.PortProbeDial = func(context.Context, string, string) (net.Conn, error) { return nil, syscall.ECONNREFUSED }
+	_, line, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, region+"-1", "Rack 1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := f.service.JoinTarget(t.Context(), line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := newServer(t, "eu")
+	address := own.host
+	_, token := f.token("eu-1")
+	for _, host := range []string{target.Node.EndpointHost, strings.ToUpper(target.Node.EndpointHost)} {
+		own.host = host
+		wantJoinError(t, f.join(own, token), "join_refused")
+	}
+	if f.installationCount(own) != 0 {
+		t.Fatal("it was stored")
+	}
+	own.host = address
+	if err = f.join(own, token); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host=$2 WHERE id IN (SELECT node_id FROM paperboat.selfhost_installations WHERE scope_id=$1)`, f.owner, target.Node.EndpointHost)
+	node := newServer(t, region)
+	node.host = target.Node.EndpointHost
+	if err = f.join(node, line); err != nil {
+		t.Fatalf("a workspace's node keeps it out: %v", err)
+	}
+}
+
+// Without DNS names a node for everyone is known by its address: only the one it answers at, and only one node has it.
+func TestANodeForEveryoneHasItsOwnAddress(t *testing.T) {
+	f := newEnrollFixture(t)
+	operator, region := f.operator(), f.globalRegion()
+	line := func(id string) string {
+		_, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, id, "Rack", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	first, second := newServer(t, region), newServer(t, region)
+	token := line(region + "-1")
+	first.host = "93.184.216.37"
+	if err := f.join(first, token); err == nil || !strings.Contains(err.Error(), "installed for something else") || f.installationCount(first) != 0 {
+		t.Fatalf("under another node's address: %v", err)
+	}
+	first.host = ""
+	if err := f.join(first, token); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.join(second, line(region+"-2")); !errors.Is(err, errAddressTaken) || f.installationCount(second) != 0 {
+		t.Fatalf("two nodes at one address: %v", err)
+	}
+}

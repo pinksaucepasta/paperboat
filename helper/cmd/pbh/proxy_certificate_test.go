@@ -48,7 +48,7 @@ func TestTheServiceAsksForTheProxysCertificate(t *testing.T) {
 	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: server.URL, ControlCA: ca}, "pbm_1", "a", "203.0.113.7", "1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
+	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, OverDNS: true,
 		Images: containers.ServerImages{Server: "example.test/server:1", Proxy: "caddy:2"}}); err != nil {
 		t.Fatal(err)
 	}

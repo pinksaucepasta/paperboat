@@ -8,7 +8,7 @@ import (
 )
 
 func validBinding(now time.Time) Binding {
-	return Binding{Schema: SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:22", ExpiresAt: now.Add(time.Minute)}
+	return Binding{Schema: SchemaV1, ResourceKind: "machine_service", ResourceID: "machine", ResourceGeneration: 1, RouteID: "tcp:5432", RouteGeneration: 2, TargetGeneration: 3, OwnerEndpointID: "machine", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: now.Add(time.Minute), InstallationGeneration: 1, BootID: "boot", PolicyGeneration: 2, AnnouncementGeneration: 3, UserID: "user", CLIClientSessionID: "cli", AccessSessionID: "access"}
 }
 
 func TestBindingRequiresExactCurrentLoopbackTarget(t *testing.T) {
@@ -20,8 +20,8 @@ func TestBindingRequiresExactCurrentLoopbackTarget(t *testing.T) {
 		"target generation":     func(v *Binding) { v.TargetGeneration = 0 },
 		"owner":                 func(v *Binding) { v.OwnerEndpointID = "" },
 		"protocol substitution": func(v *Binding) { v.Protocol = "http" },
-		"network target":        func(v *Binding) { v.TargetAddress = "192.0.2.1:22" },
-		"hostname target":       func(v *Binding) { v.TargetAddress = "localhost:22" },
+		"network target":        func(v *Binding) { v.TargetAddress = "192.0.2.1:5432" },
+		"hostname target":       func(v *Binding) { v.TargetAddress = "localhost:5432" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			value := validBinding(now)
@@ -55,7 +55,7 @@ func TestBindingExpiryGatesAdmissionButNotAdmittedShape(t *testing.T) {
 	if err := binding.ValidateShape(); err != nil {
 		t.Fatal("expiry invalidated admitted target shape", err)
 	}
-	binding.TargetAddress = "192.0.2.1:22"
+	binding.TargetAddress = "192.0.2.1:5432"
 	if err := binding.ValidateShape(); !errors.Is(err, ErrInvalid) {
 		t.Fatal("admitted shape permitted target substitution", err)
 	}
@@ -76,7 +76,7 @@ func TestDecodeIsStrictAndBounded(t *testing.T) {
 
 func TestMachineServiceBindingRequiresActorAndGenerationFences(t *testing.T) {
 	now := time.Now()
-	binding := Binding{Schema: SchemaV1, ResourceKind: "machine_service", ResourceID: "machine", ResourceGeneration: 1, RouteID: "tcp:5432", RouteGeneration: 2, TargetGeneration: 3, OwnerEndpointID: "machine", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: now.Add(time.Minute), InstallationGeneration: 1, BootID: "boot", PolicyGeneration: 2, AnnouncementGeneration: 3, UserID: "user", CLIClientSessionID: "cli", AccessSessionID: "access"}
+	binding := validBinding(now)
 	if err := binding.Validate(now); err != nil {
 		t.Fatal(err)
 	}

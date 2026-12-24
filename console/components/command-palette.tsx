@@ -59,7 +59,7 @@ import type { PublishDraft } from "@/components/services/publish-dialog"
 import { useSignOut } from "@/components/sign-out"
 import { canHostTerminal, openNewTerminal } from "@/components/terminal/new-terminal"
 import { Time } from "@/components/time"
-import { Command, CommandGroup, CommandInput, CommandItem } from "@/components/ui/command"
+import { Command, CommandGroup, CommandInput, CommandItem } from "@/components/command"
 
 // The windows the actions open are loaded with the first use of one, not with every page. `ssr: false` gives each its own
 // loading boundary: without one the whole page is hidden while it loads, and hiding resets it (ResetWhenHidden).

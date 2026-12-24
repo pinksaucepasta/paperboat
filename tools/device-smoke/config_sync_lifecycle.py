@@ -309,7 +309,7 @@ class Fixture:
 def api_token_request(path, method='GET'):
     if DEVICE:  # DPAPI files, and no config.json until a setting changes
         from bugreport_lifecycle import access_token
-        token, server = access_token(), pb_json('config', 'show')['server_url']
+        token, server = access_token(), pb_json('config', 'show')['server']
     else:
         import cli_credential
         token, server = cli_credential.access_token(), cli_credential.server_url()

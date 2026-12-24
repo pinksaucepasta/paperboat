@@ -80,7 +80,12 @@ func (j *Joiner) Add(ctx context.Context, address, code string) error {
 
 // AddHere has the server add this machine, which is its node already, to the workspace of the install line. The node's runtime credential
 // goes only to the server the machine belongs to.
-func (j *Joiner) AddHere(ctx context.Context, dir string) error {
+func (j *Joiner) AddHere(ctx context.Context, dir string) error { return j.here(ctx, dir, false) }
+
+// CheckHere asks whether AddHere would be refused; nothing changes.
+func (j *Joiner) CheckHere(ctx context.Context, dir string) error { return j.here(ctx, dir, true) }
+
+func (j *Joiner) here(ctx context.Context, dir string, check bool) error {
 	node, err := OpenUpdateNode(dir)
 	if err != nil {
 		return err
@@ -88,7 +93,7 @@ func (j *Joiner) AddHere(ctx context.Context, dir string) error {
 	if server, err := ServerAddress(node.ControlURL()); err != nil || server != j.url {
 		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install line is of another one. Run `sudo pbh uninstall --remove-data`, then the install line again."}
 	}
-	payload, err := json.Marshal(map[string]string{"token": j.token})
+	payload, err := json.Marshal(map[string]any{"token": j.token, "check": check})
 	if err != nil {
 		return err
 	}

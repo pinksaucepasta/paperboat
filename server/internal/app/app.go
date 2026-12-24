@@ -321,7 +321,6 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure Team Inbox: %w", err)
 	}
-	teamInboxService.ConfigureEncryptionKey(opts.Config.Secrets.EncryptionKey)
 	teamInboxService.ConfigureVaultIssuer(config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	userMachineService.ConfigureTeamInbox(teamInboxService)
 	mailService := &transactionalmail.Service{DB: store, From: opts.Config.Mail.From}

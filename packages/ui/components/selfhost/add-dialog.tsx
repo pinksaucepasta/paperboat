@@ -11,8 +11,8 @@ import { PanelSection } from "@/components/panel-section"
 import { ServerLabelFields } from "@/components/selfhost/server-panel"
 import { PortTable, ServerPortsSection } from "@/components/selfhost/server-ports"
 import { ServerRuns } from "@/components/selfhost/server-runs"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** The dialog scrolls; its buttons stay at the bottom edge. */

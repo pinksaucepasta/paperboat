@@ -112,7 +112,6 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/machines":                                                        {"machines", "", "machines", "", false},
 	"GET /v1/admin/machines/{machine_id}":                                           {"machines", "machine_id", "", "customer_record.opened", false},
 	"GET /v1/admin/audit":                                                           {"admin", "", "audit-search", "", false},
-	"GET /v1/admin/analytics/status":                                                {"admin", "", "analytics", "", false},
 	"GET /v1/admin/analytics/site":                                                  {"admin", "", "analytics", "", false},
 	"GET /v1/admin/analytics/console":                                               {"admin", "", "analytics", "", false},
 	"GET /v1/admin/teams":                                                           {"support", "", "teams", "", false},

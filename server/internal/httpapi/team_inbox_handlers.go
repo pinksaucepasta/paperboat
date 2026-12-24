@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 )
 
@@ -19,8 +18,6 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusBadRequest, "invalid_team_inbox_request", "The Team Inbox request is invalid.")
 	case errors.Is(err, auth.ErrOutsideTokenScope):
 		writeError(w, r, http.StatusForbidden, "outside_token_scope", "The API token does not allow this file transfer.")
-	case errors.Is(err, secrets.ErrAddressChanged):
-		writeError(w, r, http.StatusBadRequest, "secret_required", "Enter the password or secret again: the stored one is only used at the address it was saved for.")
 	case errors.Is(err, teaminbox.ErrForbidden):
 		writeError(w, r, http.StatusForbidden, "team_inbox_forbidden", "The file grant does not authorize this transfer.")
 	case errors.Is(err, teaminbox.ErrNotFound):
@@ -49,53 +46,6 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, read, write func(http.Handler) http.Handler) {
 	registerStoredSenderRoutes(mux, service, read, write)
 	principal := func(w http.ResponseWriter, r *http.Request) (string, bool) { return vaultScopePrincipal(w, r) }
-	mux.Handle("GET /v1/teams/{team_id}/receipt-smtp", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		account, ok := principal(w, r)
-		if !ok {
-			return
-		}
-		out, err := service.TeamSMTP(r.Context(), account, r.PathValue("team_id"))
-		if err != nil {
-			teamInboxError(w, r, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
-	})))
-	mux.Handle("PUT /v1/teams/{team_id}/receipt-smtp", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		account, ok := principal(w, r)
-		if !ok {
-			return
-		}
-		limitEnvironmentJSON(w, r, 8192)
-		var in teaminbox.SMTPConfig
-		if !decodeStrictJSON(w, r, &in) {
-			return
-		}
-		out, err := service.SetTeamSMTP(r.Context(), account, r.PathValue("team_id"), in, in.Generation)
-		if err != nil {
-			teamInboxError(w, r, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
-	})))
-	mux.Handle("DELETE /v1/teams/{team_id}/receipt-smtp", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		account, ok := principal(w, r)
-		if !ok {
-			return
-		}
-		limitEnvironmentJSON(w, r, 1024)
-		var in struct {
-			ExpectedGeneration uint64 `json:"expected_generation"`
-		}
-		if !decodeStrictJSON(w, r, &in) {
-			return
-		}
-		if err := service.DeleteTeamSMTP(r.Context(), account, r.PathValue("team_id"), in.ExpectedGeneration); err != nil {
-			teamInboxError(w, r, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})))
 	mux.Handle("GET /v1/team-inbox/policy", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
 		if !ok {

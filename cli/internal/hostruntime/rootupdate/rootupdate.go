@@ -164,6 +164,8 @@ type Deps struct {
 	// Paused reports that the host child is down on purpose (an admin stop, hold or reset; P2 wires its hold marker).
 	// While it is, the stability window stands still instead of counting a not-ready host child as a failure.
 	Paused func() bool
+	// HostFailure says how the host child last ended by itself, "" when it did not; a rollback's reason names it.
+	HostFailure func() string
 	// Supported overrides the root / release-source check (tests).
 	Supported func() error
 }
@@ -973,6 +975,11 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 			u.deps.Log.Warn("pending update start count not reset", "error", err)
 		}
 		return ctx.Err()
+	}
+	if u.deps.HostFailure != nil {
+		if failure := u.deps.HostFailure(); failure != "" {
+			reason += "; " + failure
+		}
 	}
 	// A lost sign-in alone still rolls back, but never marks the release bad: an account change would block it for good.
 	return u.rollback(ctx, binary, *pending, reason, !signedOut)

@@ -351,17 +351,21 @@ Future<List<String>> screensFlow(
     await shot('03b-sign-in-server-link');
   });
 
-  // Wake: checking, on, not woken, and with the sharing machine offline.
-  for (final (name, state, online) in const [
-    ('36d-wake-checking', 'waiting', true),
-    ('36e-wake-on', 'on', true),
-    ('36f-wake-did-not', 'no_answer', true),
-    ('36g-wake-offline', '', false),
+  // A device's details in each state of Wake, once on a small phone, and the list with the machine offline.
+  const card = '3c:5a:b4:12:9f:01';
+  for (final (name, state, mac, named, online, open, width) in const [
+    ('36d-services-device', '', card, true, true, true, null),
+    ('36e-wake-checking', 'waiting', card, true, true, true, null),
+    ('36f-wake-did-not', 'no_answer', card, true, true, true, null),
+    ('36h-wake-unknown-card', '', '', true, true, true, null),
+    ('36i-wake-only', '', card, false, true, true, null),
+    ('36j-wake-360', '', card, true, true, true, 360.0),
+    ('36g-services-offline', '', card, true, false, false, null),
   ]) {
     await step(() async {
       core = home()
         ..wake = {
-          's1': WakeStatus(mac: '3c:5a:b4:12:9f:01', state: state),
+          's1': WakeStatus(mac: mac, state: state),
           's2': const WakeStatus(),
         }
         ..onMachines = () async => MachineList([
@@ -378,21 +382,37 @@ Future<List<String>> screensFlow(
                 'name': 'desk-pc',
                 'kind': 'host',
                 'target': '192.168.1.30',
-                'ports': '22',
+                'ports': '22,3389',
+                if (named) 'host': 'desk-pc.nas.example.test',
+                'localAddress': '127.100.128.7',
+                'address': '100.127.128.7',
               },
               {
                 'id': 's2',
                 'name': 'printer',
                 'kind': 'host',
                 'target': '192.168.1.20',
+                'ports': '80',
               },
             ],
           }),
         ], localDomain: 'example.test');
+      final phone = tester.view.physicalSize;
+      if (width != null) {
+        tester.view.physicalSize =
+            Size(width, 800) * tester.view.devicePixelRatio;
+      }
       await boot(core);
       await tap(machineNamed('nas'));
       await tap(find.textContaining('Services').first);
+      if (open) {
+        await tap(find.text('desk-pc'));
+        // The sheet drags up, then scrolls to its actions, as a thumb does.
+        await tester.drag(find.text('Name'), const Offset(0, -900));
+        await settle();
+      }
       await shot(name);
+      tester.view.physicalSize = phone;
     });
   }
 

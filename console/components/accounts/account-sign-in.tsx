@@ -19,8 +19,8 @@ import { LoadError } from "@/components/load-error"
 import { RecoveryCodes } from "@/components/recovery-codes"
 import { Section, SettingRow } from "@/components/section"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 
 type Open = "password" | "setup" | "off" | "codes" | { disconnect: { id: string; name: string } }

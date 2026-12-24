@@ -9,7 +9,8 @@ and a user that can use `sudo`. Docker Engine is installed for you when it is mi
 
 **A domain**, or a part of one such as `boat.example.com`, with its DNS at a company Paperboat knows (setup lists
 them), and an API key from that company. The key is required: Paperboat makes every DNS record itself, and you never
-make one by hand. It uses `api.`, `app.`, `admin.`, `files.`, `*.tunnel.` and `*.runtime.` below your domain.
+make one by hand. It uses `api.`, `app.`, `admin.`, `files.`, `*.tunnel.` and `*.runtime.` below your domain, and a
+name for each node and region. It never touches a record it did not make.
 
 **Open ports** in your provider's firewall, for a machine that runs everything:
 
@@ -97,6 +98,9 @@ A web proxy goes in `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBO
 ## Updates
 
 Press **Update** on the **Updates** page of the admin panel, or run this on the server:
+
+Setup ends with a link into the admin panel at `admin.<your domain>`. It works once, for one hour, and makes the first
+admin. For a new one, or later to let a locked-out admin back in:
 
 ```sh
 sudo pbh update
