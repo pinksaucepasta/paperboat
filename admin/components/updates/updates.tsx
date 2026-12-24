@@ -11,7 +11,7 @@ import { Facts, Page, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
 import { StatusDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, post, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
@@ -228,10 +228,10 @@ function SettingsDialog({ settings, ...control }: { settings: Settings } & Dialo
           {order.map((region, index) => (
             <span key={region} className="flex items-center gap-2 border-b border-divider py-1">
               <span className="min-w-0 flex-1 truncate">{region}</span>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${region} earlier`} disabled={index === 0} onClick={() => move(index, index - 1)}>
+              <Button type="button" variant="ghost" size="icon-lg" aria-label={`Move ${region} earlier`} disabled={index === 0} onClick={() => move(index, index - 1)}>
                 <ArrowUpIcon />
               </Button>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${region} later`} disabled={index === order.length - 1} onClick={() => move(index, index + 1)}>
+              <Button type="button" variant="ghost" size="icon-lg" aria-label={`Move ${region} later`} disabled={index === order.length - 1} onClick={() => move(index, index + 1)}>
                 <ArrowDownIcon />
               </Button>
             </span>

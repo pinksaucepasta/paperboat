@@ -3,6 +3,9 @@ import { defineConfig, globalIgnores } from "eslint/config"
 import nextVitals from "eslint-config-next/core-web-vitals"
 import nextTs from "eslint-config-next/typescript"
 
+// shadcn's files in components/ui are never edited; what we add is in the wrapper of the same name, and only it imports them.
+const wrapped = ["alert-dialog", "button", "command", "context-menu", "dialog", "input", "input-group", "resizable", "sheet", "toggle-group"]
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -41,10 +44,15 @@ const eslintConfig = defineConfig([
               importNames: ["formatDate", "formatDateStable", "formatDateTime", "formatExact", "formatStable"],
               message: "Use useTimeFormat() so the first render is the same on the server and in the browser.",
             },
+            ...wrapped.map((name) => ({ name: `@/components/ui/${name}`, message: `Import from @/components/${name}.` })),
           ],
         },
       ],
     },
+  },
+  {
+    files: ["components/ui/**", ...wrapped.map((name) => `components/${name}.tsx`)],
+    rules: { "no-restricted-imports": "off" },
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([

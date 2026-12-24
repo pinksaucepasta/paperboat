@@ -4,7 +4,7 @@ import { PaletteIcon } from "@phosphor-icons/react"
 import { automaticTheme, resolveTerminalTheme, terminalThemes, type TerminalTheme } from "@/lib/terminal/themes"
 import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
 import { errorToast } from "@/components/error-reference"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -99,7 +99,7 @@ export function TerminalThemeChoices() {
 export const themeMenuClass = "flex max-h-[min(32rem,var(--available-height))] w-60 flex-col overflow-hidden"
 
 /** A terminal's theme menu, behind its button. */
-export function TerminalThemeMenu({ size = "icon-sm" }: { size?: "icon-sm" | "icon" }) {
+export function TerminalThemeMenu() {
   return (
     <DropdownMenu>
       <Tooltip>
@@ -108,7 +108,7 @@ export function TerminalThemeMenu({ size = "icon-sm" }: { size?: "icon-sm" | "ic
             <DropdownMenuTrigger
               render={
                 <Button
-                  size={size}
+                  size="icon-lg"
                   variant="ghost"
                   aria-label="Theme"
                   className="text-muted-foreground hover:text-foreground"

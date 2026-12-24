@@ -8,9 +8,9 @@ import { grantPermissions, memberNames, setResourceGrant, teamQuery, type Team }
 import { NativeSelect } from "@/components/native-select"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { ErrorMessage } from "@/components/error-reference"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -41,7 +41,7 @@ export function ResourceAccess({ id, team }: { id: string; team: string }) {
             <span className="truncate">{name(account)}</span>
             <span className="truncate text-muted-foreground">{permissions.map(label).join(", ")}</span>
           </div>
-          <Button variant="outline" size="sm" onClick={() => setRevoking(account)}>
+          <Button variant="outline" onClick={() => setRevoking(account)}>
             Revoke
           </Button>
         </div>

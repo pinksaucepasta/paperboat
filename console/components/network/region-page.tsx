@@ -17,9 +17,9 @@ import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Sheet, SheetContent } from "@/components/ui/sheet"
+import { Sheet, SheetContent } from "@/components/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PageMain, PageTitle } from "@/components/page-main"
 
@@ -70,7 +70,7 @@ export function RegionPage({ id }: { id?: string }) {
               {region && manage && (
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon-lg"
                   aria-label="Rename region"
                   className="text-muted-foreground hover:text-foreground"
                   onClick={() => setDialog("rename")}

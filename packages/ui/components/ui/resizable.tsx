@@ -46,5 +46,4 @@ function ResizableHandle({
   )
 }
 
-export { useGroupRef } from "react-resizable-panels"
 export { ResizableHandle, ResizablePanel, ResizablePanelGroup }

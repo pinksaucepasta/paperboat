@@ -3,7 +3,7 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { Suspense } from "react"
 import { BrandScreen, brandPrimary } from "@/components/brand-screen"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { isSupportReference } from "@/lib/error-reference"
 import { controlPlaneFetch, sessionCookieNames } from "@/lib/server/control-plane"
 

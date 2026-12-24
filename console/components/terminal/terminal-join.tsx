@@ -7,9 +7,9 @@ import { useEffect, useState } from "react"
 import { ApiError, type Me } from "@/lib/api"
 import { browserSessionQuery, guestApi, terminalRefreshMs, type BrowserSession } from "@/lib/terminal/queries"
 import { Frame, TerminalRoom, TopBar } from "@/components/terminal/terminal-page"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 
 /**

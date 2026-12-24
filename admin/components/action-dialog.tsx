@@ -5,8 +5,8 @@ import { useState } from "react"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextField } from "@/components/fields"
 import { OneTimeSecret, type Secret } from "@/components/one-time-secret"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { ApiError, useApiQuery, type ActionHeaders, type Data } from "@/lib/api"
 
 type Props<R> = {

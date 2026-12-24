@@ -61,12 +61,12 @@ func TestE2EServe(t *testing.T) {
 	cfg.Database = config.Database{Driver: "postgres", DSN: dsn}
 	cfg.HTTP.Address, cfg.HTTP.PublicBaseURL, cfg.HTTP.BrowserLoginOrigin = internal, base, base
 	cfg.HTTP.TrustedProxyCIDRs = []string{"127.0.0.1/32"} // the TLS front: clients keep their own address, as in production
-	cfg.HTTP.AllowedOrigins = []string{base}              // the console, as production: browser tickets are refused elsewhere
+	cfg.HTTP.AdminOrigin = base
+	cfg.HTTP.AllowedOrigins = []string{base} // the console, as production: browser tickets are refused elsewhere
 	cfg.ReleaseBaseURL = base
 	cfg.ReleaseDirectory = os.Getenv("PAPERBOAT_E2E_RELEASE_DIR") // the upgrade matrix's P3 channel (release/tuf)
 	// Own accounts: the admin panel's address, and the keys that seal a second factor, the same on every start.
 	if coreEdition {
-		cfg.HTTP.AdminOrigin = e2eAdminOrigin
 		cfg.Secrets.EncryptionKey, cfg.Secrets.SessionKeys = "e2e-core-encryption-key", []string{"e2e-core-session-key"}
 	}
 	// One mint key across processes, as production keeps it: the multi stage's instances and TestE2ECore's restart

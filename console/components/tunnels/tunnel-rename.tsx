@@ -3,10 +3,10 @@
 import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { patchTunnel, type Tunnel } from "@/lib/tunnels"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 import { PageTitle } from "@/components/page-main"
@@ -59,7 +59,7 @@ export function TunnelTitle({ tunnel }: { tunnel: Tunnel }) {
       <PageTitle>{tunnel.name}</PageTitle>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-lg"
         aria-label="Rename"
         onClick={() => setEditing(true)}
         className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100"
@@ -93,13 +93,13 @@ function TitleEditor({ tunnel, onDone }: { tunnel: Tunnel; onDone: () => void })
           autoComplete="off"
           spellCheck={false}
         />
-        <Button type="submit" variant="ghost" size="icon-sm" aria-label="Save" disabled={edit.save.isPending}>
+        <Button type="submit" variant="ghost" size="icon-lg" aria-label="Save" disabled={edit.save.isPending}>
           {edit.save.isPending ? <CircleNotchIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
         </Button>
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon-lg"
           aria-label="Cancel"
           onClick={onDone}
           disabled={edit.save.isPending}

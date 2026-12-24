@@ -3,7 +3,7 @@
 import { InfoIcon, WarningIcon, WarningOctagonIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { useApiQuery } from "@/lib/api"
 import { announcementsQuery, dismissBanner, type AnnouncementBanner as Banner } from "@/lib/announcements"
 
@@ -41,7 +41,7 @@ export function BannerRibbon({ banner, onDismiss }: { banner: Pick<Banner, "titl
         )}
       </p>
       {banner.dismissible && onDismiss && (
-        <Button variant="ghost" size="icon" className="-my-1 -mr-2" aria-label="Dismiss announcement" onClick={onDismiss}>
+        <Button variant="ghost" size="icon-lg" className="-my-1 -mr-2" aria-label="Dismiss announcement" onClick={onDismiss}>
           <XIcon />
         </Button>
       )}

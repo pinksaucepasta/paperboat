@@ -9,7 +9,7 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Section } from "@/components/section"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 
@@ -97,13 +97,12 @@ export function GitHubConnection() {
               </span>
             </div>
             {state.broken && (
-              <Button size="sm" disabled={leaving} onClick={() => connect.mutate(account.id)}>
+              <Button disabled={leaving} onClick={() => connect.mutate(account.id)}>
                 {leaving && connect.variables === account.id ? "Opening GitHub…" : state.fix}
               </Button>
             )}
             <Button
               variant="outline"
-              size="sm"
               disabled={leaving}
               aria-label={`Disconnect ${account.login}`}
               onClick={() => setDisconnecting(account)}

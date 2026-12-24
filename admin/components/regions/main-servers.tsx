@@ -9,7 +9,7 @@ import { Panel } from "@/components/page"
 import { AddMainServerDialog } from "@/components/regions/add-server"
 import type { RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { operatorAction, useCan, type Schemas } from "@/lib/api"
 import { useAllPages } from "@/lib/paging"
 

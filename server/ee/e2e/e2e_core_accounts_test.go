@@ -23,9 +23,6 @@ type e2eAccounts struct{ Owner, Member, Operator e2eLogin }
 
 type e2eLogin struct{ ID, Session, CSRF string }
 
-// e2eAdminOrigin is where the admin panel of the core run would be: the Origin its requests carry.
-const e2eAdminOrigin = "https://admin.example.test"
-
 // e2eBrowser keeps the cookies of one page's sign-in, as a browser does.
 type e2eBrowser struct {
 	t            *testing.T
@@ -109,13 +106,13 @@ func signUpAsPeopleDo(t *testing.T, ctx context.Context, application *app.App, a
 	}
 	var link string
 	if err := application.Store().InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		link, _, err = signin.AdminLinkTx(ctx, tx, e2eAdminOrigin, "e2e@example.test", false) // what the command runs
+		link, _, err = signin.AdminLinkTx(ctx, tx, console, "e2e@example.test", false) // what the command runs
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	admin := browser(e2eAdminOrigin)
+	admin := browser(console) // the run's server has one address for both web apps
 	opened := admin.call(http.MethodPost, "/v1/auth/links/use", map[string]any{"token": linkToken(link), "name": "Owner", "password": password})
 	admin.want(opened, "second_factor_setup")
 	admin.operatorCSRF, _ = opened["csrf_token"].(string)

@@ -6,9 +6,9 @@ import { type LiveItem } from "@/lib/network"
 import { domainsQuery, tunnelsPageQuery } from "@/lib/tunnels"
 import { State } from "@/components/domains/domain-list"
 import { domainStates } from "@/components/tunnels/tunnel-hostnames"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*

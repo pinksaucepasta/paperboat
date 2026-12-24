@@ -13,7 +13,7 @@ import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { Player } from "@/components/recordings/player"
 import { RenameRecordingDialog, useRecordingNames, useRecordingTitle, useVaultUnlocked } from "@/components/recordings/recording-names"
 import { ShareRecordingDialog } from "@/components/recordings/share-recording"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { ErrorMessage } from "@/components/error-reference"
 import { Time } from "@/components/time"
 
@@ -77,7 +77,7 @@ function Replayed({ cast, answer }: Extract<ReplayLoad<OwnReplay>, { phase: "rea
           </h1>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon-lg"
             aria-label="Rename"
             onClick={() => setRenaming(true)}
             className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100"
@@ -135,7 +135,7 @@ function ReplayError({ error, retry }: { error: unknown; retry: () => void }) {
     <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground" data-recording-error={code || "failed"}>
       <p><ErrorMessage error={error} message={recordingMessage(error)} /></p>
       {retryable && (
-        <Button variant="outline" size="sm" onClick={retry}>
+        <Button variant="outline" onClick={retry}>
           Retry
         </Button>
       )}

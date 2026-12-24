@@ -14,8 +14,8 @@ import { SendFilesButton } from "@/components/files/file-dialogs"
 import { InfoTip } from "@/components/info-tip"
 import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/button"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { PageTitle } from "@/components/page-main"
 
@@ -125,7 +125,7 @@ function PhoneTitle({ phone }: { phone: PhoneMachine }) {
         <PhoneDot phone={phone} letters={/^[a-z]/.test(phone.alias) ? "small" : undefined} className="ml-1.5 text-2xl" />
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon-lg"
           aria-label="Rename"
           onClick={() => {
             setName(phone.alias)
@@ -160,13 +160,13 @@ function PhoneTitle({ phone }: { phone: PhoneMachine }) {
           autoComplete="off"
           spellCheck={false}
         />
-        <Button type="submit" variant="ghost" size="icon-sm" aria-label="Save" disabled={!final || save.isPending}>
+        <Button type="submit" variant="ghost" size="icon-lg" aria-label="Save" disabled={!final || save.isPending}>
           {save.isPending ? <CircleNotchIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
         </Button>
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon-lg"
           aria-label="Cancel"
           onClick={() => setEditing(false)}
           disabled={save.isPending}
