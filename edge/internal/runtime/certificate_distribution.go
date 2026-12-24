@@ -65,9 +65,11 @@ func (w *CertificateDistributionWorker) Start(ctx context.Context) error {
 	paused := w.paused
 	w.mu.Unlock()
 	if !paused {
-		// A refused step ends the start on purpose: the server does not send it again to this epoch by itself, so another
-		// try here would find nothing to do and serve without that certificate. The next process has a new epoch.
-		if err := w.reconcile(ctx); err != nil && !errors.Is(err, control.ErrControlUnavailable) {
+		// A refused step costs only its own certificate, as in the loop: the server knows from the answer.
+		err := w.reconcile(ctx)
+		if errors.Is(err, ErrCertificateWorkerAction) {
+			observeWorkerFailure(ctx, w.reporter, "certificate_distribution", err)
+		} else if err != nil && !errors.Is(err, control.ErrControlUnavailable) {
 			return err
 		}
 	}
