@@ -50,8 +50,10 @@ test("an internal note travels in the body, beside the reason the customer reads
 
 test("each role sees only the pages the server lets it read", () => {
   const seen = (role: Role) => pagesFor(role).map((page) => page.title)
-  expect(seen("admin")).toEqual(["Overview", "Errors", "Users", "Teams", "Machines", "Abuse", "Regions", "Releases", "Announcements", "Analytics", "Audit log", "Settings"])
-  expect(seen("operations")).toEqual(["Overview", "Machines", "Abuse", "Regions", "Releases", "Settings"])
+  expect(seen("admin")).toEqual(["Overview", "Errors", "Users", "Teams", "Machines", "Abuse", "Regions", "Main servers", "Releases", "Announcements", "Analytics", "Audit log", "Settings"])
+  expect(seen("operations")).toEqual(["Overview", "Machines", "Abuse", "Regions", "Main servers", "Releases", "Settings"])
+  // A server that publishes no releases calls that page Updates.
+  expect(pagesFor("operations", []).map((page) => page.title)).toContain("Updates")
   expect(seen("support")).toEqual(["Overview", "Errors", "Users", "Teams", "Machines", "Settings"])
   expect(seen("billing")).toEqual(["Overview", "Errors", "Users", "Teams", "Machines", "Settings"])
 })
