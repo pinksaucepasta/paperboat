@@ -2,7 +2,7 @@
 
 import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { checkPorts, closedPorts, refreshNetwork, ufwLine, type Server, type ServerPort } from "@/lib/network"
+import { checkPorts, closedPorts, refreshNetwork, ufwLine, type scopeOf, type Server, type ServerPort } from "@/lib/network"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/services/panel-section"
@@ -97,11 +97,11 @@ export function PortTable({
 }
 
 /** A server's ports as the last check from outside saw them, who has to open the closed ones, and Check again. */
-export function ServerPortsSection({ server, manage }: { server: Server; manage: boolean }) {
+export function ServerPortsSection({ scope, server, manage }: { scope: ReturnType<typeof scopeOf>; server: Server; manage: boolean }) {
   const queryClient = useQueryClient()
   const { rules, checked_at, checking, firewall } = server.ports
   const check = useMutation({
-    mutationFn: () => checkPorts(server),
+    mutationFn: () => checkPorts(scope, server),
     onSuccess: () => refreshNetwork(queryClient),
   })
   const closed = rules.filter((port) => port.state === "closed")

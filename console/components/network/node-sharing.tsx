@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { refreshNetwork, type Region, type Server } from "@/lib/network"
+import { refreshNetwork, type Region, type scopeOf, type Server } from "@/lib/network"
 import { acceptShareCode, createShareCode, inspectShareCode, type ShareOffer } from "@/lib/node-sharing"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
@@ -22,8 +22,8 @@ const Failed = ({ error }: { error: Error | null }) =>
   )
 
 /** In a node's panel: a one-use code that adds it to another account. */
-export function NodeShare({ server }: { server: Server }) {
-  const share = useMutation({ mutationFn: () => createShareCode(server.server_id) })
+export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>; server: Server }) {
+  const share = useMutation({ mutationFn: () => createShareCode(scope, server.server_id) })
   return (
     <PanelSection title="Accounts">
       <Button variant="secondary" size="lg" className="self-start" disabled={share.isPending} onClick={() => share.mutate()}>
@@ -47,16 +47,16 @@ export function NodeShare({ server }: { server: Server }) {
   )
 }
 
-/** Add node: the install line for a new machine, or (personal workspace) the code of a node that exists. */
+/** Add node: the install line for a new machine, or the code of a node that exists. */
 export function AddNode({
+  scope,
   regions,
-  codes,
   onMachine,
   onRegion,
   close,
 }: {
+  scope: ReturnType<typeof scopeOf>
   regions: Region[]
-  codes: boolean
   onMachine: (region: Region) => void
   onRegion: () => void
   close: () => void
@@ -65,9 +65,9 @@ export function AddNode({
   const [way, setWay] = useState<"machine" | "code">("machine")
   const [code, setCode] = useState("")
   const [offer, setOffer] = useState<ShareOffer>()
-  const look = useMutation({ mutationFn: () => inspectShareCode(code.trim()), onSuccess: setOffer })
+  const look = useMutation({ mutationFn: () => inspectShareCode(scope, code.trim()), onSuccess: setOffer })
   const use = useMutation({
-    mutationFn: () => acceptShareCode(code.trim()),
+    mutationFn: () => acceptShareCode(scope, code.trim()),
     onSuccess: async () => {
       await refreshNetwork(queryClient)
       close()
@@ -80,7 +80,7 @@ export function AddNode({
         <DialogHeader>
           <DialogTitle>{offer ? `Use ${offer.node_name}?` : "Add node"}</DialogTitle>
         </DialogHeader>
-        {codes && !offer && (
+        {!offer && (
           <ToggleGroup value={[way]} onValueChange={(next) => next[0] && setWay(next[0] as "machine" | "code")} variant="segmented">
             <ToggleGroupItem value="machine">New machine</ToggleGroupItem>
             <ToggleGroupItem value="code">Code</ToggleGroupItem>

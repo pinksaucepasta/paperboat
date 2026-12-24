@@ -58,7 +58,7 @@ export function ServerRuns({
   const outage = useOutage(server, servers, workspace)
   const [asking, setAsking] = useState<Role>()
   const change = useMutation({
-    mutationFn: ({ role, on }: { role: Role; on: boolean }) => changeServer(server, { [role]: on }),
+    mutationFn: ({ role, on }: { role: Role; on: boolean }) => changeServer(scopeOf(workspace), server, { [role]: on }),
     onSuccess: () => refreshNetwork(queryClient),
   })
   const line = (role: Role, what: string) => {
@@ -94,7 +94,7 @@ export function ServerRuns({
         action="Turn off"
         pending="Turning off…"
         mutation={{
-          mutationFn: () => changeServer(server, { [asking!]: false }),
+          mutationFn: () => changeServer(scopeOf(workspace), server, { [asking!]: false }),
           onSuccess: () => refreshNetwork(queryClient),
         }}
       />

@@ -164,7 +164,7 @@ function Adding({
           </DialogTitle>
         </DialogHeader>
         <ServerRuns server={server} servers={servers} workspace={workspace} />
-        <ServerPortsSection manage server={server} />
+        <ServerPortsSection manage scope={scopeOf(workspace)} server={server} />
         <DialogFooter className={pinned}>
           <Button size="lg" onClick={onClose}>
             Done

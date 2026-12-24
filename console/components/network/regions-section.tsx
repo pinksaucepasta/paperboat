@@ -121,8 +121,8 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
       {creating && <NewRegionDialog workspace={workspace?.id ?? ""} scope={scope} onClose={() => setCreating(false)} />}
       {adding && regions.data && (
         <AddNode
+          scope={scope}
           regions={regions.data}
-          codes={!team}
           onMachine={(region) => {
             setAdding(false)
             setMachine(region)

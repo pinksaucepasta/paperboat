@@ -55,10 +55,10 @@ export function SignInMethodsSection() {
         </>
       ) : (
         <>
-          {data.password && (
+          {(data.password || options.data?.password) && (
             <SettingRow label="Password">
               <Button variant="outline" onClick={() => setOpen("password")}>
-                Change
+                {data.password ? "Change" : "Set"}
               </Button>
             </SettingRow>
           )}
@@ -98,7 +98,7 @@ export function SignInMethodsSection() {
           <Failed error={connect.error} />
         </>
       )}
-      {open === "password" && <PasswordDialog close={close} />}
+      {open === "password" && data && <PasswordDialog has={data.password} factor={data.second_factor.on} close={close} />}
       {(open === "off" || open === "codes") && <CodeDialog what={open} close={close} />}
       {open === "setup" && (
         <Dialog open onOpenChange={(next) => !next && close()}>
@@ -175,19 +175,24 @@ function FormDialog({
   )
 }
 
-function PasswordDialog({ close }: { close: () => void }) {
+/** A change asks for the present password; a first password, with the second factor on, for a code. */
+function PasswordDialog({ has, factor, close }: { has: boolean; factor: boolean; close: () => void }) {
   const [current, setCurrent] = useState("")
   const [next, setNext] = useState("")
+  const [code, setCode] = useState("")
+  const title = has ? "Change password" : "Set a password"
+  const proven = has ? current !== "" : !factor || code !== ""
   return (
     <FormDialog
-      title="Change password"
-      action="Change password"
+      title={title}
+      action={title}
       close={close}
-      valid={current !== "" && next !== ""}
-      run={() => accountCall("PUT", "password", { current_password: current, password: next })}
+      valid={proven && next !== ""}
+      run={() => accountCall("PUT", "password", { password: next, ...(has ? { current_password: current } : factor && { code }) })}
     >
-      <TextInput label="Present password" type="password" autoComplete="current-password" required value={current} onChange={setCurrent} />
+      {has && <TextInput label="Present password" type="password" autoComplete="current-password" required value={current} onChange={setCurrent} />}
       <NewPassword label="New password" value={next} onChange={setNext} />
+      {!has && factor && <TextInput label="Code from your app" autoComplete="one-time-code" required value={code} onChange={setCode} />}
     </FormDialog>
   )
 }
