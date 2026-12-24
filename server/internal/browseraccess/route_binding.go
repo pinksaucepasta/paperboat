@@ -210,12 +210,13 @@ func resolveBrowserBound(ctx context.Context, tx *db.Tx, account, host, kind, id
 }
 
 // ssoTeam is the team that lets the account in, whose SSO sign-in it needs then; "" for the owner of a personal link, also
-// one shared with a team, and for a person let in by email.
+// one shared with a team, and for a person let in by email. Whoever made a team's link is one of its members here.
 func (a authority) ssoTeam(account string) string {
-	if account == a.owner && a.ownerTeam == "" && a.mode == "team" {
-		return ""
+	team := cmp.Or(a.policyTeam, a.team)
+	if account == a.owner && (team == "" || a.mode == "team") {
+		return a.ownerTeam
 	}
-	return cmp.Or(a.policyTeam, a.team)
+	return team
 }
 
 func resolveBound(ctx context.Context, tx *db.Tx, account, host, kind, id, route string, now time.Time) (authority, error) {
