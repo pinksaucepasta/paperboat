@@ -272,10 +272,11 @@ func TestInstallReleaseBudgetCoversTheStepsItBounds(t *testing.T) {
 }
 
 func TestServerInstallPrintsHowToTrustTheInternalCA(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no server to ask for the link
 	var out strings.Builder
 	dir := "/var/lib/example-state"
 	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSInternal}
-	printServerDone(&out, serverInstall{dir: dir, config: c})
+	firstScreen(t.Context(), dir, c, true, &out)
 	ca := containers.ProxyCAFile(dir)
 	for _, want := range []string{"sudo cp " + ca + " /usr/local/share/ca-certificates/paperboat.crt && sudo update-ca-certificates", "--control-ca " + ca} {
 		if !strings.Contains(out.String(), want) {
@@ -287,7 +288,7 @@ func TestServerInstallPrintsHowToTrustTheInternalCA(t *testing.T) {
 	}
 	out.Reset()
 	c.TLS = containers.TLSACME
-	printServerDone(&out, serverInstall{dir: dir, config: c})
+	firstScreen(t.Context(), dir, c, true, &out)
 	if strings.Contains(out.String(), "update-ca-certificates") {
 		t.Errorf("a Let's Encrypt install asks clients to trust a CA:\n%s", out.String())
 	}
