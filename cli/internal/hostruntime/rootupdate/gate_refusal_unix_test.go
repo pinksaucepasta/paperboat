@@ -55,15 +55,6 @@ func TestHostGateReadsNotReadyApartFromNoWorker(t *testing.T) {
 	}
 }
 
-func TestHostGateReadsADrainTimeout(t *testing.T) {
-	serveWorkSocket(t, http.StatusConflict, `{"schema":"paperboat.local/v1","code":"`+localapi.UpdateGateDrainTimeoutCode+`","message":"open","request_id":"r"}`)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if _, err := HostGate("")(ctx, hostdproto.UpdateGateRequest{Operation: hostdproto.UpdateGateTarget}); !errors.Is(err, ErrGateDrainTimeout) || !errors.Is(err, ErrGateRefused) {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func TestHostGateReadsNoWorkerAsUnavailable(t *testing.T) {
 	serveWorkSocket(t, http.StatusServiceUnavailable, `{"schema":"paperboat.local/v1","code":"unavailable","message":"the host has no worker running","request_id":"r"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

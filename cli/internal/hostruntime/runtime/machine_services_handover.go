@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // Private access across an update. The server binds every private grant to the boot id and generation of the machine's
@@ -175,10 +176,13 @@ func (s *runtimeObservationSender) leavesMachineServices(now time.Time) bool {
 	return !s.machineServicesConflictAt.IsZero() && now.Sub(s.machineServicesConflictAt) < machineServicesSuccessorWait
 }
 
-// Retire ends this worker's observations once the next worker took over: that one speaks for the machine now. The private
+// Retire ends this worker's observations once the next worker took over: that one speaks for the machine now, and the
+// services it is told to turn off are followed from its file. The private
 // connections this one still serves are then judged by the server alone, which knows the successor's announcement.
 func (s *runtimeObservationService) Retire(ctx context.Context) {
-	s.sender.retired.Store(true)
+	if s.sender.retired.Swap(true) {
+		return
+	}
 	s.mu.Lock()
 	cancel, done := s.cancel, s.done
 	s.cancel, s.done = nil, nil
@@ -191,7 +195,20 @@ func (s *runtimeObservationService) Retire(ctx context.Context) {
 	case <-done:
 	case <-ctx.Done():
 	}
+	followCtx, cancel := context.WithCancel(context.Background())
+	done = make(chan struct{})
+	s.mu.Lock()
+	s.cancel, s.done = cancel, done // Shutdown ends it
+	s.mu.Unlock()
+	go func() {
+		defer safego.Report()
+		defer close(done)
+		s.sender.capabilitiesController.follow(followCtx, retiredPolicyPoll)
+	}()
 }
+
+// retiredPolicyPoll is how soon a retired worker closes what runs of a service that was turned off.
+const retiredPolicyPoll = time.Second
 
 func machineServicesHandoverPath(stateRoot string) string {
 	return filepath.Join(stateRoot, "runtime", machineServicesHandoverFile)

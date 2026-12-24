@@ -25,11 +25,9 @@ func (s *Service) Pending(ctx context.Context, clientID, sessionID string, limit
 }
 
 func (s *Service) Receipt(ctx context.Context, id, clientID, resultCode, receiptPath string) error {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	defer releaseMutation()
 	if err := s.config.Store.ReceiptFileTransfer(ctx, id, clientID, resultCode, receiptPath); err != nil {
 		return err
 	}
@@ -43,11 +41,9 @@ func (s *Service) Receipt(ctx context.Context, id, clientID, resultCode, receipt
 }
 
 func (s *Service) ReceiptBatch(ctx context.Context, receipts []store.FileTransferReceipt) error {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	defer releaseMutation()
 	if err := s.config.Store.ReceiptFileTransferBatch(ctx, receipts); err != nil {
 		return err
 	}
@@ -79,10 +75,8 @@ func (s *Service) OpenContent(ctx context.Context, id string) (*os.File, store.F
 }
 
 func (s *Service) Cancel(ctx context.Context, id string) error {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	defer releaseMutation()
 	return s.cancel(ctx, id)
 }

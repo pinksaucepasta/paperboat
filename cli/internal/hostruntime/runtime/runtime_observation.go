@@ -276,6 +276,9 @@ func (s *runtimeObservationService) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		waitErr = ctx.Err()
 	}
+	if s.sender.retired.Load() { // the next worker speaks for the machine
+		return waitErr
+	}
 	// The last observation (the goodbye of `pb daemon stop`) is sent even when the caller's context ended: it is
 	// bounded by the service's own timeout, and a machine that never says goodbye shows online until the server's
 	// OfflineAfter (60 s).

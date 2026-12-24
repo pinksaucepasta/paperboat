@@ -538,9 +538,8 @@ func (d *paperboatd) Reset(ctx context.Context) error {
 }
 
 // Repair re-creates the directories (root side by fd, user side as the login user), restarts the host child and then
-// repairs the managed sshd (Windows), outside the hold so the host child is not kept down while it runs. The file
-// transfers in progress finish first, as before an update: the restart would cut them (a host child that does not
-// answer has none). The next host child serves transfers again.
+// repairs the managed sshd (Windows), outside the hold so the host child is not kept down while it runs. The running
+// version is asked first, as before an update. A send this cuts resumes at the next host child from what arrived.
 func (d *paperboatd) Repair(ctx context.Context) error {
 	abort, err := rootupdate.DrainForRestart(ctx, d.gate, func(note string) { slog.Info(note) })
 	if err != nil {
@@ -557,7 +556,7 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 		return d.platform.StartSessions(ctx, record)
 	})
 	if err != nil {
-		abort() // a host child that did not stop still runs fenced; reopen its transfers
+		abort()
 		return err
 	}
 	return d.platform.RepairManagedSSH(ctx, d.current())

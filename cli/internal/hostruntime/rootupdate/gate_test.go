@@ -16,7 +16,6 @@ const testDigest = "ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef012345
 type fakeGate struct {
 	ops         []string
 	refuse      string
-	drainSlow   bool // the drain ends with the transfers still open
 	unreachable bool
 	notReady    map[string]int // the first notReady[operation] calls answer ErrGateNotReady (a host-child handover)
 }
@@ -36,19 +35,15 @@ func (g *fakeGate) call(ctx context.Context, request hostdproto.UpdateGateReques
 		g.notReady[request.Operation]--
 		return hostdproto.UpdateGateResponse{}, ErrGateNotReady
 	}
-	if g.drainSlow && request.Operation == hostdproto.UpdateGateDrain {
-		return hostdproto.UpdateGateResponse{}, errors.Join(ErrGateRefused, ErrGateDrainTimeout)
-	}
 	if request.Operation == g.refuse {
 		return hostdproto.UpdateGateResponse{}, ErrGateRefused
 	}
 	return hostdproto.UpdateGateResponse{Target: hostdproto.UpdateGateTargetBinding{Scope: hostdproto.UpdateGateScopeStandalone, MachineID: "machine-1", FailureDomain: hostdproto.UpdateGateScopeStandalone}}, nil
 }
 
-// A swap first drains the running version's file transfers through the worker's gate (old prepareInstallMaintenance,
-// 5de27f71b6 install_unix.go:341, and the canary probe of old workerupdate Candidate): every request is valid for the
-// gate, a refused probe or drain stops the swap and reopens admission, and no answering host child means nothing to drain.
-func TestDrainForSwapFencesTransfersBeforeTheSwap(t *testing.T) {
+// A swap first asks the running version through the worker's gate: every request is valid for the gate, a refused probe
+// or drain stops the swap and withdraws it, and no answering host child means nothing to ask.
+func TestDrainForSwapAsksTheRunningVersionFirst(t *testing.T) {
 	gate := &fakeGate{}
 	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest, nil); err != nil || strings.Join(gate.ops, ",") != "target,candidate,drain" {
 		t.Fatalf("drain: %v, ops %v", err, gate.ops)

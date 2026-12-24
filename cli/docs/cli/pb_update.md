@@ -22,7 +22,7 @@ pb update [flags]
   -h, --help                help for update
       --json                print JSON
       --to-server-version   go to the version your server runs, also when it is older than this one (asks first)
-      --yes                 with --to-server-version, do not ask before going to an older version
+      --yes                 do not ask before ending open connections or going to an older version
 ```
 
 ### Options inherited from parent commands

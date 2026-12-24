@@ -288,7 +288,7 @@ func (u *Updater) upTo(ctx context.Context, source Source, word serverWord) (jso
 }
 
 func (u *Updater) applied(ctx context.Context, source Source, release Release) (json.RawMessage, error) {
-	outcome, err := u.apply(ctx, source, release, false, nil)
+	outcome, err := u.apply(ctx, source, release, nil)
 	if err != nil {
 		return nil, err
 	}

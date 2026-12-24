@@ -136,9 +136,8 @@ type ServerConfig struct {
 	// RecordCause keeps the cause text of a failed peer request locally (owner-only, never uploaded): the
 	// diagnostic event carries only the error's type chain. Optional.
 	RecordCause func(operation, supportReference string, err error)
-	// WorkerOpenSSH counts the managed SSH connections a separate worker process bridges. The Windows daemon sets it so
-	// /v1/connections also reports them (an update ends those too); the Unix updater service asks the worker itself. A
-	// worker that cannot answer adds zero. Optional.
+	// WorkerOpenSSH counts the managed SSH connections to this computer, which the worker process bridges, for the busy
+	// answer. A worker that cannot answer adds zero. Optional.
 	WorkerOpenSSH func(context.Context) (int, error)
 	// Whois asks the worker who an open private connection to an app of this machine belongs to (GET /v1/whois). Optional.
 	Whois func(ctx context.Context, network string, address netip.AddrPort) (appidentity.Visitor, error)
@@ -927,14 +926,6 @@ func (s *Server) openConnections(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 	current := liveconnections.Current()
-	if s.config.WorkerOpenSSH != nil {
-		workerCtx, cancel := context.WithTimeout(request.Context(), WorkerOpenSSHTimeout)
-		worker, err := s.config.WorkerOpenSSH(workerCtx)
-		cancel()
-		if err == nil && worker > 0 {
-			current.SSH += worker
-		}
-	}
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
 	_ = json.NewEncoder(writer).Encode(OpenConnections{Schema: OpenConnectionsSchemaV1, SSH: current.SSH, Forwards: current.Forwards})
@@ -1032,13 +1023,10 @@ const UpdateGatePath = "/v1/local/update-gate"
 // a plain 503 "unavailable" means no worker runs at all.
 const UpdateGateNotReadyCode = "update_gate_not_ready"
 
-// UpdateGateDrainTimeoutCode is the 409 code of a drain whose transfers did not end in time (hostdproto.ErrUpdateGateDrainTimeout).
-const UpdateGateDrainTimeoutCode = "update_gate_drain_timeout"
-
 // maxUpdateGateRequest bounds one gate request body (the gate's own frame is far smaller).
 const maxUpdateGateRequest = 8 << 10
 
-// updateGate is POST /v1/local/update-gate: paperboatd (root) only, since it closes file-transfer admission.
+// updateGate is POST /v1/local/update-gate: paperboatd (root) only.
 func (s *Server) updateGate(writer http.ResponseWriter, request *http.Request, requestID string, peer Peer) {
 	if !peerIsRoot(peer) {
 		writeError(writer, http.StatusForbidden, requestID, "permission_denied", "the update gate is for the Paperboat service")
@@ -1065,10 +1053,6 @@ func (s *Server) updateGate(writer http.ResponseWriter, request *http.Request, r
 	}
 	if errors.Is(err, hostdproto.ErrUpdateGateNotReady) { // a handover is under way: the caller waits for it
 		writeError(writer, http.StatusServiceUnavailable, requestID, UpdateGateNotReadyCode, err.Error())
-		return
-	}
-	if errors.Is(err, hostdproto.ErrUpdateGateDrainTimeout) {
-		writeError(writer, http.StatusConflict, requestID, UpdateGateDrainTimeoutCode, err.Error())
 		return
 	}
 	if err != nil {

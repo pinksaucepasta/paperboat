@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 
@@ -65,22 +66,57 @@ func (c *machineCapabilityController) Persist(path string, generation uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.statePath, c.generation = path, generation
+	if saved, ok := savedMachineCapabilities(path, generation); ok {
+		c.desired = saved
+	}
+}
+
+func savedMachineCapabilities(path string, generation uint64) (machineCapabilitySelection, bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil || len(raw) > 4<<10 {
-		return
+		return machineCapabilitySelection{}, false
 	}
 	var saved persistedMachineCapabilities
 	if json.Unmarshal(raw, &saved) != nil || saved.InstallationGeneration != generation {
+		return machineCapabilitySelection{}, false
+	}
+	return saved.Desired, true
+}
+
+// follow applies what the next worker saves, until ctx ends: a retired worker hears nothing from the server itself, and a
+// service turned off must close what it still runs of it. It saves nothing: the file is the next worker's now.
+func (c *machineCapabilityController) follow(ctx context.Context, every time.Duration) {
+	if c == nil {
 		return
 	}
-	c.desired = saved.Desired
+	c.mu.Lock()
+	path, generation := c.statePath, c.generation
+	c.statePath = ""
+	c.mu.Unlock()
+	if path == "" {
+		return
+	}
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		if saved, ok := savedMachineCapabilities(path, generation); ok {
+			if err := c.Apply(ctx, machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: saved}); err != nil && ctx.Err() == nil {
+				slog.Warn("what runs of a service that was turned off is not closed yet; trying again", "error", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (c *machineCapabilityController) saveLocked() error {
 	if c.statePath == "" {
 		return nil
 	}
-	raw, err := json.Marshal(persistedMachineCapabilities{InstallationGeneration: c.generation, Desired: c.applied})
+	raw, err := json.Marshal(persistedMachineCapabilities{InstallationGeneration: c.generation, Desired: c.desired})
 	if err != nil {
 		return err
 	}
@@ -178,6 +214,10 @@ func (c *machineCapabilityController) Apply(ctx context.Context, policy machineC
 	}
 	previous := c.applied
 	c.desired = policy.Desired
+	// Before the cleanup, which can take long or fail: a retired worker closes its part from this file (follow).
+	if err := c.saveLocked(); err != nil {
+		slog.Warn("machine capabilities could not be saved for a restart while Paperboat is unreachable", "error", err)
+	}
 	c.mu.Unlock()
 	if c.reconcile != nil {
 		if err := c.reconcile(ctx, previous, policy.Desired); err != nil {
@@ -187,9 +227,6 @@ func (c *machineCapabilityController) Apply(ctx context.Context, policy machineC
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.applied = policy.Desired
-	if err := c.saveLocked(); err != nil {
-		slog.Warn("machine capabilities could not be saved for a restart while Paperboat is unreachable", "error", err)
-	}
 	return nil
 }
 

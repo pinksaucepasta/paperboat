@@ -169,10 +169,7 @@ type PeerProbeResult struct {
 
 const RelayInventorySchemaV1 = "paperboat.relay-inventory/v1"
 
-// WorkerOpenSSHTimeout is how long the daemon waits for the hostd worker's SSH count; OpenConnectionsTimeout is how
-// long an update guard waits for the daemon's whole /v1/connections answer, which includes that wait. The guard must
-// outlast the worker query: a slow but alive worker would otherwise be counted as zero and the update would end its
-// sessions.
+// WorkerOpenSSHTimeout is how long the daemon waits for one answer of the hostd worker.
 const (
 	WorkerOpenSSHTimeout = 5 * time.Second
 )
@@ -180,8 +177,8 @@ const (
 // OpenConnectionsSchemaV1 versions the answer to GET /v1/connections.
 const OpenConnectionsSchemaV1 = "paperboat.open-connections/v1"
 
-// OpenConnections is what the daemon carries for commands right now. An update replaces the daemon
-// and ends these, so it asks first.
+// OpenConnections is what the daemon carries from this computer right now. An update restarts the daemon and ends
+// these, so a manual one asks first. Connections to this computer go on through an update and are not counted.
 type OpenConnections struct {
 	Schema   string `json:"schema"`
 	SSH      int    `json:"ssh"`

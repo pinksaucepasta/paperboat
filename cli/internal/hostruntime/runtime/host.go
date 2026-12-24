@@ -726,7 +726,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	host.terminals, _ = dependencies.RuntimeAttachmentService.(interface{ DrainBrowserTerminals(context.Context) error })
 	host.retire = dependencies.Retire
 	host.localProxy, _ = dependencies.LeaseRecovery.(interface{ StopAccepting(context.Context) error })
-	host.updateGate, err = newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: config.MachineID, StatePath: filepath.Join(config.Runtime.StateRoot, "updates", "standalone-deployment-gate.json"), Health: mux, BeginUpdate: host.beginTransferUpdate, EndUpdate: host.endTransferUpdate})
+	host.updateGate, err = newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: config.MachineID, StatePath: filepath.Join(config.Runtime.StateRoot, "updates", "standalone-deployment-gate.json"), Health: mux})
 	if err != nil {
 		return nil, errors.Join(ErrHostInvalid, err)
 	}
@@ -821,20 +821,6 @@ func (h *Host) WorkloadStatus() hostdproto.WorkloadStatus {
 		protected += h.transfers.ActiveCount()
 	}
 	return hostdproto.WorkloadStatus{Protected: protected}
-}
-
-func (h *Host) beginTransferUpdate(ctx context.Context, transactionID string) error {
-	if h == nil || h.transfers == nil {
-		return ErrHostInvalid
-	}
-	return h.transfers.BeginUpdate(ctx, transactionID)
-}
-
-func (h *Host) endTransferUpdate(transactionID string) error {
-	if h == nil || h.transfers == nil {
-		return ErrHostInvalid
-	}
-	return h.transfers.EndUpdate(transactionID)
 }
 
 func writeAgentToken(path string, random io.Reader) (string, error) {

@@ -189,7 +189,7 @@ type unixHost struct {
 	link         string // the pb command on PATH, a link to binary
 	manDir       string // the manual directory install writes (documentation.Install); "" = none
 	processes    func(ctx context.Context, binary string, loginUID int) ([]int, error)
-	// drain lets the running service's file transfers finish before the restart (rootupdate.DrainForSwap); nil skips.
+	// drain asks the running service for the restart (rootupdate.DrainForSwap); nil skips.
 	drain    func(ctx context.Context, from, to, digest string) (abort func(), err error)
 	signal   func(pid int, sig syscall.Signal) error
 	stopWait time.Duration
@@ -445,13 +445,12 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 
 	if h.drain != nil && runningVersion != "" {
-		progress("Letting file transfers in progress finish")
+		progress("Checking the running Paperboat service")
 		abort, err := h.drain(ctx, runningVersion, request.Source.Version, request.Source.SHA256)
 		if err != nil {
 			return fmt.Errorf("restarting the Paperboat service: %w", err)
 		}
-		// The restart ends the drained worker (the next one serves transfers); an undo before it reopens them.
-		changes = append(changes, installChange{"the file transfer fence", func(context.Context) error { abort(); return nil }})
+		changes = append(changes, installChange{"the announced restart", func(context.Context) error { abort(); return nil }})
 	}
 
 	progress("Registering the Paperboat service")
