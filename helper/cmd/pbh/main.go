@@ -238,8 +238,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		if err != nil || joiner == nil {
 			return err
 		}
-		_, err = joiner.Target(ctx) // an install line that cannot be used changes nothing here
-		return joinError(err)
+		return checkJoin(ctx, joiner, defaultState)
 	case "version", "--version":
 		fmt.Fprintln(out, versionLine())
 		return nil

@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"math/big"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // doctorDeps are the host and control-plane calls the checks make; tests replace them.
@@ -67,6 +70,9 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 			return nil
 		}
 		return commandError(fmt.Sprintf("%d problem(s) found; fix them and rerun pbh doctor", problems))
+	}
+	if c, err := containers.LoadServerConfig(*dir); server && err == nil {
+		problems += checkNames(ctx, c.Hosts(), pbhSetting(installation.Address), lookupHost, out)
 	}
 	if !node {
 		fmt.Fprintln(out, "This machine runs no relay or edge; public tunnel ports need no host setup.")
@@ -124,6 +130,34 @@ func checkParts(ctx context.Context, dir string, found map[string]string, run co
 	if status, err := containers.ReadServerStatus(dir); err == nil && (status.State == "failed" || status.State == "migrate_failed") {
 		problems++
 		fmt.Fprintf(out, "FIX  the server says %s: %s; run pbh logs server\n", status.State, status.Detail)
+	}
+	return problems
+}
+
+var lookupHost = net.DefaultResolver.LookupHost // tests replace it
+
+// checkNames says for each name of this machine whether its DNS record is there and leads here, and returns how many do not. address is
+// empty or a name when this machine's own is not known.
+func checkNames(ctx context.Context, hosts []string, address string, lookup func(context.Context, string) ([]string, error), out io.Writer) (problems int) {
+	own, ownErr := netip.ParseAddr(address)
+	for _, host := range hosts {
+		found, err := lookup(ctx, host)
+		here := slices.ContainsFunc(found, func(a string) bool {
+			ip, err := netip.ParseAddr(a)
+			return err == nil && ip.Unmap() == own.Unmap()
+		})
+		if missing := (*net.DNSError)(nil); errors.As(err, &missing) && missing.IsNotFound || err == nil && len(found) == 0 {
+			problems++
+			fmt.Fprintf(out, "FIX  %s has no DNS record. Paperboat makes it itself: pbh logs server says what your DNS company answers\n", host)
+		} else if err != nil {
+			problems++
+			fmt.Fprintf(out, "FIX  %s could not be looked up: %v\n", host, err)
+		} else if ownErr == nil && !here {
+			problems++
+			fmt.Fprintf(out, "FIX  %s leads to %s, not to this machine (%s). Paperboat never changes a record it did not make: delete that one at your DNS company\n", host, strings.Join(found, ", "), own)
+		} else {
+			fmt.Fprintf(out, "ok   %s leads to %s\n", host, strings.Join(found, ", "))
+		}
 	}
 	return problems
 }
