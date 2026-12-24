@@ -225,7 +225,7 @@ func (a *Authority) RelayProbeWake() <-chan struct{} {
 }
 
 // RequestUrgentRefresh asks Run to renew now for a change the server announced (a machine event: an access
-// revocation, a peer change). Unlike RequestRefresh it may borrow one burst ahead of the renewal budget, and
+// revocation, a peer change). Unlike RequestRefresh it has tokens of its own in the renewal budget, and
 // such renewals are spaced by urgentRefreshSpacing.
 func (a *Authority) RequestUrgentRefresh() {
 	select {
