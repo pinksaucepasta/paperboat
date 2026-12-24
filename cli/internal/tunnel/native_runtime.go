@@ -796,6 +796,20 @@ func (t *PeerTerminalTunnel) RegisterNetwork(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Close ends a running registration and waits for it, so it stores no key after a sign-out removed them.
+	t.nativeMu.Lock()
+	if t.nativeClosed {
+		t.nativeMu.Unlock()
+		return net.ErrClosed
+	}
+	t.warmWG.Add(1)
+	t.nativeMu.Unlock()
+	defer t.warmWG.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if t.lifetime != nil {
+		defer context.AfterFunc(t.lifetime, cancel)()
+	}
 	client := api.New(t.config.Issuer, credential, t.config.HTTPClient)
 	identity, err := t.authorities.ResolveLocal(ctx, clientauthority.Request{Store: t.config.Store, Client: client, Issuer: t.config.Issuer, AccountID: profile.Account.ID, CLIClientSessionID: profile.CLIClientSessionID, Now: t.config.Now().UTC()})
 	if err != nil {
