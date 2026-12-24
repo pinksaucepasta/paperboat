@@ -418,7 +418,7 @@ func topLevelNameAllowedTx(ctx context.Context, tx *sql.Tx, actor string, scope 
 // already has MaxWorkspaceServices.
 func workspaceServiceLimitTx(ctx context.Context, tx *sql.Tx, team, owner string) error {
 	var count int
-	if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id AND n.scope='machine'
+	if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id AND n.scope='machine' AND m.deleted_at IS NULL AND m.revoked_at IS NULL
  WHERE CASE WHEN $1='' THEN n.owner_account_id=$2 OR (m.user_id=$2 AND m.owner_team_id IS NULL) ELSE n.owner_team_id=$1 OR m.owner_team_id=$1 END`, team, owner).Scan(&count); e != nil {
 		return e
 	}
