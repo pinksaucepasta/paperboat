@@ -1,15 +1,19 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { Page, Tabbed } from "@/components/page"
-import { Emergency } from "@/components/settings/emergency"
-import { Maintenance } from "@/components/settings/maintenance"
-import { MySignIn } from "@/components/settings/my-sign-in"
 import { Operators } from "@/components/settings/operators"
-import { Plans } from "@/components/settings/plans"
-import { SettingsFile } from "@/components/settings/settings-file"
-import { SignIn } from "@/components/settings/sign-in"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useCan, useFeature } from "@/lib/api"
 import { useTab } from "@/lib/url-state"
+
+// The first tab comes with the page, each other one when it is opened.
+const Emergency = dynamic(() => import("@/components/settings/emergency").then((m) => m.Emergency), { loading: () => <Skeleton className="h-24 w-full" /> })
+const Maintenance = dynamic(() => import("@/components/settings/maintenance").then((m) => m.Maintenance), { loading: () => <Skeleton className="h-24 w-full" /> })
+const MySignIn = dynamic(() => import("@/components/settings/my-sign-in").then((m) => m.MySignIn), { loading: () => <Skeleton className="h-24 w-full" /> })
+const Plans = dynamic(() => import("@/components/settings/plans").then((m) => m.Plans), { loading: () => <Skeleton className="h-24 w-full" /> })
+const SettingsFile = dynamic(() => import("@/components/settings/settings-file").then((m) => m.SettingsFile), { loading: () => <Skeleton className="h-24 w-full" /> })
+const SignIn = dynamic(() => import("@/components/settings/sign-in").then((m) => m.SignIn), { loading: () => <Skeleton className="h-24 w-full" /> })
 
 const titles = { operators: "Operators", "sign-in": "Sign-in", file: "Settings file", plans: "Plans", me: "My sign-in", emergency: "Emergency" }
 
