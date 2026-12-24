@@ -662,9 +662,14 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	allowed := func(q *peerConn) bool { return s.authorizedRemoteLocked(rs, q, p.control, now) }
+	msg := packet{data: p.data, control: p.control}
+	if s.awaitsLocked(p.dst, p.peer, msg, now) {
+		m.drop(dropUnpaired)
+		return
+	}
 	q := s.peers[p.dst]
 	if d := s.dups[p.dst]; d != nil {
-		q = s.memberForLocked(d, p.dst, p.peer, packet{data: p.data, control: p.control}, now, allowed)
+		q = s.memberForLocked(d, p.dst, p.peer, msg, now, allowed)
 	}
 	switch {
 	case q == nil:

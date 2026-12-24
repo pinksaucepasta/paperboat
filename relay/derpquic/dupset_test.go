@@ -365,6 +365,67 @@ func TestAPeerKeepsTheWorkerItHasItsSessionWith(t *testing.T) {
 	receive(t, newer, ka, initiation)
 }
 
+// The connection of the worker that has the peer's session breaks beside a newer worker's (2026-12-25: after an access rule
+// was saved, a computer's open streams all hung). The peer's next handshake waits for that worker instead of going to the
+// other one, which would replace the session; back on a new connection, the worker has its peer again.
+func TestAPeerWaitsForItsWorkersNextConnection(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	ka, kb := key.NewNode().Public(), key.NewNode().Public()
+	ca, cb := certificate(t), certificate(t)
+	ga, gb := f.grant(ka, ca, "a"), f.grant(kb, cb, "b")
+	pairScopes(&ga, &gb)
+	a, older, newer := f.client(address, ca, ga), f.client(address, cb, gb), f.client(address, cb, gb)
+	initiation, response := append([]byte{1, 0, 0, 0}, make([]byte, 144)...), append([]byte{2, 0, 0, 0}, make([]byte, 88)...)
+	claim := func(c *Client, start string) {
+		t.Helper()
+		if err := c.SendControl(kb, []byte("meow\x02"+strings.Repeat("\x00", 8)+strings.Repeat(start, 8))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send := func(from *Client, to key.NodePublic, packet []byte) {
+		t.Helper()
+		if err := from.Send(to, packet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := func(n int) func() bool {
+		return func() bool {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			known := 0
+			for _, p := range s.registeredConnsLocked() {
+				if p.start != [8]byte{} {
+					known++
+				}
+			}
+			return known == n
+		}
+	}
+	connect(t, a)
+	connect(t, older)
+	claim(older, "o")
+	send(older, ka, response)
+	receive(t, a, kb, response)
+	connect(t, newer)
+	claim(newer, "n")
+	eventually(t, started(2))
+
+	older.mu.Lock()
+	broken := older.current
+	older.mu.Unlock()
+	broken.conn.CloseWithError(9, "broken")
+	eventually(t, started(1))
+	send(a, kb, initiation)
+	eventually(t, func() bool { return s.droppedBy[DroppedNotHolder].Load() == 1 })
+
+	connect(t, older)
+	claim(older, "o")
+	eventually(t, started(2))
+	send(a, kb, initiation)
+	receive(t, older, ka, initiation)
+}
+
 // The peer's handshakes stay with the worker of its session, one lost packet included, whichever worker is active. One
 // left unanswered (a killed worker stays registered until its connection times out) goes round the others.
 func TestAHandshakeLeftUnansweredGoesToTheNextWorker(t *testing.T) {
@@ -399,12 +460,19 @@ func TestAHandshakeLeftUnansweredGoesToTheNextWorker(t *testing.T) {
 	to(data, 49*time.Second, p[2])
 	to(data, time.Hour, p[2]) // on a direct path all that time, now back: still the worker with its session
 
-	// A worker the peer may not reach (yet) neither holds it nor takes its turn.
+	// A worker that does not admit the peer keeps it for a moment, then neither holds it nor takes its turn.
 	s.noteSentLocked(p[2], peer, response)
 	refused = p[2]
-	to(data, 302*time.Second, p[1]) // the active one is refused: the newest that is not
-	to(initiation, 303*time.Second, p[1])
-	to(initiation, 312*time.Second, p[0])
+	to(data, 302*time.Second, p[1])       // the active one is refused: the newest that is not
+	to(initiation, 303*time.Second, p[2]) // for a moment perhaps: the caller drops it, WireGuard repeats it
+	refused = nil
+	to(initiation, 308*time.Second, p[2])
+	s.noteSentLocked(p[2], peer, response)
+	refused = p[2]
+	to(initiation, 430*time.Second, p[2])
+	to(initiation, 435*time.Second, p[2])
+	to(initiation, 440*time.Second, p[1]) // for good
+	to(initiation, 449*time.Second, p[0])
 
 	// Answered on a direct path, unseen here: the next handshake, two minutes later, is a new one.
 	refused = nil

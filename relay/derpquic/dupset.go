@@ -116,6 +116,7 @@ func (s *Server) unregisterLocked(p *peerConn) {
 		}
 		return
 	}
+	s.rememberLocked(route, p)
 	d.members = slices.DeleteFunc(d.members, func(q *peerConn) bool { return q == p })
 	d.senders = slices.DeleteFunc(d.senders, func(q *peerConn) bool { return q == p })
 	if s.peers[route] == p {
@@ -128,6 +129,46 @@ func (s *Server) unregisterLocked(p *peerConn) {
 	if len(d.members) == 1 {
 		delete(s.dups, route) // back to a single connection
 	}
+}
+
+// lostHolder is a connection that broke while its worker had peers' sessions: that worker connects again. Not kept is one
+// that its worker closed, since it leaves, or that fell silent: a living worker had made a new connection before the relay
+// noticed. Their peers go to the newest at once.
+type lostHolder struct {
+	start    [8]byte
+	at       time.Time
+	sessions map[key.NodePublic]peerSession
+}
+
+func (s *Server) rememberLocked(route key.NodePublic, p *peerConn) {
+	if failure := p.ended.failure.Load(); failure == nil || failure.Reason == "idle_timeout" || p.start == [8]byte{} || len(p.sessions) == 0 {
+		return
+	}
+	if s.lost == nil {
+		s.lost = make(map[key.NodePublic][]lostHolder)
+	}
+	now := time.Now()
+	recent := slices.DeleteFunc(s.lost[route], func(l lostHolder) bool { return now.Sub(l.at) >= askedLife })
+	s.lost[route] = append(recent[max(0, len(recent)+1-maxRouteConnections):], lostHolder{p.start, now, p.sessions})
+}
+
+// awaitsLocked reports whether msg, from the peer of route src, is a WireGuard initiation to wait with: the worker that has
+// the peer's session lost its connection a moment ago. Given to another one, the handshake would replace the session, and
+// everything open on it would hang. WireGuard repeats it every 5 s. A question is a new dial and is answered by who is there.
+func (s *Server) awaitsLocked(route, src key.NodePublic, msg packet, now time.Time) bool {
+	lost, p := s.lost[route], s.peers[route]
+	if len(lost) == 0 || p == nil {
+		return false
+	}
+	if startQuestion(msg) {
+		for _, l := range lost {
+			delete(l.sessions, src)
+		}
+	}
+	return wireGuardInitiation(msg) && s.holderLocked(p, src) == nil && slices.ContainsFunc(lost, func(l lostHolder) bool {
+		_, had := l.sessions[src]
+		return had && now.Sub(l.at) < answerWait
+	})
 }
 
 // registeredLocked reports whether p is one of its route's connections, active or not.
@@ -184,6 +225,7 @@ type peerSession struct {
 	passed     int       // how many of its repeats went to other members since
 	again      bool      // the dial before, at most askedLife earlier, got no answer to it
 	peerStart  [8]byte   // which process of the peer asked last; zero when unknown
+	refused    time.Time // since when the member's grant does not admit the peer; zero while it does
 }
 
 func wireGuardInitiation(m packet) bool {
@@ -312,6 +354,13 @@ func (s *Server) knowProcessLocked(p *peerConn, msg packet) {
 		return
 	}
 	p.start = start
+	for _, l := range s.lost[routeKey(p.key, p.namespace)] {
+		for peer, session := range l.sessions {
+			if l.start == start && s.holderLocked(p, peer) == nil {
+				s.takeLocked(p, peer, peerSession{peerStart: session.peerStart})
+			}
+		}
+	}
 	if d == nil {
 		return
 	}
@@ -327,7 +376,9 @@ func (s *Server) knowProcessLocked(p *peerConn, msg packet) {
 
 // memberForLocked is the member of route, which has several, that a packet from the peer of route src goes to: its holder,
 // else the newest one for what opens a session and the active one for the rest, among those allowed, the caller's
-// authorization of the pair, admits (a new worker's grant can still be arriving in parts).
+// authorization of the pair, admits (a new worker's grant can still be arriving in parts). A holder that does not admit
+// the peer keeps it a little longer: both sides' grants change with every access rule, not at the same moment, and what
+// is lost meanwhile is sent again. Given to another worker, the peer's session with this one would be gone for good.
 func (s *Server) memberForLocked(d *dupSet, route, src key.NodePublic, msg packet, now time.Time, allowed func(*peerConn) bool) *peerConn {
 	question := startQuestion(msg)
 	var peerStart [8]byte
@@ -337,8 +388,28 @@ func (s *Server) memberForLocked(d *dupSet, route, src key.NodePublic, msg packe
 	holder := slices.IndexFunc(d.members, func(q *peerConn) bool {
 		session, ok := q.sessions[src]
 		// A new process of the peer has no session with anyone.
-		return ok && allowed(q) && (!question || session.peerStart == peerStart || session.peerStart == [8]byte{})
+		return ok && (!question || session.peerStart == peerStart || session.peerStart == [8]byte{})
 	})
+	if holder >= 0 {
+		q := d.members[holder]
+		if session := q.sessions[src]; !allowed(q) {
+			wait := answerWait
+			if question {
+				wait = questionWait
+			}
+			if since := now.Sub(session.refused); since >= askedLife { // or not refused before
+				session.refused = now
+				q.sessions[src] = session
+			}
+			if (question || wireGuardInitiation(msg) || discovery(msg)) && now.Sub(session.refused) < wait {
+				return q // the caller refuses it
+			}
+			holder = -1
+		} else if !session.refused.IsZero() {
+			session.refused = time.Time{}
+			q.sessions[src] = session
+		}
+	}
 	if holder < 0 {
 		// An invitation to connect directly too: a worker that gets it pings the peer, which may then choose that one.
 		opens := question || wireGuardInitiation(msg) || discovery(msg)

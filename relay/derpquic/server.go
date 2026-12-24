@@ -42,8 +42,9 @@ type Server struct {
 	refresher                                            atomic.Pointer[func() error]
 	keysRefreshedAt                                      atomic.Int64
 	mu                                                   sync.Mutex
-	peers                                                map[key.NodePublic]*peerConn // the active connection of each route (dupset.go)
-	dups                                                 map[key.NodePublic]*dupSet   // routes with more than one connection
+	peers                                                map[key.NodePublic]*peerConn    // the active connection of each route (dupset.go)
+	dups                                                 map[key.NodePublic]*dupSet      // routes with more than one connection
+	lost                                                 map[key.NodePublic][]lostHolder // by route, for a moment (dupset.go)
 	fences                                               map[string]*grantFence
 	fenceSweptAt                                         time.Time
 	handover                                             map[string]time.Time
@@ -483,6 +484,11 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 				delete(s.fences, id)
 			}
 		}
+		for route, lost := range s.lost {
+			if len(lost) == 0 || now.Sub(lost[len(lost)-1].at) >= askedLife {
+				delete(s.lost, route)
+			}
+		}
 		// An account with no connection holds no budget: the table follows the accounts in use, not a node limit.
 		connected := make(map[string]struct{})
 		for _, q := range s.registeredConnsLocked() {
@@ -598,6 +604,10 @@ func (s *Server) route(p *peerConn, msg packet) {
 		return // to itself: it only said which process it is
 	}
 	if s.strangerLocked(p, dst, msg) {
+		s.drop(DroppedNotHolder)
+		return
+	}
+	if s.awaitsLocked(dst, routeKey(p.key, p.namespace), msg, now) {
 		s.drop(DroppedNotHolder)
 		return
 	}
