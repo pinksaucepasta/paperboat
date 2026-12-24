@@ -46,7 +46,7 @@ func TestE2EEdgeMoves(t *testing.T) {
 
 	e.step("the workspace's own server starts", func() error {
 		config, _ := json.Marshal(map[string]any{
-			"name": own, "endpoint_host": "@ip@", "listen": "0.0.0.0:7443",
+			"name": own, "endpoint_host": "@ip@", "listen": "0.0.0.0:7277",
 			"components": []map[string]any{
 				{"capability": "tunnel", "tcp_port": 7272, "quic_port": 7273, "region": "home", "failure_domain": "home"},
 				{"capability": "relay", "tcp_port": 7274, "quic_port": 7275, "region": "home", "failure_domain": "home"},

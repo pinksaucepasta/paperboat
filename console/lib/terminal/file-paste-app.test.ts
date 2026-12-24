@@ -21,12 +21,13 @@ function machine(finalState: string) {
           return { result: { transfers: [transfer("created")] } }
         case "get":
           return { result: { transfer: transfer(offset === file.size ? finalState : "created") } }
-        case "chunk":
-          offset = file.size
-          return { result: { transfer: transfer("uploading") } }
         default:
           return { result: { transfer: transfer(finalState) } }
       }
+    },
+    uploadFile: async () => {
+      offset = file.size
+      return { result: { offset, done: true } }
     },
   } as unknown as BrowserTerminalAPI
   return { api, creates, file }

@@ -1,6 +1,5 @@
-import type { BrowserTerminalAPI } from "./browser-terminal-wasm"
+import type { BrowserTerminalAPI, UploadSource } from "./browser-terminal-wasm"
 
-export const FILE_TRANSFER_CHUNK_BYTES = 32 * 1024
 export const FILE_TRANSFER_MAX_BATCH_FILES = 10
 const FILE_TRANSFER_RECONNECT_MS = 30_000
 const FILE_TRANSFER_CLEANUP_MS = 12_000
@@ -43,7 +42,7 @@ type TransferManifest = {
 }
 
 type PreparedFile = {
-  file: File
+  file: UploadSource
   sha256: string
   transferID?: string
 }
@@ -148,6 +147,9 @@ function isTransient(code: string): boolean {
     code === "reconnect_timeout"
   )
 }
+
+/** The machine ended the stream but keeps what arrived: ask where to continue, on the same connection. */
+const isResumable = (code: string) => ["delivery_timeout", "offset_conflict", "update_in_progress"].includes(code)
 
 function isFileURLList(value: string): boolean {
   return value.split(/\r?\n/).some((line) => {
@@ -284,21 +286,6 @@ function createBatchID(): string {
   return `browser_${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-function standardBase64(bytes: Uint8Array): string {
-  let binary = ""
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)))
-  }
-  return btoa(binary)
-}
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const ownedBuffer = new ArrayBuffer(bytes.byteLength)
-  new Uint8Array(ownedBuffer).set(bytes)
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", ownedBuffer))
-  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
-}
-
 function checkAborted(operation: FilePasteOperation): void {
   if (operation.controller.signal.aborted) throw new FilePasteError("canceled")
 }
@@ -331,7 +318,7 @@ export class FilePasteUploader {
    * machine for that app to collect (a delivery the server holds under this terminal session): nothing is published,
    * the paths are empty, and the upload is done once the machine has them all.
    */
-  async upload(files: File[], appId?: string): Promise<string> {
+  async upload(files: UploadSource[], appId?: string): Promise<string> {
     if (this.active) throw new FilePasteError("busy")
     if (!files.length) throw new FilePasteError("invalid_request")
     let settle!: () => void
@@ -353,13 +340,17 @@ export class FilePasteUploader {
     const totalBytes = chosen.reduce((total, file) => total + file.size, 0)
     try {
       this.onProgress({ phase: "checking", fileNumber: 0, fileCount: chosen.length, transferredBytes: 0, totalBytes })
-      const policy = parsePolicy(await this.request(operation, { action: "policy" }, "retry"))
+      const policy = parsePolicy(await this.request(operation, { action: "policy" }))
       operation.policy = policy
       validateBatch(chosen, policy)
       checkAborted(operation)
 
       for (let index = 0; index < chosen.length; index++) {
         const file = chosen[index]
+        if ("sha256" in file) {
+          operation.prepared.push({ file, sha256: file.sha256 })
+          continue
+        }
         this.onProgress({
           phase: "hashing",
           fileNumber: index + 1,
@@ -388,8 +379,9 @@ export class FilePasteUploader {
         files: operation.prepared.map(({ file, sha256 }) => ({ basename: file.name, size: file.size, sha256 })),
       }
       operation.createStarted = true
-      const created = await this.request(operation, createRequest, "retry")
-      const container = record(created)
+      const answer = await this.request(operation, createRequest)
+      const container = record(answer)
+      const created: TransferManifest[] = []
       if (!Array.isArray(container?.transfers) || container.transfers.length !== operation.prepared.length) {
         throw new FilePasteError("invalid_response")
       }
@@ -404,86 +396,61 @@ export class FilePasteUploader {
           throw new FilePasteError("invalid_response")
         }
         prepared.transferID = transfer.transfer_id
+        created.push(transfer)
       }
 
       let completedBytes = 0
       for (let index = 0; index < operation.prepared.length; index++) {
         const prepared = operation.prepared[index]
         const transferID = prepared.transferID!
-        const current = await this.getTransfer(operation, transferID)
+        const current = created[index]
         if (current.state === settledState(operation)) {
           completedBytes += prepared.file.size
           continue
         }
         this.assertWritable(current)
         let offset = current.committed_offset
-        completedBytes += offset
-        this.onProgress({
-          phase: "uploading",
-          fileNumber: index + 1,
-          fileCount: chosen.length,
-          transferredBytes: completedBytes,
-          totalBytes,
-        })
-        let retriesAtOffset = 0
-        while (offset < prepared.file.size) {
+        const report = () =>
+          this.onProgress({
+            phase: "uploading",
+            fileNumber: index + 1,
+            fileCount: chosen.length,
+            transferredBytes: completedBytes + offset,
+            totalBytes,
+          })
+        report()
+        let stored = offset
+        let retries = 0
+        let done = offset === prepared.file.size
+        while (!done) {
           checkAborted(operation)
-          const end = Math.min(offset + FILE_TRANSFER_CHUNK_BYTES, prepared.file.size)
-          let bytes: Uint8Array
+          let connection: FilePasteConnection | null = null
           try {
-            bytes = new Uint8Array(await prepared.file.slice(offset, end).arrayBuffer())
-          } catch {
-            throw new FilePasteError("file_read_failed")
-          }
-          if (bytes.byteLength !== end - offset || !bytes.byteLength) throw new FilePasteError("file_read_failed")
-          const chunkRequest = {
-            action: "chunk",
-            transfer_id: transferID,
-            offset,
-            data: standardBase64(bytes),
-            sha256: await sha256Hex(bytes),
-          }
-          try {
-            const appended = record(await this.request(operation, chunkRequest, "single"))
-            const after = manifest(appended?.transfer)
-            if (after.transfer_id !== transferID || after.committed_offset !== end)
-              throw new FilePasteError("invalid_response")
-            offset = end
-            retriesAtOffset = 0
-            completedBytes += bytes.byteLength
-            this.onProgress({
-              phase: "uploading",
-              fileNumber: index + 1,
-              fileCount: chosen.length,
-              transferredBytes: completedBytes,
-              totalBytes,
-            })
+            connection = await this.waitForConnection(operation)
+            const { result, error } = await connection.api.uploadFile(
+              connection.connectionID,
+              { transfer_id: transferID, offset },
+              prepared.file,
+            )
+            if (error) throw new FilePasteError(error, connection.connectionID)
+            if (!result || result.offset < offset || result.offset > prepared.file.size) throw new FilePasteError("invalid_response")
+            done = result.done
+            offset = result.offset
+            report()
           } catch (reason) {
             const code = errorCode(reason)
-            if (!isTransient(code)) throw reason
-            const failedConnectionID = reason instanceof FilePasteError ? reason.failedConnectionID : undefined
-            const recovered = await this.getTransfer(operation, transferID, failedConnectionID)
+            if (!isTransient(code) && !isResumable(code)) throw reason
+            // What was sent but not stored is sent again; only what the machine keeps counts as progress.
+            const recovered = await this.getTransfer(operation, transferID, isTransient(code) ? connection?.connectionID : undefined)
             this.assertWritable(recovered)
-            if (recovered.committed_offset < offset || recovered.committed_offset > end)
-              throw new FilePasteError("invalid_response")
-            if (recovered.committed_offset === end) {
-              offset = end
-              retriesAtOffset = 0
-              completedBytes += bytes.byteLength
-              this.onProgress({
-                phase: "uploading",
-                fileNumber: index + 1,
-                fileCount: chosen.length,
-                transferredBytes: completedBytes,
-                totalBytes,
-              })
-            } else {
-              retriesAtOffset++
-              if (retriesAtOffset > FILE_TRANSFER_MAX_RETRIES) throw new FilePasteError("connection_closed")
-              offset = recovered.committed_offset
-            }
+            if (recovered.committed_offset > stored) retries = 0
+            else if (++retries > FILE_TRANSFER_MAX_RETRIES) throw new FilePasteError("connection_closed")
+            offset = stored = recovered.committed_offset
+            done = offset === prepared.file.size
+            report()
           }
         }
+        completedBytes += prepared.file.size
       }
 
       checkAborted(operation)
@@ -557,7 +524,7 @@ export class FilePasteUploader {
 
   private async complete(operation: FilePasteOperation, transferID: string): Promise<unknown> {
     try {
-      return await this.request(operation, { action: "complete", transfer_id: transferID }, "retry")
+      return await this.request(operation, { action: "complete", transfer_id: transferID })
     } catch (reason) {
       if (!isTransient(errorCode(reason))) throw reason
       const current = await this.getTransfer(
@@ -566,7 +533,7 @@ export class FilePasteUploader {
         reason instanceof FilePasteError ? reason.failedConnectionID : undefined,
       )
       if (isSettled(operation, current)) return { transfer: current }
-      return this.request(operation, { action: "complete", transfer_id: transferID }, "retry")
+      return this.request(operation, { action: "complete", transfer_id: transferID })
     }
   }
 
@@ -576,7 +543,7 @@ export class FilePasteUploader {
     previousConnectionID?: string,
   ): Promise<TransferManifest> {
     const value = record(
-      await this.request(operation, { action: "get", transfer_id: transferID }, "retry", false, previousConnectionID),
+      await this.request(operation, { action: "get", transfer_id: transferID }, false, previousConnectionID),
     )
     const transfer = manifest(value?.transfer)
     if (transfer.transfer_id !== transferID) throw new FilePasteError("invalid_response")
@@ -591,12 +558,11 @@ export class FilePasteUploader {
   private async request(
     operation: FilePasteOperation,
     payload: Record<string, unknown>,
-    retry: "single" | "retry",
     cleanup = false,
     previousConnectionID?: string,
   ): Promise<unknown> {
     let previous = previousConnectionID
-    for (let attempt = 0; attempt <= (retry === "retry" ? FILE_TRANSFER_MAX_RETRIES : 0); attempt++) {
+    for (let attempt = 0; attempt <= FILE_TRANSFER_MAX_RETRIES; attempt++) {
       if (!cleanup) checkAborted(operation)
       let connection: FilePasteConnection | null = null
       try {
@@ -604,7 +570,7 @@ export class FilePasteUploader {
         const response = await connection.api.fileRequest(connection.connectionID, payload)
         if (response.error) {
           if (!isTransient(response.error)) throw new FilePasteError(response.error)
-          if (attempt >= (retry === "retry" ? FILE_TRANSFER_MAX_RETRIES : 0))
+          if (attempt >= FILE_TRANSFER_MAX_RETRIES)
             throw new FilePasteError(response.error, connection.connectionID)
           previous = connection.connectionID
           this.armReconnect(operation, cleanup)
@@ -616,7 +582,7 @@ export class FilePasteUploader {
         const code = errorCode(reason)
         if (reason instanceof FilePasteError && !isTransient(code)) throw reason
         if (!isTransient(code) && code !== "file_transfer_failed") throw reason
-        if (attempt >= (retry === "retry" ? FILE_TRANSFER_MAX_RETRIES : 0))
+        if (attempt >= FILE_TRANSFER_MAX_RETRIES)
           throw new FilePasteError(isTransient(code) ? code : "connection_closed", connection?.connectionID)
         if (connection) previous = connection.connectionID
         this.armReconnect(operation, cleanup)
@@ -680,7 +646,7 @@ export class FilePasteUploader {
       operation.cleanupSucceeded = !operation.createStarted
       return Promise.resolve(operation.cleanupSucceeded)
     }
-    operation.cancelPromise = this.request(operation, { action: "cancel", transfer_id: transferID }, "retry", true)
+    operation.cancelPromise = this.request(operation, { action: "cancel", transfer_id: transferID }, true)
       .then(() => {
         operation.cleanupSucceeded = true
         return true
@@ -693,7 +659,7 @@ export class FilePasteUploader {
   }
 }
 
-export function validateBatch(files: File[], policy: FilePastePolicy): void {
+export function validateBatch(files: { size: number }[], policy: FilePastePolicy): void {
   if (files.length > policy.max_batch_files) throw new FilePasteError("batch_limit")
   let total = 0
   for (const file of files) {

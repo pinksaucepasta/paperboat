@@ -395,6 +395,16 @@ func TestDrainSignalStopsWorkersButKeepsServing(t *testing.T) {
 	go func() { runDone <- application.Run(runCtx) }()
 	<-started
 	<-listening
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) { // the workers start before the port opens
+		conn, err := net.Dial("tcp", address)
+		if err == nil {
+			_ = conn.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
 	signIn := func(path string, body map[string]any) (int, []byte) {
 		raw, _ := json.Marshal(body)
 		response, err := http.Post("http://"+address+path, "application/json", bytes.NewReader(raw))
