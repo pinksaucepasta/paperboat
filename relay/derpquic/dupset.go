@@ -145,6 +145,9 @@ const (
 	// member: a killed worker stays registered until its connection times out. WireGuard repeats a handshake every 5 s, so
 	// one lost packet does not take a peer from a live worker.
 	answerWait = 8 * time.Second
+	// askedLife is when a handshake without an answer says nothing any more: WireGuard would have repeated it, so it was
+	// answered on a direct path the relay does not see.
+	askedLife = 30 * time.Second
 	// maxPeerSessions bounds a connection's notes; an account has at most 10,000 machines. A peer past it gets the active member.
 	maxPeerSessions = 1 << 14
 )
@@ -152,7 +155,7 @@ const (
 // peerSession is what a member's WireGuard session with one peer is judged by.
 type peerSession struct {
 	at    time.Time // the last handshake message between them
-	asked time.Time // the peer's first handshake the member has not answered; zero without one
+	asked time.Time // the peer's first handshake the member has not answered here; zero without one
 }
 
 func wireGuardInitiation(m packet) bool {
@@ -183,37 +186,53 @@ func (p *peerConn) noteSessionLocked(peer key.NodePublic, session peerSession, n
 }
 
 // memberForLocked is the member of route, which has several, that a packet from the peer of route src goes to: the one the
-// peer has its WireGuard session with, else the active one. allowed is the caller's authorization of the pair.
+// peer has its WireGuard session with, else the active one, among those allowed, the caller's authorization of the pair,
+// admits (a new worker's grant can still be arriving in parts).
 func (s *Server) memberForLocked(d *dupSet, route, src key.NodePublic, msg packet, now time.Time, allowed func(*peerConn) bool) *peerConn {
+	members := append(make([]*peerConn, 0, maxRouteConnections), d.members...)
 	holder := -1
 	var session peerSession
-	for i, q := range d.members {
-		if held, ok := q.sessions[src]; ok && now.Sub(held.at) < sessionLife && (holder < 0 || held.at.After(session.at)) {
-			holder, session = i, held
-		}
-	}
-	q := s.peers[route]
-	if holder >= 0 && allowed(d.members[holder]) {
-		q = d.members[holder]
-	} else {
+	for {
 		holder = -1
+		for i, q := range members {
+			if q == nil {
+				continue
+			}
+			if held, ok := q.sessions[src]; ok && now.Sub(held.at) < sessionLife && (holder < 0 || held.at.After(session.at)) {
+				holder, session = i, held
+			}
+		}
+		if holder < 0 || allowed(members[holder]) {
+			break
+		}
+		members[holder] = nil
 	}
+	if holder < 0 {
+		q := s.peers[route]
+		for i := len(members) - 1; i >= 0 && !allowed(q); i-- {
+			if members[i] != nil {
+				q = members[i]
+			}
+		}
+		if wireGuardInitiation(msg) && allowed(q) {
+			q.noteSessionLocked(src, peerSession{at: now, asked: now}, now)
+		}
+		return q
+	}
+	q := members[holder]
 	if !wireGuardInitiation(msg) {
 		return q
 	}
-	switch {
-	case holder < 0:
-		session = peerSession{at: now, asked: now}
-	case session.asked.IsZero():
-		session.asked = now
-	case now.Sub(session.asked) >= answerWait: // the next older one, after the oldest the newest
-		q = d.members[(holder+len(d.members)-1)%len(d.members)]
-		session = peerSession{at: now, asked: now}
-	default:
+	if waited := now.Sub(session.asked); waited < answerWait {
 		return q
+	} else if waited < askedLife { // the next older one, after the oldest the newest
+		for k := 1; k < len(members); k++ {
+			if next := members[(holder+len(members)-k)%len(members)]; next != nil && allowed(next) {
+				q = next
+				break
+			}
+		}
 	}
-	if allowed(q) {
-		q.noteSessionLocked(src, session, now)
-	}
+	q.noteSessionLocked(src, peerSession{at: now, asked: now}, now)
 	return q
 }

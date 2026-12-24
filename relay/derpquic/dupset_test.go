@@ -365,9 +365,10 @@ func TestAHandshakeLeftUnansweredGoesToTheNextWorker(t *testing.T) {
 	data, fake := packet{data: []byte{4, 0, 0, 0, 9}}, packet{data: initiation.data, control: true}
 	s := bareServer()
 	p := conns(s, k, 3) // the newest is the active one
+	var refused *peerConn
 	to := func(msg packet, after time.Duration, want *peerConn) {
 		t.Helper()
-		if got := s.memberForLocked(s.dups[k], k, peer, msg, now.Add(after), func(*peerConn) bool { return true }); got != want {
+		if got := s.memberForLocked(s.dups[k], k, peer, msg, now.Add(after), func(q *peerConn) bool { return q != refused }); got != want {
 			t.Fatalf("after %s: worker %d, want %d", after, slices.Index(p, got), slices.Index(p, want))
 		}
 	}
@@ -388,9 +389,41 @@ func TestAHandshakeLeftUnansweredGoesToTheNextWorker(t *testing.T) {
 	to(data, 49*time.Second, p[0])
 	to(data, 48*time.Second+sessionLife, p[2]) // no session is left: the active one
 
-	refused := s.memberForLocked(s.dups[k], k, peer, data, now.Add(49*time.Second), func(q *peerConn) bool { return q != p[0] })
-	if refused != p[2] {
-		t.Fatal("a worker the peer may not reach still holds it")
+	// A worker the peer may not reach (yet) neither holds it nor takes its turn.
+	p[0].noteHandshakeLocked(peer, response, now.Add(300*time.Second))
+	p[2].noteHandshakeLocked(peer, response, now.Add(301*time.Second))
+	refused = p[2]
+	to(data, 302*time.Second, p[0])
+	to(initiation, 303*time.Second, p[0])
+	to(initiation, 312*time.Second, p[1])
+	to(data, 301*time.Second+2*sessionLife, p[1]) // the active one is refused: the newest that is not
+
+	// Answered on a direct path, unseen here: the next handshake, two minutes later, is a new one.
+	refused = nil
+	p[1].noteHandshakeLocked(peer, response, now.Add(1000*time.Second))
+	to(initiation, 1001*time.Second, p[1])
+	to(initiation, 1121*time.Second, p[1])
+}
+
+// A peer may send as soon as one worker of the key admits it: a new worker's grant arrives in parts, and until it is
+// whole the older worker goes on serving.
+func TestAPeerMaySendWhileOneWorkerAdmitsIt(t *testing.T) {
+	keys, grants, _ := tenThousandMeshGrants()
+	s, p, q := pairedConnections(keys, grants)
+	newer := &peerConn{key: q.key, grant: q.grant}
+	newer.grant.AccountID = "account_b" // refuses every peer
+	newer.grant.signedHash[0] ^= 1
+	if s.dups == nil {
+		s.dups = make(map[key.NodePublic]*dupSet)
+	}
+	s.registerLocked(q.key, newer)
+	now := time.Now()
+	if s.authorizedLocked(p, newer, now) || !s.sendAuthorized(p, q.key, now) {
+		t.Fatal("the older worker's peer was refused")
+	}
+	s.unregisterLocked(q)
+	if s.sendAuthorized(p, q.key, now) {
+		t.Fatal("a peer no worker admits may send")
 	}
 }
 

@@ -557,11 +557,13 @@ func (s *Server) sendAuthorized(p *peerConn, k key.NodePublic, now time.Time) bo
 	if s.peers[dst] == nil && s.mesh.holds(dst) {
 		return true // not connected here: the relay that holds it judges the pair (route forwards it)
 	}
-	// Of several connections, first the one the last packet went to (memberForLocked): its answer is remembered.
-	if d := s.dups[dst]; d != nil && slices.Contains(d.members, p.paired.peer) && s.authorizedLocked(p, p.paired.peer, now) {
-		return true
+	d := s.dups[dst]
+	if d == nil {
+		return s.authorizedLocked(p, s.peers[dst], now)
 	}
-	return s.authorizedLocked(p, s.peers[dst], now)
+	// Any of several: memberForLocked chooses among those p may reach. First the one the last packet went to: its answer is remembered.
+	allowed := func(q *peerConn) bool { return s.authorizedLocked(p, q, now) }
+	return slices.Contains(d.members, p.paired.peer) && allowed(p.paired.peer) || slices.ContainsFunc(d.members, allowed)
 }
 
 func (s *Server) route(p *peerConn, msg packet) {
