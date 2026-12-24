@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -32,8 +33,11 @@ func TestAPageAloneRunsWithoutAnythingOfTheServer(t *testing.T) {
 	if err := os.WriteFile(ca, []byte("a certificate"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := SavePages(dir, c, ca); err != nil {
-		t.Fatal(err)
+	umask := syscall.Umask(0o077) // the service's
+	err = SavePages(dir, c, ca)
+	syscall.Umask(umask)
+	if info, statErr := os.Stat(pageCAFile(dir)); err != nil || statErr != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("the page's user cannot read the server's CA: %v %v %v", info, err, statErr)
 	}
 	if got, err := LoadProxyConfig(dir); err != nil || got != c || !PagesInstalled(dir) || ServerInstalled(dir) {
 		t.Fatalf("%+v %v", got, err)

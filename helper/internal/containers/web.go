@@ -135,7 +135,7 @@ func (s *serverRuntime) keepProxyCA(ctx context.Context) error {
 	for {
 		ca, err := ProxyCA(wait, s.dir)
 		if err == nil {
-			return os.WriteFile(ProxyCAFile(s.dir), ca, 0o644)
+			return writePublicFile(ProxyCAFile(s.dir), ca)
 		}
 		select {
 		case <-wait.Done():
@@ -143,6 +143,14 @@ func (s *serverRuntime) keepProxyCA(ctx context.Context) error {
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+// writePublicFile writes a file the pages' own user can read, whatever the umask: the service's is 0077.
+func writePublicFile(path string, data []byte) error {
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o644)
 }
 
 // startWeb has every page of this machine run with its present settings, a changed one beside the one that serves, and sets where the

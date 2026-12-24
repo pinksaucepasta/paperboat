@@ -51,7 +51,7 @@ func SavePages(dir string, c ServerConfig, controlCA string) error {
 	if controlCA != "" {
 		ca, err := os.ReadFile(controlCA)
 		if err == nil {
-			err = os.WriteFile(pageCAFile(dir), ca, 0o644)
+			err = writePublicFile(pageCAFile(dir), ca)
 		}
 		if err != nil {
 			return err
