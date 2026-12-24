@@ -24,12 +24,12 @@ const (
 	maxCode, maxPassword     = 64, 256
 )
 
-type refusal struct {
+type signInRefusal struct {
 	status  int
 	message string
 }
 
-var signInRefusals = map[signin.Error]refusal{
+var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrWrongCredentials:    {401, "The address or the password is wrong. After five wrong tries nothing is accepted for 15 minutes."},
 	signin.ErrPasswordOff:         {403, "Signing in with a password is off on this server. Use a sign-in provider."},
 	signin.ErrMailOff:             {409, "This server sends no mail. Ask your admin for a reset link."},
