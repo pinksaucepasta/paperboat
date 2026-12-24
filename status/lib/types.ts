@@ -31,9 +31,6 @@ export interface Env {
   HOST_KEYS?: string
   /** secret: the GitHub webhook's secret (POST /api/github); the route is absent without it */
   GITHUB_WEBHOOK_SECRET?: string
-  /** var and secret: the error tracker's issue list (.../api/0/organizations/<org>/issues/) and a read-only token */
-  ERRORS_URL?: string
-  ERRORS_TOKEN?: string
   /** vars: the Cloudflare Access team and application audience that guard /problems; the page is absent without them */
   ACCESS_TEAM?: string
   ACCESS_AUD?: string

@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -110,6 +111,26 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 		t.Fatalf("an impossible disk: %v", err)
 	}
 
+	// A machine without a node may move; one with a node stays where the server reaches it.
+	for i, step := range []struct{ says, want string }{{"203.0.113.7", "203.0.113.7"}, {"203.0.113.8", "203.0.113.7"}} {
+		if i == 1 {
+			execute(`UPDATE paperboat.installation_machines SET node_public_key=public_key WHERE machine_id=$1`, watcher)
+		}
+		execute(`UPDATE paperboat.installation_machines SET report_signed_at=NULL WHERE machine_id=$1`, watcher)
+		req, body = request(watcher, installation.Report{Version: "2026.12.30", Address: step.says})
+		if _, err := service.Report(ctx, req, body); err != nil {
+			t.Fatal(err)
+		}
+		var stored string
+		if err := store.Pool().QueryRow(ctx, `SELECT address FROM paperboat.installation_machines WHERE machine_id=$1`, watcher).Scan(&stored); err != nil || stored != step.want {
+			t.Fatalf("said %s, stored %s: %v", step.says, stored, err)
+		}
+	}
+	req, body = request(watcher, installation.Report{Version: "2026.12.30", Address: "a b/c"})
+	if _, err := service.Report(ctx, req, body); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an impossible address: %v", err)
+	}
+
 	mails := func() int {
 		t.Helper()
 		var n int
@@ -190,5 +211,21 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	list, err = service.List(ctx)
 	if err != nil || len(mine(list.Open)) != 0 || len(mine(list.Fixed)) != 1 {
 		t.Fatalf("fixed: %+v %v", list, err)
+	}
+	// What the error tracker said is kept from one check to the next: what comes after the first answer is new.
+	var issues []operatorreporting.Issue
+	service.Tracker = func(_ context.Context, search string) ([]operatorreporting.Issue, error) {
+		if search == "is:unresolved" {
+			return issues, nil
+		}
+		return nil, nil
+	}
+	check()
+	at = at.Add(errorsEvery)
+	issues = []operatorreporting.Issue{{ID: "7", ShortID: "SERVER-7", Count: 1, FirstSeen: at, LastSeen: at}}
+	check()
+	list, err = service.List(ctx)
+	if err != nil || !slices.ContainsFunc(list.Open, func(e Entry) bool { return e.Title == "New error SERVER-7" && e.Level == Later }) {
+		t.Fatalf("a new error: %+v %v", list.Open, err)
 	}
 }

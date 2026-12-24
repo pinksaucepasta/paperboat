@@ -124,10 +124,10 @@ sudo pbh uninstall
 This stops Paperboat and removes its containers, firewall rules and `pbh`. Your settings, certificates and database
 stay, so you can install again.
 
-To delete them too, say so in the same command. This cannot be undone:
+To delete them too, say so in the same command. This cannot be undone, so it asks first (in a script, add `--yes`):
 
 ```sh
-sudo pbh uninstall --remove-data --confirm-remove-data
+sudo pbh uninstall --remove-data
 ```
 
 A database you brought yourself is never touched.

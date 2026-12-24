@@ -87,7 +87,7 @@ function Service() {
   const status = useApiQuery<Data<"/v1/admin/status">>(["server-status"], "/v1/admin/status", 60_000)
   const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", "items", 60_000)
   const mains = useApiQuery<Data<"/v1/admin/main-servers">>(["main-servers"], "/v1/admin/main-servers", 60_000)
-  const failed = [status, regions].find((q) => q.isError && !q.data)
+  const failed = [status, regions, mains].find((q) => q.isError && !q.data)
   if (failed) return <ErrorBlock what="the service" error={failed.error!} retry={() => failed.refetch()} />
   const ready = status.data?.readiness === "ready"
   const mainPart = (kind: "database" | "console", name: string): Part[] =>

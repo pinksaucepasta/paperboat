@@ -1,4 +1,4 @@
-import { refreshErrors, runHub } from "./hub.ts"
+import { runHub } from "./hub.ts"
 import { loadInventory, refreshDevices, refreshNodes, withNodes } from "./nodes.ts"
 import { deliverMails } from "./mail.ts"
 import { cloudflareReport } from "./probe.ts"
@@ -35,7 +35,6 @@ export async function tick(env: Env, now = Date.now()): Promise<void> {
     seen = own.maintenance
     await saveReport(env.DB, own.vantage, now, own.probeTs, own.netOk, own.build, own.results)
   })
-  if ((minute(now) / 60_000) % 5 === 0) await part("status-errors", () => refreshErrors(env, now))
   let done: Awaited<ReturnType<typeof evaluate>>
   try { done = await evaluate(env.DB, now, cat, seen) } catch (e) { await reportFailure("status-evaluate", e); throw e } // the cron run still fails visibly and the page goes 'delayed' by itself; nothing refreshes `at`
   await failureOver("status-evaluate")

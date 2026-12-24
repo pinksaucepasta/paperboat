@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -25,6 +27,7 @@ var (
 
 	errMachineSetup = &JoinError{"join_refused", "The node of this machine is not set up as the server said. Run pbh apply again."}
 	errMachineNode  = &JoinError{"join_refused", "This machine has a node already. Remove the machine in the admin panel under Main servers, then add it again."}
+	errAddressTaken = &JoinError{"join_refused", "Another node has this address already. Remove it in the admin panel, or use another address."}
 	errMachineName  = &JoinError{"join_refused", "Another node has the name of this machine’s node. Remove one of them in the admin panel."}
 )
 
@@ -57,9 +60,21 @@ func (s *Service) readMachine(ctx context.Context, from interface {
 
 // ClaimMachine claims the node of machine id, whose pbh made code. The caller proved that the machine asks.
 func (s *Service) ClaimMachine(ctx context.Context, id, code string) error {
-	machine, _, err := s.readMachine(ctx, s.database.SQL(), id, "")
+	machine, key, err := s.readMachine(ctx, s.database.SQL(), id, "")
 	if err != nil {
 		return err
+	}
+	if key != nil { // before anything is dialed; bindMachine checks the node's key itself
+		if pin, _, err := parseCode(code); err == nil {
+			var other bool
+			if err = s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+ WHERE i.installation_public_key=$1 AND i.scope_kind='global' AND i.state='active' AND i.claim_complete AND n.tls_spki_sha256 IS DISTINCT FROM $2)`, key, pin).Scan(&other); err != nil {
+				return err
+			}
+			if other {
+				return errMachineNode
+			}
+		}
 	}
 	address := net.JoinHostPort(machine.address, strconv.Itoa(edgeports.Claim))
 	_, err = s.Enroll(ctx, "", EnrollRequest{Address: address, Code: code, Scope: Scope{Kind: "global"}, machine: &machine}, true)
@@ -105,6 +120,39 @@ func (s *Service) bindMachine(ctx context.Context, tx *sql.Tx, m *machineNode, k
 		}
 	}
 	return oneRow(tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_public_key=$2 WHERE machine_id=$1`, m.id, key))
+}
+
+// stillBound checks, when the claim is complete, that the machine is what the claim began with.
+func (s *Service) stillBound(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte) error {
+	now, bound, err := s.readMachine(ctx, tx, m.id, " FOR UPDATE")
+	if err == nil && (now != *m || !bytes.Equal(bound, key)) {
+		err = errMachineSetup
+	}
+	return err
+}
+
+// addressFree refuses a second global node at host where this server makes no DNS names: host is then where the node is reached.
+// A claim that is not complete holds nothing. It runs under the scope lock.
+func addressFree(ctx context.Context, tx *sql.Tx, host string, key []byte) error {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(json_agg(n.endpoint_host),'[]') FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+ WHERE i.scope_kind='global' AND i.state='active' AND i.claim_complete AND i.installation_public_key<>$1`, key).Scan(&raw); err != nil {
+		return err
+	}
+	var hosts []string
+	if err := json.Unmarshal(raw, &hosts); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(hosts, func(other string) bool { return sameHost(other, host) }) {
+		return errAddressTaken
+	}
+	return nil
+}
+
+func sameHost(a, b string) bool {
+	x, errX := netip.ParseAddr(a)
+	y, errY := netip.ParseAddr(b)
+	return strings.EqualFold(a, b) || errX == nil && errY == nil && x.Unmap() == y.Unmap()
 }
 
 func oneRow(result sql.Result, err error) error {

@@ -21,27 +21,35 @@ class ServicesList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final services = machine.lanServices;
-    if (services.isEmpty && machine.udpAddresses.isEmpty) {
-      return const EmptyState(
+    if (services.isEmpty &&
+        machine.apps.isEmpty &&
+        machine.udpAddresses.isEmpty) {
+      return EmptyState(
         icon: Icons.lan_outlined,
         title: 'Nothing published',
-        detail: 'Publish a host or subnet on this machine’s network from the console or pb.',
+        detail: machine.canManage
+            ? 'Publish an app, a device or a network with New service.'
+            : 'Only someone who manages ${machine.alias} can publish here.',
       );
     }
     return ListView(
-      padding: const EdgeInsets.symmetric(vertical: Space.x2),
+      // The last row scrolls clear of the New service button.
+      padding: const EdgeInsets.only(top: Space.x2, bottom: Space.fab),
       children: [
         const Padding(
           padding: EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, Space.x2),
           child: Text('These addresses work in every app while the VPN is on.'),
         ),
+        if (machine.apps.isNotEmpty) const SectionHeader('Apps'),
+        for (final app in machine.apps) _AppRow(app),
         if (machine.udpAddresses.isNotEmpty) const SectionHeader('UDP ports'),
         for (final address in machine.udpAddresses)
           TapRow(
             onTap: () => copyText(context, address, 'address'),
             child: Text(address, style: AppText.mono()),
           ),
-        if (machine.udpAddresses.isNotEmpty && services.isNotEmpty)
+        if (services.isNotEmpty &&
+            (machine.udpAddresses.isNotEmpty || machine.apps.isNotEmpty))
           const SectionHeader('On its network'),
         for (final s in services)
           if (s.subnet) ...[
@@ -70,6 +78,37 @@ class ServicesList extends StatelessWidget {
     } catch (e) {
       showMessageOn(messenger, errorText(e));
     }
+  }
+}
+
+class _AppRow extends StatelessWidget {
+  const _AppRow(this.app);
+
+  final PublishedApp app;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return TapRow(
+      onTap: () => copyText(context, app.host, 'address of ${app.name}'),
+      trailing: IconButton(
+        tooltip: 'Open ${app.name} in browser',
+        onPressed: () => openUrl(context, 'https://${app.host}'),
+        icon: const Icon(Icons.public, size: 20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(app.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(app.host, style: AppText.mono().copyWith(color: cs.onSurface)),
+          Text(
+            'port ${app.port}',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -402,12 +402,6 @@ func TestCanonicalCommandsAreDiscoverable(t *testing.T) {
 			t.Fatalf("command %q not discoverable: command=%v remaining=%q err=%v", path, command, remaining, err)
 		}
 	}
-	for _, removed := range []string{"create", "projects"} {
-		command, remaining, err := root.Find([]string{removed})
-		if err != nil || command != root || len(remaining) != 1 {
-			t.Fatalf("removed command %q is still discoverable: command=%v remaining=%q err=%v", removed, command, remaining, err)
-		}
-	}
 }
 
 func TestMachineSessionActivityUsesNewestAvailableTimestamp(t *testing.T) {

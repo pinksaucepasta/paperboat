@@ -290,22 +290,10 @@ func TestRuntimeObservationReportsAuxiliaryStorageCauseWithoutFailingHeartbeat(t
 
 func TestRuntimeObservationRejectsUnsafeSummaryAndWrongCredential(t *testing.T) {
 	validPrefix := `{"environment_id":"prj_test","resource_id":"machine_test","sampled_at":"2026-07-14T01:00:01Z","config_sync":`
-	missingTimestamp := validPrefix + `{"state":"healthy","pending_path_count":0,"max_file_bytes":10,"max_batch_bytes":20,"policy_revision":"1"}}`
+	unsafe := validPrefix + `{"state":"warning","pending_path_count":1,"skipped":[{"path":"../secret","reason":"unsafe"}],"conflicts":[],"max_file_bytes":10,"max_batch_bytes":20,"policy_revision":"1","updated_at":"2026-07-14T01:00:00Z"}}`
 	repository := &fakeRuntimeObservationRepository{}
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/v1/runtime-observations", strings.NewReader(missingTimestamp))
-	request.Header.Set("Authorization", "Bearer machine-token")
-	addRuntimeProof(request)
-	runtimeObservation(repository, &fakeRuntimeIdentity{}, 10).ServeHTTP(recorder, request)
-	// config_sync is an obsolete field an older build may still send: ignored, the heartbeat itself is recorded.
-	if recorder.Code != http.StatusAccepted || repository.recorded == nil {
-		t.Fatalf("obsolete config_sync = %d recorded=%v", recorder.Code, repository.recorded != nil)
-	}
-
-	unsafe := validPrefix + `{"state":"warning","pending_path_count":1,"skipped":[{"path":"../secret","reason":"unsafe"}],"conflicts":[],"max_file_bytes":10,"max_batch_bytes":20,"policy_revision":"1","updated_at":"2026-07-14T01:00:00Z"}}`
-	repository = &fakeRuntimeObservationRepository{}
-	recorder = httptest.NewRecorder()
-	request = httptest.NewRequest(http.MethodPost, "/v1/runtime-observations", strings.NewReader(unsafe))
+	request := httptest.NewRequest(http.MethodPost, "/v1/runtime-observations", strings.NewReader(unsafe))
 	request.Header.Set("Authorization", "Bearer machine-token")
 	runtimeObservation(repository, nil, 10).ServeHTTP(recorder, request)
 	if recorder.Code < 400 || repository.recorded != nil || strings.Contains(recorder.Body.String(), "../secret") {

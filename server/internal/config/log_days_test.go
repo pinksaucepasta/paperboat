@@ -21,11 +21,17 @@ func TestLogDaysFromTheSettingsFile(t *testing.T) {
 		{"730", "", 730, 90},
 		{"30", "", 30, 30}, // a shorter audit log takes the network log with it
 		{"", "14", 365, 14},
+		{"", "60", 365, 60},   // above the Free plan's 30 days
+		{"", "100", 365, 100}, // above the Pro plan's 90 days
 		{"60", "60", 60, 60},
 	} {
 		cfg, err := load(map[string]string{"PAPERBOAT_AUDIT_LOG_DAYS": tc.audit, "PAPERBOAT_NETWORK_LOG_DAYS": tc.network})
 		if err != nil {
 			t.Fatal(err)
+		}
+		// The server validates the settings as loaded, before it knows whether it has plans.
+		if err := cfg.Business.validate(); err != nil || cfg.Business.AuditRetentionFree != 30*day || cfg.Business.FlowRetentionPro != 30*day {
+			t.Errorf("audit %q network %q changes a plan: %+v, %v", tc.audit, tc.network, cfg.Business, err)
 		}
 		b := cfg.WithoutPlans().Business
 		if err := b.validate(); err != nil || b.AuditRetentionFree != time.Duration(tc.wantAudit)*day || b.FlowRetentionFree != time.Duration(tc.wantNetwork)*day {
