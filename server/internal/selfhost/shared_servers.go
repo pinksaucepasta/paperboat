@@ -88,7 +88,7 @@ func normalShareCode(typed string) string {
 
 // CreateShareCode makes a code for server id. Only its hash is kept.
 func (s *Service) CreateShareCode(ctx context.Context, actor, id string) (ShareCode, error) {
-	scope, err := s.serverScope(ctx, actor, id, true)
+	scope, err := s.serverScope(ctx, actor, id, true, false)
 	if err != nil {
 		return ShareCode{}, err
 	}
@@ -134,7 +134,7 @@ func lockServer(ctx context.Context, tx *db.Tx, id string, owner Scope) error {
 
 // ListServerAccounts is who else uses server id, for its owner.
 func (s *Service) ListServerAccounts(ctx context.Context, actor, id string) ([]ServerAccount, error) {
-	if _, err := s.serverScope(ctx, actor, id, false); err != nil {
+	if _, err := s.serverScope(ctx, actor, id, false, false); err != nil {
 		return nil, err
 	}
 	rows, err := s.database.Pool().Query(ctx, `SELECT a.account_ref,paperboat.selfhost_scope_name_v1(a.scope_kind,a.scope_id),a.created_at
@@ -369,7 +369,7 @@ func removeShare(ctx context.Context, tx *db.Tx, id string, scope Scope) error {
 
 // EndServerAccount ends another account's use of the owner's server id. That account gets a notice.
 func (s *Service) EndServerAccount(ctx context.Context, actor, id, ref string) error {
-	owner, err := s.serverScope(ctx, actor, id, true)
+	owner, err := s.serverScope(ctx, actor, id, true, false)
 	if err != nil {
 		return err
 	}
@@ -477,6 +477,8 @@ func settleRole(ctx context.Context, tx *db.Tx, server, capability string, scope
 			return "", err
 		}
 		return node, drainAndMove(ctx, tx, node)
+	case scope.Kind == "global": // no workspace's pool follows a node for everyone
+		return "", nil
 	case on:
 		return "", startUsing(ctx, tx, node, capability, scope)
 	case wanted:
@@ -515,6 +517,9 @@ func (s *Service) afterRoleChange(ctx context.Context, scope Scope, drained ...s
 	// Left out of the transaction because it can be refused: a public port of scope may be taken where its tunnel has to move. That is
 	// for scope to solve, and must neither keep it on a server whose owner ended its use nor tell that owner about it.
 	err := s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if scope.Kind == "global" {
+			return nil
+		}
 		ws := edgeset.Scope{Kind: scope.Kind, ID: scope.ID}
 		if err := edgeset.LockWorkspace(ctx, tx, ws); err != nil {
 			return err

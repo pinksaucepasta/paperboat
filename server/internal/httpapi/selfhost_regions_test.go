@@ -92,7 +92,7 @@ func TestSelfhostRegionRoutesAreNotOperatorRoutes(t *testing.T) {
 	request, _, _ := diagnosticRequest("/v1/admin/selfhost/regions")
 	request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "operator_regions_01"}}))
 	response := httptest.NewRecorder()
-	(&SelfhostHandlers{Service: selfhost.New(nil, strings.Repeat("k", 32))}).Global(response, request)
+	(&SelfhostHandlers{Service: selfhost.New(nil, strings.Repeat("k", 32))}).Customer(response, request)
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("the operator route served regions: status=%d body=%s", response.Code, response.Body.String())
 	}

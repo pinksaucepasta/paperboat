@@ -175,6 +175,8 @@ func init() {
 			"server.update_requested":       "asked to update the self-hosted server",
 			"server.enrolled":               "enrolled a self-hosted server",
 			"server.replaced":               "replaced a self-hosted server",
+			"server.line_created":           "made a line that adds a node to",
+			"server.changed":                "changed the node",
 			"server.shared_added":           "started using a node of another account",
 			"server.shared_changed":         "changed what they use of a node of another account",
 			"server.shared_left":            "stopped using a node of another account",

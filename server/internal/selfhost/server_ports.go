@@ -22,8 +22,8 @@ const (
 
 // CheckServerPorts looks at a server's ports from outside now, and asks pbh for its part (the range of public ports, where only pbh can
 // listen, and the server's own firewall) at its next check-in.
-func (s *Service) CheckServerPorts(ctx context.Context, actor, id string) (Server, error) {
-	if _, err := s.serverScope(ctx, actor, id, true); err != nil {
+func (s *Service) CheckServerPorts(ctx context.Context, actor, id string, operator bool) (Server, error) {
+	if _, err := s.serverScope(ctx, actor, id, true, operator); err != nil {
 		return Server{}, err
 	}
 	if _, err := s.database.SQL().ExecContext(ctx, `UPDATE paperboat.selfhost_servers SET ports_requested_at=now() WHERE server_id=$1`, id); err != nil {
@@ -32,7 +32,7 @@ func (s *Service) CheckServerPorts(ctx context.Context, actor, id string) (Serve
 	if err := s.probeServer(ctx, id); err != nil {
 		return Server{}, err
 	}
-	return s.GetServer(ctx, actor, id)
+	return s.GetServer(ctx, actor, id, operator)
 }
 
 // ReportedPorts is pbh's part of a check: whether a test connection from outside reached the range of public ports (ProbePort), and the
@@ -76,15 +76,16 @@ func (s *Service) ReportPorts(ctx context.Context, credential string, reported R
 // probeServer dials every single port of what a server runs at its public address, and nothing else, and stores what it saw. The address is
 // the one its ingress was verified at, or the one it was added at: never a name the server reported.
 func (s *Service) probeServer(ctx context.Context, id string) error {
-	var address string
+	var address, kind string
 	var tunnels, relay bool
 	if err := s.database.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT host(coalesce(n.public_ingress_ipv4,n.public_ingress_ipv6)) FROM paperboat.selfhost_installations i
   JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.server_id=v.server_id AND i.state='active' AND n.public_ingress_verified_at IS NOT NULL ORDER BY i.capability DESC LIMIT 1),v.address),
- `+serverRunsTunnelsSQL+`,`+serverRunsRelaySQL+` FROM paperboat.selfhost_servers v WHERE v.server_id=$1`, id).Scan(&address, &tunnels, &relay); err != nil {
+ `+serverRunsTunnelsSQL+`,`+serverRunsRelaySQL+`,v.scope_kind FROM paperboat.selfhost_servers v WHERE v.server_id=$1`, id).Scan(&address, &tunnels, &relay, &kind); err != nil {
 		return notFoundIsUnauthorized(err)
 	}
+	allowed := s.ingressFor(kind)
 	ip, err := netip.ParseAddr(address)
-	if err != nil || !s.ingressIP(ip) {
+	if err != nil || !allowed(ip) {
 		return ErrInvalid
 	}
 	dial := s.PortProbeDial
@@ -108,7 +109,7 @@ func (s *Service) probeServer(ctx context.Context, id string) error {
 				check = answersQUIC
 			}
 			state := portClosed
-			if probe := probeNodePort(ctx, []netip.Addr{ip}, use.Protocol, port, check, s.ingressIP, dial); hostAnswered(probe) {
+			if probe := probeNodePort(ctx, []netip.Addr{ip}, use.Protocol, port, check, allowed, dial); hostAnswered(probe) {
 				state = portOpen
 			}
 			mu.Lock()

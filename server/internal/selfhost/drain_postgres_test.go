@@ -124,7 +124,7 @@ func TestOwnerDrainMoveWakesMachines(t *testing.T) {
 		return
 	}
 	server := f.server(owner, "home-1", own.InstallationID)
-	if err := f.service.setRole(ctx, owner, Scope{Kind: "account", ID: owner}, server, "tunnel", false); err != nil {
+	if err := f.service.setRole(ctx, owner, Scope{Kind: "account", ID: owner}, Server{ServerID: server}, "tunnel", false); err != nil {
 		t.Fatal(err)
 	}
 	if n := topics(); n != 2 {

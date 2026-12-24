@@ -26,17 +26,15 @@ import (
 )
 
 var (
-	ErrInvalid       = errors.New("invalid self-hosted server request")
-	ErrUnauthorized  = errors.New("self-hosted server authority rejected")
-	ErrExpired       = errors.New("installation code expired; run pbh selfhost code again")
-	ErrUsed          = errors.New("installation already belongs to another scope")
-	ErrRevoked       = errors.New("installation removed; reinstall before enrollment")
-	ErrLimit         = errors.New("self-hosted server limit reached")
-	ErrUnreachable   = errors.New("server could not be verified at this address; check address, port and enrollment code")
-	ErrNodeName      = fmt.Errorf("%w: install a Paperboat node with the command from the admin panel; its endpoint host must be <region>-<label> in the node domain", ErrInvalid)
-	ErrNodeNameTaken = fmt.Errorf("%w: a workspace's own server already has this name; pick another label", ErrUsed)
-	ErrNodeReplaced  = fmt.Errorf("%w: another enrolment installed a node under this name meanwhile; enrol again", ErrUsed)
-	ErrNodeAddress   = fmt.Errorf("%w: enter the node's public IP address as the claim address", ErrInvalid)
+	ErrInvalid      = errors.New("invalid self-hosted server request")
+	ErrUnauthorized = errors.New("self-hosted server authority rejected")
+	ErrExpired      = errors.New("the installation code expired; run the install line again")
+	ErrUsed         = errors.New("installation already belongs to another scope")
+	ErrRevoked      = errors.New("installation removed; reinstall before enrollment")
+	ErrLimit        = errors.New("self-hosted server limit reached")
+	ErrUnreachable  = errors.New("server could not be verified at this address; check address, port and enrollment code")
+	ErrNodeName     = fmt.Errorf("%w: this node does not have the name the server gave it; add it with the install line of the admin panel", ErrInvalid)
+	ErrNodeAddress  = fmt.Errorf("%w: a node for everyone needs a public IPv4 address", ErrInvalid)
 )
 
 type Service struct {
@@ -53,6 +51,7 @@ type Service struct {
 	allowPrivateIngress bool
 	ControlURL          string
 	TrustDocuments      func(context.Context) ([]byte, []byte, error)
+	Global              GlobalNode // the domains of this server's nodes for everyone
 	Names               *NodeNames // nil: no DNS publisher, nodes keep the host they report
 	DialAddress         func(context.Context, string) (string, error)
 	// ProbeIngress replaces VerifyIngress inside ReconcileIngress when set (tests hold probes open).

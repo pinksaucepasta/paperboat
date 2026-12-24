@@ -71,13 +71,13 @@ func TestOperatorCapability(t *testing.T) {
 		{"admin_read", "GET", "GET /v1/admin/accounts/{account_id}", auth.RoleAdmin, now, 200},
 		{"admin_write", "POST", "POST /v1/admin/control-operations/{operation_id}/recover", auth.RoleAdmin, now, 200},
 		{"unknown_denied", "GET", "GET /v1/admin/new-route", auth.RoleAdmin, now, 403},
-		{"operations_read_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleOperations, now, 200},
-		{"admin_read_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleAdmin, now, 200},
-		{"support_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleSupport, now, 403},
-		{"billing_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleBilling, now, 403},
+		{"operations_read_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.RoleOperations, now, 200},
+		{"admin_read_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.RoleAdmin, now, 200},
+		{"support_no_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.RoleSupport, now, 403},
+		{"billing_no_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.RoleBilling, now, 403},
 		{"support_reads_a_customers_servers", "GET", "GET /v1/admin/accounts/{account_id}/servers", auth.RoleSupport, now, 200},
 		{"operations_no_customers_servers", "GET", "GET /v1/admin/accounts/{account_id}/servers", auth.RoleOperations, now, 403},
-		{"user_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.Role("user"), now, 403},
+		{"user_no_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.Role("user"), now, 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &operatorAuditFake{}
@@ -369,7 +369,7 @@ func TestOperatorPoliciesNameTheirEvents(t *testing.T) {
 		switch {
 		case method == http.MethodGet && policy.event != "" && policy.event != customerRecordOpened, policy.event != "" && !audit.Known(policy.event):
 			t.Errorf("%s: event %q", route, policy.event)
-		case method != http.MethodGet && policy.event == "" && path != "/v1/admin/selfhost/port-checks" && path != "/v1/admin/updates/check": // these two only look
+		case method != http.MethodGet && policy.event == "" && path != "/v1/admin/selfhost/servers/{serverID}/port-check" && path != "/v1/admin/updates/check": // these two only look
 			t.Errorf("%s changes something and has no event", route)
 		case policy.event != "" && operatorTargetKind(route) == "operator_target":
 			t.Errorf("%s: its target has no kind", route)

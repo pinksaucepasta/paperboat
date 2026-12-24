@@ -474,11 +474,17 @@ func NewRouter(opts Options) http.Handler {
 			regionWrite := requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, account))
 			if opts.Selfhost.Service != nil {
 				_, nodeVersion := opts.Config.InstallerSelection() // a node runs its server's version
-				opts.Selfhost.registerServers(mux, func(next http.Handler) http.Handler { return requireBrowserSession(opts.Auth, next) },
-					func(next http.Handler) http.Handler {
-						return requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, next))
-					},
-					strings.TrimRight(opts.Config.ReleaseBaseURL, "/")+"/selfhost", nodeVersion, opts.Selfhost.Service.ControlURL)
+				installer, api := strings.TrimRight(opts.Config.ReleaseBaseURL, "/")+"/selfhost", opts.Selfhost.Service.ControlURL
+				browserRead := func(next http.Handler) http.Handler { return requireBrowserSession(opts.Auth, next) }
+				browserWrite := func(next http.Handler) http.Handler {
+					return requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, next))
+				}
+				opts.Selfhost.registerServers(mux, serverRoutes{prefix: "/v1/selfhost", read: browserRead, write: browserWrite}, installer, nodeVersion, api)
+				opts.Selfhost.registerShared(mux, browserRead, browserWrite)
+				staff := func(next http.Handler) http.Handler { return operatorRoute(opts, next) }
+				opts.Selfhost.registerServers(mux, serverRoutes{prefix: "/v1/admin/selfhost", operator: true, read: staff, write: staff}, installer, nodeVersion, api)
+				mux.HandleFunc("POST /v1/selfhost/join", opts.Selfhost.Join)
+				mux.HandleFunc("POST /v1/selfhost/port-report", opts.Selfhost.PortReport)
 			}
 			mux.Handle("GET /v1/selfhost/regions", requireBrowserSession(opts.Auth, account))
 			mux.Handle("POST /v1/selfhost/regions", regionWrite)
@@ -492,16 +498,9 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("PUT /v1/selfhost/pools/{capability}", write)
 			mux.Handle("GET /v1/selfhost/placements/{resourceKind}/{resourceID}", read)
 			mux.Handle("PUT /v1/selfhost/placements/{resourceKind}/{resourceID}", write)
-			global := http.HandlerFunc(opts.Selfhost.Global)
-			mux.Handle("POST /v1/admin/selfhost/enrollments", operatorRoute(opts, global))
-			mux.Handle("POST /v1/admin/selfhost/port-checks", operatorRoute(opts, global))
-			mux.Handle("GET /v1/admin/selfhost/installations", operatorRoute(opts, global))
-			mux.Handle("GET /v1/admin/accounts/{account_id}/servers", operatorRoute(opts, global))
-			mux.Handle("GET /v1/admin/teams/{team_id}/servers", operatorRoute(opts, global))
-			mux.Handle("GET /v1/admin/selfhost/installations/{installationID}", operatorRoute(opts, global))
-			mux.Handle("DELETE /v1/admin/selfhost/installations/{installationID}", operatorRoute(opts, global))
-			mux.Handle("POST /v1/admin/selfhost/installations/{installationID}/update", operatorRoute(opts, global))
-			mux.Handle("GET /v1/admin/selfhost/install-options", operatorRoute(opts, selfhostInstallOptionsGet(opts.Config, nodeDomain(opts.Selfhost.Service))))
+			customer := http.HandlerFunc(opts.Selfhost.Customer)
+			mux.Handle("GET /v1/admin/accounts/{account_id}/servers", operatorRoute(opts, customer))
+			mux.Handle("GET /v1/admin/teams/{team_id}/servers", operatorRoute(opts, customer))
 		}
 		if opts.EdgeControl != nil {
 			mux.Handle("/v1/", opts.EdgeControl)

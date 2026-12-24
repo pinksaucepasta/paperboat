@@ -35,7 +35,7 @@ func (f *enrollFixture) region(name, id string) {
 
 func (f *enrollFixture) token(id string) (Join, string) {
 	f.t.Helper()
-	join, token, err := f.service.CreateJoin(f.t.Context(), f.owner, Scope{}, "eu", id, "Frankfurt "+id)
+	join, token, err := f.service.CreateJoin(f.t.Context(), f.owner, Scope{}, "eu", id, "Frankfurt "+id, false)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func (f *enrollFixture) join(node *fakeClaimNode, token string) error {
 
 func (f *enrollFixture) servers() []Server {
 	f.t.Helper()
-	list, err := f.service.ListServers(f.t.Context(), f.owner, Scope{})
+	list, err := f.service.ListServers(f.t.Context(), f.owner, Scope{}, false)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestAnInstallLineAddsOneServer(t *testing.T) {
 	if target, err := f.service.JoinTarget(t.Context(), token); err != nil || target != (JoinTarget{Region: "eu", Name: "Frankfurt eu-1"}) {
 		t.Fatalf("where the server goes: %+v %v", target, err)
 	}
-	if now, err := f.service.GetJoin(t.Context(), f.owner, join.JoinID); err != nil || now.ServerID != "" {
+	if now, err := f.service.GetJoin(t.Context(), f.owner, join.JoinID, false); err != nil || now.ServerID != "" {
 		t.Fatalf("before the join: %+v %v", now, err)
 	}
 	if err := f.join(newServer(t, "eu"), token); err != nil {
@@ -87,7 +87,7 @@ func TestAnInstallLineAddsOneServer(t *testing.T) {
 	if v.ID != "eu-1" || v.Name != "Frankfurt eu-1" || v.Region != "eu" || v.Address != "93.184.216.35" || !v.Paired || !v.Tunnels.On || !v.Relay.On || !v.Ports.Checking || len(v.Ports.Rules) == 0 {
 		t.Fatalf("server: %+v", v)
 	}
-	if now, err := f.service.GetJoin(t.Context(), f.owner, join.JoinID); err != nil || now.ServerID != v.ServerID || now.Failure != "" {
+	if now, err := f.service.GetJoin(t.Context(), f.owner, join.JoinID, false); err != nil || now.ServerID != v.ServerID || now.Failure != "" {
 		t.Fatalf("after the join: %+v %v", now, err)
 	}
 	wantJoinError(t, f.join(newServer(t, "eu"), token), "join_used")
@@ -139,7 +139,7 @@ func TestAnInstallLineIsRefusedWithWhatToDo(t *testing.T) {
 	if _, err = f.service.CreateRegion(t.Context(), admin, scope, "Europe", "eu"); err != nil {
 		t.Fatal(err)
 	}
-	if _, token, err = f.service.CreateJoin(t.Context(), admin, scope, "eu", "eu-1", "Frankfurt"); err != nil {
+	if _, token, err = f.service.CreateJoin(t.Context(), admin, scope, "eu", "eu-1", "Frankfurt", false); err != nil {
 		t.Fatal(err)
 	}
 	f.exec(`UPDATE paperboat.team_members SET role='member' WHERE team_id=$1 AND account_id=$2`, team, admin)
@@ -160,7 +160,7 @@ func TestAnInstallLineCanBeTriedAgainByItsOwnMachineOnly(t *testing.T) {
 	wantJoinError(t, f.service.JoinServer(t.Context(), token, "93.184.216.35:22", node.code()), "join_refused") // no other port is dialed
 	err := f.service.JoinServer(t.Context(), token, joinAddress, node.code())
 	wantJoinError(t, err, "join_unreachable")
-	if now, getErr := f.service.GetJoin(t.Context(), f.owner, join.JoinID); getErr != nil || !strings.Contains(now.Failure, "Open TCP 7277") || now.Failure != err.Error() {
+	if now, getErr := f.service.GetJoin(t.Context(), f.owner, join.JoinID, false); getErr != nil || !strings.Contains(now.Failure, "Open TCP 7277") || now.Failure != err.Error() {
 		t.Fatalf("the console sees %+v %v", now, getErr)
 	}
 	f.service.TrustDocuments = func(context.Context) ([]byte, []byte, error) { return nil, nil, errors.New("not now") }
@@ -195,27 +195,27 @@ func TestServerIDsAreUniqueAndCanChange(t *testing.T) {
 	if !strings.Contains(err.Error(), `"eu-1" is taken`) || f.installationCount(late) != 0 {
 		t.Fatalf("a taken ID: %v", err)
 	}
-	if _, _, err = f.service.CreateJoin(t.Context(), f.owner, Scope{}, "eu", "eu-1", "Other"); !errors.Is(err, ErrServerExists) {
+	if _, _, err = f.service.CreateJoin(t.Context(), f.owner, Scope{}, "eu", "eu-1", "Other", false); !errors.Is(err, ErrServerExists) {
 		t.Fatalf("a new line for a taken ID: %v", err)
 	}
 	for _, bad := range [][2]string{{"EU", "x"}, {"1eu", "x"}, {"eu-", "x"}, {"", "x"}, {"eu-9", " "}, {"eu-9", strings.Repeat("n", 81)}} {
-		if _, _, err = f.service.CreateJoin(t.Context(), f.owner, Scope{}, "eu", bad[0], bad[1]); !errors.Is(err, ErrInvalid) {
+		if _, _, err = f.service.CreateJoin(t.Context(), f.owner, Scope{}, "eu", bad[0], bad[1], false); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%q: %v", bad, err)
 		}
 	}
 	server := f.servers()[0]
 	id, name := "fra-main", "Frankfurt main"
-	if v, err := f.service.ChangeServer(t.Context(), f.owner, server.ServerID, ServerChange{ID: &id, Name: &name}); err != nil || v.ID != id || v.Name != name || !v.Tunnels.On || !v.Relay.On {
+	if v, err := f.service.ChangeServer(t.Context(), f.owner, server.ServerID, ServerChange{ID: &id, Name: &name}, false); err != nil || v.ID != id || v.Name != name || !v.Tunnels.On || !v.Relay.On {
 		t.Fatalf("renamed: %+v %v", v, err)
 	}
 	stranger := f.user("stranger")
-	if _, err = f.service.ChangeServer(t.Context(), stranger, server.ServerID, ServerChange{Name: &name}); !errors.Is(err, ErrServerNotFound) {
+	if _, err = f.service.ChangeServer(t.Context(), stranger, server.ServerID, ServerChange{Name: &name}, false); !errors.Is(err, ErrServerNotFound) {
 		t.Fatalf("another account renamed it: %v", err)
 	}
-	if err = f.service.RemoveServer(t.Context(), stranger, server.ServerID); !errors.Is(err, ErrServerNotFound) {
+	if err = f.service.RemoveServer(t.Context(), stranger, server.ServerID, false); !errors.Is(err, ErrServerNotFound) {
 		t.Fatalf("another account removed it: %v", err)
 	}
-	if err = f.service.RemoveServer(t.Context(), f.owner, server.ServerID); err != nil || len(f.servers()) != 0 {
+	if err = f.service.RemoveServer(t.Context(), f.owner, server.ServerID, false); err != nil || len(f.servers()) != 0 {
 		t.Fatalf("removed: %v, left %+v", err, f.servers())
 	}
 	if err = f.service.DeleteRegion(t.Context(), f.owner, Scope{}, "eu"); err != nil {
@@ -265,7 +265,7 @@ func TestTurningARoleOffMovesItsWorkBeforePbhStopsIt(t *testing.T) {
 		t.Fatal("the ports are not checked once both roles are up")
 	}
 	off, on := false, true
-	v, err := f.service.ChangeServer(t.Context(), f.owner, server, ServerChange{Tunnels: &off})
+	v, err := f.service.ChangeServer(t.Context(), f.owner, server, ServerChange{Tunnels: &off}, false)
 	if err != nil || v.Tunnels.On || v.Tunnels.Until == nil || time.Until(*v.Tunnels.Until) > 2*time.Minute || !v.Relay.On || !v.Relay.Ready {
 		t.Fatalf("tunnels off: %+v %v", v, err)
 	}
@@ -276,7 +276,7 @@ func TestTurningARoleOffMovesItsWorkBeforePbhStopsIt(t *testing.T) {
 	if got := run(); got.Tunnels || !got.Relay {
 		t.Fatalf("after the move it runs %+v", got)
 	}
-	if v, err = f.service.ChangeServer(t.Context(), f.owner, server, ServerChange{Tunnels: &on}); err != nil || !v.Tunnels.On || v.Tunnels.Until != nil {
+	if v, err = f.service.ChangeServer(t.Context(), f.owner, server, ServerChange{Tunnels: &on}, false); err != nil || !v.Tunnels.On || v.Tunnels.Until != nil {
 		t.Fatalf("tunnels on: %+v %v", v, err)
 	}
 	if state, deadline := f.nodeState(node); state != "registered" || deadline != nil || !run().Tunnels {
@@ -311,7 +311,7 @@ func TestServerPortsAreCheckedAtItsOwnAddressOnly(t *testing.T) {
 		}
 		return out
 	}
-	v, err := f.service.CheckServerPorts(t.Context(), f.owner, server)
+	v, err := f.service.CheckServerPorts(t.Context(), f.owner, server, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,14 +326,14 @@ func TestServerPortsAreCheckedAtItsOwnAddressOnly(t *testing.T) {
 	if err = f.service.ReportPorts(t.Context(), credential, ReportedPorts{TCPRange: portOpen, UDPRange: portClosed, Firewall: "ufw"}); err != nil {
 		t.Fatal(err)
 	}
-	if v, err = f.service.GetServer(t.Context(), f.owner, server); err != nil || states(v)["tcp/10000-59999"] != portOpen || states(v)["udp/10000-59999"] != portClosed || v.Ports.Checking || v.Ports.Firewall != "ufw" {
+	if v, err = f.service.GetServer(t.Context(), f.owner, server, false); err != nil || states(v)["tcp/10000-59999"] != portOpen || states(v)["udp/10000-59999"] != portClosed || v.Ports.Checking || v.Ports.Firewall != "ufw" {
 		t.Fatalf("after pbh's part: %+v %v", v.Ports, err)
 	}
 	before := len(dialed)
 	if err = f.service.ReportPorts(t.Context(), credential, ReportedPorts{TCPRange: portClosed}); err != nil {
 		t.Fatal(err)
 	}
-	if v, err = f.service.GetServer(t.Context(), f.owner, server); err != nil || states(v)["tcp/10000-59999"] != portOpen || len(dialed) != before {
+	if v, err = f.service.GetServer(t.Context(), f.owner, server, false); err != nil || states(v)["tcp/10000-59999"] != portOpen || len(dialed) != before {
 		t.Fatalf("a report nobody asked for changed %+v or dialed: %v", v.Ports, err)
 	}
 	if err = f.service.ReportPorts(t.Context(), credential, ReportedPorts{TCPRange: "wide open"}); !errors.Is(err, ErrInvalid) {

@@ -184,14 +184,17 @@ func TestAnAddedAccountSeesAndChangesOnlyItsOwnUse(t *testing.T) {
 	installation := f.one(`SELECT id FROM paperboat.selfhost_installations WHERE server_id=$1 AND capability='tunnel'`, f.server)
 	ref := f.one(`SELECT account_ref FROM paperboat.selfhost_server_accounts WHERE server_id=$1`, f.server)
 	for name, attempt := range map[string]func(actor string) error{
-		"read": func(a string) error { _, err := f.service.GetServer(ctx, a, f.server); return err },
+		"read": func(a string) error { _, err := f.service.GetServer(ctx, a, f.server, false); return err },
 		"change": func(a string) error {
-			_, err := f.service.ChangeServer(ctx, a, f.server, ServerChange{Tunnels: &off})
+			_, err := f.service.ChangeServer(ctx, a, f.server, ServerChange{Tunnels: &off}, false)
 			return err
 		},
-		"remove":      func(a string) error { return f.service.RemoveServer(ctx, a, f.server) },
-		"update":      func(a string) error { _, err := f.service.UpdateServer(ctx, a, f.server, "2026.12.24.1"); return err },
-		"check ports": func(a string) error { _, err := f.service.CheckServerPorts(ctx, a, f.server); return err },
+		"remove": func(a string) error { return f.service.RemoveServer(ctx, a, f.server, false) },
+		"update": func(a string) error {
+			_, err := f.service.UpdateServer(ctx, a, f.server, "2026.12.24.1", false)
+			return err
+		},
+		"check ports": func(a string) error { _, err := f.service.CheckServerPorts(ctx, a, f.server, false); return err },
 		"share on":    func(a string) error { _, err := f.service.CreateShareCode(ctx, a, f.server); return err },
 		"accounts":    func(a string) error { _, err := f.service.ListServerAccounts(ctx, a, f.server); return err },
 		"end":         func(a string) error { return f.service.EndServerAccount(ctx, a, f.server, ref) },
@@ -206,7 +209,7 @@ func TestAnAddedAccountSeesAndChangesOnlyItsOwnUse(t *testing.T) {
 		"installation":        func() error { _, err := f.service.GetInstallation(ctx, f.lisa, installation, false); return err },
 		"remove installation": func() error { return f.service.RemoveScoped(ctx, f.lisa, installation, false) },
 		"bobs servers": func() error {
-			_, err := f.service.ListServers(ctx, f.lisa, Scope{Kind: "account", ID: f.bob})
+			_, err := f.service.ListServers(ctx, f.lisa, Scope{Kind: "account", ID: f.bob}, false)
 			return err
 		},
 		"bobs regions": func() error {
@@ -336,7 +339,7 @@ func TestEachAccountHasItsOwnSwitches(t *testing.T) {
 	draining := func(node string) bool { _, deadline := f.nodeState(node); return deadline != nil }
 
 	// Bob turns both off: only his work leaves, and the node goes on running for Lisa without a drain.
-	v, err := f.service.ChangeServer(ctx, f.bob, f.server, ServerChange{Tunnels: &off, Relay: &off})
+	v, err := f.service.ChangeServer(ctx, f.bob, f.server, ServerChange{Tunnels: &off, Relay: &off}, false)
 	if err != nil || v.Tunnels.On || v.Relay.On {
 		t.Fatalf("Bob's switches: %+v %v", v, err)
 	}
@@ -364,7 +367,7 @@ func TestEachAccountHasItsOwnSwitches(t *testing.T) {
 		t.Fatalf("after the drain it runs %+v", f.runs())
 	}
 	// Bob turns the relay on again: back in service for him, still off for Lisa.
-	if _, err = f.service.ChangeServer(ctx, f.bob, f.server, ServerChange{Relay: &on, Tunnels: &on}); err != nil {
+	if _, err = f.service.ChangeServer(ctx, f.bob, f.server, ServerChange{Relay: &on, Tunnels: &on}, false); err != nil {
 		t.Fatal(err)
 	}
 	if draining(f.relay) || !f.mayUse(f.bob, "relay") || f.mayUse(f.lisa, "relay") || !f.mayUse(f.bob, "tunnel") {
@@ -440,7 +443,7 @@ func TestRemovingANodeEndsItForEveryone(t *testing.T) {
 	if err := f.tunnel(f.lisa, "web", 21002); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.service.RemoveServer(ctx, f.bob, f.server); err != nil {
+	if err := f.service.RemoveServer(ctx, f.bob, f.server, false); err != nil {
 		t.Fatal(err)
 	}
 	if list, err := f.service.ListSharedServers(ctx, f.lisa, Scope{}); err != nil || len(list) != 0 {
@@ -552,7 +555,7 @@ func TestADeletedAccountLeavesTheNodesOfOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	off := false
-	if _, err := f.service.ChangeServer(t.Context(), f.bob, f.server, ServerChange{Relay: &off}); err != nil {
+	if _, err := f.service.ChangeServer(t.Context(), f.bob, f.server, ServerChange{Relay: &off}, false); err != nil {
 		t.Fatal(err)
 	}
 	f.exec(`SELECT paperboat.selfhost_leave_all_v1('account',$1)`, f.lisa)

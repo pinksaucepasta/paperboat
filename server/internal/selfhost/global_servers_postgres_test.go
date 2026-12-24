@@ -1,0 +1,255 @@
+package selfhost
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
+)
+
+// operator is an admin of this server's panel.
+func (f *enrollFixture) operator() string {
+	id := "opr_" + strings.ReplaceAll(randomIdentity(), "-", "")
+	f.exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,role) VALUES($1,$1||'@example.test','x','admin')`, id)
+	f.t.Cleanup(func() { f.exec(`DELETE FROM paperboat.operator_accounts WHERE id=$1`, id) })
+	return id
+}
+
+// globalRegion is a region of this server, for everyone.
+func (f *enrollFixture) globalRegion() string {
+	id := "g" + strings.ReplaceAll(randomIdentity(), "-", "")[:12]
+	f.exec(`INSERT INTO paperboat.operator_regions(id,display_name) VALUES($1,$1)`, id)
+	f.t.Cleanup(func() {
+		f.exec(`DELETE FROM paperboat.selfhost_join_tokens WHERE region=$1`, id)
+		f.exec(`DELETE FROM paperboat.selfhost_servers WHERE region=$1`, id)
+		f.exec(`DELETE FROM paperboat.operator_regions WHERE id=$1`, id)
+	})
+	return id
+}
+
+// globalNode finds the node called id among the nodes for everyone.
+func (f *enrollFixture) globalNode(operator, id string) (Server, bool) {
+	f.t.Helper()
+	list, err := f.service.ListServers(f.t.Context(), operator, Scope{}, true)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	n := slices.IndexFunc(list, func(v Server) bool { return v.ID == id })
+	if n < 0 {
+		return Server{}, false
+	}
+	return list[n], true
+}
+
+// A node for everyone is added with the same kind of line as an owner's server, by an admin only, and has the same switches.
+func TestAnInstallLineAddsANodeForEveryone(t *testing.T) {
+	f := newEnrollFixture(t)
+	operator, region := f.operator(), f.globalRegion()
+	f.service.Global = GlobalNode{PreviewDomain: "preview.example.test", TunnelDomain: "tunnel.example.test", RuntimeDomain: "runtime.example.test"}
+	name := region + "-1"
+	if _, _, err := f.service.CreateJoin(t.Context(), operator, Scope{}, "no-such-region", name, "Rack 1", true); !errors.Is(err, ErrRegionNotFound) {
+		t.Fatalf("a line for a region that is not there: %v", err)
+	}
+	if _, _, err := f.service.CreateJoin(t.Context(), f.owner, Scope{Kind: "global"}, region, name, "Rack 1", false); err == nil {
+		t.Fatal("a customer made the line of a node for everyone")
+	}
+	join, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, name, "Rack 1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := f.service.JoinTarget(t.Context(), token)
+	if err != nil || target.Region != region || target.Name != "Rack 1" || target.Node == nil || *target.Node != f.service.Global {
+		t.Fatalf("where the node goes: %+v %v", target, err)
+	}
+	if err = f.join(newServer(t, region), token); err != nil {
+		t.Fatal(err)
+	}
+	v, found := f.globalNode(operator, name)
+	if !found || v.Name != "Rack 1" || v.Region != region || !v.Paired || !v.Tunnels.On || !v.Relay.On || len(v.NodeIDs) != 2 {
+		t.Fatalf("node: %+v", v)
+	}
+	if now, err := f.service.GetJoin(t.Context(), operator, join.JoinID, true); err != nil || now.ServerID != v.ServerID {
+		t.Fatalf("after the join: %+v %v", now, err)
+	}
+
+	// Nobody else sees or changes it, and an operator reaches no customer's server here.
+	off, on := false, true
+	if _, err = f.service.GetServer(t.Context(), f.owner, v.ServerID, false); !errors.Is(err, ErrServerNotFound) {
+		t.Fatalf("a customer read it: %v", err)
+	}
+	if _, err = f.service.ChangeServer(t.Context(), f.owner, v.ServerID, ServerChange{Relay: &off}, false); !errors.Is(err, ErrServerNotFound) {
+		t.Fatalf("a customer changed it: %v", err)
+	}
+	if err = f.service.RemoveServer(t.Context(), f.owner, v.ServerID, false); !errors.Is(err, ErrServerNotFound) {
+		t.Fatalf("a customer removed it: %v", err)
+	}
+	if _, err = f.service.GetJoin(t.Context(), f.owner, join.JoinID, false); !errors.Is(err, ErrServerNotFound) {
+		t.Fatalf("a customer read its line: %v", err)
+	}
+	f.region("Europe", "eu")
+	_, own := f.token("eu-1")
+	if err = f.join(newServer(t, "eu"), own); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.service.GetServer(t.Context(), operator, f.servers()[0].ServerID, true); !errors.Is(err, ErrServerNotFound) {
+		t.Fatalf("the nodes for everyone include a customer's: %v", err)
+	}
+
+	// The switches: relay off drains it, on takes it back, and the panel's older buttons no longer apply.
+	revision := func() (n int64) {
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT sum(operator_revision) FROM paperboat.control_tunnel_nodes WHERE id=ANY($1)`, v.NodeIDs).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := revision()
+	if v, err = f.service.ChangeServer(t.Context(), operator, v.ServerID, ServerChange{Relay: &off}, true); err != nil || v.Relay.On || v.Relay.Until == nil || !v.Tunnels.On || revision() != before+1 {
+		t.Fatalf("relay off: %+v %v", v, err)
+	}
+	if v, err = f.service.ChangeServer(t.Context(), operator, v.ServerID, ServerChange{Relay: &on}, true); err != nil || !v.Relay.On || v.Relay.Until != nil {
+		t.Fatalf("relay on: %+v %v", v, err)
+	}
+	// The last node that serves tunnels in the region stays, switched on and added.
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',public_ingress_ipv4='93.184.216.35',public_ingress_verified_at=now() WHERE id=ANY($1)`, v.NodeIDs)
+	if _, err = f.service.ChangeServer(t.Context(), operator, v.ServerID, ServerChange{Tunnels: &off}, true); !errors.Is(err, nodedrain.ErrLastServingEdge) {
+		t.Fatalf("the last edge was switched off: %v", err)
+	}
+	if err = f.service.RemoveServer(t.Context(), operator, v.ServerID, true); !errors.Is(err, nodedrain.ErrLastServingEdge) {
+		t.Fatalf("the last edge was removed: %v", err)
+	}
+	f.exec(`UPDATE paperboat.operator_regions SET enabled=false WHERE id=$1`, region)
+	if err = f.service.RemoveServer(t.Context(), operator, v.ServerID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, found = f.globalNode(operator, name); found {
+		t.Fatal("a removed node is still listed")
+	}
+	var events []string
+	for _, event := range []string{"server.line_created", "server.changed", "server.enrolled", "server.removed"} {
+		var n int
+		if err = f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type=$2`, operator, event).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			events = append(events, event)
+		}
+	}
+	if len(events) != 4 {
+		t.Fatalf("recorded only %v", events)
+	}
+}
+
+func TestTheLineOfANodeForEveryoneIsRefusedWithWhatToDo(t *testing.T) {
+	f := newEnrollFixture(t)
+	operator, region := f.operator(), f.globalRegion()
+	node := newServer(t, region)
+	_, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, region+"-1", "Rack 1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []string{`status='disabled'`, `role='operations'`} {
+		f.exec(`UPDATE paperboat.operator_accounts SET `+change+` WHERE id=$1`, operator)
+		wantJoinError(t, f.join(node, token), "join_not_allowed")
+		f.exec(`UPDATE paperboat.operator_accounts SET status='active',role='admin' WHERE id=$1`, operator)
+	}
+	f.exec(`UPDATE paperboat.operator_regions SET enabled=false WHERE id=$1`, region)
+	if err = f.join(node, token); err == nil || !strings.Contains(err.Error(), "turned off") {
+		t.Fatalf("a region that is off: %v", err)
+	}
+	f.exec(`UPDATE paperboat.operator_regions SET enabled=true WHERE id=$1`, region)
+	f.exec(`UPDATE paperboat.selfhost_join_tokens SET expires_at=now()-interval '1 second' WHERE region=$1`, region)
+	err = f.join(node, token)
+	wantJoinError(t, err, "join_expired")
+	if !strings.Contains(err.Error(), "admin panel") || strings.Contains(err.Error(), "Open Network") {
+		t.Fatalf("it names the wrong page: %v", err)
+	}
+	f.exec(`UPDATE paperboat.selfhost_join_tokens SET expires_at=now()+interval '1 hour' WHERE region=$1`, region)
+	f.exec(`DELETE FROM paperboat.operator_regions WHERE id=$1`, region)
+	wantJoinError(t, f.join(node, token), "join_region_removed")
+}
+
+// A node for everyone gets its name from its line, and stays out while a port is closed: the panel shows which one.
+func TestANodeForEveryoneWaitsForItsPorts(t *testing.T) {
+	f := newEnrollFixture(t)
+	operator, region := f.operator(), f.globalRegion()
+	names := &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}}
+	f.service.Names = &NodeNames{DB: f.service.database, Domain: "nodes.example.test", Publisher: names}
+	closed := true
+	f.service.PortProbeDial = func(_ context.Context, network, address string) (net.Conn, error) {
+		if closed && network == "udp" && strings.HasSuffix(address, ":443") {
+			return nil, context.DeadlineExceeded
+		}
+		return nil, syscall.ECONNREFUSED
+	}
+	join, token, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, region+"-1", "Rack 1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := f.service.JoinTarget(t.Context(), token)
+	if err != nil || !f.service.Names.ownName(target.Node.EndpointHost, region) {
+		t.Fatalf("its name: %+v %v", target.Node, err)
+	}
+	node := newServer(t, region)
+	node.host = target.Node.EndpointHost
+	wantJoinError(t, f.join(node, token), "join_unreachable")
+	now, err := f.service.GetJoin(t.Context(), operator, join.JoinID, true)
+	if err != nil || !strings.Contains(now.Failure, "UDP 443") || now.Ports == nil || node.claims.Load() != 0 {
+		t.Fatalf("while UDP 443 is closed: %+v %v", now, err)
+	}
+	states := map[string]string{}
+	for _, port := range now.Ports.Rules {
+		states[port.Protocol+"/"+port.Ports] = port.State
+	}
+	if states["udp/443"] != portClosed || states["tcp/443"] != portOpen {
+		t.Fatalf("ports: %v", states)
+	}
+	closed = false
+	if err = f.join(node, token); err != nil {
+		t.Fatal(err)
+	}
+	if now, err = f.service.GetJoin(t.Context(), operator, join.JoinID, true); err != nil || now.ServerID == "" || now.Ports != nil {
+		t.Fatalf("once it is open: %+v %v", now, err)
+	}
+	if !slices.Equal(names.published[node.host], []string{"93.184.216.35"}) {
+		t.Fatalf("its record: %v", names.published)
+	}
+}
+
+// The nodes that ran before there were servers for them are shown, and keep running what they ran.
+func TestTheNodesOfBeforeBecomeServers(t *testing.T) {
+	f := newEnrollFixture(t)
+	operator, region := f.operator(), f.globalRegion()
+	relay := newFakeClaimNode(t, "old relay", fakeRelay(region))
+	f.service.DialAddress = func(context.Context, string) (string, error) { return relay.server.Listener.Addr().String(), nil }
+	f.t.Cleanup(func() { f.forget(relay) })
+	if _, err := f.service.Enroll(t.Context(), operator, EnrollRequest{Address: "93.184.216.37", Code: relay.code(), Scope: Scope{Kind: "global"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	up, err := os.ReadFile("../db/migrations/995_global_servers_of_nodes.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	statement, _, _ := strings.Cut(string(up), "-- +goose Down")
+	statement = statement[strings.Index(statement, "WITH machines"):]
+	for range 2 { // nothing left to do the second time
+		f.exec(statement)
+	}
+	v, found := f.globalNode(operator, region+"-1")
+	if !found || v.Name != "old relay" || v.Tunnels.On || !v.Relay.On || len(v.NodeIDs) != 1 {
+		t.Fatalf("the old node: %+v", v)
+	}
+	run, err := f.service.serverRun(t.Context(), v.NodeIDs[0])
+	if err != nil || run == nil || run.Tunnels || !run.Relay {
+		t.Fatalf("it runs %+v %v", run, err)
+	}
+	on := true
+	if _, err = f.service.ChangeServer(t.Context(), operator, v.ServerID, ServerChange{Tunnels: &on}, true); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "add it again") {
+		t.Fatalf("a role it does not have: %v", err)
+	}
+}

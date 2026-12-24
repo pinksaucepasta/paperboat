@@ -54,7 +54,7 @@ func TestSelfhostOperationalSQLFailuresKeepCause(t *testing.T) {
 		{
 			name: "server authorization lookup",
 			call: func() error {
-				_, err := service.GetServer(context.Background(), "account_fault_01", "srv_fault_01")
+				_, err := service.GetServer(context.Background(), "account_fault_01", "srv_fault_01", false)
 				return err
 			},
 			misclassed: ErrServerNotFound,

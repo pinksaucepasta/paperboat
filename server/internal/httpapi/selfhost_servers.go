@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
-// The servers of a workspace's own regions (console only, like its regions), and the two requests pbh makes about them: Join with the
+// The servers of a workspace's own regions (console only, like its regions) and the nodes for everyone (admin panel), and the two requests pbh makes about them: Join with the
 // token of an install line, and ServerPorts with its part of a port check.
 
 // serverRoute answers one servers or joins request; code is the status of a success.
@@ -29,7 +29,8 @@ func (h *SelfhostHandlers) serverRoute(code int, run func(w http.ResponseWriter,
 		}
 		q := r.URL.Query()
 		for key, values := range q {
-			if (key != "scope_kind" && key != "scope_id") || len(values) != 1 {
+			// An operator's are the nodes for everyone: a scope that is ignored would show ours as somebody else's.
+			if (key != "scope_kind" && key != "scope_id") || len(values) != 1 || strings.HasPrefix(r.URL.Path, "/v1/admin/") {
 				selfhostError(w, r, selfhost.ErrInvalid)
 				return
 			}
@@ -58,11 +59,23 @@ func (h *SelfhostHandlers) markServer(r *http.Request, v selfhost.Server) selfho
 	return v
 }
 
-// registerServers adds the routes. read and write require a browser session; installer is the address the install script is served from,
-// version the pbh release a node takes ("": the newest), and api the address pbh joins through.
-func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(http.Handler) http.Handler, installer, version, api string) {
+// serverRoutes is where the routes of servers and install lines are served: for the owner of a workspace's own servers, or for an
+// operator and the nodes for everyone. read and write let the right people through.
+type serverRoutes struct {
+	prefix      string
+	operator    bool
+	read, write func(http.Handler) http.Handler
+}
+
+// registerServers adds the routes. installer is the address the install script is served from, version the pbh release a node takes
+// ("": the newest), and api the address pbh joins through.
+func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, installer, version, api string) {
 	if version != "" {
 		version = "PB_VERSION=" + version + " "
+	}
+	read := func(pattern string, run http.Handler) { mux.Handle("GET "+at.prefix+pattern, at.read(run)) }
+	write := func(method, pattern string, run http.Handler) {
+		mux.Handle(method+" "+at.prefix+pattern, at.write(run))
 	}
 	one := func(run func(r *http.Request, actor, id string) (selfhost.Server, error)) http.Handler {
 		return h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
@@ -70,17 +83,17 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 			return h.markServer(r, v), err
 		})
 	}
-	mux.Handle("GET /v1/selfhost/servers", read(h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
-		list, err := h.Service.ListServers(r.Context(), actor, scope)
+	read("/servers", h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
+		list, err := h.Service.ListServers(r.Context(), actor, scope, at.operator)
 		for i := range list {
 			list[i] = h.markServer(r, list[i])
 		}
 		return list, err
-	})))
-	mux.Handle("GET /v1/selfhost/servers/{serverID}", read(one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
-		return h.Service.GetServer(r.Context(), actor, id)
-	})))
-	mux.Handle("PATCH /v1/selfhost/servers/{serverID}", write(h.serverRoute(200, func(w http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
+	}))
+	read("/servers/{serverID}", one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
+		return h.Service.GetServer(r.Context(), actor, id, at.operator)
+	}))
+	write("PATCH", "/servers/{serverID}", h.serverRoute(200, func(w http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
 		var change selfhost.ServerChange
 		body, err := selfhostRead(w, r)
 		if err == nil {
@@ -89,13 +102,13 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 		if err != nil {
 			return nil, err
 		}
-		v, err := h.Service.ChangeServer(r.Context(), actor, r.PathValue("serverID"), change)
+		v, err := h.Service.ChangeServer(r.Context(), actor, r.PathValue("serverID"), change, at.operator)
 		return h.markServer(r, v), err
-	})))
-	mux.Handle("DELETE /v1/selfhost/servers/{serverID}", write(h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
-		return map[string]any{}, h.Service.RemoveServer(r.Context(), actor, r.PathValue("serverID"))
-	})))
-	mux.Handle("POST /v1/selfhost/servers/{serverID}/update", write(one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
+	}))
+	write("DELETE", "/servers/{serverID}", h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
+		return map[string]any{}, h.Service.RemoveServer(r.Context(), actor, r.PathValue("serverID"), at.operator)
+	}))
+	write("POST", "/servers/{serverID}/update", one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
 		floor := h.Floors["edge"]
 		if floor == nil {
 			return selfhost.Server{}, selfhost.ErrUpdateUnavailable
@@ -104,12 +117,12 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 		if err != nil {
 			return selfhost.Server{}, err
 		}
-		return h.Service.UpdateServer(r.Context(), actor, id, target)
+		return h.Service.UpdateServer(r.Context(), actor, id, target, at.operator)
+	}))
+	write("POST", "/servers/{serverID}/port-check", h.limitPortChecks(one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
+		return h.Service.CheckServerPorts(r.Context(), actor, id, at.operator)
 	})))
-	mux.Handle("POST /v1/selfhost/servers/{serverID}/port-check", write(h.limitPortChecks(one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
-		return h.Service.CheckServerPorts(r.Context(), actor, id)
-	}))))
-	mux.Handle("POST /v1/selfhost/joins", write(h.serverRoute(201, func(w http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
+	write("POST", "/joins", h.serverRoute(201, func(w http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
 		var in struct {
 			Region string `json:"region"`
 			ID     string `json:"id"`
@@ -122,23 +135,20 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 		if err != nil {
 			return nil, err
 		}
-		join, token, err := h.Service.CreateJoin(r.Context(), actor, scope, in.Region, in.ID, in.Name)
+		join, token, err := h.Service.CreateJoin(r.Context(), actor, scope, in.Region, in.ID, in.Name, at.operator)
 		// The token is in the environment: a command line can be read by everyone on the server.
 		return struct {
 			selfhost.Join
 			Command string `json:"command"`
 		}{join, "curl -fsSL " + installer + " | " + version + "PAPERBOAT_JOIN=" + token + " sh -s -- --api " + api}, err
-	})))
-	mux.Handle("GET /v1/selfhost/joins/{joinID}", read(h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
-		return h.Service.GetJoin(r.Context(), actor, r.PathValue("joinID"))
-	})))
+	}))
+	read("/joins/{joinID}", h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
+		return h.Service.GetJoin(r.Context(), actor, r.PathValue("joinID"), at.operator)
+	}))
 	// What a server's firewall must let in, before there is a server.
-	mux.Handle("GET /v1/selfhost/ports", read(h.serverRoute(200, func(http.ResponseWriter, *http.Request, string, selfhost.Scope) (any, error) {
+	read("/ports", h.serverRoute(200, func(http.ResponseWriter, *http.Request, string, selfhost.Scope) (any, error) {
 		return edgeports.ServerPorts(true, true), nil
-	})))
-	h.registerShared(mux, read, write)
-	mux.HandleFunc("POST /v1/selfhost/join", h.Join)
-	mux.HandleFunc("POST /v1/selfhost/port-report", h.PortReport)
+	}))
 }
 
 func (h *SelfhostHandlers) limitPortChecks(next http.Handler) http.Handler {
