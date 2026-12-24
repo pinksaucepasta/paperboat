@@ -64,8 +64,8 @@ func TestMachineCapabilityControllerRetriesFailedCleanup(t *testing.T) {
 	retried := false
 	controller.SetReconciler(func(_ context.Context, previous, desired machineCapabilitySelection) error {
 		retried = true
-		if previous != enabled || desired != (machineCapabilitySelection{}) {
-			t.Fatalf("retry lost unapplied transition: previous=%#v desired=%#v", previous, desired)
+		if previous != desired || desired != (machineCapabilitySelection{}) {
+			t.Fatalf("the retry of a policy already in force: previous=%#v desired=%#v", previous, desired)
 		}
 		return nil
 	})

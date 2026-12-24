@@ -16,6 +16,7 @@ import (
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
@@ -85,6 +86,7 @@ func TestSSHTurnedOnAgainWaitsForTheCurrentKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-client.asked
+	waitSSHHealth(t, service, health.Ready, "")
 
 	peer := &productionNativePeerService{config: productionNativePeerConfig{ssh: ssh}}
 	// open reports the first bytes a session of this CLI login gets: its own echo, or the refusal.
