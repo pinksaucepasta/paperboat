@@ -57,12 +57,12 @@ re-runs itself with sudo).`,
 PAPERBOAT_PARTS, with the settings of the server and of pbh in one file. KEY=VALUE lines with # comments, owner root,
 mode 0600; a secret is NAME=value or NAME_FILE=<path>, and containers get only its path. A name nobody knows is
 refused. The new server checks the file before anything changes; then it starts beside the serving one (see pbh update
---help). --server-image NAME@sha256:DIGEST rolls out a server build that is not a signed release. --check says whether the settings are good and what would change, and changes nothing.
+--help). --server-image REF rolls out a server build that is not a signed release. --check says whether the settings are good and what would change, and changes nothing.
 Needs root (it re-runs itself with sudo).
 Examples:
   pbh apply --check
   pbh apply
-  pbh apply --server-image registry.example.com/paperboat/server:test --hold 10m`,
+  pbh apply --server-image registry.example.com/paperboat/server@sha256:<digest>`,
 	"logs": `Show the logs of the parts on this machine. Name one (` + partWords + `), or none
 for all of them, each line marked with its part. --lines (default 200, at most 10000) bounds what is read and --since
 (for example 10m) the containers' lines; the database's log is a file, so only --lines bounds it. --follow keeps
@@ -117,7 +117,7 @@ On a server installation the new server starts beside the serving one, with no g
   4. at 100% the previous server drains and stops; only then the post-deployment migrations run.
 A red step sends every request back to the previous server, stops the new one and restores the files.
 --force skips the steps; --abort stops a running upgrade. A server build that is not a signed release is rolled out
-the same way by pbh apply --server-image NAME@sha256:DIGEST. PAPERBOAT_UPGRADE_HOLD and PAPERBOAT_UPGRADE_STEPS in the settings file set the defaults.
+the same way by pbh apply --server-image REF. PAPERBOAT_UPGRADE_HOLD and PAPERBOAT_UPGRADE_STEPS in the settings file set the defaults.
 Examples:
   pbh update --to 2026.12.20.0
   pbh update --hold 10m`,
