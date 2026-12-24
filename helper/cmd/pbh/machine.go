@@ -37,6 +37,9 @@ func joinedMachine(dir, server string, parts []installation.Part) (*containers.M
 	if err != nil {
 		return nil, commandError(err.Error() + ": run pbh uninstall, then set the machine up again")
 	}
+	if server, err = containers.ServerAddress(server); err != nil { // as the machine kept it
+		return nil, commandError(err.Error())
+	}
 	if m.ServerURL != server {
 		return nil, commandError(fmt.Sprintf("this machine belongs to %s; run pbh uninstall before it joins another server", m.ServerURL))
 	}
