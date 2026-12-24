@@ -1323,10 +1323,10 @@ void main() {
       await tester.tap(find.text('Open in browser'));
       await settle(tester);
       expect(find.text('laptop has no published ports'), findsOneWidget);
-      expect(
-        find.text('Publish a port in the console to open it here.'),
-        findsOneWidget,
-      );
+      expect(find.text('Publish a port to open it here.'), findsOneWidget);
+      await tester.tap(find.text('New service'));
+      await settle(tester);
+      expect(find.text('New service on laptop'), findsOneWidget);
     });
 
     testWidgets('the sheet offers the certificate steps', (tester) async {

@@ -211,7 +211,7 @@ func (s *Service) joinEnded(ctx context.Context, j *joining, err error) error {
 func (s *Service) JoinNode(ctx context.Context, token, credential string) error {
 	node, err := s.runtimeNode(ctx, credential)
 	if errors.Is(err, ErrUnauthorized) {
-		return &JoinError{"join_refused", "This Paperboat server does not know this machine any more. Run `sudo pbh uninstall --remove-data --confirm-remove-data` on it, then the install line again."}
+		return &JoinError{"join_refused", "This Paperboat server does not know this machine any more. Run `sudo pbh uninstall --remove-data` on it, then the install line again."}
 	}
 	if err != nil {
 		return err
@@ -302,7 +302,7 @@ func joinFailure(err error, address string) error {
 	case errors.As(err, &region):
 		return &JoinError{"join_refused", region.message}
 	case errors.Is(err, ErrRevoked), errors.Is(err, ErrUsed):
-		return &JoinError{"join_refused", "This machine was added before. Run `sudo pbh uninstall --remove-data --confirm-remove-data` on it, then the install line again."}
+		return &JoinError{"join_refused", "This machine was added before. Run `sudo pbh uninstall --remove-data` on it, then the install line again."}
 	case errors.Is(err, ErrInvalid):
 		return &JoinError{"join_refused", fmt.Sprintf("%s is not a public address Paperboat can use. Run the install line with --endpoint-host and the server’s public IP address.", address)}
 	}

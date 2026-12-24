@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,14 +20,12 @@ import (
 // updateCommand is `pbh update`: it finds the version to run (wantedVersion, or the one --to names), shows current → target,
 // asks on a terminal, then runs the same steps as the console's Update button (updateStepsFor + runUpdate), including
 // the rollback. On a server installation the install it runs rolls the new server out beside the serving one
-// (containers.UpgradeRequest); --server-image names a build that is not a signed release, and --abort sends a
-// running upgrade's traffic back to the serving server.
+// (containers.UpgradeRequest), and --abort sends a running upgrade's traffic back to the serving server.
 func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	dir := fs.String("state-dir", defaultState, "installation state directory")
 	yes := fs.Bool("yes", false, "update without asking")
 	target := fs.String("to", "", "the signed release VERSION to update to (default: the newest on a server's machine, the server's own version on a node; an older one goes back)")
-	serverImage := fs.String("server-image", "", "server installations: roll out this server image (NAME@sha256:…), a build that is not a signed release")
 	abort := fs.Bool("abort", false, "server installations: stop the running upgrade; every request goes back to the serving server")
 	addUpgradeFlags(fs)
 	if done, err := parseFlags(fs, args, out); done {
@@ -48,8 +47,8 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	})
 	server := containers.ServerInstalled(*dir)
 	shortStop := fs.Lookup("short-stop").Value.String() == "true"
-	if !server && (len(install) > 0 || shortStop || *serverImage != "" || *abort) {
-		return usage("--server-image, --abort and the upgrade flags are for a server installation")
+	if !server && (len(install) > 0 || shortStop || *abort) {
+		return usage("--abort and the upgrade flags are for a server installation")
 	}
 	if *abort {
 		if err := containers.RequestUpgradeAbort(*dir); err != nil {
@@ -59,12 +58,6 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 	signal.Ignore(syscall.SIGHUP) // a dropped SSH session must not stop a swap or an upgrade half way
-	if *serverImage != "" {
-		if *target != "" {
-			return usage("give --to or --server-image, not both")
-		}
-		return run(ctx, append([]string{"apply", "--state-dir", *dir, "--server-image", *serverImage}, install...), out)
-	}
 	var upgrade containers.UpgradeRequest
 	if server {
 		var err error
@@ -105,13 +98,11 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		if !isTerminal(os.Stdin) {
 			return commandError("not a terminal: run pbh update --yes to update without asking")
 		}
-		prompt := "Update now? The service restarts briefly. [y/N] "
+		question := "Update now? The service restarts briefly."
 		if server {
-			prompt = "Update now? The new server takes traffic step by step; the serving one keeps serving until then. [y/N] "
+			question = "Update now? The new server takes traffic step by step; the serving one keeps serving until then."
 		}
-		fmt.Fprint(out, prompt)
-		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-		if answer = answer[:max(0, len(answer)-1)]; answer != "y" && answer != "Y" && answer != "yes" {
+		if !askYes(os.Stdin, out, question) {
 			fmt.Fprintln(out, "Nothing changed.")
 			return nil
 		}
@@ -145,6 +136,14 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		return withMessage("the update did not finish; the step lines above give the exact error and the previous version is restored when it had started", err)
 	}
 	return nil
+}
+
+// askYes asks question; only y or yes is a yes.
+func askYes(in io.Reader, out io.Writer, question string) bool {
+	fmt.Fprint(out, question+" [y/N] ")
+	answer, _ := bufio.NewReader(in).ReadString('\n')
+	answer = strings.TrimSpace(answer)
+	return answer == "y" || answer == "Y" || answer == "yes"
 }
 
 // isTerminal is true for a terminal, not for any character device: cron, systemd and `go test` hand programs /dev/null,

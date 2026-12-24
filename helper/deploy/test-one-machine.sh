@@ -17,9 +17,24 @@ diagnose() {
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry pb-test-ca >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
-  sudo curl -fsS --max-time 10 --cacert "$state/server/internal-ca.crt" --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/healthz" >/dev/null
+  local ca=$state/server/internal-ca.crt
+  sudo test -f "$ca" || ca=/etc/ssl/certs/ca-certificates.crt # with --tls acme, as every visitor
+  sudo curl -fsS --max-time 10 --cacert "$ca" --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/healthz" >/dev/null
+}
+
+step "a stand-in for Let's Encrypt"
+here=$(hostname -I | cut -d' ' -f1) acme=acme-v02.api.letsencrypt.org
+printf '{\n\tskip_install_trust\n}\n%s {\n\ttls internal\n\troute {\n\t\trewrite /directory /acme/local/directory\n\t\tacme_server\n\t}\n}\n' "$acme" >"$work/ca.conf"
+docker run -d --name pb-test-ca -v "$work/ca.conf:/etc/caddy/Caddyfile:ro" --add-host "api.$domain:$here" "$proxy" >/dev/null
+for _ in $(seq 30); do docker cp pb-test-ca:/data/caddy/pki/authorities/local/root.crt "$work/ca.crt" >/dev/null 2>&1 && break; sleep 1; done
+sudo install -m 0644 "$work/ca.crt" /usr/local/share/ca-certificates/pb-test-ca.crt
+sudo update-ca-certificates >/dev/null
+trusting() { # IMAGE NAME: the same image as NAME, trusting that authority as it does the real one
+  mkdir -p "$work/trust"; cp /etc/ssl/certs/ca-certificates.crt "$work/trust/"
+  printf 'FROM %s\nCOPY --chmod=0644 ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\n' "$1" >"$work/trust/Dockerfile"
+  docker build -q -t "$2" "$work/trust" >/dev/null
 }
 
 step "build pbh and the core server"
@@ -46,7 +61,9 @@ for role in relay edge; do
   # the published image's last stage around the binary that was just built
   sed -n '/ AS runtime$/,$p' "$root/$role/deploy/Dockerfile" | sed -E '/tailscale.LICENSE/d; s#^COPY --from=[a-z-]+ /out/#COPY #' >"$work/$role/Dockerfile"
   docker build -q -t "$registry/$role:1" --build-arg PAPERBOAT_VERSION=2026.12.24.1 --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" "$work/$role" >/dev/null
+  trusting "$registry/$role:1" "$registry/$role:1"
 done
+trusting "$proxy" "$registry/caddy:1"
 for page in console:1 console:2 admin:1; do # stand-ins: they answer like the real pages' first request
   printf 'FROM %s\nCMD ["sh", "-c", "exec caddy respond --listen 127.0.0.1:$PORT page-%s"]\n' "$proxy" "$page" | docker build -q -t "$registry/$page" - >/dev/null
 done
@@ -66,11 +83,12 @@ docker push -q "$registry/relay:1" >/dev/null
 docker push -q "$registry/edge:1" >/dev/null
 docker push -q "$registry/console:1" >/dev/null
 docker push -q "$registry/admin:1" >/dev/null
+docker push -q "$registry/caddy:1" >/dev/null
 docker logout 127.0.0.1:5000 >/dev/null
 second=$image:2@$(docker image inspect -f '{{index .RepoDigests 0}}' "$image:2" | sed 's/.*@//')
 listed() { echo "$registry/$1:$2@$(docker image inspect -f '{{index .RepoDigests 0}}' "$registry/$1:$2" | sed 's/.*@//')"; }
 images() { # VERSION SERVER_TAG
-  printf '{"version":"%s","images":{"server":"%s","relay":"%s","edge":"%s","console":"%s","admin":"%s","caddy":"%s"}}\n' "$1" "$(listed server "$2")" "$(listed relay 1)" "$(listed edge 1)" "$(listed console 1)" "$(listed admin 1)" "$proxy"
+  printf '{"version":"%s","images":{"server":"%s","relay":"%s","edge":"%s","console":"%s","admin":"%s","caddy":"%s"}}\n' "$1" "$(listed server "$2")" "$(listed relay 1)" "$(listed edge 1)" "$(listed console 1)" "$(listed admin 1)" "$(listed caddy 1)"
 }
 images "$v1" 1 >"$work/images.json"
 mkdir -p "$work/$v2"
@@ -347,7 +365,7 @@ pbh maintenance off
 until_state 401 "maintenance off after the file"
 
 step "uninstall leaves nothing"
-pbh uninstall --remove-data --confirm-remove-data
+pbh uninstall --remove-data --yes
 for path in "$state" "$settings" /usr/local/lib/paperboat-selfhost /usr/local/bin/pbh /etc/systemd/system/paperboat-selfhost.service; do
   sudo test ! -e "$path" || fail "$path is still there"
 done
@@ -361,12 +379,13 @@ person() { sql "insert into paperboat.users(id, workos_subject, primary_email, s
 sudo mkdir -p /srv/pb-backups
 printf 'PAPERBOAT_BACKUP_TO_TYPE=disk\nPAPERBOAT_BACKUP_TO_DIR=/srv/pb-backups\n' | sudo install -m 0600 /dev/stdin /root/place.env
 
-step "the database on this machine, with backups"
+step "everything on this machine with certificates from outside, and backups"
+printf '%s %s\n' "$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' pb-test-ca)" "$acme" "$here" "api.$domain" | sudo tee -a /etc/hosts >/dev/null
 docker rm -f pb-test-postgres >/dev/null
 install_line
 sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
-PAPERBOAT_PARTS=server,database
+PAPERBOAT_PARTS=server,database,node
 PAPERBOAT_SERVER_IMAGE=$image
 PAPERBOAT_REGISTRY_USER=reader
 PAPERBOAT_REGISTRY_TOKEN_FILE=/root/registry-token
@@ -379,7 +398,7 @@ $required
 $(sudo cat /root/place.env)
 SETTINGS
 echo registry-token | sudo install -m 0600 /dev/stdin /root/registry-token
-pbh apply --tls internal >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/applied"; fail "pbh apply"; }
+pbh apply >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/applied"; fail "pbh apply"; }
 answers || fail "the server does not answer"
 grep -o 'pbrk-[a-z0-9-]*' "$work/applied" | sudo install -m 0600 /dev/stdin /root/recovery-key
 sudo test -s /root/recovery-key || fail "no recovery key was shown"
@@ -399,15 +418,16 @@ person test-after
 sql 'select pg_switch_wal()' >/dev/null
 sudo runuser -u postgres -- pgbackrest --stanza=paperboat --log-level-console=error check
 made=$(sudo sha256sum "$state/server/data/session_keys")
-pbh uninstall --remove-data --confirm-remove-data
+pbh uninstall --remove-data --yes
 sudo rm -f /root/registry-token
 install_line
 echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a /root/place.env >/dev/null # the new machine's
-sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key --tls internal
+sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key
 answers || fail "the restored server does not answer"
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"
 [ "$(sudo sha256sum "$state/server/data/session_keys")" = "$made" ] || fail "the server's keys are not the old ones"
 pbh apply # the settings and the file they name came back
-pbh uninstall --remove-data --confirm-remove-data
+pbh uninstall --remove-data --yes
 sudo test ! -e "$state" || fail "$state is still there"
+[ ! -e /etc/paperboat ] && ! pg_lsclusters -h | grep -q paperboat || fail "the settings or the database are still there"
 echo "one machine: PASS"

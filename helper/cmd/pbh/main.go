@@ -199,7 +199,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		if isTerminal(os.Stdin) {
 			return setupCommand(ctx, nil, out)
 		}
-		return usage("use pbh install, pbh selfhost code, pbh status, pbh doctor, or pbh uninstall (pbh help lists every command)")
+		return usage("without a terminal, name a command: pbh install, pbh apply, pbh admin link, pbh selfhost code, pbh status, pbh doctor, pbh logs or pbh restart [" + partWords + "], or pbh uninstall (pbh help lists every command)")
 	}
 	switch args[0] {
 	case "check-host":
