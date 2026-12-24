@@ -511,7 +511,7 @@ try {
   })
   await step("releases: raise the oldest allowed version", async () => {
     await open("/releases")
-    await inMenu("Nodes for tunnels", "Change")
+    await inMenu("Edge", "Change")
     const [w] = await confirm("Save", { reason: REASON, fields: { Version: "2026.12.11.2" } })
     expect(w.body.minimum_version === "2026.12.11.2", JSON.stringify(w))
   })
