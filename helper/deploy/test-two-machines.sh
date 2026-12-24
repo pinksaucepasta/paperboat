@@ -26,7 +26,7 @@ docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 registry:2 >/dev/nu
 registry=127.0.0.1:5000/pb-test
 docker build -q -t "$registry/server:1" "$work/server" >/dev/null
 docker build -q -t "$registry/console:1" --build-arg PAPERBOAT_VERSION=$version --build-arg PAPERBOAT_COMMIT="$commit" -f "$root/console/Dockerfile" "$root" >/dev/null
-docker pull -q "$proxy" >/dev/null && docker tag "$proxy" "$registry/caddy:1"
+echo "FROM $proxy" | docker build -q -t "$registry/caddy:1" - >/dev/null # built, not tagged: a tag keeps upstream's digest for all platforms, which a push does not send
 listed() { docker push -q "$registry/$1:1" >/dev/null && docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$registry/$1:1" | grep "^$registry/$1@"; }
 caddy=$(listed caddy)
 printf '{"version":"%s","images":{"server":"%s","console":"%s","caddy":"%s","admin":"%s","relay":"%s","edge":"%s"}}\n' \
