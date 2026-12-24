@@ -6,7 +6,7 @@ import (
 )
 
 func TestTransactionalMailConfiguration(t *testing.T) {
-	env := map[string]string{"PAPERBOAT_SMTP_HOST": "smtp.example.test", "PAPERBOAT_SMTP_USERNAME": "user", "PAPERBOAT_SMTP_PASSWORD_FILE": "private-key-file", "PAPERBOAT_MAIL_FROM": "Paperboat <sender@example.test>", "PAPERBOAT_MAIL_ABUSE_MAILBOX": "abuse@mail.example.test"}
+	env := map[string]string{"PAPERBOAT_SMTP_HOST": "smtp.example.test", "PAPERBOAT_SMTP_USERNAME": "user", "PAPERBOAT_SMTP_PASSWORD_FILE": "private-key-file", "PAPERBOAT_MAIL_FROM": "Paperboat <sender@example.test>", "PAPERBOAT_SUPPORT_EMAIL": "contact@mail.example.test"}
 	cfg := Default()
 	err := overlayEnv(&cfg, func(k string) (string, bool) { v, ok := env[k]; return v, ok }, func(path string) ([]byte, error) {
 		if path != "private-key-file" {
@@ -18,12 +18,12 @@ func TestTransactionalMailConfiguration(t *testing.T) {
 	if err != nil || cfg.Mail.Validate(cfg.Secrets.SMTPPassword) != nil || cfg.Secrets.SMTPPassword != "private-test-key" || strings.Contains(cfg.RedactedJSON(), "private-test-key") {
 		t.Fatal("mail configuration or redaction failed")
 	}
-	if cfg.Mail.AbuseMailbox != "abuse@mail.example.test" {
-		t.Fatalf("abuse mailbox = %q", cfg.Mail.AbuseMailbox)
+	if cfg.Mail.SupportEmail != "contact@mail.example.test" {
+		t.Fatalf("abuse mailbox = %q", cfg.Mail.SupportEmail)
 	}
-	for _, bad := range []string{"not an address", "Abuse <abuse@mail.example.test>", "a@b.test, c@d.test"} {
+	for _, bad := range []string{"not an address", "Abuse <contact@mail.example.test>", "a@b.test, c@d.test"} {
 		withBad := cfg.Mail
-		withBad.AbuseMailbox = bad
+		withBad.SupportEmail = bad
 		if withBad.Validate(cfg.Secrets.SMTPPassword) == nil {
 			t.Fatalf("abuse mailbox %q accepted", bad)
 		}

@@ -17,7 +17,7 @@ func TestBanMailsTheBannedPersonOnce(t *testing.T) {
 	store := testDB(t)
 	ctx := context.Background()
 	s := NewService(store)
-	s.ConfigureMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>", AbuseMailbox: "abuse@mail.example.test"}, true)
+	s.ConfigureMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>", SupportEmail: "contact@mail.example.test"}, true)
 	x := fmt.Sprint(time.Now().UnixNano())
 	admin, user, unverified := "operator_"+uuid.NewString(), "ban_mail_"+x, "ban_nomail_"+x
 	exec := func(query string, args ...any) {
@@ -65,7 +65,7 @@ func TestBanMailsTheBannedPersonOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		n++
-		if to != user+"@example.test" || !strings.Contains(body, reason) || !strings.Contains(body, "Reference for an appeal: ban_") || !strings.Contains(body, "abuse@mail.example.test") || !strings.Contains(body, "A person reviews every appeal") {
+		if to != user+"@example.test" || !strings.Contains(body, reason) || !strings.Contains(body, "Reference for an appeal: ban_") || !strings.Contains(body, "contact@mail.example.test") || !strings.Contains(body, "A person reviews every appeal") {
 			t.Fatalf("ban mail to=%s subject=%q body=%s", to, subject, body)
 		}
 	}

@@ -8,7 +8,7 @@ above
 absent_from_full_set
 absolute
 abuse
-abuse_mailbox
+support_email
 abuse_report
 abuse_report_unavailable
 abuse_reports_burst

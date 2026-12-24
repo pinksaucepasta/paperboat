@@ -25,7 +25,7 @@ collectors; never expose or route either endpoint publicly.
 | `paperboat_runtime_renewal_failures_total` | increasing for two credential refresh attempts | credential expiry without recovery | Check proof freshness, active helper key, revocation, and server signing-key health. |
 | `paperboat_runtime_connector_recovery_seconds` | above 60 seconds | sustained unavailability after network restoration | Check interface/DNS wakeups, admission, QUIC, and TCP/TLS fallback. |
 | Canary step `edges` (`tools/probe/canary.py`, coordinator thread) | red two runs in a row | red for 10 minutes | An edge does not serve the canary tunnel at its own address: host down, provider null-route or firewall. DNS has already dropped it (60 s TTL); restore it or replace it in the managed pool. |
-| Abuse report (mail to `mail.abuse_mailbox`) | any | phishing or malware not acted on within 1 hour in working hours | Open the link with care, `GET /v1/admin/abuse-reports?hostname=`, and take it down with `POST /v1/admin/publications/{hostname}/block` (Operator-Reason = the report id). 24 hours worst case. |
+| Abuse report (mail to `mail.support_email`) | any | phishing or malware not acted on within 1 hour in working hours | Open the link with care, `GET /v1/admin/abuse-reports?hostname=`, and take it down with `POST /v1/admin/publications/{hostname}/block` (Operator-Reason = the report id). 24 hours worst case. |
 | `paperboat_runtime_update_rollbacks_total` | greater than 0 | repeated for the same release | Stop rollout and inspect paired signatures, journal stage, worker health, and preserved previous versions. |
 
 Connector incidents are scoped by `(machine_id, connector_id, connector_generation)`.

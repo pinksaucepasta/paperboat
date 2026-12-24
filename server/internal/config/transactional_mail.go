@@ -26,9 +26,9 @@ type TransactionalMail struct {
 	// InvitationMailDedupSeconds: a new invitation to an address that already got one for the same
 	// team within this window sends no mail (pending or cancelled and re-created). Resend always mails.
 	InvitationMailDedupSeconds int64 `json:"invitation_mail_dedup_seconds"`
-	// AbuseMailbox is where abuse reports and takedown replies go: named in takedown mail, served to
-	// clients (the marketing abuse page) in /v1/client-configuration. Empty means none is published.
-	AbuseMailbox string `json:"abuse_mailbox"`
+	// SupportEmail is the one address people write to (support, abuse, appeals, privacy): named in mail and
+	// served to clients in /v1/client-configuration. Empty means none is published.
+	SupportEmail string `json:"support_email"`
 }
 
 // smtpHeaderName is a header of the mail service's own: never one a mail already has.
@@ -44,9 +44,9 @@ func (m TransactionalMail) Validate(password string) error {
 	if m.InvitationMailDedupSeconds < 0 || m.InvitationMailDedupSeconds > int64(30*24*time.Hour/time.Second) {
 		return errors.New("mail invitation_mail_dedup_seconds must be between 0 and 2592000")
 	}
-	if m.AbuseMailbox != "" {
-		if address, err := mail.ParseAddress(m.AbuseMailbox); err != nil || address.Address != m.AbuseMailbox {
-			return errors.New("mail.abuse_mailbox must be one bare email address")
+	if m.SupportEmail != "" {
+		if address, err := mail.ParseAddress(m.SupportEmail); err != nil || address.Address != m.SupportEmail {
+			return errors.New("mail.support_email must be one bare email address")
 		}
 	}
 	// Checked with mail off too: the site URL is also an allowed browser origin.

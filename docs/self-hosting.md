@@ -150,7 +150,8 @@ PAPERBOAT_SMTP_HOST=smtp.example.com
 PAPERBOAT_SMTP_PORT=587
 PAPERBOAT_SMTP_USERNAME=paperboat
 PAPERBOAT_SMTP_PASSWORD_FILE=/etc/paperboat/smtp-password
-PAPERBOAT_MAIL_FROM=Paperboat <paperboat@example.com>
+PAPERBOAT_MAIL_FROM=Paperboat <noreply@mail.example.com>
+PAPERBOAT_SUPPORT_EMAIL=contact@mail.example.com
 ```
 
 ## Optional

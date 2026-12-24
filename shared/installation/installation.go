@@ -82,7 +82,7 @@ var settings = map[string]bool{
 	BackupSchedule: true, BackupAnySecond: true, BackupKeepDays: true, DatabaseClients: true,
 	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,
 	LogMaxSize: true, LogKeepFree: true, UpgradeHold: true, UpgradeSteps: true, AddressURL: true, Debug: true,
-	PagesSentryDSN: true, DocsURL: true, SupportEmail: true, StatusURL: true, StatusAdminToken: true, StripeDashboard: true,
+	PagesSentryDSN: true, DocsURL: true, StatusURL: true, StatusAdminToken: true, StripeDashboard: true,
 }
 
 // PbhReads reports whether name (without _FILE) is a setting of pbh. Any other name is the server's to know.

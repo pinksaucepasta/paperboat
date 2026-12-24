@@ -1,6 +1,6 @@
 ---
 import Page from "../layouts/Page.astro"
-import { abuseMailbox, apiBaseUrl } from "../site"
+import { supportEmail, apiBaseUrl } from "../site"
 import { breadcrumbSchema } from "../schema"
 
 // Closed list: the same reasons the server accepts (POST /v1/abuse-reports).
@@ -57,9 +57,9 @@ const reasons = [
         <aside class="note">
           <p>We keep a report for 180 days and don't store your network address.</p>
           {
-            abuseMailbox && (
+            supportEmail && (
               <p>
-                Prefer email? Write to <a href={`mailto:${abuseMailbox}`}>{abuseMailbox}</a>.
+                Prefer email? Write to <a href={`mailto:${supportEmail}`}>{supportEmail}</a>.
               </p>
             )
           }

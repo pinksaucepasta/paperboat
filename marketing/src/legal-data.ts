@@ -1,4 +1,4 @@
-import { abuseMailbox } from "./site"
+import { supportEmail } from "./site"
 
 /**
  * The legal pages, and the facts only the company can supply. Every `TODO-USER` value below must be filled in
@@ -20,11 +20,10 @@ export const legalPages: Legal[] = [
 
 export const legalPage = (slug: string) => legalPages.find((page) => page.slug === slug)!
 
-/** The legal mailboxes share the domain of the abuse mailbox the server publishes. */
-function mailbox(name: string) {
-  const domain = abuseMailbox?.split("@")[1]
-  if (!domain) throw new Error("The server's client configuration publishes no abuse_mailbox; the legal pages need its domain")
-  return `${name}@${domain}`
+/** The one address for everything people write to us: the one the server publishes. */
+function contact(): string {
+  if (!supportEmail) throw new Error("The server's client configuration publishes no support_email; the legal pages need it")
+  return supportEmail
 }
 
 /** Facts about the operating company. Only the company can supply these; never guess them. */
@@ -35,11 +34,8 @@ export const company = {
   address: "3869 Miramar Street #4208, La Jolla, CA 92092, USA",
   law: "the State of California, United States, without regard to its conflict-of-law rules",
   courts: "the state and federal courts located in California",
-  legalEmail: mailbox("legal"),
-  abuseEmail: mailbox("abuse"),
-  privacyEmail: mailbox("privacy"),
   /** General questions, press and careers (user, 2026-12-07). */
-  contactEmail: mailbox("contact"),
+  contactEmail: contact(),
   /** The user's final answer (2026-11-19). */
   effective: "14 November 2026",
 }

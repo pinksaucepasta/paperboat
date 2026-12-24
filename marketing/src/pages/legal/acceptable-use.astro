@@ -1,7 +1,7 @@
 ---
 import Legal from "../../layouts/Legal.astro"
 import Fact from "../../components/Fact.astro"
-import { abuseMailbox } from "../../site"
+import { supportEmail } from "../../site"
 
 const sections: [string, string][] = [
   ["prohibited", "Not allowed"],
@@ -69,7 +69,7 @@ const sections: [string, string][] = [
     <h2>Reporting abuse</h2>
     <div class="prose">
       <p>
-        Use the <a href="/report-abuse/">report form</a>; no account needed{abuseMailbox && <>, or email <a href={`mailto:${abuseMailbox}`}>{abuseMailbox}</a></>}.
+        Use the <a href="/report-abuse/">report form</a>; no account needed{supportEmail && <>, or email <a href={`mailto:${supportEmail}`}>{supportEmail}</a></>}.
       </p>
     </div>
   </section>
@@ -78,7 +78,7 @@ const sections: [string, string][] = [
     <h2>Copyright</h2>
     <div class="prose">
       <p>
-        Copyright agent: <Fact name="operators" />, <Fact name="address" />, <Fact name="abuseEmail" />.
+        Copyright agent: <Fact name="operators" />, <Fact name="address" />, <Fact name="contactEmail" />.
       </p>
       <p>A notice under the DMCA must include:</p>
       <ul>
