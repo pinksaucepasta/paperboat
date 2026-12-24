@@ -45,9 +45,10 @@ export function ServerTable({
           <TableRowsSkeleton
             rows={2}
             columns={[
-              { bar: "w-24", second: "w-12" },
+              { bar: "w-24", dot: true },
+              { className: "hidden xl:table-cell", bar: "w-20" },
               { className: "hidden sm:table-cell", bar: "w-24" },
-              { bar: "w-16", dot: true },
+              { empty: true },
               { className: "hidden lg:table-cell", bar: "w-14" },
             ]}
           />

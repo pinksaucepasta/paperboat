@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { CopyButton, CopyText, copyShown } from "@/components/copy-button"
 import { useParams } from "next/navigation"
 import { errorActions, errorColumns, errorWords } from "@/components/customers/errors"
 import { MachinesList } from "@/components/customers/machines"
@@ -35,7 +36,7 @@ export default function ErrorPage() {
         <ErrorBlock what="this error" error={query.error} retry={() => query.refetch()} />
       ) : (
         <>
-          <RecordHeader title={title} facts={[reference, latest && <>Last seen <Time key="t" iso={latest.group_last_seen ?? latest.at} relative /></>, latest?.release]}>
+          <RecordHeader title={title} facts={[<CopyText key="ref" value={reference} title={reference} className={`max-w-[calc(100%-1.25rem)] ${copyShown}`} />, latest && <>Last seen <Time key="t" iso={latest.group_last_seen ?? latest.at} relative /></>, latest?.release]}>
             {e?.sentry_search_url && (
               <Button variant="outline" size="lg" nativeButton={false} render={<a href={e.sentry_search_url} target="_blank" rel="noopener noreferrer" />}>
                 Open error report
@@ -84,7 +85,15 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
               )}
             </span>,
           ],
-          Boolean(r.request_id) && ["Request", <RecordLink key="r" href={`/errors?q=${encodeURIComponent(r.request_id ?? "")}`}>{r.request_id}</RecordLink>],
+          Boolean(r.request_id) && [
+            "Request",
+            <span key="r" className="flex min-w-0 items-center gap-1">
+              <span className="truncate" title={r.request_id}>
+                <RecordLink href={`/errors?q=${encodeURIComponent(r.request_id ?? "")}`}>{r.request_id}</RecordLink>
+              </span>
+              <CopyButton value={r.request_id ?? ""} label="Copy request ID" className="-my-1.5 shrink-0" />
+            </span>,
+          ],
           Boolean(r.error_chain?.length) && [
             "Error",
             <ul key="e" className="py-2 font-mono text-code">

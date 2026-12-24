@@ -579,7 +579,7 @@ def info():
     return json.loads(manifest().read_text())
 
 
-TRACKER_DSN = re.compile(rb'https://[0-9a-f]{16,64}@([a-z0-9.-]{1,200})/([0-9]{1,20})')
+TRACKER_DSN = re.compile(rb'https://[0-9a-f]{16,64}@([a-z0-9.-]{1,200}(?::[0-9]{1,5})?)/([0-9]{1,20})')
 
 
 _tracked = {}  # tracker(manifest) -> its answer, by the binary's and manifest's stat: the binary is read once

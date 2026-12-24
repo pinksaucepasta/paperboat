@@ -28,6 +28,17 @@ function planPrice(p: Plan): string {
   return prices.length === 0 ? "No price yet" : `${prices.join(", ")}${p.plan === "team" ? ", per seat" : ""}`
 }
 
+/** A phone's row has room for the first price; the plan's dialog has the rest. */
+const Price = ({ text }: { text: string }) => (
+  <>
+    <span className="sm:hidden">
+      {text.split(", ")[0]}
+      {text.endsWith(", per seat") && " per seat"}
+    </span>
+    <span className="max-sm:hidden">{text}</span>
+  </>
+)
+
 /** What the products that sell one extra cost. */
 function priceOf(products: Product[]): string {
   const at = (interval: string, per: string) => products.filter((p) => p.interval === interval).map((p) => `${formatMoney(p.unit_amount, p.currency)}${per}`)
@@ -138,13 +149,13 @@ export function Plans() {
           empty="No plans."
           columns={[
             { header: "Plan", cell: (p) => <PlanName plan={p} /> },
-            { header: "Price", className: "max-sm:whitespace-normal", cell: planPrice },
+            { header: "Price", cell: (p) => <Price text={planPrice(p)} /> },
             { header: "Traffic included", className: "hidden w-44 sm:table-cell", cell: (p) => `${formatBytes(p.limits.traffic_bytes)}${p.plan === "team" ? " per seat" : ""}` },
           ]}
         />
       </Panel>
       <Panel title="Extras">
-        <Table items={sold && extraRows(sold)} placeholders={4} rowKey={(r) => r.name} empty="No extras." columns={[{ header: "Extra", cell: (r) => <Name title={r.name} /> }, { header: "Price", className: "max-sm:whitespace-normal", cell: (r) => r.price }]} />
+        <Table items={sold && extraRows(sold)} placeholders={4} rowKey={(r) => r.name} empty="No extras." columns={[{ header: "Extra", cell: (r) => <Name title={r.name} /> }, { header: "Price", cell: (r) => <Price text={r.price} /> }]} />
       </Panel>
     </>
   )

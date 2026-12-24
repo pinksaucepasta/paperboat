@@ -96,7 +96,7 @@ export function RegionPage({ id }: { id?: string }) {
         )}
         {(region || loading) && (
           <section className="flex flex-col gap-3">
-            <SectionHeading title="Nodes" action={servers.length > 0 && add} />
+            <SectionHeading title="Nodes" action={(loading || servers.length > 0) && add} />
             {all.isError && !all.data ? (
               <LoadError
                 what="your nodes"

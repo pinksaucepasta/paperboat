@@ -1,5 +1,6 @@
 "use client"
 
+import { CopyText, copyShown } from "@/components/copy-button"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { CommandBlock } from "@/components/command-block"
@@ -78,8 +79,10 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
     <ul className="flex flex-col" data-elsewhere>
       {items.map((each) => (
         <li key={each.kind} className="flex min-h-12 items-center gap-3 border-b border-divider text-sm">
-          <HoverTip label={each.reachable ? "Reachable" : "Not reachable"} content={<StatusDot online={each.reachable} bad={!each.reachable} />} />
-          <span className="shrink-0 font-medium">{elsewhereNames[each.kind]}</span>
+          <span className="flex shrink-0 items-center gap-2 font-medium">
+            {elsewhereNames[each.kind]}
+            <HoverTip label={each.reachable ? "Reachable" : "Not reachable"} content={<StatusDot online={each.reachable} bad={!each.reachable} letters="mixed" />} />
+          </span>
           <HoverTip label={each.address} className="-my-1.5 min-w-0 text-muted-foreground" content={<span className="truncate">{each.address}</span>} />
           {!each.reachable && <span className="shrink-0 text-destructive">Not reachable</span>}
           <span className="ml-auto truncate text-muted-foreground max-lg:hidden">
@@ -139,7 +142,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
             m.parts.includes("database") && m.last_report_at !== undefined && ["Backups", m.backup ? "On" : "Off"],
             m.backup?.last_good_at !== undefined && ["Last backup", <Time key="b" iso={m.backup.last_good_at} relative />],
             m.backup?.message !== undefined && ["Backup problem", <span key="m" className="wrap-anywhere text-destructive">{m.backup.message}</span>],
-            m.storage_folder !== undefined && ["Folder to back up files", <span key="f" className="font-mono text-code wrap-anywhere">{m.storage_folder}</span>],
+            m.storage_folder !== undefined && ["Folder to back up files", <CopyText key="f" value={m.storage_folder ?? ""} title={m.storage_folder} className={`font-mono text-code ${copyShown}`} />],
             m.problems > 0 && ["Open problems", m.problems],
           ]}
         />
