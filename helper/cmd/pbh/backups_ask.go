@@ -44,15 +44,15 @@ func (a asker) schedule(file *settings.File) error {
 	} else if !slices.Contains([]string{"none", "hourly", "daily", "weekly"}, selected) {
 		selected = "own"
 	}
-	when, err := a.choose("How often should the database be backed up?", "This saves accounts, computers and settings. Recordings and other files are not in it: copy the file storage yourself.", selected, []selector.Item{
-		{ID: "daily", Title: "Every day"}, {ID: "hourly", Title: "Every hour"}, {ID: "weekly", Title: "Every week"}, {ID: "own", Title: "At times I name"},
-		{ID: "none", Title: "Never", Description: "if this disk dies, everything is gone"},
+	when, err := a.choose("How often should the database be backed up?", "Accounts, computers and settings. Files are not included.", selected, []selector.Item{
+		{ID: "daily", Title: "Every day"}, {ID: "hourly", Title: "Every hour"}, {ID: "weekly", Title: "Every week"}, {ID: "own", Title: "Custom schedule"},
+		{ID: "none", Title: "Never", Description: "If this disk dies, everything is lost"},
 	})
 	if err != nil {
 		return err
 	}
 	if when == "none" {
-		fmt.Fprintln(a.out, "If this disk dies, all accounts, computers and settings are gone.")
+		fmt.Fprintln(a.out, "No backups: if this disk dies, everything is lost.")
 		return errors.Join(dropBackups(file), file.Set(installation.BackupSchedule, "none"))
 	}
 	if when == "own" {
@@ -60,7 +60,7 @@ func (a asker) schedule(file *settings.File) error {
 		if selected != "own" {
 			initial = "0 */6 * * *"
 		}
-		if when, err = a.text("When?", "Five fields as cron has them: minute, hour, day, month, weekday. 0 */6 * * * is every six hours.", initial, goodSchedule); err != nil {
+		if when, err = a.text("When should backups run?", "A cron schedule, such as 0 */6 * * * for every six hours.", initial, goodSchedule); err != nil {
 			return err
 		}
 	}
@@ -68,8 +68,8 @@ func (a asker) schedule(file *settings.File) error {
 	if file.Get(installation.BackupAnySecond) == "true" {
 		every = "yes"
 	}
-	if every, err = a.choose("Also send every change, at the latest after one minute?", "Then you can go back to any second, and lose about a minute at worst.", every,
-		yesOrNo("Yes", "No, only the copies")); err != nil {
+	if every, err = a.choose("Also save every change between backups?", "You can then go back to any second.", every,
+		yesOrNo("Yes", "No")); err != nil {
 		return err
 	}
 	days, second := file.Get(installation.BackupKeepDays), ""
@@ -81,7 +81,7 @@ func (a asker) schedule(file *settings.File) error {
 			days = "28"
 		}
 	}
-	if days, err = a.text("How many days are the backups kept?", "", days, func(v string) error {
+	if days, err = a.text("How many days should backups be kept?", "", days, func(v string) error {
 		if n, err := strconv.Atoi(strings.TrimSpace(v)); err != nil || n < 1 || n > 3650 {
 			return errors.New("write a number of days from 1 to 3650")
 		}
@@ -106,9 +106,9 @@ func (a asker) place(ctx context.Context, file *settings.File, try func(context.
 	for {
 		var rows []selector.Item
 		for _, t := range database.PlaceTypes {
-			rows = append(rows, selector.Item{ID: t, Title: placeLabels[t]})
+			rows = append(rows, selector.Item{ID: t, Title: placeLabels[t], Description: placeAbout[t]})
 		}
-		next, err := a.choose("Where are the backups kept?", about, kind, rows)
+		next, err := a.choose("Where should backups be stored?", about, kind, rows)
 		if err != nil {
 			return err
 		}
@@ -136,29 +136,35 @@ func (a asker) place(ctx context.Context, file *settings.File, try func(context.
 			b, err = database.ParseBackups(file.Value)
 		}
 		if err == nil {
-			fmt.Fprintf(a.out, "Trying the %s. The first time this takes a minute.\n", b.Places[0].Describe())
+			fmt.Fprintln(a.out, "Checking the backup place")
 			err = try(ctx, b)
 		}
 		if err == nil || ctx.Err() != nil {
 			return errors.Join(err, ctx.Err())
 		}
-		about = "That did not work: " + err.Error()
+		about = "That did not work: " + err.Error() + ". Check the answers."
 	}
 }
 
 // field asks for one setting; about stands below the question when there is something to say.
 func (a asker) field(file *settings.File, prefix string, field database.PlaceField, about string) error {
 	name := prefix + field.Name
-	title := strings.TrimSuffix(field.Help, ".")
+	if field.Name == "PATH_STYLE" {
+		return a.pathStyle(file, prefix)
+	}
+	title := field.Help
+	if about == "" {
+		about = field.Hint
+	}
 	good := func(v string) error {
 		if field.Needed && strings.TrimSpace(v) == "" {
-			return errors.New("this one is needed")
+			return errors.New("this answer is needed")
 		}
 		return nil
 	}
 	switch {
 	case field.Multiline:
-		path, err := a.text(title, "Name the file it is in, such as /root/key.", file.Get(name+"_FILE"), func(v string) error {
+		path, err := a.text(title, strings.TrimPrefix(about+" Enter the path of the file, such as /root/key.", " "), file.Get(name+"_FILE"), func(v string) error {
 			if err := good(v); err != nil {
 				return err
 			}
@@ -178,7 +184,7 @@ func (a asker) field(file *settings.File, prefix string, field database.PlaceFie
 			if now != "" && about == "" {
 				about = "Leave it empty to keep the present one."
 			}
-			answer, err := a.secret(title, about)
+			answer, err := a.secret(title, about, "")
 			if err != nil {
 				return err
 			}
@@ -191,7 +197,7 @@ func (a asker) field(file *settings.File, prefix string, field database.PlaceFie
 		}
 	}
 	if !field.Needed && about == "" {
-		about = "Leave it empty if you do not need it."
+		about = "Optional."
 	}
 	answer, err := a.text(title, about, file.Get(name), good)
 	if err != nil {
@@ -220,8 +226,8 @@ func (a asker) confirmHost(ctx context.Context, file *settings.File) error {
 		return nil
 	}
 	kind, _, _ := strings.Cut(key, " ")
-	answer, err := a.choose("Is this the key of "+host+"?", kind+" "+fingerprint+". On "+host+" this shows its keys: for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $k; done", "",
-		yesOrNo("Yes, it is the same", "No"))
+	answer, err := a.choose("Is this the right key for "+host+"?", kind+" "+fingerprint+". To compare, run this on "+host+": for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $k; done", "",
+		yesOrNo("Yes", "No"))
 	if err != nil {
 		return err
 	}

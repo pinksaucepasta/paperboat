@@ -49,7 +49,7 @@ func readDatabaseCode(value string) (c databaseCode, ok bool, err error) {
 		err = json.Unmarshal(data, &c)
 	}
 	if err != nil || c.Connection == "" || len(c.CA) == 0 || c.Keys.BackupPassphrase == "" {
-		return c, true, errors.New("the database's code is not complete; copy the whole command that pbh printed on its machine")
+		return c, true, errors.New("the connection string is not complete; copy all of it from the database's machine")
 	}
 	return c, true, nil
 }
@@ -187,6 +187,6 @@ func applyDatabaseAlone(ctx context.Context, file *settings.File, unattended boo
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "\nThe database runs. On the server's machine run pbh, answer that you have a database elsewhere, and paste this command. Whoever has it can read everything:\n\n%s\n\n", code)
+	fmt.Fprintf(out, "\nYour database is ready. When you set up Paperboat on the other machine, choose \"Let me choose\", untick Database and paste this connection string.\nIt also contains the certificate and the backup keys, so keep it private.\n\n%s\n\n", code)
 	return nil
 }

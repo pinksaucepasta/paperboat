@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,22 +18,26 @@ import (
 type SecretOptions struct {
 	Context     context.Context
 	Title       string
+	Header      string // dimmed lines above the title
 	Description string
+	Back        string // what Esc does, for the footer; Ctrl+C then gives ErrInterrupted
 	Placeholder string
 	Initial     string
 	Stdin       *os.File
 	Output      io.Writer
 	MaxBytes    int
+	Problem     string // what was wrong with the last answer
 }
 
 type secretModel struct {
-	options   SecretOptions
-	input     textinput.Model
-	value     []byte
-	err       error
-	confirmed bool
-	canceled  bool
-	width     int
+	options     SecretOptions
+	input       textinput.Model
+	value       []byte
+	err         error
+	confirmed   bool
+	canceled    bool
+	interrupted bool
+	width       int
 }
 
 // Secret reads one hidden value from an interactive terminal. The value is
@@ -68,6 +73,9 @@ func Secret(options SecretOptions) ([]byte, error) {
 	input.SetValue(options.Initial)
 	input.Focus()
 	model := secretModel{options: options, input: input, width: 80}
+	if options.Problem != "" {
+		model.err = errors.New(options.Problem)
+	}
 	var programOptions []tea.ProgramOption
 	if options.Context != nil {
 		programOptions = append(programOptions, tea.WithContext(options.Context))
@@ -77,6 +85,10 @@ func Secret(options SecretOptions) ([]byte, error) {
 		return nil, runFailure(options.Context, err, "run hidden input failed")
 	}
 	result := final.(secretModel)
+	if result.interrupted {
+		clear(result.value)
+		return nil, ErrInterrupted
+	}
 	if result.canceled || !result.confirmed {
 		clear(result.value)
 		return nil, ErrCanceled
@@ -97,7 +109,8 @@ func (m secretModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.input.SetWidth(promptInputWidth(m.width))
 	case tea.KeyPressMsg:
 		key := message.String()
-		if key == "ctrl+c" || selector.KeyMatches(m.options.Context, "back", key) {
+		m.interrupted = key == "ctrl+c"
+		if m.interrupted || selector.KeyMatches(m.options.Context, "back", key) {
 			m.canceled = true
 			return m, tea.Quit
 		}
@@ -131,14 +144,14 @@ func (m secretModel) render() string {
 	input.SetWidth(promptInputWidth(width))
 	input.Placeholder = selector.SanitizeText(input.Placeholder)
 	title := styles.title.Render(promptLine(m.options.Title, width))
-	lines := []string{title}
+	lines := append(promptHeader(styles.help, m.options.Header, width), title)
 	if !selector.Compact(m.options.Context) {
-		lines = append(lines, styles.help.Render(promptLine(m.options.Description, width)))
+		lines = append(lines, promptText(styles.help, m.options.Description, width)...)
 	}
 	lines = append(lines, "", promptInputView(input.View(), width))
 	if m.err != nil {
-		lines = append(lines, "", styles.err.Render(promptLine("  "+m.err.Error(), width)))
+		lines = append(append(lines, ""), promptText(styles.err, m.err.Error(), width)...)
 	}
-	lines = append(lines, "", styles.help.Render(promptLine(promptFooter(m.options.Context, width, "continue", "cancel"), width)))
+	lines = append(lines, "", styles.help.Render(promptLine(promptFooter(m.options.Context, width, "continue", m.options.Back), width)))
 	return strings.Join(lines, "\n")
 }

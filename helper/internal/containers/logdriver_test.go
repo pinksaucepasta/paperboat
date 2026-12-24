@@ -201,7 +201,7 @@ func TestSetupJournalWritesTheCapOnceAndKeepsIt(t *testing.T) {
 	if want := "rsyslogd -N1\nsystemctl try-restart rsyslog\nsystemctl restart systemd-journald\njournalctl --flush\n"; string(ran) != want {
 		t.Fatalf("host commands %q, want %q", ran, want)
 	}
-	if strings.Contains(out.String(), "WARNING") || !strings.Contains(out.String(), "capped at 1.0 GiB") {
+	if strings.Contains(out.String(), "WARNING") || !strings.Contains(out.String(), "Logs: up to ") {
 		t.Fatalf("report: %s", out.String())
 	}
 	// An update runs pbh install without the operator's environment: the cap stays and nothing restarts.

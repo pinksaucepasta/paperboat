@@ -221,12 +221,12 @@ func TestADatabaseOnItsOwnMachine(t *testing.T) {
 
 func TestSetupAsksUntilThePlaceWorks(t *testing.T) {
 	key := writeInput(t, "id", "a key")
-	a := &answers{t: t, refusePlace: 1, given: [][2]string{{"How often", "own"}, {"When?", "0 */6 * * *"}, {"Also send", "no"}, {"How many days", "7"},
-		{"Where are the backups", "disk"}, {"Folder on this machine", "/mnt/gone"}, {"Folder inside", ""}, // refused, so asked again
-		{"Where are the backups", "sftp"}, {"Name or address", "nas.example.com"}, {"User name", "boat"}, {"Private SSH", key}, {"Port of", ""}, {"Folder inside", ""},
-		{"Is this the key", "no"}, // somebody else answers there
-		{"Where are the backups", "ENTER"}, {"Name or address", "ENTER"}, {"User name", "ENTER"}, {"Private SSH", "ENTER"}, {"Port of", "ENTER"}, {"Folder inside", "ENTER"},
-		{"Is this the key", "yes"}}}
+	a := &answers{t: t, refusePlace: 1, given: [][2]string{{"How often", "own"}, {"When should", "0 */6 * * *"}, {"Also save", "no"}, {"How many days", "7"},
+		{"Where should backups", "disk"}, {"Folder", "/mnt/gone"}, {"Subfolder", ""}, // refused, so asked again
+		{"Where should backups", "sftp"}, {"Server", "nas.example.com"}, {"User name", "boat"}, {"Private SSH", key}, {"Port", ""}, {"Subfolder", ""},
+		{"Is this the right key", "no"}, // somebody else answers there
+		{"Where should backups", "ENTER"}, {"Server", "ENTER"}, {"User name", "ENTER"}, {"Private SSH", "ENTER"}, {"Port", "ENTER"}, {"Subfolder", "ENTER"},
+		{"Is this the right key", "yes"}}}
 	file := parseSettings(t, "PAPERBOAT_PARTS=server,database\n")
 	if err := os.WriteFile(key, []byte("-----BEGIN OPENSSH PRIVATE KEY-----\nx\n-----END OPENSSH PRIVATE KEY-----\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -245,7 +245,7 @@ func TestSetupAsksUntilThePlaceWorks(t *testing.T) {
 	}
 	// Never: everything about backups goes. Esc: nothing changes.
 	before := file.Text()
-	if err := (&answers{t: t, given: [][2]string{{"How often", "ENTER"}, {"When?", "ESC"}}}).asker().backups(t.Context(), file); err == nil || file.Text() != before {
+	if err := (&answers{t: t, given: [][2]string{{"How often", "ENTER"}, {"When should", "ESC"}}}).asker().backups(t.Context(), file); err == nil || file.Text() != before {
 		t.Errorf("Esc: %v", err)
 	}
 	if err := (&answers{t: t, given: [][2]string{{"How often", "none"}}}).asker().backups(t.Context(), file); err != nil {

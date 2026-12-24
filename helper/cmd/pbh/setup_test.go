@@ -75,8 +75,19 @@ func (a *answers) asker() asker {
 			}
 			return answer, err
 		},
-		secret: func(title, _ string) (string, error) { return a.next(title) },
-		out:    io.Discard,
+		secret: func(title, _, _ string) (string, error) { return a.next(title) },
+		tick: func(title string, _ []selector.Item, ticked map[string]bool, refuse func() string) error {
+			answer, err := a.next(title)
+			clear(ticked)
+			for _, part := range strings.Split(answer, ",") {
+				ticked[part] = true
+			}
+			if refused := refuse(); refused != "" && err == nil {
+				err = errors.New(refused)
+			}
+			return err
+		},
+		out: io.Discard,
 		nameServers: func(_ context.Context, name string) ([]*net.NS, error) {
 			if name == "example.com." {
 				return []*net.NS{{Host: "ada.ns.cloudflare.com."}}, nil
@@ -121,17 +132,17 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 	}
 	a := &answers{t: t, refuse: 1, given: [][2]string{
 		{"Which domain", "boat.example.com"},
-		{"Which company", "ENTER"}, {"Cloudflare: API", "hidden-wrong"}, {"Cloudflare: Second", ""}, // refused by the company: asked again
-		{"Which company", "ENTER"}, {"Cloudflare: API", "hidden-key"}, {"Cloudflare: Second", ""},
-		{"Your e-mail", "you@example.com"},
-		{"Where should", "some"}, {"The database on", "no"}, {"The file storage", "no"}, {"The watcher", "no"}, {"The console", "yes"}, {"The admin", "yes"}, {"Tunnels", "no"},
-		{"Address of your S3", "s3.example.com"}, {"Region of", "eu"}, {"Name of the bucket", "boat"}, {"Access key", "hidden-id"}, {"Secret access", "hidden-secret"}, {"Does it want", "ENTER"},
-		{"How is your database", "nonsense"}, {"How is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
-		{"Do you have a mail", "no"},
-		{"This is what", "parts"}, {"Where should", "all"}, // the database comes here too, so its backups are asked
-		{"How often", "ENTER"}, {"Also send", "yes"}, {"How many days", "ENTER"}, {"Where are the backups", "disk"}, {"Folder on this machine", "/mnt/nas"}, {"Folder inside", ""},
-		{"This is what", "email"}, {"Your e-mail", "ESC"}, // back to the summary
-		{"This is what", "ENTER"},
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-wrong"}, {"Cloudflare Second", ""}, // refused by the company: asked again
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
+		{"What is your email", "you@example.com"},
+		{"What should run", "some"}, {"Which parts", "server,console,admin"},
+		{"S3 address", "s3.example.com"}, {"Region", "eu"}, {"Bucket name", "boat"}, {"Access key", "hidden-id"}, {"Secret access", "hidden-secret"}, {"Does your storage", "ENTER"},
+		{"What is your database", "nonsense"}, {"What is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
+		{"Do you want to add", "no"},
+		{"Ready to install", "parts"}, {"What should run", "all"}, // the database comes here too, so its backups are asked
+		{"How often", "ENTER"}, {"Also save", "yes"}, {"How many days", "ENTER"}, {"Where should backups", "disk"}, {"Folder", "/mnt/nas"}, {"Subfolder", ""},
+		{"Ready to install", "email"}, {"What is your email", "ESC"}, // back to the summary
+		{"Ready to install", "ENTER"},
 	}}
 	apply, err := a.asker().setup(t.Context(), file)
 	if err != nil || !apply {
@@ -152,7 +163,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 	}
 
 	// With everything answered it starts at the summary.
-	again := &answers{t: t, given: [][2]string{{"This is what", "save"}}}
+	again := &answers{t: t, given: [][2]string{{"Ready to install", "save"}}}
 	if apply, err := again.asker().setup(t.Context(), file); err != nil || apply {
 		t.Fatal(apply, err)
 	}
@@ -179,5 +190,35 @@ func TestOnlyTheDatabaseKeepsNoSettingsOfTheServer(t *testing.T) {
 	}
 	if want := []string{"PAPERBOAT_PARTS", "PAPERBOAT_BACKUP_SCHEDULE", "PAPERBOAT_HTTPS_PROXY"}; !slices.Equal(left, want) || !databaseAlone(file) {
 		t.Errorf("left %q, want %q", left, want)
+	}
+}
+
+func TestTheServerRunsHereOrTheDatabaseAlone(t *testing.T) {
+	for parts, refused := range map[string]string{"server": "", "server,watcher": "", "database": "", "": "Tick at least one", "console": "The server must run here", "database,console": "The server must run here"} {
+		ticked := map[string]bool{}
+		for _, part := range strings.Split(parts, ",") {
+			ticked[part] = part != ""
+		}
+		if got := refuseParts(ticked, false); !strings.HasPrefix(got, refused) || (got == "") != (refused == "") {
+			t.Errorf("%q: %q", parts, got)
+		}
+	}
+	if refuseParts(map[string]bool{"database": true}, true) == "" {
+		t.Error("the server of this machine can be taken away")
+	}
+}
+
+// Esc goes back to the question before, whose answer can change; on the first one it leaves.
+func TestEscGoesBackOneQuestion(t *testing.T) {
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\nPAPERBOAT_DOMAIN=boat.example.com\nPAPERBOAT_BACKUP_SCHEDULE=none\n")
+	a := &answers{t: t, given: [][2]string{{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-one"}, {"Cloudflare Second", ""}, {"What is your email", "ESC"},
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-two"}, {"Cloudflare Second", ""}, {"What is your email", "you@example.com"}, {"Ready to install", "save"}}}
+	if _, err := a.asker().setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_DNS_API_TOKEN") != "hidden-two" || len(a.given) != 0 {
+		t.Fatal(err, a.given)
+	}
+	a = &answers{t: t, given: [][2]string{{"Which domain", "ESC"}}}
+	file, _ = settings.Parse("PAPERBOAT_PARTS=server,database\n")
+	if _, err := a.asker().setup(t.Context(), file); !leftWithEsc(err) {
+		t.Fatal(err)
 	}
 }

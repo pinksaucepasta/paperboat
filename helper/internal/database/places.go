@@ -49,8 +49,9 @@ type PlaceField struct {
 	Name      string
 	Needed    bool
 	Secret    bool
-	Multiline bool // given with NAME_FILE; goes into a file of its own, never into a config line
-	Help      string
+	Multiline bool   // given with NAME_FILE; goes into a file of its own, never into a config line
+	Help      string // its name in a question
+	Hint      string // the line below it
 }
 
 // PlaceTypes are the values of TYPE.
@@ -59,25 +60,25 @@ var PlaceTypes = []string{"s3", "azure", "gcs", "sftp", "disk"}
 // PlaceFields are all settings of a place.
 var PlaceFields = []PlaceField{
 	{Name: "TYPE", Needed: true, Help: "Kind of place: s3, azure, gcs, sftp or disk."},
-	{Name: "PATH", Help: "Folder inside the place (default /paperboat)."},
-	{Type: "s3", Name: "ENDPOINT", Needed: true, Help: "Address of the S3 service, as host or host:port (always HTTPS)."},
-	{Type: "s3", Name: "REGION", Needed: true, Help: "Region of the bucket."},
-	{Type: "s3", Name: "BUCKET", Needed: true, Help: "Name of the bucket."},
-	{Type: "s3", Name: "ACCESS_KEY", Needed: true, Secret: true, Help: "Access key ID."},
-	{Type: "s3", Name: "SECRET_KEY", Needed: true, Secret: true, Help: "Secret access key."},
-	{Type: "s3", Name: "PATH_STYLE", Help: "true when the service wants the bucket in the path (MinIO, Garage)."},
-	{Type: "azure", Name: "ACCOUNT", Needed: true, Help: "Storage account name."},
-	{Type: "azure", Name: "CONTAINER", Needed: true, Help: "Blob container name."},
-	{Type: "azure", Name: "KEY", Needed: true, Secret: true, Help: "Account access key."},
-	{Type: "azure", Name: "ENDPOINT", Help: "Blob endpoint, only for another Azure cloud."},
-	{Type: "gcs", Name: "BUCKET", Needed: true, Help: "Name of the bucket."},
-	{Type: "gcs", Name: "KEY", Needed: true, Secret: true, Multiline: true, Help: "The service account's JSON key."},
-	{Type: "sftp", Name: "HOST", Needed: true, Help: "Name or address of the SFTP server."},
-	{Type: "sftp", Name: "PORT", Help: "Port of the SFTP server (default 22)."},
-	{Type: "sftp", Name: "USER", Needed: true, Help: "User name."},
-	{Type: "sftp", Name: "PRIVATE_KEY", Needed: true, Secret: true, Multiline: true, Help: "Private SSH key without a passphrase."},
+	{Name: "PATH", Help: "Subfolder", Hint: "Optional. Without one it is /paperboat."},
+	{Type: "s3", Name: "ENDPOINT", Needed: true, Help: "S3 address"},
+	{Type: "s3", Name: "REGION", Needed: true, Help: "Region"},
+	{Type: "s3", Name: "BUCKET", Needed: true, Help: "Bucket name"},
+	{Type: "s3", Name: "ACCESS_KEY", Needed: true, Secret: true, Help: "Access key ID"},
+	{Type: "s3", Name: "SECRET_KEY", Needed: true, Secret: true, Help: "Secret access key"},
+	{Type: "s3", Name: "PATH_STYLE", Help: "Bucket name in the path"},
+	{Type: "azure", Name: "ACCOUNT", Needed: true, Help: "Storage account name"},
+	{Type: "azure", Name: "CONTAINER", Needed: true, Help: "Container name"},
+	{Type: "azure", Name: "KEY", Needed: true, Secret: true, Help: "Access key"},
+	{Type: "azure", Name: "ENDPOINT", Help: "Blob endpoint", Hint: "Optional. Only for another Azure cloud."},
+	{Type: "gcs", Name: "BUCKET", Needed: true, Help: "Bucket name"},
+	{Type: "gcs", Name: "KEY", Needed: true, Secret: true, Multiline: true, Help: "Service account JSON key"},
+	{Type: "sftp", Name: "HOST", Needed: true, Help: "Server"},
+	{Type: "sftp", Name: "PORT", Help: "Port", Hint: "Optional. Without one it is 22."},
+	{Type: "sftp", Name: "USER", Needed: true, Help: "User name"},
+	{Type: "sftp", Name: "PRIVATE_KEY", Needed: true, Secret: true, Multiline: true, Help: "Private SSH key", Hint: "It must have no passphrase."},
 	{Type: "sftp", Name: "HOST_KEY", Needed: true, Help: "The server's public host key, as type and key."},
-	{Type: "disk", Name: "DIR", Needed: true, Help: "Folder on this machine or on a mounted disk or NAS."},
+	{Type: "disk", Name: "DIR", Needed: true, Help: "Folder"},
 }
 
 var placePrefixes = []string{installation.BackupToPrefix, installation.BackupAlsoPrefix}

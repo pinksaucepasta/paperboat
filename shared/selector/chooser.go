@@ -34,6 +34,7 @@ type chooserModel struct {
 	filterSeq     int  // latest scheduled debounced filter
 	filterPending bool // the input changed but the filter has not run yet
 	notice        string
+	refused       string // Options.Refuse, under the rows
 }
 
 // Lists longer than debounceAbove filter 50 ms after the last keystroke; shorter ones
@@ -265,7 +266,7 @@ func (m *chooserModel) cycle(item Item, delta int) {
 
 func (m chooserModel) pressed(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	pressed := message.String()
-	m.notice = ""
+	m.notice, m.refused = "", ""
 	// Ctrl+C remains an unconditional interrupt even when a caller or a
 	// preference maps another action to the same key.
 	if pressed == "ctrl+c" {
@@ -293,8 +294,17 @@ func (m chooserModel) pressed(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.cycle(item, map[string]int{"left": -1, "right": 1}[pressed])
 		return m, nil
 	}
+	if ok && item.Ticks && pressed == "space" {
+		m.cycle(item, 1)
+		return m, nil
+	}
 	if KeyMatches(m.options.Context, "select", pressed) {
 		m.flushFilter()
+		if m.options.Refuse != nil {
+			if m.refused = SanitizeText(m.options.Refuse()); m.refused != "" {
+				return m, nil
+			}
+		}
 		if item, ok = m.choices.Selected(); ok && item.Cycles {
 			m.cycle(item, 1)
 			return m, nil
@@ -350,7 +360,7 @@ func (m chooserModel) clicked(message tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	item, _ := m.choices.Selected()
 	switch {
 	case !doubleClick:
-	case item.Cycles:
+	case item.Cycles || item.Ticks:
 		m.cycle(item, 1)
 	default:
 		return m.confirm(item, "")
@@ -593,6 +603,9 @@ func (m chooserModel) bindings() (enter, extra []key.Binding, help, back key.Bin
 	if selected {
 		enter = []key.Binding{Binding(ctx, "select", desc(m.options.Select, "select"))}
 	}
+	if item.Ticks {
+		extra = append(extra, Hint("Space", "tick", "space"))
+	}
 	if item.Cycles {
 		label := "←/→"
 		if !UTF8Locale(os.Getenv) {
@@ -657,6 +670,9 @@ func (m chooserModel) render() string {
 		return styles.help.Render(truncateLine("Enlarge terminal to use this menu; Esc goes back", lineWidth))
 	}
 	body, detail := append(m.top(), m.body()...), m.detail()
+	if m.refused != "" {
+		detail = append([]string{""}, wrapStyled(styles.error.Render, m.refused, max(1, lineWidth-1), 3)...)
+	}
 	footer := styles.help.Render(m.footer())
 	if m.help {
 		body, detail = m.keyList(), nil

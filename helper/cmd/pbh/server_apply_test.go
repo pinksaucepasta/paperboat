@@ -302,10 +302,8 @@ func TestServerInstallPrintsHowToTrustTheInternalCA(t *testing.T) {
 	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSInternal}
 	firstScreen(t.Context(), dir, c, true, &out)
 	ca := containers.ProxyCAFile(dir)
-	for _, want := range []string{"sudo cp " + ca + " /usr/local/share/ca-certificates/paperboat.crt && sudo update-ca-certificates", "--control-ca " + ca} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("output lacks %q:\n%s", want, out.String())
-		}
+	if !strings.Contains(out.String(), "CA certificate    "+ca+"\n") {
+		t.Errorf("output lacks %q:\n%s", ca, out.String())
 	}
 	if strings.Contains(out.String(), "key") {
 		t.Errorf("the output mentions a key:\n%s", out.String())
@@ -313,7 +311,7 @@ func TestServerInstallPrintsHowToTrustTheInternalCA(t *testing.T) {
 	out.Reset()
 	c.TLS = containers.TLSACME
 	firstScreen(t.Context(), dir, c, true, &out)
-	if strings.Contains(out.String(), "update-ca-certificates") {
+	if strings.Contains(out.String(), "CA certificate") {
 		t.Errorf("a Let's Encrypt install asks clients to trust a CA:\n%s", out.String())
 	}
 }

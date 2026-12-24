@@ -119,7 +119,7 @@ grep -qE '^This (server|node) is added\.' "$work/out" || fail "the machine was n
 inside 'systemctl is-active --quiet paperboat-selfhost.service' || fail "service not active"
 inside 'systemctl is-enabled --quiet paperboat-selfhost.service' || fail "service not enabled"
 for capability in relay tunnel; do
- grep -q "^Preparing $capability image " "$work/out" || fail "$capability image was not prepared by the installer"
+ grep -q "^Preparing $capability$" "$work/out" || fail "$capability image was not prepared by the installer"
  inside "docker image inspect \"\$(sed -E 's/.*\"$capability\":\"([^\"]*)\".*/\\1/' /var/lib/paperboat-selfhost/images.json)\" >/dev/null" || fail "$capability image not present"
 done
 inside 'ss -ltn | grep -q ":7277 "' || fail "claim API not listening"

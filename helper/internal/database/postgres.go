@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 )
 
 // Our own cluster, beside whatever PostgreSQL the machine already has, which is never touched.
@@ -186,7 +188,7 @@ func ensureCluster(ctx context.Context, out io.Writer) (int, error) {
 			break
 		}
 	}
-	fmt.Fprintf(out, "Creating the database on port %d ...\n", port)
+	steps.Say(out, "Creating the database")
 	// The BUILT-IN locale provider: text order and case must not depend on the C library of this operating system. A
 	// restore may land on another distribution, where libc collations sort differently and silently break indexes.
 	_, err = run(ctx, command{}, "pg_createcluster", "--port", strconv.Itoa(port), "--locale", "C.UTF-8", "--encoding", "UTF8",

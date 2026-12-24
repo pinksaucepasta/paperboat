@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 )
 
 // pgBackRest does the backups: a weekly full one, differential ones between, and all changes since the oldest one kept. This file is how
@@ -143,7 +145,7 @@ func applySetup(ctx context.Context, out io.Writer, b Backups, keys MachineKeys)
 		return fmt.Errorf("turn archiving on: %w", err)
 	}
 	if !archiving(ctx, port) {
-		fmt.Fprintln(out, "Restarting the database once to turn archiving on ...")
+		steps.Say(out, "Restarting the database")
 		if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "restart"); err != nil {
 			return fmt.Errorf("restart the database: %w", err)
 		}

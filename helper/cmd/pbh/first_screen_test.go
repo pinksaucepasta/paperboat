@@ -23,11 +23,12 @@ func TestTheFirstInstallEndsWithTheWayIn(t *testing.T) {
 	screen := func() string {
 		var out bytes.Buffer
 		firstScreen(t.Context(), t.TempDir(), c, true, &out)
+		lastLines(c, "TCP 443", &out)
 		return out.String()
 	}
-	docker(`case "$*" in *"paperboat-server admin link"*) echo https://admin.pb.example.test/link#token=one;; esac`)
+	docker(`case "$*" in *"paperboat-server admin link"*) echo https://admin.pb.example.test/link#token=one; echo It works once.;; esac`)
 	got := screen()
-	for _, want := range []string{"ops@example.test", "/link#token=one", "pbh admin link", "https://admin.pb.example.test\n", "https://app.pb.example.test", "Add a machine"} {
+	for _, want := range []string{"Admin panel       https://admin.pb.example.test/link#token=one\n", "one hour", "https://app.pb.example.test", "Ports to open     TCP 443", "Add machine"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, got)
 		}

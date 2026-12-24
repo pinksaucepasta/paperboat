@@ -8,30 +8,45 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 )
 
 // firstScreen ends the first install: how to get in, and what to do next.
 func firstScreen(ctx context.Context, dir string, c containers.ServerConfig, databaseHere bool, out io.Writer) {
 	var link, refusal bytes.Buffer
-	fmt.Fprint(out, "\nPaperboat is set up.\n\n")
+	steps.Last(out)
+	fmt.Fprint(out, "\nPaperboat is ready\n\n")
 	// The server serves by now: a link that cannot be made is a line to run, not a failed install.
 	if err := containers.AdminLink(ctx, dir, "", false, &link, &refusal); err != nil {
-		fmt.Fprintf(out, "The link for the first admin could not be made (%s). Run: pbh admin link\n\n", strings.TrimSpace(refusal.String()+" "+err.Error()))
+		screenLine(out, "Admin panel", "https://"+c.AdminHost())
+		screenLine(out, "", fmt.Sprintf("The one-time link failed (%s). Run: pbh admin link", strings.TrimSpace(refusal.String()+" "+err.Error())))
 	} else {
-		fmt.Fprintf(out, "Make the first admin (%s) with this link. Run pbh admin link for a new one.\n\n%s\n", c.Email, link.String())
+		first, _, _ := strings.Cut(link.String(), "\n")
+		screenLine(out, "Admin panel", first)
+		screenLine(out, "", "One-time link, valid for one hour.")
 	}
-	fmt.Fprintf(out, "Admin panel  https://%s\n", c.AdminHost())
 	if c.Images.Console != "" {
-		fmt.Fprintf(out, "Console      https://%s\n\nAdd a computer: in the console, choose Add a machine and run the command it shows on that computer.\n", c.ConsoleHost())
-	} else {
-		fmt.Fprintf(out, "\nAdd a computer: install pb on it, then run: pb login --server https://%s\n", c.APIHost())
+		screenLine(out, "Console", "https://"+c.ConsoleHost())
 	}
 	if !databaseHere {
-		fmt.Fprintln(out, "Have the database backed up where it runs: pbh does not do it.")
+		screenLine(out, "Database", "Back it up yourself: pbh does not.")
 	}
-	if c.TLS == containers.TLSInternal {
-		// Only the CA certificate (public) is printed or copied, never the proxy's key.
-		ca := containers.ProxyCAFile(dir)
-		fmt.Fprintf(out, "Certificates come from this server's own CA, which every client must trust. On a Linux client:\n  sudo cp %s /usr/local/share/ca-certificates/paperboat.crt && sudo update-ca-certificates\nOn edges and relays pass it as pbh install --control-ca %s.\n", ca, ca)
+	if c.TLS == containers.TLSInternal { // only the CA certificate (public) is named, never the proxy's key
+		screenLine(out, "CA certificate", containers.ProxyCAFile(dir))
+		screenLine(out, "", "Every computer must trust it.")
 	}
 }
+
+// lastLines end the screen, when the backups are set up and the node runs.
+func lastLines(c containers.ServerConfig, ports string, out io.Writer) {
+	if ports != "" {
+		screenLine(out, "Ports to open", ports)
+	}
+	if c.Images.Console != "" {
+		screenLine(out, "Add a computer", "In the console: Machines, Add machine")
+	} else {
+		screenLine(out, "Add a computer", "pb login --server https://"+c.APIHost())
+	}
+}
+
+func screenLine(out io.Writer, label, value string) { fmt.Fprintf(out, "%-18s%s\n", label, value) }

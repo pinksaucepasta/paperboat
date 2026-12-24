@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 )
 
 type command struct {
@@ -138,7 +140,7 @@ func ensurePackages(ctx context.Context, out io.Writer, names ...string) error {
 			append([]string{"-o", "DPkg::Lock::Timeout=300"}, args...)...)
 		return err
 	}
-	fmt.Fprintln(out, "Installing "+strings.Join(missing, ", ")+" ...")
+	steps.Say(out, "Installing "+strings.Join(missing, ", "))
 	if err := apt("update", "-q"); err != nil {
 		return fmt.Errorf("read the package lists: %w", err)
 	}

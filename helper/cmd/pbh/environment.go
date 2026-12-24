@@ -200,7 +200,7 @@ func keepLine(proxy string, out io.Writer) error {
 	if !keepProxy {
 		return nil
 	}
-	fmt.Fprintf(out, "Paperboat uses the web proxy of this shell. It stands in %s.\n", settingsPath)
+	fmt.Fprintf(out, "Web proxy saved in %s\n", settingsPath)
 	return nil
 }
 

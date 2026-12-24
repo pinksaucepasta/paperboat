@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
@@ -123,7 +124,7 @@ func completeJoin(ctx context.Context, add func(ctx context.Context, address, co
 	if err != nil && !errors.Is(err, selfhost.ErrClaimed) {
 		return err
 	}
-	fmt.Fprintln(out, "Adding this node to Paperboat.")
+	steps.Say(out, "Adding the node")
 	said := ""
 	for {
 		if err == nil {

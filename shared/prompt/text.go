@@ -4,6 +4,7 @@ package prompt
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -15,10 +16,15 @@ import (
 
 var ErrCanceled = errors.New("input canceled")
 
+// ErrInterrupted is ErrCanceled by Ctrl+C.
+var ErrInterrupted = fmt.Errorf("%w: interrupted", ErrCanceled)
+
 type TextOptions struct {
 	Context     context.Context
 	Title       string
+	Header      string // dimmed lines above the title
 	Description string
+	Back        string // what Esc does, for the footer; Ctrl+C then gives ErrInterrupted
 	Placeholder string
 	Initial     string
 	Stdin       *os.File
@@ -27,13 +33,14 @@ type TextOptions struct {
 }
 
 type textModel struct {
-	options   TextOptions
-	input     textinput.Model
-	value     string
-	err       error
-	confirmed bool
-	canceled  bool
-	width     int
+	options     TextOptions
+	input       textinput.Model
+	value       string
+	err         error
+	confirmed   bool
+	canceled    bool
+	interrupted bool
+	width       int
 }
 
 func Text(options TextOptions) (string, error) {
@@ -68,6 +75,9 @@ func Text(options TextOptions) (string, error) {
 		return "", runFailure(options.Context, err, "run input failed")
 	}
 	result := final.(textModel)
+	if result.interrupted {
+		return "", ErrInterrupted
+	}
 	if result.canceled || !result.confirmed {
 		return "", ErrCanceled
 	}
@@ -87,7 +97,8 @@ func (m textModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.input.SetWidth(promptInputWidth(m.width))
 	case tea.KeyPressMsg:
 		key := message.String()
-		if key == "ctrl+c" || selector.KeyMatches(m.options.Context, "back", key) {
+		m.interrupted = key == "ctrl+c"
+		if m.interrupted || selector.KeyMatches(m.options.Context, "back", key) {
 			m.canceled = true
 			return m, tea.Quit
 		}
@@ -125,7 +136,7 @@ func (m textModel) render() string {
 	input.Placeholder = selector.SanitizeText(input.Placeholder)
 	input.SetValue(selector.SanitizeText(input.Value()))
 	title := styles.title.Render(promptLine(m.options.Title, width))
-	lines := []string{title}
+	lines := append(promptHeader(styles.help, m.options.Header, width), title)
 	if !selector.Compact(m.options.Context) {
 		lines = append(lines, promptText(styles.help, m.options.Description, width)...)
 	}
@@ -133,6 +144,6 @@ func (m textModel) render() string {
 	if m.err != nil {
 		lines = append(append(lines, ""), promptText(styles.err, m.err.Error(), width)...)
 	}
-	lines = append(lines, "", styles.help.Render(promptLine(promptFooter(m.options.Context, width, "continue", "cancel"), width)))
+	lines = append(lines, "", styles.help.Render(promptLine(promptFooter(m.options.Context, width, "continue", m.options.Back), width)))
 	return strings.Join(lines, "\n")
 }

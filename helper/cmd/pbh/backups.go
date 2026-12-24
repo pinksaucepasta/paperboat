@@ -71,7 +71,7 @@ func machineKeys(given *database.MachineKeys, unattended bool, out io.Writer) (d
 		return keys, err
 	}
 	// Shown before it is used: a key that was only used would be lost with this command.
-	fmt.Fprintf(out, "\nYour recovery key. It is shown only now. Keep it somewhere else than on this machine: nobody can restore a backup without it.\n\n  %s\n\n", recovery.Text())
+	fmt.Fprintf(out, "Recovery key      %s\n                  Shown only once. Store it somewhere else.\n", recovery.Text())
 	return keys, saveMachineKeys(keys)
 }
 
@@ -216,12 +216,14 @@ func shownBackups(file *settings.File) string {
 	for _, p := range b.Places {
 		places = append(places, p.Describe())
 	}
-	return fmt.Sprintf("%s, kept %d days, to the %s", when, b.KeepDays, strings.Join(places, " and the "))
+	return fmt.Sprintf("%s, %d days, %s", when, b.KeepDays, strings.Join(places, " and the "))
 }
 
 // placeLabels are the kinds of place, as the question names them.
-var placeLabels = map[string]string{"s3": "S3 storage (AWS, Backblaze, Hetzner, MinIO and others)", "azure": "Azure Blob Storage", "gcs": "Google Cloud Storage",
-	"sftp": "Another machine over SSH (SFTP)", "disk": "A disk or NAS mounted on this machine"}
+var placeLabels = map[string]string{"s3": "S3 storage", "azure": "Azure Blob Storage", "gcs": "Google Cloud Storage",
+	"sftp": "Another machine", "disk": "A disk or NAS"}
+
+var placeAbout = map[string]string{"s3": "AWS, Hetzner, Backblaze, MinIO and others", "sftp": "Over SFTP", "disk": "Mounted on this machine"}
 
 // fieldsOf are the settings of one kind of place, in the order they are asked; the server's host key is not typed but confirmed.
 func fieldsOf(kind string) []database.PlaceField {

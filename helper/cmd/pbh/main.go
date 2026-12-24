@@ -216,7 +216,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		if err := containers.CheckHost(); err != nil {
 			return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
 		}
-		fmt.Fprintln(out, "Supported self-host operating system and architecture.")
+		fmt.Fprintln(out, "This machine is supported.")
 		if err := notWithdrawn(ctx, out); err != nil {
 			return err
 		}
@@ -474,7 +474,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		if err := setupHostNetwork(ctx, execCommander, defaultHostPaths(*dir), out, c); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, cloudFirewall(c, false))
+		fmt.Fprintln(out, openPorts(c))
 	}
 	ready, err := selfhost.RuntimeReady(*dir)
 	if err != nil {

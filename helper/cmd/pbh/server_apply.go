@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
@@ -116,7 +118,7 @@ func installServer(ctx context.Context, in serverInstall, noService bool, out io
 	if err := applyServerInstall(ctx, in, noService, out); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "The certificates are here. Making room for the edge on port 443.")
+	steps.Say(out, "Setting up tunnels")
 	in.previous, in.existing = in.config, true
 	in.config.BehindEdge, in.certificates = true, false
 	if err := applyServerInstall(ctx, in, noService, out); err != nil {
@@ -219,7 +221,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 			return err
 		}
 	}
-	fmt.Fprintln(out, "Starting the Paperboat server (migrations, server, HTTPS proxy).")
+	steps.Say(out, "Starting the server")
 	if err := restartService(ctx, in.dir); err != nil {
 		return err
 	}
@@ -268,7 +270,7 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *se
 		if image == "" {
 			continue
 		}
-		fmt.Fprintf(out, "Preparing image %s\n", image)
+		steps.Say(out, "Preparing "+path.Base(imageName(image)))
 		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
 		var login *containers.RegistryLogin
 		if c.Images.Server == "" || containers.SameRegistry(image, c.Images.Server) { // without the server all come from the release's registry
@@ -321,7 +323,7 @@ func checkServerHost(c containers.ServerConfig, public bool) error {
 	defer cancel()
 	for _, host := range c.Hosts() {
 		if addresses, err := net.DefaultResolver.LookupHost(lookup, host); err != nil || len(addresses) == 0 {
-			return commandError(fmt.Sprintf("%s does not resolve: create an A (and AAAA) record for it pointing at this host's public address, then rerun", host))
+			return commandError(fmt.Sprintf("%s does not resolve: add an A record for it to this machine's public address, then run pbh apply", host))
 		}
 	}
 	return nil
@@ -335,9 +337,9 @@ func portFree(address string) error {
 	}
 	port := strings.TrimPrefix(address, ":")
 	if errors.Is(err, syscall.EADDRINUSE) && (port == "80" || port == "443") {
-		return commandError(fmt.Sprintf("port %s is taken by %s. Paperboat needs ports 80 and 443 for itself: stop that program or use another machine, then run pbh apply again", port, portHolder(port)))
+		return commandError(fmt.Sprintf("port %s is taken by %s. Stop that program or use another machine, then run pbh apply", port, portHolder(port)))
 	}
-	return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", port))
+	return commandError(fmt.Sprintf("port %s is in use: stop what holds it (ss -ltnp), then run pbh apply", port))
 }
 
 var listeningProgram = regexp.MustCompile(`users:\(\("([^"]+)"`)
@@ -449,7 +451,7 @@ func proxyRoots(ctx context.Context, dir string) (*x509.CertPool, error) {
 
 func printServerDone(out io.Writer, in serverInstall) {
 	if in.existing { // a first install ends with firstScreen
-		fmt.Fprintf(out, "Paperboat is up to date with its settings; https://%s is healthy.\n", in.config.APIHost())
+		fmt.Fprintf(out, "Settings applied. https://%s works.\n", in.config.APIHost())
 	}
 }
 

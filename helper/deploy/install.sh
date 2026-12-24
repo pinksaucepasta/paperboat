@@ -95,7 +95,7 @@ choose_setup() {
 # is left does not take pbh away again.
 run_setup() {
   if ! (: < /dev/tty) 2>/dev/null; then
-    say "pbh is installed. There is no terminal to ask questions on; run this on one: pbh setup"
+    say "pbh is installed. Run this in a terminal: pbh setup"
     return 0
   fi
   $elevate "$lib/pbh" setup "$@" < /dev/tty
@@ -164,7 +164,7 @@ resolve_version() {
 # A missing ssh-keygen is installed with the system package manager, as NetBird and Tailscale install gnupg
 # (NetBird add_apt_repo, Tailscale scripts/installer.sh 545-548); verification is never skipped.
 install_ssh_keygen() {
-  say "ssh-keygen is missing; installing OpenSSH to verify the release signature."
+  say "Installing OpenSSH to check the release"
   if command -v apt-get >/dev/null 2>&1; then
     $elevate apt-get update -qq && $elevate env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-client
   elif command -v dnf >/dev/null 2>&1; then $elevate dnf install -y openssh
@@ -238,7 +238,7 @@ install_docker() {
        docker_os=ubuntu ;;
   esac
   case $docker_codename in ''|*[!a-z]*) fail "Could not read this system's release name; $docker_docs." ;; esac
-  echo "Installing Docker Engine from Docker's official apt repository."
+  echo "Installing Docker"
   $elevate apt-get update -qq && $elevate env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl gnupg
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --proto-redir '=https' --connect-timeout 10 \
     --max-time 60 --max-filesize 1048576 "https://download.docker.com/linux/$docker_os/gpg" -o "$work/docker.asc"
