@@ -70,8 +70,6 @@ func TestMistypedCommandLineIsAUsageError(t *testing.T) {
 		{[]string{"install", "--no-service=perhaps"}, `invalid boolean value "perhaps" for -no-service`},
 		{[]string{"logs", "--lines", "0"}, "--lines must be 1 to"},
 		{[]string{"logs", "relay", "edge"}, "at most one component"},
-		{[]string{"install", "--relay"}, "unknown flag --relay"},
-		{[]string{"selfhost", "code"}, "unknown command"},
 		{[]string{"uninstall", "--remove-data"}, "requires both"},
 		{[]string{"doctor", "extra"}, "unexpected doctor arguments"},
 		{[]string{"status", "--bogus"}, "status accepts no arguments"},

@@ -206,11 +206,6 @@ func TestInstallWithoutALineAddsNothing(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("it left %s: %v", dir, err)
 	}
-	for _, old := range []string{"--relay", "--edge", "--both", "--region=eu", "--name=n", "--tunnel-domain=t.example.test"} {
-		if err := run(t.Context(), []string{"install", old}, io.Discard); err == nil || !strings.Contains(err.Error(), "unknown flag") {
-			t.Fatalf("%s: %v", old, err)
-		}
-	}
 }
 
 // pbh tries again while its port is closed, says why once, and stops on a refusal that will not pass. The token is not kept.

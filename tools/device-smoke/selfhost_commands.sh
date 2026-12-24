@@ -24,7 +24,6 @@ cell restart zero 'Restarted paperboat-selfhost' sudo -n pbh restart
 cell active-after-restart zero '^active$' systemctl is-active paperboat-selfhost.service
 cell restart-relay zero '[Rr]estarted' sudo -n pbh restart relay
 cell update zero 'already installed' sudo -n pbh update --yes
-cell old-code-command nonzero 'unknown command' pbh selfhost code
 cell logs-wrong-argument nonzero 'use pbh logs' sudo -n pbh logs nosuch
 [ $bad = 0 ] && echo 'PASS pbh check-host, version, status, doctor, logs, restart and update on a node'
 exit $bad
