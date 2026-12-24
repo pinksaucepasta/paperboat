@@ -45,7 +45,7 @@ the rig goes up on the rigged host and these flows run, each PASS or FAIL:
 | connect | `pb ping <outside>` from the rigged host |
 | exec, ssh | rigged → outside: `pb exec` / `pb ssh` echo a marker |
 | exec-in, ssh-in | outside → rigged |
-| preview, tunnel | a local web server on the rigged host, `pb preview --background` and `pb tunnel create`; the URL is fetched from the controller (outside the rig) until it serves the marker |
+| temporary tunnel, tunnel | a local web server on the rigged host, `pb preview --background` and `pb tunnel create`; the URL is fetched from the controller (outside the rig) until it serves the marker |
 
 Evidence in `--out` (default `~/tls-inspect-runs/<time>-<host>`): `results.json`, one log per flow, `proxy.log` and
 `rig-status.txt` (every CONNECTed host: everything Paperboat reached went through mitmproxy; the firewall's dropped
@@ -57,7 +57,7 @@ rig), `rig down`, and both machine records are removed by id (`remove_machines.m
 
 Staging has no console session, so `--token-cmd` replaces the minting (the token of a machine named `N` is the stdout of
 `sh -c "CMD N"`, never printed) and `--server` goes to every `pb install` and `pb pair` (a paired machine stores it, so
-`ping`/`exec`/`ssh`/`preview`/`tunnel` need no flag). Either option skips the console: no minting, and no
+`ping`/`exec`/`ssh`/`temporary tunnel`/`tunnel` need no flag). Either option skips the console: no minting, and no
 `remove_machines.mjs`; the machine records stay in the staging database (`staging.py reset` clears them). `--server`
 needs `--token-cmd`. `staging.py seed` must have run once; `deploy/staging.py` is the one of main.
 

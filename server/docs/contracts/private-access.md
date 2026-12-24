@@ -68,7 +68,7 @@ process. Replaced edge epochs and stale assignments return no admission.
 The server resolves the exact current private binding, checks revocation and
 expiry, and returns one short-lived signed grant. Grant bytes are write-only at
 this boundary, are never placed in audit metadata, and are not stored by the
-server. Audience is exact: `paperboat-preview-http`,
+server. Audience is exact: `paperboat-tunnel-http`,
 `paperboat-tunnel-http`, or `paperboat-tunnel-tcp`.
 
 ## Edge authorization

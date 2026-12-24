@@ -11,11 +11,11 @@ results/windows-<UTC>.json. Checks that need a fixture the run was not given are
 Not ported (they need Git, systemd/launchd, sudo or a signal on the device, or a gate an external driver releases):
 install_lifecycle, pairing_lifecycle's uninstall flows, ssh-other-user (the managed sshd reads one key file, no passwords),
 config_sync, and the gated
-preview_lifecycle/session replay and cross checks. config-sync-lifecycle and config-commands' repository rows keep Git on this
+temporary_lifecycle/session replay and cross checks. config-sync-lifecycle and config-commands' repository rows keep Git on this
 controller (pb itself needs none): it needs git, python3 and, for its SSH repository row, an sshd on this
 controller's 127.0.0.1:22, TCP forwarding (ssh -R) on the device and an elevated SSH session there (it stops and
-starts the config worker's service). preview-protocols and tunnel-protocols are probed from this
-controller (preview_protocol_client.go, as smoke.sh does). The origins of the survival, failure and protocol checks
+starts the config worker's service). temporary-protocols and tunnel-protocols are probed from this
+controller (lease_protocol_client.go, as smoke.sh does). The origins of the survival, failure and protocol checks
 run here and are reached from the device through an ssh -R forward; the service is Paperboat. ssh-tools runs scp and sftp only (Windows has no
 rsync). terminal-matrix-1/-2 skip the rows that cut the network (it would cut this controller's SSH) and the echo
 latency row. access-machine, private-address and private-https run with the device as the client only (the origin on a
@@ -135,19 +135,19 @@ def checks(args):
     table['tunnel-public-protocols'] = (['tunnel_public_protocols.py'], [])
     table['tunnel-private-access'] = (['tunnel_private_access_windows.py', args.peer], ['--peer'])
     for mode in ('foreground', 'background'):
-        table['preview-' + mode] = (['preview_lifecycle.py', '--mode', mode], [])
-    table['preview-protocols'] = (['preview_protocols.py', args.machine], [])
-    table['tunnel-protocols'] = (['preview_protocols.py', args.machine, '--tunnel'], [])
+        table['temporary-' + mode] = (['temporary_lifecycle.py', '--mode', mode], [])
+    table['temporary-protocols'] = (['temporary_protocols.py', args.machine], [])
+    table['tunnel-protocols'] = (['temporary_protocols.py', args.machine, '--tunnel'], [])
     table['terminal-entry'] = (['terminal_entry.py', args.peer], ['--peer'])  # C038, C046
     table['network-drop'] = (['network_drop.py', args.peer], ['--peer'])
     table['net-blip'] = (['net_blip.py', args.peer], ['--peer'])  # F21-48: a 5 min block of pb.exe's traffic, about 7 min
     table['transfer-modes'] = (['transfer_modes_windows.py', args.peer], ['--peer', 'TARGET_CMD'])  # F22-01; TARGET_CMD: see its docstring
     table['usage-categories'] = (['usage_categories.py', args.peer], ['--peer', 'PB_SMOKE_API_CMD'])  # F13-02; see its docstring
     table['path-display'] = (['path_display.py', args.peer], ['--peer'])
-    for name in ('preview_survival', 'tunnel_survival', 'tunnel_failures', 'tunnel_transfer', 'network_inventory'):
+    for name in ('temporary_survival', 'tunnel_survival', 'tunnel_failures', 'tunnel_transfer', 'network_inventory'):
         table[name.replace('_', '-')] = ([name + '.py'], [])
     for name in ('manage', 'inspect', 'access'):
-        table['preview-' + name] = (['preview_%s.py' % name, args.machine], [])
+        table['temporary-' + name] = (['temporary_%s.py' % name, args.machine], [])
     for name in ('rename', 'settings', 'availability', 'capabilities'):
         table['machine-' + name] = (['machine_lifecycle.py', name], [])
     # Interactive: its approval link is echoed to stderr while it waits for a browser approval.
@@ -340,7 +340,7 @@ def failure_detail(returncode, stdout, stderr):
 
 
 def protocol_gate(probe):
-    """The external half of preview_protocols.py: probe its URL from here and release the gate it waits on.
+    """The external half of temporary_protocols.py: probe its URL from here and release the gate it waits on.
 
     Returns the probe's output, which joins the check's own (its PASS line counts in the verdict)."""
     def release(line):
@@ -348,7 +348,7 @@ def protocol_gate(probe):
             phase = json.loads(line)
         except ValueError:
             return ''
-        if not isinstance(phase, dict) or phase.get('state') != 'preview_protocol_required':
+        if not isinstance(phase, dict) or phase.get('state') != 'temporary_protocol_required':
             return ''
         done = subprocess.run([str(probe), '--url', phase['url'], '--marker', phase['marker']], capture_output=True,
                               text=True, timeout=170, stdin=subprocess.DEVNULL)
@@ -358,7 +358,7 @@ def protocol_gate(probe):
 
 
 def browser_gate(line):
-    """The independent browser of preview_lifecycle.py: fetch its URL from here, release the gate only if the page
+    """The independent browser of temporary_lifecycle.py: fetch its URL from here, release the gate only if the page
     holds the marker. Returns '' (nothing to add to the check's output)."""
     try:
         state = json.loads(line)
@@ -467,16 +467,16 @@ def run_check(check, argv, args, device):
                 '{server}': json.loads((device.runtime_dir() / 'machine-registration.json').read_text())['server_url'],
                 '{version}': device.run([device.pb_exe, '--version']).stdout.strip().splitlines()[0]})
         on_state = None
-        if argv[0] == 'preview_protocols.py':  # built before the check starts: its gate waits only 180 s
+        if argv[0] == 'temporary_protocols.py':  # built before the check starts: its gate waits only 180 s
             probe = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='pb-protocol-probe-'))) / 'client'
-            if (HERE / 'preview-protocol-client').is_file():  # built elsewhere for hosts that must not compile
-                probe.write_bytes((HERE / 'preview-protocol-client').read_bytes())
+            if (HERE / 'lease-protocol-client').is_file():  # built elsewhere for hosts that must not compile
+                probe.write_bytes((HERE / 'lease-protocol-client').read_bytes())
                 probe.chmod(0o700)
             else:
-                subprocess.run(['go', 'build', '-o', str(probe), str(HERE / 'preview_protocol_client.go')], cwd=HERE.parent.parent,
+                subprocess.run(['go', 'build', '-o', str(probe), str(HERE / 'lease_protocol_client.go')], cwd=HERE.parent.parent,
                                check=True, capture_output=True, timeout=900, env=dict(os.environ, GOMAXPROCS='2', GOFLAGS='-p=2'))
             on_state = protocol_gate(probe)
-        if argv[0] == 'preview_lifecycle.py':
+        if argv[0] == 'temporary_lifecycle.py':
             on_state = browser_gate
         if argv[0] == 'session_lifecycle.py' and 'cross' in argv:
             on_state = terminal_gate(environment)

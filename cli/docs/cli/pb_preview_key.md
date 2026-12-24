@@ -4,8 +4,8 @@ Manage access keys, for scripts and webhooks that can't sign in
 
 ### Synopsis
 
-An access key lets a script, app or webhook sender use this preview without signing in, when it is
-not open to anyone. It lasts until you delete it, and a preview has at most 10.
+An access key lets a script, app or webhook sender use this tunnel without signing in, when it is
+not open to anyone. It lasts until you delete it, and a tunnel has at most 10.
 
 Send it in the header Paperboat-Access-Token: that opens everything, pages too. A sender that cannot
 set headers takes the link with ?paperboat-access-token= and the key; that link never opens a page in
@@ -20,9 +20,9 @@ pb preview key [flags]
 ### Examples
 
 ```
-  pb preview key create preview_abc123 "deploy hook"
-  pb preview key list preview_abc123
-  pb preview key delete preview_abc123 "deploy hook"
+  pb preview key create tunnel_abc123 "deploy hook"
+  pb preview key list tunnel_abc123
+  pb preview key delete tunnel_abc123 "deploy hook"
 ```
 
 ### Options

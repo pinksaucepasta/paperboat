@@ -28,7 +28,7 @@ import uuid
 from install_lifecycle import registration
 from machine_ctl import remote, run
 from pairing_lifecycle import command_result, confirmed_command, invoke
-from preview_lifecycle import exposed
+from temporary_lifecycle import exposed
 import winhost
 
 # A public TCP tunnel is a paid feature: the success path runs on the paid team workspace; the Free workspace must refuse it.

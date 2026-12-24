@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -93,7 +94,7 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 			t.Fatalf("preview %s lookup command=%v remaining=%v err=%v", child, entry, remaining, err)
 		}
 	}
-	for _, removed := range []string{"create", "revoke", "serve", "temporary tunnels"} {
+	for _, removed := range []string{"create", "revoke", "serve", "previews"} {
 		entry, remaining, err := root.Find(strings.Fields(removed))
 		if err != nil || entry != root || len(remaining) != 1 {
 			t.Fatalf("removed command %q is discoverable: command=%v remaining=%v err=%v", removed, entry, remaining, err)
@@ -868,7 +869,7 @@ func (d leaseDocument) MarshalJSON() ([]byte, error) {
 	lease := pick("owner_session_id", "owner_session_kind", "last_renewed_at", "state", "allocation_state", "edge_state", "origin_state", "endpoint_state", "permanent")
 	lease["deadline"], lease["route_id"] = d["lease_deadline"], tunnelv1.DefaultRouteID(d["id"].(string))
 	out := pick("id", "account_id", "access_mode", "target", "created_at", "domains")
-	maps.Copy(out, map[string]any{"schema": tunnelv1.Schema, "kind": tunnelv1.Kind, "name": "quiet-river-7", "desired_state": "active", "generation": 1,
+	maps.Copy(out, map[string]any{"schema": tunnelv1.Schema, "kind": tunnelv1.Kind, "name": cmp.Or(d["name"], any("quiet-river-7")), "desired_state": "active", "generation": 1,
 		"stable_endpoint": d["endpoint"], "created_by_host_id": d["owner_machine_id"], "created_by_actor_id": d["actor_id"], "expires_at": d["user_deadline"],
 		"updated_at": d["created_at"], "lease": lease, "etag": fmt.Sprintf(`"ptv1:tunnel:%s:1"`, base64.RawURLEncoding.EncodeToString([]byte(d["id"].(string))))})
 	return json.Marshal(out)

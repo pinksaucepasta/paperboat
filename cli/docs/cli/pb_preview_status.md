@@ -11,14 +11,14 @@ until your app starts.
 JSON output is supported with --json.
 
 ```
-pb preview status <preview> [flags]
+pb preview status <tunnel> [flags]
 ```
 
 ### Examples
 
 ```
-  pb preview status preview_abc123
-  pb preview status preview_abc123 --json
+  pb preview status tunnel_abc123
+  pb preview status tunnel_abc123 --json
 ```
 
 ### Options

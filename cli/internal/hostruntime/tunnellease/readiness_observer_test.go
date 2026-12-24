@@ -56,7 +56,7 @@ func TestHTTPDispatchReadinessObserverBindsMachineProofAndReturnsCanonicalLease(
 		ready.State, ready.AllocationState, ready.EdgeState, ready.OriginState = "ready", "ready", "ready", "ready"
 		ready.ETag = ""
 		ready.Generation = 0
-		encoded, err := json.Marshal(map[string]any{"data": ready})
+		encoded, err := json.Marshal(map[string]any{"data": LeaseToAPI(ready)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +165,7 @@ func TestHTTPDispatchReadinessWaitsForSignedPublicationRead(t *testing.T) {
 						cancel()
 					}
 				}
-				data, err := json.Marshal(map[string]any{"data": observed})
+				data, err := json.Marshal(map[string]any{"data": LeaseToAPI(observed)})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -210,7 +210,7 @@ func TestHTTPDispatchReadinessPendingBacksOff(t *testing.T) {
 		observed := lease
 		observed.State = "connecting"
 		observed.AllocationState, observed.EdgeState, observed.OriginState = "ready", "ready", "ready"
-		data, err := json.Marshal(map[string]any{"data": observed})
+		data, err := json.Marshal(map[string]any{"data": LeaseToAPI(observed)})
 		if err != nil {
 			t.Fatal(err)
 		}

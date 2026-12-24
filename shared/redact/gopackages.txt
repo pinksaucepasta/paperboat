@@ -89,7 +89,6 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/offlineaudit
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/peeridentity
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol
@@ -114,6 +113,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supportbundle
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/telemetry
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/testleak
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelcreatejournal
+github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge
@@ -155,7 +155,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/trustedkeys
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/udpsocket
 github.com/pinksaucepasta/paperboat/cli/internal/preferences
-github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy
+github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy
 github.com/pinksaucepasta/paperboat/cli/internal/procdiag
 github.com/pinksaucepasta/paperboat/cli/internal/processlaunch
 github.com/pinksaucepasta/paperboat/cli/internal/processlifetime
@@ -197,14 +197,14 @@ github.com/pinksaucepasta/paperboat/cli/tools/http3-probe
 github.com/pinksaucepasta/paperboat/cli/tools/metric-schema
 github.com/pinksaucepasta/paperboat/cli/tools/mkwinres
 github.com/pinksaucepasta/paperboat/cli/tools/net-blip-refusal
-github.com/pinksaucepasta/paperboat/cli/tools/preview-e2e-client
-github.com/pinksaucepasta/paperboat/cli/tools/preview-e2e-target
 github.com/pinksaucepasta/paperboat/cli/tools/release-plan
 github.com/pinksaucepasta/paperboat/cli/tools/releaseplan
 github.com/pinksaucepasta/paperboat/cli/tools/terminal-benchmark
 github.com/pinksaucepasta/paperboat/cli/tools/terminal-experience-benchmark
 github.com/pinksaucepasta/paperboat/cli/tools/terminal-input-benchmark
 github.com/pinksaucepasta/paperboat/cli/tools/tuf-repository
+github.com/pinksaucepasta/paperboat/cli/tools/tunnel-e2e-client
+github.com/pinksaucepasta/paperboat/cli/tools/tunnel-e2e-target
 github.com/pinksaucepasta/paperboat/cli/tools/win-test-exec
 github.com/pinksaucepasta/paperboat/edge/cmd/paperboat-edge
 github.com/pinksaucepasta/paperboat/edge/internal/admission
@@ -270,6 +270,7 @@ github.com/pinksaucepasta/paperboat/server/internal/browseringress
 github.com/pinksaucepasta/paperboat/server/internal/browserterminal
 github.com/pinksaucepasta/paperboat/server/internal/buildinfo
 github.com/pinksaucepasta/paperboat/server/internal/canonicaljson
+github.com/pinksaucepasta/paperboat/server/internal/carrierauth
 github.com/pinksaucepasta/paperboat/server/internal/clientupdate
 github.com/pinksaucepasta/paperboat/server/internal/config
 github.com/pinksaucepasta/paperboat/server/internal/controlplane
@@ -295,6 +296,7 @@ github.com/pinksaucepasta/paperboat/server/internal/ipblocks
 github.com/pinksaucepasta/paperboat/server/internal/jobmonitor
 github.com/pinksaucepasta/paperboat/server/internal/keyedlock
 github.com/pinksaucepasta/paperboat/server/internal/lazyaccess
+github.com/pinksaucepasta/paperboat/server/internal/leasedispatch
 github.com/pinksaucepasta/paperboat/server/internal/legalconsent
 github.com/pinksaucepasta/paperboat/server/internal/limits
 github.com/pinksaucepasta/paperboat/server/internal/machineaccess
@@ -323,12 +325,6 @@ github.com/pinksaucepasta/paperboat/server/internal/perf
 github.com/pinksaucepasta/paperboat/server/internal/planlimits
 github.com/pinksaucepasta/paperboat/server/internal/posthogcapture
 github.com/pinksaucepasta/paperboat/server/internal/posthogquery
-github.com/pinksaucepasta/paperboat/server/internal/previewattachment
-github.com/pinksaucepasta/paperboat/server/internal/previewdispatch
-github.com/pinksaucepasta/paperboat/server/internal/previewdomain
-github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi
-github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore
-github.com/pinksaucepasta/paperboat/server/internal/previewv1
 github.com/pinksaucepasta/paperboat/server/internal/privateaccess
 github.com/pinksaucepasta/paperboat/server/internal/publicationdns
 github.com/pinksaucepasta/paperboat/server/internal/publicdial
@@ -355,9 +351,12 @@ github.com/pinksaucepasta/paperboat/server/internal/testfixtures
 github.com/pinksaucepasta/paperboat/server/internal/testtopology
 github.com/pinksaucepasta/paperboat/server/internal/testutil
 github.com/pinksaucepasta/paperboat/server/internal/transactionalmail
+github.com/pinksaucepasta/paperboat/server/internal/tunnelapi
 github.com/pinksaucepasta/paperboat/server/internal/tunnelcert
 github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch
 github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint
+github.com/pinksaucepasta/paperboat/server/internal/tunnellease
+github.com/pinksaucepasta/paperboat/server/internal/tunnelstore
 github.com/pinksaucepasta/paperboat/server/internal/tunnelv1
 github.com/pinksaucepasta/paperboat/server/internal/usermachines
 github.com/pinksaucepasta/paperboat/server/internal/workers
@@ -396,6 +395,7 @@ github.com/pinksaucepasta/paperboat/shared/inspector
 github.com/pinksaucepasta/paperboat/shared/jwks
 github.com/pinksaucepasta/paperboat/shared/lanaddr
 github.com/pinksaucepasta/paperboat/shared/lazyre
+github.com/pinksaucepasta/paperboat/shared/leasedispatch
 github.com/pinksaucepasta/paperboat/shared/logging
 github.com/pinksaucepasta/paperboat/shared/machinechannel
 github.com/pinksaucepasta/paperboat/shared/machinename
@@ -415,7 +415,6 @@ github.com/pinksaucepasta/paperboat/shared/peeridentity
 github.com/pinksaucepasta/paperboat/shared/peernetwork
 github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity
 github.com/pinksaucepasta/paperboat/shared/policy
-github.com/pinksaucepasta/paperboat/shared/previewdispatch
 github.com/pinksaucepasta/paperboat/shared/quicdial
 github.com/pinksaucepasta/paperboat/shared/quicend
 github.com/pinksaucepasta/paperboat/shared/reattach

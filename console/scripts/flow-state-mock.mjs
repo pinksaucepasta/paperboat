@@ -95,7 +95,7 @@ const machine = (id, alias, platform) =>
     architecture: "arm64", workspace_root: "/home/flow", state: "online", seat_state: "active",
     public_identity_key: "mock-key", can_manage: true, shared: false, online: true,
     network_approved: true, permissions: ["terminal", "files", "ssh", "tunnel", "config", "access"],
-    installation_generation: 1, runtime_versions: {}, capabilities: { terminal_host: cap, session_host: cap, file_receive: cap, tunnel_launch: cap, keep_awake: cap, environment_injection: cap },
+    installation_generation: 1, runtime_versions: {}, capabilities: { terminal_host: cap, session_host: cap, file_receive: cap, tunnel_host: cap, keep_awake: cap, environment_injection: cap },
     availability: synth({ $ref: "AvailabilityPolicy" }), runtime_diagnostics: synth({ $ref: "UserMachineRuntimeDiagnostics" }),
     machine_capabilities: { schema: 1, desired: { terminal: true, managed_ssh: true, file_receive: true, tunnels: true }, desired_version: 1, applied: { terminal: true, managed_ssh: true, file_receive: true, tunnels: true }, applied_version: 1, status: "applied" },
     tags: [],

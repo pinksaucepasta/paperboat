@@ -1,23 +1,23 @@
 ## pb preview ip-rules
 
-Show or set which client addresses may open this preview
+Show or set which client addresses may open this tunnel
 
 ### Synopsis
 
-Without flags, show the preview's IP allow and deny lists. --allow and --deny take an address or CIDR and repeat; each replaces that whole list. An address a deny entry matches is refused, and when the allow list is not empty only its addresses get in. Links answer on IPv4 and IPv6, and one visitor often has both: name both kinds. Refused visitors see 403 "Access to this link is restricted".
+Without flags, show the tunnel's IP allow and deny lists. --allow and --deny take an address or CIDR and repeat; each replaces that whole list. An address a deny entry matches is refused, and when the allow list is not empty only its addresses get in. Links answer on IPv4 and IPv6, and one visitor often has both: name both kinds. Refused visitors see 403 "Access to this link is restricted".
 
 JSON output is supported with --json.
 
 ```
-pb preview ip-rules <preview> [flags]
+pb preview ip-rules <tunnel> [flags]
 ```
 
 ### Examples
 
 ```
-  pb preview ip-rules preview_abc123
-  pb preview ip-rules preview_abc123 --allow 203.0.113.0/24
-  pb preview ip-rules preview_abc123 --clear
+  pb preview ip-rules tunnel_abc123
+  pb preview ip-rules tunnel_abc123 --allow 203.0.113.0/24
+  pb preview ip-rules tunnel_abc123 --clear
 ```
 
 ### Options

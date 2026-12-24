@@ -20,7 +20,7 @@ def leases(t, machine):
 
 @golden('G-16', title='pb preview: public URL serves, Ctrl+C stops it, list agrees', platforms=P.HOSTS,
         asserts=['`pb preview <port>` prints a public https URL that returns the local server body',
-                 '`pb preview list` shows exactly that preview as ready',
+                 '`pb preview list` shows exactly that temporary tunnel as ready',
                  'after Ctrl+C the URL stops serving the body within 60 s',
                  '`pb preview list` no longer shows it as active',
                  'with the local app stopped, the public URL answers 502 `origin_refused` naming the dead app, '
@@ -37,16 +37,16 @@ def leases(t, machine):
 def run(t):
     account = t.account()
     machine = common.single(t, account)
-    body = f'PB_PREVIEW_{t.unique("body")}'
+    body = f'PB_TEMPORARY_{t.unique("body")}'
     with t.setup('a local web server on the machine'):
         port = machine.serve_http(body)
 
     with t.step('pb preview prints a public URL'):
         process = machine.spawn_pb('preview', str(port), pty=True)
         url = process.expect(r'https://[A-Za-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?=[/\s\x1b])', 180)[0]
-        t.note('preview_url', url)
-        listed = [p['id'] for p in leases(t, machine) if (p.get('endpoint') or '').rstrip('/') == url]
-        t.check(len(listed) == 1, f'pb preview list has {len(listed)} previews at the printed address')
+        t.note('temporary_url', url)
+        listed = [p['id'] for p in leases(t, machine) if (p.get('stable_endpoint') or '').rstrip('/') == url]
+        t.check(len(listed) == 1, f'pb preview list has {len(listed)} temporary tunnels at the printed address')
         common.access_key(t, machine, 'preview', listed[0], url)
 
     if t.broken('origin-down'):
@@ -56,9 +56,9 @@ def run(t):
         t.wait_until(common.serves(url + '/', body), SERVE_BOUND, f'{url} to return the origin body', interval=3)
 
     with t.step('pb preview list shows it ready'):
-        mine = [lease for lease in leases(t, machine) if str(lease.get('endpoint', '')).rstrip('/') == url]
-        t.equal(len(mine), 1, 'previews with this URL')
-        t.equal(mine[0].get('state'), 'ready', 'preview state')
+        mine = [lease for lease in leases(t, machine) if str(lease.get('stable_endpoint', '')).rstrip('/') == url]
+        t.equal(len(mine), 1, 'temporary tunnels with this URL')
+        t.equal(mine[0]['lease'].get('state'), 'ready', 'temporary tunnel state')
         identity = mine[0]['id']
 
     if not t.broken('origin-down'):
@@ -69,7 +69,7 @@ def run(t):
         # the typed step stopped the origin; the local-access steps below serve the body through it again
         port = machine.serve_http(body)
 
-    with t.step('Ctrl+C ends the preview'):
+    with t.step('Ctrl+C ends the temporary'):
         process.send('\x03')
         process.wait(60)
         t.wait_until(common.gone(url + '/', body), STOP_BOUND, f'{url} to stop serving after Ctrl+C', interval=3)
@@ -77,9 +77,9 @@ def run(t):
     with t.step('pb preview list agrees it ended'):
         def ended():
             still = [lease for lease in leases(t, machine) if lease.get('id') == identity]
-            assert not still or still[0].get('state') in ('stopped', 'expired'), f'still listed as {still[0].get("state")}'
+            assert not still or still[0]['lease'].get('state') in ('stopped', 'expired'), f'still listed as {still[0]["lease"].get("state")}'
             return True
-        t.wait_until(ended, 60, 'the stopped preview to leave the active list', interval=3)
+        t.wait_until(ended, 60, 'the stopped temporary tunnel to leave the active list', interval=3)
 
     with t.step('the local access pages: bare domain and machine page, styled, listing the machine and its port', independent=True):
         domain = common.pb_json(t, machine, 'config', 'local-access', 'show', '--json', timeout=60).get('domain', '')

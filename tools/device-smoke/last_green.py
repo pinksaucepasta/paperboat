@@ -8,7 +8,7 @@ import re
 import shlex
 import subprocess
 from dev_targets import configured_path, device_names, load
-from preview_receipt import receipt_timestamp
+from temporary_receipt import receipt_timestamp
 
 ROOT = Path(__file__).resolve().parents[2]
 PATHS = ['cli/', 'relay/', 'shared/']

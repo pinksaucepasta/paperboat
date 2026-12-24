@@ -14,7 +14,7 @@ Steps per target OS T, in order, each its own result `X-31:<step>:<T>` (or `A>B`
             runs it and the dialog turns into "Machine connected"
   addjson   `pb machine add --json` run on T names a command for every platform, each of the published shape
   install   a command printed by `pb machine add` on A installs and pairs B (B uninstalled first)
-  tunnel    the console's New tunnel dialog (check-previews.js on the live console) makes a tunnel to an app on T that
+  tunnel    the console's New tunnel dialog (check-new-tunnel.js on the live console) makes a tunnel to an app on T that
             answers, and deletes it
 Nothing secret is printed: commands are matched against their shape and masked before any output.
 """
@@ -286,13 +286,13 @@ def t_install(ctl, src, dst):
 
 # --- tunnel ----------------------------------------------------------------------------------------------------------------
 def t_tunnel(ctl, dev):
-    """check-previews.js on the live console: New tunnel (components/tunnels/new-tunnel.tsx) on dev, open for an hour, answers and is deleted."""
+    """check-new-tunnel.js on the live console: New tunnel (components/tunnels/new-tunnel.tsx) on dev, open for an hour, answers and is deleted."""
     port = 18931
     threading.Thread(target=lambda: dev.run([py(dev), '-c', ORIGIN, '127.0.0.1', str(port), 'xpe-cmd-' + dev.os], timeout=300), daemon=True).start()
     assert dev.run([py(dev), '-c', WAIT_ORIGIN, '127.0.0.1', str(port)], timeout=180).rc == 0, 'the app on port %d of %s never answered' % (port, dev.os)
     script = HERE.parent.parent / 'console/scripts'
     try:
-        done = subprocess.run(['nice', '-n', '15', 'node', str(script / 'run-console-check.mjs'), str(script / 'check-previews.js'), '/tunnels',
+        done = subprocess.run(['nice', '-n', '15', 'node', str(script / 'run-console-check.mjs'), str(script / 'check-new-tunnel.js'), '/tunnels',
                                json.dumps({'__machine': dev.name, '__port': str(port)})], capture_output=True, text=True, env=os.environ, timeout=280)
     finally:
         dev.run([py(dev), '-c', 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:%d/__stop", timeout=10)' % port], timeout=60)

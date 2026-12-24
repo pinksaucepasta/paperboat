@@ -37,37 +37,37 @@ class Parse(unittest.TestCase):
 
 
 class BrowserSteps(unittest.TestCase):
-    """The status page's Previews unit is fed by the browser run's browser_status_preview step (the node config's `steps` maps it)."""
+    """The status page's Temporary tunnels unit is fed by the browser run's browser_status_temporary step (the node config's `steps` maps it)."""
     def state(self, started, steps):
         d = tempfile.mkdtemp()
         Path(d, "status.json").write_text(json.dumps({"browser_last": {"started": started, "steps": steps}}))
         return Path(d)
 
     def test_fresh_run_steps_are_returned_and_old_or_missing_ones_are_not(self):
-        steps = [{"step": "browser_status_preview", "ok": True, "seconds": 0}, {"step": "x", "ok": "no"}]
+        steps = [{"step": "browser_status_temporary", "ok": True, "seconds": 0}, {"step": "x", "ok": "no"}]
         at = canary.datetime(2026, 12, 2, 15, 0, 0, tzinfo=canary.timezone.utc).timestamp()
         with patch.object(canary, "STATE", self.state("2026-12-02T15:00:00Z", steps)):
-            self.assertEqual([s["step"] for s in canary.fresh_browser_steps(at + 60)], ["browser_status_preview"])
+            self.assertEqual([s["step"] for s in canary.fresh_browser_steps(at + 60)], ["browser_status_temporary"])
             self.assertEqual(canary.fresh_browser_steps(at + canary.BROWSER_STALE + 1), [])
         with patch.object(canary, "STATE", Path(tempfile.mkdtemp())):
             self.assertEqual(canary.fresh_browser_steps(at), [])
         with patch.object(canary, "STATE", Path(tempfile.mkdtemp())), patch.dict(os.environ, {"BROWSER_CANARY_STATE": str(self.state("2026-12-02T15:00:00Z", steps))}):
-            self.assertEqual([s["step"] for s in canary.fresh_browser_steps(at + 60)], ["browser_status_preview"])  # a browser canary in its own container
+            self.assertEqual([s["step"] for s in canary.fresh_browser_steps(at + 60)], ["browser_status_temporary"])  # a browser canary in its own container
 
     def test_a_browser_step_that_failed_in_one_run_only_is_posted_as_recovered_until_a_second_run_fails_it(self):
         at = canary.datetime(2026, 12, 2, 15, 0, 0, tzinfo=canary.timezone.utc).timestamp()
-        steps = [{"step": "browser_status_preview", "ok": False, "seconds": 0, "error": "not Live"}]
+        steps = [{"step": "browser_status_temporary", "ok": False, "seconds": 0, "error": "not Live"}]
         for failures, recovered in ((1, True), (2, None)):
             d = Path(tempfile.mkdtemp())
-            Path(d, "status.json").write_text(json.dumps({"browser_last": {"started": "2026-12-02T15:00:00Z", "steps": steps}, "consecutive_failures": {"browser_status_preview": failures}}))
+            Path(d, "status.json").write_text(json.dumps({"browser_last": {"started": "2026-12-02T15:00:00Z", "steps": steps}, "consecutive_failures": {"browser_status_temporary": failures}}))
             with patch.object(canary, "STATE", d):
                 [step] = canary.fresh_browser_steps(at + 60)
             self.assertEqual((step["ok"], step.get("recovered")), (False, recovered))
 
-    def test_the_mapped_browser_step_becomes_a_previews_result(self):
+    def test_the_mapped_browser_step_becomes_a_temporaries_result(self):
         import status_report as sr
-        out = sr.step_results([{"step": "browser_status_preview", "ok": False, "seconds": 0, "error": "not Live"}], {"browser_status_preview": "previews"})
-        self.assertEqual(out, [{"unit": "previews", "ok": False, "ms": 0, "error": "not Live"}])
+        out = sr.step_results([{"step": "browser_status_temporary", "ok": False, "seconds": 0, "error": "not Live"}], {"browser_status_temporary": "temporary_tunnels"})
+        self.assertEqual(out, [{"unit": "temporary_tunnels", "ok": False, "ms": 0, "error": "not Live"}])
 
 
 class StatusPage(unittest.TestCase):
@@ -234,7 +234,7 @@ class Record(unittest.TestCase):
         self.assertIn("RECOVERED", self.sent[1])
         self.assertEqual((canary.STATE / "alerts.log").read_text().count("\n"), 2)
 
-    def test_preview_steps_alert_on_one_failure_with_the_trace_and_keep_the_evidence(self):
+    def test_temporary_steps_alert_on_one_failure_with_the_trace_and_keep_the_evidence(self):
         evidence = {"utc": "2026-11-30T10:00:00.000Z", "edge": "10.0.0.1", "node": "india-mumbai-1", "result": "404", "reference": "support_x",
                     "headers": ["HTTP/2 404"], "body": "Page not found"}
         self.assertEqual(canary.alert_after("ws_10.0.0.1"), 1)

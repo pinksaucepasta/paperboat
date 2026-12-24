@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hold a real preview while an independent browser verifies its synthetic body."""
+"""Hold a real temporary tunnel while an independent browser verifies its synthetic body."""
 import argparse
 import contextlib
 import functools
@@ -15,7 +15,7 @@ import uuid
 
 from pairing_lifecycle import invoke
 import winhost
-from preview_receipt import PREVIEW_COMMAND_TIMEOUT, receipt_value
+from temporary_receipt import TEMPORARY_COMMAND_TIMEOUT, receipt_value
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -114,18 +114,18 @@ def start_foreground(binary, arguments, root):
                 process.kill()
                 process.wait()
             output.close()
-    deadline = time.monotonic() + PREVIEW_COMMAND_TIMEOUT
+    deadline = time.monotonic() + TEMPORARY_COMMAND_TIMEOUT
     while True:
         for line in lines():
             try:
                 value = json.loads(line)
-                receipt_value(value, 'endpoint')
+                receipt_value(value, 'stable_endpoint')
                 return value, stop
             except (ValueError, TypeError):
                 pass
         if finished() or time.monotonic() >= deadline:
             stop()
-            raise RuntimeError('foreground preview did not publish a ready receipt')
+            raise RuntimeError('foreground temporary tunnel did not publish a ready receipt')
         time.sleep(.1)
 
 
@@ -134,9 +134,9 @@ def main():
     parser.add_argument('--mode', choices=['foreground', 'background'], required=True)
     args = parser.parse_args()
     binary = winhost.pb_path()
-    marker = 'PB_PREVIEW_' + uuid.uuid4().hex
+    marker = 'PB_TEMPORARY_' + uuid.uuid4().hex
     page = '<!doctype html><title>Paperboat smoke</title><p>' + marker + '</p>'
-    with tempfile.TemporaryDirectory(prefix='paperboat-preview-main-') as directory, serving(page) as port:
+    with tempfile.TemporaryDirectory(prefix='paperboat-temporary-main-') as directory, serving(page) as port:
         root = Path(directory)
         stop = None
         lease = None
@@ -145,10 +145,10 @@ def main():
             arguments = ['preview', str(port), '--ttl', '5m', '--json']
             if args.mode == 'background':
                 arguments.append('--background')
-                lease = invoke(binary, *arguments, timeout=PREVIEW_COMMAND_TIMEOUT)
+                lease = invoke(binary, *arguments, timeout=TEMPORARY_COMMAND_TIMEOUT)
             else:
                 lease, stop = start_foreground(binary, arguments, root)
-            url = receipt_value(lease, 'endpoint')
+            url = receipt_value(lease, 'stable_endpoint')
             identity = receipt_value(lease, 'id')
             gate = root / 'browser-verified'
             failed = root / 'browser-failed'
@@ -158,11 +158,11 @@ def main():
             deadline = time.monotonic() + 180
             while not gate.exists():
                 if failed.exists():
-                    raise RuntimeError('independent browser could not load the preview')
+                    raise RuntimeError('independent browser could not load the temporary')
                 if time.monotonic() >= deadline:
-                    raise RuntimeError('independent browser did not verify preview within180s')
+                    raise RuntimeError('independent browser did not verify temporary tunnel within180s')
                 time.sleep(.1)
-            print(json.dumps({'check': 'preview-' + args.mode, 'status': 'PASS',
+            print(json.dumps({'check': 'temporary-' + args.mode, 'status': 'PASS',
                               'independent_browser_verified': True}), flush=True)
         except Exception as error:
             failure = error
@@ -176,7 +176,7 @@ def main():
             except Exception as error:
                 if failure is None:
                     raise
-                failure.add_note('Preview cleanup failed: ' + str(error))
+                failure.add_note('Temporary tunnel cleanup failed: ' + str(error))
 
 
 if __name__ == '__main__':

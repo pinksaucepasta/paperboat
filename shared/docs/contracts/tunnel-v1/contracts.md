@@ -1,6 +1,6 @@
-# Paperboat Preview and Tunnel Contract v1
+# Paperboat Tunnel Contract v1
 
-This family is the single language-neutral source for preview and tunnel resource
+This family is the single language-neutral source for tunnel resource
 names, lifecycle state, health, errors, and events. The authoritative product behavior
 is the workspace `plans/paperboat-product-and-transport-plan.md`. Consumers copy these artifacts into repository-local
 testdata and must not read the workspace copy at runtime.
@@ -21,23 +21,20 @@ paperboat-web give each consumer the same declaration.
 
 ## Fixed vocabulary
 
-- A `preview_lease` is temporary, owns one random managed endpoint and local target, and is
-  bound to an owner machine and owner session. It is never restored after reboot. It may
-  request up to eight normalized exact, apex, or one-label wildcard domain aliases.
-- A `tunnel` is durable desired state owned by an account. Its stable identity is not
-  a connector session.
+- A `tunnel` is desired state owned by an account. A lasting tunnel is durable. A temporary
+  tunnel is the same resource with a `lease`: it owns one random managed endpoint and local
+  target, is bound to an owner machine and owner session, is never restored after reboot, and
+  may request up to eight normalized exact, apex, or one-label wildcard domain aliases. A
+  tunnel's stable identity is not a connector session.
 - A `route` maps protocol, hostname and optional path to an origin.
 - A public `tls` route uses an exact managed hostname, a `tcp` origin, and the
   server-owned shared TCP443 listener (`listener_tls_443`, port `443`). A canonical
-  hostname has one mode across HTTP routes, previews and domain aliases; conflicting
+  hostname has one mode across HTTP routes and domain aliases; conflicting
   HTTP/TLS publication is rejected atomically. Verified custom domains with certificate
   strategy `none` become additional exact SNI decisions. The origin terminates
   TLS; wildcard TLS matches and HTTP path/header settings are invalid.
 - A `domain_binding` owns hostname verification, DNS instructions and certificate
-  state independently from connector availability. Its `target_kind` is exactly one
-  of `tunnel_route` or `preview_lease`; tunnel bindings require only `tunnel_id` and
-  `route_id`, while preview bindings require only `preview_id`. Supplying both target
-  families, or neither, is invalid.
+  state independently from connector availability.
 - A `connector` is one replaceable authenticated host attachment to a tunnel.
 - A `config_generation` is an immutable validated desired-state snapshot.
 - A `tunnel_config_snapshot` is the canonical inner desired-state payload sent
@@ -51,43 +48,49 @@ paperboat-web give each consumer the same declaration.
   readiness without external proof.
 - `health`, `error`, and `event` are typed contracts, never prose-only status.
 
-No public contract uses `serve`, `preview_session`, `preview_route`, `helper`, or a v2
+No public contract uses `serve`, `helper`, or a v2
 name for these resources.
 
 ## Exposure and creation
 
-`public` is the default access mode for previews and tunnels. There is no positive `--public` option.
+`public` is the default access mode for tunnels. There is no positive `--public` option.
 `private` means the edge authenticates and authorizes a same-account machine before forwarding.
 
-A preview requires `owner_machine_id`, `owner_session_id`, and `owner_session_kind`, has
-  `persistent: false`, accepts an optional maximum `user_deadline`, and ends on stop,
-  deadline, or owner loss beyond the reconnect grace period. The create request may
-  include `domains`, a sorted, duplicate-free list of normalized IDNA hostnames. A
-  bare name is an exact/apex alias; a leading `*.` is permitted only for one-label
-  wildcard matching. The random managed endpoint is always primary and is
-  readiness-gated independently from aliases. `owner_session_id` is an opaque preview-owner nonce
-selected for this lease and bound to the selected machine and create operation. It is
-  not a browser session ID; closing a dashboard or browser session does not stop the
-  preview. Machine-authenticated local CLI creation uses the machine identity path and
-  the verified machine ID, never a CLI client-session ID as `owner_machine_id`.
+Creating a temporary tunnel sends `lease` with `owner_machine_id`, `owner_session_id` and
+`owner_session_kind`. It accepts an optional `expires_at` and ends on stop, that time, or owner
+loss beyond the reconnect grace period. The create request may include `domains`, a sorted,
+duplicate-free list of normalized IDNA hostnames. A bare name is an exact/apex alias; a leading
+`*.` is permitted only for one-label wildcard matching. The random managed endpoint is always
+primary and is readiness-gated independently from aliases. `owner_session_id` is an opaque owner
+nonce selected for this lease and bound to the selected machine and create operation. It is not a
+browser session ID; closing a dashboard or browser session does not stop the tunnel.
+Machine-authenticated local CLI creation uses the machine identity path and the verified machine
+ID, never a CLI client-session ID as `owner_machine_id`.
 
-The managed preview endpoint is `https://<quality>-<atmosphere>-<waypoint>-<four-digits>.<public base domain>` (the
-deployment's configured preview/tunnel base, `pprbt.app` in production). The server selects each of
+`owner_session_kind` is immutable: `local_lease` requires a live hostd-issued local lease bound
+to the exact account, machine and target; `foreground` uses the selected authenticated runtime
+lifetime; `lazy_runtime` uses the current authorized lazy activation and installation/boot
+binding. Public create accepts only `local_lease` and `foreground`; lazy activation supplies
+`lazy_runtime` internally. The kind is persisted, covered by create/dispatch hashes and signed
+`tunnel_launch` claims, and must match at host admission. Local owner IDs are `session_UUID`;
+their spelling never selects lifetime behavior. An unknown or released local lease fails
+admission, including after its registry entry has been removed. No kind is inferred or defaulted.
+
+The managed endpoint of a temporary tunnel is `https://<quality>-<atmosphere>-<waypoint>-<four-digits>.<public base domain>` (the
+deployment's configured tunnel base, `pprbt.app` in production). The server selects each of
 three words independently with cryptographic randomness from disjoint 64-word lists
 and a uniformly random `0000`–`9999` suffix. Labels are allocated once, persisted,
 reserved atomically across managed URL producers, and stable for the lease. They
-never derive from user-controlled names. Machine-service and lazy preview URLs use
+never derive from user-controlled names. Machine-service and lazy tunnel URLs use
 the same format and retain an exact persisted machine/port binding; the URL no longer
 encodes the port. Authorization must precede materialization or origin probing.
 
-A ready preview resource exposes bounded `domains` summaries. Every summary uses
-`target_kind: "preview_lease"` and the owning `preview_id`, and contains only DNS,
-certificate, generation, ETag, and optional safe DNS instructions. Domain summaries
-never contain tunnel or route IDs, credentials, bearer material, or ACME challenge
-secrets. Stopping or expiring a lease withdraws every alias; it never leaves an
-active domain binding behind.
+A temporary tunnel exposes bounded `domains` summaries. Every summary contains only DNS,
+certificate, generation, ETag, and optional safe DNS instructions, never credentials, bearer
+material, or ACME challenge secrets. Stopping or expiring a lease withdraws every alias; it never
+leaves an active domain binding behind.
 
-A tunnel is created only by a host-scoped actor. It has stable `id` and
+A lasting tunnel is created only by a host-scoped actor. It has stable `id` and
 `stable_endpoint_id`, persistent desired state, optional expiry, multiple routes and
 multiple connectors. Connector loss never deletes the tunnel, route, domain binding,
 DNS state, or certificate state.
@@ -112,17 +115,16 @@ Missed generations require a full snapshot. Last-known-good state remains active
 new state is malformed, unauthorized, incomplete, or unavailable. Replacement becomes
 ready before old work is drained.
 
-## Preview dispatch
+## Temporary tunnel dispatch
 
-Every client calls `paperboat-server` only. After the server commits the preview lease
-and its `preview.create` operation, it dispatches one canonical projection to the
-selected online owner machine at the machine's active host-runtime route:
-`POST /v1/preview-launches`. This includes a create initiated on the owner machine.
-The stable host runtime, not the invoking CLI process, owns the machine carrier and
-routes every preview owner session over that one authenticated carrier identity.
+Every client calls `paperboat-server` only. After the server commits the lease and its create
+operation, it dispatches one canonical projection to the selected online owner machine at the
+machine's active host-runtime route: `POST /v1/tunnel-launches`. This includes a create initiated
+on the owner machine. The stable host runtime, not the invoking CLI process, owns the machine
+carrier and routes every owner session over that one authenticated carrier identity.
 
-The JSON request has `kind: "preview_dispatch"` and the following fixed field order:
-`schema`, `kind`, `preview_id`, `operation_id`, `account_id`, `actor_id`,
+The JSON request has `kind: "tunnel_dispatch"` and the following fixed field order:
+`schema`, `kind`, `tunnel_id`, `operation_id`, `account_id`, `actor_id`,
 `owner_machine_id`, `owner_session_id`, `owner_session_kind`, `target`, `access_mode`, `endpoint`,
 `lease_deadline`, optional `user_deadline`, `lease_etag`, `state`, `allocation_state`,
 `edge_state`, `origin_state`, `created_at`, `last_renewed_at`, `expected_generation`,
@@ -132,23 +134,23 @@ the lowercase SHA-256 digest of the deterministic JSON projection excluding
 no URL credential, bearer token, private key, or reusable secret.
 
 The server authenticates the request with a short-lived, single-use
-`preview_launch` credential. Its claims and the request must exactly agree on account,
-actor, owner machine, session and session kind, preview, operation, typed target, access mode,
+`tunnel_launch` credential. Its claims and the request must exactly agree on account,
+actor, owner machine, session and session kind, tunnel, operation, typed target, access mode,
 endpoint, lease and user deadlines, lease ETag, lifecycle dimensions, expected
 generation, request hash, idempotency key, request ID, and correlation ID. A mismatch,
 replay, expired lease, stale generation, or inactive route is rejected without
 starting a second carrier.
 
-The only safe dispatch response is `{schema, kind, preview_id, operation_id, state,
+The only safe dispatch response is `{schema, kind, tunnel_id, operation_id, state,
 generation}`, where `state` is `accepted`, `ready`, or `failed`. `accepted` is only a
 transport acknowledgement; it never completes the create operation. The owner machine
 must observe real edge and origin readiness through the machine-auth-only
-`POST /v1/previews/{id}/readiness` endpoint, using the server operation ID as both the
+`POST /v1/tunnels/{id}/readiness` endpoint, using the server operation ID as both the
 machine proof operation and `Idempotency-Key`, and the exact strong lease ETag in
 `If-Match`. Only that compare-and-swap observation can complete the create operation.
 An exact readiness replay returns the same ready projection and ETag. A timeout or
 other uncertain dispatch keeps the same operation and lease uncertain for retry; an
-explicit rejection fails them. No dispatch outcome reports a preview ready before
+explicit rejection fails them. No dispatch outcome reports a tunnel ready before
 readiness observation.
 
 ## Domain DNS and managed TLS
@@ -202,80 +204,10 @@ attackers bounce floods off (DNS, NTP, SNMP, Memcached and similar) is refused w
 `origin.acknowledge_abuse_risk: true`; the question is asked when the target is set
 or changed.
 
-The server's `POST /v1/previews` response includes the durable create operation ID in
+The server's response to `POST /v1/tunnels` with a `lease` includes the durable create operation ID in
 the safe `X-Paperboat-Operation-ID` header on both the 202 operation response and an
 exact 200 replay. The CLI observes that operation while the stable host runtime resumes
-carrier work; the operation ID is not copied into the public preview resource.
-
-## Preview carrier attachment
-
-`preview_carrier_attachment` is the secret-free, generation-fenced link between one
-preview create operation, one owner session, one stable host carrier identity, one
-ephemeral route, and one edge node. It is never a bearer credential and never contains
-a token, private key, password, authorization header, or reusable secret.
-
-The server owns attachment allocation and all terminal generations. The owner host
-requests or renews an attachment using renewable machine identity and proof, the exact
-lease ETag in `If-Match`, and the create operation ID as its idempotency and proof
-operation. The binding fixes account, preview, operation, owner machine and owner
-session, host, lease generation, tunnel, connector, carrier session and process/config
-generations, route and edge node. `host_id` must equal `owner_machine_id`; tunnel and
-connector IDs must differ. `edge_process_epoch` fences an old process that briefly
-overlaps a replacement using the same stable edge node ID. Endpoint addresses are
-transport metadata only. The two
-carrier endpoints are `tls://` for authenticated TCP multiplexing and `quic://` for
-authenticated QUIC; they are not mislabeled as HTTP or WebSocket endpoints.
-
-Each edge process mints one in-memory TLS server leaf and key for both carrier
-transports. Authenticated node registration binds its bounded public certificate chain
-and `carrier_server_spki_sha256` to the exact edge node and process epoch. Attachments
-project these as `edge_carrier_server_certificate_chain_pem` and
-`edge_carrier_server_spki_sha256`. The host trusts only that admission-scoped chain,
-verifies the carrier endpoint hostname and certificate validity, and then checks the
-SPKI pin. Replacement processes use a new key and pin; system roots, static deployment
-keys, `InsecureSkipVerify`, and private-key projection are forbidden.
-
-The edge pulls a complete node-scoped snapshot from
-`POST /v1/edge/previews/carrier-admissions`. A valid response has `schema`,
-`kind: "preview_carrier_attachment"`, `complete: true`, non-null `admissions` and
-`detachments` arrays, and at most 4,096 items in each array. An incomplete, malformed,
-over-limit, or unavailable snapshot leaves the previous last-known-good set active.
-Absence from a successful complete snapshot removes local ingress but does not invent a
-server terminal generation.
-
-The edge ACKs admission only after installing the exact binding and route generation.
-It reports `edge_ready` separately. The host reports origin readiness separately after
-a real probe. Only the server may project the attachment and preview ready after both
-observations match the current generations. Local expiry, carrier loss, and shutdown
-are informational observations. Only an exact server-issued detachment command may be
-ACKed as terminal, and stale carrier sessions or process generations cannot remove a
-replacement.
-
-All previews for one machine installation and selected edge share one stable carrier
-identity while retaining distinct route IDs and owner-session IDs. Independent CLI
-processes never open competing machine carriers. The host runtime owns that carrier and
-uses a bounded local owner-session lease to stop only the preview whose invoking CLI
-exits, disconnects, or misses its heartbeat. Dashboard-dispatched previews use the same
-host-runtime dispatcher and do not depend on a browser connection remaining open.
-
-`owner_session_kind` is immutable: `local_lease` requires a live hostd-issued local
-lease bound to the exact account, machine and target; `foreground` uses the selected
-authenticated runtime lifetime; `lazy_runtime` uses the current authorized lazy
-activation and installation/boot binding. Public create accepts only `local_lease`
-and `foreground`; lazy activation supplies `lazy_runtime` internally. The kind is
-persisted, covered by create/dispatch hashes and signed `preview_launch` claims,
-and must match at host admission. Local owner IDs are `session_UUID`; their spelling
-never selects lifetime behavior. An unknown or released local lease fails admission,
-including after its registry entry has been removed. No kind is inferred or defaulted.
-
-An admitted preview may also carry at most 64 requested custom-domain aliases. Each
-alias is a metadata-only record containing `domain_id`, `hostname`, `match_type`, and
-the `preview_generation`, `domain_generation`, and `certificate_generation` fences. The
-edge rejects duplicate domain IDs or hostnames, stale preview generations, zero or
-missing domain/certificate generations, and recursive wildcards. An alias is installable
-only when all three generations match the current server projection; it never replaces
-the random managed endpoint. Alias withdrawal on stop, expiry, revocation, or a complete
-server snapshot omission removes ingress without inventing a terminal server state.
+carrier work; the operation ID is not copied into the tunnel resource.
 
 Credential material is write-only. Read models contain only `credential_reference`,
 rotation generation and safe metadata. Reusable secrets, bearer tokens, private keys,
@@ -283,7 +215,7 @@ authorization headers and payload content are forbidden.
 
 ## Private access authorization
 
-Private preview and tunnel routes use one local-runtime and edge authorization boundary:
+Private tunnel routes use one local-runtime and edge authorization boundary:
 
 ```text
 Browser -> narrow PAC/system proxy -> stable hostd -> authenticated route-bound carrier -> edge -> target carrier
@@ -303,7 +235,7 @@ The server-issued current-accessor snapshot is complete, machine-scoped, and bou
 that snapshot. It does not enumerate global or cross-account resources. Zero matches
 return non-enumerating forbidden access. Multiple matches, including a name colliding
 with another route ID, return unavailable without opening a listener or carrier.
-Preview admissions never carry durable tunnel or route names.
+Admissions of temporary tunnels never carry durable tunnel or route names.
 
 Hostd verifies its renewable machine session and `POST`s a route-only grant request to
 `/v1/edge/private-access/grants` with the machine credential and proof before opening
@@ -321,7 +253,7 @@ request}`. `grant` is write-only, short-lived, audience-bound, and must not be l
 cached, persisted, or returned by an edge decision. The normalized `request` is the
 exact input for the second call and includes the verified account, accessor machine and
 access session, route, carrier session, connector (for durable tunnels), process,
-config, and route generations. A caller must not substitute the preview owner machine
+config, and route generations. A caller must not substitute the tunnel owner machine
 or owner session for the accessing machine/session.
 
 The authorize request is a full normalized request. The edge supplies the grant in a
@@ -329,8 +261,8 @@ write-only header and the current authenticated edge node and process epoch in t
 control headers. The server re-resolves the resource on every call and requires exact
 account, resource, route, audience, protocol, accessor identity, carrier session,
 connector, route generation, process generation, config generation, and edge
-node/process binding. The three audiences are deliberately non-interchangeable:
-`paperboat-preview-http`, `paperboat-tunnel-http`, and `paperboat-tunnel-tcp`.
+node/process binding. The two audiences are deliberately non-interchangeable:
+`paperboat-tunnel-http`, and `paperboat-tunnel-tcp`.
 
 For HTTPS CONNECT, the edge carries the allowed route and generation tuple on the
 specific internal connection into its TLS terminator. After TLS termination, the
@@ -412,18 +344,18 @@ credentials, headers, request bodies or response bodies.
 
 ## Compatibility ownership
 
-The public family is `paperboat.preview-tunnel` version `1.0.0`:
+The public family is `paperboat.tunnel` version `1.0.0`:
 
 - `paperboat-server` owns desired state, authorization, generations, operations, audit,
   DNS and certificate coordination.
-- `paperboat` owns foreground preview leases, host service, local persistence,
+- `paperboat` owns foreground temporary tunnels, host service, local persistence,
   connectors, origins and updates.
 - `paperboat-edge` owns ingress, TLS termination, route and connector selection,
   forwarding, draining and edge health.
 - `paperboat-web` consumes safe server read models and never connector credentials,
   private keys or edge-private configuration.
 
-There is no compatibility implementation for the superseded unreleased preview/serve
+There is no compatibility implementation for the superseded unreleased serve
 model and no v2 surface.
 ## Edge migration decisions
 
@@ -447,22 +379,22 @@ times are UTC instants, and all fields below are required unless marked optional
 
 | Declaration | Fields and invariant | Producer → consumer |
 | --- | --- | --- |
-| Resource binding | `account_id`, `resource_kind` (preview_lease/tunnel), `resource_id`, `resource_generation`, `route_id`, `route_generation`, `target_id`, `target_generation`, `audience`, `connection_method`; exact normalized hostname, path match and protocol | Server desired state → edge and daemon |
-| Target binding | Above binding plus `owner_machine_id`, `installation_generation`, `boot_id`, exact scheme/address and origin TLS policy; explicit previews also bind `owner_session_id`, while lazy leases bind current daemon registration and policy ownership; durable tunnels use their explicitly configured connector/target ownership, not a synthetic preview session | Server-approved daemon registration → server projection → edge/daemon |
+| Resource binding | `account_id`, `resource_kind` (tunnel), `resource_id`, `resource_generation`, `route_id`, `route_generation`, `target_id`, `target_generation`, `audience`, `connection_method`; exact normalized hostname, path match and protocol | Server desired state → edge and daemon |
+| Target binding | Above binding plus `owner_machine_id`, `installation_generation`, `boot_id`, exact scheme/address and origin TLS policy; temporary tunnels also bind `owner_session_id`, while lazy leases bind current daemon registration and policy ownership; durable tunnels use their explicitly configured connector/target ownership, not a synthetic lease session | Server-approved daemon registration → server projection → edge/daemon |
 | Subject grant | `grant_id`, `grant_generation`, principal user or scoped machine identity, exact resource/route/target selector, actions subset of view/inspect/replay, `expires_at`; team grants also bind `team_id` and `membership_generation` | Server membership/resource authorization → edge/daemon |
 | Edge decision | Exact resolved binding, principal, granted action, `policy_generation`, optional membership/grant generations when applicable, `issued_at`, `expires_at`, `decision_id`; additionally connector session/process, config/assignment generations and edge node/process epoch | Server authorization → authenticated edge → exact daemon stream |
 | Lazy policy | `policy_id`, `policy_generation`, owner/environment identity, audience private/team, exact allowed targets with permission following replacement listeners, reservation identity, expiry, and limits below | Owner mutation at server → daemon activation and edge lookup |
 
 No caller can supply identity as authority. Server resolves selectors against
 current state and returns the exact binding, not an account-wide forwarding grant.
-A preview has one target; each durable route has an explicit target binding. Origin
+A temporary tunnel has one target; each durable route has an explicit target binding. Origin
 address, TLS trust/SNI, ownership, audience, grants, or route match changes fence the
 relevant generation before reuse. Heartbeat-only lease extension does not replace
 the target identity. Native pair generation remains owned by the p2p-v1 contract;
 these resource generations cannot mint or replace pair authority.
 
-Task 26's implemented stable-preview authorization binds `route_generation` from
-the ready attachment and rechecks it for each browser decision. The preview lease
+Task 26's implemented temporary tunnel authorization binds `route_generation` from
+the ready attachment and rechecks it for each browser decision. The lease
 heartbeat extends liveness through its own current lease ETag; it neither supplies
 route authority nor substitutes for the attachment's route generation. Production
 enablement still depends on the selected Public Suffix List isolation gate above;
@@ -488,7 +420,7 @@ connector metadata, never client-supplied headers or reusable browser credential
 
 ### Browser origin and session isolation
 
-Managed preview, tunnel and lazy labels use the random three-word/four-digit
+Managed tunnel and lazy labels use the random three-word/four-digit
 format defined above. Display names are not DNS identity. No managed label is ever
 reassigned to another resource/account, including after deletion.
 
@@ -612,7 +544,7 @@ Application exit does not revoke the port policy; a missing listener is
 old activations and leases; they cannot adopt a replacement registration implicitly.
 
 Port permission persists as policy across application and daemon restarts, not as
-a preview lease across reboot. A fresh, authenticated daemon registration for the
+a lease across reboot. A fresh, authenticated daemon registration for the
 current installation and boot is required before a post-reboot request can create
 a new lease. Machine re-enrollment or transfer requires owner reapproval; an old
 reservation or still-valid team membership cannot adopt a new machine. Current
@@ -659,14 +591,14 @@ owner configuration may lower them. Byte units are binary KiB/MiB.
 | Capture policy | Fixed v1 budget |
 | --- | --- |
 | Daemon aggregate | 64 MiB: 48 MiB of records (at most 2000) and 16 MiB of buffers of running requests |
-| Per preview or tunnel route | 8 MiB and 500 records, whichever fills first |
+| Per tunnel route | 8 MiB and 500 records, whichever fills first |
 | Retention | 24 h from request start in the daemon's memory, or until newer records push it out; an answer still running after 15 min is recorded then with what has arrived (`cut`), and its traffic goes on |
 | Metadata per record | 16 KiB total, URL at most 2048 bytes and 64 header entries per direction; mark omissions |
 | Body capture | Off by default; opt-in request/response bodies as sent (gzip, deflate, zstd and brotli decoded), at most 64 KiB each, with the whole body's size |
 | Raw replay capture | Separate explicit opt-in; request only, at most 256 KiB including headers/body, kept as long as its record; counts against all aggregate budgets |
-| Capture work queue | At most 256 running requests/daemon and 64/preview or route; a running request holds only the bytes it has read; past a limit capture is dropped and counted in the list (`missed`), never blocks forwarding |
+| Capture work queue | At most 256 running requests/daemon and 64/route; a running request holds only the bytes it has read; past a limit capture is dropped and counted in the list (`missed`), never blocks forwarding |
 | Retrieval | 100 records or 1 MiB/page, whichever first; 4 concurrent reads/daemon; slow reads canceled after 10 s without progress |
-| Replay | At most 1 concurrent/preview, 4/daemon; 30 s total, capped by current authority/resource expiry |
+| Replay | At most 1 concurrent/tunnel, 4/daemon; 30 s total, capped by current authority/resource expiry |
 
 Evict oldest complete records within the exceeded scope; when only active records
 remain, stop/drop capture instead of retaining over budget. Use bounded chunks; capturing
@@ -693,7 +625,7 @@ Inspector credentials are short-lived opaque tokens the server mints only for
 the caller's own current authority: exact resource, route, principal,
 generations and one action (`inspect` or `replay`), valid at most five minutes.
 Issuance requires current resource ownership or an explicit team
-`inspect`/`replay` grant for that action; login, team membership, preview
+`inspect`/`replay` grant for that action; login, team membership, tunnel
 viewing (`use`), management (`manage`) and machine connectivity alone are
 denied and mint nothing. The daemon presents each credential on its
 machine-authenticated control channel; the server re-resolves live owner/team
@@ -750,11 +682,11 @@ these owning cutovers, not a license to retain two production paths.
 
 | Existing surface | Replacement and gate |
 | --- | --- |
-| Server `internal/previewtunnelstore/preview_lease_v1.go`, `internal/previewtunnelapi`, `internal/httpapi/preview_lease_handlers.go`, attachment adapters/queries; all copies of resources/dispatch/attachment schemas and fixtures | Tasks 24–25: resource/target generations and explicit publication; Task 27: reserved lazy identity and ownership policy; Task 28: durable ownership |
+| Server `internal/tunnelstore/tunnel_lease_v1.go`, `internal/tunnelapi`, `internal/httpapi/tunnel_lease_handlers.go`, attachment adapters/queries; all copies of resources/dispatch/attachment schemas and fixtures | Tasks 24–25: resource/target generations and explicit publication; Task 27: reserved lazy identity and ownership policy; Task 28: durable ownership |
 | Server `internal/privateaccess` and `internal/db/queries/private_access_routes.sql`; `/v1/private-access/routes`, `/v1/edge/private-access/carrier-admissions`, `/v1/edge/private-access/grants`, `/v1/edge/private-access/authorize` and OpenAPI definitions | Task 26 replaces browser machine-proof/accessor discovery authority with browser/scoped access. Native pair/resource consumers move at Task 19; remove old endpoints once both replacements pass |
-| All `preview-tunnel-v1/schemas/private_access.schema.json` and `fixtures/private_access.ndjson`; `internal/contracttest/private_access_v1_test.go`, server machine/grant tests, OpenAPI tests | Task 26 replaces machine/PAC browser vectors with handoff, isolation, team/revocation vectors; native coverage belongs to Task 19 |
+| All `tunnel-v1/schemas/private_access.schema.json` and `fixtures/private_access.ndjson`; `internal/contracttest/private_access_v1_test.go`, server machine/grant tests, OpenAPI tests | Task 26 replaces machine/PAC browser vectors with handoff, isolation, team/revocation vectors; native coverage belongs to Task 19 |
 | Server `internal/auth/auth.go` cookie names and browser CSRF/session consumers/tests, web login/session consumers | Task 26 replaces non-prefixed cookies and exact-origin handling together; no old-cookie reader survives cutover |
-| paperboat `internal/privatepreviewproxy`, `internal/hostruntime/privateproxyconfig`, `internal/hostruntime/preview/private_access.go`, `accessor_discovery.go`, private TCP manager, `cmd/pb/access_tunnel_command.go` and their tests/config wiring | Tasks 19/26 replace native access and browser PAC/local-daemon paths respectively; remove PAC/system-proxy setup and cleanup its installed state at cutover |
+| paperboat `internal/privatetunnelproxy`, `internal/hostruntime/privateproxyconfig`, `internal/hostruntime/tunnellease/private_access.go`, `accessor_discovery.go`, private TCP manager, `cmd/pb/access_tunnel_command.go` and their tests/config wiring | Tasks 19/26 replace native access and browser PAC/local-daemon paths respectively; remove PAC/system-proxy setup and cleanup its installed state at cutover |
 | Tunnel `internal/edgehttp/private_access_stream.go`, `internal/edgehttp/private_connection.go` and Caddy binding in policy, `internal/control/private_access_grant.go`, `Config.PrivateAccessToken`, `internal/config/deployment.go` (`caddy_private_access_listen_address`) and corresponding tests | Tasks 24/26 replace carrier and browser ingress authority; Task 19 owns native private TCP. Remove the shared listener secret and accessor carrier path after those gates |
 | All connector-v1 private_access_http/private_access_tcp kinds, StreamOpen access frames, schemas/vectors and `internal/connectorprotocol/access_stream.go` copies | Task 24 replaces edge connector framing; old accessor frames removed when native/browser replacements pass Tasks 19/26; never relabel them as browser login |
 | Current “random lease only” URL and public/private-only `access_mode` declarations, validation and connector snapshots | Tasks 25–27 replace with explicit/lazy endpoint identity and separate audience/method in server, daemon, edge and web projections; existing explicit managed URL shape stays |

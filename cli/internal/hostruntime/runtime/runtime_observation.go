@@ -380,6 +380,9 @@ type runtimeObservationSender struct {
 	startedMu              sync.Mutex
 	startedServer          time.Time // lazyStartedAt on the server's clock, fixed once the offset is known
 	serviceScope           string
+	// recorded, when set, is closed once the server took this worker's first report.
+	recorded     chan struct{}
+	recordedOnce sync.Once
 	// carriers is the agent's runtime carrier set; its hubs decide the reported connector_state.
 	carriers interface {
 		Hubs() ([]*tunnellease.DataCarrierLeaseHub, <-chan struct{})
@@ -584,6 +587,9 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		s.applyMachineServicesPolicy(nil)
 		return runtimeObservationFailure{stage: "control_request", cause: errorreport.HTTPStatusFailure(response), answered: true}
+	}
+	if s.recorded != nil {
+		s.recordedOnce.Do(func() { close(s.recorded) })
 	}
 	s.sentMu.Lock()
 	s.sentDigest = snapshot.digest

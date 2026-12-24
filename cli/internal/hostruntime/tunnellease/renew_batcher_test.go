@@ -34,7 +34,7 @@ func batchTestETag(id string, generation int) string {
 
 // F21-168: a machine with many temporary tunnels sends a few batched requests per renewal interval, not one each.
 func TestAPILeaseClientRenewsManyLeasesInAFewRequests(t *testing.T) {
-	const leases = 250
+	const count = 250
 	var batches, singles, largest atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/tunnel-lease-renewals" {
@@ -67,7 +67,7 @@ func TestAPILeaseClientRenewsManyLeasesInAFewRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
-	for i := 0; i < leases; i++ {
+	for i := 0; i < count; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -81,7 +81,7 @@ func TestAPILeaseClientRenewsManyLeasesInAFewRequests(t *testing.T) {
 	}
 	wg.Wait()
 	if singles.Load() != 0 || batches.Load() > 4 || largest.Load() > api.MaxTunnelLeaseRenewals {
-		t.Fatalf("%d temporary tunnels took %d batches (largest %d) and %d single renewals; want <= 4 batches of <= %d", leases, batches.Load(), largest.Load(), singles.Load(), api.MaxTunnelLeaseRenewals)
+		t.Fatalf("%d temporary tunnels took %d batches (largest %d) and %d single renewals; want <= 4 batches of <= %d", count, batches.Load(), largest.Load(), singles.Load(), api.MaxTunnelLeaseRenewals)
 	}
 }
 

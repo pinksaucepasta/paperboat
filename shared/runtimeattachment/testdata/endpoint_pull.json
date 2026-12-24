@@ -41,7 +41,7 @@
             "route_id": "epdelta_203812136837082_second",
             "revision": 1,
             "attachment_generation": 1,
-            "hostname": "epdelta-203812136837082-second.preview.example.test",
+            "hostname": "epdelta-203812136837082-second.tunnel.example.test",
             "endpoint_id": "epdelta_203812136837082_second",
             "access_mode": "public"
           }
@@ -96,7 +96,7 @@
             "route_id": "epdelta_203812136837082_first",
             "revision": 1,
             "attachment_generation": 1,
-            "hostname": "epdelta-203812136837082-first.preview.example.test",
+            "hostname": "epdelta-203812136837082-first.tunnel.example.test",
             "endpoint_id": "epdelta_203812136837082_first",
             "access_mode": "public"
           }

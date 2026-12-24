@@ -147,7 +147,7 @@ export function pageFailure({ error, data }: { error: unknown; data?: unknown })
  * lost right. One scope per mounted hook: a page that shows another route remounts it.
  */
 export function useInspectorChannel(
-  { kind, resource, route }: InspectorScope,
+  { resource, route }: InspectorScope,
   machineId: string,
   stillRouting: () => Promise<boolean>,
 ) {
@@ -225,7 +225,7 @@ export function useInspectorChannel(
     const fresh = grants.current === null
     try {
       const runtime = (browser.current ??= await loadBrowserTerminal())
-      grants.current ??= await issueGrants({ kind, resource, route })
+      grants.current ??= await issueGrants({ resource, route })
       setCanReplay(Boolean(grants.current.replay))
       const identity = await runtime.createIdentity()
       if ("error" in identity) throw new Error(identity.message)
@@ -278,7 +278,7 @@ export function useInspectorChannel(
         setMessage(text)
       } else retry(text)
     }
-  }, [kind, machineId, onEvent, resource, retry, route])
+  }, [machineId, onEvent, resource, retry, route])
 
   useEffect(() => {
     startRef.current = () => void start()

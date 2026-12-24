@@ -6,7 +6,7 @@ forwarding, and byte counters. Messages are authenticated with the exact credent
 declared by their schema and use a unique operation ID.
 
 Route attachment requires an admitted live connector with matching environment, generation,
-edge node, route revision, and protocol. Preview host ownership is exclusive. Duplicate
+edge node, route revision, and protocol. Temporary tunnel host ownership is exclusive. Duplicate
 attachment is idempotent; another environment receives `route_conflict` without disclosing
 the owner. Stale detach cannot remove a newer route. Draining nodes accept no new assignment
 and retain existing streams until their deadline before explicit termination.

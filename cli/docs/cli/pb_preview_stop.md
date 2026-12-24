@@ -11,14 +11,14 @@ tunnels are not affected. The command prints the stopped tunnel, or with
 JSON output is supported with --json.
 
 ```
-pb preview stop <preview> [flags]
+pb preview stop <tunnel> [flags]
 ```
 
 ### Examples
 
 ```
-  pb preview stop preview_abc123
-  pb preview stop preview_abc123 --json
+  pb preview stop tunnel_abc123
+  pb preview stop tunnel_abc123 --json
 ```
 
 ### Options

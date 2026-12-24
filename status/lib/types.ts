@@ -81,7 +81,7 @@ export interface Snapshot {
     vantages: { vantage: string; last: number | null; net_ok: boolean | null; build: string }[]
     /** every managed node's own unit (the public page shows one row per region instead) */
     hosts: { component: string; id: string; name: string; state: UnitState }[]
-    /** the probe device's checks: what only we see (exec, ssh, send, ENV, previews, the full node checks) */
+    /** the probe device's checks: what only we see (exec, ssh, send, ENV, temporary tunnels, the full node checks) */
     checks: { component: string; id: string; name: string; state: UnitState; device: string }[]
     subscribers: number
   }

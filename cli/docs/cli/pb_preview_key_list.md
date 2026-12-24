@@ -4,7 +4,7 @@ List access keys
 
 ### Synopsis
 
-Lists the access keys of this preview: their name, ID, when they were made and when they were last
+Lists the access keys of this tunnel: their name, ID, when they were made and when they were last
 used. The keys themselves are never shown again; if one is lost, delete it and create another.
 
 JSON output is supported with --json.
@@ -16,7 +16,7 @@ pb preview key list <preview> [flags]
 ### Examples
 
 ```
-  pb preview key list preview_abc123
+  pb preview key list tunnel_abc123
 ```
 
 ### Options

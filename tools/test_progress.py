@@ -6,7 +6,7 @@ import progress
 
 class PlatformProgressTest(unittest.TestCase):
     def test_each_platform_counts_its_own_cells(self):
-        sections = progress.parse("""## F7. Previews
+        sections = progress.parse("""## F7. Temporary tunnels
 | F7-01 | create | [x] | [!] | [~] | receipt |
 | F7-02 | list | [x] | [x] | n/a | receipt |
 | C082 | pb preview | expose | [x] | [ ] | [ ] | receipt |

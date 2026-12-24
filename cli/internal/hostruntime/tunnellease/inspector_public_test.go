@@ -173,7 +173,7 @@ func TestInspectorPublicCaptureAndReplay(t *testing.T) {
 	var status int
 	var payload []byte
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		status, payload = call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+lease.ID+"&limit=10", nil, "grant_owner_inspect")
+		status, payload = call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+tunnelv1.DefaultRouteID(lease.ID)+"&limit=10", nil, "grant_owner_inspect")
 		if status != http.StatusOK || !strings.Contains(string(payload), `"records":[]`) || time.Now().After(deadline) {
 			break
 		}
@@ -223,7 +223,7 @@ func TestInspectorPublicCaptureAndReplay(t *testing.T) {
 		t.Fatal("carrier did not stop")
 	}
 	_ = carrier.Close(context.Background())
-	if status, _ := call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+lease.ID+"&limit=10", nil, "grant_owner_inspect"); status != http.StatusUnauthorized && status != http.StatusNotFound && status != http.StatusGone {
+	if status, _ := call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+tunnelv1.DefaultRouteID(lease.ID)+"&limit=10", nil, "grant_owner_inspect"); status != http.StatusUnauthorized && status != http.StatusNotFound && status != http.StatusGone {
 		t.Fatalf("purged list = %d, want denial", status)
 	}
 }

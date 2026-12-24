@@ -48,7 +48,7 @@ row_of() {
   X-12-env-scopes) echo xos-env-scopes ;;
   X-13-env-vault) echo xos-env-vault ;;
   X-41-removal) echo xos-removal ;;
-  X-41-tunnel-preview-exec) echo xos-removal-extras ;;
+  X-41-tunnel-temporary-exec) echo xos-removal-extras ;;
   X-41-local-names) echo xos-removal-names ;;
   X-41-env) echo xos-removal-env ;;
   X-41-config-sync) echo xos-removal-config ;;
@@ -159,7 +159,7 @@ env) # the ENV command rows with an unlocked vault, X-11, X-30, X-12, and last X
   ;;
 removal) # X-41; every script enrolls the machines it removes again
   step X-41-removal 3000 python3 xplat_removal.py
-  step X-41-tunnel-preview-exec 1800 python3 xplat_removal_extras.py L,M,W
+  step X-41-tunnel-temporary-exec 1800 python3 xplat_removal_extras.py L,M,W
   step X-41-local-names 1800 python3 xplat_removal_names.py
   step X-41-env 2400 python3 xplat_removal_env.py
   step X-41-config-sync 2400 env XPLAT_REPO_HOST="$XPLAT_L_SSH" python3 xplat_removal_config.py

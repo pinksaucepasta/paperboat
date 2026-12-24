@@ -333,6 +333,8 @@ type runtimeCarrierOptions struct {
 	failDial func(edgeID string, dial int) bool
 	// wake is the service's Config.Wake.
 	wake <-chan struct{}
+	// recorded is the service's Config.Recorded.
+	recorded <-chan struct{}
 	// listen is the runtime route's origin address when set.
 	listen string
 }
@@ -396,7 +398,7 @@ func startRuntimeCarrier(t *testing.T, ctx context.Context, options runtimeCarri
 		change(&document)
 	}
 	service := newRuntimeAttachmentTestService(t, transport)
-	service.config.Wake = options.wake
+	service.config.Wake, service.config.Recorded = options.wake, options.recorded
 	if options.listen != "" {
 		service.config.ListenAddress = options.listen
 	}
@@ -601,6 +603,25 @@ func TestHealthyRuntimeCarrierDoesNotAskForItsAttachmentEverySecond(t *testing.T
 	}
 	if err := edge.Ping(ctx); err != nil {
 		t.Fatal("carrier unusable", err)
+	}
+}
+
+// The server refuses the carriers of a worker it has not recorded yet; a refused round cost every daemon start a second.
+func TestFirstRoundWaitsUntilTheServerRecordedTheWorker(t *testing.T) {
+	var calls atomic.Int32
+	recorded := make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	h := startRuntimeCarrier(t, ctx, runtimeCarrierOptions{expiry: time.Now().Add(time.Hour), recorded: recorded, status: func() int { calls.Add(1); return http.StatusOK }})
+	time.Sleep(200 * time.Millisecond)
+	if calls.Load() != 0 {
+		t.Fatal("asked for a carrier before the server recorded the worker")
+	}
+	close(recorded)
+	select {
+	case <-h.edges:
+	case <-time.After(recordedWait - 300*time.Millisecond):
+		t.Fatal("the carrier did not follow the recorded report at once")
 	}
 }
 

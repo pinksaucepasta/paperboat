@@ -6,7 +6,7 @@ pb-preview-replay - Send one captured HTTP request again, as it was or edited
 
 
 .SH SYNOPSIS
-\fBpb preview replay <preview> <capture-id> [flags]\fP
+\fBpb preview replay <tunnel> <capture-id> [flags]\fP
 
 
 .SH DESCRIPTION
@@ -71,9 +71,9 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb preview replay preview_abc123 cap_456
-  pb preview replay preview_abc123 cap_456 --path '/hooks?try=2'
-  pb preview replay preview_abc123 cap_456 --idempotency-key order-42
+  pb preview replay tunnel_abc123 cap_456
+  pb preview replay tunnel_abc123 cap_456 --path '/hooks?try=2'
+  pb preview replay tunnel_abc123 cap_456 --idempotency-key order-42
 .EE
 
 

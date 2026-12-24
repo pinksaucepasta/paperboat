@@ -1,4 +1,4 @@
-"""G-18: a Free account's public preview and tunnel addresses opened in a browser, signed out and as the owner."""
+"""G-18: a Free account's public temporary and lasting tunnel addresses opened in a browser, signed out and as the owner."""
 from e2e.core import platforms as P
 from e2e.core.meta import golden
 from e2e.suites.golden import common
@@ -12,9 +12,9 @@ def confirmed(t, machine, *args):
     return common.pb_json(t, machine, *args, '--yes', '--json', timeout=150)
 
 
-@golden('G-18', title='Signed-out visitor of a Free public preview/tunnel gets sign-in; the owner gets the origin',
+@golden('G-18', title='Signed-out visitor of a Free public temporary/tunnel gets sign-in; the owner gets the origin',
         platforms=P.HOSTS,
-        asserts=['a preview and a tunnel of a Free account publish a public URL from the platform',
+        asserts=['a temporary tunnel and a tunnel of a Free account publish a public URL from the platform',
                  'a signed-out browser visitor reaches the sign-in page: no 5xx, never the origin body',
                  'the signed-in owner opening the same URL gets the origin with status 200',
                  'both in Chromium and WebKit',
@@ -35,18 +35,18 @@ def run(t):
     with t.setup('a local web server on the machine'):
         port = machine.serve_http(marker)
 
-    with t.step('publish a preview and a tunnel'):
-        preview = common.pb_json(t, machine, 'preview', str(port), '--background', '--ttl', '30m', '--json', timeout=180)
-        preview_url = (preview.get('url') or preview.get('endpoint') or '').rstrip('/')
-        t.check(preview_url.startswith('https://'), f'pb preview gave no https address: {sorted(preview)}')
-        if preview.get('id'):
-            t.cleanup(lambda: machine.pb('preview', 'stop', preview['id'], timeout=60), 'stop the preview')
+    with t.step('publish a temporary tunnel and a tunnel'):
+        temporary = common.pb_json(t, machine, 'preview', str(port), '--background', '--ttl', '30m', '--json', timeout=180)
+        temporary_url = (temporary.get('url') or temporary.get('stable_endpoint') or '').rstrip('/')
+        t.check(temporary_url.startswith('https://'), f'pb preview gave no https address: {sorted(temporary)}')
+        if temporary.get('id'):
+            t.cleanup(lambda: machine.pb('preview', 'stop', temporary['id'], timeout=60), 'stop the temporary')
         created = common.pb_json(t, machine, 'tunnel', 'create', t.unique('gate'), '--port', str(port),
                                  '--ttl', '30m', '--wait', '--timeout', '90s', '--json', timeout=150)
         identity = created['tunnel']['id']
         t.cleanup(lambda: confirmed(t, machine, 'tunnel', 'delete', identity), f'tunnel {identity}')
-        items = {'preview': preview['id'], 'tunnel': identity}
-        urls = {'preview': preview_url + '/', 'tunnel': created['tunnel']['stable_endpoint'].rstrip('/') + '/'}
+        items = {'preview': temporary['id'], 'tunnel': identity}
+        urls = {'preview': temporary_url + '/', 'tunnel': created['tunnel']['stable_endpoint'].rstrip('/') + '/'}
         t.note('public_urls', ' '.join(urls.values()))
 
     def visit(who, session, engine):

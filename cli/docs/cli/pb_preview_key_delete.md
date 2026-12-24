@@ -4,7 +4,7 @@ Delete an access key, by name or ID
 
 ### Synopsis
 
-Deletes an access key of this preview, by its name or ID, after asking. Within 10 seconds,
+Deletes an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
 requests and WebSockets that use the key end and new ones are refused.
 
 JSON output is supported with --json.
@@ -16,7 +16,7 @@ pb preview key delete <preview> <key> [flags]
 ### Examples
 
 ```
-  pb preview key delete preview_abc123 "deploy hook"
+  pb preview key delete tunnel_abc123 "deploy hook"
 ```
 
 ### Options

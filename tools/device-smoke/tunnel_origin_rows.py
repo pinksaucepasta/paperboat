@@ -651,14 +651,14 @@ def failures_scenario():
 
 
 def edges_scenario():
-    """F8-15: every edge of the pair serves a new tunnel and a new preview within BOTH_EDGES seconds of the CLI returning."""
+    """F8-15: every edge of the pair serves a new tunnel and a new temporary tunnel within BOTH_EDGES seconds of the CLI returning."""
     s = 'edges'
     origin = serve(Origin)
     port = origin.server_address[1]
     name, host, route = create(s, '--port', str(port))
-    preview = pb('preview', 'http://127.0.0.1:%d' % port, '--background', '--ttl', '1h', timeout=240)
+    temporary = pb('preview', 'http://127.0.0.1:%d' % port, '--background', '--ttl', '1h', timeout=240)
     try:
-        for kind, public in (('tunnel', host), ('preview', preview['endpoint'].split('://', 1)[1].rstrip('/'))):
+        for kind, public in (('tunnel', host), ('preview', temporary['stable_endpoint'].split('://', 1)[1].rstrip('/'))):
             started, first, bad = time.time(), {}, {}
             ips = edge_ips(public)
             while time.time() - started < BOTH_EDGES and len(first) < len(ips):
@@ -674,7 +674,7 @@ def edges_scenario():
             cell(s, 'F8-15 a new %s is served by every edge (%d) within %d s' % (kind, len(ips), BOTH_EDGES), len(ips) >= 2 and len(first) == len(ips),
                  'seconds to first 200 per edge: %s of %s' % (first, ips), evidence=bad)
     finally:
-        pb('preview', 'stop', preview['id'], check=False)
+        pb('preview', 'stop', temporary['id'], check=False)
         origin.stop()
 
 
@@ -708,13 +708,13 @@ def unblock_edge(check=True):
 
 def edge_loss_scenario():
     """F8-15 (every OS; Linux nft, macOS pf, Windows firewall rule; needs administrator): one edge becomes unreachable from the machine, as a dead edge is; the other edge keeps serving
-    a tunnel and a preview without a single failed request, and the lost edge serves again once it is reachable."""
+    a tunnel and a temporary tunnel without a single failed request, and the lost edge serves again once it is reachable."""
     s = 'edge_loss'
     origin = serve(Origin)
     port = origin.server_address[1]
     name, host, route = create(s, '--port', str(port))
-    preview = pb('preview', 'http://127.0.0.1:%d' % port, '--background', '--ttl', '1h', timeout=240)
-    public = {'tunnel': host, 'preview': preview['endpoint'].split('://', 1)[1].rstrip('/')}
+    temporary = pb('preview', 'http://127.0.0.1:%d' % port, '--background', '--ttl', '1h', timeout=240)
+    public = {'tunnel': host, 'preview': temporary['stable_endpoint'].split('://', 1)[1].rstrip('/')}
     blocked = None
     try:
         def serve_on(kind, ip, seconds):
@@ -726,7 +726,7 @@ def edge_loss_scenario():
             return False
         ips = edge_ips(host)
         both = all(serve_on(kind, ip, 90) for kind in public for ip in ips)
-        cell(s, 'F8-15 before the loss every edge serves the tunnel and the preview', both and len(ips) >= 2, ips)
+        cell(s, 'F8-15 before the loss every edge serves the tunnel and the temporary', both and len(ips) >= 2, ips)
         lost, survivor = ips[0], ips[1]
         block_edge(lost)
         blocked = lost
@@ -738,7 +738,7 @@ def edge_loss_scenario():
                     failures.append((round(time.time() - deadline + 75), kind, status))
                     first_bad = first_bad or describe_failure(status, response, body)
             time.sleep(2)
-        cell(s, 'F8-15 with one edge lost the other keeps serving the tunnel and the preview for 75 s without a failed request', not failures, failures[:6] or 'no failures',
+        cell(s, 'F8-15 with one edge lost the other keeps serving the tunnel and the temporary tunnel for 75 s without a failed request', not failures, failures[:6] or 'no failures',
              evidence=first_bad)
         unblock_edge()
         blocked = None
@@ -746,64 +746,64 @@ def edge_loss_scenario():
     finally:
         if blocked:
             unblock_edge(check=False)
-        pb('preview', 'stop', preview['id'], check=False)
+        pb('preview', 'stop', temporary['id'], check=False)
         origin.stop()
 
 
-class PreviewOrigin(Origin):
+class TemporaryOrigin(Origin):
     sni = []  # its own: the other scenarios run at the same time with https origins of their own
 
 
-def preview_scenario():
+def temporary_scenario():
     s = 'preview'
     origin = serve(Origin)
     selfp, selfk, _, _ = make_cert('app.local', ['localhost'])
-    https = serve(PreviewOrigin, tls=(write('prev.crt', selfp), write('prev.key', selfk)))
-    previews = []
+    https = serve(TemporaryOrigin, tls=(write('prev.crt', selfp), write('prev.key', selfk)))
+    temporaries = []
 
     def publish(target):
-        for attempt in range(3):  # creating the preview is setup, not the behaviour under test
+        for attempt in range(3):  # creating the temporary tunnel is setup, not the behaviour under test
             try:
                 data = pb('preview', target, '--background', '--ttl', '3h', timeout=240)
                 break
             except RuntimeError as failure:
-                if attempt == 2 or not ('did not become ready' in str(failure) or 'did not keep the preview open' in str(failure)):
+                if attempt == 2 or not ('did not become ready' in str(failure) or 'did not keep the temporary tunnel open' in str(failure)):
                     raise
                 time.sleep(8)
-        previews.append(data['id'])
-        return data['endpoint'].split('://', 1)[1].rstrip('/')
+        temporaries.append(data['id'])
+        return data['stable_endpoint'].split('://', 1)[1].rstrip('/')
     try:
         host = publish('http://127.0.0.1:%d' % origin.server_address[1])
         status, response, body = visit(host, '/', headers=SPOOF)
         seen = json.loads(body) if status == 200 else {}
-        cell(s, 'F7-08 preview: forwarded headers, spoofs dropped, https, public host, one client IP',
+        cell(s, 'F7-08 temporary tunnel: forwarded headers, spoofs dropped, https, public host, one client IP',
              status == 200 and seen.get('xfp') == 'https' and host in str(seen.get('xfh')) and 'evil.example.test' not in str(seen.get('xfh')) + str(seen.get('host'))
              and '203.0.113.9' not in str(seen.get('xff')) + str(seen.get('forwarded')) and ',' not in str(seen.get('xff')), '%s %s' % (status, seen))
         status, response, body = visit(host, '/force')
-        cell(s, 'F7-08 preview: an app that redirects to its own https URL gets the loop page naming the fix',
+        cell(s, 'F7-08 temporary tunnel: an app that redirects to its own https URL gets the loop page naming the fix',
              status == 502 and response.getheader('X-Paperboat-Error') == 'origin_redirect_loop' and b'HTTP-to-HTTPS redirect' in body, '%s %s' % (status, response.getheader('X-Paperboat-Error')))
-        visit(host, '/')  # the preview is served before the clock starts
+        visit(host, '/')  # the temporary tunnel is served before the clock starts
         started = time.time()
         status, response, body = visit(host, '/slow?seconds=%d' % ARGS.slow, timeout=ARGS.slow + 60, retries=1)
-        cell(s, 'F7-08 preview: a slow app gets 100 s to its first byte, then the 504 origin_timeout page',
+        cell(s, 'F7-08 temporary tunnel: a slow app gets 100 s to its first byte, then the 504 origin_timeout page',
              status == 504 and response.getheader('X-Paperboat-Error') == 'origin_timeout' and 95 <= time.time() - started <= ARGS.slow + 20,
              '%s %s after %d s' % (status, response.getheader('X-Paperboat-Error'), time.time() - started))
         secure_host = publish('https://127.0.0.1:%d' % https.server_address[1])
-        before = len(PreviewOrigin.sni)  # the start probe's handshake is already in the list
+        before = len(TemporaryOrigin.sni)  # the start probe's handshake is already in the list
         status, response, _ = visit(secure_host, '/')
-        # a preview's plain public traffic is copied as bytes: the self-signed certificate is refused at the handshake (a generic 502), and what
+        # a temporary's plain public traffic is copied as bytes: the self-signed certificate is refused at the handshake (a generic 502), and what
         # matters here is the name the agent sent on every handshake, the start probe's and the visitor's
-        cell(s, 'F7-08 preview: an HTTPS origin on localhost is sent the public hostname as SNI',
-             status == 502 and secure_host in PreviewOrigin.sni[:before] and None not in PreviewOrigin.sni and set(PreviewOrigin.sni[before:]) == {secure_host},
-             '%s %s sni=%s visit_handshakes=%d server=%s' % (status, response.getheader('X-Paperboat-Error'), PreviewOrigin.sni, len(PreviewOrigin.sni) - before, response.getheader('Server')))
+        cell(s, 'F7-08 temporary tunnel: an HTTPS origin on localhost is sent the public hostname as SNI',
+             status == 502 and secure_host in TemporaryOrigin.sni[:before] and None not in TemporaryOrigin.sni and set(TemporaryOrigin.sni[before:]) == {secure_host},
+             '%s %s sni=%s visit_handshakes=%d server=%s' % (status, response.getheader('X-Paperboat-Error'), TemporaryOrigin.sni, len(TemporaryOrigin.sni) - before, response.getheader('Server')))
     finally:
-        for identity in previews:
+        for identity in temporaries:
             pb('preview', 'stop', identity, check=False)
         origin.stop()
         https.stop()
 
 
-SCENARIOS = {'headers': headers_scenario, 'keepalive': keepalive_scenario, 'ws': ws_scenario, 'tls': tls_scenario, 'grpc': grpc_scenario, 'failures': failures_scenario, 'preview': preview_scenario, 'edges': edges_scenario, 'edge_loss': edge_loss_scenario}
+SCENARIOS = {'headers': headers_scenario, 'keepalive': keepalive_scenario, 'ws': ws_scenario, 'tls': tls_scenario, 'grpc': grpc_scenario, 'failures': failures_scenario, 'temporary': temporary_scenario, 'edges': edges_scenario, 'edge_loss': edge_loss_scenario}
 
 
 def run_scenario(name):

@@ -17,17 +17,17 @@ the captured visitor on your service.
 JSON output is supported with --json.
 
 ```
-pb preview inspect <preview> [flags]
+pb preview inspect <tunnel> [flags]
 ```
 
 ### Examples
 
 ```
-  pb preview inspect preview_abc123 --limit 10
-  pb preview inspect preview_abc123 --min-size 1MB
-  pb preview inspect preview_abc123 --enable --body
-  pb preview inspect preview_abc123 --id cap_123 --curl
-  pb preview inspect preview_abc123 --id cap_123 --json
+  pb preview inspect tunnel_abc123 --limit 10
+  pb preview inspect tunnel_abc123 --min-size 1MB
+  pb preview inspect tunnel_abc123 --enable --body
+  pb preview inspect tunnel_abc123 --id cap_123 --curl
+  pb preview inspect tunnel_abc123 --id cap_123 --json
 ```
 
 ### Options

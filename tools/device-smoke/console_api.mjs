@@ -9,7 +9,7 @@ const context = await browser.newContext({ storageState: process.env.STATE })
 if (process.env.WORKSPACE) await context.addCookies([{ name: "pb-workspace", value: process.env.WORKSPACE, url: origin }])
 // A preview stop needs the lease's current ETag (428 if_match_required without one): read it first.
 const headers = { origin, "content-type": "application/json", "idempotency-key": crypto.randomUUID() }
-if (method === "DELETE" && /^\/v1\/previews\/[^/?]+$/.test(path)) {
+if (method === "DELETE" && /^\/v1\/temporaries\/[^/?]+$/.test(path)) {
   const etag = (await context.request.fetch(`${origin}/api${path}`, { headers: { origin } })).headers()["etag"]
   if (etag) headers["if-match"] = etag
 }

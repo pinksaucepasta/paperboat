@@ -68,7 +68,7 @@ removes its random disposable object. It never prints credentials or payloads.
 A machine on an IPv6-only network behind NAT64+DNS64 reaches IPv4-only servers only through DNS names (DNS64
 synthesizes AAAA for a name, never for an IPv4 literal). Every hosted edge and relay therefore advertises a name:
 one name per host, an `A` and an `AAAA` record each (the hosts have global IPv6 and the edge and relay listen on both families by default; a host without IPv6 gets the `A` only), in a zone the operator
-controls and outside the preview, tunnel and runtime base domains. The same name serves the edge carrier, the
+controls and outside the temporary tunnel, tunnel and runtime base domains. The same name serves the edge carrier, the
 relay and the public HTTPS listener of that host. Install with `pbh install --endpoint-host <name>`: the carrier
 certificate gets the name as SAN and the node registers it; an existing installation refuses a changed
 `--endpoint-host`, so a host that advertises its IP is uninstalled and installed again. Without `--endpoint-host` pbh uses the detected
@@ -188,7 +188,7 @@ server and `paperboat-watchdog` keep them for the life of the process.
 **Every failure report names its cause.** Error events and failure records carry `error_message`: the error's own
 text with its values replaced (`shared/redact.ErrorText`), for example `sync durable: lease conflict` or
 `dial tcp 203.0.113.7:443: connection refused`, at most 200 bytes. **IP addresses are kept**, as in Tailscale's logs.
-So are Paperboat's own record IDs (a listed kind such as `machine_`, `preview_`, `route_` or `support_` and a UUID),
+So are Paperboat's own record IDs (a listed kind such as `machine_`, `temporary_`, `route_` or `support_` and a UUID),
 the programs' error codes and Go package and function names (a short `package.function` of another module only in a
 stack frame or as an error's prefix, and never with a host name's ending such as `.lan`). Otherwise only words of the programs' own error wording
 are kept (`shared/redact/errorwords.txt`). The excerpt of a refused edge control request goes through the same
@@ -370,9 +370,9 @@ with the previous tags; roll edges back only after the server is back on the mat
 **6. Recheck and smoke.** Every server or edge deploy runs inside the deploy gate (from build-host):
 `PROBE='<runs a shell on the paired probe machine>' SQL='<runs read-only psql on the production database,
 SQL on stdin, -At>' deploy/check-edges.sh --deploy '<the step 3 or 4 command>' local=<build-host ip> database-test-host=<database-test-host ip>`.
-The probe machine must run a `pb` built from `main` (`pb update --from <build>`): a build from before a9f2a2e5f (2026-11-05, host handling of the edge goaway) cannot move to the replacement edge process and shows a 5 s run of 404s on every edge swap (database-test-host, 2026-11-09), whatever the images are. It makes a preview on the probe before the deploy, fetches it through every edge each second during it, and
+The probe machine must run a `pb` built from `main` (`pb update --from <build>`): a build from before a9f2a2e5f (2026-11-05, host handling of the edge goaway) cannot move to the replacement edge process and shows a 5 s run of 404s on every edge swap (database-test-host, 2026-11-09), whatever the images are. It makes a temporary tunnel on the probe before the deploy, fetches it through every edge each second during it, and
 follows the log of every edge container that runs in the window, the replaced one included. It fails unless
-all of these are 0: preview failures, edge control failures, refused host carriers
+all of these are 0: temporary tunnel failures, edge control failures, refused host carriers
 (`carrier_connection_failed`), host route attach refusals, edge-made 5xx (`edge_http_5xx`), server 5xx
 (`support_report_groups`; a 5xx whose handler reported nothing, stage `http_unreported`, is listed under the server line
 and does not fail the gate: the header of `check-edges.sh` names the routes), a node whose `paperboat_reporting_enabled` is 0 after the deploy (below), and machines that were enrolled more than `STABLE_MIN` (30) minutes before the deploy, online at its
@@ -380,9 +380,9 @@ start and still offline after it settles (a worktree's fresh throwaway container
 not count; such false positives rolled back edge .30 on 2026-11-16 22:53). A failure means roll
 back (step 5). A failure prints each failed request (time, edge, status, duration, path) and keeps the edge logs of the window
 in a `/tmp/pb-gate-failed.*` directory (the replaced container's logs go with it; `KEEP_LOGS=1` keeps them on a pass too; only the newest `KEEP_LAST`, default 5, stay); `INTERVAL=0.2` fetches faster than once a second. Without `--deploy` it watches for 30 s. The 2026-11-04 outage (server .3 answer field
-rejected by every .2 edge) and the 2026-11-05 edge restart (22 refused carriers, a preview 503, a
+rejected by every .2 edge) and the 2026-11-05 edge restart (22 refused carriers, a temporary-tunnel 503, a
 machine_offline) both fail it. Its test: `python3 deploy/test_check_edges.py`. Then: public health (`/healthz`, `/readyz`), the `server-version`
-commit, one preview created and fetched through each edge, and `docker logs --since 5m` of the active
+commit, one temporary tunnel created and fetched through each edge, and `docker logs --since 5m` of the active
 server container with no new `level=ERROR` family. Then ask maintainer (thread "maintainer — CLI & Linux
 devices") for one smoke run against the deployed server, naming the version and what changed. A check that
 passed before and fails now is a regression: roll back first, investigate second. Add one PLAN Log
@@ -411,7 +411,7 @@ nothing touched, `--force` does not override) unless each is on `origin/main`, a
 revision label of every server, relay or edge image that changed on the listed hosts; one that is not a `--commit`
 is rolled back like a failed deploy. It refuses (exit 3) when a direct check is red before the deploy ("Direct checks" above; `--config` names another release.json); `--force '<reason>'` overrides
 and writes the reason into the lock. It notes the serving server image and both edges' relay/edge images,
-runs the command (check-edges.sh keeps the 5xx, preview and offline checks), then runs the direct checks and the server 5xx
+runs the command (check-edges.sh keeps the 5xx, temporary tunnel and offline checks), then runs the direct checks and the server 5xx
 count since the deploy began for 5 minutes. A failed command or a red check rolls back every image that changed, server first (`pbh update --server-image <noted> --force`), then each edge with
 `pbh install` of the noted images, runs the direct checks again and reports (exit 1 green again, 2 still red or a
 rollback step failed; 0 kept). After a roll passes its readiness gate, pbh removes every relay/edge image except the running one and
@@ -472,14 +472,14 @@ The canary units (`paperboat-canary`, `paperboat-canary-account`) and the progre
 
 A user unit on build-host (`deploy/paperboat-canary.{service,timer}` in `~/.config/systemd/user/`) runs
 `tools/probe/canary.py` every minute: `pb exec` both ways, `pb ssh` with a command, one managed ENV value delivered to the peer's exec (`env_exec`; `CANARY_ENV_NAME`/`CANARY_ENV_VALUE` in the env file name the value set once in the pair's workspace), a file send checked in
-the receiver's Inbox, a new preview and the permanent canary tunnel, each fetched through every edge
+the receiver's Inbox, a new temporary tunnel and the permanent canary tunnel, each fetched through every edge
 address in DNS, between two dedicated machines: `canary-a` (container `pb-canary-a` on build-host, also the
 origin) and `canary-b` (container `pb-canary-b` on database-test-host). build-host because the deploys are run from it and
 the gate reads the canary's state locally, and it is not the control-plane host, so a server outage cannot
 take the prober down with it. Results: `~/.local/state/paperboat-canary/` (`history.jsonl`, the last 1440
 runs; `status.json`; `alerts.log`), shown as the first card on the progress page and at its `/canary.json`.
-After the preview's visit, the canary holds one WebSocket through each `CANARY_EDGES` address to a small echo on that
-preview's origin (`tools/probe/ws_origin.py`, `probe_ws.py`): a message every 10 s for 90 s, no reconnect. Step
+After the temporary's visit, the canary holds one WebSocket through each `CANARY_EDGES` address to a small echo on that
+temporary's origin (`tools/probe/ws_origin.py`, `probe_ws.py`): a message every 10 s for 90 s, no reconnect. Step
 `ws_<address>` fails on any drop or on an echo that takes over 10 s; its evidence has the UTC time, edge address, close
 code, support reference and last echo time, and it alerts on one failure. The holds run beside the other steps, but a
 run now lasts at least about 100 s, so with the minutely timer a run starts about every two minutes. An edge switch
@@ -490,11 +490,11 @@ provider null-route) still turns the canary red. With `CANARY_TEAM`/`CANARY_TEAM
 `pb --workspace <team> exec` from `canary-a` to `canary-t` (container `pb-canary-t` on build-host), a machine the team owns
 (`pb team machine transfer-to-team`; `share` would leave it personal) with an exact exec grant to the canary account, so a server that breaks team-owned machines
 (server .34, 2026-11-16) turns the canary red although personal machines still work.
-A preview visit is judged by its first request to each edge address: a retry that serves still fails the `preview` /
+A temporary tunnel visit is judged by its first request to each edge address: a retry that serves still fails the `temporary tunnel` /
 `edge_<address>` step (`first_attempt=404, ok after 2.1 s`). Every failed step is kept with its evidence (status,
 response headers without Authorization/Cookie/Set-Cookie and other secret-looking ones, first 512 body bytes, support
 reference, edge address, UTC time) in `history.jsonl` and `failures.jsonl`. The status page gets such a recovered visit
-as a pass. `preview`, `edge_<address>` and `ws_<address>` alert on one failure; for every other access step, a step that fails two runs in a row sends one line to the coordinator thread (`t3 thread send`,
+as a pass. `temporary tunnel`, `edge_<address>` and `ws_<address>` alert on one failure; for every other access step, a step that fails two runs in a row sends one line to the coordinator thread (`t3 thread send`,
 `CANARY_ALERT_THREAD` in the mode-0600 `~/.config/paperboat-canary.env`) and its first pass sends one
 recovery line; both also go to `alerts.log`. Set the machines up with `tools/probe/canary-setup.sh`; keep
 all four canary containers (`canary-a`, `canary-b`, `canary-t` and the account probe's pair host `pb-canary-pair`) on the same `main` build, upgraded together (copy the binary to
@@ -522,10 +522,10 @@ failure. Unit environment: `ACCOUNT_RUN` (command prefix running its arguments a
 **Browser canary** (`tools/probe/browser_canary.py`, CHECKLIST F9-10): the access canary fetches with curl, which the
 sign-in of a closed link never meets, so a link that failed for its own owner in a browser stayed green. A user unit on the
 browser host (`deploy/paperboat-browser-canary.{service,timer}`, every 5 minutes; a host with Docker and the canary
-machine `pb-canary-b`, never the build host) opens the canary tunnel and a fresh preview in Chromium and WebKit through
+machine `pb-canary-b`, never the build host) opens the canary tunnel and a fresh temporary tunnel in Chromium and WebKit through
 each `CANARY_EDGES` address (one container per edge, its hosts file pinning the link hosts), signed out (must end on the
 app: the canary account's links are open to anyone) and as the owner (must end on the app), then checks that the console API does not call a link "Live" or
-"Healthy" while its visitors got a 5xx, including the canary machines' other previews. Steps `browser_*`; a failed visit
+"Healthy" while its visitors got a 5xx, including the canary machines' other temporary tunnels. Steps `browser_*`; a failed visit
 keeps its hop chain, status, support reference and a screenshot (`shots/`, the newest 60). The owner's session is kept
 between runs; a password sign-in happens only when it is gone, at most one in 30 minutes.
 Install on the browser host, under `~/paperboat-browser-canary`: `tools/probe/{browser_canary.py,browser_canary.mjs,canary.py}`,
@@ -654,7 +654,7 @@ the owning account is emailed. `.../unblock` restores it; the row stays as evide
 within 1 h of a credible report in working hours, 24 h worst case.
 
 Public Suffix List (prerequisites shipped; the user files the request, with `mail.abuse_mailbox` as the
-abuse contact): list the configured preview and
+abuse contact): list the configured temporary tunnel and
 tunnel base domains in the PSL private section, add the `_psl` TXT record the PSL maintainers ask for on
 each, and keep wildcard DNS per name. Paperboat sets no cookie on those domains: edge cookies are host-only
 `__Host-` cookies (`TestEdgeCookiesAreHostOnly`) and the console lives on its own domain. Once listed,
@@ -672,13 +672,13 @@ cannot.
 (`deploy/rehearse-migrations.sh`: a fresh dump restored with `--no-owner`); run `db.Migrate` against it and assert:
 goose version, row counts of `tunnels`, `tunnel_routes`, `tunnel_domains`, `tunnel_config_generations` equal the
 `endpoints`/`endpoint_routes`/`endpoint_hostnames` counts for kind=tunnel, ids unchanged, every live
-`edge_dns_publications` hostname still maps to exactly one endpoint, no orphan certificate distribution, live preview leases
+`edge_dns_publications` hostname still maps to exactly one endpoint, no orphan certificate distribution, live temporary tunnel leases
 ended with `terminal_state` set. Take the lock-heavy statements (`ALTER`/`DROP` on `user_machines`, `tunnels`,
-`preview_leases`) from the 115 experience: a DROP COLUMN on a busy table deadlocked once, so give each such step a
+`temporary_leases`) from the 115 experience: a DROP COLUMN on a busy table deadlocked once, so give each such step a
 `lock_timeout` and retry the rollout; migrations stay transactional. Keep the previous image running as the rollback target.
 
 **Chaos test (kill one edge mid-traffic).** Fixture: an account edge set of two edges, one agent with 2 carriers per edge,
-one preview and one tunnel with an HTTP route and a private_tcp route, a client holding 20 requests per second and one long
+one temporary tunnel and one tunnel with an HTTP route and a private_tcp route, a client holding 20 requests per second and one long
 stream on each. Steps: (1) stop edge A's process; assert within 15 s the DNS record lists only B, in-flight streams on A
 reset (no hang), new requests succeed on B with zero failures after the record change plus TTL; (2) keep A down 10 min
 (fake clock): the set replaces A with C, the agent opens carriers to C, assignments appear on C, the record lists B and C;
@@ -689,10 +689,10 @@ an edge without a ready assignment, no goroutine/stream leak on the edge (leak t
 within one pull interval. Runs in the isolated test PostgreSQL with in-process edges; the device smoke suite repeats (1) once
 against the real pair.
 
-## Public Suffix List entry for the preview/tunnel domain (filed by the owner after the landing page is live)
+## Public Suffix List entry for the temporary/tunnel domain (filed by the owner after the landing page is live)
 
 Browser access works without the listing (host-only `__Host-` cookies plus the edge's same-site request checks);
-the listing adds browser-level isolation between previews and needs no code change.
+the listing adds browser-level isolation between temporary tunnels and needs no code change.
 
 1. Prove control of the domain: add a TXT record `_psl.pprbt.app` whose value is the URL of the pull request
    (`https://github.com/publicsuffix/list/pull/<number>`), in the zone that serves `pprbt.app`.
@@ -703,7 +703,7 @@ the listing adds browser-level isolation between previews and needs no code chan
    // Submitted by Paperboat <contact address of the owner>
    pprbt.app
    ```
-   Description: what the domain serves (user-controlled preview and tunnel subdomains of one service, so every
+   Description: what the domain serves (user-controlled temporary and lasting tunnel subdomains of one service, so every
    label is a separate security boundary), the organisation's site, that the domain is registered for at least two
    years, and a link to the `_psl` TXT record check (`dig +short TXT _psl.pprbt.app`).
 3. Publication takes weeks; browsers pick it up with their releases. Nothing in Paperboat waits for it.

@@ -1,4 +1,4 @@
-"""Read only the exact resource created by the smoke preview command."""
+"""Read only the exact resource created by the smoke temporary tunnel command."""
 import json
 import re
 import sys
@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 
 # Allow the client publication window plus API setup and bounded cleanup.
-PREVIEW_COMMAND_TIMEOUT = 180
+TEMPORARY_COMMAND_TIMEOUT = 180
 
 
 def receipt_timestamp(value):
@@ -24,25 +24,26 @@ def receipt_timestamp(value):
 
 
 def receipt_value(receipt, field, expected_id=None):
-    if not isinstance(receipt, dict) or receipt.get('schema') != 'paperboat.tunnel/v1' or receipt.get('kind') != 'preview_lease':
-        raise ValueError('missing canonical preview resource')
+    if not isinstance(receipt, dict) or receipt.get('schema') != 'paperboat.tunnel/v1' or receipt.get('kind') != 'tunnel' \
+            or not isinstance(receipt.get('lease'), dict):
+        raise ValueError('missing canonical temporary tunnel resource')
     identity = receipt.get('id')
     if not isinstance(identity, str) or not re.fullmatch(r'[A-Za-z0-9_-]{3,128}', identity):
-        raise ValueError('invalid preview identity')
+        raise ValueError('invalid temporary tunnel identity')
     if field == 'id':
         return identity
     if field == 'stopped':
-        if identity != expected_id or receipt.get('state') != 'stopped':
-            raise ValueError('exact preview was not stopped')
+        if identity != expected_id or receipt['lease'].get('state') != 'stopped':
+            raise ValueError('exact temporary tunnel was not stopped')
         return ''
-    if field != 'endpoint' or receipt.get('state') != 'ready':
-        raise ValueError('preview is not ready')
-    endpoint = receipt.get('endpoint')
+    if field != 'stable_endpoint' or receipt['lease'].get('state') != 'ready':
+        raise ValueError('temporary tunnel is not ready')
+    endpoint = receipt.get('stable_endpoint')
     if not isinstance(endpoint, str) or any(c.isspace() or ord(c) < 32 for c in endpoint):
-        raise ValueError('invalid preview endpoint')
+        raise ValueError('invalid temporary tunnel endpoint')
     url = urlsplit(endpoint)
     if url.scheme != 'https' or not url.hostname or url.username or url.password or url.query or url.fragment:
-        raise ValueError('invalid preview endpoint')
+        raise ValueError('invalid temporary tunnel endpoint')
     return endpoint
 
 
@@ -50,4 +51,4 @@ if __name__ == '__main__':
     try:
         print(receipt_value(json.load(sys.stdin), sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None))
     except (ValueError, TypeError, IndexError):
-        sys.exit('Preview receipt did not prove the requested operation')
+        sys.exit('Temporary tunnel receipt did not prove the requested operation')

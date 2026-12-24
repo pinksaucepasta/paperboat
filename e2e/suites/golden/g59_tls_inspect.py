@@ -1,4 +1,4 @@
-"""G-59: behind a TLS-inspecting proxy and firewall (tools/tls-inspect/), previews, tunnels, ssh and exec use the 443 HTTPS tunnel."""
+"""G-59: behind a TLS-inspecting proxy and firewall (tools/tls-inspect/), temporary tunnels, tunnels, ssh and exec use the 443 HTTPS tunnel."""
 import json
 import re
 import shlex
@@ -135,25 +135,25 @@ def ssh_trust_and_echo(t, client, target, marker, env=None):
     t.check(marker in out, f'pb ssh to {target.name} missing marker {marker}: {out[-400:]}')
 
 
-def preview_and_tunnel(t, rigged, env):
-    """A preview and a tunnel from the rigged host serve the local origin, then tear down. env is the proxy env
+def temporary_and_tunnel(t, rigged, env):
+    """A temporary tunnel and a tunnel from the rigged host serve the local origin, then tear down. env is the proxy env
     of the mode under test (None in pac mode: the system PAC must carry pb)."""
     body = f'PB_G59_WEB_{t.unique("web")}'
     port = rigged.serve_http(body)
-    preview = common.pb_json(t, rigged, 'preview', str(port), '--background', '--ttl', '30m', '--json',
+    temporary = common.pb_json(t, rigged, 'preview', str(port), '--background', '--ttl', '30m', '--json',
                              timeout=300, env=env)
-    preview_id = preview['id']
-    preview_url = preview['endpoint'].rstrip('/')
-    live_preview = [preview_id]
-    t.cleanup(lambda: live_preview and common.pb_json(t, rigged, 'preview', 'stop', live_preview[0], '--json',
-                                                      timeout=120, env=env), f'preview {preview_id}')
-    common.access_key(t, rigged, 'preview', preview_id, preview_url, env=env)
+    temporary_id = temporary['id']
+    temporary_url = temporary['stable_endpoint'].rstrip('/')
+    live_temporary = [temporary_id]
+    t.cleanup(lambda: live_temporary and common.pb_json(t, rigged, 'preview', 'stop', live_temporary[0], '--json',
+                                                      timeout=120, env=env), f'temporary tunnel {temporary_id}')
+    common.access_key(t, rigged, 'preview', temporary_id, temporary_url, env=env)
     if t.broken('origin-down'):
         rigged.stop_http(port)
-    t.wait_until(common.serves(preview_url + '/', body), SERVE_BOUND, f'{preview_url} to serve', interval=3)
-    common.pb_json(t, rigged, 'preview', 'stop', preview_id, '--json', timeout=120, env=env)
-    live_preview.clear()
-    t.wait_until(common.gone(preview_url + '/', body), STOP_BOUND, f'{preview_url} to stop', interval=3)
+    t.wait_until(common.serves(temporary_url + '/', body), SERVE_BOUND, f'{temporary_url} to serve', interval=3)
+    common.pb_json(t, rigged, 'preview', 'stop', temporary_id, '--json', timeout=120, env=env)
+    live_temporary.clear()
+    t.wait_until(common.gone(temporary_url + '/', body), STOP_BOUND, f'{temporary_url} to stop', interval=3)
 
     tun = common.pb_json(t, rigged, 'tunnel', 'create', t.unique('g59tun'), '--port', str(port), '--ttl',
                          '30m', '--wait', '--timeout', '120s', '--json', timeout=300, env=env)
@@ -169,7 +169,7 @@ def preview_and_tunnel(t, rigged, env):
     t.wait_until(common.gone(tun_url + '/', body), STOP_BOUND, f'{tun_url} to stop', interval=3)
 
 
-@golden('G-59', title='TLS-inspecting proxy rig: previews, tunnel, ssh and exec use the 443 HTTPS tunnel',
+@golden('G-59', title='TLS-inspecting proxy rig: temporary tunnels, tunnel, ssh and exec use the 443 HTTPS tunnel',
         platforms=P.HOSTS,
         asserts=['mitmproxy + OS proxy + firewall drop rig blocks direct HTTPS and UDP and intercepts TLS',
                  'pb installs and pairs behind the TLS-inspection rig',
@@ -180,7 +180,7 @@ def preview_and_tunnel(t, rigged, env):
                  'in pac mode pb works through the system PAC with no proxy env vars (macOS, Windows; Linux pac is env)',
                  'mitmproxy proxy.log shows CONNECT to <region>-<label>.<runtime_base_domain>:443 and none to :7272 or :7274'],
         timeout=1800, needs=['account', 'devices:2'],
-        breaks={'origin-down': 'the local origin is stopped before the public preview and tunnel are fetched',
+        breaks={'origin-down': 'the local origin is stopped before the public temporary and lasting tunnel are fetched',
                 'ca-untrusted': 'the mitmproxy CA is removed from the OS store before the trust step proves pb fails through the proxy'},
         proof_pending='not yet run with sabotage switch on a real rigged host')
 def run(t):
@@ -247,7 +247,7 @@ def run(t):
         rigged.pb('ping', outside.name, '--timeout', '60s', timeout=180, env=PROXY_ENV).ok()
 
     with t.step('pb preview and pb tunnel serve through the rig and tear down', independent=True):
-        preview_and_tunnel(t, rigged, PROXY_ENV)
+        temporary_and_tunnel(t, rigged, PROXY_ENV)
 
     with t.step('pac mode: pb works through the system PAC with no proxy env vars', independent=True):
         if t.platform == P.LINUX:
@@ -267,7 +267,7 @@ def run(t):
                             timeout=180).ok().stdout
             t.check(marker in out, f'pb exec (pac) missing marker {marker}: {out[-400:]}')
             ssh_trust_and_echo(t, rigged, outside, f'PB_G59_PACSSH_{t.unique("pacsh")}')
-            preview_and_tunnel(t, rigged, None)
+            temporary_and_tunnel(t, rigged, None)
 
     with t.step('mitmproxy proxy.log shows CONNECT to <region>-<label>.<runtime_base_domain>:443 and none to :7272 or :7274',
                 independent=True):

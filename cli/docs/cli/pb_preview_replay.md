@@ -15,15 +15,15 @@ It always goes to the same service.
 JSON output is supported with --json.
 
 ```
-pb preview replay <preview> <capture-id> [flags]
+pb preview replay <tunnel> <capture-id> [flags]
 ```
 
 ### Examples
 
 ```
-  pb preview replay preview_abc123 cap_456
-  pb preview replay preview_abc123 cap_456 --path '/hooks?try=2'
-  pb preview replay preview_abc123 cap_456 --idempotency-key order-42
+  pb preview replay tunnel_abc123 cap_456
+  pb preview replay tunnel_abc123 cap_456 --path '/hooks?try=2'
+  pb preview replay tunnel_abc123 cap_456 --idempotency-key order-42
 ```
 
 ### Options

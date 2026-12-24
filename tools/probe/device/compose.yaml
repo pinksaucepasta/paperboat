@@ -23,7 +23,7 @@ x-hardened: &hardened
   logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
 
 services:
-  # The access canary and status probe: canary.py every 2 minutes (the user-path steps between the two canary machines, one preview and one
+  # The access canary and status probe: canary.py every 2 minutes (the user-path steps between the two canary machines, one temporary and one
   # WebSocket hold through every edge's own address, alerts) and status_run.py every minute (every region's checks plus the newest run's
   # steps, posted to the status Worker as the vantage `device`).
   canary:

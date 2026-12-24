@@ -5,21 +5,21 @@ Attach or detach an explicitly selected personal resource
 ### Synopsis
 
 Attach one of your personal tunnels to the team so team grants can refer to it,
-or detach it with --active=false. Only tunnels can be attached; a temporary one is a "preview".
+or detach it with --active=false. Only tunnels can be attached.
 The change applies to the team as it is now. A script that must not act on a team it has not
 seen can pass --generation with the number from pb team get: any other generation is refused.
 
 JSON output is supported with --json.
 
 ```
-pb team attach <team> <preview|tunnel> <resource> [flags]
+pb team attach <team> tunnel <resource> [flags]
 ```
 
 ### Examples
 
 ```
-  pb team attach acme preview blog
-  pb team attach acme preview blog --active=false
+  pb team attach acme tunnel blog
+  pb team attach acme tunnel blog --active=false
 ```
 
 ### Options

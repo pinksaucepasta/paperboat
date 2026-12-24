@@ -174,7 +174,7 @@ func TestPreviewConsoleControlsAndErrors(t *testing.T) {
 	}
 	next, _ = model.Update(tea.KeyPressMsg{Text: string('t')})
 	tunnel := next.(previewConsoleModel)
-	if tunnel.prompt != "tunnel" || tunnel.input.Value() != "preview" || !strings.Contains(tunnel.View().Content, "Keeps this link") {
+	if tunnel.prompt != "tunnel" || tunnel.input.Value() != "tunnel" || !strings.Contains(tunnel.View().Content, "Keeps this link") {
 		t.Fatal("making it permanent did not offer the address's name or say the link stays")
 	}
 	model.domains = []string{"app.example.com"} // custom domains stay with the link
