@@ -136,6 +136,18 @@ lost sample. A reachable transport does not mean the service on the machine is r
   pb ping studio
   pb ping studio --count 10 --timeout 5s
   pb ping studio --json`},
+	"pb whois": {
+		Long: `Show who is connecting to an app on this machine over private access. Give the address your app
+sees the connection come from, such as 127.0.0.1:52144, while the connection is open. The answer
+is the person's email, name and user ID, or the name of the API token or recipe that connects.
+
+It answers for the account Paperboat runs as on this machine and for root, and only for
+connections that are open now. Use --udp for a UDP app. An HTTP app does not need this command:
+it gets the same facts in the Paperboat-User-* headers of every request.`,
+		Example: `
+  pb whois 127.0.0.1:52144
+  pb whois 127.0.0.1:52144 --json
+  pb whois 127.0.0.1:52144 --udp`},
 	"pb resolve": {Example: `
   pb resolve studio
   pb resolve studio --json`},

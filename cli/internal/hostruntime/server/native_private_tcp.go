@@ -4,16 +4,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"io"
 	"net"
-	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/admission"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
@@ -111,16 +109,25 @@ func ServeNativePrivateTCP(ctx context.Context, header streamauth.Header, client
 	if dial == nil || header.Consumer != "private_tcp" {
 		return ErrNativePrivateBinding
 	}
-	return serveNativePrivate(ctx, header, client, "tcp", current, func(ctx context.Context, lease *admission.Lease, binding nativeprivate.Binding) (func() error, error) {
-		origin, err := dial(ctx, "tcp", binding.TargetAddress)
+	return serveNativePrivate(ctx, header, client, "tcp", current, func(ctx context.Context, _ *admission.Lease, binding nativeprivate.Binding) (func() error, error) {
+		// Only an app of this machine learns who connects: a LAN or exit target is somebody else's.
+		app, who := binding.ResourceKind == "machine_service", appidentity.Visitor{}
+		if app {
+			who = appidentity.FromClaims(header.Credential) // verified when the stream was admitted
+		}
+		open := func(dialCtx context.Context) (net.Conn, error) {
+			return appidentity.Dial(ctx, "tcp", who, func() (net.Conn, error) { return dial(dialCtx, "tcp", binding.TargetAddress) })
+		}
+		origin, err := open(ctx)
 		if err != nil {
 			return nil, err
 		}
-		stopOrigin := lease.Bind(origin)
 		return func() error {
 			defer origin.Close()
-			defer stopOrigin()
-			return bridgeNativePrivateTCP(client, origin)
+			if app {
+				return appidentity.Serve(ctx, client, origin, open, who)
+			}
+			return appidentity.Join(client, origin)
 		}, nil
 	})
 }
@@ -187,30 +194,4 @@ func serveNativePrivate(ctx context.Context, header streamauth.Header, client ne
 		return errors.Join(classifyNativePrivateFailure("stream_open", "native_private_failed", err), serve())
 	}
 	return classifyNativePrivateFailure("delivery", "native_private_failed", serve())
-}
-
-func bridgeNativePrivateTCP(left, right net.Conn) error {
-	results := make(chan error, 2)
-	var once sync.Once
-	closeBoth := func() { once.Do(func() { _ = left.Close(); _ = right.Close() }) }
-	copyOne := func(destination, source net.Conn) {
-		defer safego.Report()
-		_, err := io.Copy(destination, source)
-		if err == nil {
-			if closer, ok := destination.(interface{ CloseWrite() error }); ok {
-				err = closer.CloseWrite()
-			} else {
-				closeBoth()
-			}
-		}
-		// Record the primary failure before closing the other direction can
-		// produce a secondary closed-connection error.
-		results <- err
-		if err != nil {
-			closeBoth()
-		}
-	}
-	go copyOne(left, right)
-	go copyOne(right, left)
-	return errors.Join(<-results, <-results)
 }

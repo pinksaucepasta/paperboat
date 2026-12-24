@@ -13,7 +13,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	shared "github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
@@ -71,7 +70,18 @@ func TestEveryServerFollowsTheSwitch(t *testing.T) {
 				_ = s.ListenFor(ctx, 10*time.Second)
 			}
 		}()
-		go servernodes.Run(ctx, store, servernodes.Node{ID: id, Region: "mumbai", Version: "test", Commit: "test", StartedAt: time.Now(), Maintenance: s.Mark, MaintenanceChanged: s.Changed}, func(error) {}, func() {})
+		// The row server/ee keeps for each of several servers, with what this one says about maintenance.
+		go func() {
+			for ctx.Err() == nil {
+				changed := s.Changed()
+				_, _ = store.Pool().Exec(ctx, `INSERT INTO paperboat.control_server_nodes(id,region,state,version,commit,started_at,maintenance,last_seen_at)
+ VALUES($1,'mumbai','active','test','test',now(),$2,now()) ON CONFLICT (id) DO UPDATE SET maintenance=excluded.maintenance,last_seen_at=now()`, id, s.Mark())
+				select {
+				case <-ctx.Done():
+				case <-changed:
+				}
+			}
+		}()
 	}
 	t.Cleanup(func() {
 		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM paperboat.control_server_nodes WHERE id LIKE 'maintenance-%'`)
@@ -221,6 +231,17 @@ func TestTheFileWorksWithoutTheDatabase(t *testing.T) {
 	}
 	if err = s.Refresh(ctx); err != nil || !on(s) {
 		t.Fatalf("with a broken file: on %t, %v", on(s), err)
+	}
+}
+
+// The file is put back before the database heard of its end: that end is not stored as one.
+func TestAFilePutBackHasNotEnded(t *testing.T) {
+	s := New(nil, "", quiet)
+	for _, file := range []*File{{}, nil, {}} {
+		s.apply(nil, file, true)
+	}
+	if s.fileEnded || !on(s) {
+		t.Fatalf("ended %t, on %t", s.fileEnded, on(s))
 	}
 }
 

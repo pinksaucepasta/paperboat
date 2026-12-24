@@ -1,11 +1,12 @@
 // Package settings holds the configuration only server/ee reads: the WorkOS and Stripe credentials, addresses and
-// switches. They are part of the server's one configuration file and environment (config.Extension).
+// switches, and the names of several server regions. They are part of the server's one configuration file and environment (config.Extension).
 package settings
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -16,6 +17,13 @@ import (
 
 // Settings are written under the same names as the core's sections.
 type Settings struct {
+	// RegionalDomain names each server region's API origin, https://<region>.<regional_domain>; empty publishes no
+	// control regions. RegionalDNSZoneID is the Cloudflare zone holding those names; empty publishes no records.
+	// RegionalHTTPSAddress is where a regional server serves its name (empty: :443).
+	RegionalDomain       string `json:"regional_domain"`
+	RegionalDNSZoneID    string `json:"regional_dns_zone_id"`
+	RegionalHTTPSAddress string `json:"regional_https_address"`
+
 	Billing   Billing   `json:"billing"`
 	Business  Business  `json:"business"`
 	Providers Providers `json:"providers"`
@@ -80,6 +88,9 @@ func (s *Settings) Load(file []byte, env config.Env) error {
 		}
 		s.Business.StripeTax = on
 	}
+	setString("PAPERBOAT_REGIONAL_DOMAIN", &s.RegionalDomain)
+	setString("PAPERBOAT_REGIONAL_DNS_ZONE_ID", &s.RegionalDNSZoneID)
+	setString("PAPERBOAT_REGIONAL_HTTPS_ADDRESS", &s.RegionalHTTPSAddress)
 	setString("PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID", &s.Billing.PersonalPortalConfigurationID)
 	setString("PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID", &s.Billing.TeamPortalConfigurationID)
 	if err := setSecret("PAPERBOAT_WORKOS_API_KEY", &s.Secrets.WorkOSAPIKey); err != nil {
@@ -99,6 +110,9 @@ func (s *Settings) Load(file []byte, env config.Env) error {
 
 func (s *Settings) Validate(c config.Config) error {
 	var errs []error
+	if d := s.RegionalDomain; d != "" && (!config.ValidBaseDomain(d) || net.ParseIP(d) != nil) {
+		errs = append(errs, errors.New("regional_domain must be a domain name"))
+	}
 	if s.Business.WorkOSEventPoll < time.Second {
 		errs = append(errs, errors.New("business WorkOS event poll must be at least one second"))
 	}

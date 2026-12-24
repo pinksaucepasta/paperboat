@@ -137,8 +137,8 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 		return wire.IngressDecision{}, failed(ctx, a, "usage", err)
 	}
 	if s.Visitor != nil && a.AccessMode != "public" && a.AccountID != "" && !a.AccessKey {
-		var email string
-		if err := s.DB.Pool().QueryRow(ctx, `SELECT primary_email FROM users WHERE id=$1`, a.AccountID).Scan(&email); err != nil && err != pgx.ErrNoRows {
+		var email, name string
+		if err := s.DB.Pool().QueryRow(ctx, `SELECT primary_email, display_name FROM users WHERE id=$1`, a.AccountID).Scan(&email, &name); err != nil && err != pgx.ErrNoRows {
 			return wire.IngressDecision{}, err
 		}
 		now := time.Now().UTC()
@@ -146,7 +146,7 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 		if a.SessionExpiresAt.After(now) && a.SessionExpiresAt.Before(expires) {
 			expires = a.SessionExpiresAt
 		}
-		if d.VisitorAssertion, err = s.Visitor.SignVisitorAssertion(s.Issuer, a.Hostname, a.AccountID, email, a.TeamID, now, expires); err != nil {
+		if d.VisitorAssertion, err = s.Visitor.SignVisitorAssertion(s.Issuer, a.Hostname, a.AccountID, email, name, a.TeamID, now, expires); err != nil {
 			return wire.IngressDecision{}, err
 		}
 	}

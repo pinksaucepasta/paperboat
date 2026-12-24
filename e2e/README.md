@@ -512,7 +512,7 @@ cookie: `valid()` then fails and the next cell makes a fresh state (about 2 minu
 
 The row's own steps (init, apply, one two-sided conflict, resolve, in sync) run first on the cell's machine. Then two existing
 checks run unchanged: `tools/device-smoke/console_github.mjs` on the browser runner with the account's signed-in state (GitHub
-shows not connected, Connect GitHub starts an authorization with a fresh state, GitHub accepts the app and its redirect, a forged
+shows not connected, Connect account starts an authorization with a fresh state, GitHub accepts the app and its redirect, a forged
 `/github/connect` link and a forged `/github/callback` code are refused, nothing connects), one step per PASS/FAIL line; and
 `tools/device-smoke/config_sync_lifecycle.py` on the machine, one step per F11-01..04 check (the smoke's own receipt says PASS
 for each). The lifecycle runs last: it unassigns the machine and deletes the repositories it connected. Its team default check

@@ -51,9 +51,15 @@ func (f *sharedFixture) add(id, ip string) string {
 		f.t.Fatal(err)
 	}
 	server := f.one(`SELECT server_id FROM paperboat.selfhost_servers WHERE scope_id=$1 AND slug=$2`, f.bob, id)
+	f.serves(server, ip)
+	return server
+}
+
+// serves makes the nodes of server healthy.
+func (f *sharedFixture) serves(server, ip string) {
+	f.t.Helper()
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=now()+interval '10 minutes',registry_expires_at=now()+interval '1 hour',public_ingress_ipv4=$2::inet,public_ingress_verified_at=now()
  WHERE id IN (SELECT node_id FROM paperboat.selfhost_installations WHERE server_id=$1)`, server, ip)
-	return server
 }
 
 func (f *sharedFixture) one(query string, args ...any) (out string) {
@@ -503,6 +509,7 @@ func TestSharingNeverPutsOneNumberOnANodeTwice(t *testing.T) {
 	if err := f.join(newServer(t, "eu"), token); err != nil {
 		t.Fatal(err)
 	}
+	f.serves(f.one(`SELECT server_id FROM paperboat.selfhost_servers WHERE scope_id=$1`, f.lisa), "93.184.216.36")
 	f.owner = bob
 	f.useOwnRegion(f.lisa)
 	if err := f.tunnel(f.lisa, "lisas", 21001); err != nil {
@@ -516,10 +523,7 @@ func TestSharingNeverPutsOneNumberOnANodeTwice(t *testing.T) {
 	if f.mayUse(f.lisa, "tunnel") {
 		t.Fatal("a refused account uses the node")
 	}
-	route := func(state string, number int) {
-		f.exec(`UPDATE paperboat.tunnel_routes SET desired_state=$1 WHERE public_tcp_port=$2 AND tunnel_id IN (SELECT id FROM paperboat.tunnels WHERE account_id=$3)`, state, number, f.lisa)
-	}
-	route("deleted", 21001)
+	f.exec(`UPDATE paperboat.tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE public_tcp_port=21001 AND tunnel_id IN (SELECT id FROM paperboat.tunnels WHERE account_id=$1)`, f.lisa)
 	if err := f.tunnel(f.lisa, "lisas-new", 21002); err != nil {
 		t.Fatal(err)
 	}

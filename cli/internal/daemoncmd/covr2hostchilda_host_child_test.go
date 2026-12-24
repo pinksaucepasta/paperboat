@@ -3,12 +3,14 @@ package daemoncmd
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
@@ -29,6 +31,10 @@ func (f *covR2HostChildAFakeWork) OpenSSHStreams(context.Context) (int, error) {
 
 func (f *covR2HostChildAFakeWork) HandleUpdateGate(context.Context, hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error) {
 	return hostdproto.UpdateGateResponse{}, nil
+}
+
+func (f *covR2HostChildAFakeWork) Whois(context.Context, string, netip.AddrPort) (appidentity.Visitor, error) {
+	return appidentity.Visitor{}, nil
 }
 
 func (f *covR2HostChildAFakeWork) FileTransfers(context.Context) (int, error) {
