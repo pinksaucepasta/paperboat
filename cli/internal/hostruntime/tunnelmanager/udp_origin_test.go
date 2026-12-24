@@ -2,7 +2,6 @@ package tunnelmanager
 
 import (
 	"bytes"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"

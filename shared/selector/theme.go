@@ -14,7 +14,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
+	"github.com/pinksaucepasta/paperboat/shared/tuilook"
 )
 
 // styleSet is built for each model from its context. Keeping the styles on the
@@ -49,7 +49,7 @@ var (
 func noColor() bool { return os.Getenv("NO_COLOR") != "" }
 
 func stylesForContext(ctx context.Context) styleSet {
-	tui := preferences.FromContext(ctx).TUI
+	tui := tuilook.FromContext(ctx)
 	key := styleKey{theme: tui.Theme, accent: tui.Accent, known: backgroundKnown.Load(), light: lightBackground.Load(), noColor: noColor()}
 	if cached, ok := styleCache.Load(key); ok {
 		return cached.(styleSet)
@@ -59,13 +59,12 @@ func stylesForContext(ctx context.Context) styleSet {
 	return styles
 }
 
-func buildStyles(tui preferences.TUI, mono bool) styleSet {
+func buildStyles(tui tuilook.Look, mono bool) styleSet {
 	styleBuilds.Add(1)
-	doc := preferences.Document{TUI: tui}
 	if mono {
-		doc.TUI.Theme = "mono"
+		tui.Theme = "mono"
 	}
-	accent := accentColor(doc.TUI)
+	accent := accentColor(tui)
 	accentStyle := lipgloss.NewStyle()
 	if accent != nil {
 		accentStyle = accentStyle.Foreground(accent)
@@ -85,14 +84,14 @@ func buildStyles(tui preferences.TUI, mono bool) styleSet {
 		filter:         lipgloss.NewStyle().Padding(0, 1),
 		error:          lipgloss.NewStyle(),
 	}
-	if doc.TUI.Theme != "terminal" && doc.TUI.Theme != "mono" {
+	if tui.Theme != "terminal" && tui.Theme != "mono" {
 		background, foreground := "236", "15"
-		if doc.TUI.Theme == "light" {
+		if tui.Theme == "light" {
 			background, foreground = "254", "0"
 		}
 		styles.filter = styles.filter.Background(lipgloss.Color(background)).Foreground(lipgloss.Color(foreground))
 	}
-	if doc.TUI.Theme != "mono" {
+	if tui.Theme != "mono" {
 		styles.error = styles.error.Foreground(lipgloss.Color("1"))
 	}
 	return styles
@@ -139,7 +138,7 @@ func brandColor() color.Color {
 	return lipgloss.LightDark(!lightBackground.Load())(lipgloss.Color("#1447E6"), lipgloss.Color("#6F8CFF"))
 }
 
-func accentColor(tui preferences.TUI) color.Color {
+func accentColor(tui tuilook.Look) color.Color {
 	if tui.Theme == "mono" {
 		return nil
 	}
@@ -174,7 +173,7 @@ func ErrorStyle(ctx context.Context) lipgloss.Style { return stylesForContext(ct
 
 // Compact reports whether the shared TUI hides optional descriptions.
 func Compact(ctx context.Context) bool {
-	return preferences.FromContext(ctx).TUI.Density == "compact"
+	return tuilook.FromContext(ctx).Density == "compact"
 }
 
 func isCompact(ctx context.Context) bool { return Compact(ctx) }
@@ -204,8 +203,7 @@ func actionKeys(ctx context.Context, action string) []string {
 	default:
 		defaults = nil
 	}
-	doc := preferences.FromContext(ctx)
-	if configured := doc.TUI.Keys[action]; configured != "" && !slices.Contains(defaults, configured) {
+	if configured := tuilook.FromContext(ctx).Keys[action]; configured != "" && !slices.Contains(defaults, configured) {
 		defaults = append(defaults, configured)
 	}
 	return defaults

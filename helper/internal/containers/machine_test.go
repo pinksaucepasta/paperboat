@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,5 +78,21 @@ func TestAMachineJoinsWithOneKeyAndSignsWithIt(t *testing.T) {
 	}
 	if _, err := LoadMachine(dir); err == nil || errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a damaged identity: %v", err)
+	}
+}
+
+// Codes and signed requests go to an https:// host and nowhere else.
+func TestOnlyAnHTTPSHostIsAServer(t *testing.T) {
+	for _, bad := range []string{"", "http://api.example.test", "https://", "https://:443", "https://user@api.example.test", "https://api.example.test/path", "https://api.example.test?x=1", "https://api.example.test?", "https://api.example.test#x", "api.example.test"} {
+		if _, err := CodeParts(t.Context(), bad, "", MainCodePrefix+"code"); err == nil || !strings.Contains(err.Error(), "must look like") {
+			t.Errorf("a code was sent to %q: %v", bad, err)
+		}
+		dir := t.TempDir()
+		if _, err := JoinInstallation(t.Context(), dir, Machine{ServerURL: bad}, MainCodePrefix+"code", "a", "203.0.113.7", "1"); err == nil || !strings.Contains(err.Error(), "must look like") {
+			t.Errorf("joined at %q: %v", bad, err)
+		}
+	}
+	if got, err := serverAddress("https://api.example.test:8443/"); err != nil || got != "https://api.example.test:8443" {
+		t.Errorf("%q %v", got, err)
 	}
 }

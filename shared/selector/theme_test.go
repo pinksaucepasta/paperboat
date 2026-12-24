@@ -13,23 +13,17 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
+	"github.com/pinksaucepasta/paperboat/shared/tuilook"
 )
 
 func TestThemeAndKeysStayIsolatedPerContext(t *testing.T) {
 	t.Setenv("LC_ALL", "en_US.UTF-8") // arrow labels need a UTF-8 locale
-	dark := preferences.WithContext(context.Background(), preferences.Document{
-		Version: 1,
-		TUI: preferences.TUI{
-			Theme:  "dark",
-			Accent: "#123456",
-			Keys:   map[string]string{"up": "ctrl+u", "select": "ctrl+j", "back": "alt+left"},
-		},
+	dark := tuilook.WithContext(context.Background(), tuilook.Look{
+		Theme:  "dark",
+		Accent: "#123456",
+		Keys:   map[string]string{"up": "ctrl+u", "select": "ctrl+j", "back": "alt+left"},
 	})
-	mono := preferences.WithContext(context.Background(), preferences.Document{
-		Version: 1,
-		TUI:     preferences.TUI{Theme: "mono", Keys: map[string]string{"down": "ctrl+d"}},
-	})
+	mono := tuilook.WithContext(context.Background(), tuilook.Look{Theme: "mono", Keys: map[string]string{"down": "ctrl+d"}})
 
 	if got := Binding(dark, "up", "").Help().Key; got != "↑/Ctrl+K/Ctrl+U" {
 		t.Fatalf("dark up key=%q", got)
@@ -58,7 +52,7 @@ func TestThemeAndKeysStayIsolatedPerContext(t *testing.T) {
 }
 
 func TestChooserCompactDensityUsesOneRowAndHidesDescription(t *testing.T) {
-	ctx := preferences.WithContext(context.Background(), preferences.Document{Version: 1, TUI: preferences.TUI{Density: "compact"}})
+	ctx := tuilook.WithContext(context.Background(), tuilook.Look{Density: "compact"})
 	model := chooserModel{
 		options: Options{Context: ctx, Title: "Machines"},
 		choices: NewModel([]Item{{ID: "one", Title: "One", Description: "hidden detail"}, {ID: "two", Title: "Two"}}, 2),
@@ -78,7 +72,7 @@ func TestChooserCompactDensityUsesOneRowAndHidesDescription(t *testing.T) {
 }
 
 func TestChooserResizeUsesDensityForMouseRows(t *testing.T) {
-	ctx := preferences.WithContext(context.Background(), preferences.Document{Version: 1, TUI: preferences.TUI{Density: "compact"}})
+	ctx := tuilook.WithContext(context.Background(), tuilook.Look{Density: "compact"})
 	model := chooserModel{
 		options: Options{Context: ctx, Title: "Machines", Subtitle: "Choose"},
 		choices: NewModel([]Item{{ID: "one"}, {ID: "two"}, {ID: "three"}}, 8),
@@ -100,7 +94,7 @@ func containsPlain(value, want string) bool {
 }
 
 func TestNoColorEnvironmentStripsEveryThemeColor(t *testing.T) {
-	ctx := preferences.WithContext(context.Background(), preferences.Document{Version: 1, TUI: preferences.TUI{Theme: "dark", Accent: "#123456"}})
+	ctx := tuilook.WithContext(context.Background(), tuilook.Look{Theme: "dark", Accent: "#123456"})
 	if _, ok := TitleStyle(ctx).GetForeground().(lipgloss.NoColor); ok {
 		t.Fatal("test needs a coloured baseline")
 	}
@@ -124,7 +118,7 @@ func TestNoColorEnvironmentStripsEveryThemeColor(t *testing.T) {
 }
 
 func TestStylesAreBuiltOncePerThemeNotPerFrame(t *testing.T) {
-	ctx := preferences.WithContext(context.Background(), preferences.Document{Version: 1, TUI: preferences.TUI{Theme: "light", Accent: "#0a0b0c"}})
+	ctx := tuilook.WithContext(context.Background(), tuilook.Look{Theme: "light", Accent: "#0a0b0c"})
 	stylesForContext(ctx)
 	before := styleBuilds.Load()
 	for range 100 {
@@ -172,29 +166,29 @@ func TestBackgroundIsQueriedOncePerSession(t *testing.T) {
 func TestFirstPaintHasNoAccentUntilBackgroundIsKnown(t *testing.T) {
 	resetBackground(t)
 	// An unset theme uses the adaptive brand accent (explicit themes pin their own).
-	if got := accentColor(preferences.TUI{}); got != nil {
+	if got := accentColor(tuilook.Look{}); got != nil {
 		t.Fatalf("accent painted before the background is known: %#v", got)
 	}
 	if !ObserveBackground(tea.BackgroundColorMsg{Color: color.White}) {
 		t.Fatal("the first answer must report a change so the model restyles")
 	}
-	light := accentColor(preferences.TUI{})
+	light := accentColor(tuilook.Look{})
 	ObserveBackground(tea.BackgroundColorMsg{Color: color.Black})
-	if dark := accentColor(preferences.TUI{}); light == nil || dark == nil || reflect.DeepEqual(light, dark) {
+	if dark := accentColor(tuilook.Look{}); light == nil || dark == nil || reflect.DeepEqual(light, dark) {
 		t.Fatalf("light and dark accents = %#v / %#v", light, dark)
 	}
 }
 
 func TestFooterIsDrawnFromTheBindingsThatHandleKeys(t *testing.T) {
 	t.Setenv("LC_ALL", "en_US.UTF-8") // arrow labels need a UTF-8 locale
-	ctx := preferences.WithContext(context.Background(), preferences.Document{Version: 1, TUI: preferences.TUI{Keys: map[string]string{"select": "ctrl+j", "back": "alt+left"}}})
+	ctx := tuilook.WithContext(context.Background(), tuilook.Look{Keys: map[string]string{"select": "ctrl+j", "back": "alt+left"}})
 	footer := Footer(0, Move(ctx, "move"), Binding(ctx, "select", "select"), Binding(ctx, "back", "back"), Leave(ctx, "cancel"))
 	for _, want := range []string{"↑/↓ move", "Enter/Ctrl+J select", "Esc/Alt+← back", "Esc/Alt+←/Ctrl+C cancel"} {
 		if !strings.Contains(footer, want) {
 			t.Errorf("footer %q lacks %q", footer, want)
 		}
 	}
-	custom := preferences.WithContext(context.Background(), preferences.Document{Version: 1, TUI: preferences.TUI{Keys: map[string]string{"up": "ctrl+u"}}})
+	custom := tuilook.WithContext(context.Background(), tuilook.Look{Keys: map[string]string{"up": "ctrl+u"}})
 	if got := Move(custom, "move"); got.Help().Key != "↑/↓/Ctrl+U" || !key.Matches(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl}, got) {
 		t.Errorf("move label %q must name the added key and still match the built-in aliases", got.Help().Key)
 	}

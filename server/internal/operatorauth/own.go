@@ -30,11 +30,17 @@ func (s *Service) confirmed(ctx context.Context, token, csrf, code string, prove
 		if p.pending || !p.enrolled {
 			return ErrMFAState
 		}
-		ok, err := p.kind.SpendTOTP(ctx, tx, s.SecretKey, p.holder, code, s.clock(), true)
+		// A wrong password leaves the code unspent, so the next try need not wait for a new one.
+		ok := proven
+		if proven {
+			ok, err = p.kind.SpendTOTP(ctx, tx, s.SecretKey, p.holder, code, s.clock(), true)
+		} else {
+			err = p.kind.RefuseLocked(ctx, tx, p.holder)
+		}
 		if err != nil {
 			return err
 		}
-		if !ok || !proven {
+		if !ok {
 			invalid = true
 			return s.fail(ctx, tx, p, failed)
 		}
