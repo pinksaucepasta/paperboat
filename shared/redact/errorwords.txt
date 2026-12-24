@@ -1228,6 +1228,7 @@ client
 client-credential-reference
 client-session
 client_address
+client_address_key
 client_certificate_required
 client_closed_request
 client_configuration_unavailable

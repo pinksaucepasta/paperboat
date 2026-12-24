@@ -106,6 +106,9 @@ func (w *CertificateWorker) Reconcile(ctx context.Context, limit int) (int, erro
 		result, ensureErr := w.coordinator.Ensure(ctx, domain)
 		finishStage(ensureErr)
 		if ensureErr != nil {
+			if attemptCutOff(ctx, ensureErr) {
+				return changed, ensureErr
+			}
 			failureCode := certificateFailureCode(ensureErr)
 			if failureCode == "" {
 				failureCode = "certificate_issuance_failed"
@@ -453,6 +456,12 @@ func certificateRetryAt(now time.Time, failures int32, err error) time.Time {
 		}
 	}
 	return now.Add(delay)
+}
+
+// attemptCutOff: our own database went away or this server is stopping. That says nothing about the certificate, so
+// it is no failed attempt with a retry delay: the next pass does it again.
+func attemptCutOff(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, db.ErrConnectionLost)
 }
 
 func expectedCertificateDeferral(err error) (expected bool) {

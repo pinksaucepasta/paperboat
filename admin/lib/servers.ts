@@ -4,7 +4,7 @@ import { updateSteps, updating } from "@/lib/selfhost"
 export type Node = Schemas["OperatorNode"]
 export type SelfhostServer = Schemas["SelfhostServer"]
 
-/** A row of a region: a node added with its install line, or nodes of no such server, one row per address. */
+/** A row of a region: a node added with its install command, or nodes of no such server, one row per address. */
 export type Server = { key: string; host: string; name: string; city?: string; nodes: Node[]; server?: SelfhostServer }
 
 /** A server's two jobs are two nodes, named by its `node_ids`; what is left shares an address. */

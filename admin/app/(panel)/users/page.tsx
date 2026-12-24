@@ -66,12 +66,12 @@ export default function UsersPage() {
                 <Name
                   href={userHref(a.id)}
                   title={a.display_name || a.primary_email || "Deleted user"}
-                  below={a.display_name ? a.primary_email : undefined}
                   wrong={a.status === "suspended" ? "down" : undefined}
-                  mark={a.status === "suspended" && <span className="trim-cap text-xs text-destructive">Banned</span>}
+                  mark={a.status === "suspended" && <span className="trim-cap text-xs text-destructive max-sm:hidden">Banned</span>}
                 />
               ),
             },
+            { header: "Email", className: "hidden w-64 md:table-cell", cell: (a) => a.primary_email },
             ...(sells ? [{ header: "Plan", className: "hidden w-36 sm:table-cell", cell: (a: Schemas["OperatorAccount"]) => (paymentFailed(a.billing_state) ? <span className="text-destructive">Payment failed</span> : planName(a.plan)) }] : []),
             { header: "Machines", className: "hidden w-28 md:table-cell", cell: (a) => a.machines },
             { header: "Last seen", className: "w-36", cell: (a) => <Time iso={a.last_seen_at} relative /> },

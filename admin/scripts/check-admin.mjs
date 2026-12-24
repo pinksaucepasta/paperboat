@@ -220,7 +220,7 @@ try {
       expect((await main().getByText(/Oldest|Roll out|Who runs what/).count()) === 0, "release controls")
       for (const path of ["/errors", "/analytics"]) {
         await open(path)
-        await has("This server does not have this")
+        await has("Not available on this server")
         await main().getByRole("button", { name: "Go to Overview" }).or(main().getByRole("link", { name: "Go to Overview" })).waitFor()
       }
       await shot("not-on-this-server")
@@ -376,10 +376,10 @@ try {
     await dialog().getByLabel("Name").fill("Oslo")
     await dialog().getByLabel("ID", { exact: true }).fill("osl-1")
     await shot("add-1-form")
-    await dialog().getByRole("button", { name: "Get the install line" }).click()
-    await dialog().getByRole("heading", { name: "Run this on Oslo" }).waitFor()
+    await dialog().getByRole("button", { name: "Get install command" }).click()
+    await dialog().getByRole("heading", { name: "Run this command on Oslo" }).waitFor()
     expect(sentLast().path === "/v1/admin/selfhost/joins" && sentLast().target === "eu" && JSON.stringify(sentLast().body) === JSON.stringify({ region: "eu", id: "osl-1", name: "Oslo" }), JSON.stringify(sentLast()))
-    expect((await dialog().locator("code").count()) === 1, "not one line")
+    expect((await dialog().locator("code").count()) === 1, "not one command")
     await dialog().getByText("Waiting for the node").waitFor()
     await shot("add-2-line")
     w.join = { ...w.join, failure: "TCP 7272 on 203.0.113.7 does not answer. Open it in the node’s firewall and at your cloud provider.", ports: { rules: joinRules(["tcp 7272"]), checked_at: new Date().toISOString(), checking: false } }
@@ -515,7 +515,7 @@ try {
   })
   await step("releases: raise the oldest allowed version", async () => {
     await open("/releases")
-    await inMenu("Nodes for tunnels", "Change")
+    await inMenu("Edge", "Change")
     const [w] = await confirm("Save", { reason: REASON, fields: { Version: "2026.12.11.2" } })
     expect(w.body.minimum_version === "2026.12.11.2", JSON.stringify(w))
   })
@@ -718,6 +718,26 @@ try {
   })
   // ---- a server someone runs themselves
   p = await signedIn("admin-selfhost")
+  await step("on a phone the two picked times stack and the stopped update's two buttons share a row", async () => {
+    try {
+      for (const width of [390, 360]) {
+        await p.setViewportSize({ width, height: 800 })
+        const still = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+        await open("/audit?when=custom")
+        const [from, to] = [await p.getByLabel("From", { exact: true }).boundingBox(), await p.getByLabel("To", { exact: true }).boundingBox()]
+        expect(to.y > from.y && from.width === to.width && from.x + from.width <= width && (await still()), JSON.stringify({ width, from, to }))
+        await shot(`audit-pick-${width}`)
+        await open("/releases")
+        for (const label of ["Running version", "New version", "Released"]) await main().locator("dt").getByText(label, { exact: true }).waitFor()
+        const named = (name) => main().getByRole("button", { name }).boundingBox()
+        const [on, again] = [await named("Continue with the others"), await named("Try again")]
+        expect(on.y === again.y && Math.abs(on.width - again.width) < 1 && (await still()), JSON.stringify({ width, on, again }))
+        await shot(`update-stopped-${width}`)
+      }
+    } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
   await step("a machine says whether backups are on and which folder to copy; what pbh does not run is looked after by others", async () => {
     const list = selfhostReads["/v1/admin/main-servers"]
     const before = structuredClone(list)

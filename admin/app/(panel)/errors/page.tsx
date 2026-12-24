@@ -62,7 +62,8 @@ function TrackerIssues() {
       rowKey={(i: Issue) => `${i.project}/${i.id}`}
       empty="No errors."
       columns={[
-        { header: "Issue", cell: (i) => <Name onOpen={() => void window.open(i.url, "_blank", "noopener")} title={i.short_id || i.id} below={i.project} /> },
+        { header: "Issue", cell: (i) => <Name onOpen={() => void window.open(i.url, "_blank", "noopener")} title={i.short_id || i.id} /> },
+        { header: "Project", className: "hidden w-40 md:table-cell", cell: (i) => i.project },
         { header: "Level", className: "hidden w-28 md:table-cell", cell: (i) => word(i.level) || "Unknown" },
         { header: "State", className: "hidden w-32 sm:table-cell", cell: (i) => word(i.status) },
         { header: "Times", className: "w-20 sm:w-24", cell: (i) => formatCount(i.count) },

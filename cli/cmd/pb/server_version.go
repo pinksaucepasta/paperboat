@@ -181,8 +181,8 @@ func waitConfirmed(ctx context.Context, version string, started time.Time) error
 	return pollUpdate(ctx, version, func(ctx context.Context) (bool, error) { return updateEnded(ctx, version, started) })
 }
 
-// waitStarted waits until version answers with its host child ready: everything works again, and the service now only
-// watches it. confirmed says the service is already past that too.
+// waitStarted waits until version answers with its host child ready: the service now only watches it (private access
+// may still be coming back). confirmed says the service is already past that too.
 func waitStarted(ctx context.Context, version string, started time.Time) (confirmed bool, err error) {
 	err = pollUpdate(ctx, version, func(ctx context.Context) (bool, error) {
 		if ended, err := updateEnded(ctx, version, started); ended {
@@ -248,7 +248,7 @@ func (e updateRolledBack) FailedStep() string { return e.reason }
 func watchNewVersion(command *cobra.Command, outcome updateOutcome) (left bool, err error) {
 	ctx, stop := signal.NotifyContext(command.Context(), syscall.SIGHUP) // Ctrl+C already cancels command.Context()
 	defer stop()
-	end, yield := updateStep(command, "Everything works again. Checking the new version for a minute...",
+	end, yield := updateStep(command, "The new version runs. Checking it for a minute...",
 		"You can close this. If it fails, Paperboat goes back to "+outcome.From+" by itself.")
 	err = waitConfirmed(ctx, outcome.To, outcome.At)
 	if err != nil && ctx.Err() != nil {
@@ -278,7 +278,7 @@ func finishUpdate(command *cobra.Command, op adminapi.Op, response adminapi.Resp
 	if json.Unmarshal(response.Result, &outcome) != nil || outcome.Result != "restarting" || json.Unmarshal(response.Result, &result) != nil {
 		return printUpdateResult(command, op, response)
 	}
-	end, _ := updateStep(command, "Updating Paperboat from "+outcome.From+" to "+outcome.To+"...", "Connections come back in a few seconds. Terminals keep running.")
+	end, _ := updateStep(command, "Updating Paperboat from "+outcome.From+" to "+outcome.To+"...", "Terminals keep running. Private access and connections from this computer are interrupted for a while.")
 	confirmed, err := waitStarted(command.Context(), outcome.To, outcome.At)
 	end(err == nil)
 	if err == nil && !confirmed {

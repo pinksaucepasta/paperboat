@@ -122,6 +122,22 @@ func TestPlatformCertificateLifecycleOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A pass cut off by a restart of our own database is no failed attempt: the next pass does it again, without a delay.
+	issuer.fail = db.ErrConnectionLost
+	if _, err := worker.Reconcile(ctx, 10); !errors.Is(err, db.ErrConnectionLost) {
+		t.Fatalf("a pass without the database ended with %v", err)
+	}
+	issuer.fail = nil
+	cutOff, err := platformStore.ListPlatformTargets(ctx, 10)
+	if err != nil || len(cutOff) != 2 {
+		t.Fatalf("platform targets after a cut-off pass=%+v err=%v", cutOff, err)
+	}
+	for _, target := range cutOff {
+		if target.RetryCount != 0 || !target.NextRetryAt.IsZero() {
+			t.Fatalf("a cut-off pass was recorded as a failed attempt: %+v", target)
+		}
+	}
+
 	// Force the first attempt down the durable failed-record path. The next
 	// pass must wait for the recorded retry deadline and then allocate a new
 	// certificate generation rather than reusing the failed row.
@@ -395,6 +411,7 @@ type platformAcceptanceIssuer struct {
 	calls          int
 	requests       []tunnelcert.Domain
 	challengeNames []string
+	fail           error
 }
 
 func (i *platformAcceptanceIssuer) Issue(context.Context, tunnelcert.IssueRequest) (tunnelcert.CertificateBundle, error) {
@@ -402,6 +419,9 @@ func (i *platformAcceptanceIssuer) Issue(context.Context, tunnelcert.IssueReques
 }
 
 func (i *platformAcceptanceIssuer) IssueDNS01(_ context.Context, domain tunnelcert.Domain) (tunnelcert.CertificateBundle, error) {
+	if i.fail != nil {
+		return tunnelcert.CertificateBundle{}, i.fail
+	}
 	if domain.TargetKind != tunnelcert.TargetPlatformWildcard || domain.Strategy != tunnelcert.StrategyPlatformDNS01 {
 		return tunnelcert.CertificateBundle{}, fmt.Errorf("unexpected platform issuer identity: target=%q strategy=%q", domain.TargetKind, domain.Strategy)
 	}

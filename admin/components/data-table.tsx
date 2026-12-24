@@ -29,12 +29,11 @@ type TableProps<R> = {
   placeholders?: number
 }
 
-/** The first column of every list: the record's name, which opens it from anywhere on the row, and one muted line below. */
+/** The first column of every list: the record's name, on one line, which opens it from anywhere on the row. */
 export function Name({
   href,
   onOpen,
   title,
-  below,
   wrong,
   mark,
 }: {
@@ -42,7 +41,6 @@ export function Name({
   href?: string
   onOpen?: () => void
   title: React.ReactNode
-  below?: React.ReactNode
   /** A dot after the name: broken, or only offline. */
   wrong?: "down" | "off"
   mark?: React.ReactNode
@@ -66,7 +64,6 @@ export function Name({
         {wrong && <StatusDot online={false} letters="mixed" className={wrong === "down" ? "bg-destructive" : undefined} />}
         {mark}
       </div>
-      {below && <div className="truncate text-xs text-muted-foreground">{below}</div>}
     </div>
   )
 }
@@ -105,7 +102,7 @@ export function Table<R>({ items, columns, rowKey, actions, empty, placeholders 
           ) : (
             <TableRowsSkeleton
               rows={placeholders}
-              columns={[...columns.map((c, index) => (index ? { className: c.className, bar: "w-16" } : { className: c.className, bar: "w-36", second: "w-44" })), actions && ({ empty: true } as const)].map((c) => c ?? false)}
+              columns={[...columns.map((c, index) => (index ? { className: c.className, bar: "w-16" } : { className: c.className, bar: "w-36" })), actions && ({ empty: true } as const)].map((c) => c ?? false)}
             />
           )}
         </tbody>

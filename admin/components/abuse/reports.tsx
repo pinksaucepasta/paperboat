@@ -85,7 +85,7 @@ export function Reports() {
         empty={hostname || reason ? "No reports match." : status === "open" ? "No open reports." : "No reports."}
         actions={actionsFor}
         columns={[
-          { header: "Address", cell: (r) => <Name title={r.hostname} onOpen={() => setOpen(r)} below={r.details || undefined} /> },
+          { header: "Address", cell: (r) => <Name title={r.hostname} onOpen={() => setOpen(r)} /> },
           { header: "Reason", className: "hidden w-28 sm:table-cell", cell: (r) => reasons[r.reason] },
           { header: "Owner", className: "hidden w-1/5 md:table-cell", cell: (r) => (r.owner ? people ? <Owner person={r.owner} /> : personName(r.owner) : "Nobody") },
           ...(status === "open" ? [] : [{ header: "State", className: "hidden w-28 sm:table-cell", cell: (r: Report) => states[r.status] }]),

@@ -5,9 +5,9 @@ import { ActionDialog } from "@/components/action-dialog"
 import { CommandBlock } from "@/components/command-block"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
-import { OneLine } from "@/components/one-line"
 import { Facts, Panel } from "@/components/page"
 import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -21,7 +21,8 @@ type Part = Machine["parts"][number]
 type Servers = Data<"/v1/admin/main-servers">
 type Elsewhere = Servers["elsewhere"][number]
 
-const runs = (parts: Part[]) => parts.map((part) => partNames[part].toLowerCase()).join(", ")
+// "Server, console, admin panel": a capital to start with, the rest as in a sentence.
+const runs = (parts: Part[]) => parts.map((part, index) => (index ? partNames[part].toLowerCase() : partNames[part])).join(", ")
 const elsewhereNames = { database: "Database", storage: "File storage" }
 
 /** Every machine that runs a part of this installation, as its pbh reports it. */
@@ -77,12 +78,12 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
     <ul className="flex flex-col" data-elsewhere>
       {items.map((each) => (
         <li key={each.kind} className="flex min-h-12 items-center gap-3 border-b border-divider text-sm">
-          <StatusDot online={each.reachable} className={each.reachable ? undefined : "bg-destructive"} />
-          <span className="shrink-0 font-medium">{elsewhereNames[each.kind]} elsewhere</span>
-          <OneLine className="flex-1 text-muted-foreground">
+          <StatusDot online={each.reachable} bad={!each.reachable} />
+          <span className="shrink-0 font-medium">{elsewhereNames[each.kind]}</span>
+          <HoverTip label={each.address} className="-my-1.5 min-w-0 text-muted-foreground" content={<span className="truncate">{each.address}</span>} />
+          {!each.reachable && <span className="shrink-0 text-destructive">Not reachable</span>}
+          <span className="ml-auto truncate text-muted-foreground max-lg:hidden">
             {[
-              each.reachable ? "Reachable" : "Not reachable",
-              each.address,
               each.answer_ms !== undefined && `${Math.round(each.answer_ms)} ms`,
               each.version,
               each.size_bytes !== undefined && formatBytes(each.size_bytes),
@@ -91,7 +92,7 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
             ]
               .filter(Boolean)
               .join(", ")}
-          </OneLine>
+          </span>
         </li>
       ))}
     </ul>
@@ -103,7 +104,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
   const used = (bytes: number, of: number) => `${formatBytes(bytes)} of ${formatBytes(of)}`
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">{m.name}</DialogTitle>
         </DialogHeader>
@@ -120,10 +121,16 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
             // One label: a certificate's name is too long for the label column.
             m.certificates.length > 0 && [
               "Certificates",
-              <span key="c" className="flex flex-col wrap-anywhere">
+              <span key="c" className="flex min-w-0 flex-col">
                 {m.certificates.map((cert) => (
-                  <span key={cert.name}>
-                    {cert.name}, expires <Time iso={cert.expires_at} relative />
+                  // One line from a tablet up; a phone breaks between the name and when it expires.
+                  <span key={cert.name} className="flex min-w-0 flex-wrap gap-x-1 sm:flex-nowrap">
+                    <span className="min-w-0 wrap-anywhere sm:truncate" title={cert.name}>
+                      {cert.name},
+                    </span>
+                    <span className="shrink-0">
+                      expires <Time iso={cert.expires_at} relative />
+                    </span>
                   </span>
                 ))}
               </span>,
@@ -160,12 +167,12 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
   )
 }
 
-/** What a line adds. A node is added under Regions; the database is there before the server. */
+/** What a command adds. A node is added under Regions; the database is there before the server. */
 const offered: Part[] = ["console", "admin", "watcher"]
 
 type Code = { command: string; expires_at: string }
 
-/** Choose what the machine runs, get the one line, run it there. */
+/** Choose what the machine runs, get the one command, run it there. */
 function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [parts, setParts] = useState<Part[]>([])
   const [code, setCode] = useState<Code>()
@@ -175,7 +182,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="gap-4 sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Run this on the machine</DialogTitle>
+            <DialogTitle>Run this command on the machine</DialogTitle>
           </DialogHeader>
           <CommandBlock command={code.command} wrap />
           <p className="text-sm text-muted-foreground">
@@ -197,7 +204,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
       onOpenChange={onOpenChange}
       title="Add a machine"
       target="main-servers"
-      submitLabel="Make the line"
+      submitLabel="Get install command"
       keepOpen
       valid={parts.length > 0}
       run={async (h) => setCode(await operatorAction<Code>("POST", "/v1/admin/main-servers/join-codes", h, { parts }))}

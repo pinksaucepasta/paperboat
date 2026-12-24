@@ -17,8 +17,9 @@
 // Which version is installed: the one this computer's server names (server_version.go), and only when our signed list has it.
 // No caller can supply a URL: the release source is the binary's own build (buildinfo.ReleaseRepository) and the installed
 // binary is the running executable. The caller-supplied inputs are the administrator's: Join's version and ApplySupplied's file path (`pb update --from`, root or administrator only): the file is copied from one opened
-// handle, and every later check and the install use that copy. The sessions child is never stopped by an update, so
-// terminals survive; the connection drops for a few seconds.
+// handle, and every later check and the install use that copy. The sessions child is never stopped by an update, and
+// the old host child keeps serving accepted work until it drains, so terminals, SSH, exec and open tunnel streams into
+// this computer survive. The local daemon and private access are not handed over: they stop and start again.
 package rootupdate
 
 import (

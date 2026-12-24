@@ -85,7 +85,7 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
             <DialogTitle>Update {machine.alias}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            From {update.current_version} to {target}. Open sessions reconnect.
+            From {update.current_version} to {target}. Terminals keep running.
           </p>
           {approve.isError && (
             <p className="text-sm text-destructive">

@@ -55,7 +55,8 @@ export function MainServers() {
           rowKey={(r) => r.key}
           empty="No main servers yet."
           columns={[
-            { header: "Name", cell: (r) => <Name title={r.name} below={r.below || undefined} wrong={r.ok ? undefined : "down"} /> },
+            { header: "Name", cell: (r) => <Name title={r.name} wrong={r.ok ? undefined : "down"} /> },
+            { header: "Address", className: "hidden w-56 lg:table-cell", cell: (r) => r.below },
             { header: "Version", className: "hidden w-44 md:table-cell", cell: (r) => r.version },
             { header: "State", className: "w-36", cell: (r) => (r.ok ? <span className="text-foreground">{r.state}</span> : <span className="text-destructive">{r.state}</span>) },
             { header: "Last report", className: "hidden w-36 sm:table-cell", cell: (r) => (r.seen ? <Time iso={r.seen} relative /> : "Never") },

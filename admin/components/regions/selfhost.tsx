@@ -8,7 +8,7 @@ export const serverPath = (serverId: string) => `/v1/admin/selfhost/servers/${en
 
 const act = <T,>(method: "POST" | "PATCH", path: string, target: string, body: object) => operatorAction<T>(method, path, { target, key: crypto.randomUUID() }, body)
 
-/** Every node for everyone that was added with its install line, of every region. */
+/** Every node for everyone that was added with its install command, of every region. */
 export const useSelfhostServers = () =>
   useApiQuery<Schemas["SelfhostServer"][]>(["selfhost", "servers"], "/v1/admin/selfhost/servers", (servers) => (servers?.some(settling) ? 3000 : 10_000))
 
