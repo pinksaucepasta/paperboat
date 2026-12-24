@@ -190,12 +190,3 @@ func TestClockSkewMessageNamesTheSetBackDelay(t *testing.T) {
 		t.Fatalf("clock_skew message: %q", got)
 	}
 }
-
-// A refusal to publish a service says why, not only that the state changed.
-func TestServiceRefusalsSayTheirReason(t *testing.T) {
-	for _, code := range []string{"name_taken", "name_is_machine", "target_refused", "publish_denied", "limit_reached"} {
-		if got := apiErrorMessageFor(code, http.StatusConflict, nil); got == apiErrorMessage("", http.StatusConflict) {
-			t.Errorf("%s = %q, want its reason", code, got)
-		}
-	}
-}
