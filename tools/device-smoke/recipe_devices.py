@@ -319,7 +319,7 @@ class Windows:
         if not self.present():
             return
         # the host name is the one pb compares
-        done = self.pb('uninstall', '--confirmation', 'UNINSTALL PAPERBOAT', '--hostname', self.hostname(), '--json', timeout=420)
+        done = self.pb('uninstall', '--yes', '--json', timeout=420)
         self._pb = None
         receipt = json_data(done)
         # Windows ends the uninstall in a helper after the command returned: wait for its status before looking or reinstalling

@@ -351,12 +351,11 @@ Future<List<String>> screensFlow(
     await shot('03b-sign-in-server-link');
   });
 
-  // Wake: checking, on, not woken, and with the sharing machine offline.
-  for (final (name, state, online) in const [
-    ('36d-wake-checking', 'waiting', true),
-    ('36e-wake-on', 'on', true),
-    ('36f-wake-did-not', 'no_answer', true),
-    ('36g-wake-offline', '', false),
+  // The list, a device's details, and the details after a wake that failed.
+  for (final (name, state, online, open) in const [
+    ('36d-services-device', '', true, true),
+    ('36f-wake-did-not', 'no_answer', true, true),
+    ('36g-services-offline', '', false, false),
   ]) {
     await step(() async {
       core = home()
@@ -378,13 +377,17 @@ Future<List<String>> screensFlow(
                 'name': 'desk-pc',
                 'kind': 'host',
                 'target': '192.168.1.30',
-                'ports': '22',
+                'ports': '22,3389',
+                'host': 'desk-pc.nas.example.test',
+                'localAddress': '127.100.128.7',
+                'address': '100.127.128.7',
               },
               {
                 'id': 's2',
                 'name': 'printer',
                 'kind': 'host',
                 'target': '192.168.1.20',
+                'ports': '80',
               },
             ],
           }),
@@ -392,6 +395,12 @@ Future<List<String>> screensFlow(
       await boot(core);
       await tap(machineNamed('nas'));
       await tap(find.textContaining('Services').first);
+      if (open) {
+        await tap(find.text('desk-pc'));
+        // The sheet drags up, then scrolls to its actions, as a thumb does.
+        await tester.drag(find.text('Name'), const Offset(0, -900));
+        await settle();
+      }
       await shot(name);
     });
   }

@@ -393,8 +393,8 @@ SELECT $2,id,'default','http','managed',substr(stable_endpoint,9),'http','127.0.
 VALUES($1,$2,$6,$8,$3,$4,$1,$3,'managed','cert-'||$1,$5,'ready','clear',$7)`, domainID, f.account, hostname, matchType, certificateState, tunnelID, "wsd_"+ws, testutil.LeasedTunnel{ID: tunnelID}.Route())
 }
 
-// TestTemporaryTunnelDomainHolderSeeded: the ready custom domains of a temporary tunnel (exact and one-label wildcard) are held by the
-// tunnel's carrier node exactly like its own hostname; an alias whose certificate is not ready, one of a tunnel whose
+// TestTemporaryTunnelDomainHolderSeeded: the custom domains of a temporary tunnel (exact and one-label wildcard) are held by the
+// tunnel's carrier node exactly like its own hostname, also while their certificate is being issued; one of a tunnel whose
 // route its edge has not observed ready, and one of an ended or expired tunnel are not: no edge serves those from the
 // moment the lease ends or runs out, whether or not the worker has cleaned up.
 func TestTemporaryTunnelDomainHolderSeeded(t *testing.T) {
@@ -412,19 +412,19 @@ func TestTemporaryTunnelDomainHolderSeeded(t *testing.T) {
 	}
 	f.exec(t, `UPDATE tunnel_leases SET lease_deadline=now()-interval '1 minute' WHERE tunnel_id=$1`, expired+"_1")
 	f.exec(t, `UPDATE tunnel_leases SET end_reason='stopped' WHERE tunnel_id=$1`, ended+"_1")
-	exact, wild := "app-"+dns+".example.test", "wild-"+dns+".example.test"
+	exact, wild, pending := "app-"+dns+".example.test", "wild-"+dns+".example.test", "pending-"+dns+".example.test"
 	f.alias(t, "exact_"+f.prefix, ok+"_1", exact, "exact", "ready")
 	f.alias(t, "wild_"+f.prefix, ok+"_1", "*."+wild, "one_label_wildcard", "ready")
-	f.alias(t, "pending_"+f.prefix, ok+"_1", "pending-"+dns+".example.test", "exact", "issuing")
+	f.alias(t, "pending_"+f.prefix, ok+"_1", pending, "exact", "issuing")
 	f.alias(t, "waiting_"+f.prefix, waiting+"_1", "waiting-"+dns+".example.test", "exact", "ready")
 	f.alias(t, "expired_"+f.prefix, expired+"_1", "expired-"+dns+".example.test", "exact", "ready")
 	f.alias(t, "ended_"+f.prefix, ended+"_1", "ended-"+dns+".example.test", "exact", "ready")
 	got, _ := allHolders(t, f, f.node, 0)
 	want := map[string][]string{
-		leaseHost(ok, 1): {f.node}, exact: {f.node}, nodemesh.WildcardKey(wild): {f.node},
+		leaseHost(ok, 1): {f.node}, exact: {f.node}, nodemesh.WildcardKey(wild): {f.node}, pending: {f.node},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("holders = %v, want %v: ready domains of the live tunnel only", got, want)
+		t.Fatalf("holders = %v, want %v: domains of the live tunnel only", got, want)
 	}
 }
 

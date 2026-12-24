@@ -77400,6 +77400,9 @@
                       "hold_seconds": {
                         "type": "integer"
                       },
+                      "traffic_steps": {
+                        "type": "integer"
+                      },
                       "room": {
                         "type": "object",
                         "properties": {

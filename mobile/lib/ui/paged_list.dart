@@ -22,7 +22,7 @@ import 'format.dart';
 /// How a row's state dot looks: working, nothing going on, or something to look at.
 enum Tone { good, idle, warn }
 
-/// One line of a terminals or tunnels list.
+/// One line of a terminals, tunnels or services list.
 class ListItem {
   const ListItem({
     required this.title,
@@ -486,7 +486,7 @@ class _PagedListState<T> extends State<PagedList<T>>
               ),
             );
           }
-          if (i < _items.length) return _Row(item: widget.toItem(_items[i]));
+          if (i < _items.length) return ListRow(item: widget.toItem(_items[i]));
           return _moreRow(muted);
         },
       ),
@@ -523,8 +523,8 @@ class _PagedListState<T> extends State<PagedList<T>>
 
 enum _LinkAction { open, copy, share }
 
-class _Row extends StatelessWidget {
-  const _Row({required this.item});
+class ListRow extends StatelessWidget {
+  const ListRow({super.key, required this.item});
 
   final ListItem item;
 

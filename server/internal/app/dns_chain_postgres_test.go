@@ -82,6 +82,8 @@ func TestTheDNSKeyIsAllTheRecordsNeed(t *testing.T) {
 	// want waits until the names have exactly these addresses; "" is none.
 	want := func(what string, addresses map[string]string) {
 		t.Helper()
+		began := time.Now()
+		defer func() { t.Logf("%s: %v", what, time.Since(began).Round(time.Millisecond)) }()
 		var failed []string
 		for end := time.Now().Add(40 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			syncErr := names.Sync(ctx)
@@ -132,7 +134,7 @@ func TestTheDNSKeyIsAllTheRecordsNeed(t *testing.T) {
 		server = "srv_" + name + f.stamp
 		f.exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'global','global',$2,$2,$3,$4)`, server, region+"-"+name, region, address)
 		t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, server) })
-		id := f.node(name, address, "", region, "endpoint_host='"+host+"'")
+		id := f.node(name, address, "", region, "endpoint_host='"+host+"',last_heartbeat_at=now()+interval '10 minutes'")
 		f.exec(`UPDATE paperboat.selfhost_installations SET server_id=$2,endpoint_addresses=ARRAY[$3] WHERE node_id=$1`, id, server, address)
 		return server
 	}
@@ -152,6 +154,7 @@ func TestTheDNSKeyIsAllTheRecordsNeed(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,role) VALUES($1,$1||'@example.test','x','admin')`, operator)
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.operator_accounts WHERE id=$1`, operator) })
 	service := selfhost.New(f.store, strings.Repeat("k", 32))
+	f.exec(`UPDATE paperboat.operator_regions SET enabled=false WHERE id=$1`, away) // the last node of an open region stays
 	if err = service.RemoveServer(ctx, operator, selfhost.Scope{}, added, true); err != nil {
 		t.Fatal(err)
 	}

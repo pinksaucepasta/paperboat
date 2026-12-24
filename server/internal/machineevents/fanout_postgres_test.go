@@ -107,11 +107,12 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,'m-'||g,'linux','amd64','/w','online','occupie
 	}
 
 	known := map[string]int64{TopicTunnels: 0, TopicConfig: 0}
-	only(round(known, func() {
+	told := round(known, func() {
 		testutil.LeasedTunnel{ID: "leased_" + stamp, Host: "p-" + stamp + ".tunnels.example.test", Account: account, Machine: machine(7)}.Insert(t, database.SQL())
-	}), machine(7), TopicTunnels)
+	})
+	only(told, machine(7), TopicTunnels)
 
-	known[TopicTunnels] = 1 // the owner machine has seen the lease's generation
+	known[TopicTunnels] = told[machine(7)][TopicTunnels] // the owner machine has seen the new tunnel
 	only(round(known, func() {
 		exec(`UPDATE paperboat.user_machines SET availability_desired_version=availability_desired_version+1 WHERE id=$1`, machine(3))
 	}), machine(3), TopicConfig)

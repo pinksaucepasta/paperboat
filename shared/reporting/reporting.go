@@ -86,7 +86,12 @@ type Reporter struct {
 // NewOrDisabled is New for long-running services: a Sentry configuration that cannot be used must never stop a
 // relay, edge or helper. It returns a reporter that reports nothing and the reason, for the caller to log as a warning.
 func NewOrDisabled(component string) (*Reporter, error) {
-	reporter, err := New(component)
+	return NewOnNode(component, NodeName())
+}
+
+// NewOnNode is NewOrDisabled for a program that knows its node's name itself and does not read it from NodeNameEnv.
+func NewOnNode(component, nodeName string) (*Reporter, error) {
+	reporter, err := newOnNode(component, nodeName)
 	if err != nil {
 		return &Reporter{component: component, localFault: writeLocalFault}, err
 	}
@@ -94,6 +99,10 @@ func NewOrDisabled(component string) (*Reporter, error) {
 }
 
 func New(component string) (*Reporter, error) {
+	return newOnNode(component, NodeName())
+}
+
+func newOnNode(component, nodeName string) (*Reporter, error) {
 	if !components[component] {
 		return nil, errors.New("unsupported Sentry component")
 	}
@@ -149,7 +158,10 @@ func New(component string) (*Reporter, error) {
 	if err != nil {
 		return nil, err
 	}
-	node, nodeName := nodeFromEnvironment(), NodeName()
+	node := nodeFromEnvironment()
+	if !nodeNamePattern.MatchString(nodeName) {
+		nodeName = ""
+	}
 	transport := sentry.NewHTTPTransport()
 	// Room for both allowances, so queued log events never crowd an explicit report out of the SDK's queue.
 	transport.BufferSize = maxEvents + LogEventBurst
