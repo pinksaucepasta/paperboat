@@ -105,7 +105,7 @@ export function MachineAccess({
                 <td className="text-right">{actions}</td>
               </ListRow>
             )
-            if (!admin || m.owner_wholeid !== team.wholeid) return row(null)
+            if (!admin || m.owner_team_id !== team.team_id) return row(null)
             return (
               <RowMenus
                 key={m.machine_id}
@@ -128,7 +128,7 @@ export function MachineAccess({
           mutation={{
             mutationFn: () => moveMachine(team, moving, "transfer_to_personal"),
             onSuccess: async () => {
-              await queryClient.invalidateQueries({ queryKey: teamQuery(team.wholeid).queryKey })
+              await queryClient.invalidateQueries({ queryKey: teamQuery(team.team_id).queryKey })
               await queryClient.invalidateQueries({ queryKey: ["machines"] })
             },
           }}
@@ -182,7 +182,7 @@ export function AccessForm({
       return grantMachine(team, machineId, audience, kept, chosen.length > 0)
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: teamQuery(team.wholeid).queryKey })
+      await queryClient.invalidateQueries({ queryKey: teamQuery(team.team_id).queryKey })
       await queryClient.invalidateQueries({ queryKey: ["machines"] })
       onDone()
     },
