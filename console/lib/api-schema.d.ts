@@ -41645,6 +41645,11 @@ export interface operations {
                         /** Format: date-time */
                         expires_at: string;
                     }[];
+                    /** @description How much of its share of the disk the file storage uses, on the machine that runs it. */
+                    storage?: {
+                        used_bytes: number;
+                        bytes: number;
+                    };
                     backup?: {
                         /** Format: date-time */
                         checked_at: string;

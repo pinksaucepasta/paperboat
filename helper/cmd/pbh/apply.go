@@ -9,9 +9,11 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
@@ -91,6 +93,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if err := servicePackageReady(filepath.Join(defaultBinaries, "pbh")); err != nil {
 			return err
 		}
+	}
+	if !*check {
+		signal.Ignore(syscall.SIGHUP) // a dropped SSH session must not stop an upgrade half way
 	}
 	file, err := loadSettings()
 	if err != nil {
@@ -212,7 +217,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 				return withMessage("the file storage did not start: "+err.Error()+" (pbh logs storage)", err)
 			}
 		}
-		if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
+		if err := installServer(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
 			upgrade: upgrade, restoring: *restoring, databaseHere: databaseIn(file), schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
 			return err
 		}

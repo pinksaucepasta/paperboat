@@ -1,11 +1,11 @@
 #!/bin/sh
 # Back up a self-hosted Paperboat on one machine and bring it back on an empty one with another Linux (policy CI job; needs docker and go):
 # the same rows, keys and settings, over SFTP, with the real server. The steps are helper/internal/database/machine_test.go. A restore
-# over a database with data and one with a wrong recovery key must be refused.
+# over a database with data and one with a wrong recovery key must be refused. Beside that, a third machine goes back in time.
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d) id=pb-restore-$$
-cleanup() { docker rm -fv "$id-old" "$id-new" "$id-sftp" >/dev/null 2>&1; docker network rm "$id" >/dev/null 2>&1
+cleanup() { docker rm -fv "$id-old" "$id-new" "$id-back" "$id-sftp" >/dev/null 2>&1; docker network rm "$id" >/dev/null 2>&1
   docker run --rm -v "$work:/work" debian:13 find /work -mindepth 1 -delete; rmdir "$work"; } # root's files
 trap cleanup EXIT
 if [ -n "${BIN:-}" ]; then cp "$BIN/machine.test" "$BIN/paperboat-server" "$work/"; else
@@ -36,7 +36,9 @@ machine() { # NAME IMAGE STEP TEST
   }
   grep -q -- "--- PASS: $4" "$work/$1.log" || { echo "test_selfhost_restore: FAIL: $4 did not run" >&2; exit 1; }
 }
+machine back debian:13 back TestMachineGoesBack & back=$!
 machine old ubuntu:24.04 backup TestMachineBacksUp
 docker stop -t 5 "$id-old" >/dev/null # the old machine is off
 machine new debian:13 restore TestMachineRestores
-echo "test_selfhost_restore: PASS (backup on Ubuntu 24.04, restore onto an empty Debian 13: same rows, keys and settings)"
+wait "$back"
+echo "test_selfhost_restore: PASS (backup on Ubuntu 24.04, restore onto an empty Debian 13: same rows, keys and settings; a machine goes back in time)"

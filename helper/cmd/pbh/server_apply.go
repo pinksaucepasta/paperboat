@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -31,6 +32,7 @@ type serverInstall struct {
 	schemaSkewOK bool
 	// restoring: the names still lead to the old machine, so only the server itself is looked at.
 	restoring    bool
+	certificates bool // only until the names have their first certificates: the node comes after this (installServer)
 	databaseHere bool // pbh runs the database, on this machine
 }
 
@@ -75,6 +77,33 @@ var serverProbe = func(ctx context.Context, address, host, path string, roots *x
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("HTTP %d", response.StatusCode)
+	}
+	return nil
+}
+
+// installServer is applyServerInstall for a machine that may run a node too. The edge there asks its server over HTTPS before it
+// opens port 443, and the certificate for that comes only through port 443. So until the node is set up the server's own proxy has the
+// port and gets the certificates; then it moves behind the edge, which hands it the later renewals.
+func installServer(ctx context.Context, in serverInstall, noService bool, out io.Writer) error {
+	if !in.config.BehindEdge || in.config.TLS != containers.TLSACME || noService || in.restoring {
+		return applyServerInstall(ctx, in, noService, out)
+	}
+	ready, err := selfhost.RuntimeReady(in.dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if ready {
+		return applyServerInstall(ctx, in, noService, out)
+	}
+	in.config.BehindEdge, in.certificates = false, true
+	if err := applyServerInstall(ctx, in, noService, out); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "The certificates are here. Making room for the edge on port 443.")
+	in.previous, in.existing = in.config, true
+	in.config.BehindEdge, in.certificates = true, false
+	if err := applyServerInstall(ctx, in, noService, out); err != nil {
+		return servedError{err} // the server serves since the first step
 	}
 	return nil
 }
@@ -180,13 +209,15 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return nil
 	}
 	timeout := serverHTTPSTimeout
-	if in.existing {
+	if in.existing && !in.certificates {
 		timeout = time.Minute
 	}
 	if err := waitPublicHTTPS(ctx, in.dir, *c, c.HTTPSAddress(), timeout); err != nil {
 		return err
 	}
-	printServerDone(out, in)
+	if !in.certificates {
+		printServerDone(out, in)
+	}
 	return nil
 }
 
@@ -407,20 +438,7 @@ func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, er
 // restarts the previous release and waits until it serves again.
 func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFiles, out io.Writer) error {
 	if !in.existing {
-		// Its secret files stay owner-only in the state directory; a rerun replaces them. Disabled, so a reboot does
-		// not start a service that has no configuration.
-		_, stop := systemctlCommand(ctx, "systemctl", "disable", "--now", "paperboat-selfhost.service")
-		if stop == nil { // a stopped service leaves its containers for the next one to adopt: none will
-			stop = containers.TeardownServer(ctx, in.dir, false)
-		}
-		// The rendered settings go too: none may outlive the install that did not serve.
-		var removed []error
-		for _, name := range []string{filepath.Join(in.dir, containers.ServerConfigFile), containers.ServerEnvFile(in.dir)} {
-			if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-				removed = append(removed, err)
-			}
-		}
-		return errors.Join(append(removed, stop)...)
+		return takeServerAway(ctx, in.dir)
 	}
 	fmt.Fprintln(out, "Upgrade failed; restoring the previous server release's files (it kept serving).")
 	var errs []error
@@ -445,4 +463,21 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 	}
 	fmt.Fprintln(out, "The previous server release serves again.")
 	return nil
+}
+
+// takeServerAway undoes a first install. Its secret files stay owner-only in the state directory; a rerun replaces them. Disabled, so
+// a reboot does not start a service that has no configuration.
+func takeServerAway(ctx context.Context, dir string) error {
+	_, stop := systemctlCommand(ctx, "systemctl", "disable", "--now", "paperboat-selfhost.service")
+	if stop == nil { // a stopped service leaves its containers for the next one to adopt: none will
+		stop = containers.TeardownServer(ctx, dir, false)
+	}
+	// The rendered settings go too: none may outlive the install that did not serve.
+	var removed []error
+	for _, name := range []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir)} {
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			removed = append(removed, err)
+		}
+	}
+	return errors.Join(append(removed, stop)...)
 }

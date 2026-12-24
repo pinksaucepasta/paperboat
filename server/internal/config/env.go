@@ -155,6 +155,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT", &c.Diagnostics.ObjectEndpoint)
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_REGION", &c.Diagnostics.ObjectRegion)
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET", &c.Diagnostics.ObjectBucket)
+	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_INTERNAL_ADDRESS", &c.Diagnostics.ObjectInternalAddress)
 	setString("PAPERBOAT_RELEASE_DIRECTORY", &c.ReleaseDirectory)
 	if v, ok := lookup("PAPERBOAT_RELEASE_AUTHORITY_PUBLIC_KEYS"); ok {
 		c.ReleaseAuthority.PublicKeys = splitCSV(v)

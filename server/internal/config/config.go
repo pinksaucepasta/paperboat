@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -560,11 +561,14 @@ type FileTransferPolicy struct {
 }
 
 type Diagnostics struct {
-	ObjectEndpoint string        `json:"object_endpoint"`
-	ObjectRegion   string        `json:"object_region"`
-	ObjectBucket   string        `json:"object_bucket"`
-	ForcePathStyle bool          `json:"force_path_style"`
-	Retention      time.Duration `json:"retention"`
+	ObjectEndpoint string `json:"object_endpoint"`
+	ObjectRegion   string `json:"object_region"`
+	ObjectBucket   string `json:"object_bucket"`
+	ForcePathStyle bool   `json:"force_path_style"`
+	// ObjectInternalAddress (host:port) is where the server's own calls to this S3 connect, over plain HTTP, when the
+	// public endpoint is not reachable from inside. Presigned URLs always name the public endpoint.
+	ObjectInternalAddress string        `json:"object_internal_address"`
+	Retention             time.Duration `json:"retention"`
 }
 
 // ReleaseAuthority holds only public verification material. The independent
@@ -1050,7 +1054,7 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(transfer.Revision) == "" || transfer.AutomaticMaxBatchBytes < 1 || transfer.AutomaticMaxBatchBytes > 2_000_000_000 || transfer.MaxBatchFiles < 1 || transfer.MaxBatchFiles > 10_000 || transfer.MaxConcurrentTransfers < 1 || transfer.MaxConcurrentTransfers > 2 || transfer.Retention <= 0 || transfer.DeliveryTimeout <= 0 || transfer.MaxPendingSpoolBytes < transfer.AutomaticMaxBatchBytes {
 		errs = append(errs, fmt.Errorf("access.file_transfer policy is invalid"))
 	}
-	diagnosticsConfigured := strings.TrimSpace(c.Diagnostics.ObjectEndpoint) != "" || strings.TrimSpace(c.Diagnostics.ObjectRegion) != "" || strings.TrimSpace(c.Diagnostics.ObjectBucket) != "" || strings.TrimSpace(c.Secrets.DiagnosticsAccessKey) != "" || strings.TrimSpace(c.Secrets.DiagnosticsSecretKey) != ""
+	diagnosticsConfigured := strings.TrimSpace(c.Diagnostics.ObjectEndpoint) != "" || strings.TrimSpace(c.Diagnostics.ObjectRegion) != "" || strings.TrimSpace(c.Diagnostics.ObjectBucket) != "" || strings.TrimSpace(c.Secrets.DiagnosticsAccessKey) != "" || strings.TrimSpace(c.Secrets.DiagnosticsSecretKey) != "" || c.Diagnostics.ObjectInternalAddress != ""
 	if diagnosticsConfigured {
 		endpoint, err := url.Parse(c.Diagnostics.ObjectEndpoint)
 		if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Path != "" || endpoint.Scheme != "https" && !(c.Environment != EnvironmentProduction && endpoint.Scheme == "http") {
@@ -1058,6 +1062,13 @@ func (c Config) Validate() error {
 		}
 		if !validStorageName(c.Diagnostics.ObjectRegion, 1, 128) || !validStorageName(c.Diagnostics.ObjectBucket, 3, 63) || c.Diagnostics.Retention < 24*time.Hour || c.Diagnostics.Retention > 30*24*time.Hour || len(c.Secrets.DiagnosticsAccessKey) < 3 || len(c.Secrets.DiagnosticsSecretKey) < 8 {
 			errs = append(errs, fmt.Errorf("diagnostics object storage configuration is incomplete or invalid"))
+		}
+		if address := c.Diagnostics.ObjectInternalAddress; address != "" {
+			// Plain HTTP: the address must be this machine or its private network.
+			to, err := netip.ParseAddrPort(address)
+			if err != nil || to.Port() == 0 || !to.Addr().IsLoopback() && !to.Addr().IsPrivate() {
+				errs = append(errs, fmt.Errorf("diagnostics.object_internal_address must be a loopback or private IP address with a port"))
+			}
 		}
 	} else if c.Environment == EnvironmentProduction {
 		errs = append(errs, fmt.Errorf("diagnostics object storage is required in production"))

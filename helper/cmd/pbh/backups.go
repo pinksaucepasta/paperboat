@@ -132,6 +132,9 @@ func databaseAccess(dir, image string) containers.DatabaseAccess {
 	return access
 }
 
+// restoredFiles is the directory beside the settings file with the files a restore brought back.
+const restoredFiles = "restored"
+
 // recoveryBundle is what a restore needs beside the database. Files the settings name anywhere on this machine come with it and get a
 // place beside the settings file.
 func recoveryBundle(dir string, file *settings.File) (database.Bundle, error) {
@@ -144,7 +147,7 @@ func recoveryBundle(dir string, file *settings.File) (database.Bundle, error) {
 		return database.Bundle{}, err
 	}
 	place := func(name string, data []byte) (string, error) {
-		path := filepath.Join(filepath.Dir(settingsPath), "restored", name)
+		path := filepath.Join(filepath.Dir(settingsPath), restoredFiles, name)
 		files[path] = data
 		return path, nil
 	}

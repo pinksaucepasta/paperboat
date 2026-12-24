@@ -202,6 +202,8 @@ func init() {
 			"file.answered":                "answered a file request",
 			"file.received":                "received a file",
 			"file.completed":               "finished a file transfer",
+			"bucket.configured":            "set up their own bucket",
+			"bucket.removed":               "removed their own bucket",
 		},
 		"environment": {
 			"vault.created":                       "created an environment vault",
