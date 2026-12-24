@@ -28,6 +28,8 @@ docker exec "$id-sftp" cat /tmp/key | field PRIVATE_KEY
 docker exec "$id-sftp" sh -c 'cut -d" " -f1,2 /etc/ssh/ssh_host_ecdsa_key.pub' | field HOST_KEY
 machine() { # NAME IMAGE STEP TEST
   docker run -d --name "$id-$1" --network "$id" -v "$work:/shared" "$2" sleep infinity >/dev/null
+  # a container runs no systemd: pbh's daemon-reload has nothing to reload there
+  docker exec "$id-$1" sh -c 'printf "#!/bin/sh\n" >/usr/local/bin/systemctl && chmod 755 /usr/local/bin/systemctl'
   docker exec "$id-$1" sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates' >/dev/null 2>&1
   docker exec -e PAPERBOAT_TEST_MACHINE="$3" "$id-$1" /shared/machine.test -test.v -test.run "^$4\$" > "$work/$1.log" 2>&1 || {
     grep -v ' INFO: ' "$work/$1.log" | tail -n 60
