@@ -15,10 +15,12 @@ import {
   type Recording,
   type RecordingKeys,
 } from "@/lib/recordings"
+import { allowRuleHref } from "@/lib/policy-rule"
 import { memberNames, teamQuery } from "@/lib/teams"
 import { usePageParam } from "@/lib/use-page-param"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
+import { CommandBlock } from "@/components/command-block"
 import { ListPager } from "@/components/list-pager"
 import { useListScope } from "@/components/list-scope"
 import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
@@ -77,10 +79,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             <EmptyTitle>No recordings yet</EmptyTitle>
             <EmptyDescription>
               {personal ? (
-                <>
-                  Press Start recording in a terminal, or run a command with{" "}
-                  <code className="font-mono text-code whitespace-nowrap">pb exec --record</code>, to replay it here.
-                </>
+                "Press Start recording in a terminal, or record one command, to replay it here."
               ) : (
                 <>
                   Add a <code className="font-mono text-code">record</code> rule in the policy file, or press Start
@@ -92,9 +91,28 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
           {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
           {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
             <EmptyContent>
-              <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/access" />}>
-                Open policy file
+              <Button
+                variant="outline"
+                size="lg"
+                nativeButton={false}
+                // An auditor reads the policy file; only owners and admins get a rule written into it.
+                render={<Link href={workspace?.role === "auditor" ? "/access" : allowRuleHref(teamId, "record", machine ? `machine:${machine.alias}` : "machine:*")} />}
+              >
+                {workspace?.role === "auditor" ? "Open policy file" : "Add a recording rule"}
               </Button>
+            </EmptyContent>
+          )}
+          {personal && (
+            <EmptyContent className="w-full max-w-sm">
+              <Button
+                variant="outline"
+                size="lg"
+                nativeButton={false}
+                render={<Link href={machine ? `/machines/${encodeURIComponent(machine.id)}/terminals` : "/terminals"} />}
+              >
+                Open Terminals
+              </Button>
+              <CommandBlock command={`pb exec ${machine?.alias ?? "<machine>"} --record -- <command>`} />
             </EmptyContent>
           )}
         </Empty>

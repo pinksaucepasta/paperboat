@@ -3,6 +3,7 @@
 import { ShieldCheckIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
+import { teamRepositoriesQuery } from "@/lib/config-sync"
 import { withAllowRule } from "@/lib/policy-rule"
 import { notOnServer, PolicyError, policyHidden, policyQuery } from "@/lib/policy"
 import { ApiTokens } from "@/components/access/api-tokens"
@@ -39,8 +40,14 @@ export function AccessPage() {
   const [wanted, setTab] = useUrlFilter("tab", "file")
   const shown: readonly { id: AccessTab; title: string }[] = policyHidden(policy.error) ? memberTabs : tabs
   const tab: AccessTab = (shown.find((entry) => entry.id === wanted) ?? shown[0]).id
-  // "Allow others" beside a service opens this page with its rule written, unsaved, until it is saved or discarded.
+  // "Allow others" and "Assign machines" open this page with their rule written, unsaved, until it is saved or
+  // discarded.
   const [allow, allowDone] = useUrlRequest("allow")
+  // A `config_sync` link names a repository the team connected; its address comes from the team's own list.
+  const repositories = useApiQuery({
+    ...teamRepositoriesQuery(workspace?.id ?? ""),
+    enabled: workspace?.kind === "team" && allow.includes(":config_sync@"),
+  })
   // The unsaved file lives here so Test can try it and switching tabs keeps it.
   const [draft, setDraft] = useShellState<{ workspace: string; base: number; text: string; allow: string } | null>(
     "access/access-page.tsx:draft",
@@ -53,7 +60,7 @@ export function AccessPage() {
   // A link opened after the edits began adds its rule to them; one they already began from is not added twice.
   const proposed =
     workspace && edited !== undefined && allow && kept?.allow !== allow && data?.can_edit === "all"
-      ? withAllowRule(edited, workspace.id, allow)
+      ? withAllowRule(edited, workspace.id, allow, repositories.data?.items)
       : undefined
   const text = proposed ?? edited
   const settle = () => {

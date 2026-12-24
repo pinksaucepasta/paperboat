@@ -295,10 +295,6 @@ export const connectTeamRepository = (teamId: string, repositoryId: string) =>
 export const removeTeamRepository = (teamId: string, repositoryId: string) =>
   apiAction(`${teamRepositories(teamId)}/${encodeURIComponent(repositoryId)}`, { method: "DELETE" })
 
-/** The `config_sync` rule that gives every machine this repository, ready to paste into the policy file. */
-export const configSyncRule = (repository: Pick<TeamRepository, "url" | "default_branch">) =>
-  JSON.stringify({ dst: ["machine:*"], repository: repository.url, branch: repository.default_branch })
-
 export const machinesStop = (count: number) =>
   count === 0
     ? "No machine syncs this repository yet."

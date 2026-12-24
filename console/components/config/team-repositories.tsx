@@ -2,10 +2,10 @@
 
 import { DotsThreeVerticalIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
 import {
-  configSyncRule,
   connectTeamRepository,
   machinesStop,
   removeTeamRepository,
@@ -13,8 +13,8 @@ import {
   type TeamRepository,
 } from "@/lib/config-sync"
 import { githubStatusQuery } from "@/lib/github"
+import { allowRuleHref } from "@/lib/policy-rule"
 import { ConnectGitHubPrompt, GitHubPicker } from "@/components/config/repositories"
-import { CopyButton } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -93,7 +93,16 @@ function Repository({ team, repository, onChange }: { team: string; repository: 
           </span>
         </div>
         <span className="hidden text-muted-foreground sm:inline">{machineCount(repository.machine_count)}</span>
-        <CopyButton value={configSyncRule(repository)} label="Copy config_sync rule" />
+        {!ended && (
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link href={allowRuleHref(team, "config_sync", repository.repository_id)} />}
+          >
+            Assign machines
+          </Button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger
             render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${repository.display_name}`} />}
