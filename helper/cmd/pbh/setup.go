@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -33,8 +34,8 @@ import (
 type asker struct {
 	choose func(title, about, selected string, rows []selector.Item) (string, error) // the row's ID
 	text   func(title, about, initial string, good func(string) error) (string, error)
-	secret func(title, about, wrong string) (string, error) // wrong: what the last answer was refused for
-	tick   func(title string, rows []selector.Item, ticked map[string]bool, refuse func() string) error
+	secret func(title, about, wrong string) (string, error)                                               // wrong: what the last answer was refused for
+	tick   func(title string, rows []selector.Item, ticked map[string]bool, toggle func(id string)) error // at least one stays ticked
 	out    io.Writer
 
 	nameServers dnsrecords.NameServers
@@ -45,19 +46,27 @@ type asker struct {
 	addresses   func() []string // of this machine
 	answered    *string         // the answers so far, shown above the next question
 	esc         *string         // what Esc does, for the footer
+	refused     *string         // why the last answer has to be given again, shown once by choose
 }
 
 func terminalAsker(ctx context.Context, out io.Writer) asker {
-	resolver, answered, esc := net.DefaultResolver, new(string), new("stop")
+	resolver, answered, esc, refused := net.DefaultResolver, new(string), new("stop"), new(string)
 	return asker{
 		choose: func(title, about, selected string, rows []selector.Item) (string, error) {
-			row, err := selector.Choose(selector.Options{Context: ctx, Header: *answered, Title: title, Subtitle: about, Items: rows, Selected: selected, Output: out, Select: "choose", Back: *esc})
+			problem := sentence(*refused)
+			*refused = ""
+			row, err := selector.Choose(selector.Options{Context: ctx, Header: *answered, Title: title, Subtitle: about, Items: rows, Selected: selected, Output: out, Select: "choose", Back: *esc, Problem: problem})
 			return row.ID, err
 		},
 		text: func(title, about, initial string, good func(string) error) (string, error) {
-			return prompt.Text(prompt.TextOptions{Context: ctx, Header: *answered, Back: *esc, Title: title, Description: about, Initial: initial, Output: out, Validate: good})
+			return prompt.Text(prompt.TextOptions{Context: ctx, Header: *answered, Back: *esc, Title: title, Description: about, Initial: initial, Output: out, Validate: func(v string) error {
+				if err := good(v); err != nil {
+					return errors.New(sentence(err.Error()))
+				}
+				return nil
+			}})
 		},
-		tick: func(title string, rows []selector.Item, ticked map[string]bool, refuse func() string) error {
+		tick: func(title string, rows []selector.Item, ticked map[string]bool, toggle func(string)) error {
 			shown := func() []selector.Item {
 				list := slices.Clone(rows)
 				for i, row := range list {
@@ -66,11 +75,17 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 				return list
 			}
 			_, err := selector.Choose(selector.Options{Context: ctx, Header: *answered, Title: title, Subtitle: "Space ticks, Enter goes on.", Items: shown(), Output: out, Select: "go on", Back: *esc,
-				Refuse: refuse, Cycle: func(id string, _ int) []selector.Item { ticked[id] = !ticked[id]; return shown() }})
+				Cycle: func(id string, _ int) []selector.Item { toggle(id); return shown() },
+				Refuse: func() string {
+					if slices.Contains(slices.Collect(maps.Values(ticked)), true) {
+						return ""
+					}
+					return "Tick at least one part."
+				}})
 			return err
 		},
 		secret: func(title, about, wrong string) (string, error) {
-			value, err := prompt.Secret(prompt.SecretOptions{Context: ctx, Header: *answered, Back: *esc, Problem: wrong, Title: title, Description: about, Output: out, MaxBytes: containers.MaxServerSecretBytes})
+			value, err := prompt.Secret(prompt.SecretOptions{Context: ctx, Header: *answered, Back: *esc, Problem: sentence(wrong), Title: title, Description: about, Output: out, MaxBytes: containers.MaxServerSecretBytes})
 			return strings.TrimSpace(string(value)), err
 		},
 		out:         out,
@@ -94,6 +109,7 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 		addresses: ownAddresses,
 		answered:  answered,
 		esc:       esc,
+		refused:   refused,
 	}
 }
 
@@ -114,6 +130,20 @@ func (a asker) show(asked []question, file *settings.File) {
 func (a asker) goesBack(back bool) {
 	if a.esc != nil {
 		*a.esc = map[bool]string{true: "back", false: "stop"}[back]
+	}
+}
+
+// sentence makes an error's text one that can stand alone.
+func sentence(text string) string {
+	if text == "" {
+		return ""
+	}
+	return strings.ToUpper(text[:1]) + strings.TrimSuffix(text[1:], ".") + "."
+}
+
+func (a asker) refuse(why string) {
+	if a.refused != nil {
+		*a.refused = why
 	}
 }
 
@@ -401,7 +431,8 @@ func (a asker) dns(ctx context.Context, file *settings.File) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		about, selected = "The token does not work: "+err.Error()+". Enter it again or choose another company.", name
+		selected = name
+		a.refuse("The token does not work: " + sentence(err.Error()) + " Enter it again or choose another company.")
 	}
 }
 
@@ -469,29 +500,30 @@ func shownDNS(file *settings.File) string {
 }
 
 // partRows are the parts "Let me choose" lists.
-var partRows = []selector.Item{{ID: string(installation.Server), Title: "Server"}, {ID: string(installation.Console), Title: "Console"}, {ID: string(installation.Admin), Title: "Admin panel"},
-	{ID: string(installation.Database), Title: "Database"}, {ID: string(installation.Storage), Title: "File storage"}, {ID: string(installation.Node), Title: "Tunnels and relay"},
-	{ID: string(installation.Watcher), Title: "Watcher", Description: "Tells you when your server is down"}}
+func partRows(serverHere bool) []selector.Item {
+	server := "Without it, only the database can run here"
+	if serverHere {
+		server = "It is installed here and stays"
+	}
+	return []selector.Item{{ID: string(installation.Server), Title: "Server", Description: server}, {ID: string(installation.Console), Title: "Console"},
+		{ID: string(installation.Admin), Title: "Admin panel"}, {ID: string(installation.Database), Title: "Database"}, {ID: string(installation.Storage), Title: "File storage"},
+		{ID: string(installation.Node), Title: "Tunnels and relay"}, {ID: string(installation.Watcher), Title: "Watcher", Description: "Tells you when your server is down"}}
+}
 
-// refuseParts says why the ticked parts cannot be set up here, "" when they can: the server with any others, or the database alone.
-func refuseParts(ticked map[string]bool, serverHere bool) string {
-	var here []installation.Part
-	for part, on := range ticked {
-		if on {
-			here = append(here, installation.Part(part))
-		}
-	}
+// togglePart ticks or unticks a part and keeps to what can run here: the server with any others, or the database alone.
+func togglePart(ticked map[string]bool, part string, serverHere bool) {
+	server, database := string(installation.Server), string(installation.Database)
 	switch {
-	case slices.Contains(here, installation.Server):
-		return ""
-	case serverHere: // it cannot leave, and its settings would be lost
-		return "The server runs on this machine already and cannot be taken away. Tick Server."
-	case len(here) == 0:
-		return "Tick at least one part."
-	case len(here) == 1 && here[0] == installation.Database:
-		return ""
+	case part == server && ticked[server]:
+		if !serverHere { // it cannot leave, and its settings would be lost
+			clear(ticked)
+			ticked[database] = true
+		}
+	case part != database && !ticked[part]:
+		ticked[part], ticked[server] = true, true
+	default:
+		ticked[part] = !ticked[part]
 	}
-	return "The server must run here. To add a part to an installation you have, choose Join my existing installation."
 }
 
 // databaseOnly also takes out what belongs to the server: pbh apply refuses it here, and no question shows it any more.
@@ -513,11 +545,15 @@ func (a asker) parts(_ context.Context, file *settings.File) error {
 		if now, err := partsHere(file); err == nil {
 			here = now
 		}
+		if !slices.Contains(here, installation.Server) { // written by hand
+			here = []installation.Part{installation.Database}
+		}
 		ticked := map[string]bool{}
 		for _, part := range here {
 			ticked[string(part)] = true
 		}
-		if err := a.tick("Which parts should run on this machine?", partRows, ticked, func() string { return refuseParts(ticked, containers.ServerInstalled(defaultState)) }); err != nil {
+		serverHere := containers.ServerInstalled(defaultState)
+		if err := a.tick("Which parts should run on this machine?", partRows(serverHere), ticked, func(part string) { togglePart(ticked, part, serverHere) }); err != nil {
 			return err
 		}
 		if !ticked[string(installation.Server)] {
@@ -573,8 +609,8 @@ func (a asker) storage(_ context.Context, file *settings.File) error {
 	about := ""
 	for {
 		for _, field := range []database.PlaceField{
-			{Name: "ENDPOINT", Needed: true, Help: "S3 address"}, {Name: "REGION", Needed: true, Help: "Region"}, {Name: "BUCKET", Needed: true, Help: "Bucket name"},
-			{Name: "ACCESS_KEY", Needed: true, Secret: true, Help: "Access key ID"}, {Name: "SECRET_KEY", Needed: true, Secret: true, Help: "Secret access key"},
+			{Name: "ENDPOINT", Needed: true, Help: "What is the S3 address?", Hint: "For example s3.eu-central-1.example.com."}, {Name: "REGION", Needed: true, Help: "Which region is the bucket in?"}, {Name: "BUCKET", Needed: true, Help: "What is the bucket called?"},
+			{Name: "ACCESS_KEY", Needed: true, Secret: true, Help: "What is the access key ID?"}, {Name: "SECRET_KEY", Needed: true, Secret: true, Help: "What is the secret access key?"},
 		} {
 			if err := a.field(next, installation.StorageToS3Prefix, field, about); err != nil {
 				return err
@@ -722,17 +758,17 @@ func (a asker) mail(_ context.Context, file *settings.File) error {
 	answers := make([]string, len(names))
 	if has == "yes" {
 		for i, q := range []struct {
-			title, initial, wrong string
-			good                  func(string) bool
+			title, about, initial, wrong string
+			good                         func(string) bool
 		}{
-			{"Server", "", "write a name such as mail.example.com", func(v string) bool { return v != "" && !strings.ContainsAny(v, " :/") }},
-			{"Port", "587", "write a number from 1 to 65535", func(v string) bool { n, err := strconv.Atoi(v); return err == nil && n > 0 && n < 65536 }},
-			{"User", "", "", func(string) bool { return true }},
+			{"What is your mail server's address?", "For example mail.example.com.", "", "write a name such as mail.example.com", func(v string) bool { return v != "" && !strings.ContainsAny(v, " :/") }},
+			{"Which port does it use?", "587 for most mail servers.", "587", "write a number from 1 to 65535", func(v string) bool { n, err := strconv.Atoi(v); return err == nil && n > 0 && n < 65536 }},
+			{"What is the username?", "Leave it empty if your mail server needs none.", "", "", func(string) bool { return true }},
 			{},
-			{"Sender address", "", "write an address such as you@example.com", func(v string) bool { return containers.ValidEmail(v) }},
+			{"Which address should emails come from?", "For example paperboat@example.com.", "", "write an address such as you@example.com", func(v string) bool { return containers.ValidEmail(v) }},
 		} {
 			if names[i] == "PAPERBOAT_SMTP_PASSWORD" {
-				if answers[i], err = a.secret("Password", "", ""); err != nil {
+				if answers[i], err = a.secret("What is the password?", "", ""); err != nil {
 					return err
 				}
 				continue
@@ -741,7 +777,7 @@ func (a asker) mail(_ context.Context, file *settings.File) error {
 			if initial == "" {
 				initial = q.initial
 			}
-			if answers[i], err = a.text(q.title, "", initial, func(v string) error {
+			if answers[i], err = a.text(q.title, q.about, initial, func(v string) error {
 				if !q.good(strings.TrimSpace(v)) {
 					return errors.New(q.wrong)
 				}

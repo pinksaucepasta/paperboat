@@ -206,9 +206,9 @@ func TestHostFirewallRulesFollowTheComponents(t *testing.T) {
 		config selfhost.Config
 		want   string
 	}{
-		"tunnel":     {testConfig, "TCP 7277, 443, 80, 7272, 10000-59999 and UDP 443, 7273, 10000-59999"},
-		"relay only": {selfhost.Config{Listen: "[::]:7277", Components: []selfhost.Component{relay(443, 7275)}}, "TCP 7277, 443 and UDP 443, 7275"},
-		"both":       {selfhost.Config{Listen: "[::]:9000", Components: []selfhost.Component{relay(7274, 7275), {Capability: "tunnel", TCPPort: 7272, QUICPort: 7273}}}, "TCP 9000, 7274, 443, 80, 7272, 10000-59999 and UDP 7274, 7275, 443, 7273, 10000-59999"},
+		"tunnel":     {testConfig, "TCP 80, 443, 7272, 7277, 10000-59999 and UDP 443, 7273, 10000-59999"},
+		"relay only": {selfhost.Config{Listen: "[::]:7277", Components: []selfhost.Component{relay(443, 7275)}}, "TCP 443, 7277 and UDP 443, 7275"},
+		"both":       {selfhost.Config{Listen: "[::]:9000", Components: []selfhost.Component{relay(7274, 7275), {Capability: "tunnel", TCPPort: 7272, QUICPort: 7273}}}, "TCP 80, 443, 7272, 7274, 9000, 10000-59999 and UDP 443, 7273, 7274, 7275, 10000-59999"},
 	} {
 		if got := rulesText(hostFirewallRules(test.config)); got != test.want {
 			t.Errorf("%s: rules = %q, want %q", name, got, test.want)
@@ -452,7 +452,7 @@ func TestSetupWithoutATunnelOpensOnlyTheRelayAndClaimPorts(t *testing.T) {
 	if got, _ := currentOutgoing(f.paths.proc); got != "32768 60999" {
 		t.Fatalf("outgoing range moved to %q on a node without a tunnel", got)
 	}
-	if f.called("ufw allow 10000:59999/tcp") != 0 || f.called("nft -f") != 0 || !strings.Contains(out.String(), "TCP 9000, 443 and UDP 443, 7275") {
+	if f.called("ufw allow 10000:59999/tcp") != 0 || f.called("nft -f") != 0 || !strings.Contains(out.String(), "TCP 443, 9000 and UDP 443, 7275") {
 		t.Fatalf("calls %v\n%s", f.calls, out.String())
 	}
 	record, _ := readHostnetRecord(f.paths.record)

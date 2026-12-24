@@ -316,3 +316,14 @@ func TestSpaceTicksAndEnterGoesOn(t *testing.T) {
 		t.Fatal("Enter did not go on")
 	}
 }
+
+func TestAProblemStandsUnderTheRowsUntilAKey(t *testing.T) {
+	model := newChooser(Options{Title: "Where", Items: []Item{{ID: "a", Title: "A"}, {ID: "b", Title: "B"}}, Problem: "The token does not work."})
+	model.resize(80, 24)
+	if !strings.Contains(model.render(), "The token does not work.") {
+		t.Fatal(model.render())
+	}
+	if model, _ = press(t, model, tea.KeyPressMsg{Code: tea.KeyDown}); strings.Contains(model.render(), "The token") {
+		t.Fatal("the problem stays")
+	}
+}

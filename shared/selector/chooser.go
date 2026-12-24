@@ -86,7 +86,7 @@ func newChooser(options Options) chooserModel {
 	input.Placeholder = "type to filter"
 	input.SetValue(options.Initial)
 	input.Focus()
-	model := chooserModel{options: options, choices: NewModel(options.Items, 8), input: input}
+	model := chooserModel{options: options, refused: SanitizeText(options.Problem), choices: NewModel(options.Items, 8), input: input}
 	model.resize(80, 24)
 	model.filter(options.Initial)
 	if options.Selected != "" {

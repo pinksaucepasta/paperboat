@@ -138,11 +138,18 @@ func rulesText(rules []firewallRule) string {
 				ports = append(ports, strings.Replace(r.Ports, ":", "-", 1))
 			}
 		}
+		slices.SortFunc(ports, func(a, b string) int { return firstPort(a) - firstPort(b) })
 		if len(ports) > 0 {
 			parts = append(parts, strings.ToUpper(proto)+" "+strings.Join(ports, ", "))
 		}
 	}
 	return strings.Join(parts, " and ")
+}
+
+func firstPort(ports string) int {
+	first, _, _ := strings.Cut(ports, "-")
+	n, _ := strconv.Atoi(first)
+	return n
 }
 
 // cloudRule is the rule an operator adds to the cloud firewall, security group or security list.

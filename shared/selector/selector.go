@@ -216,6 +216,8 @@ type Options struct {
 	Cycle func(id string, delta int) []Item
 	// Refuse says what is wrong with the ticked rows when Enter is pressed; "" goes on.
 	Refuse func() string
+	// Problem is what was wrong with the last answer, shown until a key is pressed.
+	Problem string
 }
 
 type Result struct {

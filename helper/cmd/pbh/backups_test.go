@@ -224,10 +224,10 @@ func TestADatabaseOnItsOwnMachine(t *testing.T) {
 func TestSetupAsksUntilThePlaceWorks(t *testing.T) {
 	key := writeInput(t, "id", "a key")
 	a := &answers{t: t, refusePlace: 1, given: [][2]string{{"How often", "own"}, {"When should", "0 */6 * * *"}, {"Also save", "no"}, {"How many days", "7"},
-		{"Where should backups", "disk"}, {"Folder", "/mnt/gone"}, {"Subfolder", ""}, // refused, so asked again
-		{"Where should backups", "sftp"}, {"Server", "nas.example.com"}, {"User name", "boat"}, {"Private SSH", key}, {"Port", ""}, {"Subfolder", ""},
+		{"Where should backups", "disk"}, {"Which folder", "/mnt/gone"}, {"Which subfolder", ""}, // refused, so asked again
+		{"Where should backups", "sftp"}, {"What is the SFTP", "nas.example.com"}, {"What is the username", "boat"}, {"Where is the private", key}, {"Which port", ""}, {"Which subfolder", ""},
 		{"Is this the right key", "no"}, // somebody else answers there
-		{"Where should backups", "ENTER"}, {"Server", "ENTER"}, {"User name", "ENTER"}, {"Private SSH", "ENTER"}, {"Port", "ENTER"}, {"Subfolder", "ENTER"},
+		{"Where should backups", "ENTER"}, {"What is the SFTP", "ENTER"}, {"What is the username", "ENTER"}, {"Where is the private", "ENTER"}, {"Which port", "ENTER"}, {"Which subfolder", "ENTER"},
 		{"Is this the right key", "yes"}}}
 	file := parseSettings(t, "PAPERBOAT_PARTS=server,database\n")
 	if err := os.WriteFile(key, []byte("-----BEGIN OPENSSH PRIVATE KEY-----\nx\n-----END OPENSSH PRIVATE KEY-----\n"), 0o600); err != nil {

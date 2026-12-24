@@ -165,7 +165,7 @@ func ensureRuntimeImages(ctx context.Context, images containers.Images, capabili
 		if err != nil {
 			return err
 		}
-		steps.Say(out, "Preparing "+capability)
+		steps.Say(out, "Preparing the "+map[string]string{"relay": "relay", "tunnel": "edge"}[capability])
 		pull, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		err = containers.EnsureImage(pull, image, nil)
 		cancel()

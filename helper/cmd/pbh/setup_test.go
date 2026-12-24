@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -76,14 +77,11 @@ func (a *answers) asker() asker {
 			return answer, err
 		},
 		secret: func(title, _, _ string) (string, error) { return a.next(title) },
-		tick: func(title string, _ []selector.Item, ticked map[string]bool, refuse func() string) error {
+		tick: func(title string, _ []selector.Item, ticked map[string]bool, _ func(string)) error {
 			answer, err := a.next(title)
 			clear(ticked)
 			for _, part := range strings.Split(answer, ",") {
 				ticked[part] = true
-			}
-			if refused := refuse(); refused != "" && err == nil {
-				err = errors.New(refused)
 			}
 			return err
 		},
@@ -136,11 +134,11 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
 		{"What is your email", "you@example.com"},
 		{"What should run", "some"}, {"Which parts", "server,console,admin"},
-		{"S3 address", "s3.example.com"}, {"Region", "eu"}, {"Bucket name", "boat"}, {"Access key", "hidden-id"}, {"Secret access", "hidden-secret"}, {"Does your storage", "ENTER"},
+		{"What is the S3", "s3.example.com"}, {"Which region", "eu"}, {"What is the bucket", "boat"}, {"What is the access", "hidden-id"}, {"What is the secret", "hidden-secret"}, {"Does your storage", "ENTER"},
 		{"What is your database", "nonsense"}, {"What is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
 		{"Do you want to add", "no"},
 		{"Ready to install", "parts"}, {"What should run", "all"}, // the database comes here too, so its backups are asked
-		{"How often", "ENTER"}, {"Also save", "yes"}, {"How many days", "ENTER"}, {"Where should backups", "disk"}, {"Folder", "/mnt/nas"}, {"Subfolder", ""},
+		{"How often", "ENTER"}, {"Also save", "yes"}, {"How many days", "ENTER"}, {"Where should backups", "disk"}, {"Which folder", "/mnt/nas"}, {"Which subfolder", ""},
 		{"Ready to install", "email"}, {"What is your email", "ESC"}, // back to the summary
 		{"Ready to install", "ENTER"},
 	}}
@@ -193,17 +191,22 @@ func TestOnlyTheDatabaseKeepsNoSettingsOfTheServer(t *testing.T) {
 	}
 }
 
-func TestTheServerRunsHereOrTheDatabaseAlone(t *testing.T) {
-	for parts, refused := range map[string]string{"server": "", "server,watcher": "", "database": "", "": "Tick at least one", "console": "The server must run here", "database,console": "The server must run here"} {
-		ticked := map[string]bool{}
-		for _, part := range strings.Split(parts, ",") {
-			ticked[part] = part != ""
+func TestTickingKeepsTheServerOrTheDatabaseAlone(t *testing.T) {
+	ticked := map[string]bool{"server": true, "console": true, "storage": true}
+	for _, step := range [][2]string{{"server", "database"}, {"console", "console,database,server"}, {"database", "console,server"}, {"server", "database"}, {"database", ""}, {"database", "database"}} {
+		togglePart(ticked, step[0], false)
+		var on []string
+		for _, part := range slices.Sorted(maps.Keys(ticked)) {
+			if ticked[part] {
+				on = append(on, part)
+			}
 		}
-		if got := refuseParts(ticked, false); !strings.HasPrefix(got, refused) || (got == "") != (refused == "") {
-			t.Errorf("%q: %q", parts, got)
+		if got := strings.Join(on, ","); got != step[1] {
+			t.Fatalf("after %s: %q, want %q", step[0], got, step[1])
 		}
 	}
-	if refuseParts(map[string]bool{"database": true}, true) == "" {
+	ticked = map[string]bool{"server": true, "console": true}
+	if togglePart(ticked, "server", true); !ticked["server"] || !ticked["console"] {
 		t.Error("the server of this machine can be taken away")
 	}
 }

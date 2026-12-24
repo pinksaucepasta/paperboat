@@ -102,13 +102,13 @@ func goodSchedule(v string) error {
 
 // place asks where the backups are until try accepts it.
 func (a asker) place(ctx context.Context, file *settings.File, try func(context.Context, database.Backups) error) error {
-	about, kind := "", file.Get(installation.BackupToPrefix+"TYPE")
+	kind := file.Get(installation.BackupToPrefix + "TYPE")
 	for {
 		var rows []selector.Item
 		for _, t := range database.PlaceTypes {
 			rows = append(rows, selector.Item{ID: t, Title: placeLabels[t], Description: placeAbout[t]})
 		}
-		next, err := a.choose("Where should backups be stored?", about, kind, rows)
+		next, err := a.choose("Where should backups be stored?", "", kind, rows)
 		if err != nil {
 			return err
 		}
@@ -142,7 +142,7 @@ func (a asker) place(ctx context.Context, file *settings.File, try func(context.
 		if err == nil || ctx.Err() != nil {
 			return errors.Join(err, ctx.Err())
 		}
-		about = "That did not work: " + err.Error() + ". Check the answers."
+		a.refuse("That did not work: " + sentence(err.Error()) + " Check the answers.")
 	}
 }
 

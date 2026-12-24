@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -266,11 +265,12 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *se
 	if err != nil {
 		return err
 	}
-	for _, image := range []string{c.Images.Server, c.Images.Proxy, c.Images.Console, c.Images.Admin} {
+	for _, part := range [][2]string{{"server", c.Images.Server}, {"proxy", c.Images.Proxy}, {"console", c.Images.Console}, {"admin panel", c.Images.Admin}} {
+		image := part[1]
 		if image == "" {
 			continue
 		}
-		steps.Say(out, "Preparing "+path.Base(imageName(image)))
+		steps.Say(out, "Preparing the "+part[0])
 		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
 		var login *containers.RegistryLogin
 		if c.Images.Server == "" || containers.SameRegistry(image, c.Images.Server) { // without the server all come from the release's registry
