@@ -5,6 +5,7 @@ import {
   CircleNotchIcon,
   ListIcon,
   LockSimpleIcon,
+  MagnifyingGlassIcon,
   PowerIcon,
   RecordIcon,
   SquareIcon,
@@ -47,6 +48,7 @@ import { Logo } from "@/components/logo"
 import { RecChip, TerminalSurface } from "@/components/terminal/terminal-surface"
 import { TerminalThemeMenu } from "@/components/terminal/terminal-theme-menu"
 import { TerminalShareDialog } from "@/components/terminal/terminal-share-dialog"
+import { searchShortcutName, TerminalSearch, useSearchShortcut } from "@/components/terminal/terminal-search"
 import { UploadDialog } from "@/components/terminal/upload-dialog"
 import { PersonAvatar, peopleIn, personName, TerminalPeople } from "@/components/terminal/terminal-people"
 import {
@@ -239,6 +241,7 @@ function Action({
   label,
   hint,
   pressed,
+  className,
   onClick,
   disabled,
   destructive,
@@ -249,6 +252,7 @@ function Action({
   hint?: string
   /** For a button that stays on. */
   pressed?: boolean
+  className?: string
   onClick: () => void
   disabled?: boolean
   destructive?: boolean
@@ -268,6 +272,7 @@ function Action({
             className={cn(
               destructive ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground",
               pressed && "bg-accent text-foreground",
+              className,
             )}
           />
         }
@@ -361,10 +366,19 @@ export function TerminalRoom({
   if (people && othersAtStart === undefined) setOthersAtStart(!guest && (!isOwner || people.length > 1))
   // A closed terminal has nobody in it and nothing to record, share or close.
   const over = connection.phase === "closed"
+  const mac = typeof navigator !== "undefined" && /^Mac/i.test(navigator.platform)
   const peopleOpen = !over && (peopleChosen ?? (othersAtStart && !phone && !closePane))
   const [shareOpen, setShareOpen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [uploading, setUploading] = useState(false)
+  // How often search was asked for while open; 0: closed.
+  const [searching, setSearching] = useState(0)
+  const openSearch = () => setSearching((times) => times + 1)
+  const closeSearch = () => {
+    setSearching(0)
+    connection.focus()
+  }
+  useSearchShortcut(active && !over, openSearch)
 
   useEffect(() => {
     if (active) document.title = `${session.name} · Paperboat`
@@ -391,6 +405,11 @@ export function TerminalRoom({
                 {record.isPending ? <CircleNotchIcon className="animate-spin" /> : connection.recording ? <StopIcon /> : <RecordIcon />}
               </Action>
             )}
+            {!over && (
+              <Action label="Search" hint={searchShortcutName(mac)} pressed={searching > 0} onClick={searching ? closeSearch : openSearch}>
+                <MagnifyingGlassIcon />
+              </Action>
+            )}
             {/* Terminal tools, then who's here, then Share: the primary action sits last. */}
             {isOwner && !over && (
               <Action
@@ -402,8 +421,10 @@ export function TerminalRoom({
               </Action>
             )}
             {connection.role !== "viewer" && !over && (
+              // A phone's bar has no room for it; the line under the terminal offers the same when it matters.
               <Action
                 label="Use my window size"
+                className="max-sm:hidden"
                 disabled={connection.phase !== "attached"}
                 onClick={connection.fitToWindow}
               >
@@ -491,7 +512,8 @@ export function TerminalRoom({
       </TopBar>
 
       <div className="relative flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {searching > 0 && !over && <TerminalSearch search={connection.search} asked={searching} onClose={closeSearch} />}
           <TerminalSurface
             recordingId={isOwner ? recordingId : undefined}
             connection={connection}

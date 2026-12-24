@@ -2,11 +2,12 @@
 
 import "@wterm/dom/css"
 
-import { WTerm } from "@wterm/dom"
+import { WTerm, type SearchState } from "@wterm/dom"
 import type { GhosttyCore } from "@wterm/ghostty"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
+import { historyCoreOptions } from "@/lib/terminal/history"
 import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
 import { guestApi } from "@/lib/terminal/queries"
 import { identityMatchesPin, type RootPin } from "@/lib/terminal/browser-root-key"
@@ -39,6 +40,7 @@ import {
 import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
 import { applyAttachedScreen, attachOutcome, drawsOwnSize, sameSize, sizedElsewhere, terminalText, type TerminalSize } from "@/lib/terminal/reattach"
 import { detailsOf, type TerminalDetails } from "@/lib/terminal/details"
+import { useTerminalHistory } from "@/lib/terminal/use-terminal-history"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
 import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
 import { terminalThemeColors, type TerminalTheme } from "@/lib/terminal/themes"
@@ -193,6 +195,7 @@ export function useTerminalConnection({
   // The window title the shell sets (OSC 0/2), seen as it happens.
   const [title, setTitle] = useState("")
   const [limit, setLimit] = useState<ApiError | null>(null)
+  const [searchState, setSearchState] = useState<SearchState | null>(null)
   // Who is attached and what the terminal shows, pushed by its machine; null until the first such event.
   const [details, setDetails] = useState<TerminalDetails | null>(null)
   // The session's live recording (shared/recording State): from the attach, then every "recording" event.
@@ -474,6 +477,7 @@ export function useTerminalConnection({
   )
 
   const probeRef = useRef<ReturnType<typeof createLivenessProbe> | null>(null)
+  const history = useTerminalHistory({ hostRef, terminalRef, coreRef, newCoreRef, apiRef, connectionIDRef, themeRef })
 
   // Renderer: one Ghostty core and wterm per session.
   useEffect(() => {
@@ -641,7 +645,7 @@ export function useTerminalConnection({
         const newCore = () =>
           resizeAsConpty(
             cores({
-              scrollbackLimit: 65536,
+              ...historyCoreOptions,
               foregroundColor: themeRef.current.foreground,
               backgroundColor: themeRef.current.background,
             }),
@@ -674,6 +678,7 @@ export function useTerminalConnection({
           },
           onBinary: sendInput,
           onTitle: (next) => setTitle(next.slice(0, 256)),
+          onSearchChange: setSearchState,
         })
         await terminal.init()
         terminal.setThemeColors(terminalThemeColors(themeRef.current))
@@ -745,6 +750,7 @@ export function useTerminalConnection({
       host.removeEventListener("dragleave", onDragLeave, true)
       host.removeEventListener("drop", onDrop, true)
       window.clearTimeout(resizeTimerRef.current)
+      history.stop()
       terminal?.destroy()
       coreRef.current?.dispose()
       terminalRef.current = null
@@ -752,7 +758,7 @@ export function useTerminalConnection({
       newCoreRef.current = null
       ownSizeRef.current = null
     }
-  }, [hostRef, uploadFiles, scheduleReconnect, setPhaseValue, showFilePasteNotice, markActive, offerSize, heldInput, holdInput])
+  }, [hostRef, uploadFiles, scheduleReconnect, setPhaseValue, showFilePasteNotice, markActive, offerSize, heldInput, holdInput, history])
 
   const acknowledge = useCallback((connectionID: string, next: string) => {
     if (
@@ -905,6 +911,8 @@ export function useTerminalConnection({
           apiRef.current?.leave(connectionID)
           return
         }
+        // Older output is the owner's: it loads by itself once the screen shows. A screen painted anew lost it.
+        if (nextRole === "owner") history.attached(!outcome.keepScreen)
         // Keys typed while the terminal was connecting go out once, in order, now that it is attached.
         const cut = heldInput.cut
         const keys = heldInput.take()
@@ -952,6 +960,7 @@ export function useTerminalConnection({
           } else if (data.byteLength) {
             writeTerminal(data)
           }
+          history.output({ channel: event.channel ?? 1, start: current !== null && compareSequence(start, current) < 0 ? current : start, data })
           displaySequenceRef.current = next
           acknowledge(connectionID, next)
           if (replayEndRef.current !== null && compareSequence(next, replayEndRef.current) >= 0) {
@@ -976,6 +985,7 @@ export function useTerminalConnection({
       setPhaseValue,
       syncInputLock,
       writeTerminal,
+      history,
     ],
   )
 
@@ -1118,6 +1128,15 @@ export function useTerminalConnection({
   }, [holdInput])
 
   const focus = useCallback(() => terminalRef.current?.element.querySelector("textarea")?.focus(), [])
+  const find = useCallback(
+    (query: string, caseSensitive: boolean) => terminalRef.current?.search(query, { caseSensitive }),
+    [],
+  )
+  const clearSearch = useCallback(() => terminalRef.current?.clearSearch(), [])
+  const stepSearch = useCallback(
+    (direction: 1 | -1) => void (direction > 0 ? terminalRef.current?.findNext() : terminalRef.current?.findPrevious()),
+    [],
+  )
   const answerPendingPaste = useCallback(
     (choice: "lines" | "one-line" | "cancel") => {
       const text = pendingPaste
@@ -1163,6 +1182,7 @@ export function useTerminalConnection({
     /** Another window (a phone) has the size: this one is drawn at that size until it is used or fitted. */
     sizedElsewhere: otherWindowSize && phase === "attached" && role !== "viewer",
     focus,
+    search: { state: searchState, find, step: stepSearch, clear: clearSearch },
     paste: { lines: pendingPaste === null ? 0 : pasteLineCount(pendingPaste), answer: answerPendingPaste },
     upload: {
       progress: filePasteProgress,
