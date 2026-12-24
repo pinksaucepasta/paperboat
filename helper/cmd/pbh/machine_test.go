@@ -86,14 +86,14 @@ func TestAJoinedMachineIsHeldToWhatItRuns(t *testing.T) {
 
 // A line whose parts cannot run here changes nothing.
 func TestALineWithAPartThatCannotRunChangesNothing(t *testing.T) {
-	server := newMainServer(t, `["console"]`)
+	server := newMainServer(t, `["storage"]`)
 	path := filepath.Join(t.TempDir(), "etc", "paperboat.env")
 	before := settingsPath
 	settingsPath = path
 	t.Cleanup(func() { settingsPath = before })
 	fs := newJoinTestFlags(server.ca)
 	err := installMachine(t.Context(), fs, t.TempDir(), server.url, "pbm_1", containers.Images{}, false, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "cannot run the console") {
+	if err == nil || !strings.Contains(err.Error(), "cannot run the storage") {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
