@@ -20,6 +20,7 @@ import { RecoveryCodes } from "@/components/recovery-codes"
 import { Section, SettingRow } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { CodeField } from "@/components/code-field"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -143,7 +144,8 @@ function FormDialog({
   close: () => void
   valid: boolean
   destructive?: boolean
-  children: React.ReactNode
+  /** The fields; a code field needs to know what failed. */
+  children: (error: Error | null) => React.ReactNode
 }) {
   const submit = useMutation({ mutationFn: run })
   return (
@@ -159,7 +161,7 @@ function FormDialog({
             submit.mutate(undefined, { onSuccess: close })
           }}
         >
-          {children}
+          {children(submit.error)}
           <Failed error={submit.error} />
           <DialogFooter>
             <Button type="button" size="lg" variant="outline" disabled={submit.isPending} onClick={close}>
@@ -190,9 +192,13 @@ function PasswordDialog({ has, factor, close }: { has: boolean; factor: boolean;
       valid={proven && next !== ""}
       run={() => accountCall("PUT", "password", { password: next, ...(has ? { current_password: current } : factor && { code }) })}
     >
-      {has && <TextInput label="Present password" type="password" autoComplete="current-password" required value={current} onChange={setCurrent} />}
-      <NewPassword label="New password" value={next} onChange={setNext} />
-      {!has && factor && <TextInput label="Code from your app" autoComplete="one-time-code" required value={code} onChange={setCode} />}
+      {(error) => (
+        <>
+          {has && <TextInput label="Present password" type="password" autoComplete="current-password" required value={current} onChange={setCurrent} />}
+          <NewPassword label="New password" value={next} onChange={setNext} />
+          {!has && factor && <CodeField value={code} onChange={setCode} error={error} />}
+        </>
+      )}
     </FormDialog>
   )
 }
@@ -201,7 +207,7 @@ function PasswordDialog({ has, factor, close }: { has: boolean; factor: boolean;
 function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void }) {
   const [code, setCode] = useState("")
   const make = useMutation({ mutationFn: () => accountCall<Codes>("POST", "second-factor/recovery-codes", { code }) })
-  const field = <TextInput label="Code from your app" autoComplete="one-time-code" required value={code} onChange={setCode} />
+  const field = (error: Error | null) => <CodeField recovery autoFocus value={code} onChange={setCode} error={error} />
   if (what === "off")
     return (
       <FormDialog title="Turn off the second factor" action="Turn off" destructive close={close} valid={code !== ""} run={() => accountCall("POST", "second-factor/turn-off", { code })}>
@@ -232,7 +238,7 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
               make.mutate()
             }}
           >
-            {field}
+            {field(make.error)}
             <Failed error={make.error} />
             <DialogFooter>
               <Button type="button" size="lg" variant="outline" onClick={close}>

@@ -292,7 +292,7 @@ function AddMachine({
       <div className="flex flex-col items-center gap-3 py-6 text-center">
         <CheckCircleIcon weight="fill" className="size-10 text-success" />
         <p className="font-medium">Machine connected</p>
-        <Button size="lg" className="mt-1" render={<Link href={`/machines/${machineId}`} onClick={onDone} />}>
+        <Button size="lg" className="mt-1" nativeButton={false} render={<Link href={`/machines/${machineId}`} onClick={onDone} />}>
           Open machine
         </Button>
       </div>

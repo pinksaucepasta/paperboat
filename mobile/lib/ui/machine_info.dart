@@ -99,8 +99,6 @@ List<Widget> _details(
       DetailField('Last seen', relativeTime(m.lastSeenAt!, now)),
     if (m.tags.isNotEmpty) DetailField('Tags', m.tags.join(', ')),
     CopyRow(label: 'Machine ID', value: m.id),
-    if (m.publicIdentityKey != null)
-      CopyRow(label: 'Identity key', value: m.publicIdentityKey!),
     if (m.canManage) ...[
       NavRow(
         icon: Icons.edit_outlined,

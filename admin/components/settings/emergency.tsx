@@ -10,7 +10,7 @@ import { LongField, TextField } from "@/components/fields"
 import { machineHref, RecordLink } from "@/components/links"
 import { Panel } from "@/components/page"
 import { DangerRow, DangerZone } from "@/components/section"
-import { CodeField } from "@/components/settings/my-sign-in"
+import { CodeField, isCode } from "@/components/code-field"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -151,7 +151,6 @@ function StartRow({ description }: { description: string }) {
   const [reason, setReason] = useState("")
   const [code, setCode] = useState("")
   const [oldest, setOldest] = useState("")
-  const digits = code.replaceAll(/\s/g, "")
   return (
     <ActionDialog
       title="Replace every key?"
@@ -160,13 +159,17 @@ function StartRow({ description }: { description: string }) {
       destructive
       confirmName={phrase}
       submitLabel="Replace the keys"
-      valid={reason.trim().length >= 8 && /^\d{6}$/.test(digits) && (oldest === "" || isVersion(oldest))}
+      valid={reason.trim().length >= 8 && isCode(code) && (oldest === "" || isVersion(oldest))}
       trigger={(open) => <DangerRow title="Replace the keys now" description={description} action="Replace the keys" onAction={open} />}
-      run={(h) => operatorAction("POST", "/v1/admin/breakglass/runs", { ...h, reason: reason.trim() }, { phrase, reason: reason.trim(), totp_code: digits, ...(oldest && { floor_version: oldest }) })}
+      run={(h) => operatorAction("POST", "/v1/admin/breakglass/runs", { ...h, reason: reason.trim() }, { phrase, reason: reason.trim(), totp_code: code, ...(oldest && { floor_version: oldest }) })}
     >
-      <LongField label="Reason" value={reason} onChange={setReason} maxLength={500} rows={2} hint="Kept in the audit log. At least 8 letters." />
-      <CodeField value={code} onChange={setCode} />
-      <TextField label="Refuse versions of pb before" optional value={oldest} onChange={(v) => setOldest(v.trim())} placeholder="2026.12.23.1" hint="Only when an old version is part of the problem." />
+      {(error) => (
+        <>
+          <LongField label="Reason" value={reason} onChange={setReason} maxLength={500} rows={2} hint="Kept in the audit log. At least 8 letters." />
+          <CodeField value={code} onChange={setCode} error={error} />
+          <TextField label="Refuse versions of pb before" optional value={oldest} onChange={(v) => setOldest(v.trim())} placeholder="2026.12.23.1" hint="Only when an old version is part of the problem." />
+        </>
+      )}
     </ActionDialog>
   )
 }

@@ -282,8 +282,8 @@ func (e *e2eCore) operator(method, path, body, target string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	request.AddCookie(&http.Cookie{Name: "pb-operator-session", Value: e2eOperatorSession})
-	request.Header.Set("X-CSRF-Token", e2eOperatorCSRF)
+	request.AddCookie(&http.Cookie{Name: "pb-operator-session", Value: e.who.Operator.Session})
+	request.Header.Set("X-CSRF-Token", e.who.Operator.CSRF)
 	request.Header.Set("Origin", e.serverURL()) // the admin panel's address (AdminOrigin)
 	request.Header.Set("Content-Type", "application/json")
 	if method != http.MethodGet {

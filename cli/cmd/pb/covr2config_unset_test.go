@@ -62,3 +62,26 @@ func TestCovR2ConfigUnsetServerClearsOnlyServerURL(t *testing.T) {
 		t.Fatalf("unset of an unknown key: err=%v output=%q", err, combined)
 	}
 }
+
+// pb config show names every key of set and unset as they do, and marks the lines set elsewhere.
+func TestConfigShowUsesSetNames(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	stdout, combined, err := covR2ConfigExecute(t, "--config", configPath, "config", "show", "--json")
+	if err != nil {
+		t.Fatalf("show failed: %v\n%s", err, combined)
+	}
+	data := covR2ConfigData(t, stdout)
+	for _, key := range []string{"server", "telemetry", "agent-skill", "route"} {
+		if _, ok := data[key]; !ok {
+			t.Errorf("show --json has no %q: %v", key, data)
+		}
+	}
+	if stdout, combined, err = covR2ConfigExecute(t, "--config", configPath, "config", "show"); err != nil {
+		t.Fatalf("show failed: %v\n%s", err, combined)
+	}
+	for _, want := range []string{"server: ", "telemetry: default", "agent-skill: on", "route: default", "(set with pb config status-bar set)"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("show lacks %q:\n%s", want, stdout)
+		}
+	}
+}

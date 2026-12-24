@@ -221,7 +221,6 @@ class Machine {
     this.version,
     this.workspaceRoot,
     this.enrolledAt,
-    this.publicIdentityKey,
     this.tags = const [],
     this.phone,
   });
@@ -261,7 +260,6 @@ class Machine {
     version: asText(j['version']),
     workspaceRoot: asText(j['workspaceRoot']),
     enrolledAt: DateTime.tryParse(asText(j['enrolledAt']) ?? ''),
-    publicIdentityKey: asText(j['publicIdentityKey']),
     tags: [
       for (final t in j['tags'] is List ? j['tags'] as List : const [])
         if (t is String && t.isNotEmpty) t,
@@ -326,7 +324,6 @@ class Machine {
   final String? version;
   final String? workspaceRoot;
   final DateTime? enrolledAt;
-  final String? publicIdentityKey;
   final List<String> tags;
 
   /// Where other apps reach its UDP ports.

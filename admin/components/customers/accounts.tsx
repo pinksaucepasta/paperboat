@@ -34,7 +34,7 @@ export function InvitePerson(control: DialogControl) {
       submitLabel="Invite"
       valid={isEmail(to)}
       run={(h) => operatorAction("POST", "/v1/admin/users/invitations", h, { email: to, ...(team !== none && { team_id: team, role: "member" }) })}
-      secrets={linkSecrets(`Link for ${to}. Send it yourself`)}
+      secrets={linkSecrets(`Link for ${to}. Mail is off, so send it yourself`)}
       onDone={mailed}
     >
       <TextField label="Email" type="email" autoComplete="off" value={email} onChange={setEmail} />
@@ -52,7 +52,7 @@ export function ResetLink({ id, name, ...control }: { id: string; name: string }
       target={id}
       submitLabel="Make a reset link"
       run={(h) => operatorAction("POST", `/v1/admin/users/${encodeURIComponent(id)}/reset-link`, h)}
-      secrets={linkSecrets(`Reset link for ${name}`)}
+      secrets={linkSecrets(`Reset link for ${name}. Mail is off, so send it yourself`)}
       onDone={mailed}
     />
   )

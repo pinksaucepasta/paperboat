@@ -24,7 +24,7 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
-import { SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
@@ -316,24 +316,15 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
         {domain.purpose === "private" ? <PrivateNames domain={domain} /> : <PublicNames domain={domain} />}
 
         {manage && (
-          <div className="flex flex-wrap items-center gap-4 rounded-lg bg-destructive/5 p-4 dark:bg-destructive/10">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm font-medium">Remove domain</p>
-              <p className="text-sm text-muted-foreground">
-                {inUse(domain)
-                  ? "Remove the hostnames that use it first."
-                  : "Your DNS records stay at your provider."}
-              </p>
-            </div>
-            <Button
-              variant="secondary"
+          <DangerZone>
+            <DangerRow
+              title="Remove domain"
+              description={inUse(domain) ? "Remove the hostnames that use it first." : "Your DNS records stay at your provider."}
+              action="Remove"
               disabled={inUse(domain)}
-              className="bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
-              onClick={() => setRemoving(true)}
-            >
-              Remove
-            </Button>
-          </div>
+              onAction={() => setRemoving(true)}
+            />
+          </DangerZone>
         )}
       </div>
       <RemoveDomain domain={domain} open={removing} onOpenChange={setRemoving} onRemoved={onRemoved} />

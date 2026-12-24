@@ -73,10 +73,10 @@ const held = [
   <section id="collect">
     <h2>What we hold</h2>
     <div class="scroll">
-      <table class="facts">
+      <table class="facts stack">
         <thead><tr><th scope="col">What</th><th scope="col">Details</th><th scope="col">Why</th><th scope="col">Legal basis</th></tr></thead>
         <tbody>
-          {held.map(([what, details, why, basis]) => <tr><th scope="row">{what}</th><td>{details}</td><td>{why}</td><td>{basis}</td></tr>)}
+          {held.map(([what, details, why, basis]) => <tr><th scope="row">{what}</th><td data-label="Details">{details}</td><td data-label="Why">{why}</td><td data-label="Legal basis">{basis}</td></tr>)}
         </tbody>
       </table>
     </div>

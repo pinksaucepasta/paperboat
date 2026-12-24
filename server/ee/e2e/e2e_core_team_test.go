@@ -72,11 +72,11 @@ func (e *e2eCore) setupTeam() {
 		return err
 	})
 	e.step("team: grant the owner exact capabilities", func() error {
-		return e.teamWrite(a, "team", "machine", "grant", e2eTeam, machineID, "--member", "usr_e2e",
+		return e.teamWrite(a, "team", "machine", "grant", e2eTeam, machineID, "--member", e.who.Owner.ID,
 			"--capability", "terminal,exec,managed_ssh,files,tunnel_manage")
 	})
 	e.step("team: grant the member terminal, exec and files", func() error {
-		return e.teamWrite(a, "team", "machine", "grant", e2eTeam, machineID, "--member", e2eMember, "--capability", "terminal,exec,files")
+		return e.teamWrite(a, "team", "machine", "grant", e2eTeam, machineID, "--member", e.who.Member.ID, "--capability", "terminal,exec,files")
 	})
 	// Server .34-era break (c3c381c35): the owner's CLI got a team-owned host's scopes at max(personal policy
 	// version, team generation) on one side and the team generation on the other, and the relay forwards only

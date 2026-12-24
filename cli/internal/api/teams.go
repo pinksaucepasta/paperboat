@@ -115,6 +115,8 @@ type TeamInvitation struct {
 	Generation   uint64    `json:"generation"`
 	State        string    `json:"state,omitempty"`
 	Resent       bool      `json:"resent,omitempty"`
+	// URL is the link to send by hand, from a server without mail. It is told once.
+	URL string `json:"url,omitempty"`
 	// Who invited; sent when invitations are listed or shown.
 	DisplayName    string `json:"display_name,omitempty"`
 	CreatedByEmail string `json:"created_by_email,omitempty"`
