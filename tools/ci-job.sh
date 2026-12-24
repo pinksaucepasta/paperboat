@@ -317,6 +317,7 @@ bun_module() { # console and admin
   install_bun "$job"; [ -z "${CIRCLECI:-}" ] || install_go # the console's WASM builds need Go
   step "bun install" && check bun install --frozen-lockfile
   step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
+  step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   step "$job in a browser" && install_chromium
   if [ "$job" = admin ]; then in_dir admin node scripts/check-admin.mjs; else console_browser; fi
@@ -348,11 +349,17 @@ smoke_job() {
 
 status_tests() { # the status Worker's own tests and type check (status/lib/decide.ts holds the rules); a workspace of the root bun.lock
   install_bun status
-  step "status: bun install, test, check"; check bun install --frozen-lockfile; in_dir status bun run test; in_dir status bun run check
+  step "status: bun install, test, check"; check bun install --frozen-lockfile; in_dir status bun run test; in_dir status bun run check; in_dir status bun run format:check
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   step "status: the problems page in a browser"
   install_chromium
   in_dir status node dev/check-problems.mjs /tmp/ci-output/shots
+}
+
+marketing_tests() { # after status_tests, whose bun and `bun install` it uses
+  step "marketing: formatted and type-checked"
+  in_dir marketing bun run format:check
+  PAPERBOAT_SITE_URL=https://www.example.test in_dir marketing bun run check # the config refuses to load without an address
 }
 
 policy_job() {
@@ -390,6 +397,7 @@ policy_job() {
   for t in tools/probe/device/test_*.sh; do check sh "$t"; done # the probe device's installer, network and scheduling scripts
   in_dir tools python3 -m unittest test_progress
   status_tests
+  marketing_tests
   check python3 -m unittest discover -s tools/hooks -p 'test_pre_push.py' # builds tiny fake modules with the runner's Go
 }
 

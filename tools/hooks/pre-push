@@ -5,6 +5,7 @@ Installed by `make hooks`. Nothing compiles on the pushing machine (oracle's `go
 
 Always here, with no way to skip them short of `git push --no-verify`:
   - gofmt on the pushed Go files;
+  - Prettier and ESLint on the pushed files of the web workspaces (needs `bun install`; no build);
   - refusal of exact file rollbacks across changes made on origin/main in the last 48 hours without a Reverts trailer.
   - tools/verify-source-policy.sh for every touched module in (cli, server, edge, relay, shared), on the
     pushed commit (a scratch archive, never the working tree); a violation fails the push the way CI would.
@@ -40,6 +41,9 @@ from functools import lru_cache
 
 ZERO = "0" * 40
 MODULES = ("cli", "relay", "edge", "server", "helper", "shared")
+# The workspaces with a `format:check`, and the files of theirs Prettier and ESLint read.
+WEB_WORKSPACES = ("console", "admin", "packages/ui", "marketing", "status")
+WEB_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".json", ".jsonc", ".css", ".astro", ".html")
 # Modules the source-policy gate covers: the ones whose Go code the policy rules watch.
 POLICY_MODULES = ("cli", "server", "edge", "relay", "shared")
 CI_BRANCHES = "refs/heads/ci/"  # throwaway branches pushed only to start the full CI (tools/ci-test.sh): that CI builds and vets the commit anyway
@@ -152,12 +156,8 @@ def recent_file_rollbacks(local, remote, main):
     return failures
 
 
-def unformatted(local, paths):
-    """Failure lines for the Go files of the push that gofmt would rewrite. Reads the pushed commit, not the tree."""
-    names = paths if paths is not None else git("ls-tree", "-r", "--name-only", local).splitlines()
-    names = [name for name in names if name.endswith(".go")]
-    if not names:
-        return []
+def pushed_files(local, names):
+    """(name, content) of each of these files in the pushed commit; a deleted one is left out."""
     request = "".join(f"{local}:{name}\n" for name in names).encode()
     batch = subprocess.run(["git", "cat-file", "--batch"], input=request, capture_output=True, timeout=TIMEOUT).stdout
     files, position = [], 0
@@ -170,6 +170,16 @@ def unformatted(local, paths):
         size = int(header[2])
         files.append((name, batch[position:position + size]))
         position += size + 1
+    return files
+
+
+def unformatted(local, paths):
+    """Failure lines for the Go files of the push that gofmt would rewrite. Reads the pushed commit, not the tree."""
+    names = paths if paths is not None else git("ls-tree", "-r", "--name-only", local).splitlines()
+    names = [name for name in names if name.endswith(".go")]
+    if not names:
+        return []
+    files = pushed_files(local, names)
     if not files:
         return []
     with tempfile.TemporaryDirectory() as scratch:
@@ -182,6 +192,34 @@ def unformatted(local, paths):
     if result.returncode:
         failures.append(f"gofmt could not parse the Go files it was given:\n{result.stderr.strip()}")
     failures += [f"{name} is not gofmt-formatted; run gofmt -w on it and commit" for name in result.stdout.split()]
+    return failures
+
+
+def web_checks(local, paths):
+    """Failure lines for the pushed web files: Prettier and ESLint, per workspace, on the pushed content."""
+    names = paths if paths is not None else git("ls-tree", "-r", "--name-only", local).splitlines()
+    names = [name for name in names if name.endswith(WEB_SUFFIXES)]
+    failures, root = [], None
+    for workspace in WEB_WORKSPACES:
+        mine = [name for name in names if name.startswith(workspace + "/")]
+        files = [{"path": name[len(workspace) + 1:], "source": content.decode(errors="replace")}
+                 for name, content in pushed_files(local, mine)] if mine else []
+        if not files:
+            continue
+        root = root or Path(git("rev-parse", "--show-toplevel").strip())
+        result = subprocess.run(["node", str(TOOLS / "hooks" / "web-check.mjs")], cwd=root / workspace,
+                                input=json.dumps(files), capture_output=True, text=True, timeout=TIMEOUT, env=tree_env())
+        if result.returncode:
+            failures.append(f"{workspace}: could not check the web files; run `bun install` at the repository root\n"
+                            + result.stderr.strip()[-2000:])
+            continue
+        found = json.loads(result.stdout.splitlines()[-1])
+        if found["unformatted"]:
+            failures.append(f"{workspace}: not formatted: {', '.join(found['unformatted'])}; "
+                            f"run `cd {workspace} && bun run format` and commit")
+        if found["lint"]:
+            failures.append(f"{workspace}: eslint failed; run `cd {workspace} && bunx eslint --fix` and commit\n"
+                            + "\n".join(found["lint"]))
     return failures
 
 
@@ -459,6 +497,7 @@ def main():
             failures = recent_file_rollbacks(local, remote, main)
             paths = changed_paths(local, remote)
             failures += unformatted(local, paths)
+            failures += web_checks(local, paths)
             modules = touched(paths)
             failures += source_policy(local, modules)
             if not failures:

@@ -139,6 +139,25 @@ class PrePushTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("errorwords.txt is out of date", result.stderr.splitlines()[-1])
 
+    def test_an_unformatted_web_file_is_refused_with_the_command_that_fixes_it(self):
+        # A stand-in Prettier: "formatted" is a file without a double space.
+        self.write("console/node_modules/prettier/package.json", '{"name": "prettier", "main": "index.mjs"}\n')
+        self.write("console/node_modules/prettier/index.mjs",
+                   "export default {\n"
+                   "  getFileInfo: async () => ({ ignored: false, inferredParser: 'babel' }),\n"
+                   "  resolveConfig: async () => null,\n"
+                   "  check: async (source) => !source.includes('  '),\n"
+                   "}\n")
+        self.write("console/package.json", '{"name": "console"}\n')
+        self.write(".gitignore", "node_modules\n")
+        self.write("console/a.ts", "export const a =  1\n")
+        refused = self.push(self.commit("unformatted"), PB_PREPUSH_SKIP="1")
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn("console: not formatted: a.ts; run `cd console && bun run format` and commit", refused.stderr)
+        self.write("console/a.ts", "export const a = 1\n")
+        passed = self.push(self.commit("formatted"), PB_PREPUSH_SKIP="1")
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+
     def test_a_source_policy_violation_is_refused_even_when_the_build_is_skipped(self):
         self.write_policy_stub()
         self.write("cli/violation.go", "package a\n\nfunc Violation() int { return 1 }\n")
