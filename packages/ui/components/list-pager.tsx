@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /** Previous/Next under a server-paged list, with "51–100 of N"; nothing when one page holds it all. */
 export function ListPager({
@@ -31,10 +31,10 @@ export function ListPager({
         {from + 1}–{to}
         {total !== undefined && ` of ${total}${capped ? "+" : ""}`}
       </span>
-      <Button variant="outline" size="sm" disabled={page === 1} onClick={() => go(page - 1)}>
+      <Button variant="outline" disabled={page === 1} onClick={() => go(page - 1)}>
         Previous
       </Button>
-      <Button variant="outline" size="sm" disabled={!more} onClick={() => go(page + 1)}>
+      <Button variant="outline" disabled={!more} onClick={() => go(page + 1)}>
         Next
       </Button>
     </nav>

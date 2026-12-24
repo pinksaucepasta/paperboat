@@ -2,7 +2,7 @@
 
 import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { CommandBlock } from "@/components/command-block"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /** Recovery codes, shown once: copy them by clicking, or download them. */
 export function RecoveryCodes({ codes }: { codes: string[] }) {

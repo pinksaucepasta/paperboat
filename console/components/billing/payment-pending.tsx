@@ -2,7 +2,7 @@
 
 import { CircleNotchIcon } from "@phosphor-icons/react"
 import { useHelp } from "@/components/help-links"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /** How long the page asks by itself before it says the payment is still unconfirmed. */
 export const confirmFor = 60_000

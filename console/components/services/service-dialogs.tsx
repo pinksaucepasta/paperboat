@@ -14,10 +14,10 @@ import {
   type Service,
 } from "@/lib/services"
 import { ErrorMessage } from "@/components/error-reference"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 
 export const nameRule = "Use lowercase letters, digits and dashes. Not only digits."
 export const portRule = "A port is a number from 1 to 65535."

@@ -8,7 +8,7 @@ import { formatBytes } from "@/lib/format"
 import { loadState } from "@/lib/load-state"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { InfoTip } from "@/components/info-tip"
 

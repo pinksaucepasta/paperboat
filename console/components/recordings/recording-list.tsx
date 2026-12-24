@@ -33,7 +33,7 @@ import { ShareRecordingDialog } from "@/components/recordings/share-recording"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ListHead, ListTable } from "@/components/list-table"
 

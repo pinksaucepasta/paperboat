@@ -4,7 +4,7 @@ import { Fragment, useLayoutEffect, useRef, useState, useSyncExternalStore } fro
 import { cn } from "@/lib/utils"
 import { equalPair, paneIds, type Split, type Tree } from "@/lib/terminal/panes"
 import type { Tab } from "@/components/terminal/pane-state"
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup, useGroupRef } from "@/components/ui/resizable"
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup, useGroupRef } from "@/components/resizable"
 
 /**
  * The places a tab's panes are drawn in. Each pane's terminal lives in an element of its own, which a place here takes

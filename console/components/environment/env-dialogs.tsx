@@ -10,10 +10,10 @@ import { copyTo, inVault, samePlace, savePlace, type Place } from "@/lib/envvaul
 import { DeliveryPending, readDotenv, type EnvRecord } from "@/lib/envvault/vault"
 import { PlaceField, usePlaceChoice } from "@/components/environment/env-place"
 import { ErrorMessage } from "@/components/error-reference"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { Textarea } from "@/components/ui/textarea"
 import { count } from "@/lib/format"
 import { useShellState } from "@/lib/use-shell-state"
@@ -102,7 +102,7 @@ function SecretField({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon-lg"
           aria-label={shown ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
           aria-pressed={shown}
           className="absolute top-1 right-1 text-muted-foreground hover:text-foreground"

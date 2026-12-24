@@ -11,7 +11,7 @@ import {
   wellFormedSubdomain,
   type Tunnel,
 } from "@/lib/tunnels"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import {
   Dialog,
   DialogContent,
@@ -19,9 +19,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog"
+} from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useSettled } from "@/lib/use-settled"
 import { useShellState } from "@/lib/use-shell-state"
@@ -33,7 +33,7 @@ export function ChangeAddress({ tunnel, disabled }: { tunnel: Tunnel; disabled?:
     <>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-lg"
         aria-label="Change address"
         disabled={disabled}
         onClick={() => setOpen(true)}
@@ -131,7 +131,7 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
                 <span className="flex items-center gap-1.5 text-destructive">
                   <WarningIcon className="size-3.5" />
                   <ErrorMessage error={check.error} />
-                  <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => check.refetch()}>
+                  <Button type="button" variant="link" className="h-auto p-0" onClick={() => check.refetch()}>
                     Try again
                   </Button>
                 </span>

@@ -9,7 +9,7 @@ import { errorToastOf } from "@/components/error-reference"
 import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { InfoTip } from "@/components/info-tip"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
 

@@ -12,9 +12,9 @@ import { formatDuration } from "@/lib/recordings"
 import { cn } from "@/lib/utils"
 import { Choice } from "@/components/choice"
 import { DestinationChips, phoneDestination, useDestinations, type Destination } from "@/components/files/destinations"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** What a row shows of a file: one from this browser, or one already in a machine's Inbox. */
