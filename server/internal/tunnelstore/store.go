@@ -127,9 +127,10 @@ func (s *Store) GetOperation(ctx context.Context, accountID, operationID string)
  WHERE o.id=$2 AND o.account_id=$1 AND o.resource_kind='route' AND o.resource_id=r.id
  AND o.operation_type IN ('route.create','route.patch') AND o.state IN ('pending','running') AND t.account_id=$1
  AND r.deleted_at IS NULL AND r.desired_state='active'
- -- Every live holder edge serves the current generation, so the first request on either edge of the pair works.
- AND coalesce((SELECT bool_and(er.revision=r.generation AND paperboat.endpoint_route_ready(er.id,$3,true))
-   FROM endpoint_routes er WHERE er.tunnel_route_id=r.id),false)`, accountID, operationID, s.now())
+ -- Every live holder edge serves the current generation, so the first request on either edge of the pair works. A route
+ -- at a name its tunnel does not hold yet (its domain is bound to it next) is not served: there is nothing to wait for.
+ AND (NOT EXISTS (SELECT 1 FROM paperboat.tunnel_has_name(t.id, COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9)))) OR coalesce((SELECT bool_and(er.revision=r.generation AND paperboat.endpoint_route_ready(er.id,$3,true))
+   FROM endpoint_routes er WHERE er.tunnel_route_id=r.id),false))`, accountID, operationID, s.now())
 		if refreshErr != nil {
 			return dbsqlc.Operation{}, translate(refreshErr)
 		}

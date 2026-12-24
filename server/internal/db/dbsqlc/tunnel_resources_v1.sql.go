@@ -761,27 +761,43 @@ func (q *Queries) GetTunnelRouteV1(ctx context.Context, arg GetTunnelRouteV1Para
 }
 
 const hasConflictingTunnelRouteV1 = `-- name: HasConflictingTunnelRouteV1 :one
-SELECT EXISTS (
+SELECT (EXISTS (
   SELECT 1
-  FROM tunnel_routes
-  WHERE tunnel_id = $1
-    AND id <> $2
-    AND desired_state = 'active'
-    AND deleted_at IS NULL
-    AND (protocol = 'tls') = ($3::text = 'tls')
-    AND (protocol = 'tcp') = ($3::text = 'tcp')
-    AND (protocol = 'udp') = ($3::text = 'udp')
+  FROM tunnel_routes own
+  WHERE own.tunnel_id = $1
+    AND own.id <> $2
+    AND own.desired_state = 'active'
+    AND own.deleted_at IS NULL
+    AND (own.protocol = 'tls') = ($3::text = 'tls')
+    AND (own.protocol = 'tcp') = ($3::text = 'tcp')
+    AND (own.protocol = 'udp') = ($3::text = 'udp')
     AND (
-      match_type = $4
+      own.match_type = $4
       OR (
         $4 IN ('managed', 'exact')
-        AND match_type IN ('managed', 'exact')
+        AND own.match_type IN ('managed', 'exact')
       )
     )
-    AND path_prefix IS NOT DISTINCT FROM $5
-    AND match_hostname IS NOT DISTINCT FROM $6
-    AND wildcard_suffix IS NOT DISTINCT FROM $7
-) AS has_conflict
+    AND own.path_prefix IS NOT DISTINCT FROM $5
+    AND own.match_hostname IS NOT DISTINCT FROM $6
+    AND own.wildcard_suffix IS NOT DISTINCT FROM $7
+) OR EXISTS (
+  -- Another web route at the same name, path and priority, however either got the name (its own match, or a domain bound
+  -- to it): the edge could not choose between them.
+  SELECT 1
+  FROM tunnel_routes r
+  JOIN tunnels t ON t.id = r.tunnel_id
+  CROSS JOIN LATERAL (SELECT COALESCE($6::text, '*.' || $7::text, substring(t.stable_endpoint from 9)) AS wanted,
+    COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9)) AS taken) AS n
+  WHERE $3::text = 'http' AND r.protocol = 'http'
+    AND r.tunnel_id = $1 AND r.id <> $2
+    AND r.desired_state = 'active' AND r.deleted_at IS NULL
+    AND r.priority = $8
+    AND rtrim(COALESCE(r.path_prefix, ''), '/') = rtrim(COALESCE($5::text, ''), '/')
+    AND (n.taken = n.wanted OR EXISTS (
+      SELECT 1 FROM tunnel_domains d WHERE d.tunnel_id = r.tunnel_id AND d.deleted_at IS NULL
+        AND (d.route_id = r.id AND d.hostname = n.wanted OR d.route_id = $2 AND d.hostname = n.taken)))
+))::boolean AS has_conflict
 `
 
 type HasConflictingTunnelRouteV1Params struct {
@@ -792,6 +808,7 @@ type HasConflictingTunnelRouteV1Params struct {
 	PathPrefix     sql.NullString
 	MatchHostname  sql.NullString
 	WildcardSuffix sql.NullString
+	Priority       int32
 }
 
 func (q *Queries) HasConflictingTunnelRouteV1(ctx context.Context, arg HasConflictingTunnelRouteV1Params) (bool, error) {
@@ -803,6 +820,7 @@ func (q *Queries) HasConflictingTunnelRouteV1(ctx context.Context, arg HasConfli
 		arg.PathPrefix,
 		arg.MatchHostname,
 		arg.WildcardSuffix,
+		arg.Priority,
 	)
 	var has_conflict bool
 	err := row.Scan(&has_conflict)

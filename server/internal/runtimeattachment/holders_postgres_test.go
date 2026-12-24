@@ -356,6 +356,8 @@ VALUES($1,$2,$1,5,'http','managed',$3,NULL,'http','127.0.0.1:1','not_applicable'
 	ws := strings.ReplaceAll(uuid.NewString(), "-", "")
 	f.exec(t, `INSERT INTO workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws, f.account, ws+".example.test")
 	f.exec(t, `INSERT INTO tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,$4,$5,'one_label_wildcard',$1,$5,'none','not_applicable','ready','clear',$6)`, "domain_"+f.prefix, f.account, tunnel, exact, "*."+domainSuffix, "wsd_"+ws)
+	// The wildcard route is held only for a verified domain of its own tunnel.
+	f.exec(t, `INSERT INTO tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,$4,$5,'one_label_wildcard',$1,$5,'none','not_applicable','ready','clear',$6)`, "domain_route_"+f.prefix, f.account, tunnel, wild, "*."+routeSuffix, "wsd_"+ws)
 	// endpoint_routes.hostname is always a concrete name (endpoint_routes_hostname_check), so the wildcard route's own
 	// endpoint hostname is a name under the suffix; the seed announces it as before, beside the wildcard key.
 	app := "app." + routeSuffix

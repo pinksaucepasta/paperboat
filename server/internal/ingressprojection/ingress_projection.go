@@ -120,8 +120,8 @@ JOIN tunnel_routes r ON r.id=er.tunnel_route_id AND r.tunnel_id=t.id
 CROSS JOIN LATERAL (SELECT v.effective_access_mode,v.viewer_policy_generation FROM paperboat.current_tunnel_route_viewer_policy v WHERE v.route_id=r.id OFFSET 0) viewer_policy
 LEFT JOIN LATERAL (
  SELECT COALESCE(r.match_hostname,substring(t.stable_endpoint from 9)) AS hostname,r.id AS publication_id,r.generation AS publication_generation
- WHERE paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only' OR r.protocol IN ('tcp','udp')
- OR (r.match_type='exact' AND EXISTS(SELECT 1 FROM tunnel_domains exact_domain WHERE exact_domain.account_id=t.account_id AND exact_domain.tunnel_id=t.id AND exact_domain.route_id=r.id AND exact_domain.hostname=r.match_hostname AND exact_domain.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=exact_domain.workspace_domain_id AND wd.ownership_state='verified') AND exact_domain.conflict_state='clear' AND exact_domain.match_type='exact' AND (r.protocol='http' OR(exact_domain.certificate_strategy='none' AND exact_domain.certificate_state='not_applicable'))))
+ WHERE EXISTS(SELECT 1 FROM paperboat.tunnel_has_name(t.id,COALESCE(r.match_hostname,substring(t.stable_endpoint from 9))) n
+  WHERE n.custom OR r.protocol IN ('tcp','udp') OR paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only')
  UNION ALL
  SELECT d.hostname,d.id,d.generation FROM tunnel_domains d
  WHERE r.protocol IN ('http','tls') AND d.account_id=t.account_id
@@ -160,7 +160,7 @@ WHERE x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.desired='active' AND n
  AND viewer_policy.effective_access_mode=$4
  AND ($5::text='' OR r.id=$5)
  AND ($6::text='' OR publication.hostname=$6)
- AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol IN ('http','tcp','udp','tls')
+ AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol IN ('http','tcp','udp','tls') AND paperboat.tunnel_path_prefix_valid(r.path_prefix)
  AND (r.protocol<>'tls' OR r.match_hostname=substring(t.stable_endpoint from 9))
  AND (r.match_type IN ('managed','exact') OR ($4<>'public' AND r.match_type='catch_all'))
  AND ((r.protocol='http' AND r.origin_scheme IN ('http','https','h2c','unix','file')) OR (r.protocol IN ('tcp','tls') AND r.origin_scheme='tcp') OR (r.protocol='udp' AND r.origin_scheme='udp'))

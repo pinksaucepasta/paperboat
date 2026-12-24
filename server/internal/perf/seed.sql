@@ -186,9 +186,9 @@ SELECT pg_temp.pid('tunnel', i), p.owner, 't' || i, CASE WHEN i % 4 = 0 THEN 'de
        'ready', now() - ((i % 200) || ' days')::interval, now() - ((i % 200) || ' hours')::interval,
        CASE WHEN i % 4 = 0 THEN now() - ((i % 100) || ' days')::interval END, p.team
 FROM generate_series(1, 5000) i JOIN perf_machine_plan p ON p.mi = 1 + (i * 7) % 1500;
-INSERT INTO tunnel_routes(id, tunnel_id, name, match_type, match_hostname, origin_scheme, origin_address,
+INSERT INTO tunnel_routes(id, tunnel_id, name, match_type, match_hostname, path_prefix, origin_scheme, origin_address,
   created_by_actor_id, updated_by_actor_id)
-SELECT pg_temp.pid('route', i * 2 + k), t.id, 'r' || k, 'exact', 'r' || k || '-t' || i || '.example.test', 'http',
+SELECT pg_temp.pid('route', i * 2 + k), t.id, 'r' || k, 'managed', 't' || i || '.example.test', '/r' || k, 'http',
        '127.0.0.1:' || (8000 + k), t.account_id, t.account_id
 FROM generate_series(1, 5000) i JOIN tunnels t ON t.id = pg_temp.pid('tunnel', i), generate_series(0, 1) k;
 

@@ -1105,6 +1105,8 @@ WHERE x.edge_node_id = sqlc.arg(edge_node_id)
   AND t.desired_state = 'active' AND t.deleted_at IS NULL
   AND (t.expires_at IS NULL OR t.expires_at > sqlc.arg(now))
   AND tr.desired_state = 'active' AND tr.deleted_at IS NULL AND tr.protocol IN ('http', 'tcp', 'udp', 'tls', 'private_tcp')
+  AND EXISTS (SELECT 1 FROM tunnel_has_name(t.id, COALESCE(tr.match_hostname, '*.' || tr.wildcard_suffix, substring(t.stable_endpoint from 9))))
+  AND tunnel_path_prefix_valid(tr.path_prefix)
   AND ra.route_id IN (SELECT route_id FROM valid_carrier)
   AND node.process_epoch = x.edge_process_epoch
   AND ((node.ready AND node.state = 'ready') OR (node.state = 'draining' AND node.drain_deadline > sqlc.arg(now)))

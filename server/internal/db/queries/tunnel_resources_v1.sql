@@ -75,27 +75,43 @@ SET desired_state = 'deleted', deleted_at = sqlc.arg(now), updated_at = sqlc.arg
 WHERE tunnel_id = sqlc.arg(tunnel_id) AND desired_state <> 'deleted';
 
 -- name: HasConflictingTunnelRouteV1 :one
-SELECT EXISTS (
+SELECT (EXISTS (
   SELECT 1
-  FROM tunnel_routes
-  WHERE tunnel_id = sqlc.arg(tunnel_id)
-    AND id <> sqlc.arg(exclude_id)
-    AND desired_state = 'active'
-    AND deleted_at IS NULL
-    AND (protocol = 'tls') = (sqlc.arg(protocol)::text = 'tls')
-    AND (protocol = 'tcp') = (sqlc.arg(protocol)::text = 'tcp')
-    AND (protocol = 'udp') = (sqlc.arg(protocol)::text = 'udp')
+  FROM tunnel_routes own
+  WHERE own.tunnel_id = sqlc.arg(tunnel_id)
+    AND own.id <> sqlc.arg(exclude_id)
+    AND own.desired_state = 'active'
+    AND own.deleted_at IS NULL
+    AND (own.protocol = 'tls') = (sqlc.arg(protocol)::text = 'tls')
+    AND (own.protocol = 'tcp') = (sqlc.arg(protocol)::text = 'tcp')
+    AND (own.protocol = 'udp') = (sqlc.arg(protocol)::text = 'udp')
     AND (
-      match_type = sqlc.arg(match_type)
+      own.match_type = sqlc.arg(match_type)
       OR (
         sqlc.arg(match_type) IN ('managed', 'exact')
-        AND match_type IN ('managed', 'exact')
+        AND own.match_type IN ('managed', 'exact')
       )
     )
-    AND path_prefix IS NOT DISTINCT FROM sqlc.narg(path_prefix)
-    AND match_hostname IS NOT DISTINCT FROM sqlc.narg(match_hostname)
-    AND wildcard_suffix IS NOT DISTINCT FROM sqlc.narg(wildcard_suffix)
-) AS has_conflict;
+    AND own.path_prefix IS NOT DISTINCT FROM sqlc.narg(path_prefix)
+    AND own.match_hostname IS NOT DISTINCT FROM sqlc.narg(match_hostname)
+    AND own.wildcard_suffix IS NOT DISTINCT FROM sqlc.narg(wildcard_suffix)
+) OR EXISTS (
+  -- Another web route at the same name, path and priority, however either got the name (its own match, or a domain bound
+  -- to it): the edge could not choose between them.
+  SELECT 1
+  FROM tunnel_routes r
+  JOIN tunnels t ON t.id = r.tunnel_id
+  CROSS JOIN LATERAL (SELECT COALESCE(sqlc.narg(match_hostname)::text, '*.' || sqlc.narg(wildcard_suffix)::text, substring(t.stable_endpoint from 9)) AS wanted,
+    COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9)) AS taken) AS n
+  WHERE sqlc.arg(protocol)::text = 'http' AND r.protocol = 'http'
+    AND r.tunnel_id = sqlc.arg(tunnel_id) AND r.id <> sqlc.arg(exclude_id)
+    AND r.desired_state = 'active' AND r.deleted_at IS NULL
+    AND r.priority = sqlc.arg(priority)
+    AND rtrim(COALESCE(r.path_prefix, ''), '/') = rtrim(COALESCE(sqlc.narg(path_prefix)::text, ''), '/')
+    AND (n.taken = n.wanted OR EXISTS (
+      SELECT 1 FROM tunnel_domains d WHERE d.tunnel_id = r.tunnel_id AND d.deleted_at IS NULL
+        AND (d.route_id = r.id AND d.hostname = n.wanted OR d.route_id = sqlc.arg(exclude_id) AND d.hostname = n.taken)))
+))::boolean AS has_conflict;
 
 -- name: LockTunnelPublicListenerAllocatorV1 :exec
 SELECT pg_advisory_xact_lock(1885686836);

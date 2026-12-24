@@ -237,27 +237,20 @@ func TestTLSRouteManagedHostnameCannotClaimAnotherName(t *testing.T) {
 	}
 }
 
-func TestTLSRouteCreateUsesTheManagedEndpointNotTheCustomerURLTheClientSaw(t *testing.T) {
-	tunnel := dbsqlc.Tunnel{AccessMode: AccessPublic, StableEndpoint: "https://Managed.example.test"}
-	input := RouteRecord{Protocol: "tls", MatchType: "managed", Hostname: sql.NullString{String: "customer.example.test", Valid: true}}
-	got := serverOwnedHostname(tunnel, input)
-	if got.String != "managed.example.test" {
-		t.Fatalf("hostname=%q, want the managed endpoint host", got.String)
-	}
-	candidate := routeCandidate(RouteRecord{Protocol: "tls", MatchType: "managed", Hostname: got, Origin: RouteOriginRequest{Scheme: "tcp"}})
-	candidate.TlsVerification = "not_applicable"
-	if err := validateEffectiveRouteCandidate(tunnel, candidate); err != nil {
-		t.Fatal(err)
-	}
-	input.Protocol = "tcp"
-	input.Hostname = sql.NullString{}
-	if got := serverOwnedHostname(tunnel, input); got.String != "managed.example.test" {
-		t.Fatalf("TCP hostname=%q, want the managed endpoint host", got.String)
-	}
-	input.Protocol = "http"
-	input.Hostname = sql.NullString{String: "customer.example.test", Valid: true}
-	if got := serverOwnedHostname(tunnel, input); got.String != "customer.example.test" {
-		t.Fatalf("HTTP hostname changed to %q", got.String)
+// The edge's rule (edge/internal/route normalizeRequestPath): a prefix it refuses is refused on create and on PATCH.
+func TestRoutePathPrefixIsOneTheEdgeCanMatch(t *testing.T) {
+	for prefix, valid := range map[string]bool{
+		"": true, "/": true, "/api": true, "/api/": true, "/a/b.c/..d": true, "/%2e%2e": true,
+		"api": false, "//": false, "/a//b": false, "/a/": true, "/.": false, "/./a": false, "/a/..": false, "/a/../b": false,
+		"/a?b": false, "/a#b": false, "/a\rb": false, "/a\nb": false, "/a\x00b": false, "/" + strings.Repeat("a", 512): false,
+	} {
+		create := RouteCreateRequest{Name: "web", Protocol: "http", MatchType: "catch_all", PathPrefix: &prefix, Origin: RouteOriginRequest{Scheme: "http", Address: "127.0.0.1:3000"}}
+		if _, err := normalizeRouteCreate(create); (err == nil) != valid || err != nil && !errors.Is(err, ErrPathPrefix) {
+			t.Errorf("create with path_prefix %q = %v, want valid %v", prefix, err, valid)
+		}
+		if _, err := normalizeRoutePatch(RoutePatchRequest{PathPrefix: &prefix, PathPrefixSet: true}); (err == nil) != valid || err != nil && !errors.Is(err, ErrPathPrefix) {
+			t.Errorf("patch to path_prefix %q = %v, want valid %v", prefix, err, valid)
+		}
 	}
 }
 

@@ -556,7 +556,7 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrHostnameModeConflict, tunnelv1.ErrRouteConflict) && errors.Is(err, tunnelv1.ErrHostnameModeConflict):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "route_conflict", "This hostname already uses the other TLS mode on port 443. Delete the conflicting publication or choose another hostname.", "unchanged", false, "choose_different_match"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRouteConflict):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "route_conflict", "The route conflicts with an existing route.", "unchanged", false, "choose_different_match"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "route_conflict", "Another route of this tunnel already answers at this hostname and path. Choose another hostname or path, or change that route.", "unchanged", false, "choose_different_match"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPublicListenerCapacity):
 		status, code, message, outcome, retryable, action = http.StatusServiceUnavailable, "public_listener_capacity", "No public listener port is currently available.", "unchanged", true, "retry_later"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrDomainConflict, tunnelv1.ErrDomainQuarantined) && errors.Is(err, tunnelv1.ErrDomainQuarantined):
@@ -577,6 +577,10 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusConflict, "region_not_available", "No node of this region can be reached from the internet yet. A new node is checked within a minute; its page under Network shows which ports are closed. Then add the domain again.", "unchanged", true, "retry"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrForeignHostname):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "fix_request"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrPathPrefix):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_request", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPortHostname):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "use_region_address"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionHostname):

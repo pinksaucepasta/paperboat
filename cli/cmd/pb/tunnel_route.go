@@ -143,13 +143,10 @@ func routeAddCommand() *cobra.Command {
 		if (protocol == "tcp" || protocol == "udp") && host != "" {
 			return errors.New("--domain is for websites; a tcp or udp route is at its region's address and port")
 		}
-		ownName := "" // of a tls route: bound to it once it exists
-		if protocol == "tls" {
-			if strings.HasPrefix(host, "*.") {
-				return errors.New("a tls route takes one full hostname as its --domain")
-			}
-			ownName = strings.ToLower(host)
+		if protocol == "tls" && strings.HasPrefix(host, "*.") {
+			return errors.New("a tls route takes one full hostname as its --domain")
 		}
+		domain := hostMatch.Hostname // bound to the route once it exists: only then is the route served there
 		if protocol == "http" && scheme == "tcp" {
 			return errors.New("HTTP routes cannot target a tcp origin")
 		}
@@ -218,18 +215,16 @@ func routeAddCommand() *cobra.Command {
 		if port != "" && out.Route.HostMatch.Hostname != "" {
 			text += "\nAddress: " + net.JoinHostPort(out.Route.HostMatch.Hostname, port)
 		}
-		if ownName != "" {
-			key, e := tunnelKey(ctx)
+		if domain != "" {
+			bound, e := bindRouteDomain(ctx, command, c, tunnelID, out.Route.ID, domain)
 			if e != nil {
 				return e
 			}
-			domain, e := retryTunnelRead(ctx, func() (api.TunnelDomainMutation, error) {
-				return c.CreateTunnelDomainV1(ctx, tunnelID, key, api.TunnelDomainInput{Hostname: ownName, RouteID: out.Route.ID})
-			})
-			if e != nil {
-				return tunnelCreateDomainError(tunnelID, ownName, out.Route.ID, "addition", e)
+			at := "At"
+			if protocol == "tls" {
+				at = "Also at"
 			}
-			text += "\nAlso at: " + tunnelDomainText(domain.Domain)
+			text += "\n" + at + ": " + tunnelDomainText(bound)
 		}
 		return tunnelOutput(command, out, text)
 	})
@@ -462,7 +457,18 @@ func routeUpdateCommand() *cobra.Command {
 				return fmt.Errorf("read completed route update: %w", e)
 			}
 		}
-		return tunnelOutput(command, out, fmt.Sprintf("Updated route %s; status: %s", out.Route.ID, tunnelOperationHuman(out.Operation)))
+		text := fmt.Sprintf("Updated route %s; status: %s", out.Route.ID, tunnelOperationHuman(out.Operation))
+		if patch.HostMatch != nil && patch.HostMatch.Hostname != "" {
+			bound, e := bindRouteDomain(ctx, command, c, tunnelID, current.ID, patch.HostMatch.Hostname)
+			if e != nil {
+				return e
+			}
+			text += "\nAt: " + tunnelDomainText(bound)
+			if old := current.HostMatch; (old.Type == "exact" || old.Type == "one_label_wildcard") && old.Hostname != patch.HostMatch.Hostname {
+				text += fmt.Sprintf("\n%s stays with the tunnel; to stop serving it: pb tunnel domain remove %s %s", old.Hostname, tunnelID, old.Hostname)
+			}
+		}
+		return tunnelOutput(command, out, text)
 	})
 	command.Flags().String("name", "", "new route name")
 	command.Flags().String("to", "", "new origin URL")
@@ -522,6 +528,30 @@ func routeRemoveCommand() *cobra.Command {
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command
+}
+
+// bindRouteDomain binds a hostname to a route, as pb tunnel domain add does. A name the tunnel already holds through
+// another route (a second path on it) needs no second binding.
+func bindRouteDomain(ctx context.Context, command *cobra.Command, c *api.Client, tunnelID, routeID, hostname string) (api.TunnelDomain, error) {
+	key, err := tunnelKey(ctx)
+	if err != nil {
+		return api.TunnelDomain{}, err
+	}
+	out, err := retryTunnelRead(ctx, func() (api.TunnelDomainMutation, error) {
+		return c.CreateTunnelDomainV1(ctx, tunnelID, key, api.TunnelDomainInput{Hostname: hostname, RouteID: routeID})
+	})
+	if refused := (*api.APIError)(nil); errors.As(err, &refused) && refused.Code == "domain_conflict" {
+		if held, heldErr := resolveTunnelDomain(ctx, c, tunnelID, hostname); heldErr == nil {
+			return held, nil
+		}
+	}
+	if err == nil {
+		_, err = waitForTunnelOperation(command, c, out.Operation)
+	}
+	if err != nil {
+		return api.TunnelDomain{}, tunnelCreateDomainError(tunnelID, hostname, routeID, "addition", err)
+	}
+	return out.Domain, nil
 }
 
 // tunnelHostMatch is the rule for one host name, or for the names one label below it (*.example.com).

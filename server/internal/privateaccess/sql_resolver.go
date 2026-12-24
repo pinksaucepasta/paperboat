@@ -143,6 +143,7 @@ WHERE t.account_id = $1
   AND v.effective_access_mode = 'private'
   AND t.deleted_at IS NULL
   AND r.deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM paperboat.tunnel_has_name(t.id, COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9))))
   AND ra.expires_at > $6
 	AND machine.state = 'online'
 	AND machine.online
