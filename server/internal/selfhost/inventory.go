@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 type InventoryOptions struct {
@@ -57,6 +59,7 @@ const (
 	installationMineSQL = ` LEFT JOIN (SELECT DISTINCT ON (s.installation_id) s.installation_id,s.scope_kind,s.scope_id FROM paperboat.selfhost_node_scopes s
  WHERE s.scope_id IS DISTINCT FROM s.server_id AND (NOT $3::boolean OR (s.scope_kind=$4::text AND s.scope_id=$5::text))
   AND ($1::boolean OR paperboat.selfhost_scope_visible(s.scope_kind,s.scope_id,$2::text))
+  AND ($1::boolean OR $3::boolean OR s.scope_kind<>'team' OR paperboat.team_member_sso_ok(s.scope_id,$2::text))
  ORDER BY s.installation_id,s.owner DESC,s.scope_kind,s.scope_id) mine ON mine.installation_id=i.id`
 	installationWorkspaceSQL = `coalesce(mine.scope_kind,i.scope_kind) AS scope_kind,coalesce(mine.scope_id,i.scope_id) AS scope_id`
 	installationListedSQL    = `i.state='active' AND CASE WHEN $1::boolean AND (NOT $3::boolean OR $4::text='global') THEN NOT $3::boolean OR i.scope_kind='global'
@@ -185,10 +188,13 @@ func (s *Service) GetInstallation(ctx context.Context, actor, id string, operato
  FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id`+installationMineSQL+`
  WHERE i.id=$6 AND i.state='active' AND CASE WHEN $1::boolean THEN i.scope_kind='global' ELSE mine.installation_id IS NOT NULL END`, operator, actor, false, "", "", id).Scan(&i.InstallationID, &i.NodeID, &i.EndpointHost, &i.Region, &i.Name, &i.Capability, &i.ScopeKind, &i.ScopeID, &complete, &i.Ready, &i.LastHeartbeat, &i.Draining, &i.DrainDeadline)
 	if err == sql.ErrNoRows {
-		return i, ErrInstallationNotFound
+		return i, s.installationMissing(ctx, actor, id, operator)
+	}
+	if err == nil && !operator && i.ScopeKind == "team" {
+		err = s.askTeam(ctx, actor, i.ScopeID, false)
 	}
 	if err != nil {
-		return i, err
+		return Installation{}, err
 	}
 	i.EnrollmentState = "pending"
 	if complete {
@@ -199,6 +205,19 @@ func (s *Service) GetInstallation(ctx context.Context, actor, id string, operato
 		i.TrustNotice = "Browser HTTP TLS terminates on this node; origin TLS pass-through remains origin-terminated."
 	}
 	return i, nil
+}
+
+// installationMissing says why actor does not see installation id: only their SSO sign-in in its team is due, or it is not there.
+func (s *Service) installationMissing(ctx context.Context, actor, id string, operator bool) error {
+	var due bool
+	if err := s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes s JOIN paperboat.selfhost_installations i ON i.id=s.installation_id AND i.state='active'
+ WHERE s.installation_id=$1 AND s.scope_kind='team' AND paperboat.selfhost_scope_visible(s.scope_kind,s.scope_id,$2) AND NOT paperboat.team_member_sso_ok(s.scope_id,$2))`, id, actor).Scan(&due); err != nil {
+		return err
+	}
+	if due && !operator {
+		return teams.ErrSSORequired
+	}
+	return ErrInstallationNotFound
 }
 
 // decodeInventoryCursor returns the three cursor arguments of the list's order (nil for the first page).

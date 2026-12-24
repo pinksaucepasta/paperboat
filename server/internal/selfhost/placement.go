@@ -20,12 +20,8 @@ type Placement struct {
 }
 
 func (s *Service) Placement(ctx context.Context, actor, tunnel string) (Placement, error) {
-	var exists bool
-	if err := s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnels WHERE id=$1 AND account_id=$2)`, tunnel, actor).Scan(&exists); err != nil {
+	if err := s.askTunnel(ctx, actor, tunnel, false); err != nil {
 		return Placement{}, err
-	}
-	if !exists {
-		return Placement{}, ErrUnauthorized
 	}
 	var installation, node string
 	err := s.database.SQL().QueryRowContext(ctx, `SELECT p.installation_id,i.node_id FROM paperboat.selfhost_placements p JOIN paperboat.selfhost_installations i ON i.id=p.installation_id WHERE p.resource_kind='tunnel' AND p.resource_id=$1`, tunnel).Scan(&installation, &node)
@@ -37,7 +33,24 @@ func (s *Service) Placement(ctx context.Context, actor, tunnel string) (Placemen
 	}
 	return Placement{&installation, &node}, nil
 }
+
+// askTunnel lets actor at the placement of their own tunnel; for one that is a team's, as the team asks (askTeam).
+func (s *Service) askTunnel(ctx context.Context, actor, tunnel string, write bool) error {
+	var team sql.NullString
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT owner_team_id FROM paperboat.tunnels WHERE id=$1 AND account_id=$2`, tunnel, actor).Scan(&team)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUnauthorized
+	}
+	if err != nil || !team.Valid {
+		return err
+	}
+	return s.askTeam(ctx, actor, team.String, write)
+}
+
 func (s *Service) SetPlacement(ctx context.Context, actor, tunnel string, installation *string) (Placement, error) {
+	if err := s.askTunnel(ctx, actor, tunnel, true); err != nil {
+		return Placement{}, err
+	}
 	var out Placement
 	err := s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (placeErr error) {
 		out, placeErr = setPlacementTx(ctx, tx, actor, tunnel, installation)

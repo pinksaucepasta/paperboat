@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
@@ -53,11 +54,12 @@ func (e *JoinError) forScope(kind string) *JoinError {
 }
 
 var (
-	errJoinUnknown = &JoinError{"join_unknown", "This install command is not valid. " + joinAgain}
-	errJoinUsed    = &JoinError{"join_used", "This install command was already used for another node. " + joinAgain}
-	errJoinExpired = &JoinError{"join_expired", "This install command has expired: it is good for one hour. " + joinAgain}
-	errJoinRegion  = &JoinError{"join_region_removed", "The region this node was meant for was removed. Create it again. " + joinAgain}
-	errJoinRight   = &JoinError{"join_not_allowed", "Whoever made this install command may no longer add nodes to this workspace. Ask an admin of the workspace for a new one."}
+	errJoinUnknown   = &JoinError{"join_unknown", "This install command is not valid. " + joinAgain}
+	errJoinUsed      = &JoinError{"join_used", "This install command was already used for another node. " + joinAgain}
+	errJoinExpired   = &JoinError{"join_expired", "This install command has expired: it is good for one hour. " + joinAgain}
+	errJoinRegion    = &JoinError{"join_region_removed", "The region this node was meant for was removed. Create it again. " + joinAgain}
+	errJoinRight     = &JoinError{"join_not_allowed", "Whoever made this install command may no longer add nodes to this workspace. Ask an admin of the workspace for a new one."}
+	errJoinSuspended = &JoinError{"join_not_allowed", "This team is suspended and takes no new nodes. Ask its owner to restore billing or resume the team, then run the command again."}
 )
 
 // Join is a server that is being added, as the console follows it.
@@ -230,8 +232,14 @@ func (s *Service) openJoin(ctx context.Context, token string) (*joining, error) 
 		return nil, errJoinRight.forScope(j.scope.Kind)
 	}
 	// For a node for everyone the row has said it all: only an active admin of this server makes its line.
-	if _, err = s.authorizeScope(ctx, j.maker, j.scope, true, j.global()); errors.Is(err, ErrUnauthorized) {
+	if _, err = s.scopeRight(ctx, j.maker, j.scope, true, j.global()); errors.Is(err, ErrUnauthorized) {
 		return nil, errJoinRight
+	}
+	if err == nil {
+		err = s.refuseSuspended(ctx, j.scope)
+	}
+	if errors.Is(err, teams.ErrSuspended) {
+		return nil, errJoinSuspended
 	}
 	return &j, err
 }

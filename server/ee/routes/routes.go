@@ -19,7 +19,6 @@ var (
 	writeError           = httpapi.WriteError
 	writeErrorDetails    = httpapi.WriteErrorDetails
 	writeJSON            = httpapi.WriteJSON
-	writeWorkspaceError  = httpapi.WriteWorkspaceError
 	noStore              = httpapi.NoStore
 	decodeStrictJSON     = httpapi.DecodeStrictJSON
 	limitEnvironmentJSON = httpapi.LimitJSON

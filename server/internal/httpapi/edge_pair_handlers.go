@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // edgePairService is what the edge pair routes need of the self-host service.
@@ -93,6 +94,8 @@ func writeEdgePairError(w http.ResponseWriter, r *http.Request, err error) {
 		writeLiveEdgeChange(w, r, live)
 	case expectedHTTPErrorOnly(err, selfhost.ErrUnauthorized):
 		writeError(w, r, http.StatusForbidden, "forbidden", "Only the owner or an admin of this workspace can change its edge pair.")
+	case expectedHTTPErrorOnly(err, teams.ErrSuspended):
+		writeError(w, r, http.StatusConflict, "team_suspended", teamSuspendedMessage)
 	case errors.As(err, &invalid):
 		writeError(w, r, http.StatusBadRequest, "invalid_request", invalid.Message)
 	case expectedHTTPErrorOnly(err, selfhost.ErrInvalid):

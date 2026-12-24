@@ -311,7 +311,7 @@ func changeGlobalRoles(ctx context.Context, tx *db.Tx, of Server, changes []audi
 // RemoveServer takes a server out of scope. It goes on for the others who have it. With nobody left both roles stop, and the machine
 // stays paired and idle: only pbh uninstall on it ends that. A node for everyone is nobody else's, and is removed itself.
 func (s *Service) RemoveServer(ctx context.Context, actor string, scope Scope, id string, operator bool) error {
-	scope, err := s.serverScope(ctx, actor, scope, id, true, operator)
+	scope, err := authorizeRemoval(s.serverScope(ctx, actor, scope, id, true, operator)) // changeShare finds out whether the scope has it
 	if err != nil {
 		return err
 	}

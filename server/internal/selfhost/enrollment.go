@@ -284,7 +284,11 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 	if !s.available() || s.ControlURL == "" || s.TrustDocuments == nil {
 		return nil, ErrUnauthorized
 	}
-	scope, e := s.authorizeScope(ctx, actor, in.Scope, true, operator)
+	authorize := s.authorizeScope
+	if in.join != nil { // the machine asks: openJoin has checked the line, and its maker is not here to sign in
+		authorize = s.scopeRight
+	}
+	scope, e := authorize(ctx, actor, in.Scope, true, operator)
 	if e != nil {
 		return nil, e
 	}
@@ -428,7 +432,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	if _, e = s.database.SQL().ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID); e != nil {
 		return nil, portTaken(e)
 	}
-	return s.ListScoped(ctx, actor, scope, operator)
+	return s.list(ctx, actor, scope, operator)
 }
 func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Inspection, pin []byte, join *joining, machine *machineNode, claimAddress string, addresses []string) (registered []RegisteredComponent, resultClaimID string, returnErr error) {
 	tx, e := s.database.SQL().BeginTx(ctx, nil)

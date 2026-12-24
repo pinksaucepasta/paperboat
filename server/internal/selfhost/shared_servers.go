@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 )
 
@@ -160,7 +161,10 @@ func (s *Service) openShareCode(ctx context.Context, typed string) (offered, []b
 	if err != nil {
 		return o, nil, err
 	}
-	if _, err = s.authorizeScope(ctx, o.maker, o.by, true, false); errors.Is(err, ErrUnauthorized) {
+	if _, err = s.scopeRight(ctx, o.maker, o.by, true, false); err == nil {
+		err = s.refuseSuspended(ctx, o.by)
+	}
+	if errors.Is(err, ErrUnauthorized) || errors.Is(err, teams.ErrSuspended) { // a suspended team is not for others to know
 		return o, nil, ErrShareCode
 	}
 	return o, hash, err
