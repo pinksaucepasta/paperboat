@@ -57,6 +57,7 @@ class PrePushTest(unittest.TestCase):
         self.write("cli/a/a.go", "package a\n\nfunc A() int { return 1 }\n")
         self.write("README.md", "x\n")
         self.write_policy_stub()
+        self.write_lint_stub()
         self.base = self.commit("base")
 
     def write(self, path, text):
@@ -96,6 +97,47 @@ class PrePushTest(unittest.TestCase):
                    "#!/bin/sh\n# test stand-in: fails when the module holds violation.go\n"
                    '[ ! -e violation.go ] || { echo "policy: unreviewed occurrence at violation.go:1"; exit 1; }\n')
         (self.repo / "tools/verify-source-policy.sh").chmod(0o755)
+
+    def write_lint_stub(self):
+        self.write("tools/verify-static-analysis.sh",
+                   "#!/bin/sh\n# test stand-in: fails when a given directory holds lint.go\n"
+                   'cd "$1"; shift\n'
+                   'for d in "$@"; do [ ! -e "$d/lint.go" ] || { echo "$d/lint.go:3:6: func unused is unused (U1000)"; exit 1; }; done\n')
+        (self.repo / "tools/verify-static-analysis.sh").chmod(0o755)
+
+    def test_a_lint_finding_in_a_changed_package_is_refused_and_named_in_the_last_line(self):
+        self.write("cli/old/lint.go", "package old\n\nfunc unused() {}\n")
+        before = self.commit("an old finding in a package this push does not touch")
+        self.write("cli/a/b.go", "package a\n\nfunc B() int { return A() }\n")
+        result = self.push(self.commit("clean"), before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.write("cli/a/lint.go", "package a\n\nfunc unused() {}\n")
+        result = self.push(self.commit("unused"), before)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("cli: static analysis failed", result.stderr)
+        self.assertIn("func unused is unused (U1000)", result.stderr)
+        self.assertIn("a/lint.go:3:6: func unused is unused", result.stderr.splitlines()[-1])
+
+    def test_a_stale_generated_file_is_refused_only_when_the_push_touches_its_inputs(self):
+        self.write("tools/error-words.py", "import sys; print('shared/redact/errorwords.txt is out of date'); sys.exit(1)\n")
+        self.write("server/Makefile", "generate-check:\n\t@echo generated sqlc output is stale; exit 1\n")
+        before = self.commit("both generated files are stale")
+        hook = self.ci_hook(self.CI_STAND_IN)
+        self.write("cli/a/a_test.go", "package a\n")
+        head = self.commit("a test file is no input")
+        result = self.push_ci(hook, head, before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.write("server/internal/db/migrations/1_x.sql", "select 1;\n")
+        migration = self.commit("a migration, no Go file")
+        result = self.push_ci(hook, migration, head)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("run `make -C server generate`", result.stderr)
+        self.assertIn("generated sqlc output is stale", result.stderr.splitlines()[-1])
+        self.assertNotIn("errorwords.txt", result.stderr)
+        self.write("cli/a/b.go", "package a\n\nfunc B() int { return A() }\n")
+        result = self.push_ci(hook, self.commit("a Go file"), migration)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("errorwords.txt is out of date", result.stderr.splitlines()[-1])
 
     def test_a_source_policy_violation_is_refused_even_when_the_build_is_skipped(self):
         self.write_policy_stub()

@@ -10,7 +10,7 @@
 #   tools/circle-test.sh                       # every Linux job (the full suite is tools/ci-test.sh with no argument)
 # Modules: shared cli relay edge helper server console admin smoke policy e2e e2e-multi, and release (tools/release-rehearsal.sh: the whole
 # release deploy on a throwaway machine; only when named: run it for every change to deploy/ or tools/probe/ and before each release).
-# prepush is the job tools/hooks/pre-push starts (go build and vet of a push). CIRCLE_TEST_COMMIT is the pushed commit and CIRCLE_TEST_PLAN a
+# prepush is the job tools/hooks/pre-push starts (build, vet and lint of a push, and its generated files). CIRCLE_TEST_COMMIT is the pushed commit and CIRCLE_TEST_PLAN a
 # file with its plan: it travels in the ci/ branch as .pb-prepush-plan.json, since a pipeline parameter takes only short values (HTTP 400).
 # Only committed work is tested (HEAD, or CIRCLE_TEST_COMMIT). One CircleCI pipeline per module, all started at once (up to 30 jobs run together).
 # HEAD is pushed to a throwaway branch ci/<worktree>-<sha>-<time> (no build here, "[skip ci]") that is deleted at the end; the

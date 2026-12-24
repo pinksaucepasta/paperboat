@@ -11,7 +11,7 @@
 #   smoke                                 the device harness's and quick-update's Python unit tests
 #   policy                                the repository's own checks (tools, deploy, probe, status, migration numbers, domains, doc links)
 #   e2e | e2e-multi                       the end-to-end core / three server instances
-#   prepush                               go build and vet of a push (tools/hooks/pre-push --check-tree; its plan is .pb-prepush-plan.json, added to the ci/ branch by circle-test.sh); only when named
+#   prepush                               build, vet and lint of a push's Go packages, and its generated files (tools/hooks/pre-push --check-tree; its plan is .pb-prepush-plan.json, added to the ci/ branch by circle-test.sh); only when named
 #   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
 #   skew                                  the previous release's pb/edge/relay/pbh, console, admin panel and server against this commit, client and schema skew
 #                                         (tools/device-smoke/skew_run.sh on this machine); RUN names the release being tagged, so
@@ -308,9 +308,13 @@ helper_extras() {
     -run '^(TestDockerEdgeInstallHandsOverWithoutStoppingTheServingContainer|TestDockerEdgeOnlyUpgradeAdoptsRelayAndHandsOverEdge)$' ./internal/containers
 }
 
+install_bun() { # DIR: the bun its package.json names, on CircleCI's bare machine
+  local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' "$1/package.json")
+  [ -z "${CIRCLECI:-}" ] || curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null
+}
+
 bun_module() { # console and admin
-  local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' "$job/package.json")
-  [ -n "${CIRCLECI:-}" ] && { curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null; install_go; } # the console's WASM builds need Go
+  install_bun "$job"; [ -z "${CIRCLECI:-}" ] || install_go # the console's WASM builds need Go
   step "bun install" && check bun install --frozen-lockfile
   step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
@@ -343,8 +347,7 @@ smoke_job() {
 }
 
 status_tests() { # the status Worker's own tests and type check (status/lib/decide.ts holds the rules); a workspace of the root bun.lock
-  local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' status/package.json)
-  [ -n "${CIRCLECI:-}" ] && curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null
+  install_bun status
   step "status: bun install, test, check"; check bun install --frozen-lockfile; in_dir status bun run test; in_dir status bun run check
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   step "status: the problems page in a browser"
@@ -390,9 +393,11 @@ policy_job() {
   check python3 -m unittest discover -s tools/hooks -p 'test_pre_push.py' # builds tiny fake modules with the runner's Go
 }
 
-prepush_job() { # the pre-push hook's build and vet of the changed packages, on a CI machine started for that push
+prepush_job() { # the pre-push hook's checks of the changed packages, on a CI machine started for that push
   install_go
-  step "go build and vet of the push"
+  export STATICCHECK_CACHE=$HOME/.cache/go-build/staticcheck # in the directory the job's cache keeps
+  if grep -q '"OpenAPI types"' .pb-prepush-plan.json; then install_bun console; fi
+  step "build, vet, static analysis and generated files of the push"
   check python3 tools/hooks/pre-push --check-tree @.pb-prepush-plan.json
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pre-push: check what a push changes here, then build and vet its Go modules on CI capacity started for this push.
+"""Pre-push: check what a push changes here, then build, vet and lint its Go packages on CI capacity started for this push.
 
 Installed by `make hooks`. Nothing compiles on the pushing machine (oracle's `go` refuses to).
 
@@ -12,20 +12,24 @@ Always here, with no way to skip them short of `git push --no-verify`:
 On CI (only the modules and packages the push changed):
   - go build and go vet of the pushed commit, so a file left out of a commit (the usual way main stops compiling)
     shows although the working tree still has it; for cli/cmd/pb also the test of the generated CLI docs.
-A failed or unfinished check refuses the push. A push to a ci/** branch skips this build and vet step only (the full CI builds and
-vets the same commit minutes later); gofmt, the rollback check and the source-policy check run for it like for every other branch.
+  - staticcheck on the same packages, with CI's version, rules and platforms (tools/verify-static-analysis.sh);
+  - the generated files whose inputs the push changed (GENERATED below): made again and compared.
+A failed or unfinished check refuses the push. A push to a ci/** branch skips this CI step only (the full CI checks
+the same commit minutes later); gofmt, the rollback check and the source-policy check run for it like for every other branch.
 
 Where it runs: a CircleCI job of its own for each push (tools/circle-test.sh prepush: the pushed commit goes to a
 throwaway ci/ branch, one pipeline, the branch is deleted when it ends). Parallel pushes never queue behind each other,
 and nothing stays up afterwards. A failure names the CircleCI job link. It never runs on pbvm2, pbvm3 or here.
 PB_PREPUSH_HOST (an SSH destination or target alias) runs the same check on that Linux host instead, through
-tools/remote-test.sh, which holds the host's runner-board lock.
+tools/remote-test.sh, which holds the host's runner-board lock; the generated files are not checked there (no git, no bun).
 
-PB_PREPUSH_SKIP=1 skips the build and vet only (never push a tree you have not built).
+PB_PREPUSH_SKIP=1 skips the CI step only (never push a tree you have not built).
 PB_PREPUSH_CROSS=1 also builds the cli for darwin and windows.
 """
+import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -45,10 +49,21 @@ REMOTE_TIMEOUT = 2400  # one whole check: CI queue and start, or the host's sync
 TOOLS = Path(__file__).resolve().parents[1]
 REMOTE_TEST = TOOLS / "remote-test.sh"
 CIRCLE_TEST = TOOLS / "circle-test.sh"
+CHECKS = ("tools/hooks/pre-push", "tools/verify-static-analysis.sh")  # a changed check checks again
 MARKER = "pre-push-remote:"  # lines the check prints; only they say that it started and how it ended
 # Generated docs that a change to a package's non-test Go files can leave stale; the test regenerates them in memory and
 # compares (`make cli-docs` rewrites them). It only failed in CI before, when help text changed without the docs.
 DOC_TESTS = {"cli": ("cmd/pb", "TestCLIReference")}
+# Generated files: the paths that can make one stale (or are it), its check, and what to run when it fails.
+GENERATED = {
+    "error words": (r"(cli|relay|edge|server|helper|shared)/.*(?<!_test)\.go|tools/error-words\.py|shared/redact/\w+\.txt",
+                    ["python3 tools/error-words.py --check"], "python3 tools/error-words.py"),
+    "sqlc": (r"server/(sqlc\.yaml|Makefile|internal/db/(unread\.sql|(migrations|queries|dbsqlc)/.*))",
+             ["make -s -C server generate-check"], "make -C server generate"),
+    "OpenAPI types": (r"server/docs/openapi\.json|(console|admin)/lib/api-(schema\.d\.ts|responses\.generated\.json)|console/scripts/api-responses\.mjs",
+                      ["bun install --frozen-lockfile", "bun run --cwd console api:check", "bun run --cwd admin api:check"],
+                      "bun run api:check in console and admin"),
+}
 
 
 # Git runs hooks with GIT_DIR (and in worktrees GIT_INDEX_FILE etc.) naming the pushing checkout.
@@ -236,17 +251,34 @@ def packages_with_files(module_dir, dirs, tests):
 
 
 def go_key(commit, module, packages):
-    """What a module's build and vet depend on: every Go module's tree, go.work and the vetted packages.
+    """What a module's checks depend on: every Go module's tree, go.work, the checks themselves and the changed packages.
 
     A rebase that only brings in console, docs or CHECKLIST commits keeps the key, so a push that lost a
     race is not rebuilt from scratch.
     """
-    parts = [git("rev-parse", "--verify", "--quiet", f"{commit}:{name}", check=False).strip() for name in (*MODULES, "go.work", "go.work.sum")]
+    parts = [git("rev-parse", "--verify", "--quiet", f"{commit}:{name}", check=False).strip() for name in (*MODULES, "go.work", "go.work.sum", *CHECKS)]
     return " ".join([module, *parts, *packages])
 
 
+def generated_key(commit, name):
+    """The state of a generated file and its inputs: the same key is not checked again."""
+    pattern = GENERATED[name][0]
+    lines = [line for line in git("ls-tree", "-r", commit).splitlines() if re.fullmatch(pattern, line.split("\t", 1)[1])]
+    return f"{name} {hashlib.sha256(chr(10).join(lines).encode()).hexdigest()}" if lines else ""
+
+
+def check_generated(tree, name):
+    """Remote side: one generated file, made again and compared."""
+    _, commands, fix = GENERATED[name]
+    for command in commands:
+        code, output = run(command.split(), tree)
+        if code:
+            return [f"{name}: `{command}` failed; run `{fix}` and commit the result\n{output}"]
+    return []
+
+
 def check_module(tree, job, cross):
-    """Remote side: build and vet one module of the synced tree."""
+    """Remote side: build, vet and lint one module of the synced tree."""
     module, whole = job["module"], job["whole"]
     # Only the packages the push changed: a file left out of a commit breaks its own package,
     # and building every package of a module took 15-30 min at load 50 on a 4-CPU box.
@@ -263,6 +295,10 @@ def check_module(tree, job, cross):
         code, output = run(["go", "vet", *vettable], tree / module)
         if code:
             failures.append(f"{module}: go vet failed\n{output}")
+    lint = [str(tree / "tools/verify-static-analysis.sh"), module, *([] if whole else job["dirs"])]
+    code, output = run(lint, tree)
+    if code:
+        failures.append(f"{module}: static analysis failed\n{output}")
     if not failures and job["docs"]:
         directory, name = DOC_TESTS[module]
         if (tree / module / directory).is_dir():
@@ -282,16 +318,20 @@ def check_tree(plan):
     tree = Path.cwd().resolve()
     print(f"{MARKER} checking", flush=True)
     failed = False
-    for job in plan["jobs"]:
+    checks = [(name, lambda name=name: check_generated(tree, name)) for name in plan["generated"]]
+    checks += [(job["module"], lambda job=job: check_module(tree, job, plan["cross"])) for job in plan["jobs"]]
+    for name, run_check in checks:
+        started = time.monotonic()
         try:
-            failures = check_module(tree, job, plan["cross"])
-        except (RuntimeError, subprocess.TimeoutExpired) as error:
-            failures = [f"{job['module']}: could not check: {error}"]
+            failures = run_check()
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            failures = [f"{name}: could not check: {error}"]
         for failure in failures:
             failed = True
-            print(f"{job['module']} FAILED\n{failure}", flush=True)
+            print(f"{name} FAILED\n{failure}", flush=True)
         if not failures:
-            print(f"{MARKER} ok {job['module']}", flush=True)
+            print(f"{MARKER} ok {name}", flush=True)
+        print(f"{name}: {time.monotonic() - started:.0f} s", flush=True)
     print(f"{MARKER} {'failed' if failed else 'passed'}", flush=True)
     return 1 if failed else 0
 
@@ -312,24 +352,33 @@ def run_group(argv, cwd, env):
     return process.returncode, output.strip()
 
 
+def first_error(failure):
+    """The first line of a failure that names the error: tools print headings and downloads before it."""
+    lines = [line.strip() for line in failure.splitlines()]
+    if any(line.endswith(" FAILED") for line in lines):  # the CI job's report: the first check that failed
+        lines = lines[next(i for i, line in enumerate(lines) if line.endswith(" FAILED")) + 1:]
+    details = [line for line in lines[1:] if line and not line.startswith(("#", "go: downloading", "$ "))]
+    return " ".join([*lines[:1], *details[:1]])
+
+
 def verdict(where, modules, code, lines):
-    """The modules that passed and the failure lines of a check's output; a check that never started raises."""
+    """The checks that passed and the failure lines of a check's output; a check that never started raises."""
     if f"{MARKER} checking" not in lines:
         raise RuntimeError(f"the check on {where} did not start (exit {code})\n" + "\n".join(lines[-15:]))
     report = lines[lines.index(f"{MARKER} checking") + 1:]
     passed = [module for module in modules if f"{MARKER} ok {module}" in report]
     if code == 0 and f"{MARKER} passed" in report:
-        print(f"pre-push: go build and vet passed on {where}", file=sys.stderr)
+        print(f"pre-push: {', '.join(modules)} passed on {where}", file=sys.stderr)
         return passed, []
     return passed, [f"the check on {where} failed (exit {code})\n" + "\n".join(report)]
 
 
 def remote_check(commit, plan):
-    """Run the plan on CI, or on PB_PREPUSH_HOST. Returns the modules that passed and the failure lines."""
-    modules = [job["module"] for job in plan["jobs"]]
+    """Run the plan on CI, or on PB_PREPUSH_HOST. Returns the checks that passed and the failure lines."""
+    modules = [*plan["generated"], *(job["module"] for job in plan["jobs"])]
     root = git("rev-parse", "--show-toplevel").strip()
     host = os.environ.get("PB_PREPUSH_HOST")
-    print(f"pre-push: go build and vet of {', '.join(modules)} at {commit[:10]} on {host or 'a new CircleCI job'}",
+    print(f"pre-push: checking {', '.join(modules)} at {commit[:10]} on {host or 'a new CircleCI job'}",
           file=sys.stderr, flush=True)
     if host:
         code, output = run_group([str(REMOTE_TEST), host, "prepush", json.dumps(plan, separators=(",", ":"))],
@@ -372,9 +421,17 @@ def check(commit, modules, paths):
             docs = paths is None or any(p.startswith(directory) and p.endswith(".go") and not p.endswith("_test.go") for p in paths)
         jobs.append({"module": module, "dirs": changed_go, "whole": paths is None, "docs": docs})
         keys[module] = key
-    if not jobs:
+    generated = []
+    if not os.environ.get("PB_PREPUSH_HOST"):  # a host gets a bare copy of the Go tree: no git, no bun
+        for name, (pattern, _, _) in GENERATED.items():
+            if paths is None or any(re.fullmatch(pattern, p) for p in paths):
+                key = generated_key(commit, name)
+                if key and key not in known:
+                    generated.append(name)
+                    keys[name] = key
+    if not jobs and not generated:
         return []
-    passed, failures = remote_check(commit, {"cross": cross, "jobs": jobs})
+    passed, failures = remote_check(commit, {"cross": cross, "jobs": jobs, "generated": generated})
     if not cross and passed:
         with open(passed_record, "a") as record:
             record.write("".join(keys[module] + "\n" for module in passed))
@@ -405,22 +462,22 @@ def main():
             modules = touched(paths)
             failures += source_policy(local, modules)
             if not failures:
-                if modules and skip_remote:
-                    print(f"pre-push: WARNING: PB_PREPUSH_SKIP=1: the remote go build and vet of {', '.join(modules)} at "
+                if skip_remote:
+                    print(f"pre-push: WARNING: PB_PREPUSH_SKIP=1: the CI checks of {', '.join(modules) or 'generated files'} at "
                           f"{local[:10]} were SKIPPED. Only gofmt, the rollback check and the source-policy check ran. Nothing here has compiled "
                           "this commit: do not push a tree you have not built.", file=sys.stderr)
-                elif modules and remote_ref.startswith(CI_BRANCHES):
-                    print(f"pre-push: {remote_ref.removeprefix('refs/heads/')} is a throwaway CI branch: the full CI builds and vets {local[:10]} "
-                          f"next, so the CircleCI build and vet step is skipped for it (gofmt, rollback and source-policy checks ran).", file=sys.stderr)
-                elif modules:
+                elif remote_ref.startswith(CI_BRANCHES):
+                    print(f"pre-push: {remote_ref.removeprefix('refs/heads/')} is a throwaway CI branch: the full CI checks {local[:10]} "
+                          f"next, so the CircleCI step of this hook is skipped for it (gofmt, rollback and source-policy checks ran).", file=sys.stderr)
+                else:
                     failures = check(local, modules, paths)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             failures = [f"could not check the pushed commit: {error}"]
         for failure in failures:
-            failed = True
+            failed = failed or first_error(failure)
             print(f"pre-push: {failure}", file=sys.stderr)
     if failed:
-        print("pre-push: push refused. Resolve the errors above and push again.", file=sys.stderr)
+        print(f"pre-push: push refused. Resolve the errors above and push again. The first one: {failed}", file=sys.stderr)
         return 1
     return 0
 
