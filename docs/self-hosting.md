@@ -33,12 +33,13 @@ It installs `pbh` and starts setup. Run the same command again to go on with a s
 
 Choose **Set up my own Paperboat**. Setup then asks:
 
-1. **Where the parts run.** "Everything on this machine", or choose them yourself.
+1. **Where the parts run.** "Everything on this machine", or "Let me choose".
 2. **Your domain.**
 3. **The company that manages its DNS**, and that company's key. Setup tests the key.
 4. **Your e-mail.** It is the first admin's address and the one certificates are made for.
-5. **The database and the file storage**, if they are not on this machine: a PostgreSQL you already have (17 or
-   newer), your own S3 storage.
+5. **Where the database is and where the files are kept.** With everything on this machine both are here, and setup
+   does not ask. To use a PostgreSQL you already have (17 or newer) or your own S3 storage, choose the line
+   **Database** or **File storage** in the list at the end.
    To give the database a machine of its own, first run `pbh` there and choose "Only the database here", then paste
    the command it prints in this step. That machine looks after itself: run `pbh update` on it for a new version.
 6. **Backups**, if the database is on this machine: how often, whether to send every change too, where they go and
@@ -47,7 +48,7 @@ Choose **Set up my own Paperboat**. Setup then asks:
 
 If your shell uses a web proxy, setup asks about that first.
 
-It then shows what you will get. Set it up, save the settings and stop, or go back to any line. Esc stops and
+It then shows what you will get. Set it up, save the settings and stop, or choose a line to change it. Esc stops and
 changes nothing.
 
 The last screen shows a one-time link into the admin panel, the addresses of the console and the admin panel, how to
@@ -56,7 +57,7 @@ key**, shown only this once. Keep it somewhere else: nobody can restore a backup
 
 ## First sign-in
 
-Open the link from the last screen. Choose a password and set up the second factor in any authenticator app. The same
+Open the link from the last screen. It works once, for one hour. Choose a password of 12 or more characters and set up the second factor in any authenticator app. The same
 account signs in to the console at `app.<your domain>` and to the admin panel at `admin.<your domain>`.
 
 At first only invited people can join. Change that, and add sign-in providers, in the admin panel under **Settings**,
@@ -68,21 +69,33 @@ one hour.
 
 ## Add a computer and your phone
 
-**A computer** (Linux, macOS or Windows): in the console choose **Add a machine** and run the line it shows on that
-computer.
+**A computer** (Linux, macOS or Windows): in the console, on **Machines**, choose **Add machine** and run the command it
+shows on that computer.
 
 **The phone app**: on the sign-in screen choose **Use a different server**, enter `https://api.<your domain>`, then
 **Use server**.
+
+## First steps
+
+Run these on a computer you added. `studio` stands for the name of another one:
+
+```sh
+pb connect studio               # a terminal on studio
+pb send report.pdf --to studio  # a file into studio's Paperboat Inbox
+pb tunnel 3000                  # a public address for port 3000 here, until you press Ctrl+C
+```
+
+`pb help` lists the rest.
 
 ## A second machine
 
 **More places for tunnels and relay**: in the admin panel open **Regions**, choose a region, then **Add node**.
 
-**The console, the admin panel, tunnels and relay, or the watcher elsewhere**: in the admin panel open **Main
+**The console, the admin panel or the watcher elsewhere**: in the admin panel open **Main
 servers**, choose **Add machine**, tick what it runs, and run the command it gives you on the new machine.
 
 **The database on its own machine**: run the install command there first, choose **Set up my own Paperboat**, then
-**Only the database here**. It prints a line. On the server's machine, choose the parts yourself in setup, leave the
+**Only the database here**. It prints a command. On the server's machine, choose the parts yourself in setup, leave the
 database out, and paste that command when setup asks for the database.
 
 ## Change a setting later
@@ -99,10 +112,7 @@ A web proxy goes in `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBO
 
 ## Updates
 
-Press **Update** on the **Updates** page of the admin panel, or run this on the server:
-
-Setup ends with a link into the admin panel at `admin.<your domain>`. It works once, for one hour, and makes the first
-admin. For a new one, or later to let a locked-out admin back in:
+Press **Update to** and the version on the **Updates** page of the admin panel, or run this on the server:
 
 ```sh
 pbh update
@@ -131,8 +141,8 @@ pbh restore --to '2026-12-22 14:30'
 
 ## Mail
 
-Without a mail server Paperboat sends no mail, and shows invitation and reset links for you to copy. To add one, answer yes in setup, or add these to the settings file
-and run `pbh apply`:
+Without a mail server Paperboat sends no mail, and shows invitation and reset links for you to copy. To add one, answer
+yes in setup, or add these to the settings file and run `pbh apply`:
 
 ```sh
 PAPERBOAT_SMTP_HOST=smtp.example.com
