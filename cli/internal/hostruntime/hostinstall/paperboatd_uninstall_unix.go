@@ -104,7 +104,7 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		if unitExisted {
 			// Leave the machine as it was: the service runs again (and starts at boot unless the owner disabled it).
 			if err := h.startUnit(ctx, keepDisabled); err != nil {
-				refused = fmt.Errorf("%w; the Paperboat service is stopped and could not be started again (%v): start it with `sudo pb daemon start`", refused, err)
+				refused = fmt.Errorf("%w; the Paperboat service is stopped and could not be started again (%v): start it with `pb daemon start`", refused, err)
 			}
 		}
 		return errors.Join(result, refused, errors.Unwrap(homeErr)) // the record stays: the next uninstall cleans the home again

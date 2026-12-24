@@ -11,7 +11,7 @@ import (
 )
 
 // What a team member's CLI pays to renew its configuration when the team shares 84 hosts, and whether the document
-// survives the route/preview/service topic bumps a busy account makes about once a second (prod 11-19: 19 slow
+// survives the route/tunnel/service topic bumps a busy account makes about once a second (prod 11-19: 19 slow
 // builds a minute, ~300 ms each, every renewal a cache miss). Logs the build time of a cold build and of a build after
 // a topic bump; the bump must not rebuild.
 func TestMemberConfigurationOfAnEightyFourHostTeamSurvivesTopicBumpsOnPostgres(t *testing.T) {
@@ -91,14 +91,14 @@ VALUES($2,$1,'cli',NULL,1,0,1,sha256(convert_to('key'||$1,'UTF8')),sha256(conver
 	mu.Lock()
 	seen = nil
 	mu.Unlock()
-	for _, topic := range []string{"private_routes", "previews", "machine_services"} {
+	for _, topic := range []string{"private_routes", "tunnels", "machine_services"} {
 		exec(`SELECT paperboat.publish_account_topic(ARRAY[$1::text,$2::text],$3)`, member, owner, topic)
 	}
 	_, builds = request("after topic bumps")
-	t.Logf("RESULT member CLI of an %d-host team: cold build_ms=%d (peers %d), rebuilds after route/preview/service topic bumps: %d",
+	t.Logf("RESULT member CLI of an %d-host team: cold build_ms=%d (peers %d), rebuilds after route/tunnel/service topic bumps: %d",
 		hosts, cold.build.Milliseconds(), cold.peers, builds)
 	if builds != 0 {
 		mu.Lock()
-		t.Fatalf("a route, preview and service topic bump rebuilt the document %d times (notifications: %v)", builds, seen)
+		t.Fatalf("a route, tunnel and service topic bump rebuilt the document %d times (notifications: %v)", builds, seen)
 	}
 }

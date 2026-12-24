@@ -17,10 +17,16 @@ describe("machine list tabs", () => {
       return Response.json({ data: sampleFor("GET /v1/machines", { items: [], total: 0 }) })
     }) as unknown as typeof fetch
     for (const source of ["direct", "recipe", undefined] as const) {
-      await machineListQuery("personal", "web", { status: "online" }, 1, source).queryFn!({ signal: new AbortController().signal, client: new QueryClient(), queryKey: [] } as never)
+      await machineListQuery("personal", "web", { status: "online" }, 1, source).queryFn!({
+        signal: new AbortController().signal,
+        client: new QueryClient(),
+        queryKey: [],
+      } as never)
     }
     expect(asked.map((url) => url.searchParams.get("source"))).toEqual(["direct", "recipe", null])
-    expect(asked.every((url) => url.searchParams.get("q") === "web" && url.searchParams.get("state") === "online")).toBe(true)
+    expect(
+      asked.every((url) => url.searchParams.get("q") === "web" && url.searchParams.get("state") === "online"),
+    ).toBe(true)
   })
 
   test("a tab's pages are cached apart from the other tab's and from the whole list", () => {
@@ -36,7 +42,11 @@ describe("machine list tabs", () => {
       asked = new URL(input, "http://console.test")
       return Response.json({ data: sampleFor("GET /v1/machines", { items: [], total: 0 }) })
     }) as unknown as typeof fetch
-    await machineListQuery("personal", "", parseQuery("os:android").filters, 1, "direct").queryFn!({ signal: new AbortController().signal, client: new QueryClient(), queryKey: [] } as never)
+    await machineListQuery("personal", "", parseQuery("os:android").filters, 1, "direct").queryFn!({
+      signal: new AbortController().signal,
+      client: new QueryClient(),
+      queryKey: [],
+    } as never)
     expect(filterKeys.os.options.android).toBe("Phone")
     expect(asked?.searchParams.get("platform")).toBe("android")
   })

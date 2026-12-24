@@ -10,7 +10,7 @@ import (
 )
 
 // Production is the concrete private-access composition used by the server.
-// It shares the canonical attachment repository with preview readiness and
+// It shares the canonical attachment repository with tunnel readiness and
 // the existing edge verifier, while the grant issuer remains ephemeral and
 // signs only short-lived route-bound claims.
 type Production struct {

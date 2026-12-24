@@ -29,6 +29,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -77,7 +78,7 @@ func lookupChildAccount(record statedir.Install) (childAccount, error) {
 		return childAccount{}, err
 	}
 	if record.UID >= 0 && uint64(record.UID) != uid {
-		return childAccount{}, paperboatdRefusal(fmt.Sprintf("the login user %s now has uid %d, not the recorded %d: an administrator can run sudo pb set --user %s", record.LoginUser, uid, record.UID, record.LoginUser))
+		return childAccount{}, paperboatdRefusal(fmt.Sprintf("the login user %s now has uid %d, not the recorded %d: an administrator can run pb set --user %s", record.LoginUser, uid, record.UID, record.LoginUser))
 	}
 	groups := []uint32{uint32(gid)}
 	if ids, err := account.GroupIds(); err == nil {
@@ -652,14 +653,27 @@ func (p *unixPlatform) KeepAwake(ctx context.Context, on bool) error {
 // systemd starts gets the machine guard's sockets back from the descriptor store, an exec'd one would drop them.
 func (p *unixPlatform) Restart(ctx context.Context) error {
 	if os.Getenv("NOTIFY_SOCKET") != "" {
+		// Asked to restart the unit, systemd starts it as soon as this process is gone; an exit alone waits RestartSec,
+		// which stays for a crash loop. Its SIGTERM must not stop the host child, which hands over.
+		signal.Ignore(syscall.SIGTERM)
+		restartCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := restartUnit(restartCtx); err != nil {
+			fmt.Fprintln(p.stderr, "paperboatd: systemd was not asked for the restart, it follows in 2 s:", err)
+		}
 		exitForRestart(0)
 		return nil // only a test's exitForRestart returns
 	}
 	return syscall.Exec(p.executable, os.Args, os.Environ())
 }
 
-// exitForRestart is os.Exit; tests replace it.
-var exitForRestart = os.Exit
+// exitForRestart is os.Exit and restartUnit asks systemd; tests replace them.
+var (
+	exitForRestart = os.Exit
+	restartUnit    = func(ctx context.Context) error {
+		return service.ExecRunner{}.Run(ctx, "systemctl", "--no-block", "restart", service.PaperboatdSystemdUnit)
+	}
+)
 
 var _ supervisor.Platform = (*unixPlatform)(nil)
 

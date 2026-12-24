@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
 
@@ -79,24 +80,30 @@ type RouteRule struct {
 	EdgeProcessEpoch           string
 	EdgeFailureDomain          string
 	Kind                       Kind
-	MatchType                  string
-	Hostname                   string
-	WildcardSuffix             string
-	PathPrefix                 string
-	Priority                   int
-	Target                     string
-	Protocol                   string
-	PublicTCPListenerID        string
-	PublicTCPPort              uint16
-	OriginScheme               string
-	AccessMode                 string
-	PreserveHost               bool
-	HostOverride               string
+	// Temporary is a tunnel that ends with its lease: search engines are told not to index it.
+	Temporary           bool
+	MatchType           string
+	Hostname            string
+	WildcardSuffix      string
+	PathPrefix          string
+	Priority            int
+	Target              string
+	Protocol            string
+	PublicTCPListenerID string
+	PublicTCPPort       uint16
+	Entry               string
+	OriginScheme        string
+	AccessMode          string
+	PreserveHost        bool
+	HostOverride        string
 	// RewriteRules are the route's validated header, path and redirect rules; nil for none.
 	RewriteRules  *tunnelrouterules.Rules
 	DesiredState  string
 	ObservedState string
 	Reason        string
+	// Refused holds the address and path of a route that is left out: a request there is refused like a tie, and never
+	// answered by a less specific route without this one's rules.
+	Refused bool
 }
 
 type RouteMatch struct {
@@ -769,88 +776,49 @@ func normalizeRules(generation uint64, rules []RouteRule) ([]RouteRule, error) {
 		result = append(result, normalized)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
-	for left := 0; left < len(result); left++ {
-		for right := left + 1; right < len(result); right++ {
-			if !rulesOverlap(result[left], result[right]) {
-				continue
-			}
-			leftClass, leftLabels, _ := hostMatch(result[left], overlapHost(result[left]))
-			rightClass, rightLabels, _ := hostMatch(result[right], overlapHost(result[right]))
-			if compareCandidates(routeCandidate{rule: result[left], hostClass: leftClass, suffixLabels: leftLabels}, routeCandidate{rule: result[right], hostClass: rightClass, suffixLabels: rightLabels}) == 0 {
-				return nil, ErrMatchConflict
-			}
-		}
-	}
 	return result, nil
 }
 
-func rulesOverlap(left, right RouteRule) bool {
-	if !hostsOverlap(left, right) {
-		return false
-	}
-	return pathMatches(left.PathPrefix, right.PathPrefix) || pathMatches(right.PathPrefix, left.PathPrefix)
+// Valid reports whether a generation takes the rule. The caller leaves a rule out that is not: StageGeneration refuses
+// the whole generation for it.
+func (r RouteRule) Valid() error {
+	_, err := normalizeRule(r.Generation, r)
+	return err
 }
 
-func hostsOverlap(left, right RouteRule) bool {
-	if left.MatchType == MatchCatchAll || right.MatchType == MatchCatchAll {
-		return catchAllHostsOverlap(left, right)
+// Ties names the routes that share an address, path and priority, one entry per such group. A generation takes them:
+// a request there gets ErrMatchConflict (chooseRuleFrom), so none of them wins, and every other request is served.
+func Ties(rules []RouteRule) []string {
+	type place struct {
+		class    int
+		host     string
+		path     string
+		priority int
 	}
-	if isExactMatchType(left.MatchType) && isExactMatchType(right.MatchType) {
-		return left.Hostname == right.Hostname
-	}
-	if left.MatchType == MatchOneLabelWildcard && right.MatchType == MatchOneLabelWildcard {
-		return left.WildcardSuffix == right.WildcardSuffix
-	}
-	if isExactMatchType(left.MatchType) && right.MatchType == MatchOneLabelWildcard {
-		return exactFallsUnderWildcard(left.Hostname, right.WildcardSuffix)
-	}
-	if isExactMatchType(right.MatchType) && left.MatchType == MatchOneLabelWildcard {
-		return exactFallsUnderWildcard(right.Hostname, left.WildcardSuffix)
-	}
-	return false
-}
-
-// catchAllHostsOverlap: a catch-all without a hostname matches every name; a tunnel's catch-all is
-// scoped to the tunnel's own hostname and overlaps only rules that can match that name.
-func catchAllHostsOverlap(left, right RouteRule) bool {
-	if left.MatchType != MatchCatchAll {
-		left, right = right, left
-	}
-	if left.Hostname == "" {
-		return true
-	}
-	if right.MatchType == MatchCatchAll {
-		return right.Hostname == "" || right.Hostname == left.Hostname
-	}
-	_, _, ok := hostMatch(right, left.Hostname)
-	return ok
-}
-
-func isExactMatchType(matchType string) bool {
-	return matchType == MatchExact || matchType == MatchManagedExact
-}
-
-func exactFallsUnderWildcard(host, suffix string) bool {
-	if host == suffix || !strings.HasSuffix(host, "."+suffix) {
-		return false
-	}
-	return !strings.Contains(strings.TrimSuffix(host, "."+suffix), ".")
-}
-
-func overlapHost(rule RouteRule) string {
-	switch rule.MatchType {
-	case MatchExact, MatchManagedExact:
-		return rule.Hostname
-	case MatchOneLabelWildcard:
-		return "edge." + rule.WildcardSuffix
-	case MatchCatchAll:
-		if rule.Hostname != "" {
-			return rule.Hostname
+	groups := make(map[place][]string)
+	for _, rule := range rules {
+		rule, err := normalizeRule(rule.Generation, rule)
+		if err != nil || rule.Refused || !routeAccepting(rule) {
+			continue
 		}
-		return "edge.example.test"
-	default:
-		return "edge.example.test"
+		at := place{class: 3, host: rule.Hostname, path: rule.PathPrefix, priority: rule.Priority}
+		switch {
+		case rule.MatchType == MatchOneLabelWildcard:
+			at.class, at.host = 2, rule.WildcardSuffix
+		case rule.MatchType == MatchCatchAll && rule.Hostname == "":
+			at.class = 1
+		}
+		groups[at] = append(groups[at], rule.ID+" of "+rule.TunnelID)
 	}
+	var ties []string
+	for _, ids := range groups {
+		if len(ids) > 1 {
+			sort.Strings(ids)
+			ties = append(ties, strings.Join(ids[:min(len(ids), 8)], " = "))
+		}
+	}
+	sort.Strings(ties)
+	return ties
 }
 
 func normalizeRule(generation uint64, rule RouteRule) (RouteRule, error) {
@@ -863,7 +831,7 @@ func normalizeRule(generation uint64, rule RouteRule) (RouteRule, error) {
 	if rule.Generation != generation {
 		return RouteRule{}, ErrInvalid
 	}
-	if rule.Kind != HelperHTTPSWSS && rule.Kind != PreviewHTTPSWSS && rule.Kind != TunnelHTTPSWSS {
+	if rule.Kind != TunnelHTTPSWSS {
 		return RouteRule{}, ErrInvalid
 	}
 	matchType := strings.ToLower(strings.TrimSpace(rule.MatchType))
@@ -882,7 +850,7 @@ func normalizeRule(generation uint64, rule RouteRule) (RouteRule, error) {
 		if err != nil || host == "" || net.ParseIP(host) != nil {
 			return RouteRule{}, ErrInvalid
 		}
-		if matchType == MatchManagedExact && rule.Kind == TunnelHTTPSWSS && !ValidTunnelHostname(host) {
+		if matchType == MatchManagedExact && !ValidTunnelHostname(host) {
 			return RouteRule{}, ErrInvalid
 		}
 		rule.Hostname, rule.WildcardSuffix = host, ""
@@ -932,33 +900,18 @@ func normalizeRule(generation uint64, rule RouteRule) (RouteRule, error) {
 		return RouteRule{}, ErrInvalid
 	}
 	if rule.OriginScheme != "" {
-		switch strings.ToLower(rule.OriginScheme) {
-		case "http", "https", "h2c", "unix":
-			rule.OriginScheme = strings.ToLower(rule.OriginScheme)
-		default:
+		rule.OriginScheme = strings.ToLower(rule.OriginScheme)
+		if !connectorprotocol.HTTPOriginScheme(rule.OriginScheme) {
 			return RouteRule{}, ErrInvalid
 		}
 	}
 	if rule.Target == "" || strings.ContainsAny(rule.Target, "\r\n\x00") {
 		return RouteRule{}, ErrInvalid
 	}
-	if rule.Kind == TunnelHTTPSWSS {
-		// Durable tunnel assignments carry an opaque route binding. The edge
-		// must resolve it through an authenticated datacarrier, so never parse
-		// or dial Target as an origin address here.
-		if strings.ContainsAny(rule.Target, " \t?#") {
-			return RouteRule{}, ErrInvalid
-		}
-		return rule, nil
-	}
-	if rule.OriginScheme == "unix" {
-		if !strings.HasPrefix(rule.Target, "/") || strings.ContainsAny(rule.Target, "?#") {
-			return RouteRule{}, ErrInvalid
-		}
-	} else if rule.OriginScheme != "" {
-		if _, _, err := net.SplitHostPort(rule.Target); err != nil {
-			return RouteRule{}, ErrInvalid
-		}
+	// Tunnel assignments carry an opaque route binding. The edge must resolve it through an authenticated
+	// datacarrier, so never parse or dial Target as an origin address here.
+	if strings.ContainsAny(rule.Target, " \t?#") {
+		return RouteRule{}, ErrInvalid
 	}
 	return rule, nil
 }
@@ -974,7 +927,7 @@ func newNoopStreamLease(ctx context.Context, match RouteMatch) *StreamLease {
 // NewStreamLease creates a request-scoped lease for an external route owner.
 // The owner is responsible for generation fencing; this constructor is used
 // by exact-host registries that are not backed by GenerationRegistry's route
-// table (for example the authenticated preview carrier registry).
+// table (for example the authenticated tunnel carrier registry).
 func NewStreamLease(ctx context.Context, match RouteMatch) *StreamLease {
 	return newNoopStreamLease(ctx, match)
 }
@@ -1009,7 +962,7 @@ func (g *GenerationRegistry) httpsRules(host string) []RouteRule {
 }
 
 func httpsHostnameMatch(rule RouteRule, host string) bool {
-	if !routeAccepting(rule) || rule.Kind == TunnelTCP || rule.Kind == TunnelUDP || rule.Kind == TunnelTLS || rule.Kind == TunnelPrivateTCP {
+	if rule.Refused || !routeAccepting(rule) || rule.Kind == TunnelTCP || rule.Kind == TunnelUDP || rule.Kind == TunnelTLS || rule.Kind == TunnelPrivateTCP {
 		return false
 	}
 	if rule.MatchType == MatchCatchAll {

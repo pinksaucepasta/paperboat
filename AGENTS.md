@@ -1,9 +1,8 @@
 # Working on Paperboat
 
 Paperboat gives developers and agents access to their remote machines: a terminal with
-replay and reconnect, remote exec, managed SSH/SCP/SFTP/rsync, file transfers, previews
-and tunnels, ENV (end-to-end encrypted environment variables), teams, config sync and a
-web console. Privacy matters: native access is end-to-end encrypted and peer-to-peer
+replay and reconnect, remote exec, managed SSH/SCP/SFTP/rsync, file transfers, tunnels,
+ENV (end-to-end encrypted environment variables), teams, config sync and a web console. Privacy matters: native access is end-to-end encrypted and peer-to-peer
 where possible. UX comes first: setup, daily use, failure and recovery must be obvious.
 
 Launch target: **2026-10-20**. [PLAN.md](PLAN.md) says what to build and in which order;
@@ -37,10 +36,11 @@ after each push batch. Each worktree keeps one paired pair of test machines and 
 | `server/` | control plane: identity, authorization, product state, Go + PostgreSQL |
 | `relay/` | peer relay service (fallback when P2P fails), Go |
 | `helper/` | `pbh` command: self-host installer/manager for relay and edge (moving here from `relay/` in S4-00), Go |
-| `edge/` | public/browser edge for previews and tunnels, Go |
+| `edge/` | public/browser edge for tunnels, Go |
 | `shared/` | code used by more than one module (wire protocols, common packages, helpers), Go |
 | `console/` | web console (Next.js; read `console/AGENTS.md`, `DESIGN.md`, `NOTES.md`) |
-| `admin/` | operator admin panel (Next.js, copied from `console/`'s patterns; operator sign-in, own origin; `tools/admin-prod.sh`) |
+| `admin/` | operator admin panel (Next.js, built from the same parts as `console/`; operator sign-in, own origin; `tools/admin-prod.sh`) |
+| `packages/ui/` | what console and admin share: theme, primitives, app frame, lists, dialogs; both import it as `@/…` (one Bun workspace with turborepo at the root) |
 | `marketing/` | marketing site (Astro) |
 | `tools/device-smoke/` | device smoke suite (see below) |
 
@@ -91,9 +91,10 @@ Regressions are the most expensive failure in this project. They are prevented m
    features), list the features that use it and include their checks in the run.
 
 **Pre-push hook.** `make hooks` (once per clone) installs `tools/hooks/pre-push`. On this machine it always
-runs gofmt on the pushed Go files and the rollback check. It then builds and vets the Go packages your push
-changed on a CircleCI job started for that push (`tools/circle-test.sh prepush`; never on our own hosts or
-oracle, `PB_PREPUSH_HOST` picks one on purpose), so nothing compiles on oracle. The push is refused if that
+runs gofmt on the pushed Go files and the rollback check. It then builds, vets and lints
+(staticcheck) the Go packages your push changed, and makes the generated files again whose inputs it changed (error
+words, sqlc, OpenAPI types), on a CircleCI job started for that push (`tools/circle-test.sh prepush`; never on our own
+hosts or oracle, `PB_PREPUSH_HOST` picks one on purpose), so nothing compiles on oracle. The push is refused if that
 step fails or does not finish. Details: [tools/README.md](tools/README.md#pre-push-hook). Push
 normally: do not use `--no-verify` or `PB_PREPUSH_SKIP=1` to avoid a local build, because there is none.
 

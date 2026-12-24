@@ -69,12 +69,12 @@ func TestDataPlaneCleansPartialStartupInReverse(t *testing.T) {
 	}
 }
 
-func TestDataPlaneInstallsPreviewBeforeCarrierAndDetachesBeforeClose(t *testing.T) {
+func TestDataPlaneInstallsLeaseBeforeCarrierAndDetachesBeforeClose(t *testing.T) {
 	var mu sync.Mutex
 	var events []string
 	component := func(name string) Component { return orderedComponent{name: name, events: &events, mu: &mu} }
 	dataPlane, err := NewDataPlane(DataPlaneSpec{
-		Persistence: component("store"), Control: component("control"), Carrier: component("carrier"), Preview: component("preview"),
+		Persistence: component("store"), Control: component("control"), Carrier: component("carrier"), Tunnel: component("tunnel"),
 		Node: component("node"), Routes: component("routes"), Gateway: component("gateway"),
 		HTTP3Ingress: component("http3"), PrivateIngress: component("private"), RedirectIngress: component("redirect"), Usage: component("usage"),
 	})
@@ -90,7 +90,7 @@ func TestDataPlaneInstallsPreviewBeforeCarrierAndDetachesBeforeClose(t *testing.
 	// Usage is flushed only after every traffic producer stopped, while control and the store
 	// still run (code review: counters recorded after the final delivery were lost).
 	usageStop := indexOf(events, "stop:usage")
-	for _, producer := range []string{"stop:routes", "stop:preview", "stop:carrier"} {
+	for _, producer := range []string{"stop:routes", "stop:tunnel", "stop:carrier"} {
 		if indexOf(events, producer) > usageStop {
 			t.Fatalf("%s after the final usage flush: %v", producer, events)
 		}
@@ -98,10 +98,10 @@ func TestDataPlaneInstallsPreviewBeforeCarrierAndDetachesBeforeClose(t *testing.
 	if usageStop > indexOf(events, "stop:control") || usageStop > indexOf(events, "stop:store") {
 		t.Fatalf("usage flushed after control or the store stopped: %v", events)
 	}
-	previewStart, carrierStart := indexOf(events, "start:preview"), indexOf(events, "start:carrier")
-	previewStop, carrierStop := indexOf(events, "stop:preview"), indexOf(events, "stop:carrier")
-	if previewStart < 0 || carrierStart < 0 || previewStart > carrierStart || previewStop < 0 || carrierStop < 0 || previewStop > carrierStop {
-		t.Fatalf("preview/carrier lifecycle order = %v", events)
+	leaseStart, carrierStart := indexOf(events, "start:tunnel"), indexOf(events, "start:carrier")
+	leaseStop, carrierStop := indexOf(events, "stop:tunnel"), indexOf(events, "stop:carrier")
+	if leaseStart < 0 || carrierStart < 0 || leaseStart > carrierStart || leaseStop < 0 || carrierStop < 0 || leaseStop > carrierStop {
+		t.Fatalf("tunnel/carrier lifecycle order = %v", events)
 	}
 }
 

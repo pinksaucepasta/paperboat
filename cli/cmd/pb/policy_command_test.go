@@ -89,7 +89,7 @@ func apiFailure(code, details string) string {
 const (
 	policyBase      = "/v1/workspaces/acme/policy"
 	testPolicyText  = "{\n  // keep me\n  \"rules\": []\n}\n"
-	testPolicyJSON  = `{"workspace":"acme","version":7,"policy":"{\n  // keep me\n  \"rules\": []\n}\n","digest":"sha256:ab","updated_at":"2026-10-20T10:00:00Z","updated_by":"user:ana@example.test","message":"m","can_edit":"all","names":{"users":["ana@example.test"],"machines":["db"],"previews":[],"tunnels":[],"tags":[],"groups":[]},"future_field":1}`
+	testPolicyJSON  = `{"workspace":"acme","version":7,"policy":"{\n  // keep me\n  \"rules\": []\n}\n","digest":"sha256:ab","updated_at":"2026-10-20T10:00:00Z","updated_by":"user:ana@example.test","message":"m","can_edit":"all","names":{"users":["ana@example.test"],"machines":["db"],"temporary tunnels":[],"tunnels":[],"tags":[],"groups":[]},"future_field":1}`
 	savedPolicyJSON = `{"workspace":"acme","version":8,"policy":"x","digest":"sha256:cd","updated_at":"2026-10-20T10:00:00Z","updated_by":"user:ana@example.test","message":"m","can_edit":"all","names":{}}`
 	changesJSON     = `[{"change":"gained","subject":"user:bo@example.test","target":"machine:db","action":"exec","rules":["/rules/0"]},{"change":"lost","subject":"user:cy@example.test","target":"machine:db","action":"private_access","ports":"5432,8000-8080"}]`
 )

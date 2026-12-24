@@ -56,7 +56,7 @@ func TestTrayElevatedReportsTheLastLineWhenThePromptIsRefused(t *testing.T) {
 func TestTrayElevatedWithoutPolkitTellsTheUserTheCommand(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	err := trayElevated(t.Context(), "/usr/bin/pb", "trust")
-	if err == nil || !strings.Contains(err.Error(), "sudo pb trust") {
+	if err == nil || !strings.Contains(err.Error(), "run `pb trust`") {
 		t.Fatalf("error %v, want the command to run in a terminal", err)
 	}
 }

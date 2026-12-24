@@ -13,26 +13,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
-func TestNewlyPublishedRevisionRejectsHeartbeatsAndEmptyReports(t *testing.T) {
-	tests := []struct {
-		previous sql.NullString
-		reported string
-		want     string
-		changed  bool
-	}{
-		{reported: "revision-1", want: "revision-1", changed: true},
-		{previous: sql.NullString{String: "revision-1", Valid: true}, reported: "revision-1", want: "revision-1"},
-		{previous: sql.NullString{String: "revision-1", Valid: true}, reported: " revision-2 ", want: "revision-2", changed: true},
-		{previous: sql.NullString{String: "revision-1", Valid: true}, reported: ""},
-	}
-	for _, test := range tests {
-		got, changed := newlyPublishedRevision(test.previous, test.reported)
-		if got != test.want || changed != test.changed {
-			t.Fatalf("newlyPublishedRevision(%+v, %q) = %q, %v; want %q, %v", test.previous, test.reported, got, changed, test.want, test.changed)
-		}
-	}
-}
-
 func TestMarshalConfigStatusListCanonicalizesNilAsArray(t *testing.T) {
 	for _, encode := range []func() ([]byte, error){
 		func() ([]byte, error) { return marshalConfigStatusList([]ConfigStatusPath(nil)) },
@@ -292,12 +272,9 @@ func TestConfigEnvironmentUsesMachineAlias(t *testing.T) {
 	if payload["alias"] != "studio" || payload["repository_name"] != "My Config" {
 		t.Fatalf("incorrect machine or repository metadata: %s", encoded)
 	}
-	if _, present := payload["display_name"]; present {
-		t.Fatalf("obsolete machine name: %s", encoded)
-	}
 }
 
-func TestEveryMachineStatusRequiresConsentAndOmitsCategory(t *testing.T) {
+func TestEveryMachineStatusRequiresConsent(t *testing.T) {
 	row := dbsqlc.ListOwnedControlConfigSyncStatusRow{
 		AssignmentID:     sql.NullString{String: "a", Valid: true},
 		RepositoryID:     sql.NullString{String: "r", Valid: true},
@@ -314,27 +291,5 @@ func TestEveryMachineStatusRequiresConsentAndOmitsCategory(t *testing.T) {
 	row.AdoptionDropped = true
 	if got := canonicalAccountState(row, time.Now(), time.Minute); got != "disabled" {
 		t.Fatalf("dropped team default state = %q, want disabled", got)
-	}
-	encoded, err := json.Marshal(ConfigAccountStatus{Policy: ConfigAccountPolicy{Mode: "read_only"}, Environments: []ConfigAccountEnvironment{{MachineID: "m"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var payload map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &payload); err != nil {
-		t.Fatal(err)
-	}
-	var policy map[string]json.RawMessage
-	if err := json.Unmarshal(payload["policy"], &policy); err != nil {
-		t.Fatal(err)
-	}
-	if _, present := policy["byod_enabled"]; present {
-		t.Fatal("obsolete category feature switch exposed")
-	}
-	var machines []map[string]json.RawMessage
-	if err := json.Unmarshal(payload["environments"], &machines); err != nil {
-		t.Fatal(err)
-	}
-	if _, present := machines[0]["profile"]; present {
-		t.Fatal("obsolete machine category exposed")
 	}
 }

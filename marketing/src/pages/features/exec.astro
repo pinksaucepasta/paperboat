@@ -1,4 +1,5 @@
 ---
+import Icon from "../../components/Icon.astro"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 
@@ -26,9 +27,18 @@ const faq = [
 ]
 
 const uses = [
-  { title: "Deploy scripts", text: "Wait for a machine, run the tests there, ship the build, restart the app. One file, and a failing step stops it." },
-  { title: "CI jobs", text: "A job runs a command on your own build box and gets its output and exit code, as if it ran on the runner." },
-  { title: "Coding agents", text: "Hand an agent a token that can run commands on the machines you pick, and nothing else." },
+  {
+    title: "Deploy scripts",
+    text: "Wait for a machine, run the tests there, ship the build, restart the app. One file, and a failing step stops it.",
+  },
+  {
+    title: "CI jobs",
+    text: "A job runs a command on your own build box and gets its output and exit code, as if it ran on the runner.",
+  },
+  {
+    title: "Coding agents",
+    text: "Hand an agent a token that can run commands on the machines you pick, and nothing else.",
+  },
   { title: "Quick checks", text: "Is the API up on staging? What branch is studio on? Ask without opening a shell." },
 ]
 
@@ -58,10 +68,19 @@ const commands: [string, string][] = [
     <div class="d-float run">
       <div class="fhead"><b>deploy.sh</b><span>4 steps</span></div>
       <ol class="steps">
-        <li><i class="dot ok-dot"></i><span>Wait for <b>build-01</b></span><em>online</em></li>
-        <li><i class="dot ok-dot"></i><span><code class="d-mono">make test</code> on <b>build-01</b></span><em>exit 0</em></li>
-        <li><i class="dot ok-dot"></i><span>Send <code class="d-mono">app.tar.gz</code> to <b>web-01</b></span><em>delivered</em></li>
-        <li><i class="dot live"></i><span>Restart <code class="d-mono">app</code> on <b>web-01</b></span><em>running</em></li>
+        <li>
+          <i class="dot ok-dot"></i><span>Wait for <b>build-01</b></span><em>online</em>
+        </li>
+        <li>
+          <i class="dot ok-dot"></i><span><code class="d-mono">make test</code> on <b>build-01</b></span><em>exit 0</em>
+        </li>
+        <li>
+          <i class="dot ok-dot"></i><span>Send <code class="d-mono">app.tar.gz</code> to <b>web-01</b></span
+          ><em>delivered</em>
+        </li>
+        <li>
+          <i class="dot live"></i><span>Restart <code class="d-mono">app</code> on <b>web-01</b></span><em>running</em>
+        </li>
       </ol>
     </div>
     <div class="d-float result">
@@ -75,25 +94,51 @@ const commands: [string, string][] = [
     </div>
   </div>
 
-  <Row id="scripts-title" title="A failing command fails your script" points={["The exit code comes back unchanged", "Output and errors arrive where you'd expect them", "<code>--timeout</code> for anything that might hang"]}>
+  <Row
+    id="scripts-title"
+    title="A failing command fails your script"
+    points={[
+      "The exit code comes back unchanged",
+      "Output and errors arrive where you'd expect them",
+      "<code>--timeout</code> for anything that might hang",
+    ]}
+  >
     <p>Write the deploy once and trust it. When the tests fail on the build box, nothing after them runs.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float job">
           <div class="fhead"><b>CI · deploy</b><span class="bad">failed</span></div>
           <ol class="steps">
-            <li><i class="dot ok-dot"></i><span>Wait for <b>build-01</b></span><em>online</em></li>
-            <li class="failed"><i class="dot bad-dot"></i><span><code class="d-mono">make test</code> on <b>build-01</b></span><em class="bad">exit 2</em></li>
-            <li class="skipped"><i class="dot"></i><span>Send the build to <b>web-01</b></span><em>skipped</em></li>
-            <li class="skipped"><i class="dot"></i><span>Restart the app on <b>web-01</b></span><em>skipped</em></li>
+            <li>
+              <i class="dot ok-dot"></i><span>Wait for <b>build-01</b></span><em>online</em>
+            </li>
+            <li class="failed">
+              <i class="dot bad-dot"></i><span><code class="d-mono">make test</code> on <b>build-01</b></span
+              ><em class="bad">exit 2</em>
+            </li>
+            <li class="skipped">
+              <i class="dot"></i><span>Send the build to <b>web-01</b></span><em>skipped</em>
+            </li>
+            <li class="skipped">
+              <i class="dot"></i><span>Restart the app on <b>web-01</b></span><em>skipped</em>
+            </li>
           </ol>
-          <p class="note d-mono">FAIL  api/session_test.go:41</p>
+          <p class="note d-mono">FAIL api/session_test.go:41</p>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="agents-title" title="Safe to hand to an agent" flip points={["A token that expires", "Only the machines and actions you allow", "Anything outside its scope is refused"]}>
+  <Row
+    id="agents-title"
+    title="Safe to hand to an agent"
+    flip
+    points={[
+      "A token that expires",
+      "Only the machines and actions you allow",
+      "Anything outside its scope is refused",
+    ]}
+  >
     <p>Give a coding agent a token that can run commands on the machines you pick, and nothing else.</p>
     <Fragment slot="stage">
       <div class="back d-float">
@@ -112,8 +157,19 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="typed-title" title="Exactly what you typed" points={["No shell in between, so nothing is split twice", "Your <a href=\"/features/env/\">ENV</a> values are set before it starts", "Input is passed through, pipes work on your side"]}>
-    <p>Everything after <code>--</code> arrives on the other machine as the same words, in the same order. No quoting puzzles.</p>
+  <Row
+    id="typed-title"
+    title="Exactly what you typed"
+    points={[
+      "No shell in between, so nothing is split twice",
+      'Your <a href="/features/env/">ENV</a> values are set before it starts',
+      "Input is passed through, pipes work on your side",
+    ]}
+  >
+    <p>
+      Everything after <code>--</code> arrives on the other machine as the same words, in the same order. No quoting
+      puzzles.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="argv">
@@ -121,7 +177,7 @@ const commands: [string, string][] = [
             <p class="d-mono label">You type</p>
             <code class="d-mono line">pb exec studio -- grep -r "TODO: fix" src</code>
           </div>
-          <div class="arrow" aria-hidden="true">↓</div>
+          <div class="arrow" aria-hidden="true"><Icon name="arrow-down" size={16} /></div>
           <div class="d-float side">
             <p class="d-mono label">studio runs</p>
             <div class="chips d-mono"><span>grep</span><span>-r</span><span>TODO: fix</span><span>src</span></div>
@@ -131,7 +187,16 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="drop-title" title="A dropped network isn't a guess" flip points={["pb reconnects and waits for the result", "If it truly can't tell, it says so", "<code>--json</code> for programs that read the result"]}>
+  <Row
+    id="drop-title"
+    title="A dropped network isn't a guess"
+    flip
+    points={[
+      "pb reconnects and waits for the result",
+      "If it truly can't tell, it says so",
+      "<code>--json</code> for programs that read the result",
+    ]}
+  >
     <p>When the Wi-Fi goes mid-command, pb picks up the result once it's back, so a blip doesn't fail your deploy.</p>
     <Fragment slot="stage">
       <div class="solo">

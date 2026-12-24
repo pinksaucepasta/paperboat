@@ -4,15 +4,15 @@ import { XIcon } from "@phosphor-icons/react"
 import { useRef, useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { isViewerEntry } from "@/lib/viewer-access"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /**
  * The one list of who can open something in a browser besides its owner: email addresses and *@domain. Terminal
- * sharing, private previews and HTTP tunnel routes all use it. The server checks every entry again
+ * sharing and web tunnels all use it. The server checks every entry again
  * (shared/viewerallow).
  *
  * `rowAction` adds a control to each entry (terminals: watch or type). `whenEmpty` shows in place of the empty list
- * (terminals: guests joining with a code); previews and tunnels have no guests and pass nothing.
+ * (terminals: guests joining with a code); tunnels have no guests and pass nothing.
  */
 export function AccessList({
   entries,
@@ -45,7 +45,7 @@ export function AccessList({
               </span>
               {rowAction?.(entry)}
               <Button
-                size="icon-sm"
+                size="icon-lg"
                 variant="ghost"
                 aria-label={`Remove ${entry}`}
                 className="text-muted-foreground"
@@ -95,7 +95,7 @@ function EmailField({ disabled, onAdd }: { disabled: boolean; onAdd: (emails: st
       <div
         onClick={() => inputRef.current?.focus()}
         className={cn(
-          "flex h-9 w-full cursor-text items-center rounded-md border border-input bg-transparent px-3 text-sm transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 dark:bg-input/30",
+          "flex h-8 w-full cursor-text items-center rounded-md border border-input bg-input/20 px-2.5 text-xs/relaxed transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 dark:bg-input/30",
           error && "border-destructive",
         )}
       >
@@ -131,7 +131,7 @@ function EmailField({ disabled, onAdd }: { disabled: boolean; onAdd: (emails: st
           aria-label="Add people by email or *@domain"
           autoComplete="off"
           spellCheck={false}
-          className="h-6 min-w-32 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+          className="h-full min-w-32 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
         />
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}

@@ -35,9 +35,6 @@ var (
 	ErrForbidden = errors.New("infrastructure operation forbidden")
 	ErrNotFound  = errors.New("infrastructure resource not found")
 	ErrConflict  = errors.New("infrastructure operation conflict")
-	// ErrLastServingEdge refuses to take an enabled region's last serving edge out (drain, retire, or an update that
-	// re-registers it): the region would leave the wildcard DNS names and every pair using it.
-	ErrLastServingEdge = errors.New("last serving edge of an enabled region")
 )
 
 type Service struct {
@@ -58,9 +55,17 @@ func NewService(store *db.DB, encryptionKey string) *Service {
 type Region struct {
 	ID          string    `json:"id"`
 	DisplayName string    `json:"display_name"`
+	NodePrefix  string    `json:"node_prefix"` // selfhost.NodePrefix
 	Enabled     bool      `json:"enabled"`
 	Revision    int64     `json:"revision"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// Servers counts its server addresses, Down those that do not take traffic now; Machines the customers' machines
+	// connected through it; BytesMonth its traffic since the first of the month (UTC); LoadPercent its busiest server's load.
+	Servers     int64    `json:"servers"`
+	Down        int64    `json:"down"`
+	Machines    int64    `json:"machines"`
+	BytesMonth  int64    `json:"bytes_month"`
+	LoadPercent *float64 `json:"load_percent,omitempty"`
 }
 type RegionMutation struct {
 	Action      string `json:"action"`
@@ -101,6 +106,15 @@ type Node struct {
 	InRotation *bool `json:"in_rotation,omitempty"`
 	// IngressVerified: the node's public ingress addresses passed the operator's verify-ingress probe.
 	IngressVerified bool `json:"ingress_verified"`
+	// What the region's page shows about the server: its city, version, traffic since the first of the month (UTC), the last
+	// update asked for, and the installation that update and removal name.
+	Site           string `json:"site,omitempty"`
+	Version        string `json:"version,omitempty"`
+	BytesMonth     int64  `json:"bytes_month"`
+	InstallationID string `json:"installation_id,omitempty"`
+	UpdateTarget   string `json:"update_target,omitempty"`
+	UpdateState    string `json:"update_state,omitempty"`
+	UpdateDetail   string `json:"update_detail,omitempty"`
 	// Forward is the node's forwarding counters from its latest observation: an edge's visitor forwarding, a relay's mesh.
 	Forward *nodemesh.Stats `json:"forward,omitempty"`
 }
@@ -128,15 +142,21 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 	if !validCommon(actor, key, in.ID, in.Reason) || !regionIdentifier.MatchString(in.ID) || len(in.DisplayName) > 80 || in.Revision < 0 || (in.Action != "create" && in.Action != "update" && in.Action != "enable" && in.Action != "disable" && in.Action != "replace") {
 		return out, ErrInvalid
 	}
-	err := s.mutate(ctx, actor, key, "region."+in.Action, in.ID, in, &out, func(ctx context.Context, tx *db.Tx) error {
+	err := s.mutate(ctx, actor, key, map[string]string{"create": "region.created", "update": "region.changed", "enable": "region.enabled", "disable": "region.disabled", "replace": "region.emptied"}[in.Action], in.ID, in, &out, func(ctx context.Context, tx *db.Tx, event *audit.Event) error {
+		event.TargetName = in.DisplayName
 		if in.Action == "create" {
 			if in.Revision != 0 || in.DisplayName == "" {
 				return ErrInvalid
 			}
 			err := tx.QueryRow(ctx, `INSERT INTO operator_regions(id,display_name) VALUES($1,$2) RETURNING id,display_name,enabled,revision,updated_at`, in.ID, in.DisplayName).Scan(&out.ID, &out.DisplayName, &out.Enabled, &out.Revision, &out.UpdatedAt)
+			var refused *pgconn.PgError
+			if errors.As(err, &refused) && refused.ConstraintName == "operator_regions_label" {
+				return ErrRegionName
+			}
 			if err != nil {
 				return mapErr(err)
 			}
+			out.NodePrefix = selfhost.NodePrefix(out.ID, out.DisplayName)
 			return nil
 		}
 		var enabled bool
@@ -150,8 +170,9 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 		if revision != in.Revision || (in.Action == "replace" && enabled) {
 			return ErrConflict
 		}
+		event.TargetName = name
 		if in.Action == "replace" {
-			out = Region{ID: in.ID, DisplayName: name, Enabled: enabled, Revision: revision}
+			out = Region{ID: in.ID, DisplayName: name, NodePrefix: selfhost.NodePrefix(in.ID, name), Enabled: enabled, Revision: revision}
 			return tx.QueryRow(ctx, `SELECT updated_at FROM operator_regions WHERE id=$1`, in.ID).Scan(&out.UpdatedAt)
 		}
 		switch in.Action {
@@ -159,6 +180,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 			if in.DisplayName == "" {
 				return ErrInvalid
 			}
+			event.Changes = audit.Changed(audit.Change{Field: "name", Before: name, After: in.DisplayName})
 			name = in.DisplayName
 		case "enable":
 			enabled = true
@@ -168,6 +190,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 		if err := tx.QueryRow(ctx, `UPDATE operator_regions SET display_name=$2,enabled=$3,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING id,display_name,enabled,revision,updated_at`, in.ID, name, enabled).Scan(&out.ID, &out.DisplayName, &out.Enabled, &out.Revision, &out.UpdatedAt); err != nil {
 			return err
 		}
+		out.NodePrefix = selfhost.NodePrefix(out.ID, out.DisplayName)
 		if in.Action == "disable" {
 			_, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes n SET state='draining',ready=false,drain_deadline=coalesce(drain_deadline,now()+interval '30 seconds'),operator_revision=operator_revision+1,version=version+1,updated_at=now() FROM managed_node_authority m WHERE m.node_id=n.id AND m.region_id=$1 AND m.retired_at IS NULL AND n.state<>'retired'`, in.ID)
 			return err
@@ -191,6 +214,8 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 	}
 	return out, nil
 }
+
+var nodeEvents = map[string]string{"verify-ingress": "node.address_checked", "site": "node.city_set", "drain": "node.draining", "drain-move": "node.emptied", "resume": "node.resumed", "retire": "node.removed"}
 
 func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMutation) (NodeMutationResult, error) {
 	var out NodeMutationResult
@@ -224,7 +249,7 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 			}
 		}
 	}
-	err := s.mutate(ctx, actor, key, "node."+in.Action, in.NodeID, in, &out, func(ctx context.Context, tx *db.Tx) error {
+	err := s.mutate(ctx, actor, key, nodeEvents[in.Action], in.NodeID, in, &out, func(ctx context.Context, tx *db.Tx, event *audit.Event) error {
 		switch in.Action {
 		case "verify-ingress":
 			if err := recordNodeIngress(ctx, tx, probe); err != nil {
@@ -235,13 +260,15 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 			if !validSite(in.Site) {
 				return ErrInvalid
 			}
-			tag, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes SET site=$2 WHERE id=$1 AND state<>'retired'`, in.NodeID, in.Site)
+			var before string
+			err := tx.QueryRow(ctx, `UPDATE control_tunnel_nodes n SET site=$2 FROM (SELECT id,coalesce(site,'') site FROM control_tunnel_nodes WHERE id=$1 AND state<>'retired' FOR UPDATE) old WHERE n.id=old.id RETURNING old.site`, in.NodeID, in.Site).Scan(&before)
+			if err == pgx.ErrNoRows {
+				return ErrNotFound
+			}
 			if err != nil {
 				return err
 			}
-			if tag.RowsAffected() != 1 {
-				return ErrNotFound
-			}
+			event.Changes = audit.Changed(audit.Change{Field: "city", Before: before, After: in.Site})
 		case "drain", "drain-move", "resume", "retire":
 			if in.Revision < 1 {
 				return ErrInvalid
@@ -257,8 +284,10 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 				return ErrConflict
 			}
 			// Compare-and-set: a request built on an older read (a resume racing a newer drain) is refused. Only a
-			// drained node resumes: resuming a serving one would take it out of rotation until it re-registers.
-			tag, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes SET operator_revision=operator_revision+1 WHERE id=$1 AND operator_revision=$2 AND ($3<>'resume' OR state='draining' OR (state='offline' AND drain_deadline IS NOT NULL))`, in.NodeID, in.Revision, in.Action)
+			// drained node resumes: resuming a serving one would take it out of rotation until it re-registers. A role that is
+			// switched off comes back with its switch.
+			tag, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes SET operator_revision=operator_revision+1 WHERE id=$1 AND operator_revision=$2 AND ($3<>'resume' OR state='draining' OR (state='offline' AND drain_deadline IS NOT NULL))
+ AND ($3<>'resume' OR NOT EXISTS(SELECT 1 FROM selfhost_installations i JOIN selfhost_servers v ON v.server_id=i.server_id WHERE i.node_id=$1 AND i.state='active' AND NOT CASE i.capability WHEN 'tunnel' THEN v.runs_tunnels ELSE v.runs_relay END))`, in.NodeID, in.Revision, in.Action)
 			if err != nil {
 				return err
 			}
@@ -266,7 +295,7 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 				return ErrConflict
 			}
 			if in.Action != "resume" {
-				if err = refuseLastServingEdge(ctx, tx, in.NodeID); err != nil {
+				if err = nodedrain.RefuseLastServingEdge(ctx, tx, in.NodeID); err != nil {
 					return err
 				}
 			}
@@ -278,6 +307,10 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 				err = nodedrain.Resume(ctx, tx, in.NodeID)
 			default:
 				_, err = tx.Exec(ctx, `UPDATE control_tunnel_nodes SET state='retired',ready=false,drain_deadline=NULL,version=version+1,updated_at=now() WHERE id=$1`, in.NodeID)
+				if err == nil {
+					// A removed node's usage reports are no longer taken.
+					_, err = tx.Exec(ctx, `UPDATE control_usage_verification_keys SET revoked_at=coalesce(revoked_at,now()) WHERE edge_node_id=$1`, in.NodeID)
+				}
 			}
 			if errors.Is(err, nodedrain.ErrNotFound) || errors.Is(err, nodedrain.ErrRetired) {
 				return ErrConflict
@@ -288,7 +321,11 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 		default:
 			return ErrInvalid
 		}
-		return readNodeTx(ctx, tx, in.NodeID, &out.Node)
+		if err := readNodeTx(ctx, tx, in.NodeID, &out.Node); err != nil {
+			return err
+		}
+		event.TargetName = out.Node.EndpointHost
+		return nil
 	})
 	if err != nil {
 		return NodeMutationResult{}, err
@@ -300,26 +337,6 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 		}
 	}
 	return out, nil
-}
-
-// refuseLastServingEdge returns ErrLastServingEdge when node is the last serving edge of its enabled region. It locks
-// the region row, so every drain, retire and update in one region is serialized and two operators cannot each take out
-// one of its last two serving edges. Bring a replacement up first, or disable the region.
-func refuseLastServingEdge(ctx context.Context, tx *db.Tx, node string) error {
-	var last bool
-	err := tx.QueryRow(ctx, `SELECT r.enabled AND $1 IN (SELECT id FROM `+edgeset.ServingNodes+` s)
- AND NOT EXISTS(SELECT 1 FROM `+edgeset.ServingNodes+` s JOIN managed_node_authority o ON o.node_id=s.id WHERE o.region_id=r.id AND s.id<>$1)
- FROM managed_node_authority m JOIN operator_regions r ON r.id=m.region_id WHERE m.node_id=$1 FOR UPDATE OF r`, node).Scan(&last)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil // not a managed node: the revision checks that follow refuse it
-	}
-	if err != nil {
-		return err
-	}
-	if last {
-		return ErrLastServingEdge
-	}
-	return nil
 }
 
 func (s *Service) ListRegions(ctx context.Context, actor, after string, limit int) (RegionPage, error) {
@@ -335,17 +352,25 @@ func (s *Service) ListRegions(ctx context.Context, actor, after string, limit in
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM operator_regions`).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id,display_name,enabled,revision,updated_at FROM operator_regions WHERE id>$1 ORDER BY id LIMIT $2`, after, limit+1)
+		rows, err := tx.Query(ctx, `SELECT r.id,r.display_name,r.enabled,r.revision,r.updated_at,s.servers,s.servers-s.up,s.bytes,s.load,
+ (SELECT count(DISTINCT a.machine_id) FROM runtime_carrier_attachments a WHERE a.edge_node_id=ANY(s.nodes) AND a.expires_at>now())
+ FROM operator_regions r CROSS JOIN LATERAL (SELECT count(DISTINCT n.endpoint_host) AS servers,
+  count(DISTINCT n.endpoint_host) FILTER (WHERE n.ready AND n.registry_expires_at>now() AND n.last_heartbeat_at>$3) AS up,
+  coalesce(sum((SELECT sum(d.bytes_in+d.bytes_out) FROM node_capacity_daily d WHERE d.node_id=n.id AND d.day>=date_trunc('month',now() AT TIME ZONE 'UTC')::date)),0)::bigint AS bytes,
+  max(node_load_percent(n.id))::float8 AS load,array_agg(n.id) AS nodes
+  FROM managed_node_authority m JOIN control_tunnel_nodes n ON n.id=m.node_id WHERE m.region_id=r.id AND m.retired_at IS NULL) s
+ WHERE r.id>$1 ORDER BY r.id LIMIT $2`, after, limit+1, time.Now().Add(-controlplane.ControlTunnelNodeStaleAfter()))
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var v Region
-			if err = rows.Scan(&v.ID, &v.DisplayName, &v.Enabled, &v.Revision, &v.UpdatedAt); err != nil {
+			if err = rows.Scan(&v.ID, &v.DisplayName, &v.Enabled, &v.Revision, &v.UpdatedAt, &v.Servers, &v.Down, &v.BytesMonth, &v.LoadPercent, &v.Machines); err != nil {
 				rows.Close()
 				return errors.Join(err, rows.Err())
 			}
+			v.NodePrefix = selfhost.NodePrefix(v.ID, v.DisplayName)
 			if len(out.Items) == limit {
 				out.NextAfter = out.Items[len(out.Items)-1].ID
 				break
@@ -353,10 +378,7 @@ func (s *Service) ListRegions(ctx context.Context, actor, after string, limit in
 			out.Items = append(out.Items, v)
 		}
 		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "operator.infrastructure.regions_listed", ResourceType: "infrastructure_region", ResourceID: "*"})
+		return rows.Err()
 	})
 	if err != nil {
 		return RegionPage{}, err
@@ -376,10 +398,15 @@ func (s *Service) ListNodes(ctx context.Context, actor, region, after string, li
 		if err := allowRead(ctx, tx, actor); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM control_tunnel_nodes n JOIN managed_node_authority m ON m.node_id=n.id WHERE ($1='' OR m.region_id=$1)`, region).Scan(&out.Total); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM control_tunnel_nodes n JOIN managed_node_authority m ON m.node_id=n.id WHERE m.retired_at IS NULL AND ($1='' OR m.region_id=$1)`, region).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT n.id,n.protocol_version,coalesce(m.region_id,n.region,''),n.edge_pool,n.failure_domain,n.state,n.endpoint_host,n.endpoint_tcp_port,n.endpoint_quic_port,n.roles,n.transports,m.revision,n.node_generation,n.last_heartbeat_at,n.registry_expires_at,(n.ready AND n.registry_expires_at>now() AND n.last_heartbeat_at>$4 AND r.enabled AND m.retired_at IS NULL),(SELECT count(DISTINCT a.machine_id) FROM runtime_carrier_attachments a WHERE a.edge_node_id=n.id AND a.expires_at>now()),node_load_percent(n.id)::float8,(SELECT NOT w.out_for_load FROM node_load_out w WHERE w.node_id=n.id),n.public_ingress_verified_at IS NOT NULL,coalesce(n.observation->'forward',n.observation->'mesh') FROM control_tunnel_nodes n JOIN managed_node_authority m ON m.node_id=n.id JOIN operator_regions r ON r.id=m.region_id WHERE ($1='' OR m.region_id=$1) AND n.id>$2 ORDER BY n.id LIMIT $3`, region, after, limit+1, time.Now().Add(-controlplane.ControlTunnelNodeStaleAfter()))
+		rows, err := tx.Query(ctx, `SELECT n.id,n.protocol_version,coalesce(m.region_id,n.region,''),n.edge_pool,n.failure_domain,n.state,n.endpoint_host,n.endpoint_tcp_port,n.endpoint_quic_port,n.roles,n.transports,m.revision,n.node_generation,n.last_heartbeat_at,n.registry_expires_at,(n.ready AND n.registry_expires_at>now() AND n.last_heartbeat_at>$4 AND r.enabled AND m.retired_at IS NULL),(SELECT count(DISTINCT a.machine_id) FROM runtime_carrier_attachments a WHERE a.edge_node_id=n.id AND a.expires_at>now()),node_load_percent(n.id)::float8,(SELECT NOT w.out_for_load FROM node_load_out w WHERE w.node_id=n.id),n.public_ingress_verified_at IS NOT NULL,coalesce(n.observation->'forward',n.observation->'mesh'),
+ coalesce(n.site,''),coalesce(c.version,''),coalesce((SELECT sum(d.bytes_in+d.bytes_out) FROM node_capacity_daily d WHERE d.node_id=n.id AND d.day>=date_trunc('month',now() AT TIME ZONE 'UTC')::date),0)::bigint,
+ coalesce((SELECT i.id FROM selfhost_installations i WHERE i.node_id=n.id AND i.state='active' LIMIT 1),''),coalesce(u.target_version,''),coalesce(u.state,''),coalesce(u.detail,'')
+ FROM control_tunnel_nodes n JOIN managed_node_authority m ON m.node_id=n.id JOIN operator_regions r ON r.id=m.region_id
+ LEFT JOIN node_capacity c ON c.node_id=n.id LEFT JOIN selfhost_update_requests u ON u.node_id=n.id
+ WHERE m.retired_at IS NULL AND ($1='' OR m.region_id=$1) AND n.id>$2 ORDER BY n.id LIMIT $3`, region, after, limit+1, time.Now().Add(-controlplane.ControlTunnelNodeStaleAfter()))
 		if err != nil {
 			return err
 		}
@@ -387,7 +414,8 @@ func (s *Service) ListNodes(ctx context.Context, actor, region, after string, li
 		for rows.Next() {
 			var v Node
 			var forward []byte
-			if err = rows.Scan(&v.ID, &v.ProtocolVersion, &v.RegionID, &v.EdgePool, &v.FailureDomain, &v.State, &v.EndpointHost, &v.EndpointTCPPort, &v.EndpointQUICPort, &v.Roles, &v.Transports, &v.Revision, &v.NodeGeneration, &v.ObservedAt, &v.RegistryExpiresAt, &v.Ready, &v.Carriers, &v.LoadPercent, &v.InRotation, &v.IngressVerified, &forward); err != nil {
+			if err = rows.Scan(&v.ID, &v.ProtocolVersion, &v.RegionID, &v.EdgePool, &v.FailureDomain, &v.State, &v.EndpointHost, &v.EndpointTCPPort, &v.EndpointQUICPort, &v.Roles, &v.Transports, &v.Revision, &v.NodeGeneration, &v.ObservedAt, &v.RegistryExpiresAt, &v.Ready, &v.Carriers, &v.LoadPercent, &v.InRotation, &v.IngressVerified, &forward,
+				&v.Site, &v.Version, &v.BytesMonth, &v.InstallationID, &v.UpdateTarget, &v.UpdateState, &v.UpdateDetail); err != nil {
 				rows.Close()
 				return errors.Join(err, rows.Err())
 			}
@@ -399,10 +427,7 @@ func (s *Service) ListNodes(ctx context.Context, actor, region, after string, li
 			out.Items = append(out.Items, v)
 		}
 		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "operator.infrastructure.nodes_listed", ResourceType: "infrastructure_node", ResourceID: region})
+		return rows.Err()
 	})
 	if err != nil {
 		return NodePage{}, err
@@ -424,16 +449,9 @@ func allowRead(ctx context.Context, tx *db.Tx, actor string) error {
 	return nil
 }
 
-func (s *Service) mutate(ctx context.Context, actor, key, kind, target string, request, resultValue any, fn func(context.Context, *db.Tx) error) error {
+func (s *Service) mutate(ctx context.Context, actor, key, kind, target string, request, resultValue any, fn func(context.Context, *db.Tx, *audit.Event) error) error {
 	raw, _ := json.Marshal(request)
 	hash := sha256.Sum256(raw)
-	reason := ""
-	switch value := request.(type) {
-	case RegionMutation:
-		reason = value.Reason
-	case NodeMutation:
-		reason = value.Reason
-	}
 	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		switch result := resultValue.(type) {
 		case *NodeMutationResult:
@@ -467,7 +485,9 @@ func (s *Service) mutate(ctx context.Context, actor, key, kind, target string, r
 		if err != pgx.ErrNoRows {
 			return err
 		}
-		if err = fn(ctx, tx); err != nil {
+		resource, _, _ := strings.Cut(kind, ".")
+		event := audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: kind, ResourceType: resource, ResourceID: target, IdempotencyKey: key}
+		if err = fn(ctx, tx, &event); err != nil {
 			return err
 		}
 		result, _ = json.Marshal(resultValue)
@@ -478,7 +498,7 @@ func (s *Service) mutate(ctx context.Context, actor, key, kind, target string, r
 			}
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "operator.infrastructure." + kind, ResourceType: "infrastructure", ResourceID: target, IdempotencyKey: key, Metadata: map[string]any{"reason": reason}})
+		return s.audit.WriteTx(ctx, tx, event)
 	})
 }
 
@@ -507,7 +527,7 @@ func validSite(v string) bool {
 }
 
 func validCommon(actor, key, target, reason string) bool {
-	return identifier.MatchString(actor) && len(key) >= 8 && len(key) <= 200 && identifier.MatchString(key) && identifier.MatchString(target) && identifier.MatchString(reason)
+	return identifier.MatchString(actor) && len(key) >= 8 && len(key) <= 200 && identifier.MatchString(key) && identifier.MatchString(target) && len(reason) <= audit.MaxText
 }
 
 func mapErr(err error) error {

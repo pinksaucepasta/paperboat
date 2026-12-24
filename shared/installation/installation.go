@@ -1,0 +1,116 @@
+// Package installation names the parts of a self-hosted Paperboat and the settings pbh itself reads from its one settings
+// file, /etc/paperboat/paperboat.env. Every other name in the file belongs to the server, whose image lists what it reads.
+package installation
+
+import "strings"
+
+// Part is one thing pbh runs on a machine.
+type Part string
+
+const (
+	Server   Part = "server"
+	Console  Part = "console"
+	Admin    Part = "admin"
+	Database Part = "database"
+	Storage  Part = "storage" // Garage; only beside the server
+	Node     Part = "node"    // tunnels, relay or both; which of them is a switch in the admin panel
+	Watcher  Part = "watcher"
+)
+
+// Parts are all parts, in the order pbh starts them.
+var Parts = []Part{Database, Storage, Server, Console, Admin, Node, Watcher}
+
+// AwayParts are the parts a machine without the server can run.
+var AwayParts = []Part{Database, Console, Admin, Node, Watcher}
+
+// SettingsFile is the one settings file: owner root, mode 0600, KEY=VALUE lines with comments. A secret is NAME=value or
+// NAME_FILE=path.
+const SettingsFile = "/etc/paperboat/paperboat.env"
+
+// The settings pbh reads.
+const (
+	PartsHere     = "PAPERBOAT_PARTS"      // the parts on this machine, separated by commas
+	ServerAddress = "PAPERBOAT_SERVER_URL" // the installation's server, on a machine that does not run it
+	Address       = "PAPERBOAT_ADDRESS"    // where others reach this machine: its public address when missing, or one inside a private network
+
+	DNSProvider = "PAPERBOAT_DNS_PROVIDER" // the libdns module's name; its fields follow DNSPrefix
+
+	ServerImage    = "PAPERBOAT_SERVER_IMAGE" // without a version, which always comes from the signed list
+	RegistryUser   = "PAPERBOAT_REGISTRY_USER"
+	RegistryToken  = "PAPERBOAT_REGISTRY_TOKEN"
+	ReleaseChannel = "PAPERBOAT_RELEASE_CHANNEL" // stable (default) or next
+
+	BackupSchedule  = "PAPERBOAT_BACKUP_SCHEDULE"   // none (default), hourly, daily, weekly, or a cron line
+	BackupAnySecond = "PAPERBOAT_BACKUP_ANY_SECOND" // true also sends every change
+	BackupKeepDays  = "PAPERBOAT_BACKUP_KEEP_DAYS"
+
+	// DatabaseClients are the addresses of the server machines a database alone on its machine lets in, separated by commas.
+	DatabaseClients = "PAPERBOAT_DATABASE_CLIENTS"
+
+	HTTPProxy  = "PAPERBOAT_HTTP_PROXY"
+	HTTPSProxy = "PAPERBOAT_HTTPS_PROXY"
+	NoProxy    = "PAPERBOAT_NO_PROXY"
+
+	LogMaxSize   = "PAPERBOAT_LOG_MAX_SIZE"
+	LogKeepFree  = "PAPERBOAT_LOG_KEEP_FREE"
+	UpgradeHold  = "PAPERBOAT_UPGRADE_HOLD"
+	UpgradeSteps = "PAPERBOAT_UPGRADE_STEPS"
+	AddressURL   = "PAPERBOAT_SELFHOST_ADDRESS_URL" // answers this machine's public address; built in when missing
+	Debug        = "PAPERBOAT_DEBUG"
+	Telemetry    = "PAPERBOAT_TELEMETRY" // off: pbh sends Paperboat no reports of its own errors
+
+	// The console and the admin panel; what they share with the server (its error tracker aside) they get from its settings.
+	PagesSentryDSN   = "PAPERBOAT_PAGES_SENTRY_DSN" // reports from the browser; everybody can read it
+	DocsURL          = "PAPERBOAT_DOCS_URL"
+	SupportEmail     = "PAPERBOAT_SUPPORT_EMAIL"
+	StatusURL        = "PAPERBOAT_STATUS_URL"         // the status page
+	StatusAdminToken = "PAPERBOAT_STATUS_ADMIN_TOKEN" // with which the admin panel writes on it
+	StripeDashboard  = "PAPERBOAT_STRIPE_DASHBOARD_URL"
+)
+
+// Prefixes of settings whose fields depend on another setting: the DNS company, the place of the backups (a second one is
+// optional), the S3 storage that is not Garage. The rest of the name is the field in capitals: PAPERBOAT_DNS_API_TOKEN.
+const (
+	DNSPrefix         = "PAPERBOAT_DNS_"
+	BackupToPrefix    = "PAPERBOAT_BACKUP_TO_"
+	BackupAlsoPrefix  = "PAPERBOAT_BACKUP_ALSO_TO_"
+	StorageToS3Prefix = "PAPERBOAT_STORAGE_"
+)
+
+var settings = map[string]bool{
+	PartsHere: true, ServerAddress: true, Address: true, DNSProvider: true,
+	ServerImage: true, RegistryUser: true, RegistryToken: true, ReleaseChannel: true,
+	BackupSchedule: true, BackupAnySecond: true, BackupKeepDays: true, DatabaseClients: true,
+	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,
+	LogMaxSize: true, LogKeepFree: true, UpgradeHold: true, UpgradeSteps: true, AddressURL: true, Debug: true, Telemetry: true,
+	PagesSentryDSN: true, DocsURL: true, StatusURL: true, StatusAdminToken: true, StripeDashboard: true,
+}
+
+// PbhReads reports whether name (without _FILE) is a setting of pbh. Any other name is the server's to know.
+func PbhReads(name string) bool {
+	if settings[name] {
+		return true
+	}
+	for _, prefix := range []string{DNSPrefix, BackupToPrefix, BackupAlsoPrefix, StorageToS3Prefix} {
+		if strings.HasPrefix(name, prefix) && len(name) > len(prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// ShownSettingsFile is what pbh apply leaves in the server's state directory for the admin panel: the settings file as a JSON list
+// of ShownSetting.
+const ShownSettingsFile = "settings-file.json"
+
+// PageSettings are the settings the console and the admin panel read that every browser may see: the server hands them to a machine
+// that runs a page without it.
+var PageSettings = []string{"PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_MAIL_SITE_URL", "PAPERBOAT_POSTHOG_CAPTURE_KEY",
+	"PAPERBOAT_POSTHOG_CAPTURE_HOST", PagesSentryDSN, DocsURL, SupportEmail, StatusURL, StripeDashboard}
+
+// ShownSetting is one setting as the admin panel shows it; a secret comes without its value.
+type ShownSetting struct {
+	Name   string `json:"name"`
+	Value  string `json:"value,omitempty"`
+	Secret bool   `json:"secret"`
+}

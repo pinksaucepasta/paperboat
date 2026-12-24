@@ -8,4 +8,10 @@ interface Props {
 const value = company[Astro.props.name]
 ---
 
-{value.startsWith("TODO-USER") ? <mark class="todo">{value}</mark> : value.includes("@") ? <a href={`mailto:${value}`}>{value}</a> : value}
+{value.startsWith("TODO-USER") ? (
+  <mark class="todo">{value}</mark>
+) : value.includes("@") ? (
+  <a href={`mailto:${value}`}>{value}</a>
+) : (
+  value
+)}

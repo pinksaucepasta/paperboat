@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"golang.org/x/net/http/httpguts"
@@ -27,6 +28,8 @@ type OriginHTTPTransport struct {
 	Dialer  OriginDialer
 	TLS     OriginTLSProvider
 	Observe func(OriginProbeObservation)
+	// InboxPath is the machine's Inbox folder, whose files a "file" origin serves (file_origin.go).
+	InboxPath func() (string, error)
 	// KeepControlPlaneHeaders lets X-Paperboat-* headers through in both directions. It is for the
 	// machine's own runtime listener, where the control plane sends an operation id and reads a file
 	// name; a user's origin never sees or sets those headers.
@@ -82,6 +85,10 @@ func (t *OriginHTTPTransport) RoundTrip(ctx context.Context, route hoststate.Tun
 	}
 	webSocketUpgrade := validWebSocketUpgrade(out)
 	sanitizeOriginRequestHeaders(out.Header, webSocketUpgrade, t.KeepControlPlaneHeaders)
+	// The edge set the assertion for a signed-in visitor after dropping the visitor's own copy: the same names as over
+	// private access, for an app that does not check signatures.
+	appidentity.Strip(out.Trailer)
+	appidentity.FromClaims(out.Header.Get("Paperboat-Visitor-Assertion")).Set(out.Header)
 	for name, values := range t.Stamp {
 		out.Header[name] = append([]string(nil), values...)
 	}
@@ -132,11 +139,10 @@ func (t *OriginHTTPTransport) transportFor(ctx context.Context, route hoststate.
 		MaxResponseHeaderBytes: maximumOriginResponseHeaderBytes,
 	}
 	if route.OriginScheme == "unix" || route.OriginScheme == "file" {
-		// A "file" origin is served in process; only the preview carrier's dialer can reach it.
-		if route.OriginScheme == "file" && t.Dialer == nil {
-			return nil, ErrInvalidConfig
-		}
 		standard.DialContext = func(dialCtx context.Context, _, _ string) (net.Conn, error) {
+			if route.OriginScheme == "file" {
+				return dialFileOrigin(t.InboxPath, route.OriginAddress)
+			}
 			return dialer.DialContext(dialCtx, route.OriginScheme, route.OriginAddress)
 		}
 	}
@@ -217,7 +223,7 @@ func (t *OriginHTTPTransport) newGeneration() *OriginHTTPTransport {
 	if t == nil {
 		return nil
 	}
-	return &OriginHTTPTransport{Dialer: t.Dialer, TLS: t.TLS, Observe: t.Observe, KeepControlPlaneHeaders: t.KeepControlPlaneHeaders, Stamp: t.Stamp, transports: make(map[string]originRoundTripper)}
+	return &OriginHTTPTransport{Dialer: t.Dialer, TLS: t.TLS, Observe: t.Observe, InboxPath: t.InboxPath, KeepControlPlaneHeaders: t.KeepControlPlaneHeaders, Stamp: t.Stamp, transports: make(map[string]originRoundTripper)}
 }
 
 func (t *OriginHTTPTransport) CloseIdleConnections() {
@@ -259,7 +265,7 @@ func sanitizeOriginRequestHeaders(header http.Header, preserveWebSocketUpgrade, 
 			continue
 		}
 		forwarded := strings.HasPrefix(lower, "x-forwarded-") || lower == "forwarded" || lower == "x-real-ip"
-		if control || strings.HasPrefix(lower, "paperboat-") && lower != "paperboat-visitor-assertion" || forwarded && !edgeForwardedHeaders[lower] {
+		if control || sharedprotocol.ReservedHeader(name) && lower != "paperboat-visitor-assertion" || forwarded && !edgeForwardedHeaders[lower] {
 			header.Del(name)
 		}
 	}

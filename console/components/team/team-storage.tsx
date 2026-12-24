@@ -4,16 +4,17 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
-import { bucketMessage, removeTeamBucket, saveTeamBucket, teamBucketQuery, type TeamBucket } from "@/lib/team-bucket"
+import { bucketMessage, bucketQuery, removeBucket, saveBucket, type TeamBucket } from "@/lib/team-bucket"
+import { useFeature } from "@/lib/features"
 import { sameHost } from "@/lib/same-host"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { CommandBlock } from "@/components/command-block"
 import { ConfirmAction } from "@/components/list-toolbar"
+import { S3Fields } from "@/components/s3-fields"
 import { Row, Section, SettingRow } from "@/components/section"
 import { LoadError } from "@/components/load-error"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { ErrorMessage } from "@/components/error-reference"
@@ -24,7 +25,18 @@ import { useShellState } from "@/lib/use-shell-state"
  * change it. The access key is stored encrypted and never shown; saving checks the bucket and names the step that fails.
  */
 export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
-  const bucket = useApiQuery(teamBucketQuery(team))
+  return <Bucket team={team} admin={admin} title="Bucket" />
+}
+
+/** Account → Storage: the same for your personal workspace, on a server that offers it. */
+export function PersonalStorage() {
+  return <Bucket admin title="Storage" />
+}
+
+function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: string }) {
+  const bucket = useApiQuery(bucketQuery(team))
+  // On such a server files go to the server's storage until a bucket is connected.
+  const serverStorage = useFeature("server_storage")
   const [editing, setEditing] = useShellState("team/team-storage.tsx:editing", false)
   const [removing, setRemoving] = useState(false)
   const queryClient = useQueryClient()
@@ -41,12 +53,19 @@ export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
   return (
     <div className="flex flex-col gap-10" data-team-storage>
       <Section
-        title="Bucket"
+        title={title}
         action={
           admin && bucket.data !== undefined ? (
-            <Button size="lg" variant={bucket.data ? "outline" : "default"} onClick={() => setEditing(true)}>
-              {bucket.data ? "Edit" : "Connect"}
-            </Button>
+            <span className="flex gap-2">
+              {bucket.data && (
+                <Button variant="ghost" className="text-destructive" onClick={() => setRemoving(true)}>
+                  Disconnect bucket
+                </Button>
+              )}
+              <Button variant={bucket.data ? "outline" : "default"} onClick={() => setEditing(true)}>
+                {bucket.data ? "Edit" : "Connect"}
+              </Button>
+            </span>
           ) : undefined
         }
       >
@@ -56,17 +75,12 @@ export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
           </Row>
         ) : bucket.data === null ? (
           <p className="border-b border-divider py-3 text-sm text-muted-foreground" data-storage-empty>
-            No bucket connected.
+            No bucket connected.{serverStorage && " Files go to the server’s storage."}
           </p>
         ) : (
           <BucketRows bucket={bucket.data} />
         )}
       </Section>
-      {bucket.data && admin && (
-        <Button variant="ghost" className="self-start text-destructive" onClick={() => setRemoving(true)}>
-          Disconnect bucket
-        </Button>
-      )}
       {editing && <BucketDialog team={team} bucket={bucket.data ?? undefined} onClose={() => setEditing(false)} />}
       <ConfirmAction
         open={removing}
@@ -76,8 +90,8 @@ export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
         action="Disconnect"
         pending="Disconnecting…"
         mutation={{
-          mutationFn: () => removeTeamBucket(team),
-          onSuccess: () => queryClient.invalidateQueries({ queryKey: teamBucketQuery(team).queryKey }),
+          mutationFn: () => removeBucket(team),
+          onSuccess: () => queryClient.invalidateQueries({ queryKey: bucketQuery(team).queryKey }),
         }}
       />
     </div>
@@ -105,7 +119,7 @@ function BucketRows({ bucket }: { bucket: TeamBucket }) {
   )
 }
 
-function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBucket; onClose: () => void }) {
+function BucketDialog({ team, bucket, onClose }: { team?: string; bucket?: TeamBucket; onClose: () => void }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useShellState("team/team-storage.tsx:draft", {
     endpoint: bucket?.endpoint ?? "",
@@ -120,7 +134,7 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
   const [pathStyle, setPathStyle] = useShellState("team/team-storage.tsx:pathStyle", bucket?.path_style ?? false)
   const save = useMutation({
     mutationFn: () =>
-      saveTeamBucket(team, {
+      saveBucket(team, {
         endpoint: draft.endpoint.trim(),
         region: draft.region.trim(),
         bucket: draft.bucket.trim(),
@@ -130,23 +144,16 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
         path_style: pathStyle,
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: teamBucketQuery(team).queryKey })
+      await queryClient.invalidateQueries({ queryKey: bucketQuery(team).queryKey })
       onClose()
     },
   })
-  const field = (name: keyof typeof draft, label: React.ReactNode, props: React.ComponentProps<typeof Input> = {}) => (
-    <Field className="gap-1.5">
-      <FieldLabel htmlFor={`bucket-${name}`}>{label}</FieldLabel>
-      <Input
-        id={`bucket-${name}`}
-        value={draft[name]}
-        onChange={(event) => setDraft({ ...draft, [name]: event.target.value })}
-        autoComplete="off"
-        spellCheck={false}
-        {...props}
-      />
-    </Field>
-  )
+  // What a browser needs to replay recordings straight from the bucket.
+  const cors = `[{
+  "AllowedOrigins": [${JSON.stringify(window.location.origin)}],
+  "AllowedMethods": ["GET"],
+  "AllowedHeaders": ["*"]
+}]`
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-4 sm:max-w-lg">
@@ -154,39 +161,31 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
           <DialogTitle>{bucket ? "Edit bucket" : "Connect a bucket"}</DialogTitle>
         </DialogHeader>
         <form
-          className="flex flex-col gap-4"
+          className="flex min-w-0 flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
             save.mutate()
           }}
         >
-          {field("endpoint", "Endpoint", {
-            type: "url",
-            required: true,
-            placeholder: "https://s3.eu-central-1.amazonaws.com",
-          })}
-          <div className="grid grid-cols-2 gap-3">
-            {field("region", "Region", { required: true })}
-            {field("bucket", "Bucket", { required: true })}
-          </div>
-          {field("prefix", <>Folder <span className="font-normal text-muted-foreground">Optional</span></>)}
-          {field("access_key_id", "Access key ID", { required: true })}
-          {field(
-            "secret_access_key",
-            "Secret access key",
-            {
-              placeholder: keepsSecret ? "Unchanged" : undefined,
-              type: "password",
-              required: !keepsSecret,
-            },
-          )}
-          <SettingRow label="Path-style addresses" description="For providers that need the bucket in the path, such as MinIO." htmlFor="bucket-path-style">
-            <Switch id="bucket-path-style" checked={pathStyle} onCheckedChange={setPathStyle} />
-          </SettingRow>
-          <p className="text-xs text-muted-foreground">
-            The key must be able to put, get and delete objects. To replay in the browser, allow GET from{" "}
-            {window.location.origin} in the bucket’s CORS rules.
-          </p>
+          <S3Fields
+            id="bucket"
+            value={draft}
+            onChange={(name, value) => setDraft({ ...draft, [name]: value })}
+            keepsSecret={keepsSecret}
+          >
+            <SettingRow
+              label="Path-style addresses"
+              description="For providers that need the bucket in the path, such as MinIO."
+              htmlFor="bucket-path-style"
+            >
+              <Switch id="bucket-path-style" checked={pathStyle} onCheckedChange={setPathStyle} />
+            </SettingRow>
+            <p className="text-xs text-muted-foreground">
+              The key must be able to put, get and delete objects. To replay in the browser, add this CORS rule to the
+              bucket.
+            </p>
+            <CommandBlock command={cors} label="Copy CORS rule" />
+          </S3Fields>
           {save.isError && (
             <p className="text-sm text-destructive">
               {<ErrorMessage error={save.error} message={bucketMessage(save.error)} />}

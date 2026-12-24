@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useId } from "react"
 import { clientConfigQuery, useApiQuery, useMachines, useWorkspace } from "@/lib/api"
 import {
@@ -18,22 +19,31 @@ import {
 } from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
 import { apiTokensPage } from "@/lib/sections"
-import { dateInDays, daysUntil, expiryChoices, permissionDetails, tokenScope } from "@/lib/token-scope"
+import {
+  dateInDays,
+  daysUntil,
+  expiryChoices,
+  permissionDetails,
+  tokenAreas,
+  tokenLimits,
+  type AreaPermissions,
+} from "@/lib/token-scope"
 import { useNow } from "@/lib/use-now"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { TokenMachines } from "@/components/access/token-machines"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { NativeSelect } from "@/components/native-select"
-import { SecretOnce } from "@/components/secret-once"
+import { OneTimeSecret } from "@/components/one-time-secret"
 import { SectionHeading } from "@/components/section"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
-type Mode = "full" | "custom"
+type Mode = "full" | "limited"
 type Form = {
   name: string
   expiry: string
@@ -43,6 +53,7 @@ type Form = {
   machines: "all" | "selected"
   targets: string[]
   actions: string[]
+  permissions: AreaPermissions
 }
 
 /** Create token: one form, then the token, once. */
@@ -55,6 +66,7 @@ export function NewToken() {
     machines: "all",
     targets: [],
     actions: [],
+    permissions: {},
   })
   // Problems show once Create token was pressed, not while the form is still being filled in.
   const [tried, setTried] = useShellState("access/new-token.tsx:tried", false)
@@ -68,8 +80,8 @@ export function NewToken() {
       createApiToken(workspace?.id ?? "", {
         name: form.name,
         expires_in_days: days,
-        ...(form.mode === "custom"
-          ? { scope: tokenScope(form.machines === "all" ? "all" : form.targets, form.actions) }
+        ...(form.mode === "limited"
+          ? tokenLimits(form.machines === "all" ? "all" : form.targets, form.actions, form.permissions)
           : {}),
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiTokens(workspace?.id ?? "") }),
@@ -84,17 +96,21 @@ export function NewToken() {
   const nameProblem = !form.name ? "Name the token." : namePattern.test(form.name) ? undefined : nameHint
   const expiryProblem = days > 0 ? undefined : "Choose a date."
   const modeProblem = form.mode ? undefined : "Choose what the token can do."
-  const custom = form.mode === "custom"
+  const limited = form.mode === "limited"
+  // Which machines matters only for the machine actions.
   const machinesProblem =
-    custom && form.machines === "selected" && !form.targets.length ? "Choose at least one machine or tag." : undefined
-  const actionsProblem = custom && !form.actions.length ? "Allow at least one thing." : undefined
+    limited && form.actions.length && form.machines === "selected" && !form.targets.length
+      ? "Choose at least one machine or tag."
+      : undefined
+  const actionsProblem =
+    limited && !form.actions.length && !Object.keys(form.permissions).length ? "Allow at least one thing." : undefined
   const valid = !(nameProblem || expiryProblem || modeProblem || machinesProblem || actionsProblem)
   const problems = create.error instanceof PolicyError ? (create.error.details.errors ?? []) : []
   const expires = now > 0 && days > 0 ? new Date(now + days * 86_400_000) : null
 
   return (
     <form
-      className="flex max-w-2xl flex-col gap-8"
+      className="flex flex-col gap-8"
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
@@ -114,7 +130,6 @@ export function NewToken() {
           <FieldLabel htmlFor="token-name">Name</FieldLabel>
           <Input
             id="token-name"
-            className="h-9"
             autoFocus
             placeholder="ci-runner"
             value={form.name}
@@ -148,7 +163,7 @@ export function NewToken() {
               <Input
                 type="date"
                 aria-label="Expiration date"
-                className="h-9 w-40"
+                className="w-40"
                 min={now > 0 ? dateInDays(1, now) : undefined}
                 max={now > 0 ? dateInDays(365, now) : undefined}
                 value={form.customDate}
@@ -167,11 +182,18 @@ export function NewToken() {
       </div>
       <Block title="Access" problem={tried ? modeProblem : undefined}>
         <ModeChoice value={form.mode} onChange={(mode) => change({ mode })} />
+        <p className="text-xs text-muted-foreground">
+          A token never does more than you may do at that moment. No token can buy, change sign-in settings, make
+          tokens, make or change recipes, or delete or give away a team.
+        </p>
       </Block>
-      {custom && (
+      {limited && (
         <>
+          <Block title="Areas" problem={tried ? actionsProblem : undefined}>
+            <AreaTable permissions={form.permissions} onChange={(permissions) => change({ permissions })} />
+          </Block>
           <MachinesBlock form={form} onChange={change} problem={tried ? machinesProblem : undefined} />
-          <Block title="Permissions" problem={tried ? actionsProblem : undefined}>
+          <Block title="On machines">
             <PermissionList actions={form.actions} onChange={(actions) => change({ actions })} />
           </Block>
         </>
@@ -189,7 +211,14 @@ export function NewToken() {
         </div>
       )}
       <div className="flex gap-2">
-        <Button variant="outline" size="lg" type="button" disabled={create.isPending} render={<Link href={apiTokensPage.href} />}>
+        <Button
+          variant="outline"
+          size="lg"
+          type="button"
+          disabled={create.isPending}
+          nativeButton={false}
+          render={<Link href={apiTokensPage.href} />}
+        >
           Cancel
         </Button>
         <Button size="lg" type="submit" disabled={create.isPending || !workspace}>
@@ -227,7 +256,7 @@ function Block({
 
 const modes = [
   { mode: "full", title: "Full access", detail: "Everything you can do in this workspace." },
-  { mode: "custom", title: "Custom", detail: "Sees and uses only the machines and permissions you choose." },
+  { mode: "limited", title: "Limited", detail: "Sees and uses only what you choose." },
 ] as const
 
 function ModeChoice({ value, onChange }: { value: Mode | null; onChange: (mode: Mode) => void }) {
@@ -300,7 +329,7 @@ function MachinesBlock({
         ))}
       </div>
       {form.machines === "selected" && (
-        <div className="max-w-md pl-7">
+        <div className="pl-7">
           <TokenMachines
             labelledBy={labelId}
             tags={tags}
@@ -314,13 +343,59 @@ function MachinesBlock({
   )
 }
 
+const areaNotes: Partial<Record<keyof AreaPermissions, string>> = {
+  recipes: "Revokes recipes. Making or changing one needs you to sign in.",
+  access_policy: "Can widen what your other tokens and other people reach.",
+  members: "Can change what other people may do, and with that what their tokens reach.",
+}
+
+/** Each area of the workspace: closed, read, or change (which includes read). */
+function AreaTable({
+  permissions,
+  onChange,
+}: {
+  permissions: AreaPermissions
+  onChange: (permissions: AreaPermissions) => void
+}) {
+  return (
+    <div className="grid border-t border-divider lg:grid-cols-2 lg:gap-x-8">
+      {tokenAreas.map(({ id, title, readOnly }) => (
+        <div key={id} className="flex flex-col justify-center gap-1 border-b border-divider py-2 text-sm">
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <span className="min-w-0 font-medium">{title}</span>
+            <ToggleGroup
+              aria-label={title}
+              value={[permissions[id] ?? "none"]}
+              onValueChange={(next) => {
+                if (!next[0]) return
+                const rest = { ...permissions }
+                delete rest[id]
+                onChange(next[0] === "none" ? rest : { ...rest, [id]: next[0] })
+              }}
+              variant="segmented"
+              className="w-48 shrink-0"
+            >
+              <ToggleGroupItem value="none">None</ToggleGroupItem>
+              <ToggleGroupItem value="read">Read</ToggleGroupItem>
+              {!readOnly && <ToggleGroupItem value="change">Change</ToggleGroupItem>}
+            </ToggleGroup>
+          </div>
+          {permissions[id] === "change" && areaNotes[id] && (
+            <span className="text-xs text-muted-foreground">{areaNotes[id]}</span>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** What the token may do, one checkbox each: a click anywhere on the row turns it on. */
 function PermissionList({ actions, onChange }: { actions: string[]; onChange: (actions: string[]) => void }) {
   const all = actions.length === machineActions.length
   const row = "flex min-h-12 cursor-pointer items-center gap-3 border-b border-divider py-2 text-sm hover:bg-surface"
   return (
-    <div className="flex flex-col border-t border-divider">
-      <label className={row}>
+    <div className="grid border-t border-divider lg:grid-cols-2 lg:gap-x-8">
+      <label className={`${row} lg:col-span-2`}>
         <Checkbox
           checked={all}
           indeterminate={actions.length > 0 && !all}
@@ -348,30 +423,28 @@ function PermissionList({ actions, onChange }: { actions: string[]; onChange: (a
 /** The token, shown this once, then two ways to use it: with pb, and with any HTTP client. */
 function Created({ name, secret }: { name: string; secret: string }) {
   const api = useApiQuery(clientConfigQuery).data?.issuer
+  const router = useRouter()
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      <section className="flex flex-col gap-3">
-        <SectionHeading title={`Token ${name} created`} />
-        <div data-token-secret>
-          <SecretOnce secret={secret} />
-        </div>
-      </section>
-      <section className="flex flex-col gap-3">
-        <SectionHeading title="Use it" />
-        <span className="text-sm text-muted-foreground">With pb</span>
-        <CommandBlock command={`pb login --api-token ${secret}`} />
-        {api && (
-          <>
-            <span className="text-sm text-muted-foreground">With the API</span>
-            <CommandBlock command={`curl -H "Authorization: Bearer ${secret}" ${api}/v1/machines`} />
-          </>
-        )}
-      </section>
-      <div>
-        <Button size="lg" variant="outline" render={<Link href={apiTokensPage.href} />}>
-          Done
-        </Button>
-      </div>
-    </div>
+    <section className="flex flex-col gap-3">
+      <SectionHeading title={`Token ${name} created`} />
+      <OneTimeSecret
+        secrets={[{ value: secret, copyLabel: "Copy token" }]}
+        onDone={() => router.push(apiTokensPage.href)}
+        className="gap-6"
+        start
+      >
+        <section className="flex flex-col gap-3">
+          <SectionHeading title="Use it" />
+          <span className="text-sm text-muted-foreground">With pb</span>
+          <CommandBlock command={`pb login --api-token ${secret}`} />
+          {api && (
+            <>
+              <span className="text-sm text-muted-foreground">With the API</span>
+              <CommandBlock command={`curl -H "Authorization: Bearer ${secret}" ${api}/v1/machines`} />
+            </>
+          )}
+        </section>
+      </OneTimeSecret>
+    </section>
   )
 }

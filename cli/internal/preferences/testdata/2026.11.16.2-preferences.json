@@ -1,16 +1,15 @@
 {
   "version": 1,
-  "port_action": "preview",
   "tui": {
     "theme": "terminal",
     "density": "comfortable",
     "keys": {
       "back": "esc",
       "down": "down",
-      "preview_background": "b",
-      "preview_open": "o",
-      "preview_stop": "s",
-      "preview_tunnel": "t",
+      "tunnel_background": "b",
+      "tunnel_open": "o",
+      "tunnel_stop": "s",
+      "tunnel_permanent": "t",
       "select": "enter",
       "up": "up"
     },
@@ -18,10 +17,6 @@
       "machines": [
         "status",
         "platform"
-      ],
-      "previews": [
-        "state",
-        "access"
       ],
       "sessions": [
         "machine",
@@ -33,7 +28,7 @@
         "endpoint"
       ]
     },
-    "preview_panels": [
+    "tunnel_panels": [
       "target",
       "access",
       "expiry",

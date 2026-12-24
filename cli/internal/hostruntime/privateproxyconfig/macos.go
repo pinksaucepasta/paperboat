@@ -35,7 +35,7 @@ type macService struct {
 // foreign reports an auto-proxy the user or their company enabled, even one with no URL, or a fixed proxy, which macOS
 // would skip for a PAC. Paperboat never writes such a
 // service: replacing it sends the machine DIRECT, which a TLS-inspecting company firewall blocks, and an empty prior
-// URL could not be written back. Previews there go through that proxy.
+// URL could not be written back. Temporary tunnels there go through that proxy.
 func (s macService) foreign() bool {
 	return s.Static || s.Enabled && !httptransport.IsOwnPAC(s.URL)
 }
@@ -179,7 +179,7 @@ func (a *MacOSAdapter) Install(ctx context.Context, prior json.RawMessage, pac s
 			log = os.Stderr
 		}
 		// The foreign URL is not logged: it can carry credentials.
-		fmt.Fprintf(log, "private preview system proxy: company PAC left in place on %s\n", strings.Join(skipped, ", "))
+		fmt.Fprintf(log, "private temporary tunnel system proxy: company PAC left in place on %s\n", strings.Join(skipped, ", "))
 	}
 	return nil
 }

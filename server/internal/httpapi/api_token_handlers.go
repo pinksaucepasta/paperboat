@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"net/http"
 	"slices"
 	"strconv"
@@ -12,10 +11,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -57,14 +59,14 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			writeWorkspaceError(w, r, workspace.ErrForbidden)
 			return
 		}
-		if len(token.Scope) > 0 && !scopedTokenRoute(r) {
-			writeOutsideTokenScope(w, r)
+		grant, ok := tokenMayCall(w, r, token.Limited, token.Permissions)
+		if !ok {
 			return
 		}
 		ctx = workspace.WithPin(workspace.WithContext(ctx, token.Workspace), token.Workspace)
 		ctx = audit.WithAPIToken(ctx, token.TokenID)
-		ctx = auth.WithAPIToken(ctx, token.TokenID)
-		if len(token.Scope) > 0 {
+		ctx = context.WithValue(auth.WithAPIToken(ctx, token.TokenID), tokenGrantKey{}, grant)
+		if grant.narrowed {
 			ctx = auth.WithScopedToken(ctx, token.TokenID)
 		}
 		ctx = context.WithValue(ctx, authContextKey{}, principal{User: token.User, APIToken: &token})
@@ -84,20 +86,23 @@ func apiTokenPrincipal(r *http.Request) (principal, bool) {
 }
 
 type apiTokenJSON struct {
-	ID         string              `json:"id"`
-	Name       string              `json:"name"`
-	Workspace  string              `json:"workspace"`
-	CreatedBy  string              `json:"created_by"`
-	CreatedAt  time.Time           `json:"created_at"`
-	ExpiresAt  time.Time           `json:"expires_at"`
-	LastUsedAt *time.Time          `json:"last_used_at,omitempty"`
-	RevokedAt  *time.Time          `json:"revoked_at,omitempty"`
-	Scope      []policy.ScopeEntry `json:"scope,omitempty"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Workspace     string     `json:"workspace"`
+	CreatedBy     string     `json:"created_by"`
+	CreatedByName string     `json:"created_by_name"`
+	CreatedAt     time.Time  `json:"created_at"`
+	ExpiresAt     time.Time  `json:"expires_at"`
+	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
+	RevokedAt     *time.Time `json:"revoked_at,omitempty"`
+	// Scope and Permissions are what a limited token may do; a token with neither may do what its person may.
+	Scope       []policy.ScopeEntry   `json:"scope,omitempty"`
+	Permissions auth.TokenPermissions `json:"permissions,omitempty"`
 }
 
 func apiTokenView(t apitokens.Token) apiTokenJSON {
-	return apiTokenJSON{ID: t.ID, Name: t.Name, Workspace: t.Workspace.ID, CreatedBy: t.CreatedBy, CreatedAt: t.CreatedAt,
-		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope}
+	return apiTokenJSON{ID: t.ID, Name: t.Name, Workspace: t.Workspace.ID, CreatedBy: t.CreatedBy, CreatedByName: t.CreatedByName, CreatedAt: t.CreatedAt,
+		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope, Permissions: t.Permissions}
 }
 
 // withAPIToken reports whether the request is made with an API token or a session made from one.
@@ -139,6 +144,7 @@ func apiTokenCreate(tokens *apitokens.Service) http.HandlerFunc {
 			Name          string          `json:"name"`
 			ExpiresInDays *int            `json:"expires_in_days"`
 			Scope         json.RawMessage `json:"scope"`
+			Permissions   json.RawMessage `json:"permissions"`
 		}
 		if !decodeStrictJSON(w, r, &in) {
 			return
@@ -150,7 +156,7 @@ func apiTokenCreate(tokens *apitokens.Service) http.HandlerFunc {
 			}
 		}
 		// A retry with the same Idempotency-Key returns the same token and secret (F21-12).
-		token, secret, err := tokens.Create(r.Context(), account, ws, apitokens.CreateInput{Name: in.Name, ExpiresInDays: days, Scope: in.Scope}, r.Header.Get("Idempotency-Key"))
+		token, secret, err := tokens.Create(r.Context(), account, ws, apitokens.CreateInput{Name: in.Name, ExpiresInDays: days, Scope: in.Scope, Permissions: in.Permissions}, r.Header.Get("Idempotency-Key"))
 		if err != nil {
 			writeAPITokenError(w, r, tokens, err)
 			return
@@ -214,7 +220,12 @@ func apiTokenRevoke(tokens *apitokens.Service) http.HandlerFunc {
 
 func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitokens.Service, err error) {
 	var scopeErr *apitokens.ScopeError
+	var permissionErr *apitokens.PermissionError
 	switch {
+	case expectedHTTPErrorOnly(err, signinrules.ErrAddress):
+		writeError(w, r, http.StatusForbidden, "address_not_allowed", addressNotAllowedMessage)
+	case errors.As(err, &permissionErr):
+		writeError(w, r, http.StatusUnprocessableEntity, "invalid_api_token_permissions", permissionErr.Error())
 	case errors.As(err, &scopeErr):
 		writeErrorDetails(w, r, http.StatusUnprocessableEntity, "invalid_api_token_scope", "The token scope is not valid.", map[string]any{"errors": scopeErr.Errors})
 	case expectedHTTPErrorOnly(err, apitokens.ErrInvalidName):
@@ -290,7 +301,7 @@ func scopedTokenRoute(r *http.Request) bool {
 func scopedTokenRead(path string) bool {
 	switch path {
 	case "/v1/me", "/v1/me/preferences", "/v1/workspaces", "/v1/client-configuration", "/v1/client/update-policy", "/v1/client-caps", "/v1/server-version",
-		"/v1/edges", "/v1/edges/pair", "/v1/relays", "/v1/e2ee/root", "/v1/e2ee/pending-endpoints", "/v1/peer-keys", "/v1/environment-vault", "/v1/transfer-destination-default",
+		"/v1/edges", "/v1/edges/pair", "/v1/regions/own", "/v1/relays", "/v1/e2ee/root", "/v1/e2ee/pending-endpoints", "/v1/peer-keys", "/v1/environment-vault", "/v1/transfer-destination-default",
 		"/v1/team-inbox/send-mode": // it checks the machines in its query (teaminbox.routeTx), as POST /v1/sends/prepare does those in its body
 		return true
 	case "/v1/machines/overview", "/v1/machines/running-counts", "/v1/machines/update-summary":
@@ -301,7 +312,7 @@ func scopedTokenRead(path string) bool {
 	case "machines":
 		// What its managers decide about it, whom they decided it with and what stands near it on its network: no scope names these.
 		return len(parts) < 3 || !slices.Contains([]string{"config-assignment", "config-rule", "maintenance-approvals", "private-access-policy", "discovered"}, parts[2])
-	case "machine-services", "previews", "tunnels", "services", "endpoints", "schemas", "environment":
+	case "machine-services", "tunnels", "services", "endpoints", "schemas", "environment":
 		return true
 	case "terminal-sessions": // the rest is the console's
 		return len(parts) == 1 || len(parts) == 3 && (parts[2] == "sharing" || parts[2] == "transfer-destination")
@@ -315,8 +326,9 @@ func scopedTokenRead(path string) bool {
 
 // pathKind is what each id in a path names (workspace_sees_item, api_token_scope_sees_item; workspace: pathWorkspace).
 // An endpoint is a machine, or the session itself.
-var pathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal", "preview_id": "preview",
-	"tunnel_id": "tunnel", "service_id": "service", "recording_id": "recording", "request_id": "inbox_request", "team_id": "workspace", "ws": "workspace"}
+var pathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal",
+	"tunnel_id": "tunnel", "service_id": "service", "recording_id": "recording", "request_id": "inbox_request", "key_id": "access_key",
+	"team_id": "workspace", "ws": "workspace"}
 
 // scopedPathHarmless are the path values that name nothing by themselves: they are read under one of the ids above, or
 // are the same for everyone. TestScopedRoutesNameOnlyKnownIDs fails for a parameter in neither list.
@@ -354,6 +366,20 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 		return sees, err == nil
 	}
 	path := r.URL.Path
+	// A team's token never writes its person's own ENV, nor a token reaches that of a machine outside its workspace.
+	if kind := r.PathValue("owner_kind") + r.PathValue("kind"); pin.TeamID != "" && unsafeMethod(r.Method) && strings.HasPrefix(path, "/v1/environment/scopes/") && kind != "team" {
+		writeOtherWorkspace(w, r, pin)
+		return false
+	}
+	if id := r.PathValue("machine_id"); id != "" && strings.HasPrefix(path, "/v1/environment/layers/") && !slices.Contains(own, id) {
+		covered, ok := sees("machine", id)
+		if ok && !covered {
+			writeOtherWorkspace(w, r, pin)
+		}
+		if !covered || !ok {
+			return false
+		}
+	}
 	if strings.HasPrefix(path, "/v1/environment") {
 		if !auth.ScopedToken(r.Context()).Valid {
 			return true
@@ -380,7 +406,7 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 			return false
 		}
 	}
-	return hide("resource_id", r.PathValue("resource_kind")) // a viewer policy's preview or tunnel
+	return hide("resource_id", r.PathValue("resource_kind")) // a viewer policy's tunnel
 }
 
 // missingID is an id of the same form that nothing has: random digits and letters after the prefix.

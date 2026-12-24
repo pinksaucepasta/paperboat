@@ -20,7 +20,7 @@ while IFS="$tab" read -r platform architecture baseline_bytes; do
     cd "$root"
     CGO_ENABLED=0 GOOS=$platform GOARCH=$architecture GOTOOLCHAIN=local SOURCE_DATE_EPOCH=0 \
       go build -buildvcs=false -trimpath -ldflags '-s -w' \
-      -o "$artifact" ./cmd/paperboat-server
+      -o "$artifact" ./ee/cmd/paperboat-server
   )
   actual_bytes=$(wc -c < "$artifact" | tr -d ' ')
   growth_bytes=$((actual_bytes - baseline_bytes))

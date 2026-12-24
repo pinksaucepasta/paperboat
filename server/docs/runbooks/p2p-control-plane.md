@@ -48,7 +48,7 @@ credentials, candidate addresses, commands, paths, payloads, private keys, or en
 
 1. Use the authoritative feature/admission control to stop new native access issuance.
 2. Allow active bounded leases to drain or revoke them when the incident requires immediate stop.
-3. Preserve public preview and unrelated control-plane functions only when their health and policy
+3. Preserve public temporary tunnel and unrelated control-plane functions only when their health and policy
    remain independent.
 4. Re-enable by staged region after trust, peer-network relay, usage, and synthetic probes pass;
    verify revoked generations remain rejected.

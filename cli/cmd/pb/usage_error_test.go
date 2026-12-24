@@ -68,7 +68,7 @@ func TestUsageErrorNamesTheUnknownFlagOrCommand(t *testing.T) {
 // answers only "The command arguments are invalid".
 func TestMissingArgumentIsNamedWithAnExample(t *testing.T) {
 	example := regexp.MustCompile("For example: `(pb [^`]+)`")
-	for _, name := range []string{"send", "ssh", "connect", "preview", "exec", "tunnel create", "scp", "sftp", "rsync"} {
+	for _, name := range []string{"send", "ssh", "connect", "exec", "tunnel create", "scp", "sftp", "rsync"} {
 		var output bytes.Buffer
 		code := run(t.Context(), append([]string{"--config", t.TempDir() + "/config.json"}, strings.Fields(name)...), &output, &output)
 		if code != 2 || strings.Contains(output.String(), "arguments are invalid") || !strings.Contains(output.String(), "`pb "+name+" ") {

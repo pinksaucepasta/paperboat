@@ -4,13 +4,15 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 type InspectorHandlers struct {
 	Access  *inspectaccess.Service
-	Machine previewattachment.MachineProofVerifier
+	Machine carrierauth.MachineProofVerifier
 }
 
 func inspectorError(w http.ResponseWriter, r *http.Request, err error) {
@@ -19,6 +21,8 @@ func inspectorError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusBadRequest, "invalid_inspector_request", "The inspector request is invalid.")
 	case expectedHTTPErrorOnly(err, inspectaccess.ErrNotAuthorized):
 		writeError(w, r, http.StatusForbidden, "inspector_not_authorized", "The inspector action is not authorized for this principal.")
+	case expectedHTTPErrorOnly(err, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case expectedHTTPErrorOnly(err, inspectaccess.ErrCapacity):
 		writeError(w, r, http.StatusTooManyRequests, "inspector_capacity_reached", "Too many active inspector credentials; revoke unused ones and retry.")
 	default:

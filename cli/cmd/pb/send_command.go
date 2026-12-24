@@ -16,12 +16,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	filetransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -46,7 +47,9 @@ func sendCommand() *cobra.Command {
 	command.Flags().String("session", "", "terminal session ID for destination context")
 	command.Flags().Bool("json", false, "print a JSON result to stdout and progress events to stderr")
 	command.Flags().Bool("no-wait", false, "when the recipient approves sends by hand, ask and exit instead of waiting (nothing is sent; the request stays in their list)")
-	command.Flags().Bool("unlimited", false, "send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode)")
+	command.Flags().Bool("unlimited", false, "send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode; a self-hosted server has no size limit)")
+	command.Flags().String("as-account", "", "send only when signed in as this account (the console's sends)")
+	_ = command.Flags().MarkHidden("as-account")
 	addSendManagementCommands(command)
 	return command
 }
@@ -65,6 +68,9 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	dependencies, err := buildDeps(ctx)
 	if err != nil {
 		return err
+	}
+	if account, _ := cobraCommand.Flags().GetString("as-account"); account != "" && signedInAccount(cobraCommand).ID != account {
+		return config.ErrNoCredentials // signed in as somebody else: their rights and name are not the asker's
 	}
 	client, err := newWorkspaceAPIClient(ctx, dependencies.cfg.ServerURL, dependencies.auth)
 	if err != nil {
@@ -227,6 +233,10 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			}
 		}
 		return friendlyCommandError(forTransferMachine(ctx.Context, client, sessionID, destination.Alias, err))
+	}
+	if jsonOutput {
+		// The first event says the send was accepted: a refused sign-in or destination ends before it.
+		newSendTransferOutput(cobraCommand.ErrOrStderr(), true, batchTotal(prepared.Sources)).writeProgress(false)
 	}
 	if acceptance.Stored {
 		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination.Alias, jsonOutput)

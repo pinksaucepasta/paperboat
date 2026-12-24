@@ -42,7 +42,7 @@ void main() {
 
     test('offline with a last-seen time says how long ago', () {
       final seen = now.subtract(const Duration(hours: 3));
-      expect(machineStatus(machine(seen: seen), now), 'Last seen 3 h ago');
+      expect(machineStatus(machine(seen: seen), now), 'Last seen 3 hours ago');
     });
 
     test('offline without a last-seen time is Offline', () {
@@ -61,16 +61,21 @@ void main() {
       expect(relativeTime(now, now), 'just now');
       expect(
         relativeTime(now.subtract(const Duration(minutes: 5)), now),
-        '5 min ago',
+        '5 minutes ago',
       );
       expect(
         relativeTime(now.subtract(const Duration(days: 2)), now),
-        '2 d ago',
+        '2 days ago',
       );
       expect(
         relativeTime(now.subtract(const Duration(days: 65)), now),
-        '2 mo ago',
+        '2 months ago',
       );
+      expect(
+        relativeTime(now.subtract(const Duration(days: 1)), now),
+        'yesterday',
+      );
+      expect(untilText(now.add(const Duration(hours: 3)), now), 'in 3 hours');
     });
   });
 
@@ -237,25 +242,22 @@ void main() {
     );
 
     test('the list rows parse, and an empty url stays empty', () {
-      final p = PreviewLink.fromJson({
-        'id': 'p',
-        'url': '',
-        'target': 'localhost:80',
-        'state': 'active',
-        'machineId': 'm1',
-        'endsAt': '2026-12-20T10:00:00Z',
-      });
-      expect(p.target, 'localhost:80');
-      expect(p.url, '');
-      expect(p.machineId, 'm1');
-      expect(p.endsAt, DateTime.utc(2026, 12, 20, 10));
       final t = TunnelLink.fromJson({
         'id': 't',
         'name': 'api',
-        'url': 'https://b.example.test',
+        'url': '',
+        'target': 'localhost:80',
         'state': 'paused',
         'status': 'healthy',
+        'machineId': 'm1',
+        'access': 'people',
+        'endsAt': '2026-12-20T10:00:00Z',
       });
+      expect(t.target, 'localhost:80');
+      expect(t.url, '');
+      expect(t.machineId, 'm1');
+      expect(t.access, 'people');
+      expect(t.endsAt, DateTime.utc(2026, 12, 20, 10));
       expect(t.state, 'paused');
       expect(t.status, 'healthy');
       final row = TerminalRow.fromJson({
@@ -273,16 +275,6 @@ void main() {
       expect(row.running, 'vim');
       expect(row.shared, isTrue);
       expect(TerminalRow.fromJson({}).shared, isFalse);
-    });
-
-    test('core.init carries the local domain', () {
-      final s = CoreState.fromJson({
-        'signedIn': true,
-        'vpn': {'state': 'off'},
-        'localDomain': 'example.test',
-      });
-      expect(s.localDomain, 'example.test');
-      expect(CoreState.fromJson({'vpn': {}}).localDomain, '');
     });
   });
 

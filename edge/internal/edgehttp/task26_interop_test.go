@@ -20,6 +20,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
+	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -41,7 +42,7 @@ func (*task26BrowserAuthority) Redeem(context.Context, string, string, string, s
 	return control.BrowserSession{}, control.ErrBrowserDenied
 }
 func (a *task26BrowserAuthority) Authorize(_ context.Context, r control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
-	if r.Token != "fixture-session" || r.Host != "app.preview.example.test" || r.ResourceKind != "preview" || r.ResourceID != "preview_browser" || r.RouteID != "route_browser" || a.revoked.Load() {
+	if r.Token != "fixture-session" || r.Host != "app.tunnels.example.test" || r.ResourceKind != "tunnel" || r.ResourceID != "tunnel_browser" || r.RouteID != "route_browser" || a.revoked.Load() {
 		return connectorprotocol.IngressDecision{}, control.ErrBrowserDenied
 	}
 	return a.current(), nil
@@ -52,7 +53,7 @@ func (a *task26BrowserAuthority) Authorize(_ context.Context, r control.BrowserA
 func TestTask26CrossRepositoryRestrictedBrowserHTTP2(t *testing.T) {
 	binary := os.Getenv("PAPERBOAT_TASK26_DAEMON_TEST_BINARY")
 	if binary == "" {
-		t.Skip("requires explicitly built preview test binary")
+		t.Skip("requires explicitly built tunnel test binary")
 	}
 	_, serverTLS, ca, clientCert, clientKey := task24Certificates(t)
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
@@ -157,7 +158,7 @@ func TestTask26CrossRepositoryRestrictedBrowserHTTP2(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	mu.Lock()
-	decision = connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_task26", AccountID: identity.AccountID, TunnelID: identity.TunnelID, Lifecycle: "ephemeral", ResourceGeneration: 1, RouteID: "route_browser", RouteGeneration: 1, TargetID: "route_browser", TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 1, Audience: "team", ConnectionMethod: "edge", Protocol: "http", Hostname: "app.preview.example.test", PathPrefix: "/", OriginScheme: "http", OriginAddress: origins.Address, TLSVerification: "not_applicable", PublicationID: "preview_browser", PublicationGeneration: 1}, DecisionID: "decision_browser", PolicyGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, PrincipalID: "viewer_browser", GrantID: "grant_browser", GrantGeneration: 1, MembershipGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
+	decision = connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_task26", AccountID: identity.AccountID, TunnelID: identity.TunnelID, ResourceGeneration: 1, RouteID: "route_browser", RouteGeneration: 1, TargetID: "route_browser", TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 1, Audience: "team", ConnectionMethod: "edge", Protocol: "http", Hostname: "app.tunnels.example.test", PathPrefix: "/", OriginScheme: "http", OriginAddress: origins.Address, TLSVerification: "not_applicable", PublicationID: "tunnel_browser", PublicationGeneration: 1}, DecisionID: "decision_browser", PolicyGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, PrincipalID: "viewer_browser", GrantID: "grant_browser", GrantGeneration: 1, MembershipGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
 	mu.Unlock()
 	server, err := service.Accept(ctx)
 	if err != nil {
@@ -165,19 +166,14 @@ func TestTask26CrossRepositoryRestrictedBrowserHTTP2(t *testing.T) {
 	}
 	defer server.Close()
 	waitFile(d.ReadyPath)
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "epoch_0001"})
+	carriers, routes, _ := temporaryTunnel(t, server, "app.tunnels.example.test", "team", func(rule *route.RouteRule) {
+		rule.ID, rule.RouteID, rule.Target, rule.Node, rule.EdgeProcessEpoch = "route_browser", "route_browser", "route_browser", "edge_01", "epoch_0001"
+	})
+	transport, err := NewDataCarrierRouteTransport(DataCarrierRouteTransportConfig{Registry: carriers, StreamOpenTimeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer registry.Close()
-	if err = registry.Attach(DataCarrierPreviewRoute{RouteID: "route_browser", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewPrivateRouteKind, Revision: 1, Server: server, PreviewID: "preview_browser", AccessMode: "team", EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
-		t.Fatal(err)
-	}
-	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: registry, StreamOpenTimeout: 2 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: browser}, PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewPreviewCarrierRouteMatcher(registry)), RequestID: func() string { return "task26-request" }}, "127.0.0.1:1", transport, nil)
+	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: browser}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RequestID: func() string { return "task26-request" }}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +183,7 @@ func TestTask26CrossRepositoryRestrictedBrowserHTTP2(t *testing.T) {
 	request := func(path string) *http.Response {
 		t.Helper()
 		r, _ := http.NewRequestWithContext(ctx, "GET", web.URL+path, nil)
-		r.Host = "app.preview.example.test"
+		r.Host = "app.tunnels.example.test"
 		r.Header.Set("Cookie", "__Host-pb-edge=fixture-session; app=keep")
 		response, err := client.Do(r)
 		if err != nil {

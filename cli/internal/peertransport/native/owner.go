@@ -40,8 +40,6 @@ import (
 
 var ErrInvalid = errors.New("invalid native session")
 
-const PrivateHTTP3ALPN = peerquic.PrivateHTTP3ALPN
-
 type Event struct {
 	Kind   string
 	PeerID string
@@ -214,6 +212,9 @@ type Config struct {
 	DenyIncoming func(DeniedStream)
 	// AdmitOffline records and gates sessions started without Paperboat; nil refuses them all.
 	AdmitOffline func(context.Context, OfflineAdmission) error
+	// Maintenance, when set, is Paperboat's refusal while it is under maintenance: no session starts from the host's own
+	// rules then. Open ones go on.
+	Maintenance func(context.Context) error
 	// Inbound, when set, admits every completed inbound handshake (InboundWatchdog.Admit).
 	Inbound *InboundWatchdog
 }
@@ -229,6 +230,7 @@ type Owner struct {
 	meterIncoming    func(net.Conn, MeterBinding) net.Conn
 	denyIncoming     func(DeniedStream)
 	admitOffline     func(context.Context, OfflineAdmission) error
+	maintenance      func(context.Context) error
 	inbound          *InboundWatchdog
 	ctx              context.Context
 	cancel           context.CancelFunc
@@ -251,7 +253,7 @@ func NewOwner(config Config) (*Owner, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Owner{authority: config.Authority, tls: config.TLS.Clone(), observe: config.Observe, refreshAuthority: config.RefreshAuthority, catchUp: config.CatchUp, requestRefresh: config.RequestRefresh, meterIncoming: config.MeterIncoming, denyIncoming: config.DenyIncoming, admitOffline: config.AdmitOffline, inbound: config.Inbound, ctx: ctx, cancel: cancel, sessions: make(map[*Session]struct{})}, nil
+	return &Owner{authority: config.Authority, tls: config.TLS.Clone(), observe: config.Observe, refreshAuthority: config.RefreshAuthority, catchUp: config.CatchUp, requestRefresh: config.RequestRefresh, meterIncoming: config.MeterIncoming, denyIncoming: config.DenyIncoming, admitOffline: config.AdmitOffline, maintenance: config.Maintenance, inbound: config.Inbound, ctx: ctx, cancel: cancel, sessions: make(map[*Session]struct{})}, nil
 }
 
 func (o *Owner) emit(event Event) {
@@ -334,9 +336,6 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 		return nil, o.failedPeerDial(ctx, peerID, client, err)
 	}
 	tlsConfig := boundTLS(o.tls, peer, false)
-	if class == peerquic.ClassPreview {
-		tlsConfig.NextProtos = []string{PrivateHTTP3ALPN}
-	}
 	pathBefore, _ := o.authority.PeerPath(peerID)
 	started := time.Now()
 	diagnosticlog.TryInfo("native handshake path", "stage", "start", "path_category", pathBefore)
@@ -424,7 +423,7 @@ func (o *Owner) Listen(ctx context.Context, region *tailcfg.DERPRegion, serve fu
 		go func() {
 			defer o.workers.Done()
 			listenerConfig := peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive)
-			listenerConfig.AcceptsHTTP3, listenerConfig.AcceptsDatagrams = true, true
+			listenerConfig.AcceptsDatagrams = true
 			listener, listenErr := peerquic.ListenPacket(socket, boundTLS(o.tls, peer, true), listenerConfig)
 			if listenErr != nil {
 				failure := classifyPeerOperationFailure(ctx, "peer_connect", "native_private_failed", listenErr)
@@ -519,7 +518,6 @@ func boundTLS(base *tls.Config, peer tailnet.NetworkBinding, server bool) *tls.C
 	}
 	if server {
 		result.ClientAuth = tls.RequireAnyClientCert
-		result.NextProtos = []string{peerquic.ALPN, PrivateHTTP3ALPN}
 	}
 	return result
 }

@@ -36,7 +36,7 @@ func httpLoad(args []string) error {
 	flags := flag.NewFlagSet("http", flag.ExitOnError)
 	flags.StringVar(&f.edge, "edge", "127.0.0.1:443", "edge public HTTPS address")
 	flags.StringVar(&f.run, "run", "a", "run id the machines were started with")
-	flags.StringVar(&f.domain, "domain", "preview.example.test", "endpoint route base domain")
+	flags.StringVar(&f.domain, "domain", "tunnel.example.test", "endpoint route base domain")
 	flags.StringVar(&f.mode, "mode", "small", "small or large")
 	flags.StringVar(&f.rates, "rates", "500,1000,2000,4000", "small: requests per second to try, in order")
 	flags.StringVar(&f.path, "path", "/", "small: request path")

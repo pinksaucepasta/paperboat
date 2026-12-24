@@ -461,11 +461,15 @@ func writeWaitResult(stdout, stderr io.Writer, result localwait.Result) {
 	case "ready":
 		fmt.Fprintf(stdout, "%s is ready for %s (%s, generation %d).\n", result.Machine.Alias, result.Condition, result.Machine.RuntimeState, result.SnapshotGeneration)
 	case "timeout":
-		fmt.Fprintf(stderr, "pb: Timed out waiting for %s to become ready for %s.\n", result.Machine.Alias, result.Condition)
+		fmt.Fprintf(stderr, "pb: Timed out waiting for %s to become ready for %s. See why: pb doctor %s\n", result.Machine.Alias, result.Condition, result.Machine.Alias)
 	case "canceled":
 		fmt.Fprintln(stderr, "pb: Operation canceled.")
 	case "failed":
-		fmt.Fprintf(stderr, "pb: %s cannot become ready for %s (%s).\n", result.Machine.Alias, result.Condition, result.Code)
+		next := "See why: pb doctor " + result.Machine.Alias
+		if result.Code == "machine_removed" {
+			next = "See your machines: pb ls"
+		}
+		fmt.Fprintf(stderr, "pb: %s cannot become ready for %s (%s). %s\n", result.Machine.Alias, result.Condition, result.Code, next)
 	}
 }
 

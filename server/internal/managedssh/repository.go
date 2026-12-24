@@ -82,7 +82,7 @@ func (r *SQLRepository) RegisterTarget(ctx context.Context, request RegisterTarg
 			result, err = machineTargetFromRow(row)
 			return err
 		}
-		eventType := "managed_ssh.machine_target_registered"
+		eventType := "ssh.registered"
 		if err == pgx.ErrNoRows {
 			row, err = q.CreateMachineSSHTarget(ctx, dbsqlc.CreateMachineSSHTargetParams{UserMachineID: request.UserMachineID, MachineGeneration: int64(request.MachineGeneration), OsUser: request.OSUser, TargetPort: int32(request.TargetPort), Now: request.Now})
 		} else if err == nil && row.MachineGeneration == int64(request.MachineGeneration) {
@@ -95,7 +95,7 @@ func (r *SQLRepository) RegisterTarget(ctx context.Context, request RegisterTarg
 			}
 			return createManagedOperation(ctx, q, request.OperationID, request.ActorUserID, "target_register", requestHash, request.UserMachineID, result.ReconciliationVersion, request.Now)
 		} else if err == nil && row.MachineGeneration < int64(request.MachineGeneration) {
-			eventType = "managed_ssh.machine_target_reenrolled"
+			eventType = "ssh.registered_again"
 			row, err = q.ReplaceMachineSSHTargetGeneration(ctx, dbsqlc.ReplaceMachineSSHTargetGenerationParams{MachineGeneration: int64(request.MachineGeneration), OsUser: request.OSUser, TargetPort: int32(request.TargetPort), Now: request.Now, UserMachineID: request.UserMachineID})
 		} else if err == nil {
 			return ErrConflict
@@ -173,7 +173,7 @@ func (r *SQLRepository) UpdateTargetPort(ctx context.Context, request UpdateTarg
 		if err := createManagedOperation(ctx, q, request.OperationID, request.ActorUserID, "target_update", requestHash, request.UserMachineID, result.ReconciliationVersion, request.Now); err != nil {
 			return err
 		}
-		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.ActorUserID, ActorType: audit.ActorUser, EventType: "managed_ssh.machine_target_port_updated", ResourceType: "machine_ssh_target", ResourceID: request.UserMachineID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"machine_generation": result.MachineGeneration, "target_port": result.TargetPort, "reconciliation_version": result.ReconciliationVersion}})
+		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.ActorUserID, ActorType: audit.ActorUser, EventType: "ssh.port_changed", ResourceType: "machine_ssh_target", ResourceID: request.UserMachineID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"machine_generation": result.MachineGeneration, "target_port": result.TargetPort, "reconciliation_version": result.ReconciliationVersion}})
 	})
 	return result, err
 }
@@ -410,7 +410,7 @@ func (r *SQLRepository) observeHost(ctx context.Context, request ObserveHostRequ
 		if rejectedPendingSetID != "" {
 			metadata["rejected_pending_set_id"] = rejectedPendingSetID
 		}
-		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorUser, EventType: "managed_ssh.host_key_set_observed", ResourceType: "machine_ssh_host_key_set", ResourceID: result.ID, IdempotencyKey: request.OperationID, Metadata: metadata})
+		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorUser, EventType: "ssh.host_keys_seen", ResourceType: "machine_ssh_host_key_set", ResourceID: result.ID, IdempotencyKey: request.OperationID, Metadata: metadata})
 	})
 	return result, conflictOnUnique(err)
 }
@@ -482,7 +482,7 @@ func (r *SQLRepository) PromoteHost(ctx context.Context, request PromoteHostRequ
 		if err := machineevents.Publish(ctx, tx, []string{request.UserMachineID}, machineevents.TopicMachineAccess); err != nil {
 			return err
 		}
-		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.ActorUserID, ActorType: audit.ActorUser, EventType: "managed_ssh.host_key_set_promoted", ResourceType: "machine_ssh_host_key_set", ResourceID: result.ID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"user_machine_id": request.UserMachineID, "old_set_id": active.ID, "new_set_id": result.ID, "set_fingerprint": hex.EncodeToString(result.Fingerprint[:]), "machine_generation": request.MachineGeneration}})
+		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.ActorUserID, ActorType: audit.ActorUser, EventType: "ssh.host_keys_accepted", ResourceType: "machine_ssh_host_key_set", ResourceID: result.ID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"user_machine_id": request.UserMachineID, "old_set_id": active.ID, "new_set_id": result.ID, "set_fingerprint": hex.EncodeToString(result.Fingerprint[:]), "machine_generation": request.MachineGeneration}})
 	})
 	return result, err
 }

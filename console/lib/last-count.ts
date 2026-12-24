@@ -21,7 +21,11 @@ function read(key: string): number | undefined {
 /** The count stored under `key` (undefined on the server and on a first visit); stores `current` once known. */
 export function useLastCount(key: string, current: number | undefined): number | undefined {
   // The server can't know it, so hydration renders without it and the stored count follows.
-  const stored = useSyncExternalStore(subscribeNothing, () => read(key), () => undefined)
+  const stored = useSyncExternalStore(
+    subscribeNothing,
+    () => read(key),
+    () => undefined,
+  )
   useEffect(() => {
     if (current === undefined) return
     try {

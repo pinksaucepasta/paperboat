@@ -39,7 +39,7 @@ if [ -n "${PB_PUSH_PR:-}" ]; then
     *) echo 'push: the requested PR must use a submit branch for this base' >&2; exit 1 ;;
   esac
 fi
-git push origin "HEAD:refs/heads/$branch"
+git push origin "$head:refs/heads/$branch" # not HEAD: git looks that up again after the hook, and a commit made meanwhile would go out unchecked
 url=$(gh pr list --repo "$repo" --head "$branch" --base "$base" --state all --json url --jq '.[0].url // empty')
 if [ -z "$url" ]; then
   url=$(gh pr create --repo "$repo" --base "$base" --head "$branch" \

@@ -5,6 +5,7 @@ package errorreport
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -82,7 +84,8 @@ const DefaultReportingOn = true
 
 // ReportingChoice says whether automatic reporting is on and where that choice came from:
 // "env" (PB_TELEMETRY, or its older alias PB_SENTRY_ENABLED), "config" (pb config set telemetry),
-// "default", or "unavailable" (this build has no reporting address: dev and test builds).
+// "default", "other_server" and "unknown_server" (off by default: this pb is used with a server that is not ours, or
+// nothing says yet that it is, unless PB_SENTRY_DSN names an address of the person's own), or "unavailable" (this build has no reporting address: dev and test builds).
 // An unrecognised env value turns it off.
 func ReportingChoice() (on bool, source string) { return reportingChoice(buildinfo.DefaultSentryDSN) }
 
@@ -106,7 +109,7 @@ func reportingChoice(buildDSN string) (on bool, source string) {
 	default:
 		return false, "env"
 	}
-	switch config.TelemetrySetting("") {
+	switch config.TelemetrySetting(command.Load().config) {
 	case "on":
 		return buildDSN != "" || os.Getenv("PB_SENTRY_DSN") != "", "config"
 	case "off":
@@ -115,12 +118,94 @@ func reportingChoice(buildDSN string) (on bool, source string) {
 	if buildDSN == "" {
 		return false, "unavailable"
 	}
+	if os.Getenv("PB_SENTRY_DSN") == "" {
+		if source := notOurServer(); source != "" {
+			return false, source
+		}
+	}
 	return DefaultReportingOn, "default"
+}
+
+// command is this process's --server and --config: replaced as a whole, since a reporter's tick reads it.
+var command atomic.Pointer[commandFlags]
+
+type commandFlags struct{ server, config string }
+
+func init() { command.Store(&commandFlags{}) }
+
+// readInstall is replaced by tests.
+var readInstall = statedir.ReadInstall
+
+// UseCommand takes the server and the config file this process was started with. Call it before FromEnvironment, and
+// ApplyChoice after a later call.
+func UseCommand(args []string) {
+	flags := &commandFlags{}
+	defer command.Store(flags)
+	for i, arg := range args {
+		if arg == "--" {
+			return
+		}
+		name, value, given := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+		if arg == name || name != "server" && name != "config" { // no flag, or another one
+			continue
+		}
+		if !given && i+1 < len(args) {
+			value = args[i+1]
+		}
+		if name == "server" {
+			flags.server = value
+		} else {
+			flags.config = value
+		}
+	}
+}
+
+// notOurServer is empty only when it is certain that this process works with the build's own server: some place names the
+// server (the command, a container's environment, the install record, the config a sign-in or pairing saved) and none
+// names another.
+// Otherwise it is the source ReportingChoice gives.
+func notOurServer() string {
+	flags := command.Load()
+	cfg, err := config.Load(flags.config)
+	if err != nil {
+		return "unknown_server"
+	}
+	install, err := readInstall()
+	if err != nil && !errors.Is(err, statedir.ErrNotInstalled) {
+		return "unknown_server"
+	}
+	named := []string{flags.server, os.Getenv("PAPERBOAT_CONTROL_URL"), install.ControlURL}
+	if cfg.ServerSaved() {
+		named = append(named, cfg.ServerURL)
+	}
+	source := "unknown_server"
+	for _, server := range named {
+		if strings.TrimSpace(server) == "" {
+			continue
+		}
+		if origin(server) != origin(buildinfo.DefaultServerURL) {
+			return "other_server"
+		}
+		source = ""
+	}
+	return source
+}
+
+func origin(address string) string {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil {
+		return ""
+	}
+	port := u.Port()
+	if port == "" && u.Scheme == "https" {
+		port = "443"
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Hostname()) + ":" + port
 }
 
 func FromEnvironment() *Reporter {
 	enabled, source := ReportingChoice()
-	if !enabled && source != "config" { // off by pb config set telemetry: built gated, so `telemetry on` works without a restart
+	if !enabled && source != "config" && source != "other_server" && source != "unknown_server" { // these change while pb runs: built gated, so reports start without a restart
 		return &Reporter{}
 	}
 	logs, logsOK := signalFlag("PB_SENTRY_LOGS_ENABLED", true)

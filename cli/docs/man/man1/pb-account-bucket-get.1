@@ -1,0 +1,52 @@
+.nh
+.TH "PB-ACCOUNT-BUCKET-GET" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-account-bucket-get - Show your bucket and its uses
+
+
+.SH SYNOPSIS
+\fBpb account bucket get [flags]\fP
+
+
+.SH DESCRIPTION
+Show your own bucket: its endpoint, region, bucket name, folder prefix, access key ID and when Paperboat last checked it. The secret access key is never shown.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for get
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb account bucket get
+.EE
+
+
+.SH SEE ALSO
+\fBpb-account-bucket(1)\fP

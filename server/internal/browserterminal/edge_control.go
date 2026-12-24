@@ -13,6 +13,7 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/terminalend"
 	"io"
@@ -52,6 +53,11 @@ type edgeAdmission struct {
 	AttachmentID string
 	// AttachedUntil is the attached_until this connection last recorded for the attachment.
 	AttachedUntil time.Time
+}
+
+// counted: a shared recording's visitor, and a machine channel that reads its Inbox (a download is a file transfer).
+func (a edgeAdmission) counted() bool {
+	return a.Ticket.RecordingShareID != "" || a.Ticket.Role == machinechannel.Role && a.Decision.Inbox
 }
 
 // edgeHostURL is the host browser-terminal URL an edge control request names, or ErrForbidden.
@@ -97,10 +103,10 @@ func (g *Gateway) admitEdge(ctx context.Context, input EdgeControlRequest, nodeI
 		}
 		return edgeAdmission{}, nil, unavailableCause(err)
 	}
-	if !g.acquire(ticket.principalSessionID()) {
+	release, ok := g.hold(ticket)
+	if !ok {
 		return edgeAdmission{}, nil, refused(terminalend.TooManyPending, ErrForbidden)
 	}
-	release := func() { g.release(ticket.principalSessionID()) }
 	decision, err := g.resolveTicketRole(ctx, ticket)
 	if err != nil {
 		release()
@@ -129,6 +135,10 @@ func (g *Gateway) admitEdge(ctx context.Context, input EdgeControlRequest, nodeI
 			admit = g.admitMachineEdge
 		}
 		admitted, err := admit(ticket, decision, attachmentID)
+		if err == nil && admitted.counted() && g.RecordChannelUsage != nil {
+			admitted.AttachedUntil = time.Now().UTC().Add(recording.TicketLifetime)
+			err = g.RecordChannelUsage(ctx, attachmentID, decision.MachineID, nodeID, ticket.UserID, admitted.AttachedUntil)
+		}
 		if err != nil {
 			release()
 			return edgeAdmission{}, nil, err
@@ -213,10 +223,10 @@ func (g *Gateway) resumeEdge(ctx context.Context, input EdgeControlRequest, node
 	if ticket.terminalLess() {
 		return edgeAdmission{}, nil, refused(terminalend.Expired, ErrForbidden)
 	}
-	if !g.acquire(ticket.principalSessionID()) {
+	release, ok := g.hold(ticket)
+	if !ok {
 		return edgeAdmission{}, nil, refused(terminalend.TooManyPending, ErrForbidden)
 	}
-	release := func() { g.release(ticket.principalSessionID()) }
 	decision, err := g.resolveTicketRole(ctx, ticket)
 	if err == nil && !matchesTicket(decision, ticket, urlValue) {
 		err = refused(terminalend.Revoked, ErrForbidden) // its grant changed during the gap
@@ -299,7 +309,11 @@ func (g *Gateway) ServeEdgeControl(w http.ResponseWriter, r *http.Request, nodeI
 		Credential        string `json:"credential"`
 		TerminalSessionID string `json:"terminal_session_id"`
 		AttachmentID      string `json:"attachment_id"`
-	}{admission.Credential, edgeHubKey(admission), admission.AttachmentID})
+		// Counted: every byte to the browser counts toward the machine's workspace, not only file transfers.
+		Counted bool `json:"counted,omitempty"`
+		// EnvironmentID is the machine's, which the edge reports the bytes under.
+		EnvironmentID string `json:"environment_id"`
+	}{admission.Credential, edgeHubKey(admission), admission.AttachmentID, admission.counted(), admission.Decision.EnvironmentID})
 	if err != nil || connection.Write(r.Context(), websocket.MessageText, response) != nil {
 		return
 	}

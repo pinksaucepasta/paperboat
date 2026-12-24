@@ -68,12 +68,12 @@ func TestRuntimeStartsInOrderAndStopsInReverse(t *testing.T) {
 
 func TestRequiredFailureRollsBackButOptionalFailureDegradesOnlyCapability(t *testing.T) {
 	rec := &recorder{}
-	runtime, _ := NewRuntime(Config{Version: "1", Components: []Component{{"storage", true, &service{"storage", rec, nil, nil}}, {"preview", false, &service{"preview", rec, errors.New("offline"), nil}}, {"terminal", true, &service{"terminal", rec, nil, nil}}}})
+	runtime, _ := NewRuntime(Config{Version: "1", Components: []Component{{"storage", true, &service{"storage", rec, nil, nil}}, {"tunnel", false, &service{"tunnel", rec, errors.New("offline"), nil}}, {"terminal", true, &service{"terminal", rec, nil, nil}}}})
 	if err := runtime.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := runtime.Health()
-	if !snapshot.Live || snapshot.Capabilities["preview"].State != "unavailable" || snapshot.Capabilities["terminal"].State != "ready" {
+	if !snapshot.Live || snapshot.Capabilities["tunnel"].State != "unavailable" || snapshot.Capabilities["terminal"].State != "ready" {
 		t.Fatalf("health=%#v", snapshot)
 	}
 	_ = runtime.Shutdown(context.Background())

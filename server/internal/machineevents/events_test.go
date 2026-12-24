@@ -46,8 +46,9 @@ func TestWatchWaitWakesByKeyTimesOutAndDrains(t *testing.T) {
 // An account may wait only on topics the hub also publishes, and bad input is refused before any query.
 func TestWaitAccountRefusesWhatAnAccountMayNotWaitOn(t *testing.T) {
 	for _, topic := range accountTopics {
-		// Only the app waits on the routes of public previews: a host that did would be woken for nothing it can open.
-		if ValidTopic(topic) == (topic == TopicPreviewRoutes) {
+		// Only the app waits on the routes of public tunnels and on the account's preferences: a host has no use for either.
+		appOnly := topic == TopicTunnelRoutes || topic == TopicPreferences
+		if ValidTopic(topic) == appOnly {
 			t.Errorf("account topic %q: a host may wait on it = %v", topic, ValidTopic(topic))
 		}
 	}

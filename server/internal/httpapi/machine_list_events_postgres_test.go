@@ -25,7 +25,7 @@ func TestMachineListEventsPostgres(t *testing.T) {
 	email := "events-" + f.suffix + "@invalid.test"
 	cookies := loginCookies(t, f.router, "events_"+f.suffix+":"+email+":events")
 	account := userIDByEmail(t, f.store, email)
-	service := auth.NewService(f.store, audit.NewWriter(f.store), testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
+	service := auth.NewService(f.store, audit.NewWriter(f.store), testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	hub := machineevents.NewHub(f.store.Pool(), f.store.Direct())
 	go func() {
 		for f.ctx.Err() == nil {

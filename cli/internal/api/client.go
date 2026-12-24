@@ -41,7 +41,7 @@ type Client struct {
 func (c *Client) SetCredentialSource(source config.AuthSource) { c.credentialSource = source }
 
 func (c *Client) authorizeUserRequest(req *http.Request) error {
-	if c.machineAuth != nil && machineAuthorizedRequest(req.Method, req.URL.Path) {
+	if c.signsAsMachine(req.Context(), req.Method, req.URL.Path) {
 		return nil
 	}
 	token := c.accessToken
@@ -100,7 +100,7 @@ func (c *Client) reportMachineCredential(status int, token string) {
 func machineAuthorizedRequest(method, path string) bool {
 	if method == http.MethodPost {
 		switch path {
-		case "/v1/previews", "/v1/tunnels", "/v1/usage/native", "/v1/usage/native-flows", "/v1/machine-peer-network/register", "/v1/machine-peer-network/config", "/v1/machine-peer-network/carrier", "/v1/preview-lease-renewals", "/v1/runtime-discoveries":
+		case "/v1/tunnels", "/v1/usage/native", "/v1/usage/native-flows", "/v1/machine-peer-network/register", "/v1/machine-peer-network/config", "/v1/machine-peer-network/carrier", "/v1/tunnel-lease-renewals", "/v1/runtime-discoveries":
 			return true
 		}
 	}
@@ -114,10 +114,8 @@ func machineAuthorizedRequest(method, path string) bool {
 	switch parts[1] {
 	case "machine":
 		return parts[2] == "stored-transfers" && (method == http.MethodGet && len(parts) == 3 || method == http.MethodPost && len(parts) == 5 && (parts[4] == "download-urls" || parts[4] == "received"))
-	case "previews":
-		return method == http.MethodDelete && len(parts) == 3 || method == http.MethodPost && (len(parts) == 4 && parts[3] == "readiness" || len(parts) == 5 && parts[3] == "lease" && parts[4] == "renew")
 	case "tunnels":
-		return method == http.MethodPost && (len(parts) == 5 && parts[3] == "connectors" && parts[4] == "enrollments" || len(parts) == 6 && parts[3] == "connectors" && parts[4] == "enrollments" && parts[5] == "exchange")
+		return method == http.MethodPost && (len(parts) == 4 && parts[3] == "readiness" || len(parts) == 5 && parts[3] == "connectors" && parts[4] == "enrollments" || len(parts) == 6 && parts[3] == "connectors" && parts[4] == "enrollments" && parts[5] == "exchange")
 	}
 	return false
 }
@@ -128,6 +126,12 @@ type hostProofKey struct{}
 // server allows it only for a tunnel this machine created (a recipe machine has no account session for it).
 func WithHostProof(ctx context.Context) context.Context {
 	return context.WithValue(ctx, hostProofKey{}, true)
+}
+
+// signsAsMachine: the machine's proof stands in for the account on its own routes and, for a mutation, where the caller asked.
+// The read that follows an operation-only answer has no Idempotency-Key to sign.
+func (c *Client) signsAsMachine(ctx context.Context, method, path string) bool {
+	return c.machineAuth != nil && (machineAuthorizedRequest(method, path) || hostProofRequested(ctx) && method != http.MethodGet)
 }
 
 func hostProofRequested(ctx context.Context) bool { v, _ := ctx.Value(hostProofKey{}).(bool); return v }
@@ -242,34 +246,10 @@ func (c *Client) doRequestMetaLimited(ctx context.Context, method, path string, 
 	if err != nil {
 		return err
 	}
-	machineToken := ""
-	if c.machineAuth != nil && machineAuthorizedRequest(method, req.URL.Path) {
-		token, err := c.machineAuth.Token(ctx)
-		machineToken = token
-		if err != nil {
-			return fmt.Errorf("machine authentication token: %w", err)
-		}
-		if strings.TrimSpace(token) == "" {
-			return errors.New("machine authentication token is empty")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("X-Paperboat-Machine-Identity", token)
-		operationID := strings.TrimSpace(req.Header.Get("Idempotency-Key"))
-		if operationID == "" {
-			return errors.New("machine-authenticated mutation requires Idempotency-Key")
-		}
-		// Machine proofs use the canonical route path verified by the server.
-		// Workspace selection remains authenticated in the exact signed JSON body.
-		proof, err := c.machineAuth.Proof(ctx, operationID, method, req.URL.Path, encodedBody)
-		if err != nil || len(proof) == 0 {
-			if err == nil {
-				err = errors.New("empty machine proof")
-			}
-			return fmt.Errorf("machine authentication proof: %w", err)
-		}
-		req.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
+	machineToken, err := c.signRequest(req, encodedBody)
+	if err != nil {
+		return err
 	}
-
 	resp, err := c.send(req)
 	if err != nil {
 		var lost *ResponseLostError
@@ -331,6 +311,39 @@ func (c *Client) doRequestMetaLimited(ctx context.Context, method, path string, 
 	return nil
 }
 
+// signRequest adds this machine's credential and its proof of the body when the request is made as the machine, and
+// returns the credential it used.
+func (c *Client) signRequest(req *http.Request, encodedBody []byte) (string, error) {
+	ctx := req.Context()
+	if !c.signsAsMachine(ctx, req.Method, req.URL.Path) {
+		return "", nil
+	}
+	token, err := c.machineAuth.Token(ctx)
+	if err != nil {
+		return "", fmt.Errorf("machine authentication token: %w", err)
+	}
+	if strings.TrimSpace(token) == "" {
+		return "", errors.New("machine authentication token is empty")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Paperboat-Machine-Identity", token)
+	operationID := strings.TrimSpace(req.Header.Get("Idempotency-Key"))
+	if operationID == "" {
+		return "", errors.New("machine-authenticated mutation requires Idempotency-Key")
+	}
+	// Machine proofs use the canonical route path verified by the server.
+	// Workspace selection remains authenticated in the exact signed JSON body.
+	proof, err := c.machineAuth.Proof(ctx, operationID, req.Method, req.URL.Path, encodedBody)
+	if err != nil {
+		return "", fmt.Errorf("machine authentication proof: %w", err)
+	}
+	if len(proof) == 0 {
+		return "", errors.New("machine authentication proof is empty")
+	}
+	req.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
+	return token, nil
+}
+
 // apiEnvelope is the shared response body: data on success, error otherwise.
 type apiEnvelope struct {
 	Data  json.RawMessage `json:"data"`
@@ -359,7 +372,7 @@ func (c *Client) responseError(resp *http.Response, path, requestSupportReferenc
 	if decodeErr != nil {
 		cause = errors.Join(cause, &ResponseDecodeError{Err: decodeErr})
 	}
-	return c.workspaceRequestError(path, &APIError{Status: resp.StatusCode, Code: envelope.Error.Code, Message: apiErrorMessageFor(envelope.Error.Code, resp.StatusCode, envelope.Error.Details), ServerMessage: BoundedServerMessage(envelope.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseSupportReference, Details: envelope.Error.Details, RetryAfter: retryAfter(resp.Header), cause: cause})
+	return c.workspaceRequestError(path, &APIError{Status: resp.StatusCode, Code: envelope.Error.Code, Message: apiErrorMessageFor(envelope.Error.Code, resp.StatusCode, envelope.Error.Details), ServerMessage: BoundedServerMessage(envelope.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseSupportReference, Details: envelope.Error.Details, RetryAfter: retryAfter(resp.Header), Needed: neededPath(path), cause: cause})
 }
 
 func safeRequestID(value string) string {

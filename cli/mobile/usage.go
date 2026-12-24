@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // The app's Usage screen: the included traffic (console/lib/billing.ts fairUse) and the current period's traffic
@@ -24,8 +25,8 @@ const (
 	usageMaxBuckets = 90 * 24
 )
 
-// usageGet reads both, each on its own: one failing leaves the other. A part this account may not see (403) is left out
-// without an error. It fails as a whole when neither could be read, or the sign-in or app version was refused.
+// usageGet reads both, each on its own: one failing leaves the other. A part this account may not see (403), or this
+// server does not have, is left out without an error. It fails as a whole when neither could be read, or the sign-in or app version was refused.
 func (c *Core) usageGet(arguments) (any, error) {
 	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
@@ -67,7 +68,8 @@ func (c *Core) usageGet(arguments) (any, error) {
 		{"usage_billing", "includedError", "Paperboat could not load the included traffic", billingErr},
 		{"usage_traffic", "trafficError", "Paperboat could not load your traffic", usageErr},
 	} {
-		if part.err == nil || refusedStatus(part.err) == http.StatusForbidden {
+		// A server without billing has no included traffic to show.
+		if part.err == nil || refusedStatus(part.err) == http.StatusForbidden || missingOnServer(part.err) {
 			c.succeeded(part.area)
 			continue
 		}
@@ -91,6 +93,11 @@ func refusedStatus(err error) int {
 		return refused.Status
 	}
 	return 0
+}
+
+func missingOnServer(err error) bool {
+	var refused *api.APIError
+	return errors.As(err, &refused) && refused.Code == serverfeature.MissingCode
 }
 
 // usageBilling is the selected workspace's Billing overview.

@@ -39,7 +39,7 @@ type InspectorAccessClient struct {
 }
 
 func (c *InspectorAccessClient) Authorize(ctx context.Context, token, kind, resource, route, action string) (InspectorAccess, error) {
-	if c == nil || c.HTTP == nil || ctx == nil || connectorprotocol.ValidateIdentifier(c.NodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(c.ProcessEpoch) != nil || token == "" || len(token) > 512 || (kind != "preview" && kind != "tunnel") || connectorprotocol.ValidateIdentifier(resource) != nil || connectorprotocol.ValidateIdentifier(route) != nil || (action != "inspect" && action != "replay") {
+	if c == nil || c.HTTP == nil || ctx == nil || connectorprotocol.ValidateIdentifier(c.NodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(c.ProcessEpoch) != nil || token == "" || len(token) > 512 || kind != "tunnel" || connectorprotocol.ValidateIdentifier(resource) != nil || connectorprotocol.ValidateIdentifier(route) != nil || (action != "inspect" && action != "replay") {
 		return InspectorAccess{}, ErrInspectorAccessInvalid
 	}
 	in := InspectorAccessRequest{EdgeNodeID: c.NodeID, ProcessEpoch: c.ProcessEpoch, CredentialToken: token, ResourceKind: kind, ResourceID: resource, RouteID: route, Action: action}

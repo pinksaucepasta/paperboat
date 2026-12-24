@@ -46,7 +46,7 @@ class PbBackedCredential(unittest.TestCase):
                 cli_credential.access_token()
 
     def test_the_server_comes_from_pb_config_show(self):
-        with patch.object(cli_credential, '_pb', lambda *a: done(0, json.dumps({'data': {'server_url': 'https://api.example.test'}}))):
+        with patch.object(cli_credential, '_pb', lambda *a: done(0, json.dumps({'data': {'server': 'https://api.example.test'}}))):
             self.assertEqual('https://api.example.test', cli_credential.server_url())
 
     def test_no_smoke_script_reads_the_keychain_or_a_home_credential_file(self):

@@ -229,7 +229,7 @@ func (s *Service) Import(ctx context.Context, actor, idempotency string, raw []b
 			return err
 		}
 		result = mapRecord(row)
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "release_authority.bundle_imported", ResourceType: "release_authority_bundle", ResourceID: row.ID, IdempotencyKey: idempotency, Metadata: map[string]any{"action": bundle.Action, "release_id": bundle.ReleaseID, "platform": bundle.Platform, "architecture": bundle.Architecture, "policy_revision": bundle.PolicyRevision}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "release.signature_added", ResourceType: "release_authority_bundle", ResourceID: row.ID, IdempotencyKey: idempotency, Metadata: map[string]any{"action": bundle.Action, "release_id": bundle.ReleaseID, "platform": bundle.Platform, "architecture": bundle.Architecture, "policy_revision": bundle.PolicyRevision}})
 	})
 	return result, err
 }
@@ -265,7 +265,7 @@ func (s *Service) Request(ctx context.Context, actor, idempotency string, reques
 			return err
 		}
 		result = mapRequest(row)
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "release_authority.requested", ResourceType: "release_authority_request", ResourceID: row.ID, IdempotencyKey: idempotency, Metadata: map[string]any{"action": request.Action, "release_id": request.ReleaseID, "policy_revision": request.PolicyRevision}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "release.signature_requested", ResourceType: "release_authority_request", ResourceID: row.ID, IdempotencyKey: idempotency, Metadata: map[string]any{"action": request.Action, "release_id": request.ReleaseID, "policy_revision": request.PolicyRevision}})
 	})
 	return result, err
 }

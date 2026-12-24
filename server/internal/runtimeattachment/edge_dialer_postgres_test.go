@@ -58,15 +58,12 @@ func TestEdgeDialerPrefersAReadyCarrierOnANonDrainingEdgePostgres(t *testing.T) 
 		}
 		return dialed[0], err
 	}
-	var candidates []EdgeCandidate
-	traced := WithDialTrace(f.ctx, DialTrace{EdgeLookupDone: func(edges []EdgeCandidate, _ error) { candidates = edges }})
-	if conn, err := dialer.DialContext(traced, "tcp", net.JoinHostPort(host, "443")); err != nil {
-		t.Fatalf("traced dial: %v", err)
-	} else {
-		_ = conn.Close()
+	_, candidates, err := dialer.edges(f.ctx, host)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if len(candidates) != 2 || candidates[0] != (EdgeCandidate{NodeID: primaryNode, Address: "192.0.2.1"}) {
-		t.Fatalf("traced candidates = %+v", candidates)
+		t.Fatalf("candidates = %+v", candidates)
 	}
 	if got, err := dial(); err != nil || got != addresses[primaryNode] {
 		t.Fatalf("both edges ready: dialed %q, %v; want the active edge %s", got, err, addresses[primaryNode])
@@ -92,7 +89,7 @@ func TestEdgeDialerPrefersAReadyCarrierOnANonDrainingEdgePostgres(t *testing.T) 
 	}
 }
 
-// Support support_50a7f460 (2026-11-05 12:06:42Z): an edge restart answered a preview create 503
+// Support support_50a7f460 (2026-11-05 12:06:42Z): an edge restart answered a tunnel create 503
 // machine_unavailable while the machine's carrier on the other edge was ready, because the helper route
 // lookups required the route's applied edge itself to be ready. Every lookup must find the route while
 // any edge's carrier can serve it; the dialer then picks that edge.

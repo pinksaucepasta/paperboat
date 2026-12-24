@@ -1,6 +1,6 @@
 // Package inboxdispatch is what the control plane may do with a machine's Paperboat Inbox: have a file held for one of
 // the actor's apps, and ask how large a file is before it is shared as a link. It uses the server-to-daemon HTTP
-// boundary (the machine's runtime ingress, as preview dispatch does) with a short single-use credential bound to the
+// boundary (the machine's runtime ingress, as tunnel dispatch does) with a short single-use credential bound to the
 // machine, the file and the operation. Listing, reading and deleting never pass here: a client does them on the machine
 // itself over an end-to-end encrypted channel (the console: shared/machinechannel; the app: Credentials).
 package inboxdispatch

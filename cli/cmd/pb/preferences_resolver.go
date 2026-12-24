@@ -124,13 +124,8 @@ func resolvePreferences(root *cobra.Command, doc preferences.Document, args []st
 	}
 	name := work[index]
 	if port, err := strconv.ParseUint(name, 10, 16); err == nil && port > 0 {
-		if doc.PortAction == "tunnel" {
-			result.Arguments = append(append(slices.Clone(work[:index]), "tunnel", "create", "--port", name), work[index+1:]...)
-			result.Shortcut, result.Command = name, "tunnel create"
-		} else {
-			result.Arguments = append(append(slices.Clone(work[:index]), "preview", name), work[index+1:]...)
-			result.Shortcut, result.Command = name, "preview"
-		}
+		result.Arguments = append(append(slices.Clone(work[:index]), "tunnel", name), work[index+1:]...)
+		result.Shortcut, result.Command = name, "tunnel"
 	} else if shortcut, ok := doc.Shortcuts[name]; ok {
 		target, _, _ := root.Find(shortcut.Command)
 		supplied := append(slices.Clone(work[index+1:]), tail...)

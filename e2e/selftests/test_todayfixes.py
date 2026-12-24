@@ -307,7 +307,7 @@ class AccessPages(unittest.TestCase):
         self.assertTrue(pc.access_page_problems(200, MACHINE.replace('Open ports on this machine', 'x'), 'machine', d, 'm-1'))
 
     def test_the_row_reads_the_domain_from_the_machine_and_types_none(self):
-        text = source('g16_preview.py')
+        text = source('g16_temporary_tunnel.py')
         self.assertIn("'config', 'local-access', 'show'", text)
         self.assertIn('access_page_problems', text)
         self.assertTrue(any('local access pages' in a for a in meta.load('G-16').asserts))

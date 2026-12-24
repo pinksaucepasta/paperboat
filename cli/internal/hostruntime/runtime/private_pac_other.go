@@ -4,9 +4,9 @@ package runtime
 
 import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
-	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 )
 
-func newPlatformPrivatePAC(stateRoot string) (privatepreviewproxy.PACConfigurator, error) {
+func newPlatformPrivatePAC(stateRoot string) (privatetunnelproxy.PACConfigurator, error) {
 	return privateproxyconfig.NewPlatformManager(stateRoot)
 }

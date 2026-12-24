@@ -57,7 +57,10 @@ type Bad struct {
 
 // Outcome is the last update result, shown by pb status / pb doctor through OpUpdateState.
 type Outcome struct {
-	Result string    `json:"result"` // "updated", "rolled_back", "failed", "up_to_date", "restarting", "waiting"
+	// Result: "updated", "rolled_back", "failed", "restarting", "waiting". Only answered, never recorded: "up_to_date",
+	// "no_version" (the server names none), "newer" (pb is newer than To, the server's), "older" (To needs a yes first) and
+	// "add_again" (To keeps its data in another format).
+	Result string    `json:"result"`
 	From   string    `json:"from,omitempty"`
 	To     string    `json:"to,omitempty"`
 	At     time.Time `json:"at"`
@@ -68,6 +71,8 @@ type Outcome struct {
 	// binary's digest. The supplied file's path is never recorded: status is readable by every local account.
 	Source string `json:"source,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`
+	// ServerSilent: the server did not answer, To is its last named version.
+	ServerSilent bool `json:"server_silent,omitempty"`
 }
 
 // Status is OpUpdateState's result.
@@ -78,7 +83,13 @@ type Status struct {
 	Last      *Outcome `json:"last,omitempty"`
 	Bad       []string `json:"bad,omitempty"`
 	Automatic bool     `json:"automatic"`
-	Available string   `json:"available,omitempty"` // newest signed version seen by the last check
+	Available string   `json:"available,omitempty"` // the version the server names, when newer and installable
+	// ServerVersion is the version this computer's server last named. State is how this computer stands to it: "" (on it),
+	// "waiting" (for the nightly window), "available" (automatic updates are off), "held" (Held is what it waits for), "needed"
+	// (below the server's minimum), "updating", "newer" (than the server), "withdrawn" or "unknown" (the named version).
+	ServerVersion string `json:"server_version,omitempty"`
+	State         string `json:"state,omitempty"`
+	Held          string `json:"held,omitempty"`
 	// The automatic updater's last check, the next one and the last check failure (empty: none).
 	LastCheck   time.Time `json:"last_check,omitzero"`
 	NextCheck   time.Time `json:"next_check,omitzero"`

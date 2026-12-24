@@ -72,7 +72,8 @@ beforeEach(async () => {
     if (path === "environment-vault") return answer(sampleFor("GET /v1/environment-vault"))
     if (path === "environment/records") return answer({ records: [record(all, "A"), record(team, "B")] })
     if (path === "environment/grants") return answer({ grants: grants.splice(0) })
-    if (path === "environment/layers") return answer({ items: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } })
+    if (path === "environment/layers")
+      return answer({ items: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } })
     if (path.endsWith("/records")) return answer({ records: [], sequence: 1 })
     if (path.startsWith("environment/scopes/")) {
       const [, , kind, owner] = path.split("/")
@@ -116,7 +117,10 @@ test("saving several variables is one write", async () => {
 })
 
 test("a move seals the value for the new place first, then removes the old one; the page never holds it", async () => {
-  await copyTo({ place: all, name: "A", record: record(all, "A") as Variable["record"] }, web, { move: true, windows: false })
+  await copyTo({ place: all, name: "A", record: record(all, "A") as Variable["record"] }, web, {
+    move: true,
+    windows: false,
+  })
   const writes = engine.filter((call) => call.action === "records-write")
   expect(writes).toMatchObject([
     { machine: "web", copy: [{ record_id: "A" }] },

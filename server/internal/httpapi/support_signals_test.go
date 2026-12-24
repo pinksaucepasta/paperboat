@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
@@ -70,9 +70,9 @@ func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
 		cause := fmt.Errorf("database credential SECRET_CONFIG_DB: %w", syscall.ECONNRESET)
 		writeConfigAssignmentFailure(w, r, cause, "Configuration assignment is temporarily unavailable.")
 	})
-	mux.HandleFunc("GET /v1/config/team-default-outage", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /v1/config/team-repositories-outage", func(w http.ResponseWriter, r *http.Request) {
 		cause := fmt.Errorf("database credential SECRET_TEAM_CONFIG_DB: %w", syscall.ECONNRESET)
-		configDefaultError(w, r, cause)
+		writeTeamConfigRepositoryError(w, r, cause)
 	})
 	mux.HandleFunc("GET /v1/config/conflict-outage", func(w http.ResponseWriter, r *http.Request) {
 		cause := fmt.Errorf("database credential SECRET_CONFLICT_DB: %w", syscall.ECONNRESET)
@@ -91,13 +91,13 @@ func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
 	for _, scenario := range []struct {
 		path   string
 		status int
-	}{{"success", 204}, {"denied", 403}, {"failed", 500}, {"unavailable", 503}, {"not-implemented", 501}, {"panic", 500}, {"proof-outage", 503}, {"proof-rejected", 401}, {"proof-rejected-wrapped", 401}, {"proof-mixed-outage", 503}, {"assignment-outage", 503}, {"team-default-outage", 503}, {"conflict-outage", 503}, {"repository-read-access-outage", 503}} {
+	}{{"success", 204}, {"denied", 403}, {"failed", 500}, {"unavailable", 503}, {"not-implemented", 501}, {"panic", 500}, {"proof-outage", 503}, {"proof-rejected", 401}, {"proof-rejected-wrapped", 401}, {"proof-mixed-outage", 503}, {"assignment-outage", 503}, {"team-repositories-outage", 503}, {"conflict-outage", 503}, {"repository-read-access-outage", 503}} {
 		path := "/v1/billing/" + scenario.path
 		if strings.HasPrefix(scenario.path, "proof-") {
 			path = "/v1/auth/" + scenario.path
 		} else if scenario.path == "assignment-outage" {
 			path = "/v1/config/" + scenario.path
-		} else if scenario.path == "team-default-outage" {
+		} else if scenario.path == "team-repositories-outage" {
 			path = "/v1/config/" + scenario.path
 		} else if scenario.path == "conflict-outage" {
 			path = "/v1/config/" + scenario.path
@@ -156,11 +156,6 @@ func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
 				t.Fatalf("repository read-access uncertainty cause/reference/status was not retained: %+v", records[i])
 			}
 		}
-		if records[i].Code == "configuration_default_unavailable" {
-			if records[i].Cause != "connection_reset" || records[i].HTTPStatus != 503 || records[i].CorrelationID != ref {
-				t.Fatalf("team default outage cause/reference/status was not retained: %+v", records[i])
-			}
-		}
 		if records[i].Code == "machine_identity_invalid" && records[i].Outcome != "rejected" {
 			t.Fatalf("expected machine proof rejection was captured as a failure: %+v", records[i])
 		}
@@ -185,12 +180,12 @@ func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
 }
 
 func TestMachineProofRejectedRequiresPureCompleteCredentialError(t *testing.T) {
-	if !machineProofRejected(controlplane.ErrHelperProof) || !machineProofRejected(fmt.Errorf("wrapped: %w", previewattachment.ErrUnauthorized)) {
+	if !machineProofRejected(controlplane.ErrHelperProof) || !machineProofRejected(fmt.Errorf("wrapped: %w", carrierauth.ErrUnauthorized)) {
 		t.Fatal("exact or purely wrapped credential denial was not recognized")
 	}
 	for name, err := range map[string]error{
 		"joined I/O failure": errors.Join(controlplane.ErrHelperProof, syscall.EIO),
-		"unknown sibling":    errors.Join(previewattachment.ErrUnauthorized, errors.New("unknown failure")),
+		"unknown sibling":    errors.Join(carrierauth.ErrUnauthorized, errors.New("unknown failure")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if machineProofRejected(err) {

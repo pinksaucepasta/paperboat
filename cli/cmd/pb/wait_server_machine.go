@@ -100,7 +100,7 @@ func serverMachineResult(snapshot localapi.Snapshot, machine api.UserMachine, co
 		ID: machine.ID, EnvironmentID: machine.EnvironmentID, WorkspaceRoot: machine.WorkspaceRoot, Alias: machine.Alias,
 		Ownership: machine.Ownership, OwnerAccount: machine.OwnerAccount, Tags: machine.Tags, Platform: machine.Platform,
 		Eligible: true, RuntimeState: state, Generation: uint64(machine.InstallationGeneration), SelectedPath: path,
-		TransferReadiness: readiness, PreviewReadiness: readiness, SSHReadiness: readiness,
+		TransferReadiness: readiness, LeaseReadiness: readiness, SSHReadiness: readiness,
 		NATMappingIPv4: "unknown", NATMappingIPv6: "unknown", CaptivePortal: "unknown", PMTU: "unknown",
 		RouterProtocol: "unknown", RouterMapping: "unknown", MappingLifetime: "unknown", UpdateHealth: "unknown",
 	}

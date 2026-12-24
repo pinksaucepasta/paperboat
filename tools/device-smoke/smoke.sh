@@ -5,7 +5,7 @@
 # doctor and version on every device, then from the Linux client against each
 # launch target (Linux and macOS): short exec, long exec, terminal input, managed
 # SSH (short and held), 50 MiB transfer with hash check; all-pairs interactive
-# terminals (resize, controls, paste, Unicode, Vim/less/htop) with exact cleanup; previews on the Unix
+# terminals (resize, controls, paste, Unicode, Vim/less/htop) with exact cleanup; temporary tunnels on the Unix
 # devices. Optional `--update <dir>` adds the update-continuity check.
 #
 # Usage:
@@ -16,7 +16,7 @@
 #   --targets LIST       comma list of launch targets (default: configured Linux and macOS targets)
 #   --long-seconds N     duration of long exec (default 420)
 #   --ssh-seconds N      duration of held SSH (default 200)
-#   --skip LIST          comma list of test ids to skip (e.g. preview,transfer)
+#   --skip LIST          comma list of test ids to skip (e.g. temporary,transfer)
 #   --only-check ID      run one exact feature check, plus version/doctor baselines
 #   --only-list FILE     run exactly the check ids listed in FILE (one per line), plus baselines
 #   --update DIR         after the baseline, update each target with the build in DIR
@@ -461,31 +461,31 @@ test_transfer() {
   else record "transfer:$t" FAIL $(( $(now)-t0 )) "received sha '${dst_sha:-missing}' != source"; fi
 }
 
-test_preview() { # on a Unix device: serve a marker on loopback, publish, fetch from the workspace
+test_temporary() { # on a Unix device: serve a marker on loopback, publish, fetch from the workspace
   local d=$1 port=$(( 18000 + RANDOM % 1000 )) marker="pv-$RUN_ID" t0 out url id status stopped
   t0=$(now)
   out=$(on "$d" "mkdir -p /tmp/$RUN_ID-pv && cd /tmp/$RUN_ID-pv && echo $marker > index.html && (nohup python3 -m http.server $port --bind 127.0.0.1 >/dev/null 2>&1 & echo \$! > srv.pid) && sleep 1 && \
-    $( [ "$d" = "$MACOS_TARGET" ] && echo "$PB_MACOS" || echo "$PB_LINUX" ) preview $port --background --ttl 10m --json" 2>&1)
+    $( [ "$d" = "$MACOS_TARGET" ] && echo "$PB_MACOS" || echo "$PB_LINUX" ) tunnel $port --background --ttl 10m --json" 2>&1)
   status=$?
-  id=$(python3 "$HERE/preview_receipt.py" id <<<"$out" 2>/dev/null)
-  url=$(python3 "$HERE/preview_receipt.py" endpoint <<<"$out" 2>/dev/null)
-  if [ "$status" != 0 ] || [ -z "$id" ] || [ -z "$url" ]; then record_command_failure "preview:$d" $(( $(now)-t0 )) "$out"
+  id=$(python3 "$HERE/temporary_receipt.py" id <<<"$out" 2>/dev/null)
+  url=$(python3 "$HERE/temporary_receipt.py" stable_endpoint <<<"$out" 2>/dev/null)
+  if [ "$status" != 0 ] || [ -z "$id" ] || [ -z "$url" ]; then record_command_failure "temporary:$d" $(( $(now)-t0 )) "$out"
   else
     local body=""
     for _ in $(seq 1 12); do body=$(curl -fsS --max-time 10 "$url" 2>/dev/null) && grep -q "$marker" <<<"$body" && break; sleep 5; done
-    if grep -q "$marker" <<<"$body"; then record "preview:$d" PASS $(( $(now)-t0 ))
-    else record "preview:$d" FAIL $(( $(now)-t0 )) "URL did not serve marker"; fi
+    if grep -q "$marker" <<<"$body"; then record "temporary:$d" PASS $(( $(now)-t0 ))
+    else record "temporary:$d" FAIL $(( $(now)-t0 )) "URL did not serve marker"; fi
   fi
   if [ -n "$id" ]; then
-    stopped=$(pb_on "$d" preview stop "$id" --json 2>"$(diag_file "preview-stop-$id")")
+    stopped=$(pb_on "$d" tunnel delete "$id" --json 2>"$(diag_file "temporary-stop-$id")")
     status=$?
-    if [ "$status" = 0 ] && python3 "$HERE/preview_receipt.py" stopped "$id" <<<"$stopped" >/dev/null 2>&1; then
-      record "cleanup-preview:$d" PASS $(( $(now)-t0 ))
+    if [ "$status" = 0 ] && python3 "$HERE/temporary_receipt.py" stopped "$id" <<<"$stopped" >/dev/null 2>&1; then
+      record "cleanup-temporary:$d" PASS $(( $(now)-t0 ))
     else
-      record_command_failure "cleanup-preview:$d" $(( $(now)-t0 )) "$stopped"
+      record_command_failure "cleanup-temporary:$d" $(( $(now)-t0 )) "$stopped"
     fi
   else
-    record "cleanup-preview:$d" FAIL $(( $(now)-t0 )) "could not identify the created preview for cleanup"
+    record "cleanup-temporary:$d" FAIL $(( $(now)-t0 )) "could not identify the created temporary tunnel for cleanup"
   fi
   on "$d" "kill \$(cat /tmp/$RUN_ID-pv/srv.pid) 2>/dev/null; rm -rf /tmp/$RUN_ID-pv" >/dev/null 2>&1
 }
@@ -579,7 +579,7 @@ test_application_pairs() {
       case "$kind" in
         transfer-multi|exec-repeat|ssh-port-change|ssh-tools|transfer-manage|exec-cancel|ssh-doctor|inbox-manage|transfer-resume|transfer-errors|transfer-large|service-names)
           [ "$source" != "$target" ] || continue ;;
-        preview-manage|preview-inspect|send-self|preview-access) [ "$source" = "$target" ] || continue ;;
+        temporary-manage|temporary-inspect|send-self|temporary-access) [ "$source" = "$target" ] || continue ;;
       esac
       id="$kind:$source-$target"
       skipped "$id" && continue
@@ -904,34 +904,12 @@ $parent"
   done
 }
 
-test_local_access_settings() {
-  skipped local-access-settings && return
-  local device id out status t0 password
-  for device in "${TLIST[@]}"; do
-    id="local-access-settings:$device"
-    skipped "$id" && continue
-    t0=$(now)
-    if ! stage_terminal_fixtures "$device"; then
-      record "$id" FAIL 0 "could not stage local settings fixture"
-      continue
-    fi
-    password="${SMOKE_LINUX_PASSWORD:-}"
-    [ "$device" != "$MACOS_TARGET" ] || password="$SMOKE_MACOS_PASSWORD"
-    out=$(printf '%s\n' "$password" | device_py "$device" local_access_settings.py 2>&1); status=$?
-    if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1]);assert r["check"]=="local-access-settings" and r["status"]=="PASS" and r["domain_set_reset"] and r["enrollment_preserved"]' "$out" 2>/dev/null; then
-      record "$id" PASS $(( $(now)-t0 )) "domain set/reset; original domain restored"
-    else
-      record_command_failure "$id" $(( $(now)-t0 )) "$out"
-    fi
-  done
-}
-
 # Operator-side edge checks (run from this host against the live admin API; no device). The operator credential is a file
 # (SMOKE_OPERATOR_CRED: line 1 email, line 2 password, line 3 base32 authenticator key) that is never printed; SMOKE_OPERATOR_API is
 # the server API base URL. One row per region, so each region with two edges is judged on its own (Mumbai, Europe):
 #   region-drain:REGION   SMOKE_REGION_DRAIN_FILE, one line per region, tab separated: REGION, NODE_ID=IP,NODE_ID=IP (the region's two
-#                         edges), PREVIEW_URL (a preview served by a paired machine), MARKER (text its server answers).
-#                         Drain moves the workspaces' machines to the other edge, previews keep serving, resume restores
+#                         edges), TEMPORARY_URL (a temporary tunnel served by a paired machine), MARKER (text its server answers).
+#                         Drain moves the workspaces' machines to the other edge, temporary tunnels keep serving, resume restores
 #                         (region_drain.py).
 #   forward-live:REGION   SMOKE_FORWARD_LIVE_FILE, one line per region, tab separated: REGION, NODE_ID=IP,NODE_ID=IP, then optional
 #                         NAME=NODE_ID,NAME=NODE_ID (publication names and the edge holding each one's carrier). A request that hits
@@ -953,7 +931,7 @@ operator_edge_check() { # operator_edge_check GROUP SCRIPT-NAME FILE-VARIABLE
     IFS=, read -ra list <<<"$nodes"
     if [ "$group" = region-drain ]; then
       for node in "${list[@]}"; do args+=(--node "$node"); done
-      args+=(--preview-url "$a" --marker "$b")
+      args+=(--temporary-url "$a" --marker "$b")
     else
       for node in "${list[@]}"; do args+=(--edge "$node"); done
       IFS=, read -ra pubs <<<"$a"
@@ -967,7 +945,7 @@ operator_edge_check() { # operator_edge_check GROUP SCRIPT-NAME FILE-VARIABLE
     elif [ "$status" = 0 ] && grep -q '^SKIP  forward-live  ' <<<"$out"; then
       record "$id" SKIP $(( $(now)-t0 )) "$(grep -m1 '^SKIP  forward-live  ' <<<"$out" | cut -c21-)"
     elif [ "$status" = 0 ] && [ "$group" = region-drain ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1]);assert r["ok"]' "$line" 2>/dev/null; then
-      record "$id" PASS $(( $(now)-t0 )) "drain: machines move to the other edge, previews keep serving, resume restores"
+      record "$id" PASS $(( $(now)-t0 )) "drain: machines move to the other edge, temporary tunnels keep serving, resume restores"
     elif [ "$status" = 0 ] && [ "$group" = forward-live ]; then
       record "$id" PASS $(( $(now)-t0 )) "a request to the edge without the route is forwarded and served"
     else
@@ -1067,8 +1045,8 @@ test_tunnel_domain() {
     on "$device" "umask 077; cat > /tmp/$RUN_ID/fixtures-token" < "$FINAL_FIXTURES_TOKEN_FILE"
     out=$(device_py "$device" tunnel_domain.py --fixtures-url $FINAL_FIXTURES_URL --fixtures-token-file /tmp/$RUN_ID/fixtures-token --zone $SMOKE_DNS_ZONE 2>&1); status=$?
     on "$device" "rm -f /tmp/$RUN_ID/fixtures-token" >/dev/null 2>&1
-    if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1].strip().splitlines()[-1]);assert r["check"]=="tunnel-domain" and r["status"]=="PASS" and r["workspace_domain_add_verify_use_remove"] and r["preview_start_stop"] and r["served_over_https"] and r["enrollment_preserved"]' "$out" 2>/dev/null; then
-      record "$id" PASS $(( $(now)-t0 )) "C089 C100-C105: domain add/list/verify/serve/remove, preview start/stop"
+    if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1].strip().splitlines()[-1]);assert r["check"]=="tunnel-domain" and r["status"]=="PASS" and r["workspace_domain_add_verify_use_remove"] and r["temporary_start_stop"] and r["served_over_https"] and r["enrollment_preserved"]' "$out" 2>/dev/null; then
+      record "$id" PASS $(( $(now)-t0 )) "C089 C100-C105: domain add/list/verify/serve/remove, temporary tunnel start/stop"
     else
       record_command_failure "$id" $(( $(now)-t0 )) "$out"
     fi
@@ -1420,7 +1398,7 @@ elif sys.argv[2]=="tunnel-address":
  assert all(r[k] for k in ("new_serves_marker", "old_stops_serving", "console_shows_new_address"))
 elif sys.argv[2]=="tunnel-survival":
  assert all(r[k] for k in ("pause_resume", "daemon_restart", "update", "host_service_restart"))
-elif sys.argv[2]=="preview-survival":
+elif sys.argv[2]=="temporary-survival":
  assert all(r[k] for k in ("daemon_restart", "origin_unavailable", "origin_recovers", "stop_ends")) and r["host_restart"] in ("survived", "not_run")
 elif sys.argv[2]=="tunnel-failures":
  assert r["origin_stopped"] and r["host_stopped"]
@@ -1448,17 +1426,17 @@ else:
 
 # The origin stays on its enrolled device; TLS/ALPN/body/WebSocket probes run
 # here, independently of that device's network and client credentials.
-test_preview_protocols() {
-  local kind=${1:-preview} flag=""
+test_temporary_protocols() {
+  local kind=${1:-temporary} flag=""
   [ "$kind" = tunnel ] && flag=" --tunnel"
   skipped $kind-protocols && return
   local probe_root probe device id tag phase url marker output parent status success command t0
   probe_root=$(mktemp -d)
   probe="$probe_root/protocol-client"
-  # preview-protocol-client beside this script: built elsewhere for hosts that must not compile
-  if ! { cp "$HERE/preview-protocol-client" "$probe" 2>/dev/null ||
-      (cd "$HERE/../.." && GOMAXPROCS=2 GOFLAGS=-p=2 go build -o "$probe" "$HERE/preview_protocol_client.go"); } >"$probe_root/build.log" 2>&1; then
-    for device in "${TLIST[@]}"; do record_command_failure "preview-protocols:$device" 0 "$(cat "$probe_root/build.log")"; done
+  # lease-protocol-client beside this script: built elsewhere for hosts that must not compile
+  if ! { cp "$HERE/lease-protocol-client" "$probe" 2>/dev/null ||
+      (cd "$HERE/../.." && GOMAXPROCS=2 GOFLAGS=-p=2 go build -o "$probe" "$HERE/lease_protocol_client.go"); } >"$probe_root/build.log" 2>&1; then
+    for device in "${TLIST[@]}"; do record_command_failure "temporary-protocols:$device" 0 "$(cat "$probe_root/build.log")"; done
     rm -rf "$probe_root"
     return
   fi
@@ -1470,19 +1448,19 @@ test_preview_protocols() {
       record "$id" FAIL 0 "could not stage compressed protocol fixture"
       continue
     fi
-    printf '%s\n' "python3 /tmp/$RUN_ID/preview_protocols.py $device$flag && echo PREVIEW_PROTOCOLS_OK" | device_job "$device" "$tag"
-    phase=$(ctl "$device" "python3 /tmp/$RUN_ID/session_controller.py wait --job /tmp/$RUN_ID/$tag --expected-state preview_protocol_required" 2>&1); status=$?
+    printf '%s\n' "python3 /tmp/$RUN_ID/temporary_protocols.py $device$flag && echo TEMPORARY_PROTOCOLS_OK" | device_job "$device" "$tag"
+    phase=$(ctl "$device" "python3 /tmp/$RUN_ID/session_controller.py wait --job /tmp/$RUN_ID/$tag --expected-state temporary_protocol_required" 2>&1); status=$?
     output="$phase"
     if [ "$status" = 0 ]; then
       url=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["url"])' "$phase")
       marker=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["marker"])' "$phase")
       output=$("$probe" --url "$url" --marker "$marker" 2>&1); status=$?
       if [ "$status" = 0 ]; then success=1; fi
-      command=$(python3 "$HERE/session_controller.py" signal --phase "$phase" --success "$success" --expected-state preview_protocol_required)
+      command=$(python3 "$HERE/session_controller.py" signal --phase "$phase" --success "$success" --expected-state temporary_protocol_required)
       ctl "$device" "$command" >/dev/null 2>&1 || success=0
     fi
     parent=$(ctl "$device" "python3 /tmp/$RUN_ID/session_controller.py finish --job /tmp/$RUN_ID/$tag" 2>&1); status=$?
-    if [ "$success" = 1 ] && command_ok "$status" "$parent" && marker_present "$parent" PREVIEW_PROTOCOLS_OK; then
+    if [ "$success" = 1 ] && command_ok "$status" "$parent" && marker_present "$parent" TEMPORARY_PROTOCOLS_OK; then
       record "$id" PASS $(( $(now)-t0 )) "HTTP1/2/3, WebSocket binary/Unicode,16MiB body; exact cleanup"
     else
       record_command_failure "$id" $(( $(now)-t0 )) "$output
@@ -1492,7 +1470,7 @@ $parent"
   rm -rf "$probe_root"
 }
 
-# fixture_check ID: the console-* rows (console_rows.py), billing-console, bandwidth-throttle-send, plus-alias-signup (billing_checks.py), free-plan, config-team-default, team-business, recording-key-rotation (PB-R1: C307, C308, F25-11, F25-12; fixture_checks.py:
+# fixture_check ID: the console-* rows (console_rows.py), billing-console, bandwidth-throttle-send, plus-alias-signup (billing_checks.py), free-plan, config-team-rule, team-business, recording-key-rotation (PB-R1: C307, C308, F25-11, F25-12; fixture_checks.py:
 # their own throwaway machines on SMOKE_FIXTURE_HOST as the Free fixture account, the smoke team's owner or new throwaway accounts;
 # preflight_fixtures.py verified the fixtures).
 fixture_check() {
@@ -1536,19 +1514,19 @@ for text in sys.argv[1].splitlines():
   done
 }
 # Browser rows (browser_links.py, CHECKLIST F9-10): real Chromium and WebKit, which meet the Free plan sign-in gate that
-# curl and scripts never do. One run of a throwaway Free account's tunnel and preview through every edge serves all five.
-BROWSER_LINK_CHECKS="browser-tunnel-signed-out browser-tunnel-owner browser-preview-signed-out browser-preview-owner browser-console-status"
+# curl and scripts never do. One run of a throwaway Free account's tunnel and temporary tunnel through every edge serves all five.
+BROWSER_LINK_CHECKS="browser-tunnel-signed-out browser-tunnel-owner browser-temporary-signed-out browser-temporary-owner browser-console-status"
 browser_links_run() { harness_checks_run browser_links.py "$BROWSER_LINK_CHECKS" ""; }
 recipe_checks_run() { harness_checks_run recipe_checks.py "$RECIPE_CHECKS" "$RECIPE_MACHINE_CHECKS"; }
 account_rows_run() { harness_checks_run account_rows.py "$ACCOUNT_CHECKS" "$ACCOUNT_MACHINE_CHECKS"; }
 
 # Console page rows (console_pages.py, README.md "Console page rows"): every signed-in console page and feature, run
 # through fixture_check. The browser is SMOKE_PW_MODULE (console_browser.sh puts it on another host).
-CONSOLE_PAGE_CHECKS="console-public console-account console-account-delete console-previews console-tunnels console-files console-team console-env console-config-sync console-terminal console-terminal-fleet console-site console-access-login console-announcements admin-panel"
+CONSOLE_PAGE_CHECKS="console-public console-account console-account-delete console-temporaries console-tunnels console-files console-team console-env console-config-sync console-terminal console-terminal-fleet console-site console-access-login console-announcements admin-panel"
 
 # ---------------------------------------------------------------- run
 # Preflight: every operator fixture of the checks about to run exists, or nothing starts (preflight_fixtures.py names what is missing).
-fixture_ids=$(for id in config-team-default free-plan team-business recording-key-rotation console-team-admin console-signout-switch console-invite-mail console-recording-replay billing-console bandwidth-throttle-send plus-alias-signup billing-team-lifecycle policy-capabilities policy-cli policy-token machine-tags policy-team tunnel-create tunnel-route-rules tunnel-ip-rules preview-ip-rules tunnel-origin tunnel-origin-proxies billing-renewal-failure billing-team-yearly billing-usage-categories billing-sandbox-purchase billing-declined-card billing-topup $CONSOLE_PAGE_CHECKS $RECIPE_CHECKS $RECIPE_MACHINE_CHECKS $ACCOUNT_CHECKS $ACCOUNT_MACHINE_CHECKS $BROWSER_LINK_CHECKS; do skipped "$id" || printf '%s,' "$id"; done)
+fixture_ids=$(for id in config-team-rule free-plan team-business recording-key-rotation console-team-admin console-signout-switch console-invite-mail console-recording-replay billing-console bandwidth-throttle-send plus-alias-signup billing-team-lifecycle policy-capabilities policy-cli policy-token machine-tags policy-team tunnel-create tunnel-route-rules tunnel-ip-rules tunnel-origin tunnel-origin-proxies billing-renewal-failure billing-team-yearly billing-usage-categories billing-sandbox-purchase billing-declined-card billing-topup $CONSOLE_PAGE_CHECKS $RECIPE_CHECKS $RECIPE_MACHINE_CHECKS $ACCOUNT_CHECKS $ACCOUNT_MACHINE_CHECKS $BROWSER_LINK_CHECKS temporary-ip-rules; do skipped "$id" || printf '%s,' "$id"; done)
 [ -z "$fixture_ids" ] || python3 "$HERE/preflight_fixtures.py" --checks "${fixture_ids%,}" || exit 2
 IFS=, read -r -a TLIST <<<"$TARGETS"
 echo "Paperboat device smoke  run=$RUN_ID  expect=$EXPECT_VERSION  targets=$TARGETS"
@@ -1556,8 +1534,8 @@ printf '%-28s %-5s %7s  %s\n' TEST RESULT TIME DETAIL
 signin_preflight
 
 for d in "${TLIST[@]}"; do check_device "$d"; done
-# windows-lifecycle: service stop/start/restart, crash recovery, keep-awake, exec (windows_lifecycle.py). The
-# destructive reset-pair and uninstall checks run by hand: windows_lifecycle.py ... reset-pair uninstall.
+# windows-lifecycle: service stop/start/restart, uninstall/install and re-pair, crash recovery, keep-awake, exec
+# (windows_lifecycle.py). The destructive reset-pair and uninstall-inventory checks run by hand: windows_lifecycle.py ... reset-pair uninstall.
 if [[ ",$TARGETS," == *,"${WINDOWS_TARGET}",* ]] && ! skipped windows-lifecycle; then
   t0=$(now); out=$(python3 "$HERE/windows_lifecycle.py" --expect-version "$EXPECT_VERSION" --windows-install-json "$WINDOWS_INSTALL_JSON" \
     service crash availability exec 2>&1); status=$?
@@ -1579,7 +1557,7 @@ for t in "${TLIST[@]}"; do
 done
 for d in "${TLIST[@]}"; do
   [ "$d" = "$WINDOWS_TARGET" ] && continue
-  skipped preview || test_preview "$d"
+  skipped temporary || test_temporary "$d"
 done
 test_terminal_commands
 test_terminal_features
@@ -1610,10 +1588,10 @@ test_fresh_token_ssh_tools
 test_uninstall_fresh uninstall-fresh
 test_uninstall_fresh uninstall-foreign-files --foreign
 test_application_pairs transfer-manage transfer_manage.py
-test_application_pairs preview-manage preview_manage.py
-test_application_pairs preview-inspect preview_inspect.py
+test_application_pairs temporary-manage temporary_manage.py
+test_application_pairs temporary-inspect temporary_inspect.py
 test_application_pairs send-self send_self.py
-test_application_pairs preview-access preview_access.py
+test_application_pairs temporary-access temporary_access.py
 test_application_pairs service-names service_names.py
 test_team_checks
 test_device_application tunnel-manage tunnel_manage.py
@@ -1626,19 +1604,18 @@ test_device_application tunnel-survival tunnel_survival.py
 test_device_application tunnel-failures tunnel_failures.py
 test_device_application tunnel-transfer tunnel_transfer.py
 test_device_application tunnel-address tunnel_address.py
-test_local_access_settings
 test_device_application doctor-lifecycle doctor_lifecycle.py
 test_device_application session-limit session_limit.py
 test_device_application network-inventory network_inventory.py
-test_preview_protocols
-test_preview_protocols tunnel
+test_temporary_protocols
+test_temporary_protocols tunnel
 for t in "${TLIST[@]}"; do
   skipped ssh-long || collect "ssh-long:$t" "long-ssh-$t" SSHFINAL "$LONG_SSH"
   skipped exec-long || collect "exec-long:$t" "long-exec-$t" FINAL "$LONG_EXEC"
 done
 # Restart/update checks interrupt live connections by design, so they run after the long holds finish.
 test_device_application config-survival config_survival.py
-test_device_application preview-survival preview_survival.py
+test_device_application temporary-survival temporary_survival.py
 # Drain moves machines between edges and cuts their live connections by design: after the long holds and the survival checks.
 test_region_drain
 test_forward_live
@@ -1652,7 +1629,7 @@ fi
 test_update_crossbuild
 test_env_scopes
 fixture_check free-plan
-fixture_check config-team-default
+fixture_check config-team-rule
 fixture_check team-business
 fixture_check recording-key-rotation
 # Console browser rows (console_rows.py), one headless browser at a time: F19-13, F2-07, F12-02-mail-live, F25-05.
@@ -1675,7 +1652,7 @@ fixture_check billing-usage-categories
 fixture_check billing-sandbox-purchase
 fixture_check billing-declined-card
 fixture_check billing-topup
-# access_checks.py: F18 policy and API tokens, then F7-09 and F8 tunnel and preview rows, each on throwaway accounts and containers.
+# access_checks.py: F18 policy and API tokens, then F7-09 and F8 tunnel and temporary tunnel rows, each on throwaway accounts and containers.
 fixture_check policy-capabilities
 fixture_check policy-cli
 fixture_check policy-token
@@ -1684,7 +1661,7 @@ fixture_check policy-team
 fixture_check tunnel-create
 fixture_check tunnel-route-rules
 fixture_check tunnel-ip-rules
-fixture_check preview-ip-rules
+fixture_check temporary-ip-rules
 fixture_check tunnel-origin
 fixture_check tunnel-origin-proxies
 test_update_scheduled

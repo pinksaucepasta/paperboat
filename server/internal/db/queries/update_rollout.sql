@@ -117,11 +117,12 @@ RETURNING id, user_machine_id, user_id, schema, action, target_version, reason, 
           version, created_at, updated_at;
 
 -- name: ConsumeUserMachineMaintenanceApproval :one
+-- The machine takes what was approved, so whoever approved it is not asked for the SSO sign-in again.
 UPDATE user_machine_maintenance_approvals
 SET status = 'consumed', version = version + 1, updated_at = now()
 WHERE id = sqlc.arg(id) AND user_machine_id = sqlc.arg(user_machine_id)
   AND status = 'approved' AND expires_at > now()
-  AND machine_management_allowed(decided_by_user_id,user_machine_id)
+  AND machine_approval_stands(decided_by_user_id,user_machine_id)
 RETURNING id, user_machine_id, user_id, schema, action, target_version, reason, status,
           idempotency_key, request_hash, expires_at, decided_at, decided_by_user_id,
           version, created_at, updated_at;

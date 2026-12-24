@@ -7,12 +7,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
 	"os"
+	"os/signal"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -587,12 +590,28 @@ func TestServiceEnvironmentFileRefusesWhatWouldActOnRoot(t *testing.T) {
 // gets the machine guard's sockets back from the descriptor store; exec would drop them.
 func TestRestartUnderSystemdExitsForTheDescriptorStore(t *testing.T) {
 	t.Setenv("NOTIFY_SOCKET", filepath.Join(t.TempDir(), "notify"))
-	var codes []int
-	previous := exitForRestart
-	exitForRestart = func(code int) { codes = append(codes, code) }
-	t.Cleanup(func() { exitForRestart = previous })
+	var steps []string
+	exit, restart := exitForRestart, restartUnit
+	exitForRestart = func(code int) { steps = append(steps, fmt.Sprint("exit ", code)) }
+	restartUnit = func(context.Context) error {
+		steps = append(steps, "restart")
+		return errors.New("no answer") // the exit is enough then: Restart=always
+	}
+	t.Cleanup(func() {
+		exitForRestart, restartUnit = exit, restart
+		// signal.Reset does not undo Ignore, and every process a later test starts would ignore SIGTERM too.
+		taken := make(chan os.Signal, 1)
+		signal.Notify(taken, syscall.SIGTERM)
+		signal.Stop(taken)
+		if signal.Ignored(syscall.SIGTERM) {
+			t.Error("SIGTERM is still ignored after this test")
+		}
+	})
 	// An exec of this path would fail with ENOENT instead.
-	if err := (&unixPlatform{executable: filepath.Join(t.TempDir(), "pb")}).Restart(t.Context()); err != nil || len(codes) != 1 || codes[0] != 0 {
-		t.Fatalf("restart under systemd: %v, exits %v", err, codes)
+	if err := (&unixPlatform{executable: filepath.Join(t.TempDir(), "pb"), stderr: io.Discard}).Restart(t.Context()); err != nil || !slices.Equal(steps, []string{"restart", "exit 0"}) {
+		t.Fatalf("restart under systemd: %v, steps %v", err, steps)
+	}
+	if !signal.Ignored(syscall.SIGTERM) {
+		t.Fatal("systemd's SIGTERM would stop the host child instead of leaving it to hand over")
 	}
 }

@@ -68,6 +68,20 @@ func TestPostgresStoredManifestGrantsOnlyToTheirAccount(t *testing.T) {
 	if got, err := f.s.ManifestGrants(f.ctx, third, []string{r.RequestID}); err != nil || len(got) != 0 {
 		t.Fatalf("a third account read a grant: %+v, %v", got, err)
 	}
+	// With the team's SSO sign-in due the recipient gets none; the sender, here the team's owner, still does.
+	sso := func(owner string, required bool) {
+		t.Helper()
+		if _, err := f.db.SQL().ExecContext(f.ctx, `UPDATE paperboat.teams SET owner_account=$2,sso_required=$3,sso_session_seconds=3600 WHERE team_id=$1`, f.team, owner, required); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sso(f.sender, true)
+	for account, want := range map[string]int{f.sender: 1, f.recipient: 0} {
+		if got, err := f.s.ManifestGrants(f.ctx, account, []string{r.RequestID}); err != nil || len(got) != want {
+			t.Fatalf("%s reads %d grants with the SSO sign-in due, want %d: %v", account, len(got), want, err)
+		}
+	}
+	sso(f.recipient, false)
 	// A late seal (the viewer made a new vault) replaces the earlier grant.
 	keys[f.recipient] = bytes.Repeat([]byte{6}, 32)
 	late := []ManifestGrantInput{{AccountID: f.recipient, SharingPublicKey: keys[f.recipient], Sealed: []byte("late")}}

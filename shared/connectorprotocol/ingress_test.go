@@ -11,7 +11,7 @@ import (
 
 func ingressFixture(now time.Time) (IngressDecision, StreamOpen) {
 	d := IngressDecision{Binding: IngressBinding{
-		EnvironmentID: "env-1", AccountID: "account-1", TunnelID: "tunnel-1", Lifecycle: TunnelDurable, ResourceGeneration: 1,
+		EnvironmentID: "env-1", AccountID: "account-1", TunnelID: "tunnel-1", ResourceGeneration: 1,
 		RouteID: "route-1", RouteGeneration: 1, TargetID: "route-1", TargetGeneration: 1, HostID: "host-1", InstallationGeneration: 1,
 		Audience: "public", ConnectionMethod: "edge", Protocol: "http", Hostname: "app.example.test", PathPrefix: "/",
 		OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: "route-1", PublicationGeneration: 1},
@@ -54,7 +54,6 @@ func TestIngressExactIndependentAuthority(t *testing.T) {
 		"host":         func(x *IngressDecision) { x.Binding.HostID = "host-other" },
 		"installation": func(x *IngressDecision) { x.Binding.InstallationGeneration++ },
 		"edge":         func(x *IngressDecision) { x.EdgeProcessEpoch = "epoch-other123456789012345678901234" },
-		"lifecycle":    func(x *IngressDecision) { x.Binding.Lifecycle = TunnelEphemeral },
 	} {
 		t.Run(name, func(t *testing.T) {
 			current := d
@@ -186,20 +185,20 @@ func TestIngressVersionIgnoresPerAnswerValuesAndOrder(t *testing.T) {
 	a, b := IngressDecision{DecisionID: "decision_1", PolicyGeneration: 1}, IngressDecision{DecisionID: "decision_2", PolicyGeneration: 2}
 	a.IssuedAt, a.ExpiresAt = now, now.Add(time.Second)
 	one := []IngressDecision{a, b}
-	version := IngressVersion(one, nil, nil, nil, nil, nil, nil)
+	version := IngressVersion(one, nil, nil, nil, nil, nil, nil, "")
 	a.DecisionID, a.IssuedAt, a.ExpiresAt = "decision_9", now.Add(time.Minute), now.Add(2*time.Minute)
 	two := []IngressDecision{b, a}
-	if again := IngressVersion(two, nil, nil, nil, nil, nil, nil); again != version || two[0].PolicyGeneration != one[0].PolicyGeneration {
+	if again := IngressVersion(two, nil, nil, nil, nil, nil, nil, ""); again != version || two[0].PolicyGeneration != one[0].PolicyGeneration {
 		t.Fatal("version depends on decision id, times or order")
 	}
 	a.PolicyGeneration = 3
-	if IngressVersion([]IngressDecision{a, b}, nil, nil, nil, nil, nil, nil) == version {
+	if IngressVersion([]IngressDecision{a, b}, nil, nil, nil, nil, nil, nil, "") == version {
 		t.Fatal("version ignores a changed decision")
 	}
-	if IngressVersion(one, nil, nil, nil, []IngressOffline{{Hostname: "asleep.preview.test"}}, nil, nil) == IngressVersion(one, nil, nil, nil, nil, nil, nil) {
-		t.Fatal("version ignores an owner-offline preview, so an edge would keep a stale list")
+	if IngressVersion(one, nil, nil, nil, []IngressOffline{{Hostname: "asleep.tunnel.test"}}, nil, nil, "") == IngressVersion(one, nil, nil, nil, nil, nil, nil, "") {
+		t.Fatal("version ignores an owner-offline temporary tunnel, so an edge would keep a stale list")
 	}
-	if IngressVersion(one, nil, nil, nil, nil, []IngressUnavailable{{Hostname: "withheld.preview.test"}}, nil) == IngressVersion(one, nil, nil, nil, nil, nil, nil) {
+	if IngressVersion(one, nil, nil, nil, nil, []IngressUnavailable{{Hostname: "withheld.tunnel.test"}}, nil, "") == IngressVersion(one, nil, nil, nil, nil, nil, nil, "") {
 		t.Fatal("version ignores a route withheld for the server's failure, so its visitors would keep getting 404")
 	}
 }
