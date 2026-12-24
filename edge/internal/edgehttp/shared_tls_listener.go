@@ -149,8 +149,19 @@ func (l *SharedTLSListener) run() {
 	defer close(l.done)
 	defer l.stop()
 	defer l.workers.Wait()
+	var delay time.Duration
 	for {
 		conn, err := l.Listener.Accept()
+		// net/http's Server.Serve backoff: a temporary error (too many open files) must not end the listener. The HTTP server
+		// would take it for its own and wait on, so the process would live on without its public port.
+		var temporary interface{ Temporary() bool }
+		if errors.As(err, &temporary) && temporary.Temporary() {
+			delay = min(max(2*delay, 5*time.Millisecond), time.Second)
+			l.observe("public_tcp_listener", err)
+			time.Sleep(delay)
+			continue
+		}
+		delay = 0
 		if err != nil {
 			l.mu.Lock()
 			l.acceptErr = err
