@@ -5,28 +5,33 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"github.com/pinksaucepasta/paperboat/shared/installline"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
 
 // installerBase is the one install address from server discovery: it serves install.sh to curl and install.ps1 to
 // PowerShell (the server itself serves neither; the address redirects to the Latest release's installer assets on GitHub).
-func installerBase(discovery api.ClientConfiguration) (string, error) {
+func installerBase(discovery clientapi.ClientConfiguration) (string, error) {
 	base, err := url.Parse(discovery.InstallerBaseURL)
 	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
 		return "", fmt.Errorf("server discovery does not provide a valid installer URL; ask the server operator to configure installation")
 	}
-	return strings.TrimRight(base.String(), "/"), nil
+	address := strings.TrimRight(base.String(), "/")
+	if !installline.Address(address) {
+		return "", fmt.Errorf("server discovery gives an installer address with characters that are not safe in a command; ask the server operator to check it")
+	}
+	return address, nil
 }
 
 // installerVariables name the server an installed pb joins, and that server's version, when it is not the one pb is built for.
-func installerVariables(discovery api.ClientConfiguration) ([][2]string, error) {
+func installerVariables(discovery clientapi.ClientConfiguration) ([][2]string, error) {
 	if discovery.InstallerServerURL == "" {
 		return nil, nil
 	}
 	server, err := config.NormalizeServerURL(discovery.InstallerServerURL)
-	if err != nil || strings.Contains(server, "'") {
+	if err != nil || !installline.Address(server) {
 		return nil, fmt.Errorf("server discovery does not provide a valid server address for the installer; ask the server operator to check its public address")
 	}
 	variables := [][2]string{{"PB_SERVER", server}}

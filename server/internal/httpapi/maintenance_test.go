@@ -56,7 +56,7 @@ func TestMaintenanceRefusesEveryRouteButTheListed(t *testing.T) {
 	reached := false
 	router := NewRouter(Options{Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Maintenance: state,
 		OverrideHandler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reached = true })})
-	served := regexp.MustCompile(`^(GET /(healthz|readyz|metrics)|[A-Z]+ /v1/(admin|operator)/.*|GET /v1/selfhost/runtime-readiness|POST /v1/selfhost/port-probe|POST /v1/selfhost/update/(check|report)|GET /(helper-releases/)?tuf/.*)$`)
+	served := regexp.MustCompile(`^(GET /(healthz|readyz|metrics)|[A-Z]+ /v1/(admin|operator)/.*|GET /v1/selfhost/runtime-readiness|POST /v1/selfhost/port-probe|POST /v1/selfhost/update/(check|report)|POST /v1/selfhost/installation/update(/start)?|GET /(helper-releases/)?tuf/.*)$`)
 	routes := registeredRoutes(routerSource(t))
 	if len(routes) < 300 {
 		t.Fatalf("found only %d routes", len(routes))

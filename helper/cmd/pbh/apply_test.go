@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 )
 
 func writeInput(t *testing.T, name, value string) string {
@@ -31,7 +32,7 @@ func serverEnvText(t *testing.T, extra ...string) string {
 
 // applyIn runs pbh apply on an isolated state directory, without the service.
 func applyIn(dir string, extra ...string) error {
-	return run(context.Background(), append([]string{"apply", "--no-service", "--state-dir", dir, "--server-image", "example.test/server:1", "--proxy-image", "caddy:2"}, extra...), io.Discard)
+	return run(context.Background(), append([]string{"apply", "--no-service", "--state-dir", dir, "--server-image", "example.test/server:1" + testDigest, "--proxy-image", "caddy:2" + testDigest}, extra...), io.Discard)
 }
 
 const testDatabaseURL = "postgres://paperboat:pw@db.example.test:5432/paperboat?sslmode=verify-full"
@@ -59,7 +60,7 @@ func TestApplyKeepsSecretsOutOfWhatTheContainerIsStartedWith(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := containers.LoadServerConfig(dir)
-	if err != nil || c.Domain != "pb.example.test" || c.Images.Server != "example.test/server:1" {
+	if err != nil || c.Domain != "pb.example.test" || c.Images.Server != "example.test/server:1"+testDigest {
 		t.Fatalf("config %+v %v", c, err)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, containers.ServerConfigFile))
@@ -96,13 +97,13 @@ func TestApplyFollowsTheFileButNeverToAnotherDomain(t *testing.T) {
 	next := strings.Replace(text, "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=minioadmin", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=rotated", 1)
 	next = strings.Replace(next, "PAPERBOAT_WORKOS_CLIENT_ID=client_123\n", "", 1)
 	useSettings(t, strings.Replace(next, "ops@example.test", "else@example.test", 1))
-	if err := applyIn(dir, "--server-image", "example.test/server:2"); err != nil {
+	if err := applyIn(dir, "--server-image", "example.test/server:2"+testDigest); err != nil {
 		t.Fatal(err)
 	}
 	if secretValue(t, dir, "diagnostics-access-key") != "rotated" || secretValue(t, dir, "workos-client-id") != "" || secretValue(t, dir, "database-dsn") != testDatabaseURL {
 		t.Fatal("the secrets do not follow the settings file")
 	}
-	if c, err := containers.LoadServerConfig(dir); err != nil || c.Images.Server != "example.test/server:2" || c.Email != "else@example.test" {
+	if c, err := containers.LoadServerConfig(dir); err != nil || c.Images.Server != "example.test/server:2"+testDigest || c.Email != "else@example.test" {
 		t.Fatalf("after the change %+v %v", c, err)
 	}
 	useSettings(t, strings.Replace(text, "pb.example.test", "other.example.test", 1))
@@ -163,5 +164,62 @@ func TestInstallOnAServerMachineNamesApply(t *testing.T) {
 		if err := run(context.Background(), []string{"install", "--no-service", "--state-dir", dir, mode}, io.Discard); err == nil || !strings.Contains(err.Error(), "pbh apply") {
 			t.Errorf("install %s: %v", mode, err)
 		}
+	}
+}
+
+// The database pbh runs is installed only when something is set up, and never beside another one the file names.
+func TestTheDatabaseOnThisMachine(t *testing.T) {
+	made := 0
+	before := installDatabase
+	installDatabase = func(context.Context, io.Writer) (string, error) { made++; return "postgres://made", nil }
+	t.Cleanup(func() { installDatabase = before })
+	dir := t.TempDir()
+	file, err := settings.Parse("PAPERBOAT_PARTS=server,database\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dsn, err := databaseHere(t.Context(), dir, file, false, io.Discard); err != nil || dsn != "" || made != 0 {
+		t.Fatalf("a check: %q %v, installed %d times", dsn, err, made)
+	}
+	if dsn, err := databaseHere(t.Context(), dir, file, true, io.Discard); err != nil || dsn != "postgres://made" || made != 1 {
+		t.Fatalf("%q %v, installed %d times", dsn, err, made)
+	}
+	if err := file.Set(databaseSetting, "postgres://other"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := databaseHere(t.Context(), dir, file, true, io.Discard); err == nil || made != 1 {
+		t.Fatalf("two databases: %v, installed %d times", err, made)
+	}
+}
+
+func TestTheServerGetsTheDNSKeyAsOneSecret(t *testing.T) {
+	parse := func(text string) *settings.File {
+		file, err := settings.Parse(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	extra := map[string]string{}
+	if err := addDNS(parse("PAPERBOAT_DNS_PROVIDER=cloudflare\nPAPERBOAT_DNS_API_TOKEN=t\"1\n"), extra); err != nil {
+		t.Fatal(err)
+	}
+	if extra["PAPERBOAT_CERTIFICATES_DNS_PROVIDER"] != "cloudflare" || extra["PAPERBOAT_CERTIFICATES_DNS_SETTINGS"] != `{"api_token":"t\"1"}` {
+		t.Fatalf("got %v", extra)
+	}
+	for text, want := range map[string]string{
+		"PAPERBOAT_DNS_PROVIDER=nobody\n":                                                       "nobody",
+		"PAPERBOAT_DNS_PROVIDER=cloudflare\n":                                                   "PAPERBOAT_DNS_API_TOKEN is missing",
+		"PAPERBOAT_DNS_PROVIDER=cloudflare\nPAPERBOAT_DNS_API_TOKEN=t\nPAPERBOAT_DNS_TOKNE=x\n": "PAPERBOAT_DNS_TOKNE",
+	} {
+		if err := addDNS(parse(text), map[string]string{}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+	// An image that does not know the name never gets the key as a plain setting.
+	file := parse("PAPERBOAT_DOMAIN=pb.example.test\nPAPERBOAT_OPERATOR_EMAIL=ops@example.test\n")
+	known := containers.ServerSettingNames{Plain: []string{"PAPERBOAT_DOMAIN", "PAPERBOAT_OPERATOR_EMAIL"}, Secrets: []string{"PAPERBOAT_DATABASE_DSN"}}
+	if _, err := serverSettings(file, map[string]string{"PAPERBOAT_CERTIFICATES_DNS_SETTINGS": "{}"}, t.TempDir(), known); err == nil {
+		t.Fatal("an unknown name was passed on")
 	}
 }

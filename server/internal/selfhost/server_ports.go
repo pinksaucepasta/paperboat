@@ -80,7 +80,7 @@ func (s *Service) probeServer(ctx context.Context, id string) error {
 	var tunnels, relay bool
 	if err := s.database.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT host(coalesce(n.public_ingress_ipv4,n.public_ingress_ipv6)) FROM paperboat.selfhost_installations i
   JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.server_id=v.server_id AND i.state='active' AND n.public_ingress_verified_at IS NOT NULL ORDER BY i.capability DESC LIMIT 1),v.address),
- v.runs_tunnels,v.runs_relay FROM paperboat.selfhost_servers v WHERE v.server_id=$1`, id).Scan(&address, &tunnels, &relay); err != nil {
+ `+serverRunsTunnelsSQL+`,`+serverRunsRelaySQL+` FROM paperboat.selfhost_servers v WHERE v.server_id=$1`, id).Scan(&address, &tunnels, &relay); err != nil {
 		return notFoundIsUnauthorized(err)
 	}
 	ip, err := netip.ParseAddr(address)

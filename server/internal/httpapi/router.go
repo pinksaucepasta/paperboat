@@ -15,8 +15,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
+	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
+	"github.com/pinksaucepasta/paperboat/server/internal/updates"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/abusereports"
@@ -195,6 +197,11 @@ type Options struct {
 	// TelemetryRouteMetrics is the per-route-template registry of TelemetryHTTP (HTTPObserver.Routes), listed by /metrics.
 	TelemetryRouteMetrics *sharedmetrics.Metrics
 	TelemetryDiagnostics  *telemetry.Diagnostics
+
+	// InstallationMachines are the machines that run this installation.
+	InstallationMachines *installed.Machines
+	InstallationHealth   InstallationHealthAPI
+	InstallationUpdates  *updates.Service
 }
 
 // tunnelMachineAuth mirrors the preview machine-auth boundary: machine
@@ -244,6 +251,13 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/admin/breakglass/runs/{run_id}/cancel", operatorRoute(opts, breakGlassCancel(opts.BreakGlass)))
 		}
 		registerOperatorRoutes(mux, opts)
+		if opts.InstallationMachines != nil {
+			registerInstallationMachines(mux, opts)
+			registerInstallationUpdates(mux, opts)
+		}
+		if opts.InstallationHealth != nil {
+			registerInstallationHealth(mux, opts)
+		}
 		registerOperatorAuthentication(mux, opts)
 		if opts.Extend != nil {
 			opts.Extend(mux, opts)

@@ -36,16 +36,25 @@ func (e JoinRefused) Passing() bool { return e.Code == "join_unreachable" }
 
 // NewJoiner checks api, the HTTPS address of the server that made the install line. caPath is as in newNodeClient.
 func NewJoiner(api, token, caPath string) (*Joiner, error) {
-	parsed, err := url.Parse(strings.TrimRight(api, "/"))
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.Path != "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return nil, errors.New("the server address must look like https://HOST")
+	api, err := serverAddress(api)
+	if err != nil {
+		return nil, err
 	}
 	// The server connects back to this machine before it answers (selfhost.Service.Enroll, 45 s).
 	client, err := controlClient(caPath, time.Minute)
 	if err != nil {
 		return nil, err
 	}
-	return &Joiner{url: parsed.String(), token: token, http: client}, nil
+	return &Joiner{url: api, token: token, http: client}, nil
+}
+
+// serverAddress takes nothing but https://HOST or https://HOST:PORT: codes and keys go there.
+func serverAddress(api string) (string, error) {
+	parsed, err := url.Parse(strings.TrimRight(api, "/"))
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.Path != "" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return "", errors.New("the server address must look like https://HOST")
+	}
+	return parsed.String(), nil
 }
 
 // Target asks where the server goes; a token that cannot be used is refused before anything is installed.
@@ -67,14 +76,22 @@ func (j *Joiner) post(ctx context.Context, in, out any) error {
 	if err != nil {
 		return err
 	}
+	return postJoin(ctx, j.http, j.url+"/v1/selfhost/join", payload, out, nil)
+}
+
+// postJoin sends payload and decodes the answer into out. sign, when set, signs the request.
+func postJoin(ctx context.Context, client *http.Client, url string, payload []byte, out any, sign func(*http.Request)) error {
 	ctx = reporting.WithSupportReference(ctx, reporting.Reference())
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, j.url+"/v1/selfhost/join", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if sign != nil {
+		sign(req)
+	}
 	sent := sendReference(ctx, req)
-	response, err := j.http.Do(req)
+	response, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -96,7 +113,7 @@ func (j *Joiner) post(ctx context.Context, in, out any) error {
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(body, &refusal)
-	if strings.HasPrefix(refusal.Error.Code, "join_") && refusal.Error.Message != "" {
+	if (strings.HasPrefix(refusal.Error.Code, "join_") || refusal.Error.Code == "part_runs_elsewhere") && refusal.Error.Message != "" {
 		return JoinRefused{refusal.Error.Code, refusal.Error.Message}
 	}
 	return ResponseError{Step: "add this server", Status: response.StatusCode, SupportReference: answeredReference(response, sent), Message: refusal.Error.Message}

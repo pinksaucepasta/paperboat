@@ -1413,10 +1413,10 @@ jobs:
           set -euo pipefail
           python3 - "$RUNNER_TEMP/tuf-candidate/metadata/targets.json" "$RUNNER_TEMP/candidate-artifacts" "$RUNNER_TEMP/paperboat-update-candidate-inputs/manifest.json" <<'PYCOMMITTED' >> "$GITHUB_OUTPUT"
           import hashlib, json, os, pathlib, sys
-          # The self-host bundle's targets (the selfhost-release job) are not part of pb's release. Each channel's pb
+          # The self-host bundle's and the kept versions' targets (the selfhost-release job) are not part of pb's release. Each channel's pb
           # targets, keyed by asset name: stable <asset>, next next/<asset>.
           signed = json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets']
-          pb = {name: target for name, target in signed.items() if not name.removeprefix('next/').startswith('selfhost/')}
+          pb = {name: target for name, target in signed.items() if not name.removeprefix('next/').startswith(('selfhost/', 'versions/'))}
           channels = {'stable': {name: target for name, target in pb.items() if not name.startswith('next/')},
                       'next': {name.removeprefix('next/'): target for name, target in pb.items() if name.startswith('next/')}}
           artifacts = pathlib.Path(sys.argv[2])
@@ -1475,10 +1475,10 @@ jobs:
           gh release download "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --dir "$published" --pattern 'pb-*'
           python3 - "$RUNNER_TEMP/tuf-candidate/metadata/targets.json" "$published" <<'PYPUBLISHED'
           import hashlib, json, os, pathlib, sys
-          # The self-host bundle's targets (the selfhost-release job) are not part of pb's release. This release's pb
+          # The self-host bundle's and the kept versions' targets (the selfhost-release job) are not part of pb's release. This release's pb
           # targets, of whichever channel holds it (never both), keyed by asset name.
           signed = json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets']
-          targets = {target['custom']['asset_name']: target for name, target in signed.items() if not name.removeprefix('next/').startswith('selfhost/') and target['custom']['version'] == os.environ['RELEASE_VERSION']}
+          targets = {target['custom']['asset_name']: target for name, target in signed.items() if not name.removeprefix('next/').startswith(('selfhost/', 'versions/')) and target['custom']['version'] == os.environ['RELEASE_VERSION']}
           published = pathlib.Path(sys.argv[2])
           names = sorted(path.name for path in published.iterdir())
           if names != sorted(targets) or len(targets) != 5:

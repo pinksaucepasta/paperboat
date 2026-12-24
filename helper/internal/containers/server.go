@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -43,8 +45,10 @@ const ServerConfigFile = "server.json"
 
 // ServerImages are the container images of a server installation; each pbh release names its own.
 type ServerImages struct {
-	Server string `json:"server"`
-	Proxy  string `json:"proxy"`
+	Server  string `json:"server"`
+	Proxy   string `json:"proxy"`
+	Console string `json:"console,omitempty"` // these two only when the page runs on this machine
+	Admin   string `json:"admin,omitempty"`
 }
 
 // ServerConfig is what pbh itself needs: the names its proxy serves and asks certificates for (PAPERBOAT_DOMAIN and
@@ -55,6 +59,20 @@ type ServerConfig struct {
 	Email  string       `json:"email"`
 	TLS    string       `json:"tls,omitempty"` // TLSACME (default) or TLSInternal
 	Images ServerImages `json:"images"`
+	// BehindEdge: a node runs on this machine too, so its edge has ports 80 and 443 and hands the names of this
+	// installation to the proxy, which listens on loopback only (edgeports.LocalHTTPS).
+	BehindEdge bool `json:"behind_edge,omitempty"`
+}
+
+// localHTTPS is where the proxy listens behind the edge.
+var localHTTPS = net.JoinHostPort("127.0.0.1", strconv.Itoa(edgeports.LocalHTTPS))
+
+// HTTPSAddress is where this machine's proxy answers HTTPS.
+func (c ServerConfig) HTTPSAddress() string {
+	if c.BehindEdge {
+		return localHTTPS
+	}
+	return "127.0.0.1:443"
 }
 
 const (
@@ -90,6 +108,15 @@ func ServerSecretsDir(dir string) string { return filepath.Join(dir, "server", "
 // serverDataDir is the server's own writable state (the keys it generates on first start).
 func serverDataDir(dir string) string { return filepath.Join(dir, "server", "data") }
 
+// WriteShownSettings leaves the settings where the server reads them for the admin panel.
+func WriteShownSettings(dir string, shown []installation.ShownSetting) error {
+	data, err := json.Marshal(shown)
+	if err != nil {
+		return err
+	}
+	return WritePrivateFile(filepath.Join(serverDataDir(dir), installation.ShownSettingsFile), data)
+}
+
 func caddyfilePath(dir string) string { return filepath.Join(dir, "server", "Caddyfile") }
 
 // APIHost is the public name of the server's API under the base domain (the server derives the same name).
@@ -98,10 +125,17 @@ func (c ServerConfig) APIHost() string { return "api." + c.Domain }
 // Hosts are the names the proxy serves. get.<domain> hands out the installer and the signed releases: only Paperboat's own
 // server, where the release workflow publishes them, has it. Every other installation gets releases from there.
 func (c ServerConfig) Hosts() []string {
+	hosts := []string{c.APIHost()}
 	if publishesReleases() {
-		return []string{c.APIHost(), "get." + c.Domain}
+		hosts = append(hosts, "get."+c.Domain)
 	}
-	return []string{c.APIHost()}
+	if c.Images.Console != "" {
+		hosts = append(hosts, c.ConsoleHost())
+	}
+	if c.Images.Admin != "" {
+		hosts = append(hosts, c.AdminHost())
+	}
+	return hosts
 }
 
 func publishesReleases() bool {
@@ -153,6 +187,11 @@ func (c ServerConfig) Validate() error {
 	}
 	if !imagePattern.MatchString(c.Images.Server) || !imagePattern.MatchString(c.Images.Proxy) {
 		return errors.New("the server and proxy images are missing or invalid")
+	}
+	for _, image := range []string{c.Images.Console, c.Images.Admin} {
+		if image != "" && !imagePattern.MatchString(image) {
+			return errors.New("the console or admin panel image is invalid")
+		}
 	}
 	return nil
 }
@@ -377,6 +416,23 @@ func caddyfile(c ServerConfig, route serverRoute) string {
 	if c.TLS == TLSInternal {
 		// Caddy's own CA signs every site; the container has no trust store to install it into.
 		global += "\n\tlocal_certs\n\tskip_install_trust"
+	}
+	if c.BehindEdge {
+		// Port 80 is the edge's, so no redirects and no HTTP/3. The edge says who the visitor is in a PROXY protocol
+		// header; a caller on this machine may leave it out.
+		global += fmt.Sprintf(`
+	default_bind 127.0.0.1
+	https_port %d
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+		listener_wrappers {
+			proxy_protocol {
+				allow 127.0.0.1/32
+			}
+			tls
+		}
+	}`, edgeports.LocalHTTPS)
 	}
 	file := fmt.Sprintf("{\n\t%s\n}\n%s {\n\t%s\n}\n", global, c.APIHost(), api)
 	if !publishesReleases() {

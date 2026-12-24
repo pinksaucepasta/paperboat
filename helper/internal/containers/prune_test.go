@@ -20,7 +20,7 @@ func TestPruneSetKeepsCurrentAndPrevious(t *testing.T) {
 		"relay": {CurrentRef: "paperboat-relay:0.12.0", CurrentID: "r12", PreviousRef: "paperboat-relay:0.11.0", PreviousID: "r11"},
 	}
 	got := PruneSet(local, roles, nil)
-	if want := []string{Repo: "paperboat-edge:0.11.0", Tag: "paperboat-edge:0.9.0", ID: "paperboat-relay:0.10.0"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"paperboat-edge:0.11.0", "paperboat-edge:0.9.0", "paperboat-relay:0.10.0"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
 }
@@ -32,7 +32,7 @@ func TestPruneSetFallsBackToHighestOlderVersion(t *testing.T) {
 	}
 	roles := map[string]RoleImages{"edge": {CurrentRef: "paperboat-edge:v0.11.0", CurrentID: "e11", PreviousRef: "paperboat-edge:v0.11.0", PreviousID: "e11"}}
 	got := PruneSet(local, roles, nil)
-	if want := []string{Repo: "paperboat-edge:0.13.0", Tag: "paperboat-edge:0.9.0", ID: "paperboat-edge:dev"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"paperboat-edge:0.13.0", "paperboat-edge:0.9.0", "paperboat-edge:dev"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
 }

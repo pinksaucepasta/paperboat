@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
 // Kind names one counted resource.
@@ -24,8 +25,7 @@ const (
 	Machines         Kind = "machines"
 	Publications     Kind = "publications"
 	BrowserTerminals Kind = "browser_terminals"
-	// RawTunnels are concurrent tunnels with at least one public TCP or UDP route, each counted once whatever its routes; a
-	// workspace on a self-hosted edge has only SelfHostedCeiling.
+	// RawTunnels are concurrent tunnels with at least one public TCP or UDP route, each counted once whatever its routes.
 	RawTunnels Kind = "raw_tunnels"
 )
 
@@ -165,7 +165,7 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 			return err
 		}
 		if own {
-			return checkOwnPortsTx(ctx, tx, scope, plan, set)
+			return nil // the region's port numbers are the only bound
 		}
 		seats, err := paidSeatsTx(ctx, tx, scope)
 		if err != nil {
@@ -173,15 +173,13 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 		}
 		limit = rawTunnelLimit(plan, seats)
 	case kind == Publications:
-		// A workspace on its own edges has no plan limit here, only the internal ceiling that protects the database. Browser terminals
-		// are not exempt: they always go through Paperboat's edges, so the plan's limit applies to every workspace.
+		// A workspace on its own edges has no limit here, on any plan. Browser terminals are not exempt: they always go through
+		// Paperboat's edges, so the plan's limit applies to every workspace.
 		own, err := ownEdgesTx(ctx, tx, scope)
-		if err != nil {
+		if err != nil || own {
 			return err
 		}
-		if limit = limitFor(kind, plan); own {
-			limit = set.limits.SelfHostedCeiling
-		}
+		limit = limitFor(kind, plan)
 	default:
 		limit = limitFor(kind, plan)
 	}
@@ -201,23 +199,17 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 }
 
 // CheckRawTunnelTx admits one more public TCP or UDP route on a tunnel (or its first, on a tunnel not made yet): a tunnel that
-// already has one is counted, so another uses nothing. On the workspace's own edges the ceiling on held ports always applies.
+// already has one is counted, so another uses nothing. A workspace on its own edges has no limit.
 func CheckRawTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) error {
-	own, err := ownEdgesTx(ctx, tx, scope)
-	if err != nil {
+	if counted, err := hasRawRouteTx(ctx, tx, tunnelID); err != nil || counted {
 		return err
-	}
-	if !own {
-		if counted, err := hasRawRouteTx(ctx, tx, tunnelID); err != nil || counted {
-			return err
-		}
 	}
 	return CheckTx(ctx, tx, scope, RawTunnels)
 }
 
 // CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused or expired tunnel runs again, or (resumes false) one
 // of its disabled routes is enabled. None of these is counted, so without this check pausing makes room
-// for more than the plan has. Its numbers were held all along, so the ceiling of a workspace on its own edges does not apply.
+// for more than the plan has.
 func CheckRawTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string, resumes bool) error {
 	own, err := ownEdgesTx(ctx, tx, scope)
 	if err != nil || own {
@@ -342,20 +334,6 @@ func ownEdgesTx(ctx context.Context, tx *db.Tx, scope Scope) (own bool, err erro
 	return own, err
 }
 
-// checkOwnPortsTx bounds the port numbers a workspace on its own edges holds, TCP and UDP together and stopped tunnels
-// included: no plan limit applies there, but a team's edges share their numbers with its members' personal workspaces.
-func checkOwnPortsTx(ctx context.Context, tx *db.Tx, scope Scope, plan Plan, set *settings) error {
-	var held int
-	if err := tx.QueryRow(ctx, `SELECT count(DISTINCT c.port) FROM paperboat.tunnel_public_ports c JOIN paperboat.tunnels t ON t.id=c.tunnel_id
- WHERE c.released_at IS NULL AND (($2::text<>'' AND t.owner_team_id=$2) OR ($2::text='' AND t.account_id=$1 AND t.owner_team_id IS NULL))`, scope.Account, scope.Team).Scan(&held); err != nil {
-		return err
-	}
-	if held >= set.limits.SelfHostedCeiling {
-		return &LimitError{Kind: RawTunnels, Plan: plan, Limit: set.limits.SelfHostedCeiling, Used: held, BillingURL: set.billingURL}
-	}
-	return nil
-}
-
 // paidSeatsTx is how many seats a team pays for; 0 for a personal workspace.
 func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err error) {
 	if scope.Team == "" {
@@ -365,11 +343,11 @@ func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err er
 	return seats, err
 }
 
-// rawTunnelLimit is the limit of RawTunnels: per plan for a personal workspace, per paid seat (pooled) for a team. A workspace
-// on its own edges has only the internal ceiling (checkOwnPortsTx).
+// rawTunnelLimit is the limit of RawTunnels: per plan for a personal workspace, per paid seat (pooled) for a team. On a
+// server without plans it is as many as a region has port numbers.
 func rawTunnelLimit(plan Plan, seats int) int {
 	if plan == None {
-		return current.Load().limits.SelfHostedCeiling
+		return edgeports.PublicTCPMax - edgeports.PublicTCPMin + 1
 	}
 	limit := included(plan).RawTunnels
 	if plan == Team {

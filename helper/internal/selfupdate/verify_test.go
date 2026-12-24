@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,6 +49,9 @@ func signedRepository(t *testing.T, files map[string][]byte) (root []byte, serve
 			t.Fatal(err)
 		}
 		custom := json.RawMessage(`{"repository":"example/paperboat","url":"https://github.com/example/paperboat/releases/download/selfhost-` + filepath.Base(filepath.Dir(name)) + `/` + filepath.Base(name) + `"}`)
+		if strings.HasPrefix(filepath.Base(name), "pb-") {
+			custom = body // pb's target: what the test wants its index to say
+		}
 		info.Custom = &custom
 		targets.Signed.Targets[name] = info
 	}
@@ -188,7 +192,7 @@ func TestAnOlderStableVersionInstallsFromItsSignedFile(t *testing.T) {
 	bundle := []byte("self-host bundle " + old)
 	sum := sha256.Sum256(bundle)
 	name := releaseindex.SelfhostAsset("amd64")
-	file, err := json.Marshal(releaseindex.Version{Version: old, Assets: map[string]releaseindex.VersionAsset{
+	file, err := json.Marshal(releaseindex.Version{Version: old, DataFormat: releaseindex.DataFormat, Assets: map[string]releaseindex.VersionAsset{
 		name: {URL: releaseindex.DownloadURL(repository, "selfhost-"+old, name), SHA256: hex.EncodeToString(sum[:]), Length: int64(len(bundle))}}})
 	if err != nil {
 		t.Fatal(err)
@@ -212,5 +216,42 @@ func TestAnOlderStableVersionInstallsFromItsSignedFile(t *testing.T) {
 	}
 	if latest, err := Latest(context.Background(), server.URL, root, t.TempDir(), "amd64", "stable", client(file)); err != nil || latest != "2026.11.19.1" {
 		t.Fatalf("Latest = %q %v", latest, err)
+	}
+}
+
+// pb's targets carry the list of withdrawn versions; pbh, the same release, follows it.
+func TestAWithdrawnVersionIsNotInstalled(t *testing.T) {
+	const good, bad = "2026.11.18.1", "2026.11.19.1"
+	files := func(index string) map[string][]byte {
+		return map[string][]byte{TargetName(bad, "amd64"): []byte("bundle"), releaseindex.VersionTargetPath(good): []byte("{}"), releaseindex.VersionTargetPath(bad): []byte("{}"),
+			"pb-linux-amd64": []byte(`{"release_index":` + index + `}`)}
+	}
+	for name, c := range map[string]struct {
+		index     string
+		withdrawn bool
+	}{
+		"nothing withdrawn":  {`{"version":"` + bad + `"}`, false},
+		"listed":             {`{"version":"2026.11.20.1","revoked_versions":["` + bad + `"]}`, true},
+		"quarantined":        {`{"version":"` + bad + `","deployment_plan":{"rollout_state":"quarantined"}}`, true},
+		"another one listed": {`{"version":"2026.11.20.1","revoked_versions":["2026.11.17.1"]}`, false},
+	} {
+		root, server := signedRepository(t, files(c.index))
+		want, latest := error(nil), bad
+		if c.withdrawn {
+			want, latest = ErrWithdrawn, good
+		}
+		if err := Permitted(t.Context(), server.URL, root, t.TempDir(), bad, "amd64", server.Client()); !errors.Is(err, want) {
+			t.Errorf("%s: Permitted: %v", name, err)
+		}
+		if _, err := Target(t.Context(), server.URL, root, t.TempDir(), bad, "amd64", "stable", server.Client()); !errors.Is(err, want) {
+			t.Errorf("%s: Target: %v", name, err)
+		}
+		if got, err := Latest(t.Context(), server.URL, root, t.TempDir(), "amd64", "stable", server.Client()); err != nil || got != latest {
+			t.Errorf("%s: Latest = %q %v", name, got, err)
+		}
+	}
+	root, server := signedRepository(t, files(`"x"`))
+	if _, err := Target(t.Context(), server.URL, root, t.TempDir(), bad, "amd64", "stable", server.Client()); !errors.Is(err, ErrSignature) {
+		t.Errorf("an unreadable list: %v", err)
 	}
 }

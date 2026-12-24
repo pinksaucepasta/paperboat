@@ -51,17 +51,17 @@ var (
 	hostCheck    = checkServerHost // binds the real ports 80 and 443 and resolves the API name
 )
 
-// serverProbe asks https://<host>/healthz through this host's port 443, so it checks the proxy's certificate for that
+// serverProbe asks https://<host><path> at address, this host's proxy, so it checks the proxy's certificate for that
 // name without depending on how the name resolves here. roots nil means the system roots. Tests replace it.
-var serverProbe = func(ctx context.Context, host string, roots *x509.CertPool) error {
+var serverProbe = func(ctx context.Context, address, host, path string, roots *x509.CertPool) error {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, network, "127.0.0.1:443")
+			return dialer.DialContext(ctx, network, address)
 		}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/healthz", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+path, nil)
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		}
 	}
 	fmt.Fprintln(out, "Starting the Paperboat server (migrations, server, HTTPS proxy).")
-	if err := installService(ctx); err != nil {
+	if err := restartService(ctx, in.dir); err != nil {
 		return err
 	}
 	served, err = waitServerReady(ctx, in.dir, c.Images.Server, started, serverWait(in.upgrade), out)
@@ -196,20 +196,19 @@ func serverWait(r containers.UpgradeRequest) time.Duration {
 // ensureServerImages fetches what is not on this machine yet, private images with the settings file's registry login. It
 // runs before anything changes.
 func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *settings.File, out io.Writer) error {
-	user := file.Get(installation.RegistryUser)
-	token, err := file.Value(installation.RegistryToken)
+	known, err := registryLogin(file)
 	if err != nil {
-		return commandError(settingsPath + ": " + err.Error())
+		return err
 	}
-	if (user == "") != (token == "") {
-		return commandError(fmt.Sprintf("%s: %s and %s go together", settingsPath, installation.RegistryUser, installation.RegistryToken))
-	}
-	for _, image := range []string{c.Images.Server, c.Images.Proxy} {
+	for _, image := range []string{c.Images.Server, c.Images.Proxy, c.Images.Console, c.Images.Admin} {
+		if image == "" {
+			continue
+		}
 		fmt.Fprintf(out, "Preparing image %s\n", image)
 		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
 		var login *containers.RegistryLogin
-		if user != "" && containers.SameRegistry(image, c.Images.Server) {
-			login = &containers.RegistryLogin{User: user, Token: token}
+		if containers.SameRegistry(image, c.Images.Server) {
+			login = known
 		}
 		err := containers.EnsureImage(pull, image, login)
 		cancel()
@@ -223,10 +222,30 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *se
 	return nil
 }
 
+// registryLogin is the settings file's login for private images, nil without one.
+func registryLogin(file *settings.File) (*containers.RegistryLogin, error) {
+	user := file.Get(installation.RegistryUser)
+	token, err := file.Value(installation.RegistryToken)
+	if err != nil {
+		return nil, commandError(settingsPath + ": " + err.Error())
+	}
+	if (user == "") != (token == "") {
+		return nil, commandError(fmt.Sprintf("%s: %s and %s go together", settingsPath, installation.RegistryUser, installation.RegistryToken))
+	}
+	if user == "" {
+		return nil, nil
+	}
+	return &containers.RegistryLogin{User: user, Token: token}, nil
+}
+
 // checkServerHost runs before a first install changes anything: the ports Caddy and the server bind are free, and
 // the API name resolves (Let's Encrypt reaches this host through it).
 func checkServerHost(c containers.ServerConfig, public bool) error {
-	for _, address := range []string{":80", ":443", "127.0.0.1:8080", "127.0.0.1:8081"} { // 8081: an upgrade's new server
+	addresses := []string{":80", ":443", "127.0.0.1:8080", "127.0.0.1:8081"} // 8081: an upgrade's new server
+	if c.BehindEdge {                                                        // the edge's own ports are checked with the node
+		addresses = append(addresses[2:], c.HTTPSAddress())
+	}
+	for _, address := range addresses {
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
 			return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", strings.TrimPrefix(address, ":")))
@@ -296,9 +315,10 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 			}
 		}
 		if c.TLS != containers.TLSInternal || roots != nil { // the CA is in hand: probe again on every pass
+			last = nil
 			for _, host := range c.Hosts() {
-				if last = serverProbe(wait, host, roots); last != nil {
-					break
+				if last == nil {
+					last = serverProbe(wait, c.HTTPSAddress(), host, c.ProbePath(host), roots)
 				}
 			}
 			if last == nil {
@@ -408,7 +428,7 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 		return err
 	}
 	since := time.Now()
-	if err := installService(ctx); err != nil {
+	if err := restartService(ctx, in.dir); err != nil {
 		return err
 	}
 	if _, err := waitServerReady(ctx, in.dir, in.previous.Images.Server, since, serverInstallTimeout, out); err != nil {

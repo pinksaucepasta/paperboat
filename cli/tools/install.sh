@@ -15,7 +15,7 @@
 #   PB_RECIPE              recipe token (pbr_...); pairs this computer from a recipe
 #   PB_NAME                machine name
 #   PB_VERSION             install this release (like 2026.11.18.1) instead of the latest
-#   PB_SERVER              address of your own Paperboat server (https://...); without it, the one pb is built for
+#   PB_SERVER              https address of your own Paperboat server; without it, the one pb is built for
 #   PB_REPO                owner/repo that publishes the releases
 #
 # Exit codes: 0 done, 1 a step failed (the message says which and what to do), 2 bad option or input;
@@ -116,7 +116,7 @@ token_file=
 machine_name=${PB_NAME:-}
 server_flags=
 if [ -n "${PB_SERVER:-}" ]; then
-  case ${PB_SERVER#https://} in "$PB_SERVER"|''|*[!A-Za-z0-9.:-]*) usage_error "PB_SERVER must be an address like https://api.example.com" ;; esac
+  case ${PB_SERVER#https://} in "$PB_SERVER"|''|*[!][A-Za-z0-9.:-]*) usage_error "PB_SERVER must be an https address with only a host and port" ;; esac
   server_flags="--server $PB_SERVER"
 fi
 ssh_port=

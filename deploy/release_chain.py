@@ -18,7 +18,7 @@ so running the same command again resumes where it stopped (a finished phase is 
            fresh (versions chain on the live origin, so it cannot be pre-signed), activates it, marks the release Latest and publishes
            the self-host bundle. A release whose deploy or fleet check is red never gets here, so it never reaches stable.
 """
-import json, re, shlex, subprocess, sys, time
+import json, re, shlex, subprocess, sys, tempfile, time
 from pathlib import Path
 
 PHASES = ("ci", "tag", "build", "next", "deploy", "fleet", "publish")
@@ -130,7 +130,14 @@ class Chain:
         self.state.pop("deploy_exit", None)
         if self.git("rev-parse", "HEAD") != sha:  # the deploy's own code (migration_check.py, gated-deploy.py) must be the release commit's
             raise Refused(f"this checkout is not at the release commit {sha}: git checkout --detach {sha}, then run this command again")
-        images = {kind: f"ghcr.io/{self.repo.lower()}/{kind}:{v}" for kind in ("server-ee", "relay", "edge")}
+        images = {}
+        with tempfile.TemporaryDirectory() as d:  # pbh takes an image only by its content: the digests the tag's run pushed
+            for kind in ("server-ee", "relay", "edge"):
+                self.gh("run", "download", self.state["run"], "--repo", self.repo, "--name", f"paperboat-image-digest-{kind}", "--dir", d, what=f"reading the {kind} image's digest")
+                digest = (Path(d) / f"{kind}.digest").read_text().strip()
+                if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                    raise Refused(f"the run {self.state['run']} names no digest for the {kind} image")
+                images[kind] = f"ghcr.io/{self.repo.lower()}/{kind}:{v}@{digest}"
         host = self.c["server_host"]
         self.run_(["ssh", "-o", "BatchMode=yes", host, "docker logout ghcr.io"], None, 60)  # a login an interrupted run left behind
         # The server-ee image is private: the server host pulls it with this host's GitHub login for the length of the deploy.

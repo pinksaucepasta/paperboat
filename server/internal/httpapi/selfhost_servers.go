@@ -39,6 +39,11 @@ func (h *SelfhostHandlers) serverRoute(code int, run func(w http.ResponseWriter,
 			selfhostError(w, r, err)
 			return
 		}
+		if code == http.StatusNoContent {
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(code)
+			return
+		}
 		selfhostJSON(w, code, map[string]any{"data": out})
 	})
 }
@@ -131,6 +136,7 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 	mux.Handle("GET /v1/selfhost/ports", read(h.serverRoute(200, func(http.ResponseWriter, *http.Request, string, selfhost.Scope) (any, error) {
 		return edgeports.ServerPorts(true, true), nil
 	})))
+	h.registerShared(mux, read, write)
 	mux.HandleFunc("POST /v1/selfhost/join", h.Join)
 	mux.HandleFunc("POST /v1/selfhost/port-report", h.PortReport)
 }

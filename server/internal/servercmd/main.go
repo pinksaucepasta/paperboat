@@ -13,11 +13,14 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -69,6 +72,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runMaintenance(args[2:], stdout, stderr)
 	case "enroll-node":
 		return runEnrollNode(args[2:], stdout, stderr)
+	case "recovery":
+		return runRecovery(args[2:], os.Stdin, stdout)
 	case "help", "-h", "--help":
 		printUsage(stdout)
 		return nil
@@ -77,7 +82,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
-const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path]"
+const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path] | admin machine-code -parts PARTS [-config path]"
 
 // runAdminWithdrawMintKey takes a mint signing key out of service on every running server (F21-08).
 func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
@@ -113,6 +118,9 @@ func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
 }
 
 func runAdmin(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "machine-code" {
+		return runAdminMachineCode(args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "operator-setup-token" {
 		return runAdminOperatorSetupToken(args[1:], stdout, stderr)
 	}
@@ -125,6 +133,34 @@ func runAdmin(args []string, stdout, stderr io.Writer) error {
 	default:
 		return errors.New(adminUsage)
 	}
+}
+
+// runAdminMachineCode prints a code that adds a machine with these parts: pbh asks for one to add the server's own machine, before
+// there is an admin.
+func runAdminMachineCode(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("admin machine-code", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configPath := fs.String("config", "", "path to JSON config file")
+	parts := fs.String("parts", "", "the parts the machine runs, separated by commas")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
+		return err
+	}
+	store, err := db.Open(cfg.Database)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	machines := &installation.Machines{Store: store, Audit: audit.NewWriter(nil), Now: time.Now}
+	code, _, err := machines.CreateCode(context.Background(), "", strings.Split(*parts, ","))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, code)
+	return err
 }
 
 // runAdminOperatorSetupToken prints what the first operator enters on the admin panel's sign-in page.
@@ -328,7 +364,9 @@ Usage:
   paperboat-server settings
   paperboat-server admin mint-key withdraw [flags]
   paperboat-server admin operator-setup-token [-config path]
+  paperboat-server admin machine-code -parts PARTS [-config path]
   paperboat-server maintenance on|off|status [-text TEXT] [-until TIME] [-config path]
+  paperboat-server recovery save|show
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)
 }

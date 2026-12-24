@@ -9,10 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 func uninstall(ctx context.Context, args []string, out io.Writer) error {
@@ -61,28 +65,45 @@ func defaultUninstallEnv() uninstallEnv {
 		unitDir: systemUnitDir, runtimeDir: systemdRuntimeDir,
 		paths: defaultHostPaths(defaultState), binaries: defaultBinaries, binary: "/usr/local/bin/pbh",
 		teardown: func(ctx context.Context) error {
+			var err error
 			if containers.ServerInstalled(defaultState) {
-				return containers.TeardownServer(ctx, defaultState, false)
+				err = containers.TeardownServer(ctx, defaultState, false)
 			}
-			return containers.Teardown(ctx, defaultState)
+			if databaseIsOurs() {
+				err = errors.Join(err, database.Uninstall(ctx, true))
+			}
+			if !containers.ServerInstalled(defaultState) || nodeInstalled(defaultState) {
+				err = errors.Join(err, containers.Teardown(ctx, defaultState))
+			}
+			return err
 		},
 		removeLogs: containers.RemoveJournalSetup,
 		removeLocal: func() error {
-			if containers.ServerInstalled(defaultState) {
-				return removeServerLocal(defaultState)
+			if _, err := containers.LoadMachine(defaultState); containers.ServerInstalled(defaultState) || !errors.Is(err, os.ErrNotExist) {
+				return removeMainLocal(defaultState)
 			}
 			return selfhost.RemoveLocal(defaultState)
 		},
 	}
 }
 
-// removeServerLocal deletes a server installation's local data: the proxy's certificates, the settings and the state directory.
-// The database is the owner's and is never touched.
-func removeServerLocal(dir string) error {
+// databaseIsOurs reports whether the settings file has pbh run the database on this machine.
+func databaseIsOurs() bool {
+	return slices.Contains(strings.Split(strings.ReplaceAll(pbhSetting(installation.PartsHere), " ", ""), ","), string(installation.Database))
+}
+
+// removeMainLocal deletes what a main machine keeps: the proxy's certificates, the settings and the state directory.
+// A database pbh made goes too; one the owner brought is never touched.
+func removeMainLocal(dir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if err := containers.TeardownServer(ctx, dir, true); err != nil {
 		return err
+	}
+	if databaseIsOurs() {
+		if err := database.Uninstall(ctx, false); err != nil {
+			return err
+		}
 	}
 	if err := os.Remove(settingsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

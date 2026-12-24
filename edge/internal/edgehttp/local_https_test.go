@@ -33,7 +33,9 @@ func localProxy(t *testing.T, config *tls.Config) (string, <-chan netip.AddrPort
 			go func() {
 				defer conn.Close()
 				header := make([]byte, 28)
-				if _, err := io.ReadFull(conn, header); err != nil || !bytes.HasPrefix(header, []byte(proxyprotocol.Signature)) || header[13] != 0x11 {
+				if _, err := io.ReadFull(conn, header); err == io.EOF {
+					return // dialed and closed again, as the test does itself
+				} else if err != nil || !bytes.HasPrefix(header, []byte(proxyprotocol.Signature)) || header[13] != 0x11 {
 					t.Errorf("no PROXY header for TCP over IPv4: %x %v", header, err)
 					return
 				}
@@ -113,6 +115,16 @@ func TestLocalNamesGoEncryptedToTheProxyOnThisMachine(t *testing.T) {
 		t.Fatalf("another name reached the proxy from %s", got)
 	default:
 	}
+
+	// The edge itself reaches its control plane without port 443, which it opens later.
+	direct, err := local.Dial(t.Context(), "tcp", net.JoinHostPort(host, "443"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := direct.RemoteAddr().String(); got != address {
+		t.Fatalf("the edge dialed %s, the proxy is at %s", got, address)
+	}
+	direct.Close()
 
 	// An edge update closes the listener first; the open connection goes on.
 	_ = listener.Close()
