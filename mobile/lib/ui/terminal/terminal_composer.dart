@@ -131,6 +131,7 @@ class _TerminalComposerState extends State<TerminalComposer> {
     return Material(
       elevation: 3,
       color: theme.colorScheme.surface,
+      shape: Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(Space.x2, Space.x1, Space.x2, 0),
         child: Column(
@@ -200,6 +201,7 @@ class _TerminalComposerState extends State<TerminalComposer> {
                 PopupMenuButton<String>(
                   tooltip: 'Add a picture',
                   icon: const Icon(Icons.add_photo_alternate_outlined),
+                  iconColor: theme.colorScheme.onSurfaceVariant,
                   onSelected: (source) => unawaited(_attach(source)),
                   itemBuilder: (context) => const [
                     PopupMenuItem(value: 'camera', child: Text('Take a photo')),
