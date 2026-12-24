@@ -153,6 +153,7 @@ func init() {
 			"access_key.created":            "created an access key for",
 			"access_key.deleted":            "deleted an access key of",
 			"tunnel.expired":                "let the tunnel expire:",
+			"tunnel.owner_lost":             "lost the session that owns the tunnel",
 			"tunnel.domain_created":         "added a domain to",
 			"tunnel.domain_deleted":         "removed a domain from",
 			"tunnel.created":                "created the tunnel",
