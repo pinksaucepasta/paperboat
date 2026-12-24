@@ -68,7 +68,7 @@ func (c *Core) maintenanceOn(notice maintenance.Notice, wait time.Duration) {
 		wait = time.Minute
 	}
 	c.mu.Lock()
-	c.maintenance = &maintenanceState{notice, min(wait, time.Hour)}
+	c.maintenance = &maintenanceState{notice, min(wait, 5*time.Minute)}
 	ask := !c.maintenanceAsking
 	c.maintenanceAsking = true
 	c.mu.Unlock()

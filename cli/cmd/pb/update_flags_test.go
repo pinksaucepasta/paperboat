@@ -16,6 +16,12 @@ func TestUpdateTakesYesOnlyWhereItAsks(t *testing.T) {
 			t.Fatalf("pb update %v: %v", args, err)
 		}
 	}
+	if err := updateCommand().ParseFlags([]string{"--to-server-version", "--yes"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateCommand().ParseFlags([]string{"-y"}); err == nil {
+		t.Fatal("pb update accepted -y")
+	}
 	force := updateCommand().Flags().Lookup("force")
 	if force == nil || !strings.Contains(force.Usage, "with --from") || strings.Contains(force.Usage, "interruption") {
 		t.Fatalf("--force help: %+v", force)
