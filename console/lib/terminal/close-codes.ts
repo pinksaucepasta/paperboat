@@ -33,7 +33,7 @@ export const terminalCloseCodes: Readonly<Record<CloseCode, CloseOutcome>> = {
   revoked: { phase: "reconnect", message: "", silent: true },
   ended: { phase: "closed", message: "This terminal has ended." },
   expired: { phase: "reconnect", message: "", silent: true },
-  limit: { phase: "limit", message: "Too many browser terminals are open. Close one." },
+  limit: { phase: "limit", message: "The browser terminal limit is reached. Close one." },
   too_many_pending: { phase: "reconnect", message: "Too many terminals are opening at once. Retrying shortly." },
   machine_unavailable: {
     phase: "reconnect",
