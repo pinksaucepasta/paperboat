@@ -23,10 +23,11 @@ const (
 var ErrPolicyConflict = errors.New("viewer policy generation conflict")
 var ErrPolicyOwnerChanged = errors.New("viewer policy owner changed")
 
+// ViewerPolicy is the one list of who may open a tunnel in a browser: every web route of it follows this list, also one
+// added later.
 type ViewerPolicy struct {
 	ResourceKind     string   `json:"resource_kind"`
 	ResourceID       string   `json:"resource_id"`
-	RouteID          string   `json:"route_id"`
 	OwnerAccountID   string   `json:"owner_account_id"`
 	Audience         string   `json:"audience,omitempty"`
 	TeamID           string   `json:"team_id,omitempty"`
@@ -46,7 +47,6 @@ type SetViewerPolicyRequest struct {
 	ActorAccountID     string
 	ResourceKind       string
 	ResourceID         string
-	RouteID            string
 	Audience           string
 	TeamID             string
 	AllowedEmails      []string
@@ -55,28 +55,26 @@ type SetViewerPolicyRequest struct {
 }
 
 type policyTarget struct {
-	owner, mode, ownerTeam              string
-	gated                               bool
-	resourceGeneration, routeGeneration int64
-	expires                             time.Time
+	owner, mode, ownerTeam string
+	gated                  bool
 }
 
-func (s *Service) GetViewerPolicy(ctx context.Context, actor, kind, id, route string) (ViewerPolicy, error) {
-	if actor == "" || !validPolicyResource(kind, id, route) {
+func (s *Service) GetViewerPolicy(ctx context.Context, actor, kind, id string) (ViewerPolicy, error) {
+	if actor == "" || !validPolicyResource(kind, id) {
 		return ViewerPolicy{}, ErrInvalid
 	}
 	var out ViewerPolicy
 	now := s.now()
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		target, err := loadPolicyTarget(ctx, tx, kind, id, route, now)
+		target, err := loadPolicyTarget(ctx, tx, kind, id, now)
 		if err != nil {
 			return err
 		}
 		if err = requirePolicyManager(ctx, tx, actor, kind, id, target.owner); err != nil {
 			return err
 		}
-		out = ViewerPolicy{ResourceKind: kind, ResourceID: id, RouteID: route, OwnerAccountID: target.owner, NativeAccessMode: target.mode, BrowserSignInRequired: target.gated}
-		if err = readViewerPolicy(ctx, tx, &out); err != nil {
+		out = ViewerPolicy{ResourceKind: kind, ResourceID: id, OwnerAccountID: target.owner, NativeAccessMode: target.mode, BrowserSignInRequired: target.gated}
+		if err = readViewerPolicy(ctx, tx, &out, ""); err != nil {
 			return err
 		}
 		return setViewerPolicyServingState(ctx, tx, &out, now)
@@ -85,7 +83,7 @@ func (s *Service) GetViewerPolicy(ctx context.Context, actor, kind, id, route st
 }
 
 func (s *Service) SetViewerPolicy(ctx context.Context, in SetViewerPolicyRequest) (ViewerPolicy, error) {
-	if in.ActorAccountID == "" || !validPolicyResource(in.ResourceKind, in.ResourceID, in.RouteID) || in.ExpectedGeneration < 0 {
+	if in.ActorAccountID == "" || !validPolicyResource(in.ResourceKind, in.ResourceID) || in.ExpectedGeneration < 0 {
 		return ViewerPolicy{}, ErrInvalid
 	}
 	policy, err := normalizeViewerPolicy(in)
@@ -100,7 +98,7 @@ func (s *Service) SetViewerPolicy(ctx context.Context, in SetViewerPolicyRequest
 				return err
 			}
 		}
-		target, err := loadPolicyTarget(ctx, tx, in.ResourceKind, in.ResourceID, in.RouteID, now)
+		target, err := loadPolicyTarget(ctx, tx, in.ResourceKind, in.ResourceID, now)
 		if err != nil {
 			return err
 		}
@@ -117,7 +115,7 @@ func (s *Service) SetViewerPolicy(ctx context.Context, in SetViewerPolicyRequest
 		}
 		var generation int64
 		var policyOwner string
-		err = tx.QueryRow(ctx, `SELECT generation,owner_account_id FROM browser_viewer_policies WHERE resource_kind=$1 AND resource_id=$2 AND route_id=$3 FOR UPDATE`, in.ResourceKind, in.ResourceID, in.RouteID).Scan(&generation, &policyOwner)
+		err = tx.QueryRow(ctx, `SELECT generation,owner_account_id FROM browser_viewer_policies WHERE resource_kind=$1 AND resource_id=$2 FOR UPDATE`, in.ResourceKind, in.ResourceID).Scan(&generation, &policyOwner)
 		if err != nil && err != pgx.ErrNoRows {
 			return err
 		}
@@ -135,23 +133,24 @@ func (s *Service) SetViewerPolicy(ctx context.Context, in SetViewerPolicyRequest
 		}
 		generation++
 		_, err = tx.Exec(ctx, `
-INSERT INTO browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,team_id,allowed_emails,email_domain,generation,updated_by_account,created_at,updated_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)
-ON CONFLICT(resource_kind,resource_id,route_id) DO UPDATE SET
+INSERT INTO browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,team_id,allowed_emails,email_domain,generation,updated_by_account,created_at,updated_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)
+ON CONFLICT(resource_kind,resource_id) DO UPDATE SET
  owner_account_id=EXCLUDED.owner_account_id,audience=EXCLUDED.audience,team_id=EXCLUDED.team_id,
  allowed_emails=EXCLUDED.allowed_emails,email_domain=EXCLUDED.email_domain,generation=EXCLUDED.generation,
  updated_by_account=EXCLUDED.updated_by_account,updated_at=EXCLUDED.updated_at`,
-			in.ResourceKind, in.ResourceID, in.RouteID, target.owner, policy.Audience,
+			in.ResourceKind, in.ResourceID, target.owner, policy.Audience,
 			nullString(policy.TeamID), policy.AllowedEmails, nullString(policy.EmailDomain), generation, in.ActorAccountID, now)
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$4 WHERE revoked_at IS NULL AND resource_kind=$1 AND resource_id=$2 AND route_id=$3`, in.ResourceKind, in.ResourceID, in.RouteID, now)
+		// Sign-ins on every route of it.
+		_, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$3 WHERE revoked_at IS NULL AND resource_kind=$1 AND resource_id=$2`, in.ResourceKind, in.ResourceID, now)
 		if err != nil {
 			return err
 		}
-		out = ViewerPolicy{ResourceKind: in.ResourceKind, ResourceID: in.ResourceID, RouteID: in.RouteID, OwnerAccountID: target.owner, NativeAccessMode: target.mode, BrowserSignInRequired: target.gated}
-		if err = readViewerPolicy(ctx, tx, &out); err != nil {
+		out = ViewerPolicy{ResourceKind: in.ResourceKind, ResourceID: in.ResourceID, OwnerAccountID: target.owner, NativeAccessMode: target.mode, BrowserSignInRequired: target.gated}
+		if err = readViewerPolicy(ctx, tx, &out, ""); err != nil {
 			return err
 		}
 		return setViewerPolicyServingState(ctx, tx, &out, now)
@@ -159,38 +158,38 @@ ON CONFLICT(resource_kind,resource_id,route_id) DO UPDATE SET
 	return out, err
 }
 
+// setViewerPolicyServingState says how far the edges are with the tunnel's web routes: ready once every one is served.
 func setViewerPolicyServingState(ctx context.Context, tx *db.Tx, policy *ViewerPolicy, now time.Time) error {
-	var effectiveMode string
-	var effectiveGeneration int64
-	var readyAssignments, oldPublicWithinGrantLifetime int64
+	var valid, ready, fencing bool
 	err := tx.QueryRow(ctx, `
-SELECT current.effective_access_mode,current.viewer_policy_generation,
-       count(x.route_id) FILTER (WHERE x.desired='active' AND x.observed_ready),
-       -- Tunnels ride the endpoint engine (PLAN 3a): an edge's public decision lives at most 10 s, so a served route
-       -- made private or team, or that a saved list limits, is fenced for 10 s after the change.
-       count(x.route_id) FILTER (WHERE x.desired='active' AND (current.effective_access_mode IN ('private','team') OR viewer.audience<>'public')
-         AND COALESCE(viewer.updated_at,t.updated_at)+interval '10 seconds' > $4)
-FROM tunnels t
-JOIN tunnel_routes r ON r.tunnel_id=t.id
-JOIN current_tunnel_route_viewer_policy current ON current.route_id=r.id
-LEFT JOIN browser_viewer_policies viewer
-  ON viewer.resource_kind='tunnel' AND viewer.resource_id=t.id AND viewer.route_id=r.id
- AND viewer.owner_account_id=t.account_id
-LEFT JOIN endpoint_routes er ON er.tunnel_route_id=r.id
-LEFT JOIN endpoint_edge_assignments x ON x.route_id=er.id
-WHERE t.id=$1 AND r.id=$2 AND t.account_id=$3
-GROUP BY current.effective_access_mode,current.viewer_policy_generation,viewer.updated_at,t.updated_at`,
-		policy.ResourceID, policy.RouteID, policy.OwnerAccountID, now).Scan(&effectiveMode, &effectiveGeneration, &readyAssignments, &oldPublicWithinGrantLifetime)
+SELECT COALESCE(bool_and(generation>=1 AND mode IN ('public','private','team')),false),COALESCE(bool_and(ready),false),COALESCE(bool_or(fencing),false)
+FROM (
+ SELECT current.viewer_policy_generation AS generation,current.effective_access_mode AS mode,
+        EXISTS(SELECT 1 FROM endpoint_routes er JOIN endpoint_edge_assignments x ON x.route_id=er.id
+         WHERE er.tunnel_route_id=r.id AND x.desired='active' AND x.observed_ready) AS ready,
+        -- Tunnels ride the endpoint engine (PLAN 3a): an edge's public decision lives at most 10 s, so a served route
+        -- made private or team, or that a saved list limits, is fenced for 10 s after the change.
+        (current.effective_access_mode IN ('private','team') OR COALESCE(viewer.audience<>'public',false))
+         AND COALESCE(viewer.updated_at,t.updated_at)+interval '10 seconds' > $3
+         AND EXISTS(SELECT 1 FROM endpoint_routes er JOIN endpoint_edge_assignments x ON x.route_id=er.id
+          WHERE er.tunnel_route_id=r.id AND x.desired='active') AS fencing
+ FROM tunnels t
+ JOIN tunnel_routes r ON r.tunnel_id=t.id AND r.protocol='http' AND r.desired_state='active' AND r.deleted_at IS NULL
+ JOIN current_tunnel_route_viewer_policy current ON current.route_id=r.id
+ LEFT JOIN browser_viewer_policies viewer
+   ON viewer.resource_kind='tunnel' AND viewer.resource_id=t.id AND viewer.owner_account_id=t.account_id
+ WHERE t.id=$1 AND t.account_id=$2) routes`,
+		policy.ResourceID, policy.OwnerAccountID, now).Scan(&valid, &ready, &fencing)
 	if err != nil {
-		return mapMissing(err)
+		return err
 	}
-	if effectiveGeneration < 1 || (effectiveMode != "public" && effectiveMode != "private" && effectiveMode != "team") {
+	if !valid { // no web route, or one without an authority
 		return ErrNotAuthorized
 	}
 	switch {
-	case oldPublicWithinGrantLifetime > 0:
+	case fencing:
 		policy.ServingState = "fencing"
-	case readyAssignments > 0:
+	case ready:
 		policy.ServingState = "ready"
 	default:
 		policy.ServingState = "pending"
@@ -198,14 +197,14 @@ GROUP BY current.effective_access_mode,current.viewer_policy_generation,viewer.u
 	return nil
 }
 
-func validPolicyResource(kind, id, route string) bool {
-	return kind == "tunnel" && id != "" && len(id) <= 128 && route != "" && len(route) <= 128 && strings.TrimSpace(id) == id && strings.TrimSpace(route) == route
+func validPolicyResource(kind, id string) bool {
+	return kind == "tunnel" && id != "" && len(id) <= 128 && strings.TrimSpace(id) == id
 }
 
 func normalizeViewerPolicy(in SetViewerPolicyRequest) (ViewerPolicy, error) {
 	// PostgreSQL stores allowed_emails as a non-null array. Keep the canonical
 	// empty value distinct from NULL for audiences that do not use email lists.
-	p := ViewerPolicy{ResourceKind: in.ResourceKind, ResourceID: in.ResourceID, RouteID: in.RouteID, Audience: in.Audience, AllowedEmails: []string{}}
+	p := ViewerPolicy{ResourceKind: in.ResourceKind, ResourceID: in.ResourceID, Audience: in.Audience, AllowedEmails: []string{}}
 	switch in.Audience {
 	case AudienceOwner, AudiencePublic:
 		if in.TeamID != "" || len(in.AllowedEmails) != 0 || in.EmailDomain != "" {
@@ -241,20 +240,18 @@ func normalizeViewerPolicy(in SetViewerPolicyRequest) (ViewerPolicy, error) {
 	return p, nil
 }
 
-func loadPolicyTarget(ctx context.Context, tx *db.Tx, kind, id, route string, now time.Time) (policyTarget, error) {
+// loadPolicyTarget locks a running tunnel that has a web route: only those have a list of people.
+func loadPolicyTarget(ctx context.Context, tx *db.Tx, kind, id string, now time.Time) (policyTarget, error) {
 	var target policyTarget
-	var err error
-	switch kind {
-	case "tunnel":
-		err = tx.QueryRow(ctx, `SELECT t.account_id,t.access_mode,coalesce(t.owner_team_id,''),t.generation,r.generation,COALESCE(LEAST(t.expires_at,l.lease_deadline),$3::timestamptz+interval '100 years') FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id `+joinLease+` WHERE t.id=$1 AND r.id=$2 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$3) AND `+leaseServes+`$3) AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol='http' FOR UPDATE OF t,r`, id, route, now).Scan(&target.owner, &target.mode, &target.ownerTeam, &target.resourceGeneration, &target.routeGeneration, &target.expires)
-	default:
+	if kind != "tunnel" {
 		return target, ErrInvalid
 	}
+	err := tx.QueryRow(ctx, `SELECT t.account_id,t.access_mode,coalesce(t.owner_team_id,'') FROM tunnels t `+joinLease+` WHERE t.id=$1 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$2) AND `+leaseServes+`$2) AND EXISTS(SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol='http') FOR UPDATE OF t`, id, now).Scan(&target.owner, &target.mode, &target.ownerTeam)
 	if err != nil {
 		return target, mapMissing(err)
 	}
 	if target.mode == "public" {
-		if target.gated, err = navigationGated(ctx, tx, kind, id, target.owner, target.ownerTeam, route); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT workspace_navigation_gated('tunnel',$1,$2,NULLIF($3,''))`, id, target.owner, target.ownerTeam).Scan(&target.gated); err != nil {
 			return target, err
 		}
 	}
@@ -351,8 +348,10 @@ func privateGoverningTeam(ctx context.Context, tx *db.Tx, a authority) (string, 
 	return *team, nil
 }
 
-func readViewerPolicy(ctx context.Context, tx *db.Tx, out *ViewerPolicy) error {
-	err := tx.QueryRow(ctx, `SELECT audience,COALESCE(team_id,''),allowed_emails,COALESCE(email_domain,''),generation,updated_at FROM browser_viewer_policies WHERE resource_kind=$1 AND resource_id=$2 AND route_id=$3 AND owner_account_id=$4`, out.ResourceKind, out.ResourceID, out.RouteID, out.OwnerAccountID).Scan(&out.Audience, &out.TeamID, &out.AllowedEmails, &out.EmailDomain, &out.Generation, &out.UpdatedAt)
+// readViewerPolicy reads the tunnel's list. A route names the one a visitor is at: only a web route follows the list.
+func readViewerPolicy(ctx context.Context, tx *db.Tx, out *ViewerPolicy, route string) error {
+	err := tx.QueryRow(ctx, `SELECT audience,COALESCE(team_id,''),allowed_emails,COALESCE(email_domain,''),generation,updated_at FROM browser_viewer_policies WHERE resource_kind=$1 AND resource_id=$2 AND owner_account_id=$3
+ AND ($4='' OR EXISTS(SELECT 1 FROM tunnel_routes r WHERE r.id=$4 AND r.tunnel_id=$2 AND r.protocol='http'))`, out.ResourceKind, out.ResourceID, out.OwnerAccountID, route).Scan(&out.Audience, &out.TeamID, &out.AllowedEmails, &out.EmailDomain, &out.Generation, &out.UpdatedAt)
 	if err == pgx.ErrNoRows {
 		out.Configured = false
 		out.Generation = 0
@@ -371,9 +370,9 @@ func readViewerPolicy(ctx context.Context, tx *db.Tx, out *ViewerPolicy) error {
 
 func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account string) (authority, error) {
 	var p ViewerPolicy
-	p.ResourceKind, p.ResourceID, p.RouteID = a.kind, a.id, a.route
+	p.ResourceKind, p.ResourceID = a.kind, a.id
 	p.OwnerAccountID = a.owner
-	err := readViewerPolicy(ctx, tx, &p)
+	err := readViewerPolicy(ctx, tx, &p, a.route)
 	if err != nil {
 		return a, err
 	}

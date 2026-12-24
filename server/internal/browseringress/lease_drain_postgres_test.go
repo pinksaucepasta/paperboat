@@ -135,7 +135,7 @@ func TestListOnAPublicTemporaryTunnelServesPageLoadDecisionsOnlyPostgres(t *test
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_workspaces WHERE id='personal:'||$1`, f.owner)
 	})
-	f.exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,allowed_emails,generation,updated_by_account,created_at,updated_at) VALUES('tunnel',$1,'rte_'||$1||'_default',$2,'specific_emails','{guest@partner.test}',4,$2,$3,$3)`, f.lease, f.owner, f.now)
+	f.exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,allowed_emails,generation,updated_by_account,created_at,updated_at) VALUES('tunnel',$1,$2,'specific_emails','{guest@partner.test}',4,$2,$3,$3)`, f.lease, f.owner, f.now)
 	decisions, err := ingressprojection.SQLIngressSource{DB: f.store, ReadOnly: true}.Edge(f.ctx, f.node, f.epoch)
 	if err != nil {
 		t.Fatal(err)

@@ -8,7 +8,7 @@ import { Button } from "@/components/button"
 
 /**
  * The one list of who can open something in a browser besides its owner: email addresses and *@domain. Terminal
- * sharing and HTTP tunnel routes all use it. The server checks every entry again
+ * sharing and web tunnels all use it. The server checks every entry again
  * (shared/viewerallow).
  *
  * `rowAction` adds a control to each entry (terminals: watch or type). `whenEmpty` shows in place of the empty list

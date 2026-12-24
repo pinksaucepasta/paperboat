@@ -107,8 +107,8 @@ func TestViewCountsAllowedViewersOnPostgres(t *testing.T) {
 	if n, ok := count(); ok {
 		t.Fatalf("no list, %d viewers", n)
 	}
-	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,allowed_emails,updated_by_account)
- SELECT 'tunnel',tunnel_id,id,$2,'specific_emails',ARRAY['a@example.test','*@example.test'],$2 FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, tunnel, account); err != nil {
+	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,allowed_emails,updated_by_account)
+ VALUES('tunnel',$1,$2,'specific_emails',ARRAY['a@example.test','*@example.test'],$2)`, tunnel, account); err != nil {
 		t.Fatal(err)
 	}
 	if n, ok := count(); !ok || n != 2 {

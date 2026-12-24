@@ -324,19 +324,19 @@ func TestTunnelDeleteKnowsATemporaryOne(t *testing.T) {
 
 func linkAPI(mode string, policy row) *fakeAPI {
 	f := &fakeAPI{}
-	tunnel := row{"id": "tunnel_1", "name": "web", "access_mode": mode, "etag": `"e"`, "stable_endpoint": "https://web.example.test"}
+	tunnel := row{"id": "tunnel_1", "name": "web", "access_mode": mode, "etag": `"e"`, "stable_endpoint": "https://web.example.test", "protocols": []string{"http"}}
 	f.answers = map[string]func(Request) (any, error){
-		"GET /tunnels":                 func(Request) (any, error) { return row{"items": []row{tunnel}}, nil },
-		"GET /tunnels/tunnel_1/routes": always(row{"items": []row{{"id": "route_1", "name": "default", "protocol": "http"}}}),
+		"GET /tunnels": func(Request) (any, error) { return row{"items": []row{tunnel}}, nil },
 		"PATCH /tunnels/tunnel_1": func(r Request) (any, error) {
 			if r.IfMatch != `"e"` || r.IdempotencyKey == "" {
 				return nil, errors.New("no version or key")
 			}
 			tunnel["access_mode"] = r.Body.(row)["access_mode"]
+			policy = row{"configured": true, "audience": "owner", "generation": 8} // the server ends the list
 			return tunnel, nil
 		},
-		"GET /browser-access/policies/tunnel/tunnel_1/route_1": func(Request) (any, error) { return policy, nil },
-		"PUT /browser-access/policies/tunnel/tunnel_1/route_1": func(r Request) (any, error) {
+		"GET /browser-access/policies/tunnel/tunnel_1": func(Request) (any, error) { return policy, nil },
+		"PUT /browser-access/policies/tunnel/tunnel_1": func(r Request) (any, error) {
 			policy = r.Body.(row)
 			policy["configured"], policy["generation"] = true, 8
 			return policy, nil
@@ -359,12 +359,17 @@ func TestAccessSet(t *testing.T) {
 		"make private": {"public", row{}, `{"link":"https://web.example.test/","access":"private"}`,
 			[]string{`PATCH /tunnels/tunnel_1 {"access_mode":"private"}`}, ""},
 		"add a person": {"private", list(), `{"link":"web","add_people":["B@example.test"]}`,
-			[]string{`PUT /browser-access/policies/tunnel/tunnel_1/route_1 {"allowed_emails":["a@example.test","b@example.test"],"audience":"specific_emails","expected_generation":7}`}, ""},
+			[]string{`PUT /browser-access/policies/tunnel/tunnel_1 {"allowed_emails":["a@example.test","b@example.test"],"audience":"specific_emails","expected_generation":7}`}, ""},
 		"last person off a private link leaves the owner": {"private", list(), `{"link":"web","remove_people":["a@example.test"]}`,
-			[]string{`PUT /browser-access/policies/tunnel/tunnel_1/route_1 {"audience":"owner","expected_generation":7}`}, ""},
+			[]string{`PUT /browser-access/policies/tunnel/tunnel_1 {"audience":"owner","expected_generation":7}`}, ""},
 		"last person off a public link never opens it": {"public", list(), `{"link":"web","remove_people":["a@example.test"]}`, nil, "last person"},
-		"a kept list needs approval":                   {"team", list(), `{"link":"web","access":"private"}`, nil, "still has a list"},
-		"a team link has no list":                      {"team", list(), `{"link":"web","add_people":["b@example.test"]}`, nil, "no list of people"},
+		"only the person, on a private link with a list": {"private", list(), `{"link":"web","access":"private"}`,
+			[]string{`PATCH /tunnels/tunnel_1 {"access_mode":"private"}`}, ""},
+		"private with people starts a new list": {"private", list(), `{"link":"web","access":"private","add_people":["b@example.test"]}`,
+			[]string{`PATCH /tunnels/tunnel_1 {"access_mode":"private"}`, `PUT /browser-access/policies/tunnel/tunnel_1 {"allowed_emails":["b@example.test"],"audience":"specific_emails","expected_generation":8}`}, ""},
+		"public is never open for a moment on the way to a list": {"private", list(), `{"link":"web","access":"public","add_people":["b@example.test"]}`, nil, "open to anyone"},
+		"access and remove_people contradict":                    {"private", list(), `{"link":"web","access":"private","remove_people":["a@example.test"]}`, nil, "leave remove_people out"},
+		"a team link has no list":                                {"team", list(), `{"link":"web","add_people":["b@example.test"]}`, nil, "no list of people"},
 	} {
 		f := linkAPI(c.mode, c.policy)
 		_, err := run(t, f, "access_set", c.arguments)
@@ -380,27 +385,6 @@ func TestAccessSet(t *testing.T) {
 		}
 		if len(f.writes()) != len(c.writes) {
 			t.Errorf("%s: %d writes, want %d", name, len(f.writes()), len(c.writes))
-		}
-	}
-}
-
-// Each HTTP route keeps its own list, so all of them are looked at, also when the call names one route.
-func TestAccessSetChecksTheListOfEveryRoute(t *testing.T) {
-	for _, arguments := range []string{`{"link":"web","access":"private"}`, `{"link":"web","access":"private","route":"default"}`} {
-		f := linkAPI("team", row{"configured": false})
-		f.answers["GET /tunnels/tunnel_1/routes"] = func(r Request) (any, error) { // the one with the old list is on the second page
-			if r.Query.Get("cursor") == "2" {
-				return row{"items": []row{{"id": "route_2", "name": "docs", "protocol": "http"}}}, nil
-			}
-			return row{"items": []row{{"id": "route_1", "name": "default", "protocol": "http"}, {"id": "route_3", "name": "db", "protocol": "tcp"}}, "next_cursor": "2"}, nil
-		}
-		f.answers["GET /browser-access/policies/tunnel/tunnel_1/route_2"] = always(row{"configured": true, "audience": "specific_emails", "allowed_emails": []string{"old@example.test"}})
-		if _, err := run(t, f, "access_set", arguments); err == nil || !strings.Contains(err.Error(), "docs") || !strings.Contains(err.Error(), "old@example.test") || len(f.writes()) != 0 {
-			t.Errorf("%s: %v, wrote %v", arguments, err, f.writes())
-		}
-		f.answers["GET /browser-access/policies/tunnel/tunnel_1/route_2"] = always(row{"configured": false})
-		if _, err := run(t, f, "access_set", arguments); err != nil {
-			t.Errorf("%s without lists: %v", arguments, err)
 		}
 	}
 }

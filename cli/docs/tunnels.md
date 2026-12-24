@@ -100,8 +100,10 @@ pb tunnel create api --port 8080 --allow ana@example.com --allow '*@company.com'
 - On a team's tunnel (or one on a team machine), a listed person also needs the
   team's access to it. The list only narrows.
 - The list covers browser access. `pb access` from a machine stays with your own account.
-- Change the list later under **Allowed viewers** on the tunnel's page in the
-  console. Saving signs everyone out, so removed people lose access.
+- The list is the tunnel's: it holds for every hostname and path of it, also one you add later.
+- Change the list later with `pb tunnel access`, or under **People I choose** on the tunnel's page in the
+  console. Saving signs everyone out, so removed people lose access. Naming `private`, `team` or `public` ends
+  the access of everyone on it.
 - `--allow` cannot be used with `--team` or for a TCP tunnel.
 
 ## Let a script or a webhook in

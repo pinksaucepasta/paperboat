@@ -3811,6 +3811,7 @@ linux_macos_command
 list
 list_all
 list_default
+list_ended
 list_installations
 list_inventory
 list_max

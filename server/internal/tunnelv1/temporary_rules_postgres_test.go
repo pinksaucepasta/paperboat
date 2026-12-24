@@ -80,8 +80,23 @@ VALUES('grant_'||$1::text,sha256(convert_to($1::text,'UTF8')),$2,$3,'tunnel',$1,
 			t.Fatalf("%s: %d open sessions, %d audit events, %d live leases; want %d, %d, 1", what, gotSessions, gotAudits, leases, sessions, audits)
 		}
 	}
+	list := func(want string) {
+		t.Helper()
+		var got string
+		if err := f.database.SQL().QueryRow(`SELECT coalesce((SELECT audience||' '||generation FROM paperboat.browser_viewer_policies WHERE resource_id=$1),'none')`, id).Scan(&got); err != nil || got != want {
+			t.Fatalf("list of people = %q, %v; want %q", got, err, want)
+		}
+	}
 	set(AccessPrivate, "same")
 	want("the same mode", 1, 0)
+	list("none")
+	// Choosing the mode it has ends its list of people, and their sign-ins with it.
+	exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,allowed_emails,generation,updated_by_account) VALUES('tunnel',$1,$2,'specific_emails','{guest@partner.test}',4,$2)`, id, account)
+	set(AccessPrivate, "only-me")
+	want("the same mode with a list", 0, 1)
+	list("owner 5")
+	// A team tunnel keeps no list: any would shut the team out.
 	set(AccessTeam, "team")
-	want("a change", 0, 1)
+	want("a change", 0, 2)
+	list("none")
 }

@@ -84,8 +84,8 @@ ownership, readiness, authorization and recovery.
 
 ## Tunnel Browser Viewer Policies
 
-`GET|PUT /v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}` manages
-the browser audience for one exact tunnel route. Writes require the owner or
+`GET|PUT /v1/browser-access/policies/{resource_kind}/{resource_id}` manages
+who may open a tunnel in a browser: one policy that every web route of it follows, also one added later. Writes require the owner or
 authorized resource manager and `expected_generation` (use `0` for the first save), from a
 browser session with CSRF protection or a `pb` sign-in with the
 `tunnels:write` scope (reads: `tunnels:read`). API tokens are refused.
@@ -97,12 +97,12 @@ Team viewers must be current direct members of the selected team. Email and doma
 need a verified current WorkOS email. The policy grants browser viewing only: private
 access from a machine (`pb access`) stays with the account that owns the resource.
 
-A private HTTP tunnel route takes `owner`, `specific_emails` or
+A private HTTP tunnel takes `owner`, `specific_emails` or
 `email_domain`; `public` and `team` are refused with `409 native_access_widening_denied`.
 When a team owns it, or owns its machine, a listed viewer must also have that team's access
 to it, so the list only narrows. A team resource takes only `owner`. A machine service opened by its address has no viewer policy.
 
-A public HTTP tunnel route with a saved list is open to its owner and the people on the list only, on
+A public HTTP tunnel with a saved list is open to its owner and the people on the list only, on
 every plan: every request, a page or not, needs one of them signed in, or an access key. A request with neither gets `401`
 (a browser page load starts the sign-in); only a CORS preflight passes, and its answer has no body. On the Free plan, on
 Paperboat's edges, this holds without a list as well (its owner only), and `public` is refused with
@@ -128,10 +128,10 @@ still running end and new ones are refused. A temporary tunnel made permanent ke
 `pb tunnel --allow` and `pb tunnel create --allow` create the resource private and then save
 this policy, so it is open to nobody but its owner until the list is in place.
 
-Changes revoke existing browser sessions. The saved tunnel policy reports
+Changes revoke existing browser sessions on every route. Setting `access_mode` on the tunnel (`PATCH`), even to the
+mode it has, ends the policy: `private` leaves its owner, `team` its team, `public` anyone. The saved tunnel policy reports
 `serving_state`: `fencing` while an old public edge grant can still be used, `pending`
-while the replacement edge assignment awaits readiness, and `ready` once the exact
-mode and policy generation are serving. `PUT` returns `202` with `Retry-After: 1` while
+while a web route awaits a ready edge assignment, and `ready` once every web route is served. `PUT` returns `202` with `Retry-After: 1` while
 serving is not ready; clients should reload the policy until it reports `ready`.
 Unsupported edge transitions return `409 edge_policy_transition_required` without saving.
 Other stale-generation or owner changes also return `409` and require reloading the policy.
@@ -156,7 +156,7 @@ the machine's request is answered as it was; `409 machine_offline` and `503 mach
 mean nothing answered. A repeat with the same `Idempotency-Key` answers the same tunnel.
 
 `PATCH /v1/tunnels/{tunnel_id}` with `access_mode` changes who can open a running temporary tunnel. Its
-address stays; browser sessions of the old mode end, access keys keep working, and open connections
+address stays; the list of people and every browser session end, access keys keep working, and open connections
 close. Only the tunnel's own account may open it to more people (`403 tunnel_owner_required`);
 someone who manages it may make it private.
 

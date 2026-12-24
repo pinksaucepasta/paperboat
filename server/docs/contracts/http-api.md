@@ -610,7 +610,7 @@ replacement, route replacement and admission expiry withdraw eligibility even
 if older control-route observations still exist. Error codes distinguish invalid
 requests, stale bindings and retryable runtime-carrier unavailability.
 
-Tunnel viewer authority uses a dedicated access revision when no route-specific browser policy exists. Route, name, and lifetime edits advance the resource revision without revoking unchanged access. Native access-mode changes advance the access revision, including changes back to a previous mode. Edge assignments only include routes present in their exact immutable configuration snapshot.
+Tunnel viewer authority uses a dedicated access revision when the tunnel has no saved browser policy. Route, name, and lifetime edits advance the resource revision without revoking unchanged access. Native access-mode changes advance the access revision, including changes back to a previous mode. Edge assignments only include routes present in their exact immutable configuration snapshot.
 
 Canonical edge publication reports `prepared` after exact carrier, origin and local TLS readiness. This grants only the exact staged assignment's ingress authority and does not mark health or operations ready. The edge then publishes its local matcher and confirms `ready`; only that observation promotes the assignment and completes readiness. Failed confirmation retains the published prepared assignment and retries the same tuple. Route removal with remaining routes waits for their usable publication, not only host configuration activation.
 
@@ -719,7 +719,7 @@ grace expires: its allocation and edge are released, renewal is refused, and it 
 available in history or via its explicit state filter. A still-owned lease awaiting
 allocation or reconnect remains active. Tunnel state
 filters use desired state `active`, `paused`, `deleted`. Temporary tunnel reads include `lease.route_id`
-when a current ready carrier route is available for its viewer access policy.
+when a current ready carrier route is available.
 GitHub repositories and config repository candidates use `items,next_cursor`, with default
 limit 50 and maximum 100. Candidates filter private repositories at the provider before
 paging; their opaque cursor binds account, limit, and private visibility. Provider access is

@@ -150,7 +150,7 @@ func TestTakingAccessAwayWakesTheEdgesHeldTunnelChangesPostgres(t *testing.T) {
 	}
 
 	for _, l := range []testutil.LeasedTunnel{temporary, lasting} {
-		f.exec(t, `INSERT INTO browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,allowed_emails,generation,updated_by_account) VALUES('tunnel',$1,$2,$3,'specific_emails','{guest@partner.test}',1,$3)`, l.ID, l.Route(), f.account)
+		f.exec(t, `INSERT INTO browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,allowed_emails,generation,updated_by_account) VALUES('tunnel',$1,$2,'specific_emails','{guest@partner.test}',1,$2)`, l.ID, f.account)
 		wakes("a changed viewer policy of "+l.ID, `UPDATE browser_viewer_policies SET allowed_emails='{}',audience='public',generation=generation+1 WHERE resource_kind='tunnel' AND resource_id=$1`, l.ID, l.Route())
 		f.exec(t, `INSERT INTO access_keys(id,token_hash,resource_kind,resource_id,name,created_by,created_at) VALUES($1,sha256(convert_to($1,'UTF8')),'tunnel',$2,'hook',$3,now())`, "key_"+l.ID, l.ID, f.account)
 		wakes("a deleted access key of "+l.ID, `DELETE FROM access_keys WHERE id=$1`, "key_"+l.ID, l.Route())

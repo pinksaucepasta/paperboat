@@ -19,7 +19,7 @@ func TestOpenAPIFreezesBrowserViewerPolicy(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("openapi json is invalid: %v", err)
 	}
-	const path = "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"
+	const path = "/v1/browser-access/policies/{resource_kind}/{resource_id}"
 	item := doc.Paths[path]
 	if item == nil {
 		t.Fatalf("missing %s", path)

@@ -46,7 +46,6 @@ import { ShareWithTeam } from "@/components/tunnels/share-with-team"
 import { TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
 import { endedAt, TunnelDot, tunnelWords, tunnelState } from "@/components/tunnels/tunnel-status"
-import { TunnelViewers } from "@/components/tunnels/viewer-access"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DangerRow, DangerZone, Section, SectionHeading } from "@/components/section"
@@ -203,7 +202,6 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
               {!temporary && <TunnelHostnames tunnel={tunnel} />}
               <Section title="Who can open it">
                 <AccessValue link={tunnel} />
-                <TunnelViewers tunnel={tunnel} />
               </Section>
             </>
           )}

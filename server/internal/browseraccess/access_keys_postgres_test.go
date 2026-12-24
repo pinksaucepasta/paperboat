@@ -89,7 +89,7 @@ func TestAccessKeysPostgres(t *testing.T) {
 	if _, err = f.useKey(key.Secret, host, "tunnel", id, route); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("a link open to anyone took a key: %v", err)
 	}
-	if _, err = f.set("tunnel", id, route, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
+	if _, err = f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
 		t.Fatal(err)
 	}
 	if grant, err = f.useKey(key.Secret, host, "tunnel", id, route); err != nil || !grant.NavigationGated || grant.AccessMode != "private" {

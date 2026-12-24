@@ -29,7 +29,7 @@ func TestLivePublicTemporaryTunnelTakesChangesAndClearsAListPostgres(t *testing.
 		}
 
 		// Set: one address and a domain.
-		policy, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "guest@partner.test")
+		policy, err := f.set("tunnel", id, AudienceSpecificEmails, 0, "guest@partner.test")
 		if err != nil {
 			t.Fatalf("%s: list on a live public tunnel = %v", plan.name, err)
 		}
@@ -47,7 +47,7 @@ func TestLivePublicTemporaryTunnelTakesChangesAndClearsAListPostgres(t *testing.
 		}
 
 		// Change: to a domain; the earlier viewer's session ends.
-		if _, err = f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 1, "*@company.test"); err != nil {
+		if _, err = f.set("tunnel", id, AudienceSpecificEmails, 1, "*@company.test"); err != nil {
 			t.Fatalf("%s: change list = %v", plan.name, err)
 		}
 		if _, err = f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: leasedRoute(id)}); !errors.Is(err, ErrNotAuthorized) {
@@ -57,12 +57,12 @@ func TestLivePublicTemporaryTunnelTakesChangesAndClearsAListPostgres(t *testing.
 
 		// Clear: back to everyone; no sign-in again. On Free (P4) "everyone" is refused: browser visitors must sign in.
 		if plan.name == "free" {
-			if _, err = f.set("tunnel", id, leasedRoute(id), AudiencePublic, 2); !errors.Is(err, ErrPlanBrowserPublic) {
+			if _, err = f.set("tunnel", id, AudiencePublic, 2); !errors.Is(err, ErrPlanBrowserPublic) {
 				t.Fatalf("free: clear list = %v, want ErrPlanBrowserPublic", err)
 			}
 			continue
 		}
-		if _, err = f.set("tunnel", id, leasedRoute(id), AudiencePublic, 2); err != nil {
+		if _, err = f.set("tunnel", id, AudiencePublic, 2); err != nil {
 			t.Fatalf("%s: clear list = %v", plan.name, err)
 		}
 		f.takesNoSignIn(host, ErrNotAuthorized)

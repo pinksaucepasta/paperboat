@@ -147,7 +147,7 @@ func TestOwnerIPRulesFollowTheirResource(t *testing.T) {
 	if len(got) != 3 || len(got["a.example.test"].Allow) != 1 || len(got["b.example.test"].Allow) != 1 || len(got["p.example.test"].Deny) != 1 || got["p.example.test"].Deny[0] != "203.0.113.0/24" {
 		t.Fatalf("rules = %+v", rules)
 	} // A list on a paid public link marks its own route only, and never as the Free plan's gate.
-	exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,allowed_emails,generation,updated_by_account,created_at,updated_at) VALUES('tunnel',$1,$2,$3,'specific_emails','{guest@partner.test}',1,$3,$4,$4)`, other, routeX, payer, now)
+	exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,allowed_emails,generation,updated_by_account,created_at,updated_at) VALUES('tunnel',$1,$2,'specific_emails','{guest@partner.test}',1,$2,$3,$3)`, other, payer, now)
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, other)
 	})

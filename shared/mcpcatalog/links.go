@@ -122,7 +122,7 @@ func linkTools() []Tool {
 				return "Delete the access key " + strconv.Quote(in.Key) + " of " + names.link(in.linkInput) + ". Scripts and webhooks that use it stop working."
 			}, deleteAccessKey),
 		New(Tool{Name: "access_set", Title: "Change who can open a link", Toolset: "access", Kind: Change, Idempotent: true, OpenWorld: true, Scope: tunnelScope,
-			Description: "Change who can open a tunnel. Private is only the person and the people on the list. Letting more people in needs the person's approval."},
+			Description: "Change who can open a tunnel. Setting access ends the access of everyone on its list: private is then only the person and add_people. Letting more people in needs the person's approval."},
 			map[string][]string{"access": accessModes},
 			func(in accessInput, names Names) string {
 				var changes []string

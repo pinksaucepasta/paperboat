@@ -362,7 +362,10 @@ func changeLink(command *cobra.Command, link shareLink) (shareLink, error) {
 		return link, nil
 	}
 	if form.tunnel {
-		patch := api.TunnelPatchInput{Name: &form.options.name, AccessMode: &form.options.access}
+		patch := api.TunnelPatchInput{Name: &form.options.name}
+		if form.options.access != before.access { // naming it ends the list of people
+			patch.AccessMode = &form.options.access
+		}
 		err := homeLoading(command, "Change "+link.name, "Saving", func(ctx context.Context) error {
 			err := patchLink(ctx, command, &link, patch)
 			if err == nil {

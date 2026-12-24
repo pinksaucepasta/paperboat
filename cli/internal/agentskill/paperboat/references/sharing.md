@@ -51,8 +51,9 @@ pb tunnel access web team
 pb tunnel access web public
 ```
 
-`public` means anyone who has the link. Say that in the question. Without a new choice these commands only show who can
-open it, which is always fine: `pb tunnel access web --json`.
+`public` means anyone who has the link. Say that in the question. `private`, `team` and `public` each end the access of
+everyone on the tunnel's list of people; to add one person and keep the others, use `--allow` alone.
+Without a new choice these commands only show who can open it, which is always fine: `pb tunnel access web --json`.
 
 ## Services
 

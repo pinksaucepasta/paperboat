@@ -296,6 +296,7 @@ export async function pauseTunnelById(id: string) {
 export const pauseTunnel = (tunnel: Tunnel) => change(`${tunnelPath(tunnel.id)}/pause`, "POST", { etag: tunnel.etag })
 export const resumeTunnel = (tunnel: Tunnel) => change(`${tunnelPath(tunnel.id)}/resume`, "POST", { etag: tunnel.etag })
 export const deleteTunnel = (tunnel: Tunnel) => change(tunnelPath(tunnel.id), "DELETE", { etag: tunnel.etag })
+/** Naming `access_mode`, even the one it has, ends the access of everyone on its list of people. */
 export const patchTunnel = (
   tunnel: Tunnel,
   patch: { name?: string; access_mode?: Tunnel["access_mode"]; subdomain?: string; expires_at?: null },
@@ -482,30 +483,28 @@ export const createAccessKey = (id: string, name: string) =>
 export const deleteAccessKey = (id: string, key: string) =>
   api(`${accessKeysPath(id)}/${encodeURIComponent(key)}`, { method: "DELETE" })
 
-export type ViewerPolicy = Data<"/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}">
-/** One route of a tunnel: a viewer policy is kept per route. */
-export type ViewerTarget = { id: string; routeId: string }
+/** Who may open a tunnel in a browser: one list, for every hostname and path of it. */
+export type ViewerPolicy = Data<"/v1/browser-access/policies/{resource_kind}/{resource_id}">
 
-const viewerPolicyPath = ({ id, routeId }: ViewerTarget) =>
-  `browser-access/policies/tunnel/${encodeURIComponent(id)}/${encodeURIComponent(routeId)}`
+const viewerPolicyPath = (id: string) => `browser-access/policies/tunnel/${encodeURIComponent(id)}`
 
 // Keyed under the resource, so a change to the tunnel (such as its access mode) reads the policy again.
-export const viewerPolicyQuery = (target: ViewerTarget) =>
+export const viewerPolicyQuery = (id: string) =>
   queryOptions({
-    queryKey: ["tunnel", target.id, "viewers", target.routeId] as const,
-    queryFn: ({ signal }) => api<ViewerPolicy>(viewerPolicyPath(target), { signal }),
+    queryKey: ["tunnel", id, "viewers"] as const,
+    queryFn: ({ signal }) => api<ViewerPolicy>(viewerPolicyPath(id), { signal }),
   })
 
-/** Replaces the route's whole policy; a stale `expected_generation` is refused as `viewer_policy_conflict`. */
+/** Replaces the tunnel's whole list; a stale `expected_generation` is refused as `viewer_policy_conflict`. */
 export const saveViewerPolicy = (
-  target: ViewerTarget,
+  id: string,
   mutation: {
-    audience: "owner" | "specific_emails" | "public"
+    audience: "owner" | "specific_emails"
     allowed_emails?: string[]
     expected_generation: number
   },
 ) =>
-  api<ViewerPolicy>(viewerPolicyPath(target), {
+  api<ViewerPolicy>(viewerPolicyPath(id), {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(mutation),

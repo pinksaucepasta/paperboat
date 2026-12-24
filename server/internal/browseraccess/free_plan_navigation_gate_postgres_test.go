@@ -78,7 +78,7 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 	}
 	svc.now = func() time.Time { return now }
 	set := func(f fixture, audience string, generation int64, emails ...string) (ViewerPolicy, error) {
-		return svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: f.owner, ResourceKind: "tunnel", ResourceID: f.tunnel, RouteID: f.route, Audience: audience, AllowedEmails: emails, ExpectedGeneration: generation})
+		return svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: f.owner, ResourceKind: "tunnel", ResourceID: f.tunnel, Audience: audience, AllowedEmails: emails, ExpectedGeneration: generation})
 	}
 	effective := func(f fixture) string {
 		t.Helper()
@@ -106,7 +106,7 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 	if g, mode := gated(free); !g || mode != "private" {
 		t.Fatalf("free public route: gated=%v mode=%q, want a private browser grant", g, mode)
 	}
-	if p, e := svc.GetViewerPolicy(ctx, free.owner, "tunnel", free.tunnel, free.route); e != nil || !p.BrowserSignInRequired {
+	if p, e := svc.GetViewerPolicy(ctx, free.owner, "tunnel", free.tunnel); e != nil || !p.BrowserSignInRequired {
 		t.Fatalf("free policy read: %+v %v", p, e)
 	}
 	if _, e := set(free, AudiencePublic, 0); !errors.Is(e, ErrPlanBrowserPublic) {
@@ -230,7 +230,7 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 	// A "public" policy written before the gate is not rewritten: on Free it signs in as the owner only (no browser
 	// grant for anyone else), and once the gate lifts (Pro, the grant, a self-hosted edge) the route is public again.
 	stale := mk("stale", false)
-	exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,allowed_emails,generation,updated_by_account,created_at,updated_at) VALUES('tunnel',$1,$2,$3,'public','{}',4,$3,$4,$4)`, stale.tunnel, stale.route, stale.owner, now)
+	exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,allowed_emails,generation,updated_by_account,created_at,updated_at) VALUES('tunnel',$1,$2,'public','{}',4,$2,$3,$3)`, stale.tunnel, stale.owner, now)
 	if g, mode := gated(stale); !g || mode != "private" || effective(stale) != "public" {
 		t.Fatalf("free stale public policy: gated=%v mode=%q edge=%q", g, mode, effective(stale))
 	}
@@ -257,14 +257,14 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 func TestFreeOwnerPolicySurvivesUpgradePostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	id, host := f.leased("upgrade", "public", "")
-	if _, err := f.set("tunnel", id, leasedRoute(id), AudienceOwner, 0); err != nil {
+	if _, err := f.set("tunnel", id, AudienceOwner, 0); err != nil {
 		t.Fatalf("free public tunnel owner-only = %v", err)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.other: false})
 	f.pro()
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.other: false})
 	// and the owner can open it to everyone again
-	if _, err := f.set("tunnel", id, leasedRoute(id), AudiencePublic, 1); err != nil {
+	if _, err := f.set("tunnel", id, AudiencePublic, 1); err != nil {
 		t.Fatalf("upgraded tunnel back to public = %v", err)
 	}
 }

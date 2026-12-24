@@ -418,7 +418,7 @@ func tunnelCreateCommand() *cobra.Command {
 				return api.ErrUnsafeTunnelResponse
 			}
 			if len(allowed) > 0 {
-				if err := saveViewerAllowList(ctx, client, out.Tunnel.ID, routes.Items[0].ID, allowed); err != nil {
+				if err := saveViewerAllowList(ctx, client, out.Tunnel.ID, allowed); err != nil {
 					return &TunnelCreateChangedError{TunnelID: out.Tunnel.ID, Stage: tunnelViewerAllowStage, Outcome: "failed", RecoveryCommand: "pb tunnel show " + out.Tunnel.ID, Cause: err}
 				}
 			}

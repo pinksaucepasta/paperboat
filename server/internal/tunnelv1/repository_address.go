@@ -415,7 +415,7 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 //
 // AttachedTeams is the teams the owner attached each tunnel to. Targets is each tunnel's first route's origin, with
 // what all its routes are.
-// AllowedViewers is how many people the lists of each tunnel that has one let in.
+// AllowedViewers is how many people the list of each tunnel that has one lets in.
 //
 // EntryRegions is the region of each tunnel with public TCP or UDP ports.
 //
@@ -457,10 +457,9 @@ SELECT DISTINCT r.tunnel_id,'protocol',CASE r.protocol WHEN 'private_tcp' THEN '
 FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
 WHERE t.account_id=ANY($1::text[]) AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
 UNION ALL
-SELECT p.resource_id,'viewers','','',NULL::timestamptz,sum(CASE p.audience WHEN 'owner' THEN 0 WHEN 'specific_emails' THEN cardinality(p.allowed_emails) ELSE 1 END)::int
+SELECT p.resource_id,'viewers','','',NULL::timestamptz,CASE p.audience WHEN 'owner' THEN 0 WHEN 'specific_emails' THEN cardinality(p.allowed_emails) ELSE 1 END
 FROM paperboat.browser_viewer_policies p JOIN paperboat.tunnels t ON t.id=p.resource_id AND t.account_id=ANY($1::text[])
-JOIN paperboat.tunnel_routes r ON r.id=p.route_id AND r.deleted_at IS NULL
-WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<>'public' GROUP BY p.resource_id
+WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<>'public'
 UNION ALL
 SELECT l.tunnel_id,'lease','',jsonb_build_object('owner_session_id',l.owner_session_id,'owner_session_kind',l.owner_session_kind,'deadline',l.lease_deadline,
   'last_renewed_at',l.last_renewed_at,'end_reason',l.end_reason,'host_header',r.host_override,

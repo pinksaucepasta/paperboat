@@ -50,9 +50,9 @@ func (f *privatePolicyFixture) edgeMode(route string) (mode string) {
 	return mode
 }
 
-func (f *privatePolicyFixture) unconfigured(kind, id, route, native string) {
+func (f *privatePolicyFixture) unconfigured(kind, id, native string) {
 	f.t.Helper()
-	policy, err := f.svc.GetViewerPolicy(f.ctx, f.owner, kind, id, route)
+	policy, err := f.svc.GetViewerPolicy(f.ctx, f.owner, kind, id)
 	if err != nil || policy.Configured || policy.Generation != 0 || policy.Audience != "" || len(policy.AllowedEmails) != 0 || policy.NativeAccessMode != native {
 		f.t.Fatalf("%s %s without a saved policy = %#v, %v", native, kind, policy, err)
 	}
@@ -99,8 +99,8 @@ func TestNoChangeSavedViewerPoliciesReadBackIdenticallyPostgres(t *testing.T) {
 			if emails == nil {
 				emails = []string{}
 			}
-			g.exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,team_id,allowed_emails,email_domain,generation,updated_by_account,created_at,updated_at) VALUES('tunnel',$1,$2,$3,$4,NULLIF($5,''),$6,NULLIF($7,''),7,$3,$8,$8)`, id, route, g.owner, row.audience, row.team, emails, row.domain, saved)
-			policy, err := g.svc.GetViewerPolicy(g.ctx, g.owner, "tunnel", id, route)
+			g.exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,team_id,allowed_emails,email_domain,generation,updated_by_account,created_at,updated_at) VALUES('tunnel',$1,$2,$3,NULLIF($4,''),$5,NULLIF($6,''),7,$2,$7,$7)`, id, g.owner, row.audience, row.team, emails, row.domain, saved)
+			policy, err := g.svc.GetViewerPolicy(g.ctx, g.owner, "tunnel", id)
 			if err != nil || !policy.Configured || policy.Audience != row.audience || policy.TeamID != row.team || policy.EmailDomain != row.domain ||
 				!slices.Equal(policy.AllowedEmails, emails) || policy.Generation != 7 || !policy.UpdatedAt.Equal(saved) || policy.OwnerAccountID != g.owner || policy.NativeAccessMode != "public" {
 				t.Fatalf("saved policy read back = %#v, %v", policy, err)
@@ -128,8 +128,8 @@ func TestNoChangeAccessModesWithoutAnAllowListPostgres(t *testing.T) {
 	for _, mode := range []string{"public", "private", "team"} {
 		leasedID, leasedHost := f.leased("nolist"+mode, mode, "")
 		tunnelID, route, tunnelHost := f.tunnel("nolist"+mode, mode)
-		f.unconfigured("tunnel", leasedID, leasedRoute(leasedID), mode)
-		f.unconfigured("tunnel", tunnelID, route, mode)
+		f.unconfigured("tunnel", leasedID, mode)
+		f.unconfigured("tunnel", tunnelID, mode)
 		if got := f.edgeMode(route); got != mode {
 			t.Fatalf("edge mode of a %s tunnel without a policy = %q", mode, got)
 		}
@@ -155,7 +155,7 @@ func TestNoChangeAccessModesWithoutAnAllowListPostgres(t *testing.T) {
 	// A Team's own private temporary tunnel still follows the Team's grants.
 	owned, ownedHost := f.leased("nolistowned", "private", team)
 	f.bind(team, "tunnel", owned, f.domain)
-	f.unconfigured("tunnel", owned, leasedRoute(owned), "private")
+	f.unconfigured("tunnel", owned, "private")
 	f.admits(ownedHost, teamUse)
 }
 
@@ -170,8 +170,8 @@ func TestNoChangePaidPublicPublicationsPostgres(t *testing.T) {
 	for _, plan := range []struct{ name, team string }{{"pro", ""}, {"team", team}} {
 		leasedID, _ := f.leased("pub"+plan.name, "public", plan.team)
 		tunnelID, route, _ := f.tunnelOwned("pub"+plan.name, "public", plan.team)
-		f.unconfigured("tunnel", leasedID, leasedRoute(leasedID), "public")
-		f.unconfigured("tunnel", tunnelID, route, "public")
+		f.unconfigured("tunnel", leasedID, "public")
+		f.unconfigured("tunnel", tunnelID, "public")
 		var leasedMode string
 		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT access_mode FROM paperboat.tunnels WHERE id=$1`, leasedID).Scan(&leasedMode); err != nil || leasedMode != "public" {
 			t.Fatalf("%s public temporary tunnel = %q, %v", plan.name, leasedMode, err)
@@ -179,7 +179,7 @@ func TestNoChangePaidPublicPublicationsPostgres(t *testing.T) {
 		if got := f.edgeMode(route); got != "public" {
 			t.Fatalf("%s public tunnel edge mode = %q", plan.name, got)
 		}
-		if _, err := f.set("tunnel", leasedID, leasedRoute(leasedID), AudienceOwner, 0); err != nil {
+		if _, err := f.set("tunnel", leasedID, AudienceOwner, 0); err != nil {
 			t.Fatalf("%s public temporary tunnel limited to its owner = %v", plan.name, err)
 		}
 		for generation, step := range []struct {
@@ -190,7 +190,7 @@ func TestNoChangePaidPublicPublicationsPostgres(t *testing.T) {
 			{audience: AudienceSpecificEmails, emails: []string{"guest@partner.test"}},
 			{audience: AudiencePublic},
 		} {
-			if _, err := f.set("tunnel", tunnelID, route, step.audience, int64(generation), step.emails...); err != nil {
+			if _, err := f.set("tunnel", tunnelID, step.audience, int64(generation), step.emails...); err != nil {
 				t.Fatalf("%s public tunnel set to %s = %v", plan.name, step.audience, err)
 			}
 			if got := f.edgeMode(route); got != "public" { // the audience gates page loads only
@@ -207,12 +207,12 @@ func TestNoChangePrivateIsNeverWidenedPostgres(t *testing.T) {
 	for _, mode := range []string{"private", "team"} {
 		leasedID, leasedHost := f.leased("widen"+mode, mode, "")
 		tunnelID, route, tunnelHost := f.tunnel("widen"+mode, mode)
-		for _, target := range []struct{ kind, id, route, host string }{{"tunnel", leasedID, leasedRoute(leasedID), leasedHost}, {"tunnel", tunnelID, route, tunnelHost}} {
+		for _, target := range []struct{ kind, id, host string }{{"tunnel", leasedID, leasedHost}, {"tunnel", tunnelID, tunnelHost}} {
 			f.bind(team, target.kind, target.id)
-			if _, err := f.set(target.kind, target.id, target.route, AudiencePublic, 0); !errors.Is(err, ErrPolicyWidening) {
+			if _, err := f.set(target.kind, target.id, AudiencePublic, 0); !errors.Is(err, ErrPolicyWidening) {
 				t.Fatalf("%s %s made public = %v, want ErrPolicyWidening", mode, target.kind, err)
 			}
-			if _, err := f.svc.SetViewerPolicy(f.ctx, SetViewerPolicyRequest{ActorAccountID: f.owner, ResourceKind: target.kind, ResourceID: target.id, RouteID: target.route, Audience: AudienceTeam, TeamID: team}); !errors.Is(err, ErrPolicyWidening) {
+			if _, err := f.svc.SetViewerPolicy(f.ctx, SetViewerPolicyRequest{ActorAccountID: f.owner, ResourceKind: target.kind, ResourceID: target.id, Audience: AudienceTeam, TeamID: team}); !errors.Is(err, ErrPolicyWidening) {
 				t.Fatalf("%s %s opened to a team = %v, want ErrPolicyWidening", mode, target.kind, err)
 			}
 			if f.policies(target.id) != 0 {

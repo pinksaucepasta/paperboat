@@ -687,7 +687,6 @@ type BrowserTerminalTicket struct {
 type BrowserViewerPolicy struct {
 	ResourceKind     string
 	ResourceID       string
-	RouteID          string
 	OwnerAccountID   string
 	Audience         string
 	TeamID           sql.NullString

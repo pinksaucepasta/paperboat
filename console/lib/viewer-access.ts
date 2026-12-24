@@ -1,5 +1,5 @@
 /*
- * Who can open a terminal, an HTTP tunnel route in a browser: the owner, plus an allow list of email
+ * Who can open a terminal or a web tunnel in a browser: the owner, plus an allow list of email
  * addresses and "*@domain" entries (the server's viewer policy). The server checks every entry again.
  */
 
@@ -20,7 +20,6 @@ export type ViewerPolicyView = {
   audience?: "owner" | "team" | "specific_emails" | "email_domain" | "public"
   allowed_emails?: string[] | null
   email_domain?: string
-  native_access_mode: "public" | "private" | "team"
 }
 
 // One "@", no spaces or list separators, and "*" only as the whole name before it. A domain has a dot. The one
@@ -52,7 +51,3 @@ export const viewerMutation = (list: string[]) =>
   list.length
     ? { audience: "specific_emails" as const, allowed_emails: list }
     : { audience: "owner" as const }
-
-/** A public tunnel route that a saved policy still limits to some people. */
-export const isLimitedPublicRoute = (policy: ViewerPolicyView) =>
-  policy.native_access_mode === "public" && policy.configured && policy.audience !== "public"

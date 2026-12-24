@@ -1,14 +1,7 @@
 "use client"
 
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
-import {
-  hostOf,
-  patchTunnel,
-  routesQuery,
-  saveViewerPolicy,
-  viewerPolicyQuery,
-  type Tunnel,
-} from "@/lib/tunnels"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { hostOf, patchTunnel, type Tunnel } from "@/lib/tunnels"
 import { errorToast } from "@/components/error-reference"
 import {
   AudienceChoice,
@@ -21,6 +14,7 @@ import {
   type Audience,
 } from "@/components/tunnels/free-browser-gate"
 import { AudienceRow } from "@/components/tunnels/link-page"
+import { ViewerAccess } from "@/components/tunnels/viewer-access"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,17 +27,6 @@ import {
 } from "@/components/alert-dialog"
 import { useShellState } from "@/lib/use-shell-state"
 
-/** The people one list lets in, set for every web route of the link: nobody but its owner, or everybody. */
-async function setLists(queryClient: QueryClient, link: Tunnel, audience: "owner" | "public") {
-  const routes = (await queryClient.fetchQuery(routesQuery(link.id))).filter((route) => route.protocol === "http")
-  for (const { id: routeId } of routes) {
-    const target = { id: link.id, routeId }
-    const policy = await queryClient.fetchQuery({ ...viewerPolicyQuery(target), staleTime: 0 })
-    if (policy.configured && policy.audience !== audience)
-      await saveViewerPolicy(target, { audience, expected_generation: policy.generation })
-  }
-}
-
 /** What changing to it would do, where that deserves a yes: letting more in, or dropping the people listed. */
 function warning(to: Audience, link: Tunnel): { title: string; text: string; action: string } | undefined {
   const { name } = link
@@ -54,15 +37,15 @@ function warning(to: Audience, link: Tunnel): { title: string; text: string; act
       text: `Anyone with ${host} can reach it without signing in. Only the app’s own login protects it.`,
       action: "Open to anyone",
     }
-  if (to === "me" && link.allowed_viewers)
+  if ((to === "me" || to === "team") && link.allowed_viewers)
     return {
-      title: "Only you?",
+      title: to === "me" ? "Only you?" : "Only your team?",
       text: `The people you added to ${name} lose access, and the list is emptied.`,
-      action: "Only me",
+      action: audiences[to].label,
     }
 }
 
-/** Who can open a running tunnel, changed in place. */
+/** Who can open a running tunnel, changed in place; the one list of people shows only while it is people who can. */
 export function AccessValue({ link }: { link: Tunnel }) {
   const queryClient = useQueryClient()
   const workspaceGated = useBrowserGated()
@@ -74,17 +57,10 @@ export function AccessValue({ link }: { link: Tunnel }) {
   const current = linkAudience(link)
   const audience = current === "me" && inviting ? "people" : current
   const save = useMutation({
-    mutationFn: async (to: Audience) => {
-      const access_mode = modeFor[to]
-      // Closing starts with the list and opening ends with it: cut off halfway, the link lets in too few, never too many.
-      if (to === "me") await setLists(queryClient, link, "owner")
-      if (access_mode !== link.access_mode)
-        await patchTunnel(link, { access_mode })
-      if (to === "anyone") await setLists(queryClient, link, "public")
-    },
+    // One change on the server: it sets who can open the link and ends the access of the people listed before.
+    mutationFn: (to: Audience) => patchTunnel(link, { access_mode: modeFor[to] }),
     // The list of people opens only once the link is closed to others: until then it says who can really open it.
     onSuccess: (_, to) => setInviting(to === "people"),
-    // Also after an error: the mode may have changed before the list was refused.
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ["tunnel", link.id] })
       await queryClient.invalidateQueries({ queryKey: ["tunnels"] })
@@ -121,6 +97,7 @@ export function AccessValue({ link }: { link: Tunnel }) {
           )
         }
       />
+      {audience === "people" && <ViewerAccess tunnel={link} onSaved={() => setInviting(false)} />}
       <AlertDialog open={Boolean(ask)} onOpenChange={(open) => !open && setAsked(undefined)}>
         <AlertDialogContent>
           <AlertDialogHeader>
