@@ -81,7 +81,8 @@ func TestRequestIsSignedAndCarriesKnownGenerations(t *testing.T) {
 // While the loop is healthy the subscriber's own poll is the slow fallback; a subscriber without a
 // hub keeps its own interval.
 func TestPollingSlowsOnlyWhileTheLoopIsHealthy(t *testing.T) {
-	hub, subs, _ := eventstest.Start(t, 600*time.Millisecond, machineevents.TopicTunnels)
+	const slow = 600 * time.Millisecond
+	hub, subs, _ := eventstest.Start(t, slow, machineevents.TopicTunnels)
 	deadline := time.Now().Add(3 * time.Second)
 	for !hub.Healthy() {
 		if time.Now().After(deadline) {
@@ -89,7 +90,7 @@ func TestPollingSlowsOnlyWhileTheLoopIsHealthy(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if elapsed := <-waitReturns(subs[0], 20*time.Millisecond); elapsed < 500*time.Millisecond {
+	if elapsed := <-waitReturns(subs[0], 20*time.Millisecond); elapsed < slow*4/5 { // backoff.Spread takes off up to a fifth
 		t.Fatalf("healthy loop still polled after %v", elapsed)
 	}
 	var none *machineevents.Subscription
