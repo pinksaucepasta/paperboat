@@ -64,9 +64,9 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 	if version != "" {
 		version = "PB_VERSION=" + version + " "
 	}
-	one := func(run func(r *http.Request, actor, id string) (selfhost.Server, error)) http.Handler {
-		return h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
-			v, err := run(r, actor, r.PathValue("serverID"))
+	one := func(run func(r *http.Request, actor string, scope selfhost.Scope, id string) (selfhost.Server, error)) http.Handler {
+		return h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
+			v, err := run(r, actor, scope, r.PathValue("serverID"))
 			return h.markServer(r, v), err
 		})
 	}
@@ -77,10 +77,10 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 		}
 		return list, err
 	})))
-	mux.Handle("GET /v1/selfhost/servers/{serverID}", read(one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
-		return h.Service.GetServer(r.Context(), actor, id)
+	mux.Handle("GET /v1/selfhost/servers/{serverID}", read(one(func(r *http.Request, actor string, scope selfhost.Scope, id string) (selfhost.Server, error) {
+		return h.Service.GetServer(r.Context(), actor, scope, id)
 	})))
-	mux.Handle("PATCH /v1/selfhost/servers/{serverID}", write(h.serverRoute(200, func(w http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
+	mux.Handle("PATCH /v1/selfhost/servers/{serverID}", write(h.serverRoute(200, func(w http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
 		var change selfhost.ServerChange
 		body, err := selfhostRead(w, r)
 		if err == nil {
@@ -89,13 +89,13 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 		if err != nil {
 			return nil, err
 		}
-		v, err := h.Service.ChangeServer(r.Context(), actor, r.PathValue("serverID"), change)
+		v, err := h.Service.ChangeServer(r.Context(), actor, scope, r.PathValue("serverID"), change)
 		return h.markServer(r, v), err
 	})))
-	mux.Handle("DELETE /v1/selfhost/servers/{serverID}", write(h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
-		return map[string]any{}, h.Service.RemoveServer(r.Context(), actor, r.PathValue("serverID"))
+	mux.Handle("DELETE /v1/selfhost/servers/{serverID}", write(h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
+		return map[string]any{}, h.Service.RemoveServer(r.Context(), actor, scope, r.PathValue("serverID"))
 	})))
-	mux.Handle("POST /v1/selfhost/servers/{serverID}/update", write(one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
+	mux.Handle("POST /v1/selfhost/servers/{serverID}/update", write(one(func(r *http.Request, actor string, scope selfhost.Scope, id string) (selfhost.Server, error) {
 		floor := h.Floors["edge"]
 		if floor == nil {
 			return selfhost.Server{}, selfhost.ErrUpdateUnavailable
@@ -104,10 +104,10 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 		if err != nil {
 			return selfhost.Server{}, err
 		}
-		return h.Service.UpdateServer(r.Context(), actor, id, target)
+		return h.Service.UpdateServer(r.Context(), actor, scope, id, target)
 	})))
-	mux.Handle("POST /v1/selfhost/servers/{serverID}/port-check", write(h.limitPortChecks(one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
-		return h.Service.CheckServerPorts(r.Context(), actor, id)
+	mux.Handle("POST /v1/selfhost/servers/{serverID}/port-check", write(h.limitPortChecks(one(func(r *http.Request, actor string, scope selfhost.Scope, id string) (selfhost.Server, error) {
+		return h.Service.CheckServerPorts(r.Context(), actor, scope, id)
 	}))))
 	mux.Handle("POST /v1/selfhost/joins", write(h.serverRoute(201, func(w http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
 		var in struct {
@@ -136,7 +136,7 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 	mux.Handle("GET /v1/selfhost/ports", read(h.serverRoute(200, func(http.ResponseWriter, *http.Request, string, selfhost.Scope) (any, error) {
 		return edgeports.ServerPorts(true, true), nil
 	})))
-	h.registerShared(mux, read, write)
+	h.registerShared(mux, write)
 	mux.HandleFunc("POST /v1/selfhost/join", h.Join)
 	mux.HandleFunc("POST /v1/selfhost/port-report", h.PortReport)
 }

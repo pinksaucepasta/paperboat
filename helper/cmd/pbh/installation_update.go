@@ -215,7 +215,7 @@ func (f *updateFollower) look(ctx context.Context, busy bool) {
 	}
 	f.server.ImagesProblem = ""
 	if selfupdate.Newer(f.server.Available, version) {
-		if err := imagesOffered(bounded, feed, f.dir, f.server.Available); err != nil {
+		if err := imagesOffered(bounded, feed, f.server.Available); err != nil {
 			f.looked = time.Now().Add(roomEvery - lookEvery)
 			f.server.ImagesProblem = "The new version cannot be fetched: " + installation.Line(err.Error(), 300)
 		}
@@ -223,9 +223,9 @@ func (f *updateFollower) look(ctx context.Context, busy bool) {
 }
 
 // imagesOffered checks that the images of release target, as its signed package lists them, can be fetched by this machine.
-func imagesOffered(ctx context.Context, feed releaseFeed, dir, target string) error {
-	scratch := filepath.Join(dir, "update", "next") // not where a running update works
-	if err := os.MkdirAll(scratch, 0o700); err != nil {
+func imagesOffered(ctx context.Context, feed releaseFeed, target string) error {
+	scratch, err := os.MkdirTemp("", "paperboat-offered-") // its own: pbh update and the service may look at the same time
+	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(scratch)
@@ -400,7 +400,7 @@ func startInstallationUpdate(ctx context.Context, dir, target string, shortStop 
 		return true, err
 	}
 	offered, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	err = imagesOffered(offered, feed, dir, target) // the server only knows about the newest version's
+	err = imagesOffered(offered, feed, target) // the server only knows about the newest version's
 	cancel()
 	if err != nil {
 		return true, withMessage("release "+target+" cannot be fetched, so nothing was changed: "+err.Error(), err)

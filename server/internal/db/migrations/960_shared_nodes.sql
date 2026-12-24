@@ -1,6 +1,6 @@
 -- +goose Up
--- One own node used by several accounts. Whoever added it has it (selfhost_servers); every other account or team that was given a
--- code has a row here, with its own two switches.
+-- One own node used by several accounts, all alike. One of them is in selfhost_servers itself (whoever added it, until they leave);
+-- every other account or team that was given a code has a row here, with its own two switches.
 SET LOCAL lock_timeout = '5s';
 CREATE TABLE paperboat.selfhost_server_accounts (
  server_id text NOT NULL REFERENCES paperboat.selfhost_servers(server_id) ON DELETE CASCADE,
@@ -16,11 +16,22 @@ CREATE INDEX selfhost_server_accounts_scope ON paperboat.selfhost_server_account
 CREATE TABLE paperboat.selfhost_share_codes (
  code_hash bytea PRIMARY KEY CHECK (octet_length(code_hash) = 32),
  server_id text NOT NULL REFERENCES paperboat.selfhost_servers(server_id) ON DELETE CASCADE,
+ scope_kind text NOT NULL, -- the workspace it was made in; it works while that one has the server
+ scope_id text NOT NULL,
  created_by text NOT NULL REFERENCES paperboat.users(id) ON DELETE CASCADE,
  expires_at timestamptz NOT NULL
 );
 CREATE INDEX selfhost_share_codes_server ON paperboat.selfhost_share_codes (server_id);
 CREATE INDEX selfhost_share_codes_created_by ON paperboat.selfhost_share_codes (created_by);
+-- A server's typed ID is the same for all who have it, so it cannot be unique in one of their workspaces only.
+ALTER TABLE paperboat.selfhost_servers DROP CONSTRAINT selfhost_servers_scope_kind_scope_id_slug_key;
+CREATE INDEX selfhost_servers_scope ON paperboat.selfhost_servers (scope_kind, scope_id);
+
+-- Everyone who has a server, with their own switches. All of them may see and change it alike.
+CREATE VIEW paperboat.selfhost_server_scopes AS
+SELECT server_id,scope_kind,scope_id,runs_tunnels,runs_relay FROM paperboat.selfhost_servers WHERE scope_id<>server_id
+UNION ALL
+SELECT server_id,scope_kind,scope_id,runs_tunnels,runs_relay FROM paperboat.selfhost_server_accounts;
 
 -- Everyone an own node serves, one row per installation (its edge or its relay): the owner and the accounts it was shared with. uses
 -- is that account's own switch. While the node drains, which happens once the last switch is off, whoever used it keeps it until the drain ends.
@@ -36,8 +47,7 @@ FROM paperboat.selfhost_server_accounts a JOIN paperboat.selfhost_installations 
 JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id;
 
 -- The one check: may this workspace send its tunnels or relay traffic over this own node. Its owner, or an account it was shared with,
--- with the switch on; a person also over what a team they are in may use. Seeing and changing a node is another question, which only
--- its owner passes (selfhost_scope_visible on the installation's own scope).
+-- with the switch on; a person also over what a team they are in may use.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.selfhost_node_usable_v1(wanted_installation text, wanted_kind text, wanted_id text) RETURNS boolean LANGUAGE plpgsql STABLE
  SET plan_cache_mode TO 'force_generic_plan' AS $$
@@ -96,12 +106,9 @@ DECLARE
  other record;
 BEGIN
  SELECT * INTO old FROM paperboat.selfhost_servers WHERE server_id=wanted_server FOR UPDATE;
- DELETE FROM paperboat.selfhost_share_codes WHERE server_id=wanted_server; -- made by whoever is leaving
  FOR heir IN SELECT * FROM paperboat.selfhost_server_accounts WHERE server_id=wanted_server ORDER BY created_at,scope_kind,scope_id LOOP
   BEGIN
-   UPDATE paperboat.selfhost_servers v SET scope_kind=heir.scope_kind,scope_id=heir.scope_id,runs_tunnels=heir.runs_tunnels,runs_relay=heir.runs_relay,
-    slug=(SELECT x.slug FROM generate_series(1,1000) n CROSS JOIN LATERAL (SELECT CASE n WHEN 1 THEN old.slug ELSE rtrim(left(old.slug,34),'-')||'-'||n END AS slug) x
-     WHERE NOT EXISTS (SELECT 1 FROM paperboat.selfhost_servers o WHERE o.scope_kind=heir.scope_kind AND o.scope_id=heir.scope_id AND o.slug=x.slug) ORDER BY n LIMIT 1)
+   UPDATE paperboat.selfhost_servers v SET scope_kind=heir.scope_kind,scope_id=heir.scope_id,runs_tunnels=heir.runs_tunnels,runs_relay=heir.runs_relay
     WHERE v.server_id=wanted_server;
    UPDATE paperboat.selfhost_installations SET scope_kind=heir.scope_kind,scope_id=heir.scope_id WHERE server_id=wanted_server;
    UPDATE paperboat.selfhost_server_accounts SET scope_kind=old.scope_kind,scope_id=old.scope_id,runs_tunnels=old.runs_tunnels,runs_relay=old.runs_relay

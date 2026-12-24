@@ -75,14 +75,12 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 		if _, err = tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_join_tokens WHERE scope_kind=$1 AND scope_id=$2 AND expires_at<now()-interval '1 day'`, scope.Kind, scope.ID); err != nil {
 			return err
 		}
-		var taken bool
-		var open int
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_servers WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3),
- (SELECT count(*) FROM paperboat.selfhost_join_tokens WHERE scope_kind=$1 AND scope_id=$2 AND used_at IS NULL AND expires_at>now())`, scope.Kind, scope.ID, id).Scan(&taken, &open); err != nil {
+		if err = serverIDFree(ctx, tx, scope, id, ""); err != nil {
 			return err
 		}
-		if taken {
-			return serverExists(id)
+		var open int
+		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.selfhost_join_tokens WHERE scope_kind=$1 AND scope_id=$2 AND used_at IS NULL AND expires_at>now()`, scope.Kind, scope.ID).Scan(&open); err != nil {
+			return err
 		}
 		if open >= joinOpenMax {
 			return &regionError{message: fmt.Sprintf("%d servers are waiting to be added already. Finish those first, or wait until their install lines expire.", open), base: ErrLimit}
@@ -254,9 +252,8 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 	if err := requireTeamManager(ctx, tx, j.maker, j.scope); err != nil {
 		return errJoinRight
 	}
-	var owner Scope
 	var name string
-	if err := tx.QueryRow(ctx, `SELECT scope_kind,scope_id,name FROM paperboat.selfhost_servers WHERE server_id=$1 FOR UPDATE`, server).Scan(&owner.Kind, &owner.ID, &name); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT name FROM paperboat.selfhost_servers WHERE server_id=$1 FOR UPDATE`, server).Scan(&name); err != nil {
 		return err
 	}
 	used, err := tx.Exec(ctx, `UPDATE paperboat.selfhost_join_tokens SET used_at=$2,server_id=$3 WHERE id=$1 AND used_at IS NULL AND expires_at>$2 AND installation_public_key IS NULL`, j.id, s.now().UTC(), server)
@@ -266,13 +263,10 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 	if used.RowsAffected() != 1 {
 		return errJoinUsed
 	}
-	if owner == j.scope {
-		return nil
-	}
 	taken, err := tx.Exec(ctx, `UPDATE paperboat.selfhost_servers v SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,runs_tunnels=true,runs_relay=true,ports_requested_at=now()
  WHERE server_id=$1 AND scope_id=server_id AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts a WHERE a.server_id=v.server_id)`, server, j.scope.Kind, j.scope.ID, j.slug, j.name)
 	if err != nil {
-		return serverConflict(err, j.slug)
+		return err
 	}
 	if taken.RowsAffected() == 0 {
 		if err = s.useServer(ctx, tx, j.maker, j.scope, server, name); errors.Is(err, ErrAlreadyShared) {
@@ -334,10 +328,13 @@ func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, cla
 	err = tx.QueryRowContext(ctx, `SELECT server_id FROM paperboat.selfhost_installations WHERE installation_public_key=$1 AND state='active' AND server_id IS NOT NULL LIMIT 1`, key).Scan(&server)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
+		if err = serverIDFree(ctx, tx, j.scope, j.slug, ""); err != nil {
+			return "", err
+		}
 		server = "srv_" + randomIdentity()
 		if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,$2,$3,$4,$5,$6,$7)`,
 			server, j.scope.Kind, j.scope.ID, j.slug, j.name, j.region, address.Addr().Unmap().String()); err != nil {
-			return "", serverConflict(err, j.slug)
+			return "", err
 		}
 	case err != nil:
 		return "", err

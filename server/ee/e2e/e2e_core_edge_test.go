@@ -345,7 +345,7 @@ func (e *e2eCore) permanentPreview(phase, machine string) error {
 	}
 	host := publicHostname(out)
 	client, err := e.clientTrusting(filepath.Join(e.work, "pebble-roots.pem"), func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(address, "443"))
+		return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(e.gateway, "443"))
 	})
 	if err != nil {
 		return err
