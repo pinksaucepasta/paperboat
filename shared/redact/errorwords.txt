@@ -3688,6 +3688,7 @@ lan_port_closed
 lan_requests
 lan_service
 lan_services
+lan_sign_in_due
 lan_stream
 lan_stream_failed
 lan_stream_unavailable
