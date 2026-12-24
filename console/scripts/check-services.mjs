@@ -66,7 +66,7 @@ try {
   await button(panel, "Remove port 8000-8100").click()
   log(await gone(button(panel, "Remove port 8000-8100")), "and removed")
   await button(panel, "Wake").click()
-  log(await seen(page.getByText("homelab is waking nas")), "Wake asks the machine")
+  log((await seen(panel.getByText("Checking for nas…"))) && (await seen(panel.getByText("nas is on."))), "Wake asks the machine, and the panel says the device came on")
   await closePanel()
 
   // New service asks for the machine first, then offers what listens there; the address follows every change.
