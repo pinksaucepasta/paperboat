@@ -202,7 +202,12 @@ func localServer(stateDir, capability string) ([]string, error) {
 		args = append([]string{"--add-host", c.APIHost() + ":127.0.0.1"}, args...)
 	}
 	if capability == "tunnel" {
-		args = append(args, "--env", edgeports.LocalHTTPSEnv+"="+localHTTPS+" "+strings.Join(c.Hosts(), " "))
+		names := c.Hosts()
+		sites, _ := AcceptedSites(stateDir) // the server's service says when they cannot be read; the edge runs without them
+		for _, site := range sites {
+			names = append(names, site.Hosts...)
+		}
+		args = append(args, "--env", edgeports.LocalHTTPSEnv+"="+localHTTPS+" "+strings.Join(names, " "))
 	}
 	return args, nil
 }

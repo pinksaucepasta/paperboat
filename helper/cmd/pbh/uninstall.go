@@ -126,6 +126,7 @@ func removeMainLocal(dir string) error {
 	if err := os.Remove(settingsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	_ = os.Remove(containers.SitesFolder)
 	_ = os.Remove(filepath.Dir(settingsPath)) // only when nothing else is in it
 	return os.RemoveAll(dir)
 }
@@ -169,6 +170,9 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 		fmt.Fprintln(out, "Self-host containers, service and local data removed.")
 	} else {
 		fmt.Fprintln(out, "Self-host containers and service removed; protected identity, credentials and configuration retained for reinstall.")
+	}
+	if left, _ := os.ReadDir(containers.SitesFolder); len(left) > 0 {
+		fmt.Fprintf(out, "The files of your other websites stay in %s; nothing serves them now.\n", containers.SitesFolder)
 	}
 	fmt.Fprintln(out, last)
 	return nil

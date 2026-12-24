@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -175,6 +176,21 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 	}
+	var sites []containers.Site
+	keepSites := *noService
+	if !*noService {
+		own := []string{file.Get("PAPERBOAT_TUNNEL_BASE_DOMAIN"), file.Get("PAPERBOAT_RUNTIME_BASE_DOMAIN"), file.Get("PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN")}
+		if node, err := selfhost.ReadConfig(*dir); err == nil {
+			own = append(own, node.EndpointHost, node.TunnelDomain, node.RuntimeDomain)
+		}
+		if sites, err = containers.ReadSites(ctx, *dir, c, own...); err != nil && !*unattended {
+			return withMessage("a website of yours cannot be served; nothing was changed. "+err.Error(), err)
+		}
+		if err != nil { // an update does not wait for it
+			keepSites = true
+			fmt.Fprintf(out, "The websites in %s stay as they were: %s\n", containers.SitesFolder, err)
+		}
+	}
 	known, err := askServer(ctx, c.Images.Server)
 	if err != nil {
 		return withMessage("the server image does not say which settings it reads; nothing was changed", err)
@@ -227,6 +243,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	if *check {
+		if now, err := containers.AcceptedSites(*dir); err == nil && !reflect.DeepEqual(now, sites) && len(now)+len(sites) > 0 {
+			fmt.Fprintf(out, "The websites in %s are good. pbh apply puts their changes into effect.\n", containers.SitesFolder)
+		}
 		return checkSettings(ctx, *dir, c, env, out)
 	}
 	return withSettings(ctx, *dir, file, func() error {
@@ -244,7 +263,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 			_, _, err := joinMachine(ctx, &machine, out)
 			return err
 		}
-		if err := installServer(ctx, serverInstall{dir: *dir, join: join, config: c, previous: previous, existing: existing, envFile: env,
+		if err := installServer(ctx, serverInstall{dir: *dir, join: join, config: c, previous: previous, existing: existing, envFile: env, sites: sites, keepSites: keepSites,
 			upgrade: upgrade, restoring: *restoring, databaseHere: databaseIn(file), schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
 			return err
 		}
@@ -432,7 +451,7 @@ func checkSettings(ctx context.Context, dir string, c containers.ServerConfig, e
 	}
 	defer discard()
 	if containers.ServingServerSpec(ctx, dir) == containers.ServerSpec(ctx, dir, c, staged) {
-		fmt.Fprintln(out, "The settings are good and already in use. pbh apply changes nothing.")
+		fmt.Fprintln(out, "The settings are good and already in use.")
 		return nil
 	}
 	if _, err := checkServer(ctx, dir, c, staged); err != nil {

@@ -170,6 +170,11 @@ func (l *Launcher) Run(ctx context.Context, capability, componentDir string, out
 		return exitError(name, err)
 	}
 	fmt.Fprintf(output, "Paperboat %s container ready.\n", capability)
+	if capability == "tunnel" && !adopted {
+		if err := certifySites(ctx, l.StateDir); err != nil {
+			fmt.Fprintln(output, "The certificates of the websites in "+SitesFolder+" may take some minutes longer:", err)
+		}
+	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
