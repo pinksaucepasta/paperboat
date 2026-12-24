@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,7 +55,7 @@ func TestFreshResetNamesAnUncleanEnrollmentTokenFilePath(t *testing.T) {
 	unclean := filepath.Dir(clean) + "//" + filepath.Base(clean)
 	command := freshEnrollmentResetCommand()
 	command.SetArgs([]string{"--yes", "--enrollment-token-file", unclean, "--json"})
-	err = command.Execute()
+	err := command.Execute()
 	if err == nil {
 		t.Fatal("reset accepted a token file path with a repeated slash")
 	}
