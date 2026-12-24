@@ -23810,7 +23810,6 @@
         "required": [
           "server_id",
           "name",
-          "owner_name",
           "region",
           "region_name",
           "address",
@@ -23826,10 +23825,6 @@
           "name": {
             "type": "string",
             "maxLength": 80
-          },
-          "owner_name": {
-            "type": "string",
-            "maxLength": 160
           },
           "region": {
             "type": "string",
@@ -75208,151 +75203,6 @@
         }
       }
     },
-    "/v1/selfhost/servers/{serverID}/accounts": {
-      "get": {
-        "operationId": "get_v1_selfhost_servers_serverid_accounts",
-        "summary": "Who else uses your node",
-        "security": [
-          {
-            "cookieSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "serverID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Result in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "maxItems": 256,
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "account_ref",
-                          "name",
-                          "since"
-                        ],
-                        "properties": {
-                          "account_ref": {
-                            "type": "string",
-                            "maxLength": 64
-                          },
-                          "name": {
-                            "type": "string",
-                            "maxLength": 160
-                          },
-                          "since": {
-                            "type": "string",
-                            "format": "date-time"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/selfhost/servers/{serverID}/accounts/{account_ref}": {
-      "delete": {
-        "operationId": "delete_v1_selfhost_servers_serverid_accounts_account_ref",
-        "summary": "End another account's use of your node",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "serverID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "account_ref",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Done."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/selfhost/share-codes/inspect": {
       "post": {
         "operationId": "post_v1_selfhost_share_codes_inspect",
@@ -75399,16 +75249,11 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "owner_name",
                         "node_name",
                         "region",
                         "region_in_use"
                       ],
                       "properties": {
-                        "owner_name": {
-                          "type": "string",
-                          "maxLength": 160
-                        },
                         "node_name": {
                           "type": "string",
                           "maxLength": 80

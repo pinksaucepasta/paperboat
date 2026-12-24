@@ -15,12 +15,6 @@ func (h *SelfhostHandlers) registerShared(mux *http.ServeMux, read, write func(h
 	mux.Handle("POST /v1/selfhost/servers/{serverID}/share-code", write(h.serverRoute(201, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
 		return h.Service.CreateShareCode(r.Context(), actor, r.PathValue("serverID"))
 	})))
-	mux.Handle("GET /v1/selfhost/servers/{serverID}/accounts", read(h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
-		return h.Service.ListServerAccounts(r.Context(), actor, r.PathValue("serverID"))
-	})))
-	mux.Handle("DELETE /v1/selfhost/servers/{serverID}/accounts/{account_ref}", write(h.serverRoute(204, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
-		return nil, h.Service.EndServerAccount(r.Context(), actor, r.PathValue("serverID"), r.PathValue("account_ref"))
-	})))
 	mux.Handle("POST /v1/selfhost/share-codes/inspect", write(h.serverRoute(200, func(w http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
 		var in code
 		if err := selfhostBody(w, r, &in); err != nil {

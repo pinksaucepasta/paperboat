@@ -1,6 +1,6 @@
 -- +goose Up
 -- One own node used by several accounts. Whoever added it keeps it (selfhost_servers); every other account or team that was given a
--- code has a row here, with its own two switches. account_ref is what the owner's requests call it: its account id is never shown.
+-- code has a row here, with its own two switches. account_ref names the row in the notice of its end.
 SET LOCAL lock_timeout = '5s';
 CREATE TABLE paperboat.selfhost_server_accounts (
  server_id text NOT NULL REFERENCES paperboat.selfhost_servers(server_id) ON DELETE CASCADE,
@@ -48,14 +48,6 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
--- What a workspace is called on a node it shares: never an e-mail address or an account id.
--- +goose StatementBegin
-CREATE FUNCTION paperboat.selfhost_scope_name_v1(wanted_kind text, wanted_id text) RETURNS text LANGUAGE sql STABLE AS $$
-SELECT CASE WHEN wanted_kind='team' THEN coalesce((SELECT coalesce(nullif(t.display_name,''),t.team_id) FROM paperboat.teams t WHERE t.team_id=wanted_id),'A team')
- ELSE coalesce((SELECT nullif(u.display_name,'') FROM paperboat.users u WHERE u.id=wanted_id),'Someone without a name') END
-$$;
--- +goose StatementEnd
-
 -- +goose StatementBegin
 -- After a workspace stopped using the edge or the relay of a server that others go on using (its switch is off, or its row is gone):
 -- takes only that workspace's things off it. Its port numbers there are free again after the usual hold, a publication pinned to it is
@@ -99,18 +91,18 @@ DECLARE
  share record;
 BEGIN
  FOR share IN DELETE FROM paperboat.selfhost_server_accounts a USING paperboat.selfhost_servers v WHERE a.server_id=wanted_server AND v.server_id=a.server_id
-  RETURNING a.scope_kind,a.scope_id,a.account_ref,v.name,paperboat.selfhost_scope_name_v1(v.scope_kind,v.scope_id) AS owner_name LOOP
+  RETURNING a.scope_kind,a.scope_id,a.account_ref,v.name LOOP
   PERFORM paperboat.selfhost_leave_v1(wanted_server,'tunnel',share.scope_kind,share.scope_id,relay_grace);
   PERFORM paperboat.selfhost_leave_v1(wanted_server,'relay',share.scope_kind,share.scope_id,relay_grace);
-  PERFORM paperboat.selfhost_share_ended_notice_v1(share.scope_kind,share.scope_id,share.account_ref,share.name,share.owner_name);
+  PERFORM paperboat.selfhost_share_ended_notice_v1(share.scope_kind,share.scope_id,share.account_ref,share.name);
  END LOOP;
 END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE FUNCTION paperboat.selfhost_share_ended_notice_v1(wanted_kind text, wanted_id text, ref text, node_name text, owner_name text) RETURNS void LANGUAGE sql AS $$
+CREATE FUNCTION paperboat.selfhost_share_ended_notice_v1(wanted_kind text, wanted_id text, ref text, node_name text) RETURNS void LANGUAGE sql AS $$
 INSERT INTO paperboat.announcements(id,kind,title,body,link_url,severity,dismissible,audience_kind,audience_value,starts_at,ends_at,created_by,idempotency_key)
-SELECT 'ann_'||gen_random_uuid(),'notice','Node gone: '||left(node_name,60),left(owner_name,60)||' ended your use of the node '||left(node_name,60)||'. Your tunnels and relay traffic no longer go over it.',
+SELECT 'ann_'||gen_random_uuid(),'notice','Node gone','The node '||left(node_name,80)||' is gone.',
  '/network/regions','warning',true,'user',CASE WHEN wanted_kind='team' THEN (SELECT t.owner_account FROM paperboat.teams t WHERE t.team_id=wanted_id) ELSE wanted_id END,
  now(),now()+interval '30 days','system','node-share-ended:'||ref
 ON CONFLICT (created_by,idempotency_key) DO NOTHING

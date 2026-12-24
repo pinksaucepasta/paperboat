@@ -25,8 +25,7 @@ import (
 // selfhost_server_accounts with its own two switches, and passes the one check of who may use a node (selfhost_node_usable_v1,
 // migration 960). The machine itself is never told: it runs what any of them needs.
 //
-// Neither side learns the other's account id: the owner sees names, and names an account by account_ref; the others see
-// SharedServer and nothing else.
+// Neither side learns who else uses the node: the owner sees nothing of the others, and they see SharedServer and nothing else.
 
 var (
 	// ErrShareCode is the one answer for a code that is unknown, used, expired, or whose maker may no longer give it.
@@ -51,18 +50,10 @@ type ShareCode struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// ServerAccount is somebody else who uses a server, as its owner sees them.
-type ServerAccount struct {
-	AccountRef string    `json:"account_ref"`
-	Name       string    `json:"name"`
-	Since      time.Time `json:"since"`
-}
-
 // SharedServer is all a workspace learns about a server that somebody else lets it use.
 type SharedServer struct {
 	ServerID   string `json:"server_id"`
 	Name       string `json:"name"`
-	OwnerName  string `json:"owner_name"`
 	Region     string `json:"region"`
 	RegionName string `json:"region_name"`
 	Address    string `json:"address"`
@@ -74,9 +65,8 @@ type SharedServer struct {
 
 // ShareOffer is what a code gives, shown before it is used.
 type ShareOffer struct {
-	OwnerName string `json:"owner_name"`
-	NodeName  string `json:"node_name"`
-	Region    string `json:"region"`
+	NodeName string `json:"node_name"`
+	Region   string `json:"region"`
 	// RegionInUse: the workspace has this region already, so its servers there and this one back each other up.
 	RegionInUse bool `json:"region_in_use"`
 }
@@ -132,19 +122,6 @@ func lockServer(ctx context.Context, tx *db.Tx, id string, owner Scope) error {
 	return err
 }
 
-// ListServerAccounts is who else uses server id, for its owner.
-func (s *Service) ListServerAccounts(ctx context.Context, actor, id string) ([]ServerAccount, error) {
-	if _, err := s.serverScope(ctx, actor, id, false); err != nil {
-		return nil, err
-	}
-	rows, err := s.database.Pool().Query(ctx, `SELECT a.account_ref,paperboat.selfhost_scope_name_v1(a.scope_kind,a.scope_id),a.created_at
- FROM paperboat.selfhost_server_accounts a WHERE a.server_id=$1 ORDER BY a.created_at,a.account_ref`, id)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.AppendRows([]ServerAccount{}, rows, pgx.RowToStructByPos[ServerAccount])
-}
-
 // offered is the server an unused code is for. The maker's right to share it is checked again here, not only when the code was made.
 type offered struct {
 	server, maker, name, region string
@@ -184,9 +161,8 @@ func (s *Service) InspectShareCode(ctx context.Context, actor string, scope Scop
 		return ShareOffer{}, err
 	}
 	out := ShareOffer{NodeName: o.name, Region: o.region}
-	err = s.database.SQL().QueryRowContext(ctx, `SELECT paperboat.selfhost_scope_name_v1($1,$2),
- EXISTS(SELECT 1 FROM paperboat.selfhost_regions WHERE scope_kind=$3 AND scope_id=$4 AND slug=$5) OR EXISTS(SELECT 1 FROM (`+strings.NewReplacer("$1", "$3", "$2", "$4").Replace(regionNodesSQL)+`) x WHERE region=$5)`,
-		o.owner.Kind, o.owner.ID, scope.Kind, scope.ID, o.region).Scan(&out.OwnerName, &out.RegionInUse)
+	err = s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3) OR EXISTS(SELECT 1 FROM (`+regionNodesSQL+`) x WHERE region=$3)`,
+		scope.Kind, scope.ID, o.region).Scan(&out.RegionInUse)
 	return out, err
 }
 
@@ -256,7 +232,7 @@ func (s *Service) auditShare(ctx context.Context, tx *db.Tx, event, server, name
 		TargetName: name, Changes: changes, Metadata: map[string]any{"name": name, "scope_kind": scope.Kind, "scope_id": scope.ID}})
 }
 
-const sharedServersSQL = `SELECT v.server_id,v.name,paperboat.selfhost_scope_name_v1(v.scope_kind,v.scope_id),v.region,
+const sharedServersSQL = `SELECT v.server_id,v.name,v.region,
  coalesce((SELECT r.display_name FROM paperboat.selfhost_regions r WHERE r.scope_kind=a.scope_kind AND r.scope_id=a.scope_id AND r.slug=v.region),v.region),
  v.address,coalesce((array_agg(c.version ORDER BY n.last_heartbeat_at DESC NULLS LAST) FILTER (WHERE c.version<>''))[1],''),
  coalesce(bool_or(` + installationReadySQL + `) FILTER (WHERE CASE i.capability WHEN 'tunnel' THEN a.runs_tunnels ELSE a.runs_relay END OR NOT (a.runs_tunnels OR a.runs_relay)),false),a.runs_tunnels,a.runs_relay
@@ -365,36 +341,6 @@ func removeShare(ctx context.Context, tx *db.Tx, id string, scope Scope) error {
 		return ErrServerNotFound
 	}
 	return err
-}
-
-// EndServerAccount ends another account's use of the owner's server id. That account gets a notice.
-func (s *Service) EndServerAccount(ctx context.Context, actor, id, ref string) error {
-	owner, err := s.serverScope(ctx, actor, id, true)
-	if err != nil {
-		return err
-	}
-	var scope Scope
-	var name, server string
-	err = s.database.SQL().QueryRowContext(ctx, `SELECT a.scope_kind,a.scope_id,paperboat.selfhost_scope_name_v1(a.scope_kind,a.scope_id),v.name FROM paperboat.selfhost_server_accounts a
- JOIN paperboat.selfhost_servers v ON v.server_id=a.server_id WHERE a.server_id=$1 AND a.account_ref=$2`, id, ref).Scan(&scope.Kind, &scope.ID, &name, &server)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrServerNotFound
-	}
-	if err != nil {
-		return err
-	}
-	return s.changeShare(ctx, actor, scope, id, func(ctx context.Context, tx *db.Tx) ([]string, error) {
-		if err := requireTeamManager(ctx, tx, actor, owner); err != nil {
-			return nil, err
-		}
-		if err := removeShare(ctx, tx, id, scope); err != nil {
-			return nil, err
-		}
-		if _, err := tx.Exec(ctx, `SELECT paperboat.selfhost_share_ended_notice_v1($1,$2,$3,$4,paperboat.selfhost_scope_name_v1($5,$6))`, scope.Kind, scope.ID, ref, server, owner.Kind, owner.ID); err != nil {
-			return nil, err
-		}
-		return bothRoles, s.auditShare(ctx, tx, "server.sharing_ended", id, server, actor, owner, audit.Change{Field: "account", Before: name})
-	})
 }
 
 // changeShare runs change under the server's lock and settles the roles it returns for scope. The caller has authorized actor.
@@ -513,7 +459,7 @@ func startUsing(ctx context.Context, tx *db.Tx, node, capability string, scope S
 // felt sooner, so a failure is logged and the periodic work catches up.
 func (s *Service) afterRoleChange(ctx context.Context, scope Scope, drained ...string) {
 	// Left out of the transaction because it can be refused: a public port of scope may be taken where its tunnel has to move. That is
-	// for scope to solve, and must neither keep it on a server whose owner ended its use nor tell that owner about it.
+	// for scope to solve, and must not keep it on a server it stopped using.
 	err := s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		ws := edgeset.Scope{Kind: scope.Kind, ID: scope.ID}
 		if err := edgeset.LockWorkspace(ctx, tx, ws); err != nil {

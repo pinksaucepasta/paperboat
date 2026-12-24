@@ -94,7 +94,6 @@ account_name
 account_not_found
 account_owns_team
 account_platform
-account_ref
 account_reference
 account_sessions
 account_sessions_revoke
@@ -3377,6 +3376,7 @@ installer_url
 installer_version
 installing
 installing_service
+installline
 installlock
 installs
 installsource
@@ -5010,7 +5010,6 @@ owner_lost
 owner_machine_id
 owner_maintenance_pending
 owner_mark_ready
-owner_name
 owner_operation_failed
 owner_or_runtime_closed
 owner_pid

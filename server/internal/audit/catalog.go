@@ -178,7 +178,6 @@ func init() {
 			"server.shared_added":           "started using a node of another account",
 			"server.shared_changed":         "changed what they use of a node of another account",
 			"server.shared_left":            "stopped using a node of another account",
-			"server.sharing_ended":          "ended another account's use of a self-hosted server",
 			"team.tunnels_changed":          "changed which tunnels belong to",
 			"team.private_access_changed":   "changed whether members may use private access",
 		},

@@ -10383,40 +10383,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/selfhost/servers/{serverID}/accounts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Who else uses your node */
-        get: operations["get_v1_selfhost_servers_serverid_accounts"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/selfhost/servers/{serverID}/accounts/{account_ref}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** End another account's use of your node */
-        delete: operations["delete_v1_selfhost_servers_serverid_accounts_account_ref"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/selfhost/share-codes/inspect": {
         parameters: {
             query?: never;
@@ -17744,7 +17710,6 @@ export interface components {
         SharedServer: {
             server_id: string;
             name: string;
-            owner_name: string;
             region: string;
             region_name: string;
             address: string;
@@ -43720,70 +43685,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_selfhost_servers_serverid_accounts: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serverID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            account_ref: string;
-                            name: string;
-                            /** Format: date-time */
-                            since: string;
-                        }[];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    delete_v1_selfhost_servers_serverid_accounts_account_ref: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serverID: string;
-                account_ref: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Done. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_selfhost_share_codes_inspect: {
         parameters: {
             query?: never;
@@ -43807,7 +43708,6 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            owner_name: string;
                             node_name: string;
                             region: string;
                             /** @description You already have this region: the two back each other up. */
