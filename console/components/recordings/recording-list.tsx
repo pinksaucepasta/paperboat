@@ -1,5 +1,7 @@
 "use client"
 
+import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
 import { LockSimpleIcon, PencilSimpleIcon, PlayIcon, RecordIcon, ShareNetworkIcon, TerminalIcon, TerminalWindowIcon, UsersThreeIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
@@ -257,20 +259,13 @@ function Row({
               </Link>
             )}
           </span>
-          {live && (
-            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
-              <span className="max-sm:sr-only">Recording</span>
-            </span>
-          )}
+          {live && <HoverTip label="Recording" content={<StatusDot online={false} bad />} />}
           {recording.share && (
-            <span
-              className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
-              title={`${recording.share.audience === "public" ? "Anyone with the link" : "People you chose"}${recording.share.expires_at ? `, ends ${relative(recording.share.expires_at)}` : ""}`}
-              data-recording-shared={recording.share.audience}
-            >
-              <ShareNetworkIcon className="size-3.5" />
-              <span className="max-sm:sr-only">Shared</span>
+            <span className="flex shrink-0 text-muted-foreground" data-recording-shared={recording.share.audience}>
+              <HoverTip
+                label={`Shared: ${recording.share.audience === "public" ? "anyone with the link" : "people you chose"}${recording.share.expires_at ? `, ends ${relative(recording.share.expires_at)}` : ""}`}
+                content={<ShareNetworkIcon className="size-3.5" />}
+              />
             </span>
           )}
           {deleted && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Deleted</span>}

@@ -1,5 +1,6 @@
 "use client"
 
+import { HoverTip } from "@/components/hover-tip"
 import { CaretRightIcon, GlobeHemisphereWestIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
@@ -86,7 +87,6 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
           <ListHead>
             <th>Region</th>
             <th className="hidden lg:table-cell">ID</th>
-            <th>Status</th>
             <th className="hidden sm:table-cell">Nodes</th>
             <th aria-label="Open" />
           </ListHead>
@@ -97,7 +97,6 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
                 columns={[
                   { bar: "w-28" },
                   { className: "hidden lg:table-cell", bar: "w-16" },
-                  { bar: "w-16", dot: true },
                   { className: "hidden sm:table-cell", bar: "w-16" },
                   { className: "text-right", bar: "size-4" },
                 ]}
@@ -106,20 +105,19 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
               regions.data.map((region) => (
                 <ListRow key={region.id} data-region={region.id}>
                   <td>
-                    <Link
-                      href={`/network/regions/${encodeURIComponent(region.id)}`}
-                      className="block min-w-0 outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
-                    >
-                      <span className="block truncate font-medium">{region.name}</span>
-                    </Link>
-                  </td>
-                  <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">{region.id}</td>
-                  <td>
-                    <span className="flex items-center gap-2 text-muted-foreground">
-                      <StatusDot online={regionState(region) === "ready"} warn={regionState(region) === "degraded"} />
-                      <span data-region-status>{regionStateLabel[regionState(region)]}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Link
+                        href={`/network/regions/${encodeURIComponent(region.id)}`}
+                        className="min-w-0 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                      >
+                        {region.name}
+                      </Link>
+                      <span data-region-status={regionStateLabel[regionState(region)]}>
+                        <HoverTip label={regionStateLabel[regionState(region)]} content={<StatusDot online={regionState(region) === "ready"} warn={regionState(region) === "degraded"} />} />
+                      </span>
                     </span>
                   </td>
+                  <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">{region.id}</td>
                   <td className="hidden text-muted-foreground sm:table-cell">{count(region.machines)}</td>
                   <td className="text-right text-muted-foreground">
                     <CaretRightIcon className="ml-auto size-4" />

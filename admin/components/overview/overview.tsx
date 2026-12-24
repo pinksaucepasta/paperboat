@@ -4,6 +4,8 @@ import Link from "next/link"
 import { ErrorBlock } from "@/components/error-block"
 import { RecordLink, regionHref } from "@/components/links"
 import { Panel } from "@/components/page"
+import { HoverTip } from "@/components/hover-tip"
+import { StatusDot } from "@/components/status-dot"
 import { LevelDot } from "@/components/problems/open-problems"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -131,12 +133,15 @@ function Service() {
         {!parts && [0, 1, 2, 3].map((n) => <li key={n} className={row}><Skeleton className="h-4 w-48" /></li>)}
         {parts?.map((p) => (
           <li key={p.key} className={row}>
-            <LevelDot tone={p.tone} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <Link href={p.href} className={whole}>{p.name}</Link>
+              <span className="flex min-w-0 items-center gap-2">
+                <Link href={p.href} className={whole}>{p.name}</Link>
+                <HoverTip label={p.state} content={<StatusDot online={p.tone === "ok"} warn={p.tone === "today"} bad={p.tone === "now"} letters="mixed" />} />
+              </span>
               {p.note && <span className="truncate text-xs text-muted-foreground">{p.note}</span>}
             </span>
-            <span className="shrink-0 text-muted-foreground">{p.state}</span>
+            {/* The dot says running and off; anything else needs its word. */}
+            {p.state !== "Running" && p.state !== "Off" && <span className="shrink-0 text-muted-foreground">{p.state}</span>}
           </li>
         ))}
       </ul>

@@ -30,7 +30,8 @@ void main() {
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
     await reveal(tester, find.text('Browser HTTPS'));
-    expect(find.text('Certificate installed'), findsOneWidget);
+    expect(dotSaying('Certificate installed'), findsOneWidget);
+    expect(find.text('Certificate installed'), findsNothing);
   });
 
   testWidgets('when Android cannot tell, Settings says to set it up', (

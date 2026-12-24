@@ -408,6 +408,10 @@ func shownSettings(file *settings.File, known containers.ServerSettingNames) []i
 		if hidden {
 			s.Value = ""
 		}
+		if slices.Contains(installation.PageSettings, name) {
+			value, err := file.Value(name)
+			s.Value, hidden = value, err != nil
+		}
 		shown = append(shown, installation.ShownSetting{Name: name, Value: s.Value, Secret: hidden})
 	}
 	return shown

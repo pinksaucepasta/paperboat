@@ -22,6 +22,13 @@ import 'format.dart';
 /// How a row's state dot looks: working, nothing going on, or something to look at.
 enum Tone { good, idle, warn }
 
+/// States the dot behind a row's name says in full; any other word says why or what to do, and takes the line.
+const _dotOnly = {
+  'In use', 'Idle', 'Running', 'Closed', // terminals
+  'Live', 'Paused', 'Ended', 'Connecting', 'Starting', // tunnels
+  'On', 'Waking', 'Offline', // services
+};
+
 /// One line of a terminals, tunnels or services list.
 class ListItem {
   const ListItem({
@@ -41,7 +48,7 @@ class ListItem {
   /// More than one where cutting its end off would leave out what people need.
   final int subtitleLines;
 
-  /// What it is doing, in the console's words, next to a dot in [tone].
+  /// What it is doing, in the console's words: a dot in [tone] behind the title, and on a line when it says more.
   final String state;
   final Tone tone;
   final String note;
@@ -544,6 +551,10 @@ class ListRow extends StatelessWidget {
     final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final enabled = item.onTap != null;
     final opens = item.url.startsWith('https://');
+    final line = [
+      if (!_dotOnly.contains(item.state)) item.state,
+      item.note,
+    ].where((s) => s.isNotEmpty).join(' · ');
     return TapRow(
       onTap: item.onTap,
       minHeight: 64,
@@ -558,6 +569,23 @@ class ListRow extends StatelessWidget {
                 _LinkAction.share => _share(context),
               },
               itemBuilder: (_) => [
+                // The word behind the row's dot, beside the name.
+                if (_dotOnly.contains(item.state))
+                  PopupMenuItem(
+                    enabled: false,
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(' · ${item.state}'),
+                      ],
+                    ),
+                  ),
                 if (opens)
                   const PopupMenuItem(
                     value: _LinkAction.open,
@@ -579,10 +607,13 @@ class ListRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                DotName(
                   item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  state: item.state,
+                  // A row with no menu has no other place for the word.
+                  tapSays: item.url.isEmpty,
+                  on: item.tone == Tone.good,
+                  color: item.tone == Tone.warn ? cs.warning : null,
                   style: text.titleMedium?.copyWith(
                     color: enabled ? null : cs.onSurfaceVariant,
                   ),
@@ -594,28 +625,12 @@ class ListRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: muted,
                   ),
-                if (item.state.isNotEmpty || item.note.isNotEmpty)
-                  Row(
-                    children: [
-                      if (item.state.isNotEmpty) ...[
-                        StatusDot(
-                          on: item.tone == Tone.good,
-                          color: item.tone == Tone.warn ? cs.warning : null,
-                        ),
-                        const SizedBox(width: Space.x2),
-                      ],
-                      Expanded(
-                        child: Text(
-                          [
-                            if (item.state.isNotEmpty) item.state,
-                            if (item.note.isNotEmpty) item.note,
-                          ].join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: muted,
-                        ),
-                      ),
-                    ],
+                if (line.isNotEmpty)
+                  Text(
+                    line,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
                   ),
               ],
             ),

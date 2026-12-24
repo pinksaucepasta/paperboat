@@ -57,6 +57,9 @@ func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 		t.Fatalf("%+v %v", joined, err)
 	}
 	named(server.id)
+	if err := other.pages(ctx, machines, PagesRequest{}); err != nil {
+		t.Fatalf("a machine with a page may not ask for its settings: %v", err)
+	}
 	if _, _, err := machines.CreateCode(ctx, "operator_1", []string{"console"}); !errors.Is(err, ErrRunsElsewhere) {
 		t.Fatalf("a line for a third console: %v", err)
 	}
@@ -68,7 +71,7 @@ func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 	}
 	named(server.id)
 	reachable = true
-	for _, in := range []PagesRequest{{}, {Serve: []string{"admin"}}, {Serve: []string{"server"}}, {Leave: []string{"server"}}, {Serve: []string{"console"}, Leave: []string{"console"}}} {
+	for _, in := range []PagesRequest{{Serve: []string{"admin"}}, {Serve: []string{"server"}}, {Leave: []string{"server"}}, {Serve: []string{"console"}, Leave: []string{"console"}}} {
 		if err := other.pages(ctx, machines, in); !errors.Is(err, ErrMachine) {
 			t.Errorf("%+v: %v", in, err)
 		}

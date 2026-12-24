@@ -192,10 +192,8 @@ class _PickerState extends State<_Picker> {
     final seen = p.lastSeenAt;
     final detail = !canHold
         ? 'Needs one of your machines online'
-        : p.online
+        : p.online || seen == null
         ? null
-        : seen == null
-        ? 'Offline'
         : 'Last seen ${relativeTime(seen, DateTime.now())}';
     return TapRow(
       onTap: canHold ? () => widget.onPhone!(p) : null,
@@ -249,6 +247,9 @@ class _PickerState extends State<_Picker> {
     final cs = Theme.of(context).colorScheme;
     final ready = _ready(m);
     final why = widget.files ? m.filesWhy : m.terminalWhy;
+    final note = ready
+        ? null
+        : blockedWord(why) ?? machineStatus(m, DateTime.now());
     return TapRow(
       onTap: ready
           ? () => widget.onChosen(m)
@@ -270,9 +271,10 @@ class _PickerState extends State<_Picker> {
                         : DotLetters.mixed,
                   ),
                 ),
-                if (!ready)
+                // The dot after the name already says a bare Offline or Connected.
+                if (note != null && note != 'Offline' && note != 'Connected')
                   Text(
-                    blockedWord(why) ?? machineStatus(m, DateTime.now()),
+                    note,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: why == Blocked.offline
                           ? cs.onSurfaceVariant

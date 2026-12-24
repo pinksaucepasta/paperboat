@@ -500,12 +500,16 @@ type ServerStatus struct {
 	// RestorePoint is when the first migration of the run that wrote this started (zero: none ran yet).
 	RestorePoint time.Time `json:"restore_point,omitzero"`
 	At           time.Time `json:"at"`
+	// Started is when the process that wrote this started: an apply tells the service it started from the one it stops.
+	Started time.Time `json:"started"`
 }
+
+var processStarted = time.Now().UTC()
 
 func serverStatusPath(dir string) string { return filepath.Join(dir, "server", "status.json") }
 
 func writeServerStatus(dir string, s ServerStatus) {
-	s.At = time.Now().UTC()
+	s.At, s.Started = time.Now().UTC(), processStarted
 	if len(s.Detail) > 2048 {
 		s.Detail = s.Detail[:2048]
 	}

@@ -726,6 +726,8 @@ func restartService(ctx context.Context, dir string) error {
 	return err
 }
 
+// KillMode=mixed: a stop signals pbh alone. A docker command it runs, signalled with it, could fail before pbh knew of the
+// stop, and pbh would take that for a failure and stop the server.
 func installService(ctx context.Context) error {
 	service := `[Unit]
 Description=Paperboat
@@ -738,7 +740,7 @@ ExecStart=/usr/local/lib/paperboat-selfhost/pbh serve
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=` + strconv.Itoa(int(serviceStopTimeout/time.Second)) + `
-KillMode=control-group
+KillMode=mixed
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true

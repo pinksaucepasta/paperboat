@@ -263,7 +263,7 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *se
 		fmt.Fprintf(out, "Preparing image %s\n", image)
 		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
 		var login *containers.RegistryLogin
-		if containers.SameRegistry(image, c.Images.Server) {
+		if c.Images.Server == "" || containers.SameRegistry(image, c.Images.Server) { // without the server all come from the release's registry
 			login = known
 		}
 		err := containers.EnsureImage(pull, image, login)
@@ -344,14 +344,18 @@ func portHolder(port string) string {
 }
 
 // waitServerReady waits for the service to report this server image ready, printing an upgrade's steps, and fails as
-// soon as it reports a failure. served is true once the image serves: from then on nothing is rolled back.
+// soon as it reports a failure. A machine that only runs pages has no server image, "". served is true once the image serves: from then on nothing is rolled back.
 func waitServerReady(ctx context.Context, dir, image string, since time.Time, timeout time.Duration, out io.Writer) (served bool, err error) {
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	said, restore := "", time.Time{}
+	what, logs := "server", "pbh logs server"
+	if image == "" {
+		what, logs = "pages", "pbh logs"
+	}
 	for {
 		status, err := containers.ReadServerStatus(dir)
-		if err == nil && !status.At.Before(since) && status.ServerImage == image {
+		if err == nil && !status.Started.Before(since) && status.ServerImage == image {
 			if !status.RestorePoint.IsZero() && !status.RestorePoint.Equal(restore) {
 				restore = status.RestorePoint
 				fmt.Fprintln(out, "Restore point (UTC, before the first migration):", restore.Format(time.RFC3339))
@@ -360,7 +364,7 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ti
 			case "ready":
 				return true, nil
 			case "failed":
-				return false, commandError("the server did not start: " + status.Detail + " (pbh logs server shows more)")
+				return false, commandError("the " + what + " did not start: " + status.Detail + " (" + logs + " shows more)")
 			case "migrate_failed":
 				return true, commandError("the new server serves every request, but its post-deployment migrations did not run: " + status.Detail +
 					". Nothing was rolled back (the previous server would not read the schema); fix forward with a new build")
@@ -373,7 +377,7 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ti
 		}
 		select {
 		case <-wait.Done():
-			return false, commandError("the server did not report ready within " + timeout.String() + "; check pbh status and pbh logs server")
+			return false, commandError("the " + what + " did not report ready within " + timeout.String() + "; check pbh status and " + logs)
 		case <-time.After(time.Second):
 		}
 	}

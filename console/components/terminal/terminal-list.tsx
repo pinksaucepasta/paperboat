@@ -1,5 +1,6 @@
 "use client"
 
+import { HoverTip } from "@/components/hover-tip"
 import { ArrowSquareOutIcon, PowerIcon, TerminalIcon, TerminalWindowIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Fragment, useDeferredValue } from "react"
@@ -32,7 +33,6 @@ import { LoadError } from "@/components/load-error"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { copyWithToast } from "@/lib/clipboard"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useLastCount } from "@/lib/last-count"
@@ -205,7 +205,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
         {!scope && <col className="hidden w-[16%] md:table-column" />}
         {running && <col className="hidden w-[18%] xl:table-column" />}
         <col className="hidden w-[20%] lg:table-column" />
-        <col className="hidden w-52 sm:table-column" />
+        {view === "closed" && <col className="hidden w-52 sm:table-column" />}
         <col className="w-12" />
       </colgroup>
       <ListHead>
@@ -213,7 +213,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
           {!scope && <th className="hidden md:table-cell">Machine</th>}
           {running && <th className="hidden xl:table-cell">Running</th>}
           <th className="hidden lg:table-cell">Folder</th>
-          <th className="hidden sm:table-cell">{view === "open" ? "Status" : "Ended"}</th>
+          {view === "closed" && <th className="hidden sm:table-cell">Ended</th>}
           <th className="w-12" aria-label="Actions" />
         </ListHead>
       {body}
@@ -231,7 +231,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
             !scope && { className: "hidden md:table-cell", bar: "w-20" },
             running && { className: "hidden xl:table-cell", bar: "w-16", empty: offline },
             { className: "hidden lg:table-cell", bar: "w-28", empty: offline },
-            { className: "hidden sm:table-cell", bar: "w-24" },
+            view === "closed" && { className: "hidden sm:table-cell", bar: "w-24" },
             { empty: true },
           ]}
         />
@@ -246,7 +246,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
             {/* Shown only over rows. */}
             <tbody className="[&:not(:has(+tbody>tr))]:hidden">
               <tr>
-                <SpanShown scope={Boolean(scope)} running={running}>
+                <SpanShown scope={Boolean(scope)} running={running} ended={false}>
                   <GroupLabel label="Offline machines" />
                 </SpanShown>
               </tr>
@@ -284,7 +284,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
                   {group.label && (
                     <tbody>
                       <tr>
-                        <SpanShown scope={Boolean(scope)} running={running}>
+                        <SpanShown scope={Boolean(scope)} running={running} ended={view === "closed"}>
                           <GroupLabel label={group.label} count={group.rows.length} />
                         </SpanShown>
                       </tr>
@@ -338,12 +338,10 @@ function localCommand(session: TerminalSession) {
 type Machines = ReturnType<typeof useMachines>
 
 /**
- * Whether anyone is in an open terminal right now: in use means a tab or a `pb` client is connected, idle that it keeps
- * running with nobody in it. Its machine says so; until it does the place is held, and without an answer it is running.
- * Unavailable means the machine isn’t reporting it: offline (`target.status`, with when it was last
- * seen), or online but not answering for it.
+ * The dot behind an open terminal's name. Green: a tab or a `pb` client is in it; grey: it runs with nobody in it, or its
+ * machine is offline; amber: the machine is online but doesn’t answer for it. Nothing until the machine says.
  */
-function TerminalStatus({
+function TerminalDot({
   session,
   details,
   now,
@@ -355,40 +353,25 @@ function TerminalStatus({
   machines: Machines
 }) {
   const { date } = useTimeFormat()
-  if (details?.participants?.length)
-    return (
-      <span className="flex items-center gap-2">
-        <StatusDot online />
-        In use
-      </span>
-    )
+  const dot = (label: string, color: { online: boolean; warn?: boolean }, more?: React.ReactNode) => (
+    <HoverTip label={label} content={<StatusDot {...color} letters="mixed" />}>
+      {label}
+      {more}
+    </HoverTip>
+  )
+  if (details?.participants?.length) return dot("In use", { online: true })
   if (session.state === "unavailable") {
-    if (session.target.status !== "offline") return <span className="text-muted-foreground">Machine not answering</span>
+    if (session.target.status !== "offline") return dot("Machine not answering", { online: false, warn: true })
     const seen = machines.data?.find((machine) => machine.id === session.target.machine_id)?.last_seen_at
-    return (
-      <span className="flex items-center gap-1.5 text-muted-foreground">
-        <Tooltip>
-          <TooltipTrigger render={<span className="w-fit" />}>Machine offline</TooltipTrigger>
-          <TooltipContent className="max-w-64">
-            The terminal comes back when the machine reconnects, and closes after 30 days offline.
-          </TooltipContent>
-        </Tooltip>
-        {/* It holds its place while the machines list (last seen) loads. */}
-        {seen ? (
-          <span className="truncate">· since {date(seen, now && now - Date.parse(seen) < day ? "time" : "day")}</span>
-        ) : (
-          machines.isPending && <Skeleton className="h-2.5 w-16" />
-        )}
-      </span>
+    const since = seen ? ` since ${date(seen, now && now - Date.parse(seen) < day ? "time" : "day")}` : ""
+    return dot(
+      `Machine offline${since}`,
+      { online: false },
+      <span className="max-w-64">The terminal comes back when the machine reconnects, and closes after 30 days offline.</span>,
     )
   }
-  if (details === undefined) return <Skeleton className="h-2.5 w-14" />
-  return (
-    <span className="flex items-center gap-2">
-      <StatusDot online={false} />
-      {details?.participants ? "Idle" : "Running"}
-    </span>
-  )
+  if (details === undefined) return null
+  return dot(details?.participants ? "Idle" : "Running", { online: false })
 }
 
 /** A group's name above its rows, like a table section header; the count is a placeholder while loading. */
@@ -489,12 +472,6 @@ function Row({
     >
       <td>
         <div className="flex min-w-0 items-center gap-2">
-          {/* A phone has no Status column: the dot stands for it. */}
-          {open && (
-            <span className="sm:hidden" role="img" aria-label={away ? "Unavailable" : details?.participants?.length ? "In use" : "Running"}>
-              <StatusDot online={!away} />
-            </span>
-          )}
           {open && !away ? (
             // Terminals open in their own tab, like a meeting from a calendar.
             <a
@@ -509,6 +486,7 @@ function Row({
             // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
             <span className="truncate-x min-w-0 font-medium text-muted-foreground trim-cap">{name}</span>
           )}
+          {open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
           {/* Someone else's terminal; your own need no label. */}
           {session.role !== "owner" && (
             <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
@@ -527,17 +505,17 @@ function Row({
       <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
         {asking ? <Skeleton className="h-2.5 w-28" /> : !away && details?.folder}
       </td>
-      <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
-        {open ? (
-          <TerminalStatus session={session} details={details} now={now} machines={machines} />
-        ) : closedReason(session) ? (
-          <span className="block truncate" title={`${closedReason(session)} · ${lastUsedLabel}`}>
-            {closedReason(session)} · {lastUsedLabel}
-          </span>
-        ) : (
-          lastUsedLabel
-        )}
-      </td>
+      {!open && (
+        <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
+          {closedReason(session) ? (
+            <span className="block truncate" title={`${closedReason(session)} · ${lastUsedLabel}`}>
+              {closedReason(session)} · {lastUsedLabel}
+            </span>
+          ) : (
+            lastUsedLabel
+          )}
+        </td>
+      )}
       <td className="text-right">{actions}</td>
     </tr>
   )
@@ -580,11 +558,12 @@ function Row({
  * phone, then Status, Machine, Folder and Running as they appear). One cell spanning every column,
  * hidden ones included, gave the table phantom columns that squeezed the names to "smok…" on a phone.
  */
-function SpanShown({ scope, running, children }: { scope: boolean; running: boolean; children: React.ReactNode }) {
-  const md = 3 + (scope ? 0 : 1)
+function SpanShown({ scope, running, ended, children }: { scope: boolean; running: boolean; ended: boolean; children: React.ReactNode }) {
+  const sm = ended ? 3 : 2
+  const md = sm + (scope ? 0 : 1)
   const spans: [string, number][] = [
     ["sm:hidden", 2],
-    ["hidden sm:table-cell md:hidden", 3],
+    ["hidden sm:table-cell md:hidden", sm],
     ["hidden md:table-cell lg:hidden", md],
     ["hidden lg:table-cell xl:hidden", md + 1],
     ["hidden xl:table-cell", md + 1 + (running ? 1 : 0)],

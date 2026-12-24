@@ -1,5 +1,7 @@
 "use client"
 
+import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
 import {
   CircleNotchIcon,
   MagnifyingGlassIcon,
@@ -43,7 +45,7 @@ import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
 import { TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
-import { endedAt, TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
+import { endedAt, TunnelDot, tunnelWords, tunnelState } from "@/components/tunnels/tunnel-status"
 import { TunnelViewers } from "@/components/tunnels/viewer-access"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -100,10 +102,19 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
   // A tunnel that is one port has one address: it stands on top, and there is no list. Turned off (with pb), it is listed to turn on.
   const listed = ports.length > 1 || ports.some(({ route }) => web || route.desired_state === "disabled")
 
+  const words = tunnelWords(tunnel, gone, true)
+
   return (
     <>
       <LinkHeader
-        title={!temporary && <TunnelTitle tunnel={tunnel} />}
+        title={
+          !temporary && (
+            <span className="flex min-w-0 items-center gap-2">
+              <TunnelTitle tunnel={tunnel} />
+              <TunnelDot tunnel={tunnel} over={gone} />
+            </span>
+          )
+        }
         link={
           !temporary ? (
             (web || !listed) && <AddressValue tunnel={tunnel} />
@@ -113,16 +124,17 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
                 <span className="font-mono break-all text-muted-foreground">{hostOf(address) || "Ended tunnel"}</span>
               ) : (
                 <LinkAddress href={address} />
-              )}
+              )}{" "}
+              <TunnelDot tunnel={tunnel} over={gone} />
             </h1>
           )
         }
         state={
           <>
-            {gone ? "Ended" : <TunnelStatus tunnel={tunnel} named />}
+            {words && <span>{words}</span>}
             {temporary ? (
               <>
-                <span aria-hidden>·</span>
+                {words && <span aria-hidden>·</span>}
                 <span>
                   <span className="font-mono text-code">{originLabel(tunnel.target)}</span>{" "}
                   <OnMachine id={tunnel.created_by_host_id} />
@@ -285,11 +297,14 @@ function TemporaryHostnames({ tunnel, over }: { tunnel: Tunnel; over: boolean })
           {over ? (
             <span className="min-w-0 truncate font-mono text-code text-muted-foreground">{domain.hostname}</span>
           ) : (
-            <LinkAddress href={`https://${domain.hostname}`} className="text-code" />
+            <span className="flex min-w-0 items-center gap-2">
+              <LinkAddress href={`https://${domain.hostname}`} className="text-code" />
+              {domain.state === "ready" && <HoverTip label="Ready" content={<StatusDot online />} />}
+            </span>
           )}
           <span className="flex shrink-0 items-center gap-3 text-muted-foreground">
             <BindingDns hostname={domain.hostname} />
-            {domainStates[domain.state] ?? "Setting up"}
+            {domain.state !== "ready" && (domainStates[domain.state] ?? "Setting up")}
           </span>
         </div>
       ))}

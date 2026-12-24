@@ -9,6 +9,7 @@ import { ChoiceField, optionsOf } from "@/components/fields"
 import { OneLine } from "@/components/one-line"
 import { Facts, Page, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
+import { HoverTip } from "@/components/hover-tip"
 import { StatusDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
@@ -128,13 +129,13 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
       <ul className="border-t border-divider" data-update-steps>
         {run.steps.map((step, index) => (
           <li key={index} className="flex min-h-12 items-center gap-3 border-b border-divider py-2 text-sm">
-            <StatusDot online={step.state === "updated"} warn={step.state === "running"} className={step.state === "failed" ? "bg-destructive" : undefined} />
-            <span className="flex min-w-0 flex-1 items-baseline gap-2">
+            <span className="flex min-w-0 flex-1 items-center gap-2">
               <span className="max-w-full shrink-0 truncate font-medium">{step.name}</span>
+              <HoverTip label={stepStates[step.state]} content={<StatusDot online={step.state === "updated"} warn={step.state === "running"} bad={step.state === "failed"} letters="mixed" />} />
               {step.message && <OneLine className="text-xs text-muted-foreground">{step.message}</OneLine>}
             </span>
             {step.version && <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{step.version}</span>}
-            <span className="shrink-0 text-muted-foreground">{stepStates[step.state]}</span>
+            {step.state !== "updated" && step.state !== "waiting" && <span className="shrink-0 text-muted-foreground">{stepStates[step.state]}</span>}
             {admin && !running && behind(step, version) && (
               <Button variant="outline" onClick={() => setAsked({ title: `Update ${step.name}`, path: `/v1/admin/updates/regions/${encodeURIComponent(step.region!)}` })}>
                 Update

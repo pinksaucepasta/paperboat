@@ -5,7 +5,7 @@
 set -euo pipefail
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d) commit=$(git -C "$(dirname "$0")" rev-parse HEAD)
-domain=boat.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost lib=/usr/local/lib/paperboat-selfhost version=2026.12.24.1
+domain=boat.example.test console=my.site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost lib=/usr/local/lib/paperboat-selfhost version=2026.12.24.1
 proxy=$(sed -n 's/.*echo "caddy \(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' "$root/.github/workflows/release.yml")
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -44,6 +44,8 @@ PAPERBOAT_PARTS=server,console
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_ADDRESS=$here
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
+PAPERBOAT_BROWSER_LOGIN_ORIGIN=https://$console
+PAPERBOAT_DOCS_URL=https://docs.example.test
 PAPERBOAT_DATABASE_DSN=postgres://paperboat:pw@127.0.0.1:55432/paperboat?sslmode=disable
 PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
 PAPERBOAT_CERTIFICATES_DNS_SETTINGS={"api_token":"not-a-token"}
@@ -58,8 +60,8 @@ sudo cat "$state/server/internal-ca.crt" >"$work/ca.crt"
 named() { sql "select string_agg(name, ',') from paperboat.installation_machines where 'console'=any(parts) and 'console'<>all(standby)"; }
 [ "$(named)" = "$(hostname)" ] || fail "the console's name is with '$(named)'"
 opens() { # CA ADDRESS: the console asks the server how people sign in and shows that page
-  local at; at=$(curl -fsSL --max-time 30 --cacert "$1" --resolve "app.$domain:443:$2" -o "$work/page" -w '%{url_effective}' "https://app.$domain/")
-  [[ $at == "https://app.$domain/login"* ]] && grep -q '<html' "$work/page" || { echo "it leads to $at" >&2; false; }
+  local at; at=$(curl -fsSL --max-time 30 --cacert "$1" --resolve "$console:443:$2" -o "$work/page" -w '%{url_effective}' "https://$console/")
+  [[ $at == "https://$console/login"* ]] && grep -q '<html' "$work/page" || { echo "it leads to $at" >&2; false; }
 }
 opens "$work/ca.crt" 127.0.0.1 || fail "the console beside the server does not open"
 
@@ -82,7 +84,7 @@ line() { # what the admin panel's line does on the machine
 # Every part runs, also after one that failed, so one run shows all that is wrong.
 failed=""
 part() { local rc; set +e; (set -e; "$1"); rc=$?; set -e; [ $rc = 0 ] || failed+=" $1"; }
-browser() { curl -fsS --max-time 30 --cacert "$work/page-ca.crt" --resolve "app.$domain:443:$(address machine-b)" -b "$work/cookies" -c "$work/cookies" -H "Origin: https://app.$domain" -H 'Content-Type: application/json' "$@"; }
+browser() { curl -fsS --max-time 30 --cacert "$work/page-ca.crt" --resolve "$console:443:$(address machine-b)" -b "$work/cookies" -c "$work/cookies" -H "Origin: https://$console" -H 'Content-Type: application/json' "$@"; }
 
 refused() {
 step "a page that never gets ready leaves the name where it is"
@@ -102,6 +104,11 @@ there "$lib/pbh" apply
 there test ! -e "$state/server.json" || fail "the second machine has a server's configuration"
 [ "$(there cat "$state/server/console.env")" = "$(sudo cat "$state/server/console.env")" ] || fail "the pages sign with different keys"
 [ "$(there stat -c %a "$state/server/console.env")" = 600 ] || fail "others can read the key"
+there sh -c 'docker exec "$(docker ps -qf name=console-)" env' >"$work/there" # nobody wrote these on that machine
+grep -qx PAPERBOAT_DOCS_URL=https://docs.example.test "$work/there" && grep -qx "WORKOS_REDIRECT_URI=https://$console/auth/callback" "$work/there" || fail "the console does not get its settings"
+sudo sed -i 's|^PAPERBOAT_DOCS_URL=.*|PAPERBOAT_DOCS_URL=https://help.example.test|' "$settings"
+sudo "$lib/pbh" apply && there "$lib/pbh" apply
+there sh -c 'docker exec "$(docker ps -qf name=console-)" env' | grep -x PAPERBOAT_DOCS_URL=https://help.example.test || fail "a changed setting does not reach the console"
 there "$lib/pbh" doctor
 there "$lib/pbh" logs console >/dev/null
 }
@@ -115,14 +122,14 @@ token=$(grep -o 'https://[^ ]*' "$work/admin-link" | head -n1 | sed 's/.*[=#]//'
 curl -fsS --cacert "$work/ca.crt" --resolve "api.$domain:443:127.0.0.1" -H "Origin: https://admin.$domain" -H 'Content-Type: application/json' \
   -d "{\"token\":\"$token\",\"name\":\"Ops\",\"password\":\"correct horse battery staple\"}" "https://api.$domain/v1/auth/links/use" >/dev/null || fail "the first admin's link does not work"
 opens "$work/page-ca.crt" "$(address machine-b)" || fail "the page does not open"
-browser -d '{"email":"ops@example.test","password":"correct horse battery staple"}' "https://app.$domain/api/v1/auth/password/sign-in" | tee "$work/signed-in"; echo
+browser -d '{"email":"ops@example.test","password":"correct horse battery staple"}' "https://$console/api/v1/auth/password/sign-in" | tee "$work/signed-in"; echo
 grep -q '"state":"second_factor_setup"' "$work/signed-in" || fail "the password is not taken" # an admin needs a second factor
-browser -d '{}' "https://app.$domain/api/v1/auth/second-factor/setup" | jq -er .data.secret >"$work/secret"
+browser -d '{}' "https://$console/api/v1/auth/second-factor/setup" | jq -er .data.secret >"$work/secret"
 code=$(python3 -c 'import base64,hashlib,hmac,struct,sys,time
 s=sys.stdin.read().strip(); m=hmac.new(base64.b32decode(s+"="*(-len(s)%8)),struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
 o=m[-1]&15; print("%06d"%((struct.unpack(">I",m[o:o+4])[0]&0x7fffffff)%10**6))' <"$work/secret")
-browser -d "{\"code\":\"$code\"}" "https://app.$domain/api/v1/auth/second-factor/setup/confirm" >"$work/confirmed" || fail "nobody is signed in"
-browser "https://app.$domain/api/v1/me" >"$work/me" && grep -q ops@example.test "$work/me" || fail "the console does not know who signed in"
+browser -d "{\"code\":\"$code\"}" "https://$console/api/v1/auth/second-factor/setup/confirm" >"$work/confirmed" || fail "nobody is signed in"
+browser "https://$console/api/v1/me" >"$work/me" && grep -q ops@example.test "$work/me" || fail "the console does not know who signed in"
 }
 part signs_in
 

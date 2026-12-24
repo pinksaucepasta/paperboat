@@ -29,7 +29,10 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 		return map[string]any{}, machines.ClaimNode(r.Context(), r, body)
 	}))
 	mux.Handle("POST /v1/selfhost/installation/pages", installationRequest(func(r *http.Request, body []byte) (any, error) {
-		return map[string]any{}, machines.Pages(r.Context(), r, body)
+		if err := machines.Pages(r.Context(), r, body); err != nil {
+			return nil, err
+		}
+		return installed.PageSettings(opts.Config.StateDirectory)
 	}))
 	if certificates := opts.InstallationCertificates; certificates != nil {
 		mux.Handle("POST /v1/selfhost/installation/certificate", installationRequest(func(r *http.Request, body []byte) (any, error) {

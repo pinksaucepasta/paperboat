@@ -269,7 +269,9 @@ all-machines
 all-members
 all_machines
 all_members
+all_paths
 all_services
+all_time
 allocate
 allocation
 allow
@@ -5272,6 +5274,7 @@ paperboat_tunnel_traffic_ingress_bytes_total
 paperboat_tunnel_usage_oldest_age_seconds
 paperboat_tunnel_usage_pending_bytes
 paperboat_tunnel_usage_pending_reports
+paperboat_updates
 paperboat_workos_api_key
 paperboat_workos_client_id
 paperboatd

@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { ErrorBlock } from "@/components/error-block"
+import { HoverTip } from "@/components/hover-tip"
 import { ListPager } from "@/components/list-pager"
 import { ListHead, ListRow, ListTable } from "@/components/list-table"
 import { useRowActions, type RowAction } from "@/components/row-menu"
@@ -29,20 +30,22 @@ type TableProps<R> = {
   placeholders?: number
 }
 
+/** A record's state: a dot behind its name, the word in the dot's tooltip. Grey unless `ok`, `warn` or `bad`. */
+export type State = { label: string; ok?: boolean; warn?: boolean; bad?: boolean }
+
 /** The first column of every list: the record's name, on one line, which opens it from anywhere on the row. */
 export function Name({
   href,
   onOpen,
   title,
-  wrong,
+  state,
   mark,
 }: {
   /** Its page, or what the row opens in place. */
   href?: string
   onOpen?: () => void
   title: React.ReactNode
-  /** A dot after the name: broken, or only offline. */
-  wrong?: "down" | "off"
+  state?: State
   mark?: React.ReactNode
 }) {
   const name = "min-w-0 truncate-x trim-cap text-left font-medium"
@@ -61,7 +64,7 @@ export function Name({
         ) : (
           <span className={name}>{title}</span>
         )}
-        {wrong && <StatusDot online={false} letters="mixed" className={wrong === "down" ? "bg-destructive" : undefined} />}
+        {state && <HoverTip label={state.label} content={<StatusDot online={Boolean(state.ok)} warn={state.warn} bad={state.bad} letters="mixed" />} />}
         {mark}
       </div>
     </div>

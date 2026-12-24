@@ -91,7 +91,7 @@
   // The page draws its sections before its heading has the tunnel's name: wait for both.
   const opened = await until(() => (text().includes("Danger zone") && text().startsWith(name) ? text() : null))
   pass("tunnel page opens", Boolean(opened))
-  const live = await until(() => /\bLive\b/.test(text()), 30000)
+  const live = await until(() => document.querySelector('[aria-label="Live"]') !== null, 30000)
   pass("status is Live", Boolean(live))
   pass(
     "page shows address and machine link",
@@ -141,7 +141,7 @@
     resumed = Boolean(await until(async () => (await get(base)).desired_state === "active", 6000))
   }
   pass("resumed on the server", resumed)
-  pass("live again after resume", Boolean(await until(() => /\bLive\b/.test(text()), 120000)))
+  pass("live again after resume", Boolean(await until(() => document.querySelector('[aria-label="Live"]') !== null, 120000)))
 
   // Public hostname route with a path.
   const routesBefore = (await get(`${base}/routes`)).items.length

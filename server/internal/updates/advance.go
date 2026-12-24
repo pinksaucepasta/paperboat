@@ -26,36 +26,106 @@ const (
 	finishedRequestIn = `('succeeded','rolled_back','failed')`
 )
 
-// Tick takes the running update one step further. One leading server calls it every few seconds; what it did is in the database,
-// so another one goes on where it stopped.
-func (s *Service) Tick(ctx context.Context) error {
-	// Nearly every tick has nothing to do: one read, no lock. Only a running update, or the newest one that left a machine out
-	// (returned), needs more.
-	var work bool
-	if err := s.Store.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_updates WHERE state='running') OR EXISTS(
- SELECT 1 FROM paperboat.installation_update_steps WHERE state='skipped' AND run_id=(SELECT run_id FROM paperboat.installation_updates ORDER BY started_at DESC,run_id LIMIT 1))`).Scan(&work); err != nil {
-		return err
+// How long the leading server sleeps before it looks again. Whoever starts or changes an update wakes it (wake).
+const (
+	whileRunning  = 5 * time.Second
+	whileMissing  = time.Minute // a machine was off during the last update, or the hour of the automatic one is here
+	otherwise     = time.Hour
+	workerSession = 24 * time.Second // the workers' progress is judged by this
+)
+
+// Channel is the NOTIFY channel that wakes the worker of whichever server leads.
+const Channel = "paperboat_updates"
+
+// Wake makes this server's worker look now. Calling it on a server that does not lead changes nothing.
+func (s *Service) Wake() {
+	select {
+	case s.woken() <- struct{}{}:
+	default:
 	}
-	if !work {
-		return s.scheduled(ctx)
-	}
-	answers, err := s.ask(ctx)
-	if err != nil {
-		return err
-	}
-	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('installation_updates',0))`); err != nil {
-			return err
+}
+
+func (s *Service) woken() chan struct{} {
+	s.once.Do(func() { s.signal = make(chan struct{}, 1) })
+	return s.signal
+}
+
+// wake wakes the leading server when the transaction commits.
+func wake(ctx context.Context, tx *db.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_notify($1,'')`, Channel)
+	return err
+}
+
+// Work is one turn of the worker: it waits until something is due or somebody wakes it, at most workerSession, and asks the
+// database nothing meanwhile.
+func (s *Service) Work(ctx context.Context) error {
+	timer := time.NewTimer(min(time.Until(s.due), workerSession))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.woken():
+	case <-timer.C:
+		if time.Now().Before(s.due) {
+			return nil
 		}
-		if err := s.returned(ctx, tx); err != nil {
-			return err
-		}
-		return s.advance(ctx, tx, "", answers)
-	})
-	if err != nil {
-		return err
 	}
-	return s.scheduled(ctx)
+	s.due = time.Time{} // a tick that fails is tried again
+	next, err := s.Tick(ctx)
+	if err == nil {
+		s.due = time.Now().Add(next)
+	}
+	return err
+}
+
+// Tick takes the running update one step further and says when to look again. What it did is in the database, so another server
+// goes on where this one stopped.
+func (s *Service) Tick(ctx context.Context) (next time.Duration, err error) {
+	var running, missing bool
+	if running, missing, err = s.open(ctx); err != nil {
+		return 0, err
+	}
+	if running || missing {
+		answers, err := s.ask(ctx)
+		if err != nil {
+			return 0, err
+		}
+		err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('installation_updates',0))`); err != nil {
+				return err
+			}
+			if err := s.returned(ctx, tx); err != nil {
+				return err
+			}
+			return s.advance(ctx, tx, "", answers)
+		})
+		if err != nil {
+			return 0, err
+		}
+	}
+	hour, err := s.scheduled(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if running || missing || hour <= whileMissing { // what was done above may have started or ended an update
+		if running, missing, err = s.open(ctx); err != nil {
+			return 0, err
+		}
+	}
+	switch {
+	case running:
+		return whileRunning, nil
+	case missing:
+		return min(whileMissing, hour), nil
+	}
+	return hour, nil
+}
+
+// open says whether an update runs, and whether the newest one left a machine out.
+func (s *Service) open(ctx context.Context) (running, missing bool, err error) {
+	err = s.Store.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_updates WHERE state='running'),EXISTS(
+ SELECT 1 FROM paperboat.installation_update_steps WHERE state='skipped' AND run_id=(SELECT run_id FROM paperboat.installation_updates ORDER BY started_at DESC,run_id LIMIT 1))`).Scan(&running, &missing)
+	return running, missing, err
 }
 
 // ask tries the public address of every tunnel node in a region that is being watched, before the transaction that uses it.
@@ -459,26 +529,29 @@ func (s *Service) wentBack(ctx context.Context, tx *db.Tx, r run) (bool, error) 
 	return true, s.end(ctx, tx, r, "failed")
 }
 
-// scheduled starts the weekly update in its hour: once, for a version that no update tried yet, and never with a short stop.
-func (s *Service) scheduled(ctx context.Context) error {
+// scheduled starts the automatic update in its hour, and says when to look again.
+func (s *Service) scheduled(ctx context.Context) (next time.Duration, err error) {
 	settings, err := s.settings(ctx)
+	if err != nil || !settings.Automatic {
+		return otherwise, err
+	}
 	now := s.Now().UTC()
-	if err != nil || !settings.Automatic || int(now.Weekday()) != settings.Weekday || now.Hour() != settings.Hour {
-		return err
+	if int(now.Weekday()) != settings.Weekday || now.Hour() != settings.Hour {
+		return now.Truncate(time.Hour).Add(time.Hour).Sub(now), nil
 	}
 	leader, err := s.leader(ctx, s.Store.Pool())
 	if err != nil || !releaseindex.Newer(leader.server.Available, s.Version) {
-		return err
+		return whileMissing, err
 	}
 	var tried bool
 	if err = s.Store.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_updates WHERE version=$1 OR state='running')`, leader.server.Available).Scan(&tried); err != nil || tried {
-		return err
+		return whileMissing, err
 	}
 	_, err = s.Start(ctx, Start{Version: leader.server.Available, By: bySchedule})
 	if errors.As(err, new(*NotReady)) || errors.As(err, new(*NeedsShortStop)) || errors.Is(err, ErrRunning) {
-		return nil // the Updates page says why; the next minute of this hour tries again
+		return whileMissing, nil // the Updates page says why; the next minute of this hour tries again
 	}
-	return err
+	return whileMissing, err
 }
 
 // Ask answers a machine: it keeps what the machine said, takes its report of a task and gives it its next one.
@@ -504,6 +577,12 @@ func (s *Service) Ask(ctx context.Context, r *http.Request, body []byte) (instal
 		}
 		if err != nil {
 			return err
+		}
+		// Every machine asks once a minute: a wake that got lost while a server's listener reconnected is made good here.
+		if current.state == "running" {
+			if err = wake(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if current.state == "running" && in.Task != nil {
 			if err = s.reported(ctx, tx, current, id, *in.Task); err != nil {

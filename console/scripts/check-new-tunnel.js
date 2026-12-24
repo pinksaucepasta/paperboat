@@ -85,7 +85,7 @@
       () => false,
     )
   pass("the address answers", Boolean(await until(reach, 30000)))
-  pass("status becomes Live", Boolean(await until(() => /Live/.test(row?.innerText ?? ""), 30000)))
+  pass("status becomes Live", Boolean(await until(() => row?.querySelector('[aria-label="Live"]') != null, 30000)))
   window.__tunnelId = created?.id
   if (keep) return steps
 

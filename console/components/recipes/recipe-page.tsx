@@ -1,5 +1,6 @@
 "use client"
 
+import { HoverTip } from "@/components/hover-tip"
 import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -123,7 +124,10 @@ function MachineLine({ machine, revision }: { machine: RecipeMachine; revision: 
           <Link href={`/machines/${machine.id}`} className="font-medium hover:underline">
             {machine.name}
           </Link>
-          <StatusDot online={machine.online} letters="small" />
+          <HoverTip
+            label={machine.online ? "Online" : "Offline"}
+            content={<StatusDot online={machine.online} letters="small" />}
+          />
         </span>
         <span className="block truncate text-muted-foreground">
           {machine.applied_revision === 0
@@ -139,14 +143,13 @@ function MachineLine({ machine, revision }: { machine: RecipeMachine; revision: 
           <>
             removed <Time iso={machine.remove_at} relative />
           </>
-        ) : machine.online ? (
-          "Online"
-        ) : machine.last_seen_at ? (
-          <>
-            seen <Time iso={machine.last_seen_at} relative />
-          </>
         ) : (
-          "Offline"
+          !machine.online &&
+          machine.last_seen_at && (
+            <>
+              seen <Time iso={machine.last_seen_at} relative />
+            </>
+          )
         )}
       </span>
     </li>

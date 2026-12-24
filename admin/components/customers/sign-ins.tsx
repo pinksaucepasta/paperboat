@@ -58,7 +58,7 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
             rowKey={(v) => v.ip}
             empty=""
             columns={[
-              { header: "Address", cell: (v) => <Name title={v.ip} wrong={v.blocked ? "down" : undefined} /> },
+              { header: "Address", cell: (v) => <Name title={v.ip} state={v.blocked ? { label: "Blocked", bad: true } : undefined} /> },
               { header: "Sign-ins", className: "hidden w-28 sm:table-cell", cell: (v) => (v.blocked ? <span className="text-destructive">Blocked</span> : v.count) },
               { header: "Last seen", className: "w-36", cell: (v) => <Time iso={v.last_seen} relative /> },
             ]}

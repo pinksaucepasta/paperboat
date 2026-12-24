@@ -121,6 +121,11 @@ class TerminalsList extends StatelessWidget {
           t.state,
           machine ?? models.machines.byId(t.machineId),
         );
+        final note = [
+          ?t.activity,
+          if (t.shared) 'Shared',
+          if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
+        ].join(' · ');
         return ListItem(
           title: t.label,
           subtitle: [
@@ -132,11 +137,10 @@ class TerminalsList extends StatelessWidget {
           ].join(' · '),
           state: state,
           tone: tone,
-          note: [
-            ?t.activity,
-            if (t.shared) 'Shared',
-            if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
-          ].join(' · '),
+          // As the folder: a line its machine may be about to fill keeps the row's height.
+          note: note.isEmpty && t.folder.isEmpty && t.state != 'closed'
+              ? ' '
+              : note,
           onTap: t.state == 'closed' || t.shared
               ? null
               : () => _open(context, t),

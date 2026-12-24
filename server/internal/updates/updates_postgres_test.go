@@ -147,7 +147,7 @@ func (w *world) does(name, kind string) {
 
 func (w *world) tick() {
 	w.t.Helper()
-	if err := w.s.Tick(w.t.Context()); err != nil {
+	if _, err := w.s.Tick(w.t.Context()); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -320,16 +320,44 @@ func TestARegionGoesBackAsAWhole(t *testing.T) {
 	w.shows("done; Backup updated " + v1 + "; Server updated " + v2 + "; us updated " + v2 + "; eu updated " + v2 + "; Console updated " + v2)
 }
 
-func TestATickWithNothingToDoOnlyReads(t *testing.T) {
+func TestNothingToUpdateAsksTheDatabaseNothing(t *testing.T) {
 	w := newWorld(t)
 	var statements atomic.Int64
 	w.s.Store.SetQueryObserver(func(ctx context.Context) (context.Context, func(string)) {
 		statements.Add(1)
 		return ctx, func(string) {}
 	})
-	w.tick()
-	if n := statements.Load(); n > 2 { // is there work, and is one planned for now
-		t.Fatalf("a tick with nothing to do ran %d statements", n)
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for ctx.Err() == nil {
+			_ = w.s.Work(ctx)
+		}
+	}()
+	looks := func(why string) {
+		t.Helper()
+		for range 200 {
+			if statements.Load() > 0 {
+				time.Sleep(200 * time.Millisecond)
+				statements.Store(0)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal(why + ": it does not look")
+	}
+	looks("the server starts")
+	time.Sleep(6 * time.Second) // longer than the pause while an update runs
+	if n := statements.Load(); n != 0 {
+		t.Fatalf("with nothing to do it ran %d statements", n)
+	}
+	w.s.Wake()
+	looks("somebody wakes it")
+	stop()
+	<-ended
+	if next, err := w.s.Tick(t.Context()); err != nil || next < whileMissing {
+		t.Fatalf("the next look is in %s: %v", next, err)
 	}
 }
 

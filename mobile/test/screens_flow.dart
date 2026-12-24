@@ -9,6 +9,7 @@ import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
+import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/terminal/terminal_prefs.dart';
 import 'package:paperboat/ui/terminal/terminal_themes.dart';
@@ -225,6 +226,15 @@ Future<List<String>> screensFlow(
     await settle();
     core.emit(vpnOn);
     await shot('07-home-vpn-on');
+    // The exit node sheet: each machine's dot behind its name.
+    core.exits = const ExitNodes([
+      ExitNode(id: 'm1', alias: 'homelab', online: true),
+      ExitNode(id: 'm2', alias: 'laptop'),
+    ]);
+    await tap(find.byType(ExitNodeRow));
+    await shot('07b-exit-node');
+    await tester.tapAt(const Offset(20, 20));
+    await settle();
     core.emit(
       const VpnEvent(
         VpnState(
@@ -349,6 +359,47 @@ Future<List<String>> screensFlow(
     await boot(core);
     core.emit(const ServerLinkEvent('https://paperboat.example.test'));
     await shot('03b-sign-in-server-link');
+  });
+
+  // Server transfers and an installed certificate: their state is a dot behind the name.
+  await step(() async {
+    core = home()
+      ..serverTransfers = [
+        const ServerTransfer(
+          id: 's1',
+          files: [(name: 'big.iso', size: 4096)],
+          destinationName: 'nas',
+          committedBytes: 1024,
+          totalBytes: 4096,
+          state: ServerTransferState.sending,
+        ),
+        const ServerTransfer(
+          id: 's2',
+          files: [(name: 'photos.zip', size: 4096)],
+          destinationName: 'nas',
+          committedBytes: 1024,
+          totalBytes: 4096,
+          state: ServerTransferState.paused,
+        ),
+        const ServerTransfer(
+          id: 's3',
+          files: [(name: 'old.zip', size: 1)],
+          totalBytes: 1,
+          sourceName: 'laptop',
+          destinationName: 'nas',
+          state: ServerTransferState.failed,
+        ),
+      ];
+    await boot(core);
+    await goTo('Files');
+    await shot('37-files-server-transfers');
+  });
+  await step(() async {
+    core = home()..caInstalled = true;
+    await boot(core);
+    await tap(find.byTooltip('Account and settings'));
+    await reach(tester, find.text('Browser HTTPS'));
+    await shot('38-settings-certificate');
   });
 
   // A device's details in each state of Wake, once on a small phone, and the list with the machine offline.

@@ -1,5 +1,7 @@
 "use client"
 
+import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
 import { GithubLogoIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
@@ -89,12 +91,13 @@ export function GitHubConnection() {
               <AvatarFallback>{account.login.slice(0, 1).toUpperCase()}</AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-1 items-center gap-4">
-              <span className="min-w-0 flex-1 truncate font-medium" title={account.login}>
-                {account.login}
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="truncate font-medium" title={account.login}>
+                  {account.login}
+                </span>
+                <HoverTip label={state.label} content={<StatusDot online={!state.broken} bad={state.broken} />} />
               </span>
-              <span className={`truncate max-sm:hidden ${state.broken ? "text-destructive" : "text-muted-foreground"}`}>
-                {state.label}
-              </span>
+              {state.broken && <span className="truncate text-destructive max-sm:hidden">{state.label}</span>}
             </div>
             {state.broken && (
               <Button disabled={leaving} onClick={() => connect.mutate(account.id)}>

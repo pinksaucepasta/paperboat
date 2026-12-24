@@ -1,5 +1,7 @@
 "use client"
 
+import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
 import {
   PencilSimpleIcon,
   PlusIcon,
@@ -294,11 +296,7 @@ export function RouteLine({
               {phoneBadge}
             </Badge>
           )}
-          {off && (
-            <Badge variant="outline" className={muted}>
-              Off
-            </Badge>
-          )}
+          {off && <HoverTip label="Off" content={<StatusDot online={false} />} />}
           {badge && (
             <Badge variant="outline" className={muted}>
               {badge}
