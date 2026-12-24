@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
@@ -26,6 +27,8 @@ type ConfigMachineRuleView struct {
 	AllowOtherRepository bool `json:"allow_other_repository"`
 	// ReadOnly: the team's GitHub connection reads the repository, and nothing is written to it.
 	ReadOnly bool `json:"read_only"`
+	// signInDue: the owner's SSO sign-in in TeamID ran out. The rule still counts; the team's repository is not given.
+	signInDue bool
 }
 
 // MachineRule resolves the config_sync rule for one of the user's machines: the policies of the
@@ -36,18 +39,26 @@ func (s *ConfigAssignmentService) MachineRule(ctx context.Context, userID, machi
 	if _, err := s.ownedMachineEnvironment(ctx, userID, machineID); err != nil {
 		return ConfigMachineRuleView{}, err
 	}
-	return machineRule(ctx, s.store, userID, machineID)
+	rule, err := machineRule(ctx, s.store, userID, machineID)
+	if err == nil && rule.signInDue {
+		return ConfigMachineRuleView{}, workspace.ErrSSORequired
+	}
+	return rule, err
 }
 
-// machineRule is MachineRule for a machine already known to be userID's.
+// machineRule is MachineRule for a machine already known to be userID's. The team's policy counts as in
+// team_machine_bound_for except for the SSO sign-in: letting it run out must not free the machine from the rule.
 func machineRule(ctx context.Context, store *db.DB, userID, machineID string) (ConfigMachineRuleView, error) {
 	rows, err := store.SQL().QueryContext(ctx, `
 SELECT coalesce(p.team_id,''), p.source,
-       coalesce((SELECT string_agg(t.tag,' ') FROM workspace_policy_tags t WHERE t.policy_id=p.id AND t.machine_id=$2),'')
+       coalesce((SELECT string_agg(t.tag,' ') FROM workspace_policy_tags t WHERE t.policy_id=p.id AND t.machine_id=$2),''),
+       p.team_id IS NOT NULL AND NOT team_member_sso_ok(p.team_id,$1)
 FROM workspace_policies p
 WHERE p.owner_account=$1
-   OR p.team_id=ANY(ARRAY(SELECT b.team_id FROM team_resource_bindings b
-       WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active AND paperboat.team_machine_bound_for($1,b.team_id,$2)))
+   OR p.team_id=ANY(ARRAY(SELECT b.team_id FROM team_resource_bindings b JOIN teams t USING (team_id) JOIN team_members member USING (team_id) JOIN user_machines m ON m.id=b.resource_id
+       WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active AND t.deleted_at IS NULL AND member.account_id=$1 AND member.active
+         AND m.revoked_at IS NULL AND m.deleted_at IS NULL
+         AND ((m.owner_team_id IS NULL AND b.owner_account=m.user_id) OR m.owner_team_id=t.team_id) AND team_paid_entitled(t.team_id)))
 ORDER BY p.team_id IS NULL, p.team_id`, userID, machineID)
 	if err != nil {
 		return ConfigMachineRuleView{}, err
@@ -56,7 +67,8 @@ ORDER BY p.team_id IS NULL, p.team_id`, userID, machineID)
 	view := ConfigMachineRuleView{State: "none", AllowOtherRepository: true}
 	for rows.Next() && !view.Matched {
 		var teamID, source, tags string
-		if err := rows.Scan(&teamID, &source, &tags); err != nil {
+		var signInDue bool
+		if err := rows.Scan(&teamID, &source, &tags, &signInDue); err != nil {
 			return ConfigMachineRuleView{}, err
 		}
 		d, errs := policy.Parse([]byte(source))
@@ -65,7 +77,7 @@ ORDER BY p.team_id IS NULL, p.team_id`, userID, machineID)
 		}
 		if rule, target, ok := d.ConfigSyncFor(strings.Fields(tags)); ok {
 			view = ConfigMachineRuleView{Matched: true, TeamID: teamID, Target: target, Repository: rule.Repository, Branch: rule.Branch, State: "connect_on_apply",
-				AllowOtherRepository: rule.AllowOtherRepository == nil || *rule.AllowOtherRepository}
+				AllowOtherRepository: rule.AllowOtherRepository == nil || *rule.AllowOtherRepository, signInDue: signInDue}
 		}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
@@ -82,6 +94,10 @@ ORDER BY p.team_id IS NULL, p.team_id`, userID, machineID)
 			return ConfigMachineRuleView{}, err
 		}
 		view.ReadOnly = view.RepositoryID != ""
+		if view.ReadOnly && view.signInDue {
+			view.RepositoryID = ""
+			return view, nil
+		}
 	}
 	if view.RepositoryID == "" {
 		err = store.SQL().QueryRowContext(ctx, `SELECT id FROM control_config_repositories
