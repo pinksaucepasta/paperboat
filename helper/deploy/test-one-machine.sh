@@ -508,6 +508,13 @@ sudo test ! -e "$state" || fail "$state is still there"
 [ ! -e /etc/paperboat ] && ! pg_lsclusters -h | grep -q paperboat || fail "the settings or the database are still there"
 step "our own cloud: the edition with WorkOS and Stripe, its console and tunnels under another domain"
 zone | sed 's/^/update delete /' | change
+# It also publishes the releases, under get.: the one name whose record is made by hand and whose certificate comes over port 80.
+sudo install -d -m 0755 /opt/paperboat/releases/current/tuf/targets
+echo '{}' | sudo tee /opt/paperboat/releases/current/tuf/targets/probe.json >/dev/null
+echo "update add get.$domain 5 A $here" | change
+sudo nft delete table inet pb_test
+sed 's/challenges dns-01/& http-01/' "$work/ca.conf" >"$work/ca2.conf" && cat "$work/ca2.conf" >"$work/ca.conf" # the mounted file stays the same one
+docker exec pb-test-ca caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || fail "the certificate authority takes no http-01"
 install_line
 sudo install -d -m 0755 /etc/paperboat
 openssl genrsa 2048 2>/dev/null | sudo install -m 0600 /dev/stdin /etc/paperboat/github-app.pem
@@ -547,10 +554,12 @@ PAPERBOAT_STATUS_ADMIN_TOKEN=status-token-0123456789
 SETTINGS
 pbh apply >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/applied"; fail "pbh apply"; }
 visit() { sudo curl -fsS --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://$1"; }
-[ "$(record "app.$other")" = "$here" ] || fail "app.$other leads to '$(record "app.$other")'"
+until_other() { for _ in $(seq 60); do [ "$(record "app.$other")" = "$here" ] && return; sleep 1; done; false; }
+until_other || fail "app.$other leads to '$(record "app.$other")'"
 [ -z "$(record "app.$domain")" ] || fail "the console has a second name"
 [ "$(visit "app.$other/")" = page-console:1 ] && [ "$(visit "admin.$domain/")" = page-admin:1 ] || fail "the pages do not open"
 visit "api.$domain/healthz" >/dev/null || fail "the API does not answer"
+[ "$(visit "get.$domain/tuf/targets/probe.json")" = '{}' ] || fail "the releases are not served"
 sudo docker exec "$(docker ps -qf name=console-)" env >"$work/console" && sudo docker exec "$(docker ps -qf name=admin-)" env >"$work/admin"
 for line in WORKOS_CLIENT_ID=client_test "WORKOS_REDIRECT_URI=https://app.$other/auth/callback" PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/2; do
   grep -qxF "$line" "$work/console" || fail "the console does not get ${line%%=*}"
