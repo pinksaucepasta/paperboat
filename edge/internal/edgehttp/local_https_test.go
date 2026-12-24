@@ -33,7 +33,9 @@ func localProxy(t *testing.T, config *tls.Config) (string, <-chan netip.AddrPort
 			go func() {
 				defer conn.Close()
 				header := make([]byte, 28)
-				if _, err := io.ReadFull(conn, header); err != nil || !bytes.HasPrefix(header, []byte(proxyprotocol.Signature)) || header[13] != 0x11 {
+				if _, err := io.ReadFull(conn, header); err == io.EOF {
+					return // dialed and closed again, as the test does itself
+				} else if err != nil || !bytes.HasPrefix(header, []byte(proxyprotocol.Signature)) || header[13] != 0x11 {
 					t.Errorf("no PROXY header for TCP over IPv4: %x %v", header, err)
 					return
 				}

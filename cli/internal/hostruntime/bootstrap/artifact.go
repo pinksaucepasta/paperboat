@@ -14,13 +14,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
-	"github.com/pinksaucepasta/paperboat/shared/tufroot"
 	"github.com/theupdateframework/go-tuf/v2/metadata/updater"
 )
 

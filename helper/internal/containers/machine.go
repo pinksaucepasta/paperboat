@@ -7,9 +7,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,6 +34,7 @@ type Machine struct {
 	ControlCA string              `json:"control_ca,omitempty"` // the server's own CA, when its certificates come from one
 	Parts     []installation.Part `json:"parts"`                // what the server knows it runs
 	Node      *NodeSetup          `json:"node,omitempty"`       // nil without a node
+	Address   string              `json:"address,omitempty"`    // where the server knows it
 }
 
 // NodeSetup is what the server says about the node of this machine.
@@ -85,6 +88,10 @@ func serverClient(dir, server, ca string, timeout time.Duration) (*http.Client, 
 
 // CodeParts asks what the code of an install line adds, before anything is installed.
 func CodeParts(ctx context.Context, server, ca, code string) ([]installation.Part, error) {
+	server, err := serverAddress(server)
+	if err != nil {
+		return nil, err
+	}
 	client, err := controlClient(ca, 30*time.Second)
 	if err != nil {
 		return nil, err
@@ -98,13 +105,18 @@ func CodeParts(ctx context.Context, server, ca, code string) ([]installation.Par
 			Parts []installation.Part `json:"parts"`
 		} `json:"data"`
 	}
-	err = postJoin(ctx, client, strings.TrimRight(server, "/")+"/v1/selfhost/installation/join", payload, &out, nil)
+	err = postJoin(ctx, client, server+"/v1/selfhost/installation/join", payload, &out, nil)
 	return out.Data.Parts, err
 }
 
 // JoinInstallation adds this machine with code and keeps who it is. A machine that is in already keeps its key and gets the code's
 // parts beside those it has.
 func JoinInstallation(ctx context.Context, dir string, m Machine, code, name, address, version string) (Machine, error) {
+	server, err := serverAddress(m.ServerURL)
+	if err != nil {
+		return m, err
+	}
+	m.ServerURL = server
 	if known, err := LoadMachine(dir); err == nil {
 		m.ID, m.Key = known.ID, known.Key
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -130,13 +142,13 @@ func JoinInstallation(ctx context.Context, dir string, m Machine, code, name, ad
 	if err := m.post(ctx, dir, "/v1/selfhost/installation/join", in, &out); err != nil {
 		return m, err
 	}
-	m.Parts, m.Node = out.Data.Parts, out.Data.Node
+	m.Parts, m.Node, m.Address = out.Data.Parts, out.Data.Node, address
 	return m, m.save(dir)
 }
 
-// ClaimNode has the server claim the node of this machine, whose pbh answers at address with its claim code.
-func (m Machine) ClaimNode(ctx context.Context, dir, address, code string) error {
-	return m.post(ctx, dir, "/v1/selfhost/installation/node", map[string]string{"address": address, "code": code}, &struct{}{})
+// ClaimNode has the server claim the node of this machine at the address it joined with; code is its claim code.
+func (m Machine) ClaimNode(ctx context.Context, dir, code string) error {
+	return m.post(ctx, dir, "/v1/selfhost/installation/node", map[string]string{"code": code}, &struct{}{})
 }
 
 func (m Machine) post(ctx context.Context, dir, path string, in, out any) error {
@@ -171,4 +183,20 @@ func LocalCode(ctx context.Context, dir string, parts []installation.Part) (stri
 		return "", errors.New("the server gave no code to add its own machine (pbh logs server)")
 	}
 	return code, nil
+}
+
+// AdminLink has the server on this machine print a one-time link into the admin panel to out, or its reason against it to refusal.
+func AdminLink(ctx context.Context, dir, email string, resetSecondFactor bool, out, refusal io.Writer) error {
+	args := []string{"exec", ServerContainer(dir, "server"), "/usr/local/bin/paperboat-server", "admin", "link"}
+	if email != "" {
+		args = append(args, "-email", email)
+	}
+	if resetSecondFactor {
+		args = append(args, "-reset-second-factor")
+	}
+	bounded, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(bounded, "docker", args...)
+	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, refusal, 2*time.Second
+	return cmd.Run()
 }

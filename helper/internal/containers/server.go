@@ -45,8 +45,10 @@ const ServerConfigFile = "server.json"
 
 // ServerImages are the container images of a server installation; each pbh release names its own.
 type ServerImages struct {
-	Server string `json:"server"`
-	Proxy  string `json:"proxy"`
+	Server  string `json:"server"`
+	Proxy   string `json:"proxy"`
+	Console string `json:"console,omitempty"` // these two only when the page runs on this machine
+	Admin   string `json:"admin,omitempty"`
 }
 
 // ServerConfig is what pbh itself needs: the names its proxy serves and asks certificates for (PAPERBOAT_DOMAIN and
@@ -123,10 +125,17 @@ func (c ServerConfig) APIHost() string { return "api." + c.Domain }
 // Hosts are the names the proxy serves. get.<domain> hands out the installer and the signed releases: only Paperboat's own
 // server, where the release workflow publishes them, has it. Every other installation gets releases from there.
 func (c ServerConfig) Hosts() []string {
+	hosts := []string{c.APIHost()}
 	if publishesReleases() {
-		return []string{c.APIHost(), "get." + c.Domain}
+		hosts = append(hosts, "get."+c.Domain)
 	}
-	return []string{c.APIHost()}
+	if c.Images.Console != "" {
+		hosts = append(hosts, c.ConsoleHost())
+	}
+	if c.Images.Admin != "" {
+		hosts = append(hosts, c.AdminHost())
+	}
+	return hosts
 }
 
 func publishesReleases() bool {
@@ -178,6 +187,11 @@ func (c ServerConfig) Validate() error {
 	}
 	if !imagePattern.MatchString(c.Images.Server) || !imagePattern.MatchString(c.Images.Proxy) {
 		return errors.New("the server and proxy images are missing or invalid")
+	}
+	for _, image := range []string{c.Images.Console, c.Images.Admin} {
+		if image != "" && !imagePattern.MatchString(image) {
+			return errors.New("the console or admin panel image is invalid")
+		}
 	}
 	return nil
 }
