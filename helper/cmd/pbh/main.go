@@ -237,6 +237,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return install(ctx, args[1:], out)
 	case "apply":
 		return applyCommand(ctx, args[1:], out)
+	case "admin":
+		return adminCommand(ctx, args[1:], out)
 	case "selfhost":
 		if len(args) < 2 || args[1] != "code" {
 			return usage("use pbh selfhost code")

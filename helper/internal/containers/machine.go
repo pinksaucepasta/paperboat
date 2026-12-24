@@ -7,9 +7,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -181,4 +183,20 @@ func LocalCode(ctx context.Context, dir string, parts []installation.Part) (stri
 		return "", errors.New("the server gave no code to add its own machine (pbh logs server)")
 	}
 	return code, nil
+}
+
+// AdminLink has the server on this machine print a one-time link into the admin panel to out, or its reason against it to refusal.
+func AdminLink(ctx context.Context, dir, email string, resetSecondFactor bool, out, refusal io.Writer) error {
+	args := []string{"exec", ServerContainer(dir, "server"), "/usr/local/bin/paperboat-server", "admin", "link"}
+	if email != "" {
+		args = append(args, "-email", email)
+	}
+	if resetSecondFactor {
+		args = append(args, "-reset-second-factor")
+	}
+	bounded, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(bounded, "docker", args...)
+	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, refusal, 2*time.Second
+	return cmd.Run()
 }

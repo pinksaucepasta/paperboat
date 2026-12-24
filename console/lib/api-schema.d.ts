@@ -11089,7 +11089,7 @@ export interface paths {
         put?: never;
         /**
          * pbh: have the node of this machine claimed for everyone
-         * @description The server connects to the machine at address with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.
+         * @description The server connects to the machine at the address it joined with, with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.
          */
         post: operations["selfhost_installation_node"];
         delete?: never;
@@ -45508,7 +45508,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    address: string;
                     code: string;
                 };
             };
