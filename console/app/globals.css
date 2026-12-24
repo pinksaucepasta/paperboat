@@ -1,3 +1,70 @@
 @import "../../packages/ui/styles/globals.css";
 /* The classes of this app; the shared stylesheet names those of the shared components. */
 @source "../";
+
+/* The bouncing mark (components/bouncing-logo.tsx): each wall is one half-period of x or y. Transforms and colour only. */
+.bounce-x {
+  animation: bounce-x 5.3s linear infinite alternate;
+}
+.bounce-y {
+  animation:
+    bounce-y 3.1s linear infinite alternate,
+    bounce-hue 12.4s step-end infinite;
+}
+.bounce-colour {
+  animation: bounce-colour 21.2s step-end infinite;
+}
+@keyframes bounce-x {
+  to {
+    transform: translateX(calc(100cqw - --spacing(15)));
+  }
+}
+@keyframes bounce-y {
+  to {
+    transform: translateY(calc(100cqh - --spacing(9)));
+  }
+}
+@keyframes bounce-colour {
+  0% {
+    color: #3f73f0;
+  }
+  25% {
+    color: #17a673;
+  }
+  50% {
+    color: #e58a2b;
+  }
+  75% {
+    color: #d9518c;
+  }
+}
+@keyframes bounce-hue {
+  0% {
+    filter: none;
+  }
+  25% {
+    filter: hue-rotate(40deg);
+  }
+  50% {
+    filter: hue-rotate(-40deg);
+  }
+  75% {
+    filter: hue-rotate(80deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bounce-x,
+  .bounce-y,
+  .bounce-colour {
+    animation: none;
+  }
+  .bounce-colour {
+    color: #3f73f0;
+  }
+  .bounce-x {
+    transform: translateX(calc(50cqw - --spacing(15) / 2));
+  }
+  .bounce-y {
+    transform: translateY(calc(50cqh - --spacing(9) / 2));
+  }
+}

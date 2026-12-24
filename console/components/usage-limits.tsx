@@ -10,7 +10,7 @@ import {
   type Icon,
 } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useFeature } from "@/lib/features"
+import { useFeatures } from "@/lib/features"
 import { useApiQuery, machineSummaryQuery, trafficBreakdown, useWorkspace, type MachineSummary, type Usage } from "@/lib/api"
 import { useBilling, fairUse, formatSpeed, type BillingWorkspace } from "@/lib/billing"
 import { formatBytes, formatCount } from "@/lib/format"
@@ -27,6 +27,7 @@ import { useMachineQuery } from "@/components/machine-query"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
+import { BouncingLogo } from "@/components/bouncing-logo"
 import { StripedPanel } from "@/components/striped-panel"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
 import { BarChartFrame } from "@/components/bar-chart"
@@ -43,7 +44,8 @@ export function UsageLimits() {
   const workspace = useWorkspace()
   const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   const billing = useBilling(workspace)
-  const sells = useFeature("billing")
+  const features = useFeatures()
+  const sells = features?.includes("billing") ?? false
   const [wanted, setWanted] = useShellState("usage-limits.tsx:period", "billing")
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted)
 
@@ -51,7 +53,6 @@ export function UsageLimits() {
     <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Card
         label="Machines"
-        className={sells ? undefined : "col-span-2 lg:col-span-1"}
         what="machines"
         query={summary}
         ready={Boolean(workspace)}
@@ -59,7 +60,7 @@ export function UsageLimits() {
       >
         {summary.data && <Machines summary={summary.data} />}
       </Card>
-      {sells && (
+      {sells ? (
         <Card
           label="Included traffic"
           href="/usage"
@@ -72,6 +73,9 @@ export function UsageLimits() {
         >
           {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
         </Card>
+      ) : (
+        // A server without billing has nothing to say here. Until its list is read, the card is only its place.
+        <StripedPanel className="min-h-37.5">{features && <BouncingLogo />}</StripedPanel>
       )}
       <Card
         label="Bandwidth"
@@ -85,7 +89,7 @@ export function UsageLimits() {
         what="bandwidth"
         query={waiting}
         ready={Boolean(workspace)}
-        className={sells ? "col-span-2" : "col-span-2 lg:col-span-3"}
+        className="col-span-2"
         skeleton={<Bandwidth />}
       >
         {usage.data && <Bandwidth usage={usage.data} stale={usage.isPlaceholderData} />}
