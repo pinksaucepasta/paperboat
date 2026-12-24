@@ -701,7 +701,7 @@ func (s *Service) Decide(ctx context.Context, recipient, requestID, decision str
 		var authorized bool
 		if readErr = tx.QueryRow(ctx, `SELECT EXISTS(
 			SELECT 1 FROM team_inbox_requests r
-			JOIN teams t ON t.team_id=r.team_id AND t.deleted_at IS NULL
+			JOIN teams t ON t.team_id=r.team_id AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)
 			JOIN team_members sender ON sender.team_id=r.team_id AND sender.account_id=r.sender_account AND sender.active
 			JOIN team_members recipient_member ON recipient_member.team_id=r.team_id AND recipient_member.account_id=r.recipient_account AND recipient_member.active
 			JOIN user_machines destination ON destination.id=r.destination_machine_id AND destination.user_id=r.recipient_account AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL
