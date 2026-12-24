@@ -11,7 +11,7 @@ Steps, in order; a red step rolls back that step and stops, nothing goes further
               under BACKUP_MAX_AGE old, so the restore point logged before the migrations can be restored (never automatic)
   migrations  migration_check.py on the migrations new since the serving server's commit: unsafe ones must be post-deploy
   server      the server image's revision label must be the release commit; then pbh on the server host upgrades it
-              (`pbh update --server-image`, helper/README.md "Upgrades": configuration check, restore point, pre-deploy
+              (`pbh apply --server-image`, helper/README.md "Upgrades": configuration check, restore point, pre-deploy
               migrations, the new server beside the serving one, upgrade_steps% of new clients each held
               upgrade_hold_seconds with no 5xx from the new server, 100%, the old server retired, post-deploy migrations).
               Meanwhile the direct checks (deploy/direct_checks.py) and the server 5xx count in support_report_groups run
@@ -149,7 +149,7 @@ class Release:
         self.migrated = True  # from here a failure leaves pre-deploy migrations applied
         self.since = self.state["since"] = iso(self.wall())  # server 5xx count from the pre-deploy migrations on
         hold, steps = int(self.c.get("upgrade_hold_seconds", 600)), str(self.c.get("upgrade_steps", "5,25,50"))
-        command = f"sudo -n {gate.PBH} update --server-image {image} --hold {hold}s --steps {shlex.quote(steps)}"
+        command = f"sudo -n {gate.PBH} apply --server-image {image} --hold {hold}s --steps {shlex.quote(steps)}"
         done = []
         worker = threading.Thread(target=lambda: done.append(self.sh(host, command, timeout=(steps.count(",") + 3) * hold + 3600)), daemon=True)
         worker.start()

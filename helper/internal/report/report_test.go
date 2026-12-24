@@ -72,9 +72,10 @@ func TestAReportIsSignedAndHoldsCertificatesAndBackups(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"watch":{"mail":{"host":"smtp.example.test","port":587},"to":["a@example.test"]},"later":1}}`))
 	}))
 	defer server.Close()
-	o := Options{MachineID: "box", Key: private, ServerURL: server.URL, Client: server.Client(), Parts: []installation.Part{installation.Database}, Version: "2026.12.30", StateDir: dir}
+	o := Options{MachineID: "box", Key: private, ServerURL: server.URL, Client: server.Client(), Parts: []installation.Part{installation.Database, installation.Storage}, Version: "2026.12.30", StateDir: dir}
 	var sampler nodemetrics.HostSampler
-	report := collect(context.Background(), o, &sampler, sources{backupFile: state, certificates: func(context.Context) ([]string, error) { return []string{dir}, nil }}, &hourly{})
+	report := collect(context.Background(), o, &sampler, sources{backupFile: state, certificates: func(context.Context) ([]string, error) { return []string{dir}, nil },
+		storage: func(context.Context) (uint64, uint64, error) { return 8, 10, nil }}, &hourly{})
 	if err = report.Validate(); err != nil {
 		t.Fatalf("the server would refuse %+v: %v", report, err)
 	}
@@ -85,7 +86,7 @@ func TestAReportIsSignedAndHoldsCertificatesAndBackups(t *testing.T) {
 	if len(got.Certificates) != 2 || got.Certificates[0].Name != "get.example.test" || !got.Certificates[1].ExpiresAt.Equal(soon.Add(48*time.Hour)) {
 		t.Fatalf("certificates %+v", got.Certificates)
 	}
-	if got.Backup == nil || got.Backup.Problems["backup_fresh"] != "no backup" || got.Version != "2026.12.30" {
+	if got.Backup == nil || got.Backup.Problems["backup_fresh"] != "no backup" || got.Version != "2026.12.30" || got.Storage == nil || got.Storage.UsedBytes != 8 || got.Storage.Bytes != 10 {
 		t.Fatalf("report %+v", got)
 	}
 	if missing, err := backup(filepath.Join(dir, "none.json")); missing != nil || err != nil {

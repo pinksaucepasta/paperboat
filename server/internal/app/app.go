@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/installation"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"log/slog"
 	"net/http"
@@ -88,7 +89,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
@@ -123,6 +123,10 @@ func New(opts Options) (*App, error) {
 	}
 	if certificateRuntime != nil && (opts.CertificateWorker != nil || opts.CertificateDistribution != nil) {
 		return nil, fmt.Errorf("certificate runtime cannot be combined with legacy certificate options")
+	}
+	// Plan times decide what is deleted: only a server without plans takes them from the settings file.
+	if b := opts.Config.Business; opts.Edition.Parts != nil && (b.AuditLog != 0 || b.NetworkLog != 0) {
+		return nil, errors.New("PAPERBOAT_AUDIT_LOG_DAYS and PAPERBOAT_NETWORK_LOG_DAYS are for a server without plans; this one keeps each plan's own times, so remove them")
 	}
 	store, err := db.Open(opts.Config.Database)
 	if err != nil {
@@ -159,7 +163,6 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
-	serverNodes := newServerNodeEnroller(store, opts.Config) // as loaded: a new node's own build decides about plans
 	if opts.Edition.Parts == nil {
 		opts.Config, parts.Billing = opts.Config.WithoutPlans(), planlimits.Everything{}
 	}
@@ -463,39 +466,20 @@ func New(opts Options) (*App, error) {
 			CredentialCapability: "provider_user_repository",
 		}, nil
 	}))
-	configAssignmentService.SetRepositoryCatalog(controlplane.ConfigRepositoryCatalogPager{List: func(ctx context.Context, userID string) ([]controlplane.ConfigRepositoryCandidate, error) {
+	configAssignmentService.SetRepositoryCatalog(func(ctx context.Context, userID, cursor string, limit int) (controlplane.ConfigRepositoryCandidatePage, error) {
 		if githubService == nil {
-			return nil, controlplane.ErrAssignmentForbidden
+			return controlplane.ConfigRepositoryCandidatePage{}, controlplane.ErrAssignmentUnavailable
 		}
-		repositories, listErr := githubService.ListRepos(ctx, userID)
-		if listErr != nil {
-			return nil, listErr
-		}
-		items := make([]controlplane.ConfigRepositoryCandidate, 0, len(repositories))
-		for _, repository := range repositories {
-			if !repository.Private || repository.ID == "" || repository.Owner == "" || repository.Name == "" {
-				continue
-			}
-			items = append(items, controlplane.ConfigRepositoryCandidate{
-				Provider: "github", ExternalID: repository.ID,
-				DisplayName: repository.Owner + "/" + repository.Name, DefaultBranch: repository.DefaultBranch,
-			})
-		}
-		return items, nil
-	}, Page: func(ctx context.Context, userID, cursor string, limit int) ([]controlplane.ConfigRepositoryCandidate, string, error) {
-		if githubService == nil {
-			return nil, "", controlplane.ErrAssignmentUnavailable
-		}
-		repositories, next, err := githubService.RepositoryInventory(ctx, userID, cursor, limit, true)
+		listed, err := githubService.RepositoryInventory(ctx, userID, cursor, limit, true)
 		if err != nil {
-			return nil, "", err
+			return controlplane.ConfigRepositoryCandidatePage{}, err
 		}
-		items := make([]controlplane.ConfigRepositoryCandidate, 0, len(repositories))
-		for _, repository := range repositories {
-			items = append(items, controlplane.ConfigRepositoryCandidate{Provider: "github", ExternalID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name, DefaultBranch: repository.DefaultBranch})
+		page := controlplane.ConfigRepositoryCandidatePage{Items: make([]controlplane.ConfigRepositoryCandidate, 0, len(listed.Items)), NextCursor: listed.NextCursor, Failed: listed.Failed}
+		for _, repository := range listed.Items {
+			page.Items = append(page.Items, controlplane.ConfigRepositoryCandidate{Provider: "github", ExternalID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name, DefaultBranch: repository.DefaultBranch})
 		}
-		return items, next, nil
-	}})
+		return page, nil
+	})
 	configCredentialService := controlplane.NewConfigCredentialService(store, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.Secrets.EncryptionKey)
 	configCredentialService.SetWarningRevision(opts.Config.ConfigSync.WarningRevision)
 	configCredentialService.SetMode(opts.Config.ConfigSync.Mode)
@@ -506,8 +490,8 @@ func New(opts Options) (*App, error) {
 	configStatusService.SetAccountPolicy(opts.Config.ConfigSync)
 	configRepositoryAccessService := controlplane.NewConfigRepositoryAccessService(store, configLeaseService,
 		controlplane.ConfigRepositoryAccessIssuerFuncs{
-			Issue: func(ctx context.Context, userID, repositoryID, contentsPermission string) (controlplane.ScopedRepositoryCredential, error) {
-				issued, issueErr := githubService.IssueUserRepositoryAccess(ctx, userID, repositoryID, contentsPermission)
+			Issue: func(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (controlplane.ScopedRepositoryCredential, error) {
+				issued, issueErr := githubService.IssueUserRepositoryAccess(ctx, userID, providerAccountID, repositoryID, contentsPermission)
 				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
 					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
 				}
@@ -565,7 +549,7 @@ func New(opts Options) (*App, error) {
 			return nil, repositoryErr
 		}
 		objectContext, cancelObjects := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
-		objectStore, objectErr := diagnosticuploads.NewS3ObjectStore(objectContext, opts.Config.Diagnostics, opts.Config.Secrets.DiagnosticsAccessKey, opts.Config.Secrets.DiagnosticsSecretKey, &http.Client{Timeout: opts.Config.HTTP.RequestTimeout})
+		objectStore, objectErr := diagnosticuploads.NewS3ObjectStore(objectContext, opts.Config.Diagnostics, opts.Config.Secrets.DiagnosticsAccessKey, opts.Config.Secrets.DiagnosticsSecretKey, ownstorage.Client(opts.Config.Diagnostics.ObjectEndpoint, opts.Config.Diagnostics.ObjectInternalAddress, opts.Config.HTTP.RequestTimeout))
 		cancelObjects()
 		if objectErr != nil {
 			_ = store.Close()
@@ -591,7 +575,7 @@ func New(opts Options) (*App, error) {
 	}
 	selfhostService.ControlURL = publicBaseURL
 	if opts.Config.Certificates.Enabled && opts.Config.Certificates.ManageEdgeWildcards && opts.Config.Certificates.DNSZoneID != "" {
-		publisher, err := newEdgeDNSReconciler(store, opts.Config, opts.Config.Certificates.DNSZoneID)
+		publisher, err := NewEdgeDNSReconciler(store, opts.Config, opts.Config.Certificates.DNSZoneID)
 		if err != nil {
 			return nil, err
 		}
@@ -802,6 +786,23 @@ func New(opts Options) (*App, error) {
 	resourceUsageService.Debiter = parts.Billing
 	recordingService := recordings.New(store, opts.Config.Recordings, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	teamBuckets := teambucket.New(store, opts.Config.Secrets.EncryptionKey)
+	if opts.Config.Billing.Limits.NoPlans {
+		diagnostics := opts.Config.Diagnostics
+		var own *teambucket.ServerStorage
+		if diagnostics.ObjectEndpoint != "" {
+			own = &teambucket.ServerStorage{Config: diagnostics, AccessKey: opts.Config.Secrets.DiagnosticsAccessKey, SecretKey: opts.Config.Secrets.DiagnosticsSecretKey,
+				Client: ownstorage.Client(diagnostics.ObjectEndpoint, diagnostics.ObjectInternalAddress, opts.Config.HTTP.RequestTimeout)}
+		}
+		teamBuckets.WithoutPlans(own)
+		if own != nil {
+			// Browsers read recordings straight from the bucket.
+			corsContext, cancelCORS := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
+			if err := own.AllowBrowsers(corsContext, opts.Config.HTTP.AllowedOrigins); err != nil {
+				opts.Logger.Warn("the storage bucket does not allow the console's browser requests yet; recordings will not play in the console until the server starts again with the storage reachable", "error", err)
+			}
+			cancelCORS()
+		}
+	}
 	recordingService.SetBuckets(teamBuckets)
 	teamInboxService.SetBuckets(teamBuckets)
 	browserTerminalGateway := &browserterminal.Gateway{
@@ -880,6 +881,10 @@ func New(opts Options) (*App, error) {
 		accountPreferences.UseOwnRelays()
 		peerNetworkService.UseOwnRelays()
 	}
+	errorTracker := operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
+	if errorTracker != nil {
+		installationProblems.Tracker = errorTracker.Latest
+	}
 	installationUpdates := &updates.Service{Store: store, Machines: installationMachines, Audit: auditWriter, Answers: selfhostService.VerifyIngress, Version: buildinfo.Version, Now: time.Now}
 	router := httpapi.NewRouter(httpapi.Options{
 		InstallationHealth:       installationProblems,
@@ -894,10 +899,9 @@ func New(opts Options) (*App, error) {
 		NodeUpdatePolicies:       nodeFloorAPIs,
 		SupportReports:           supportService,
 		OperatorInfrastructure:   infrastructureService,
-		ServerNodes:              serverNodes,
-		Database:                 store,
+		Middleware:               parts.Middleware,
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
-		OperatorReporting:        operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken}),
+		OperatorReporting:        errorTracker,
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
 		OperatorHealth:           telemetryHealth,
@@ -1081,7 +1085,7 @@ func New(opts Options) (*App, error) {
 			}
 		}
 		// Secrets held for API token create retries never outlive their window (F21-12).
-		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
+		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), teamBuckets.ClearRemoved(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
 		workers.IterationFailure(ctx, "team_retention_cleanup", "team_retention_failed", err)
 		outcome := "success"
 		if err != nil {
@@ -1199,14 +1203,6 @@ func New(opts Options) (*App, error) {
 			return nil, dnsErr
 		}
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", dnsWorker, progress))
-	} else if opts.Config.RegionalDomain != "" && opts.Config.RegionalDNSZoneID != "" {
-		// Server nodes without the edge certificate runtime (a staging stack): only the regional name loop.
-		regionalWorker, regionalErr := newRegionalDNSWorker(store, opts.Config)
-		if regionalErr != nil {
-			_ = store.Close()
-			return nil, regionalErr
-		}
-		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", regionalWorker, progress))
 	}
 	if diagnosticUploadService != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_diagnostic_uploads", diagnosticUploadService.Worker(time.Minute), progress))
@@ -1233,7 +1229,7 @@ func New(opts Options) (*App, error) {
 		worker:               workers.NewLeaderSupervisor(workerLeader(store, telemetryMetrics, opts.Logger), serverWorkers...),
 		listeners:            processListeners,
 		certificateRuntime:   certificateRuntime,
-		serverNodes:          serverNodes,
+		serve:                parts.Serve,
 		telemetryMetrics:     telemetryMetrics,
 		telemetryHealth:      telemetryHealth,
 		telemetryHTTP:        telemetryHTTP,
@@ -1266,14 +1262,4 @@ func consoleBillingURL(origin string) string {
 		return ""
 	}
 	return strings.TrimRight(origin, "/") + "/billing"
-}
-
-// newServerNodeEnroller dials only public addresses, unless selfhost_allow_private_ingress (refused in production)
-// allows a staging stack's private and loopback addresses, as for self-host enrollment.
-func newServerNodeEnroller(store *db.DB, cfg config.Config) *servernodes.Enroller {
-	e := &servernodes.Enroller{DB: store, Config: cfg}
-	if cfg.SelfhostAllowPrivateIngress {
-		e.Dial = func(_ context.Context, address string) (string, error) { return address, nil }
-	}
-	return e
 }

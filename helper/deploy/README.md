@@ -4,7 +4,7 @@ Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64/arm64, systemd and public inbo
 first; no account, team, or global scope is assigned by installation.
 
 ```sh
-curl -fsSL https://get.pprbt.dev/selfhost | sh                              # asks what to run (relay, edge or both)
+curl -fsSL https://get.pprbt.dev/selfhost | sh                              # a new machine: asks what to set up
 # Without a terminal, say what to run; nothing else is required:
 curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --relay
 curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --edge
@@ -100,7 +100,7 @@ removes its owned containers, its host firewall rules (found by their `paperboat
 comment on iptables and nftables) and its helper
 executables, and retains protected local
 identity, credentials and configuration for reinstall. To permanently delete that
-data, explicitly run `pbh uninstall --remove-data --confirm-remove-data`. Remove
+data, explicitly run `pbh uninstall --remove-data`. Remove
 the node in Network to revoke its registry entry. Docker and unrelated containers
 are retained.
 

@@ -8,7 +8,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
@@ -53,7 +52,7 @@ type App struct {
 	warmed               *atomic.Bool
 	warm                 func(context.Context)
 	machineEvents        *machineevents.Hub
-	serverNodes          *servernodes.Enroller
+	serve                func(context.Context, Running, func()) // the edition's Parts.Serve
 	supportReports       *supportreport.Service
 	healthMonitor        *jobmonitor.Monitor
 	cfg                  config.Config

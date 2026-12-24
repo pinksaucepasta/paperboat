@@ -155,21 +155,32 @@ func TestUninstallCommandLineWiring(t *testing.T) {
 			removeLogs: func(context.Context, io.Writer) error { return nil },
 		}
 	}
-	defer func(r func() bool, e func() uninstallEnv) { isRoot, uninstallEnvFor = r, e }(isRoot, uninstallEnvFor)
+	defer func(r func() bool, e func() uninstallEnv, c func() io.Reader) {
+		isRoot, uninstallEnvFor, confirmInput = r, e, c
+	}(isRoot, uninstallEnvFor, confirmInput)
 	for name, test := range map[string]struct {
 		args        []string
 		wantRemoved int
 		wantErr     string
 		removeErr   error
 		wantOutput  string
+		answer      string // typed on the terminal; "" is no terminal
 	}{
-		"keeps data":             {args: nil, wantOutput: "retained for reinstall"},
-		"removes data":           {args: []string{"--remove-data", "--confirm-remove-data"}, wantRemoved: 1, wantOutput: "confirmed local data removed"},
-		"needs the confirmation": {args: []string{"--remove-data"}, wantErr: "requires both"},
-		"stray argument":         {args: []string{"extra"}, wantErr: "unexpected uninstall arguments"},
-		"data removal fails":     {args: []string{"--remove-data", "--confirm-remove-data"}, wantRemoved: 1, removeErr: errors.New("disk error"), wantErr: "disk error"},
+		"keeps data":           {args: nil, wantOutput: "retained for reinstall"},
+		"removes data":         {args: []string{"--remove-data", "--yes"}, wantRemoved: 1, wantOutput: "local data removed"},
+		"asks and is told yes": {args: []string{"--remove-data"}, answer: "y\n", wantRemoved: 1, wantOutput: "local data removed"},
+		"asks and is told no":  {args: []string{"--remove-data"}, answer: "\n", wantOutput: "Nothing changed."},
+		"no terminal, no yes":  {args: []string{"--remove-data"}, wantErr: "--yes"},
+		"stray argument":       {args: []string{"extra"}, wantErr: "unexpected uninstall arguments"},
+		"data removal fails":   {args: []string{"--remove-data", "--yes"}, wantRemoved: 1, removeErr: errors.New("disk error"), wantErr: "disk error"},
 	} {
 		removed := 0
+		confirmInput = func() io.Reader {
+			if test.answer == "" {
+				return nil
+			}
+			return strings.NewReader(test.answer)
+		}
 		isRoot, uninstallEnvFor = func() bool { return true }, func() uninstallEnv { return newEnv(&removed, test.removeErr) }
 		var out strings.Builder
 		err := uninstall(t.Context(), test.args, &out)
@@ -183,7 +194,7 @@ func TestUninstallCommandLineWiring(t *testing.T) {
 	elevate = func(_ context.Context, args []string, _ io.Writer) error { elevatedArgs = args; return nil }
 	isRoot = func() bool { return false }
 	uninstallEnvFor = func() uninstallEnv { t.Fatal("a non-root run touched the host"); return uninstallEnv{} }
-	if err := uninstall(t.Context(), []string{"--remove-data", "--confirm-remove-data"}, io.Discard); err != nil || strings.Join(elevatedArgs, " ") != "uninstall --remove-data --confirm-remove-data" {
+	if err := uninstall(t.Context(), []string{"--remove-data", "--yes"}, io.Discard); err != nil || strings.Join(elevatedArgs, " ") != "uninstall --remove-data --yes" {
 		t.Fatalf("err %v re-exec args %q", err, elevatedArgs)
 	}
 	// The default wiring points at the real host paths and the real elevation, with nothing missing.

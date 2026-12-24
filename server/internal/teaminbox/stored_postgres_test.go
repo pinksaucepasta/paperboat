@@ -2,6 +2,7 @@ package teaminbox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
@@ -41,6 +42,7 @@ type storedTestBucket struct {
 	puts, gets []storedBucketCall
 	objects    map[string]bool
 	deleted    []string
+	prefix     string // "stored-tests" unless a test sets it
 }
 
 func (b *storedTestBucket) StoreFor(context.Context, *db.Tx, string) (teambucket.ObjectStore, error) {
@@ -50,7 +52,7 @@ func (b *storedTestBucket) StoreFor(context.Context, *db.Tx, string) (teambucket
 	return b, nil
 }
 func (b *storedTestBucket) Config() bucket.Config {
-	return bucket.Config{Prefix: "stored-tests", UseFiles: b.enabled}
+	return bucket.Config{Prefix: cmp.Or(b.prefix, "stored-tests"), UseFiles: b.enabled}
 }
 func (b *storedTestBucket) PresignPut(_ context.Context, key string, size int64, digest string, ttl time.Duration) (bucket.Authority, error) {
 	b.mu.Lock()

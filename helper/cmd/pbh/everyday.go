@@ -19,22 +19,28 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 const maxLogLines = 10000
 
-// componentNames are the words pbh logs and pbh restart take: a relay or edge installation's components, and a
-// server installation's containers.
-var componentNames = map[string]bool{"relay": true, "edge": true, "server": true, "proxy": true, "console": true, "admin": true, "storage": true}
+// everyPart is each thing pbh runs on a machine, the one list logs, restart, journal, doctor and help know: each
+// container, and the database when pbh runs it.
+var everyPart = append(slices.Clone(containers.Components), databasePart)
 
-// splitComponent takes the optional component word out of args, wherever it stands among the flags.
+const databasePart = string(installation.Database)
+
+var partWords = strings.Join(everyPart, "|")
+
+// splitComponent takes the optional part word out of args, wherever it stands among the flags.
 func splitComponent(args []string) (component string, rest []string, err error) {
 	for _, arg := range args {
-		if !componentNames[arg] {
+		if !slices.Contains(everyPart, arg) {
 			rest = append(rest, arg)
 		} else if component != "" {
-			return "", nil, usage("name at most one component: relay, edge, server, proxy, console, admin or storage")
+			return "", nil, usage("name at most one part: " + partWords)
 		} else {
 			component = arg
 		}
@@ -42,23 +48,48 @@ func splitComponent(args []string) (component string, rest []string, err error) 
 	return component, rest, nil
 }
 
-// componentContainers are the containers of the installation in dir that component names (all of them when empty),
-// keyed by the name the operator knows them by.
+// componentContainers are the containers of the parts in dir that component names (all of them when empty), keyed by
+// the part's name. The database runs outside Docker: its container is "".
 func componentContainers(dir, component string) (map[string]string, error) {
-	server, node := containers.ServerInstalled(dir), nodeInstalled(dir)
-	if !server || node && (component == "edge" || component == "relay") {
+	server, node, db := containers.ServerInstalled(dir), nodeInstalled(dir), databaseIsOurs()
+	switch {
+	case component == databasePart && !db:
+		return nil, commandError("pbh runs no database on this machine")
+	case component == databasePart:
+		return map[string]string{databasePart: ""}, nil
+	case component == "":
+	case node && (!server || component == "relay" || component == "edge"), !server && !db:
 		return nodeComponentContainers(dir, component)
+	case server:
+		return serverComponentContainers(dir, component)
+	default:
+		return nil, commandError("this machine does not run the " + component + "; it runs the database")
 	}
-	found, err := serverComponentContainers(dir, component)
-	if err != nil || !node || component != "" {
-		return found, err
+	found := map[string]string{}
+	if db {
+		found[databasePart] = ""
 	}
-	if running, err := selfhost.ComponentDirectories(dir); err != nil || len(running) == 0 {
-		return found, err // the relay and the edge are both turned off
+	if server {
+		more, err := serverComponentContainers(dir, "")
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(found, more)
 	}
-	more, err := nodeComponentContainers(dir, component)
+	if !node && (server || db) {
+		return found, nil
+	}
+	if server || db {
+		if running, err := selfhost.ComponentDirectories(dir); err != nil || len(running) == 0 {
+			return found, err // the relay and the edge are both turned off
+		}
+	}
+	more, err := nodeComponentContainers(dir, "")
+	if err != nil {
+		return nil, err
+	}
 	maps.Copy(found, more)
-	return found, err
+	return found, nil
 }
 
 func nodeComponentContainers(dir, component string) (map[string]string, error) {
@@ -128,8 +159,15 @@ func withMessage(message string, err error) error {
 // requireContainer fails with what to do when the component's container does not exist: an unclaimed node
 // runs only its claim server, and the relay and edge start after it is claimed.
 func requireContainer(ctx context.Context, component, container string) error {
+	if component == databasePart {
+		return nil // no container
+	}
 	if err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.Id}}", container).Run(); err != nil {
-		return withMessage("the "+component+" is not running yet: add this node in the console first (Network, your region, Add node), and see there what it runs", err)
+		hint := "run pbh doctor"
+		if component == "relay" || component == "edge" {
+			hint = "add this node in the console first (Network, your region, Add node), and see there what it runs"
+		}
+		return withMessage("the "+component+" is not running yet: "+hint, err)
 	}
 	return nil
 }
@@ -141,8 +179,11 @@ func journalCommand(ctx context.Context, args []string, out io.Writer) error {
 	if done, err := parseFlags(fs, args, out); done {
 		return err
 	}
-	if fs.NArg() > 1 || fs.NArg() == 1 && !slices.Contains(containers.Components, fs.Arg(0)) {
-		return usage("use pbh journal [server|edge|relay]")
+	if fs.NArg() > 1 || fs.NArg() == 1 && !slices.Contains(everyPart, fs.Arg(0)) {
+		return usage("use pbh journal [" + partWords + "]")
+	}
+	if fs.Arg(0) == databasePart {
+		return usage("the database keeps its log in a file, not in the journal: read it with pbh logs database")
 	}
 	if os.Geteuid() != 0 {
 		return elevated(ctx, append([]string{"journal"}, args...), out)
@@ -161,7 +202,8 @@ func journalCommand(ctx context.Context, args []string, out io.Writer) error {
 	return nil
 }
 
-// logsCommand is `pbh logs`: docker logs of the relay and/or edge container, bounded by --lines and --since.
+// logsCommand is `pbh logs`: docker logs of each part's container, bounded by --lines and --since, and the end of the
+// database's log file.
 func logsCommand(ctx context.Context, args []string, out io.Writer) error {
 	component, rest, err := splitComponent(args)
 	if err != nil {
@@ -176,7 +218,7 @@ func logsCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return usage("unexpected logs arguments; use pbh logs [--follow] [relay|edge|server|proxy|console|admin|storage]")
+		return usage("unexpected logs arguments; use pbh logs [--follow] [" + partWords + "]")
 	}
 	if *lines < 1 || *lines > maxLogLines || *since < 0 {
 		return usage("--lines must be 1 to " + strconv.Itoa(maxLogLines) + " and --since must not be negative")
@@ -209,6 +251,13 @@ func logsCommand(ctx context.Context, args []string, out io.Writer) error {
 			prefix = name + " | "
 		}
 		cmd := exec.CommandContext(ctx, "docker", append(append([]string{}, dockerArgs...), container)...)
+		if name == databasePart { // a plain file: --lines bounds it, --since cannot
+			tail := []string{"-n", strconv.Itoa(*lines), database.LogFile}
+			if *follow {
+				tail = append([]string{"-F"}, tail...)
+			}
+			cmd = exec.CommandContext(ctx, "tail", tail...)
+		}
 		writer := &prefixWriter{out: out, prefix: prefix, lock: &lock}
 		cmd.Stdout, cmd.Stderr = writer, writer // docker logs replays the container's stderr on its own stderr
 		group.Add(1)
@@ -278,7 +327,7 @@ func restartCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return usage("unexpected restart arguments; use pbh restart [relay|edge|server|proxy|console|admin|storage]")
+		return usage("unexpected restart arguments; use pbh restart [" + partWords + "]")
 	}
 	if os.Geteuid() != 0 && *dir == defaultState {
 		return elevated(ctx, append([]string{"restart"}, args...), out)
@@ -293,6 +342,13 @@ func restartCommand(ctx context.Context, args []string, out io.Writer) error {
 	targets, err := componentContainers(*dir, component)
 	if err != nil {
 		return err
+	}
+	if component == databasePart {
+		if err := database.Restart(ctx); err != nil {
+			return withMessage("restart the database failed; run pbh logs database", err)
+		}
+		fmt.Fprintln(out, "Restarted the database.")
+		return nil
 	}
 	container := targets[component]
 	if err := requireContainer(ctx, component, container); err != nil {

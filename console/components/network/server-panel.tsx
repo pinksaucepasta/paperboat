@@ -82,7 +82,7 @@ export function ServerPanel({
         open={removing}
         onOpenChange={setRemoving}
         title={`Remove ${server.name}?`}
-        description={`${lost ? `${lost} ` : ""}It leaves this account only. pbh stays on the machine until someone runs “sudo pbh uninstall --remove-data --confirm-remove-data” there.`}
+        description={`${lost ? `${lost} ` : ""}It leaves this account only. pbh stays on the machine until someone runs “sudo pbh uninstall --remove-data” there.`}
         action="Remove node"
         pending="Removing…"
         confirmName={server.name}

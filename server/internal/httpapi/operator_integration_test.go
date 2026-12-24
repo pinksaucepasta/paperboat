@@ -24,7 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
@@ -243,8 +242,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
 	infrastructureService := operatorinfra.NewService(store, strings.Repeat("infra-test-key", 3))
-	serverNodes := &servernodes.Enroller{DB: store, Config: cfg, Dial: func(_ context.Context, a string) (string, error) { return a, nil }}
-	router := NewRouter(Options{ServerNodes: serverNodes, OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	router := NewRouter(Options{OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Origin", "http://localhost:3000")
@@ -270,11 +268,6 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	path := "/v1/admin/accounts/" + user.ID
 	if r := request("GET", path, "", false); r.Code != 403 {
 		t.Fatalf("ordinary login elevated: %d %s", r.Code, r.Body.String())
-	}
-	for _, c := range [][2]string{{"GET", "/v1/admin/server-nodes"}, {"POST", "/v1/admin/server-nodes/enrollments"}} {
-		if r := request(c[0], c[1], `{"address":"127.0.0.1:1","code":"x"}`, false); r.Code != 403 || !strings.Contains(r.Body.String(), `"forbidden"`) {
-			t.Fatalf("non-operator reached %s %s: %d %s", c[0], c[1], r.Code, r.Body.String())
-		}
 	}
 	withoutToken, _ := json.Marshal(map[string]string{"email": operatorEmail, "password": operatorPassword, "name": "Root"})
 	if r := request("POST", "/v1/operator/setup", string(withoutToken), false); r.Code != 400 {
@@ -436,7 +429,10 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if err = store.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='customer_record.opened' AND resource_id=$2`, operatorID, user.ID).Scan(&n); err != nil || n != 1 {
 		t.Fatal("read audit missing", err, n)
 	}
-	checkServerNodeRoutes(t, ctx, store, request)
+	// Several server machines are server/ee's: the core has none of its routes, whoever asks.
+	if r := request("GET", "/v1/admin/server-nodes", "", false); r.Code != 404 {
+		t.Fatalf("the core lists server nodes: %d %s", r.Code, r.Body.String())
+	}
 	if _, err = store.Pool().Exec(ctx, `UPDATE operator_sessions SET expires_at=now()-interval '1 second' WHERE operator_id=$1`, operatorID); err != nil {
 		t.Fatal(err)
 	}

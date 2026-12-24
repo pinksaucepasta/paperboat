@@ -366,7 +366,6 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("GET /v1/admin/sentry/issues", operatorRoute(opts, trackerIssues(opts.OperatorReporting)))
 	}
 	registerOperatorInfrastructure(mux, opts)
-	registerServerNodes(mux, opts)
 	if opts.Announcements != nil {
 		registerOperatorAnnouncements(mux, opts)
 	}

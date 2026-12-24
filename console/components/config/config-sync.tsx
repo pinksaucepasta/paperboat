@@ -56,10 +56,10 @@ export function MachineConfigSync() {
  */
 export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
-  // Your GitHub account and repositories belong to Personal; a team shows the ones it connected instead.
+  // Your GitHub accounts and repositories belong to Personal; a team shows the ones it connected instead.
   const workspace = useWorkspace()
   const personal = workspace?.kind !== "team"
-  // A team's owners and admins connect its repositories with their own GitHub account, so they see it here too.
+  // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them here too.
   const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
   // Without the server's GitHub app a repository is added by its Git address only; team repositories are read through it.
   const github = useFeature("github")

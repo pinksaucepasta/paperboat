@@ -26,7 +26,7 @@ const (
 
 // applied is what SetBackups last put in place completely; it holds the places' credentials and is owner-only.
 type applied struct {
-	Digest  string  `json:"digest"` // of the script and its settings
+	Digest  string  `json:"digest"` // of what they are set up with
 	Backups Backups `json:"backups"`
 }
 
@@ -44,11 +44,11 @@ func SetBackups(ctx context.Context, out io.Writer, b Backups, keys MachineKeys,
 	if err != nil {
 		return err
 	}
-	lines, err := b.setupLines(keys)
+	config, err := b.backrestConfig(keys)
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(append(append([]byte(nil), backupScript...), lines...))
+	sum := sha256.Sum256([]byte(config + cronTable(b.Schedule) + strconv.FormatBool(b.AnySecond)))
 	next := applied{Digest: hex.EncodeToString(sum[:]), Backups: b}
 	var old applied
 	had := readJSON(filepath.Join(stateDir, "applied.json"), &old)
@@ -66,11 +66,11 @@ func SetBackups(ctx context.Context, out io.Writer, b Backups, keys MachineKeys,
 	}
 	switch {
 	case len(added) == 0:
-		err = applySetup(ctx, out, b, keys, release)
+		err = applySetup(ctx, out, b, keys)
 	case had != nil: // the first time
-		if err = applySetup(ctx, out, b, keys, release); err == nil {
+		if err = applySetup(ctx, out, b, keys); err == nil {
 			fmt.Fprintln(out, "Making the first full backup ...")
-			_, err = runScript(ctx, out, "", release, "backup", "full")
+			err = backup(ctx, out, release, fullBackup)
 		}
 	default:
 		err = changePlaces(ctx, out, old.Backups, b, added, keys, release)
@@ -95,7 +95,7 @@ func addedPlaces(old, next []Place) []Place {
 	return added
 }
 
-// changePlaces adds the new places one at a time, each beside one that already works (the script takes two), and only
+// changePlaces adds the new places one at a time, each beside one that already works (pgBackRest is set up for two at most), and only
 // then writes the wanted configuration.
 func changePlaces(ctx context.Context, out io.Writer, old, next Backups, added []Place, keys MachineKeys, release string) error {
 	// The place to keep meanwhile: one that stays if possible, and one that answers. A broken one is often why they change.
@@ -120,7 +120,7 @@ func changePlaces(ctx context.Context, out io.Writer, old, next Backups, added [
 		step := next
 		step.Places = append(slices.Clone(kept), p)
 		if err := fillPlace(ctx, out, step, len(step.Places), keys, release); err != nil {
-			restore := applySetup(context.WithoutCancel(ctx), out, old, keys, release)
+			restore := applySetup(context.WithoutCancel(ctx), out, old, keys)
 			err = fmt.Errorf("the new %s did not take a backup, the old configuration stays: %w", p.Describe(), err)
 			if restore != nil {
 				return errors.Join(err, fmt.Errorf("writing the old configuration back reported: %w", restore))
@@ -129,57 +129,26 @@ func changePlaces(ctx context.Context, out io.Writer, old, next Backups, added [
 		}
 		kept = []Place{p}
 	}
-	return applySetup(ctx, out, next, keys, release)
+	return applySetup(ctx, out, next, keys)
 }
 
 // fillPlace configures b, makes a full backup and reads back everything in place number n.
 func fillPlace(ctx context.Context, out io.Writer, b Backups, n int, keys MachineKeys, release string) error {
-	if err := applySetup(ctx, out, b, keys, release); err != nil {
+	if err := applySetup(ctx, out, b, keys); err != nil {
 		return err
 	}
 	start := time.Now().Add(-time.Minute)
 	fmt.Fprintln(out, "Making a full backup to the new place ...")
-	// The script tries every place; one that is away must not fail the new one, so what counts is what arrived there.
-	_, backupErr := runScript(ctx, out, "", release, "backup", "full")
-	info, err := repositories(ctx, out, release)
+	// Every place is tried; one that is away must not fail the new one, so what counts is what arrived there.
+	backupErr := backup(ctx, out, release, fullBackup)
+	info, err := repositories(ctx)
 	if err != nil {
 		return errors.Join(backupErr, err)
 	}
 	if !slices.ContainsFunc(info.places(n)[n-1].backups, func(c copyOf) bool { return c.full && !c.stop.Before(start) }) {
 		return errors.Join(backupErr, errors.New("no full backup arrived"))
 	}
-	bounded, cancel := context.WithTimeout(ctx, 6*time.Hour)
-	defer cancel()
-	result, err := run(bounded, command{user: "postgres"}, "pgbackrest", "--stanza=paperboat", "--repo="+strconv.Itoa(n),
-		"--log-level-console=info", "verify")
-	if err == nil {
-		err = verifyResult(result)
-	}
-	return err
-}
-
-// verifyResult: pgBackRest ends successfully when it finds damaged files and only says so.
-func verifyResult(output string) error {
-	if strings.Contains(output, "status: error") {
-		return errors.New("some files at the backup place are damaged or missing")
-	}
-	return nil
-}
-
-func applySetup(ctx context.Context, out io.Writer, b Backups, keys MachineKeys, release string) error {
-	lines, err := b.setupLines(keys)
-	if err != nil {
-		return err
-	}
-	_, err = runScript(ctx, out, lines, release, "setup")
-	if errors.Is(err, errRestartNeeded) {
-		fmt.Fprintln(out, "Restarting the database once to turn archiving on ...")
-		if _, err = run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, "restart"); err != nil {
-			return fmt.Errorf("restart the database: %w", err)
-		}
-		_, err = runScript(ctx, out, lines, release, "setup")
-	}
-	return err
+	return verifyPlace(ctx, out, n)
 }
 
 func archiving(ctx context.Context, port int) bool {
@@ -241,17 +210,21 @@ func RunScheduled(ctx context.Context, out io.Writer, release string, args []str
 	if err := readJSON(filepath.Join(stateDir, "applied.json"), &current); err != nil {
 		return fmt.Errorf("backups are not set up on this machine: %w", err)
 	}
+	if step != "check" {
+		fmt.Fprintf(out, "%s pbh database %s\n", time.Now().UTC().Format(time.RFC3339), step)
+	}
 	var stepErr error
 	switch step {
+	case "backup auto":
+		stepErr = backup(ctx, out, release, autoBackup)
+	case "verify":
+		stepErr = verify(ctx, out)
+	case "restore-test":
+		_, stepErr = testRestore(ctx, out, time.Time{})
 	case "check":
 		step = ""
-	default:
-		output, err := runScript(ctx, out, "", release, args...)
-		fmt.Fprint(out, output)
-		if err == nil && step == "verify" {
-			err = verifyResult(output)
-		}
-		stepErr = err
+	}
+	if step != "" {
 		if err := remember(func(m *memory) { m.record(step, stepErr, time.Now()) }); err != nil {
 			return errors.Join(stepErr, err)
 		}
@@ -319,7 +292,7 @@ func remember(change func(*memory)) error {
 
 // check looks at the database and the places, starts the full backup that dropped changes ask for, and writes state.json.
 func check(ctx context.Context, out io.Writer, release string, b Backups, step string) error {
-	s, sampleErr := takeSample(ctx, out, release, len(b.Places))
+	s, sampleErr := takeSample(ctx, len(b.Places))
 	dropped := newestDrop(asyncLog)
 	var needsFull bool
 	if err := remember(func(m *memory) {
@@ -334,7 +307,7 @@ func check(ctx context.Context, out io.Writer, release string, b Backups, step s
 	if needsFull && step == "" {
 		if unlock, err := lockState("full.lock", false); err == nil {
 			fmt.Fprintln(out, "Changes were dropped while a backup place was away: making a new full backup.")
-			_, fullErr := runScript(ctx, out, "", release, "backup", "full")
+			fullErr := backup(ctx, out, release, fullBackup)
 			unlock()
 			if err := remember(func(m *memory) {
 				m.record("backup full", fullErr, time.Now())
@@ -343,7 +316,7 @@ func check(ctx context.Context, out io.Writer, release string, b Backups, step s
 			}); err != nil {
 				return err
 			}
-			s, sampleErr = takeSample(ctx, out, release, len(b.Places))
+			s, sampleErr = takeSample(ctx, len(b.Places))
 		}
 	}
 	var report state
@@ -376,8 +349,8 @@ func check(ctx context.Context, out io.Writer, release string, b Backups, step s
 // state is /var/lib/paperboat/backup/state.json. It holds no secrets, host or bucket names, or tool output.
 type state struct {
 	CheckedAt  string            `json:"checked_at"`
-	LastGoodAt string            `json:"last_good_at"`
-	FailedAt   string            `json:"failed_at"`
+	LastGoodAt string            `json:"last_good_at,omitempty"`
+	FailedAt   string            `json:"failed_at,omitempty"`
 	Message    string            `json:"message"`
 	Problems   map[string]string `json:"problems"`
 }
@@ -401,18 +374,27 @@ func buildState(m memory, found map[string]string, now time.Time) state {
 // newestDrop is the time of the last line in which pgBackRest says it dropped WAL because the queue was full
 // (archive-push-queue-max; command/archive/push/push.c: PostgreSQL is told the file is archived, so only this log knows).
 func newestDrop(path string) string {
+	data, _ := readEnd(path, logWindow)
+	return dropTime(string(data))
+}
+
+// readEnd reads at most the last n bytes of a file.
+func readEnd(path string, n int64) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return ""
+		return nil, err
 	}
 	defer file.Close()
-	if info, err := file.Stat(); err == nil && info.Size() > logWindow {
-		if _, err := file.Seek(-logWindow, io.SeekEnd); err != nil {
-			return ""
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > n {
+		if _, err := file.Seek(-n, io.SeekEnd); err != nil {
+			return nil, err
 		}
 	}
-	data, _ := io.ReadAll(io.LimitReader(file, logWindow))
-	return dropTime(string(data))
+	return io.ReadAll(io.LimitReader(file, n))
 }
 
 func dropTime(log string) string {
