@@ -304,6 +304,7 @@ const terminal = (id, name, over = {}) => {
   return named("SharedTerminalSession", {
     id: `term_${id}`,
     name,
+    named: true, // a person chose it
     machine: machineId,
     state: "running",
     role: "owner",
@@ -1576,6 +1577,7 @@ function change(method, path, body) {
     const at = new Date().toISOString()
     openTerminals.unshift(
       terminal(`new${openTerminals.length}`, `Terminal ${openTerminals.length + 1}`, {
+        named: false,
         machine_id: m[1],
         state: "unavailable",
         created_at: at,

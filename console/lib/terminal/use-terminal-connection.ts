@@ -191,7 +191,6 @@ export function useTerminalConnection({
   const attachedConnectionRef = useRef("")
   // The last typed close ("<code> <close number> <transport cause>"), for checks and bug reports.
   const [lastClose, setLastClose] = useState("")
-  const [connectedEdge, setConnectedEdge] = useState("")
   // The window title the shell sets (OSC 0/2), seen as it happens.
   const [title, setTitle] = useState("")
   const [limit, setLimit] = useState<ApiError | null>(null)
@@ -216,7 +215,6 @@ export function useTerminalConnection({
   const offeredSizeRef = useRef<TerminalSize | null>(null)
   const apiRef = useRef<BrowserTerminalAPI | null>(null)
   const connectionIDRef = useRef("")
-  const ticketEdgeRef = useRef("")
   const sessionRef = useRef(session)
   const themeRef = useRef(theme)
   const roleRef = useRef<TerminalRole>(session.role)
@@ -334,7 +332,6 @@ export function useTerminalConnection({
       phaseRef.current = next
       // During an outage every attempt starts as "connecting": the words stay "reconnecting" until one attaches.
       setPhase(next === "connecting" && outageStartRef.current ? "reconnecting" : next)
-      if (next !== "attached") setConnectedEdge("")
       // This connection will not attach: held keys must not reach a later one, and the user is told.
       if (next !== "attached" && !holdsInput(next) && heldInput.take())
         setNotice("The keys typed while the terminal was connecting were not sent.")
@@ -869,7 +866,6 @@ export function useTerminalConnection({
         if (outcome.gap) setGaps((count) => count + 1)
         attachedConnectionRef.current = connectionID
         setPhaseValue("attached")
-        setConnectedEdge(ticketEdgeRef.current)
         retryDelayRef.current = 1000
         outageStartRef.current = 0
         immediateSpentRef.current = false
@@ -1020,7 +1016,6 @@ export function useTerminalConnection({
           onTicket: (ticket) => {
             setRole(ticket.role)
             roleRef.current = ticket.role
-            ticketEdgeRef.current = ticket.edge_node_id
             if (startedOnceRef.current) setReconnects((count) => count + 1)
             startedOnceRef.current = true
           },
@@ -1171,7 +1166,6 @@ export function useTerminalConnection({
     lastClose,
     error,
     notice,
-    connectedEdge,
     title,
     limit,
     details,

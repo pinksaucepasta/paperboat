@@ -65,7 +65,7 @@ export function useTerminals(
       const session = sessions[index]?.data
       const machine: Target | undefined = pane.machine ?? (session && { id: session.target.machine_id, name: session.target.name })
       const name = session?.name ?? pane.shell?.name ?? (pane.request ? "New terminal" : "Terminal")
-      return [pane.key, { pane, machine, name }]
+      return [pane.key, { pane, machine, name, named: session?.named }]
     }),
   )
   const tab = open.tabs.find((one) => one.key === open.active)

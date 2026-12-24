@@ -3,6 +3,7 @@
 import { CaretDownIcon, PlusIcon, SquareSplitHorizontalIcon, SquareSplitVerticalIcon, XIcon } from "@phosphor-icons/react"
 import { useRef, useState } from "react"
 import type { Machine } from "@/lib/api"
+import { terminalLabel, useShown } from "@/lib/terminal/details"
 import { shortcutNames, type Direction } from "@/lib/terminal/panes"
 import { cn } from "@/lib/utils"
 import { MachineMenuContent } from "@/components/terminal/new-terminal"
@@ -25,11 +26,11 @@ const longPressMs = 500
 
 /**
  * One tab. The arrow keys, Home and End walk the strip, Delete closes; right click, a long press or the keyboard's menu
- * key opens its actions. Its width is fixed, so a name that arrives later moves nothing.
+ * key opens its actions. Its width is fixed, so a title that changes moves nothing.
  */
 export function TabChip({
   tabKey,
-  name,
+  terminal,
   machine,
   showMachine,
   selected,
@@ -43,7 +44,7 @@ export function TabChip({
   onStep,
 }: {
   tabKey: string
-  name: string
+  terminal: { id: string; name: string; named?: boolean }
   machine?: Target
   /** The open tabs are on more than one machine. */
   showMachine: boolean
@@ -59,6 +60,7 @@ export function TabChip({
   onStep: (to: 1 | -1 | "first" | "last") => void
 }) {
   const steps: Record<string, 1 | -1 | "first" | "last"> = { ArrowRight: 1, ArrowLeft: -1, Home: "first", End: "last" }
+  const name = terminalLabel(terminal, useShown(terminal.id))
   // An action chosen from the menu decides where focus goes; leaving the menu returns it to the tab.
   const chosen = useRef(false)
   const choose = (action: () => void) => () => {

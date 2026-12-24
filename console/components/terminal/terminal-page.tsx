@@ -3,9 +3,10 @@
 import {
   ArrowsOutIcon,
   CircleNotchIcon,
+  DotsThreeVerticalIcon,
   ListIcon,
-  LockSimpleIcon,
   MagnifyingGlassIcon,
+  PaletteIcon,
   PowerIcon,
   RecordIcon,
   SquareIcon,
@@ -38,15 +39,15 @@ import {
   terminalCanAttach,
   useTerminalConnection,
   type HostParticipant,
-  type TerminalConnection,
   type TerminalSession,
 } from "@/lib/terminal/use-terminal-connection"
+import { terminalLabel, usePublishedDetails, useShown } from "@/lib/terminal/details"
 import { shortcutNames, type Direction } from "@/lib/terminal/panes"
 import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
 import type { TerminalTheme } from "@/lib/terminal/themes"
 import { Logo } from "@/components/logo"
 import { RecChip, TerminalSurface } from "@/components/terminal/terminal-surface"
-import { TerminalThemeMenu } from "@/components/terminal/terminal-theme-menu"
+import { TerminalThemeChoices, TerminalThemeMenu, themeMenuClass } from "@/components/terminal/terminal-theme-menu"
 import { TerminalShareDialog } from "@/components/terminal/terminal-share-dialog"
 import { searchShortcutName, TerminalSearch, useSearchShortcut } from "@/components/terminal/terminal-search"
 import { UploadDialog } from "@/components/terminal/upload-dialog"
@@ -70,6 +71,16 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ErrorMessage } from "@/components/error-reference"
@@ -175,18 +186,12 @@ function PaneActions() {
     <div className="flex items-center gap-1 max-sm:hidden">
       {pane.split && (
         <>
-          <Action label="Split right" hint={names.row} onClick={() => pane.split!("row")}>
-            <SquareSplitHorizontalIcon />
-          </Action>
-          <Action label="Split down" hint={names.column} onClick={() => pane.split!("column")}>
-            <SquareSplitVerticalIcon />
-          </Action>
+          <Action tool={{ label: "Split right", hint: names.row, icon: <SquareSplitHorizontalIcon />, onClick: () => pane.split!("row") }} />
+          <Action tool={{ label: "Split down", hint: names.column, icon: <SquareSplitVerticalIcon />, onClick: () => pane.split!("column") }} />
         </>
       )}
       {pane.zoom && (
-        <Action label="Zoom pane" hint={names.zoom} pressed={!!pane.zoomed} onClick={pane.zoom}>
-          <SquareIcon />
-        </Action>
+        <Action tool={{ label: "Zoom pane", hint: names.zoom, pressed: !!pane.zoomed, icon: <SquareIcon />, onClick: pane.zoom }} />
       )}
     </div>
   )
@@ -209,20 +214,23 @@ export function ClosePane() {
  */
 export function TopBar({ children, actions }: { children?: React.ReactNode; actions?: React.ReactNode }) {
   const tab = useContext(TabHeader)
+  const crumbs = Children.toArray(children)
   const bar = (
     <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b px-4 md:px-6">
       <Breadcrumb className="min-w-0 flex-1">
         <BreadcrumbList className="flex-nowrap text-sm">
-          <BreadcrumbItem>
+          {/* Beside a terminal's tools a phone has room for the way back and the title only. */}
+          <BreadcrumbItem className={cn(actions && "max-sm:hidden")}>
             <BreadcrumbLink aria-label="Paperboat" className="text-foreground" render={<Link href="/" />}>
               <Logo className="h-[18px]" />
             </BreadcrumbLink>
           </BreadcrumbItem>
-          {Children.toArray(children).map((crumb, index) => (
+          {crumbs.map((crumb, index) => (
             <Fragment key={index}>
-              {/* Beside a terminal's tools a phone has room for the first crumb only; the tab above names the terminal. */}
-              <BreadcrumbSeparator className={cn(actions && index > 0 && "max-sm:hidden")} />
-              <BreadcrumbItem className={cn("min-w-0", actions && index > 0 && "max-sm:hidden")}>
+              <BreadcrumbSeparator className={cn(actions && "max-sm:hidden")} />
+              <BreadcrumbItem
+                className={cn("min-w-0", actions && index > 0 && index < crumbs.length - 1 && "max-sm:hidden")}
+              >
                 {crumb}
               </BreadcrumbItem>
             </Fragment>
@@ -236,28 +244,23 @@ export function TopBar({ children, actions }: { children?: React.ReactNode; acti
   return tab.shown && tab.slot ? createPortal(bar, tab.slot) : null
 }
 
-/** An icon button with its name in a tooltip, the size of the header's other controls. */
-function Action({
-  label,
-  hint,
-  pressed,
-  className,
-  onClick,
-  disabled,
-  destructive,
-  children,
-}: {
+/** One thing to do with the terminal: a button of the bar, or an entry of a phone's menu. */
+type Tool = {
   label: string
+  icon: React.ReactNode
   /** The shortcut, in the tooltip. */
   hint?: string
   /** For a button that stays on. */
   pressed?: boolean
-  className?: string
   onClick: () => void
   disabled?: boolean
   destructive?: boolean
-  children: React.ReactNode
-}) {
+}
+
+/** An icon button with its name in a tooltip, the size of the header's other controls. */
+function Action({ tool }: { tool: Tool | false }) {
+  if (!tool) return null
+  const { label, icon, hint, pressed, onClick, disabled, destructive } = tool
   return (
     <Tooltip>
       <TooltipTrigger
@@ -272,12 +275,11 @@ function Action({
             className={cn(
               destructive ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground",
               pressed && "bg-accent text-foreground",
-              className,
             )}
           />
         }
       >
-        {children}
+        {icon}
       </TooltipTrigger>
       <TooltipContent side="bottom">
         {label}
@@ -353,6 +355,8 @@ export function TerminalRoom({
     },
   })
   const isOwner = session.role === "owner"
+  usePublishedDetails(session.id, connection.title, connection.details)
+  const name = terminalLabel(session, useShown(session.id))
   const attached = connection.details?.participants
   useNames(session, starting, attached)
   const people = attached && peopleIn(attached, session)
@@ -381,100 +385,124 @@ export function TerminalRoom({
   useSearchShortcut(active && !over, openSearch)
 
   useEffect(() => {
-    if (active) document.title = `${session.name} · Paperboat`
-  }, [session.name, active])
+    if (active) document.title = `${name} · Paperboat`
+  }, [name, active])
+
+  const attachedNow = connection.phase === "attached"
+  // Recording by hand is for the terminal's owner; the machine applies the team's rules, or your own key.
+  const recordTool: Tool | false = isOwner &&
+    !over && {
+      label: record.isPending
+        ? record.variables === "start"
+          ? "Starting recording…"
+          : "Stopping recording…"
+        : connection.recording
+          ? "Stop recording"
+          : "Start recording",
+      icon: record.isPending ? <CircleNotchIcon className="animate-spin" /> : connection.recording ? <StopIcon /> : <RecordIcon />,
+      disabled: !attachedNow || record.isPending,
+      onClick: () => {
+        // Focus stays on this button after a click, so the next Space or Enter typed into the shell would toggle recording.
+        connection.focus()
+        record.mutate(connection.recording ? "stop" : "start")
+      },
+    }
+  const searchTool: Tool | false = !over && {
+    label: "Search",
+    hint: searchShortcutName(mac),
+    pressed: searching > 0,
+    icon: <MagnifyingGlassIcon />,
+    onClick: searching ? closeSearch : openSearch,
+  }
+  const uploadTool: Tool | false = isOwner &&
+    !over && {
+      label: "Upload files",
+      icon: <UploadSimpleIcon />,
+      disabled: !attachedNow || connection.upload.busy,
+      onClick: () => setUploading(true),
+    }
+  const closeTool: Tool | false = session.can_manage &&
+    !over && {
+      label: "Close terminal",
+      icon: <PowerIcon />,
+      destructive: true,
+      disabled: starting,
+      onClick: () => setClosing(true),
+    }
 
   return (
     <Frame>
       <TopBar
         actions={
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <PaneActions />
             {connection.recording && <RecChip className="mr-1" />}
-            {/* Recording by hand is for the terminal's owner; the machine applies the team's rules, or your own key. */}
-            {isOwner && !over && (
+            <div className="flex items-center gap-1 max-sm:hidden">
+              <Action tool={recordTool} />
+              <Action tool={searchTool} />
+              {/* Terminal tools, then who's here, then Share: the primary action sits last. */}
+              <Action tool={uploadTool} />
               <Action
-                label={record.isPending ? (record.variables === "start" ? "Starting recording…" : "Stopping recording…") : connection.recording ? "Stop recording" : "Start recording"}
-                disabled={connection.phase !== "attached" || record.isPending}
-                onClick={() => {
-                  // Focus stays on this button after a click, so the next Space or Enter typed into the shell would toggle recording.
-                  connection.focus()
-                  record.mutate(connection.recording ? "stop" : "start")
-                }}
-              >
-                {record.isPending ? <CircleNotchIcon className="animate-spin" /> : connection.recording ? <StopIcon /> : <RecordIcon />}
-              </Action>
-            )}
-            {!over && (
-              <Action label="Search" hint={searchShortcutName(mac)} pressed={searching > 0} onClick={searching ? closeSearch : openSearch}>
-                <MagnifyingGlassIcon />
-              </Action>
-            )}
-            {/* Terminal tools, then who's here, then Share: the primary action sits last. */}
+                tool={
+                  connection.role !== "viewer" &&
+                  !over && {
+                    label: "Use my window size",
+                    icon: <ArrowsOutIcon />,
+                    disabled: !attachedNow,
+                    onClick: connection.fitToWindow,
+                  }
+                }
+              />
+              <TerminalThemeMenu size="icon" />
+              <Action tool={closeTool} />
+              {!over && (
+                <>
+                  <span className="mx-1.5 h-5 w-px bg-border" aria-hidden />
+                  <button
+                    type="button"
+                    onClick={() => setPeopleOpen(!peopleOpen)}
+                    aria-pressed={peopleOpen}
+                    aria-label={`People (${people?.length ?? 0})`}
+                    className={cn(
+                      "flex h-8 items-center gap-1.5 rounded-md px-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 sm:pr-2.5",
+                      peopleOpen && "bg-accent",
+                      !people?.length && "px-2.5",
+                    )}
+                  >
+                    {people?.length ? (
+                      <span className="flex -space-x-1 *:ring-2 *:ring-background">
+                        {people.slice(0, 3).map((person) => (
+                          <PersonAvatar
+                            key={`${person.accountId}:${person.agent}`}
+                            accountId={person.accountId}
+                            name={personName(person, session, me?.id)}
+                          />
+                        ))}
+                      </span>
+                    ) : (
+                      <UsersIcon className="size-4" />
+                    )}
+                    <span className="text-muted-foreground tabular-nums">{people?.length ?? 0}</span>
+                  </button>
+                </>
+              )}
+            </div>
             {isOwner && !over && (
-              <Action
-                label="Upload files"
-                disabled={connection.phase !== "attached" || connection.upload.busy}
-                onClick={() => setUploading(true)}
-              >
-                <UploadSimpleIcon />
-              </Action>
-            )}
-            {connection.role !== "viewer" && !over && (
-              // A phone's bar has no room for it; the line under the terminal offers the same when it matters.
-              <Action
-                label="Use my window size"
-                className="max-sm:hidden"
-                disabled={connection.phase !== "attached"}
-                onClick={connection.fitToWindow}
-              >
-                <ArrowsOutIcon />
-              </Action>
-            )}
-            <TerminalThemeMenu size="icon" />
-            {session.can_manage && !over && (
-              <Action label="Close terminal" destructive disabled={starting} onClick={() => setClosing(true)}>
-                <PowerIcon />
-              </Action>
-            )}
-            {!over && (
-              <>
-                <span className="mx-1.5 h-5 w-px bg-border max-sm:hidden" aria-hidden />
-                <button
-                  type="button"
-                  onClick={() => setPeopleOpen(!peopleOpen)}
-                  aria-pressed={peopleOpen}
-                  aria-label={`People (${people?.length ?? 0})`}
-                  className={cn(
-                    "flex h-8 items-center gap-1.5 rounded-md px-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 sm:pr-2.5",
-                    peopleOpen && "bg-accent",
-                    !people?.length && "px-2.5",
-                  )}
-                >
-                  {people?.length ? (
-                    <span className="flex -space-x-1 *:ring-2 *:ring-background">
-                      {people.slice(0, 3).map((person) => (
-                        <PersonAvatar
-                          key={`${person.accountId}:${person.agent}`}
-                          accountId={person.accountId}
-                          name={personName(person, session, me?.id)}
-                        />
-                      ))}
-                    </span>
-                  ) : (
-                    <UsersIcon className="size-4" />
-                  )}
-                  <span className={cn("text-muted-foreground tabular-nums", people?.length && "max-sm:hidden")}>
-                    {people?.length ?? 0}
-                  </span>
-                </button>
-              </>
-            )}
-            {isOwner && !over && (
-              <Button className="ml-1" disabled={starting} onClick={() => setShareOpen(true)}>
+              <Button className="sm:ml-1" disabled={starting} onClick={() => setShareOpen(true)}>
                 Share
               </Button>
             )}
+            <MoreMenu
+              tools={[recordTool, searchTool, uploadTool]}
+              people={
+                !over && {
+                  label: `People (${people?.length ?? 0})`,
+                  icon: <UsersIcon />,
+                  onClick: () => setPeopleOpen(!peopleOpen),
+                }
+              }
+              close={closeTool}
+            />
           </div>
         }
       >
@@ -502,7 +530,8 @@ export function TerminalRoom({
             </BreadcrumbLink>
           ))}
         <span className="flex min-w-0 items-baseline gap-2">
-          <BreadcrumbPage className="truncate font-medium">{session.name}</BreadcrumbPage>
+          <BreadcrumbPage className="truncate font-medium">{name}</BreadcrumbPage>
+          {connection.role === "viewer" && <span className="shrink-0 text-muted-foreground">Watching only</span>}
           {guest ? (
             <span className="hidden shrink-0 text-muted-foreground sm:inline">on {session.target.name} · Guest</span>
           ) : (
@@ -513,21 +542,33 @@ export function TerminalRoom({
 
       <div className="relative flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {searching > 0 && !over && <TerminalSearch search={connection.search} asked={searching} onClose={closeSearch} />}
-          <TerminalSurface
-            recordingId={isOwner ? recordingId : undefined}
-            connection={connection}
-            hostRef={hostRef}
-            theme={theme}
-            machineName={session.target.name}
-            onLeave={{ label: "All terminals", action: () => router.push("/terminals") }}
-            className="flex-1"
-          />
-          <StatusLine
-            connection={connection}
-            theme={theme}
-            pane={closePane && { name: session.name, close: closePane }}
-          />
+          {closePane && <PaneTitle name={name} watching={connection.role === "viewer"} theme={theme} onClose={closePane} />}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {searching > 0 && !over && <TerminalSearch search={connection.search} asked={searching} onClose={closeSearch} />}
+            {connection.sizedElsewhere && (
+              <Button
+                size="xs"
+                variant="outline"
+                // Below the search field, which has the corner while it is open.
+                className={cn("absolute right-3 z-10 bg-popover shadow-sm", searching > 0 ? "top-14" : "top-2")}
+                onClick={() => {
+                  connection.fitToWindow()
+                  connection.focus()
+                }}
+              >
+                Sized by another window. Fit to this one
+              </Button>
+            )}
+            <TerminalSurface
+              recordingId={isOwner ? recordingId : undefined}
+              connection={connection}
+              hostRef={hostRef}
+              theme={theme}
+              machineName={session.target.name}
+              onLeave={{ label: "All terminals", action: () => router.push("/terminals") }}
+              className="flex-1"
+            />
+          </div>
         </div>
         {peopleOpen && (
           <TerminalPeople session={session} people={people} meId={me?.id} onClose={() => setPeopleOpen(false)} />
@@ -545,102 +586,99 @@ export function TerminalRoom({
       {isOwner && (
         <TerminalShareDialog session={session} attached={attached} open={shareOpen} onOpenChange={setShareOpen} />
       )}
-      {closing && <CloseTerminal session={session} onClose={() => setClosing(false)} onEnded={onEnded} />}
+      {closing && <CloseTerminal session={session} name={name} onClose={() => setClosing(false)} onEnded={onEnded} />}
     </Frame>
   )
 }
 
-/**
- * One quiet line under the terminal, in its colours: where the shell is and what's running,
- * and the encryption. State and role appear only when they matter: a problem, or watch-only.
- */
-function StatusLine({
-  connection,
-  theme,
-  pane,
-}: {
-  connection: TerminalConnection
-  theme: TerminalTheme
-  /** In a split tab: which terminal this is, and closing its pane. */
-  pane?: { name: string; close: () => void }
-}) {
-  const { phase, role, connectedEdge, title, details } = connection
-  const live = phase === "attached"
-  const problem =
-    phase === "reconnecting"
-      ? "Reconnecting"
-      : phase === "closed"
-        ? "Closed"
-        : phase === "denied"
-          ? "No access"
-          : phase === "transport-error"
-            ? "Disconnected"
-            : phase === "limit"
-              ? "Limit reached"
-              : null
-  // The shell's window title usually names the directory too (vantage-b@laptop: ~/go); the folder and program the
-  // machine reports are the fallback.
-  const place = title || details?.title || [details?.folder, details?.foreground_process].filter(Boolean).join(" · ")
+/** In a split tab: which terminal this pane is, in its colours, and closing it. */
+function PaneTitle({ name, watching, theme, onClose }: { name: string; watching: boolean; theme: TerminalTheme; onClose: () => void }) {
   return (
     <div
-      className="flex h-7 shrink-0 items-center gap-3 border-t px-3 font-mono text-[11px]"
+      className="flex h-6 shrink-0 items-center gap-3 border-b pr-1 pl-3 text-xs"
       style={{
         background: theme.background,
-        color: `color-mix(in oklab, ${theme.foreground} 60%, transparent)`,
+        color: `color-mix(in oklab, ${theme.foreground} 70%, transparent)`,
         borderColor: `color-mix(in oklab, ${theme.foreground} 10%, transparent)`,
       }}
     >
-      {pane && (
-        <span className="max-w-1/2 shrink-0 truncate" style={{ color: theme.foreground }}>
-          {pane.name}
-        </span>
-      )}
-      {problem && <span style={{ color: theme.ansi[3] }}>{problem}</span>}
-      {role === "viewer" && <span>Watching only</span>}
-      {connection.sizedElsewhere && (
-        <button
-          type="button"
-          onClick={() => {
-            connection.fitToWindow()
-            connection.focus()
-          }}
-          className="shrink-0 rounded-sm underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-          style={{ color: theme.foreground }}
-        >
-          Sized by another window. Fit to this one
-        </button>
-      )}
-      <span className="min-w-0 flex-1 truncate">{place}</span>
-      {live && (
-        <span
-          className="hidden items-center gap-1 sm:flex"
-          title={connectedEdge ? `Relayed by ${connectedEdge}` : undefined}
-        >
-          <LockSimpleIcon className="size-3" />
-          End-to-end encrypted
-        </span>
-      )}
-      {pane && (
-        <button
-          type="button"
-          aria-label={`Close ${pane.name} pane`}
-          title="Close pane. The shell keeps running."
-          onClick={pane.close}
-          className="-mr-2 shrink-0 rounded-sm p-1 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/30"
-        >
-          <XIcon className="size-3" />
-        </button>
-      )}
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      {watching && <span className="shrink-0">Watching only</span>}
+      <button
+        type="button"
+        aria-label={`Close ${name} pane`}
+        title="Close pane. The shell keeps running."
+        onClick={onClose}
+        className="shrink-0 rounded-sm p-1 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/30"
+      >
+        <XIcon className="size-3" />
+      </button>
     </div>
+  )
+}
+
+/** A phone's bar has room for Share only: the other tools are here, each with its name. */
+function MoreMenu({ tools, people, close }: { tools: (Tool | false)[]; people: Tool | false; close: Tool | false }) {
+  // What was chosen takes the keyboard (the search field, a dialog); leaving the menu gives it back to the button.
+  const chosen = useRef(false)
+  const item = (tool: Tool | false) =>
+    tool && (
+      <DropdownMenuItem
+        key={tool.label}
+        variant={tool.destructive ? "destructive" : "default"}
+        disabled={tool.disabled}
+        className="min-h-10 text-sm"
+        onClick={() => {
+          chosen.current = true
+          tool.onClick()
+        }}
+      >
+        {tool.icon}
+        {tool.label}
+      </DropdownMenuItem>
+    )
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button size="icon" variant="ghost" aria-label="More" className="-mr-2 text-muted-foreground sm:hidden" />}
+      >
+        <DotsThreeVerticalIcon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-52"
+        finalFocus={() => {
+          const acted = chosen.current
+          chosen.current = false
+          return !acted
+        }}
+      >
+        {tools.map(item)}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger className="min-h-10 text-sm">
+            <PaletteIcon />
+            Theme
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className={themeMenuClass}>
+            <TerminalThemeChoices />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        {item(people)}
+        {close && <DropdownMenuSeparator />}
+        {item(close)}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
 function CloseTerminal({
   session,
+  name,
   onClose,
   onEnded,
 }: {
   session: TerminalSession
+  name: string
   onClose: () => void
   onEnded?: () => void
 }) {
@@ -650,7 +688,7 @@ function CloseTerminal({
     mutationFn: () => closeTerminal(session.target.machine_id, session.id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: terminalKeys.list })
-      toast.success(`${session.name} closed`)
+      toast.success(`${name} closed`)
       if (onEnded) onEnded()
       else router.push("/terminals")
     },
@@ -659,7 +697,7 @@ function CloseTerminal({
     <AlertDialog open onOpenChange={(next) => !next && !close.isPending && onClose()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Close {session.name}?</AlertDialogTitle>
+          <AlertDialogTitle>Close {name}?</AlertDialogTitle>
           <AlertDialogDescription>
             The shell on {session.target.name} ends for everyone, along with anything running in it.
           </AlertDialogDescription>

@@ -217,7 +217,10 @@ async function pictures() {
       const { context, page } = await open({ ...options, colorScheme }, { lines: 2000, pageMs: 0 })
       await page.goto(`${origin}/terminals/term_1`)
       await complete(page)
-      await page.getByRole("button", { name: "Search", exact: true }).click()
+      if (width === 390) {
+        await page.getByRole("button", { name: "More" }).click()
+        await page.getByRole("menuitem", { name: "Search" }).click()
+      } else await page.getByRole("button", { name: "Search", exact: true }).click()
       await page.getByRole("textbox", { name: "Search terminal" }).fill("entry 0199")
       await page.getByRole("status").filter({ hasText: "1 of 10" }).waitFor()
       await page.mouse.move(width / 2, 600)

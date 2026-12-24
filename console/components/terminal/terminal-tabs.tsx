@@ -72,11 +72,11 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
       <div ref={setHeader} className="h-(--header-height) shrink-0" />
       <div className="flex shrink-0 items-center gap-1 border-b border-divider px-2" style={{ height: stripHeight }}>
         <div role="tablist" aria-label="Terminals" className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto">
-          {chips.map(({ tab, machine, name }, index) => (
+          {chips.map(({ tab, pane, machine, name, named }, index) => (
             <TabChip
               key={tab.key}
               tabKey={tab.key}
-              name={name}
+              terminal={{ id: pane.id, name, named }}
               machine={machine}
               showMachine={several}
               selected={tab === current}

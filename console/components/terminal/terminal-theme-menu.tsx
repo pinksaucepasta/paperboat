@@ -61,8 +61,8 @@ export function TerminalThemeItems({ value, appearance, onChange }: { value: str
   )
 }
 
-/** A terminal's theme menu. A pick is for this browser; "Use everywhere" makes it the account's default. */
-export function TerminalThemeMenu({ size = "icon-sm" }: { size?: "icon-sm" | "icon" }) {
+/** What a theme menu holds. A pick is for this browser; "Use everywhere" makes it the account's default. */
+export function TerminalThemeChoices() {
   const { appearance, choice, account, signedIn, choose, save } = useTerminalTheme()
   // The account's default is this browser's theme from then on, so a later change of it shows here too.
   const useEverywhere = () => {
@@ -72,6 +72,33 @@ export function TerminalThemeMenu({ size = "icon-sm" }: { size?: "icon-sm" | "ic
       onError: (error) => errorToast("The theme could not be saved", error),
     })
   }
+  return (
+    <>
+      <div className="min-h-0 overflow-y-auto">
+        <TerminalThemeItems value={choice ?? account} appearance={appearance} onChange={choose} />
+      </div>
+      {/* Always there and below the list, so a pick moves nothing under the pointer. */}
+      {signedIn && (
+        <DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{choice === null ? "Account default" : "This browser only"}</DropdownMenuLabel>
+          <DropdownMenuItem disabled={choice === null || save.isPending} onClick={useEverywhere}>
+            Use everywhere
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={choice === null} onClick={() => choose(null)}>
+            Use account default
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      )}
+    </>
+  )
+}
+
+/** The menu's own height is bounded, so its list scrolls and the choices under it stay in view. */
+export const themeMenuClass = "flex max-h-[min(32rem,var(--available-height))] w-60 flex-col overflow-hidden"
+
+/** A terminal's theme menu, behind its button. */
+export function TerminalThemeMenu({ size = "icon-sm" }: { size?: "icon-sm" | "icon" }) {
   return (
     <DropdownMenu>
       <Tooltip>
@@ -93,23 +120,8 @@ export function TerminalThemeMenu({ size = "icon-sm" }: { size?: "icon-sm" | "ic
         </TooltipTrigger>
         <TooltipContent side="bottom">Theme</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end" className="flex max-h-[min(32rem,var(--available-height))] w-60 flex-col overflow-hidden">
-        <div className="min-h-0 overflow-y-auto">
-          <TerminalThemeItems value={choice ?? account} appearance={appearance} onChange={choose} />
-        </div>
-        {/* Always there and below the list, so a pick moves nothing under the pointer. */}
-        {signedIn && (
-          <DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>{choice === null ? "Account default" : "This browser only"}</DropdownMenuLabel>
-            <DropdownMenuItem disabled={choice === null || save.isPending} onClick={useEverywhere}>
-              Use everywhere
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={choice === null} onClick={() => choose(null)}>
-              Use account default
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        )}
+      <DropdownMenuContent align="end" className={themeMenuClass}>
+        <TerminalThemeChoices />
       </DropdownMenuContent>
     </DropdownMenu>
   )

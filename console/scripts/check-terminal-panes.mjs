@@ -16,6 +16,16 @@ let failed = 0
 function worker() {
   const told = new BroadcastChannel("stub")
   const connections = new Map()
+  // The page has a program write something, such as a window title.
+  new BroadcastChannel("stub-program").onmessage = ({ data }) => {
+    for (const connection of connections.values()) if (connection.terminal === data.terminal) output(connection, data.text)
+  }
+  const output = (connection, text) => {
+    const data = new TextEncoder().encode(text)
+    const start_sequence = String(connection.sequence)
+    connection.sequence += data.length
+    send(connection, { type: "output", channel: 2, data, start_sequence, next_sequence: String(connection.sequence) })
+  }
   let last = 0
   const send = (connection, event) =>
     self.postMessage({ type: "events", callbackID: connection.callback, batch: { id: ++connection.batch, events: [{ connection_id: connection.id, ...event }] } })
@@ -28,6 +38,8 @@ function worker() {
       connections.set(connection.id, connection)
       const screen = new TextEncoder().encode(`ready ${connection.terminal}\r\n\x1b[32mana@homelab\x1b[0m:\x1b[34m~/src/api\x1b[0m$ go test ./...\r\nok  \tapi/auth\t0.412s\r\nok  \tapi/store\t1.038s\r\n\x1b[32mana@homelab\x1b[0m:\x1b[34m~/src/api\x1b[0m$ `)
       setTimeout(() => send(connection, { type: "attached", role: "owner", columns: 80, rows: 24, screen, screen_sequence: "0" }), 20)
+      const payload = { event: "participants", session_id: connection.terminal, participants: [], title: "", started_in: "/home/ana", current_directory: "/home/ana/src/api", foreground_process: "bash" }
+      setTimeout(() => send(connection, { type: "event", capability: "terminal.v1", payload }), 40)
       return { id: connection.id }
     },
     resize: ([id, columns, rows]) => {
@@ -36,10 +48,7 @@ function worker() {
       const size = `${rows};${columns}`
       if (size === connection.size) return
       connection.size = size
-      const data = new TextEncoder().encode(`\x1b[8;${size}t`)
-      const start_sequence = String(connection.sequence)
-      connection.sequence += data.length
-      send(connection, { type: "output", channel: 2, data, start_sequence, next_sequence: String(connection.sequence) })
+      output(connection, `\x1b[8;${size}t`)
     },
     sendInput: ([id, data]) => told.postMessage({ terminal: connections.get(id).terminal, kind: "input", value: new TextDecoder().decode(data) }),
     fileRequest: ([id]) => {
@@ -104,6 +113,13 @@ const panes = (page) =>
 const active = async (page) => (await panes(page)).find((pane) => pane.active)
 const log = (page, kind, from = 0) => page.evaluate(([kind, from]) => window.stubLog.slice(from).filter((entry) => entry.kind === kind), [kind, from])
 const mark = (page) => page.evaluate(() => window.stubLog.length)
+/** The terminal's program writes `text`. */
+const program = (page, terminal, text) =>
+  page.evaluate((data) => {
+    const channel = new BroadcastChannel("stub-program")
+    channel.postMessage(data)
+    channel.close()
+  }, { terminal, text })
 const settle = (page) => page.waitForTimeout(700)
 /** Every pane of the shown tab has its screen, and the one with the keyboard holds the focus. */
 const ready = async (page, count) => {
@@ -159,8 +175,11 @@ async function desktop() {
   await page.goto(`${origin}/terminals/term_1`)
   await ready(page, 1)
 
-  await step("one pane looks as before: no line of its own, no dimming", async () => {
+  await step("one pane has no line of its own: the terminal reaches the bottom of the window", async () => {
     expect((await page.getByRole("button", { name: /^Close .* pane$/ }).count()) === 0, "a pane close button")
+    expect((await page.getByText("End-to-end encrypted").count()) === 0, "the old line")
+    const { y, height } = await page.locator(`${shown} [data-terminal-phase]`).boundingBox()
+    expect(Math.abs(y + height - 900) < 1, { y, height })
     expect((await button("Zoom pane").count()) === 0, "a zoom button")
   })
   await step("Split right shows the new pane at once and it takes keys before the shell has started", async () => {
@@ -175,6 +194,24 @@ async function desktop() {
     expect(got[right.id] === "early" && Object.keys(got).length === 1, got)
     expect(seen.starts.length === 1 && seen.tickets.length === 2, seen)
     expect(new URL(page.url()).pathname === `/terminals/${right.id}`, page.url())
+  })
+  await step("a tab is called by the program and its folder, then live by the title a program sets", async () => {
+    const { id } = await active(page)
+    const chip = page.getByRole("tab", { selected: true })
+    const says = (text) => page.waitForFunction((text) => document.querySelector('[role="tab"][aria-selected="true"]')?.innerText === text && document.title.startsWith(text), text)
+    await says("bash · api")
+    const width = (await chip.boundingBox()).width
+    await program(page, id, "\x1b]2;Fix the retry test and then tell me everything that you changed on the way\x07")
+    await page.waitForFunction(() => document.title.startsWith("Fix the retry test"))
+    expect((await chip.boundingBox()).width === width, "the tab changed its width")
+    await program(page, id, "\x1b]2;a\u202eb\x07")
+    await says("ab")
+    await page.locator(`${shown} [data-pane="${id}"]`).getByText("ab", { exact: true }).waitFor()
+    await program(page, "term_1", "\x1b]2;not this\x07")
+    await settle(page)
+    expect((await page.getByText("not this").count()) === 0, "a title took the place of a name a person chose")
+    await program(page, id, "\x1b]2;\x07")
+    await says("bash · api")
   })
   await step("Ctrl+Shift+E splits the pane down", async () => {
     await page.keyboard.press("Control+Shift+E")
@@ -385,6 +422,50 @@ async function narrow() {
   const step = steps("narrow", page)
   await page.goto(`${origin}/terminals/term_1`)
   await page.waitForFunction(() => document.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready"))
+  await step("the bar has the way back, the title, Share and More, and More names the rest", async () => {
+    const bar = page.locator("header")
+    const controls = await bar.locator("a, button").evaluateAll((all) => all.filter((one) => one.checkVisibility()).map((one) => one.getAttribute("aria-label") ?? one.textContent.trim()))
+    expect(JSON.stringify(controls) === '["Terminals","Share","More"]', controls)
+    await bar.getByText("api server").waitFor()
+    await page.getByRole("button", { name: "More" }).click()
+    const entries = await page.getByRole("menuitem").allInnerTexts()
+    expect(JSON.stringify(entries) === '["Start recording","Search","Upload files","Theme","People (0)","Close terminal"]', entries)
+    if (out) await page.screenshot({ path: `${out}/light-390-more.png` })
+    await page.getByRole("menuitem", { name: "Search" }).click()
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Search terminal")
+    await page.keyboard.press("Escape")
+  })
+  await step("Theme in More opens the themes inside the screen", async () => {
+    await page.getByRole("button", { name: "More" }).click()
+    await page.getByRole("menuitem", { name: "Theme" }).click()
+    const automatic = page.getByRole("menuitemradio", { name: "Automatic" })
+    await automatic.waitFor()
+    await settle(page)
+    const { x, width } = await automatic.boundingBox()
+    expect(x >= 0 && x + width <= 390, { x, width })
+    if (out) await page.screenshot({ path: `${out}/light-390-more-theme.png` })
+    await automatic.click()
+    while (await page.getByRole("menu").count()) {
+      await page.keyboard.press("Escape")
+      await page.waitForTimeout(200)
+    }
+  })
+  await step("the extra keys are the last thing on the page, and the keyboard does not cover them", async () => {
+    const keys = page.getByRole("group", { name: "Extra keys" })
+    const bottom = async () => (({ y, height }) => y + height)(await keys.boundingBox())
+    expect(Math.abs((await bottom()) - 844) < 1, await bottom())
+    const size = await page.locator(".terminal-host").boundingBox()
+    const keyboard = (height) =>
+      page.evaluate((height) => {
+        Object.defineProperty(visualViewport, "height", { value: height, configurable: true })
+        visualViewport.dispatchEvent(new Event("resize"))
+      }, height)
+    await keyboard(500)
+    expect(Math.abs((await bottom()) - 500) < 1, await bottom())
+    expect((await page.locator(".terminal-host").boundingBox()).height === size.height, "the terminal changed its size")
+    await keyboard(844)
+    expect(Math.abs((await bottom()) - 844) < 1, await bottom())
+  })
   await step("a split is not side by side: the new pane is shown big", async () => {
     await fromMenu(page, "Split right")
     await page.waitForFunction((shown) => [...document.querySelectorAll(`${shown} [data-pane]`)].filter((pane) => pane.dataset.pane).length === 2, shown)
@@ -429,7 +510,9 @@ async function pictures() {
       }
       await page.goto(`${origin}/terminals/term_1`)
       await page.waitForFunction(() => document.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready"))
+      await shot("one")
       await split("Split right", 2)
+      await program(page, (await active(page)).id, "\x1b]2;Fix the retry test\x07")
       await shot("two")
       await split("Split down", 3)
       await shot("three")
