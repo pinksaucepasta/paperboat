@@ -5,8 +5,8 @@ import { useMachines, type Machine } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { fieldBox, FieldValue, pickerOption } from "@/components/crumb-picker"
 import { StatusDot } from "@/components/status-dot"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { Input } from "@/components/ui/input"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
+import { Input } from "@/components/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
 /** A machine can run tunnels when it's online and its Paperboat service offers them. */

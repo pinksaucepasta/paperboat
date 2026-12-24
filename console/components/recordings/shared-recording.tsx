@@ -11,7 +11,7 @@ import { Logo } from "@/components/logo"
 import { Player } from "@/components/recordings/player"
 import { useRecordingTitle } from "@/components/recordings/recording-names"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /** Where a link's secret waits while its visitor signs in: this tab only, and only until they are back. */
 const kept = (share: string) => `pb-recording-share:${share}`

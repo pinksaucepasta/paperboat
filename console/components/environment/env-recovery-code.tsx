@@ -1,9 +1,9 @@
 "use client"
 
 import { OneTimeSecret } from "@/components/one-time-secret"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 

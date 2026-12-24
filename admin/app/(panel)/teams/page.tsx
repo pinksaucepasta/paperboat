@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { NewTeam } from "@/components/customers/accounts"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
 import { DataTable, Name } from "@/components/data-table"

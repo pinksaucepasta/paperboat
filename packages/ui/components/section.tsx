@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { InfoTip } from "@/components/info-tip"
 import { cn } from "@/lib/utils"
 

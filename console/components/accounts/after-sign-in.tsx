@@ -6,7 +6,7 @@ import { accountCall, type SignInResult } from "@/lib/accounts"
 import { setWorkspace } from "@/lib/workspace"
 import { AccountCard, Failed, TextInput } from "@/components/accounts/parts"
 import { SecondFactorSetup } from "@/components/accounts/second-factor"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /** A full load, so the console reads the new session; someone who just joined a team lands in it. */
 export function enterConsole(returnTo: string, result?: SignInResult) {

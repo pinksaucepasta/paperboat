@@ -7,7 +7,7 @@ import { ChoiceField, LongField, optionsOf, TextField } from "@/components/field
 import { Facts, Panel } from "@/components/page"
 import { ActionMenu, type DialogControl, type RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { operatorAction, type ActionHeaders, type Schemas } from "@/lib/api"
 import { count, formatCount, formatPlatform } from "@/lib/format"
 import { aheadOf, isVersion, joinFiles, latestDecisions, releaseFiles, type Decision, type SignedDecision } from "@/lib/releases"

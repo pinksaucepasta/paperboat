@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation"
 import type { Machine } from "@/lib/api"
 import { useMachineDomains } from "@/lib/machine-domains"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { DeviceIcon } from "@/components/device-icon"
 import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { DeviceTypePicker } from "@/components/device-type-picker"

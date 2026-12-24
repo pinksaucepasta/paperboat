@@ -22,13 +22,13 @@ import { LoadError } from "@/components/load-error"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section } from "@/components/section"
 import { pickerOption } from "@/components/crumb-picker"
-import { Button } from "@/components/ui/button"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -86,7 +86,7 @@ export function ConfigRepositories() {
                 // The team's connection reads it: its owners and admins remove it in the team.
                 <span className="text-muted-foreground">Team</span>
               ) : (
-                <Button variant="outline" size="sm" onClick={() => setRemoving(repository)}>
+                <Button variant="outline" onClick={() => setRemoving(repository)}>
                   Disconnect
                 </Button>
               )}
@@ -222,7 +222,7 @@ export function GitHubPicker({
               >
                 <span className="min-w-0 flex-1 truncate">{candidate.display_name}</span>
                 {picked === candidate.external_id && (
-                  <Button size="sm" disabled={connect.isPending} onClick={() => connect.mutate(candidate)}>
+                  <Button disabled={connect.isPending} onClick={() => connect.mutate(candidate)}>
                     {connect.isPending ? "Connecting…" : "Connect"}
                   </Button>
                 )}
@@ -262,7 +262,7 @@ function FailedAccounts({ accounts }: { accounts: Schemas["GitHubAccountFailure"
             <span className="font-medium">{account.login}</span>: {account.message}
           </p>
           {account.code !== "provider_unavailable" && (
-            <Button size="sm" disabled={leaving} onClick={() => connect.mutate(account.account_id)}>
+            <Button disabled={leaving} onClick={() => connect.mutate(account.account_id)}>
               {leaving && connect.variables === account.account_id
                 ? "Opening GitHub…"
                 : account.code === "github_app_not_installed"

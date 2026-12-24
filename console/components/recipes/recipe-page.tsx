@@ -13,7 +13,7 @@ import { RevokeRecipe, RotateRecipe } from "@/components/recipes/recipe-actions"
 import { DangerRow, DangerZone, Row, Section, SectionHeading } from "@/components/section"
 import { ListSkeleton, SectionSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { useRemember } from "@/lib/recents"
 import { useShellState } from "@/lib/use-shell-state"
 

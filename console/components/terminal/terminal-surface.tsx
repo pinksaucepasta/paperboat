@@ -16,7 +16,7 @@ import type { TerminalConnection } from "@/lib/terminal/use-terminal-connection"
 import type { MobileKey } from "@/lib/terminal/mobile-keys"
 import { terminalThemeStyle, type TerminalTheme } from "@/lib/terminal/themes"
 import { LimitReached } from "@/components/limit-reached"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 const mobileKeys: { label: ReactNode; key: MobileKey | "CTRL" | "ALT"; description: string }[] = [
   { label: "esc", key: "ESC", description: "Escape" },
@@ -104,7 +104,7 @@ export function TerminalSurface({
               <CircleNotchIcon className="size-3.5 shrink-0 animate-spin" />
               {phase === "reconnecting" ? (error ? `Reconnecting: ${error}` : "Reconnecting") : "Connecting"}
               {phase === "reconnecting" && (
-                <Button size="xs" variant="outline" className="pointer-events-auto ml-1" onClick={connection.reconnect}>
+                <Button variant="outline" className="pointer-events-auto ml-1" onClick={connection.reconnect}>
                   Reconnect now
                 </Button>
               )}
@@ -138,18 +138,17 @@ export function TerminalSurface({
               )}
               <div className="mt-4 flex gap-2">
                 {phase === "transport-error" && (
-                  <Button size="sm" onClick={connection.reconnect}>
+                  <Button onClick={connection.reconnect}>
                     Reconnect
                   </Button>
                 )}
                 {phase === "closed" && recordingId && (
-                  <Button size="sm" nativeButton={false} render={<Link href={`/recordings/${encodeURIComponent(recordingId)}`} />}>
+                  <Button nativeButton={false} render={<Link href={`/recordings/${encodeURIComponent(recordingId)}`} />}>
                     Play recording
                   </Button>
                 )}
                 {onLeave && (
                   <Button
-                    size="sm"
                     variant={phase === "transport-error" ? "ghost" : "secondary"}
                     onClick={onLeave.action}
                   >
@@ -196,7 +195,6 @@ export function TerminalSurface({
               </p>
             </div>
             <Button
-              size="sm"
               variant="ghost"
               disabled={upload.progress.phase === "canceling"}
               onClick={() => void upload.cancel()}
@@ -221,13 +219,13 @@ export function TerminalSurface({
                 Each line runs as you paste.
               </p>
               <div className="mt-4 flex flex-wrap justify-end gap-2">
-                <Button size="sm" variant="outline" onClick={() => paste.answer("cancel")}>
+                <Button variant="outline" onClick={() => paste.answer("cancel")}>
                   Cancel
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => paste.answer("one-line")}>
+                <Button variant="outline" onClick={() => paste.answer("one-line")}>
                   Paste as one line
                 </Button>
-                <Button size="sm" autoFocus onClick={() => paste.answer("lines")}>
+                <Button autoFocus onClick={() => paste.answer("lines")}>
                   Paste
                 </Button>
               </div>
