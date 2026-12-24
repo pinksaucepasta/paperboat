@@ -97,6 +97,7 @@ func openTerminal(argv []string) error {
 // openMacTerminal hands a .command file to the terminal that opens those (Terminal unless the person chose another);
 // unlike telling Terminal through AppleScript, this needs no permission prompt.
 func openMacTerminal(argv []string) error {
+	//paperboat:allow-source-policy atomic-replacement owner=menu-bar reason=new-private-script-that-removes-itself
 	file, err := os.CreateTemp("", "paperboat-*.command")
 	if err != nil {
 		return err
