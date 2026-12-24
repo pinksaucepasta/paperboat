@@ -1,9 +1,11 @@
 package selfhost
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A node an operator retired is refused with its old credential, and when it joins again the owner is told what to do: a node that
@@ -55,42 +57,87 @@ func TestARetiredNodeIsRefused(t *testing.T) {
 	}
 }
 
-// The usage key of a node whose claim was never finished ends when its install line is cleaned up, and goes on when it is added after all.
-func TestTheUsageKeyOfAnUnfinishedClaimEnds(t *testing.T) {
+// untilItWaits returns once a statement waits for the locks on a node's two rows; done says that it did not.
+func (f *drainFixture) untilItWaits(done <-chan error) {
+	f.t.Helper()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var waits bool
+		if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR NO KEY UPDATE OF i,n%')`).Scan(&waits); err != nil {
+			f.t.Fatal(err)
+		}
+		if waits {
+			return
+		}
+		if len(done) > 0 || time.Now().After(end) {
+			f.t.Fatal("it does not wait for the retirement")
+		}
+	}
+}
+
+// A node is retired while its machine joins again: the join waits, and finds the node gone.
+func TestANodeRetiredWhileItJoinsAgainIsRefused(t *testing.T) {
 	f := newEnrollFixture(t)
 	f.region("Europe", "eu")
-	node, finished := newServer(t, "eu"), newServer(t, "eu")
-	keys := func(node *fakeClaimNode) (id string, valid bool) {
-		t.Helper()
-		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT k.key_id,k.revoked_at IS NULL FROM paperboat.control_usage_verification_keys k JOIN paperboat.selfhost_installations i ON i.node_id=k.edge_node_id WHERE i.installation_public_key=$1`, mustPublicKey(node.installationKey())).Scan(&id, &valid); err != nil {
-			t.Fatal(err)
-		}
-		return id, valid
-	}
-	for id, n := range map[string]*fakeClaimNode{"eu-1": node, "eu-2": finished} {
-		_, token := f.token(id)
-		if err := f.join(n, token); err != nil {
-			t.Fatal(err)
-		}
-	}
-	made, _ := keys(node)
-	f.exec(`UPDATE paperboat.selfhost_installations SET claim_complete=false WHERE installation_public_key=$1`, mustPublicKey(node.installationKey()))
-	f.token("eu-3")
-	if _, valid := keys(node); !valid {
-		t.Fatal("the key ended while its install line could still be used")
-	}
-	f.exec(`UPDATE paperboat.selfhost_join_tokens SET expires_at=now()-interval '2 days' WHERE scope_id=$1 AND installation_public_key IS NOT NULL`, f.owner)
-	_, token := f.token("eu-4")
-	if _, valid := keys(node); valid {
-		t.Fatal("the key of a claim that was never finished is still valid")
-	}
-	if _, valid := keys(finished); !valid {
-		t.Fatal("the key of a node that was added ended")
-	}
+	node := newServer(t, "eu")
+	_, token := f.token("eu-1")
 	if err := f.join(node, token); err != nil {
-		t.Fatalf("added after all: %v", err)
+		t.Fatal(err)
 	}
-	if id, valid := keys(node); !valid || id != made {
-		t.Fatalf("added after all, its key is %s (valid %v), was %s", id, valid, made)
+	_, token = f.token("eu-2")
+	key := []byte(mustPublicKey(node.installationKey()))
+	const nodes = ` IN (SELECT node_id FROM paperboat.selfhost_installations WHERE installation_public_key=$1)`
+	retire, err := f.store.SQL().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer retire.Rollback()
+	for _, query := range []string{`UPDATE paperboat.control_tunnel_nodes SET state='retired',ready=false WHERE id` + nodes, `UPDATE paperboat.control_usage_verification_keys SET revoked_at=now() WHERE edge_node_id` + nodes} {
+		if _, err = retire.ExecContext(t.Context(), query, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	joined := make(chan error, 1)
+	go func() { joined <- f.join(node, token) }()
+	f.untilItWaits(joined)
+	if err = retire.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	wantJoinError(t, <-joined, "join_refused")
+	var valid int
+	if err = f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.control_usage_verification_keys WHERE revoked_at IS NULL AND edge_node_id`+nodes, key).Scan(&valid); err != nil || valid != 0 {
+		t.Fatalf("the retired node has %d usage keys: %v", valid, err)
+	}
+}
+
+// The usage key of a node that is being added lasts as long as the try; with the finished claim it gets its year.
+func TestTheUsageKeyLastsAYearOnceTheClaimIsFinished(t *testing.T) {
+	f := newEnrollFixture(t)
+	f.region("Europe", "eu")
+	node := newServer(t, "eu")
+	key := func() (id string, left time.Duration) {
+		t.Helper()
+		var expires time.Time
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT k.key_id,k.expires_at FROM paperboat.control_usage_verification_keys k JOIN paperboat.selfhost_installations i ON i.node_id=k.edge_node_id WHERE i.installation_public_key=$1`, []byte(mustPublicKey(node.installationKey()))).Scan(&id, &expires); err != nil {
+			t.Fatal(err)
+		}
+		return id, time.Until(expires)
+	}
+	_, token := f.token("eu-1")
+	documents := f.service.TrustDocuments
+	f.service.TrustDocuments = func(context.Context) ([]byte, []byte, error) { return nil, nil, errors.New("not now") }
+	if err := f.join(node, token); err == nil {
+		t.Fatal("the claim was finished")
+	}
+	made, left := key()
+	if left > claimWindow {
+		t.Fatalf("the key of an unfinished claim lasts %v", left)
+	}
+	f.exec(`UPDATE paperboat.control_usage_verification_keys SET not_before=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE key_id=$1`, made)
+	f.service.TrustDocuments = documents
+	if err := f.join(node, token); err != nil {
+		t.Fatalf("the next try: %v", err)
+	}
+	if id, left := key(); id != made || left < usageKeyLifetime-time.Hour {
+		t.Fatalf("a finished claim has the key %s for %v, was %s", id, left, made)
 	}
 }

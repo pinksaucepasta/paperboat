@@ -90,11 +90,7 @@ func TestANodeRenewsItsUsageKeyUntilItIsRemoved(t *testing.T) {
 		_, err := f.service.UsageKeyCheck(ctx, f.credentialOfNodes, renewed.ID, late)
 		refused <- err
 	}()
-	for end := time.Now().Add(10 * time.Second); f.one(`SELECT count(*)::text FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR NO KEY UPDATE OF i,n%'`) == "0"; time.Sleep(10 * time.Millisecond) {
-		if len(refused) > 0 || time.Now().After(end) {
-			t.Fatal("the renewal does not wait for the retirement")
-		}
-	}
+	f.untilItWaits(refused)
 	if err = retire.Commit(); err != nil {
 		t.Fatal(err)
 	}

@@ -100,7 +100,7 @@ WHERE edge_node_id=$1 AND public_key=$2 ORDER BY not_before DESC LIMIT 1`, node,
 		return nil, ErrLimit
 	}
 	id = "shu_" + randomIdentity()
-	if err = storeUsageKey(ctx, tx, id, node, public, now); err != nil {
+	if err = storeUsageKey(ctx, tx, id, node, public, now, now.Add(usageKeyLifetime)); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -110,8 +110,8 @@ WHERE edge_node_id=$1 AND public_key=$2 ORDER BY not_before DESC LIMIT 1`, node,
 	return &UsageKeyAnswer{ID: id, PublicKey: next}, nil
 }
 
-func storeUsageKey(ctx context.Context, tx *sql.Tx, id, node string, public []byte, now time.Time) error {
+func storeUsageKey(ctx context.Context, tx *sql.Tx, id, node string, public []byte, now, expires time.Time) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO paperboat.control_usage_verification_keys(key_id,edge_node_id,public_key,not_before,expires_at) VALUES($1,$2,$3,$4,$5)`,
-		id, node, public, now.Add(-time.Minute), now.Add(usageKeyLifetime))
+		id, node, public, now.Add(-time.Minute), expires)
 	return err
 }

@@ -502,7 +502,7 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 		var retired, complete bool
 		var ciphertext []byte
 		e = tx.QueryRowContext(ctx, `SELECT i.id,i.node_id,i.runtime_ciphertext,i.state,i.scope_kind,i.scope_id,i.claim_id,i.claim_complete,n.state='retired'
-FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.installation_public_key=$1 AND i.capability=$2 FOR UPDATE OF i`, []byte(key), c.Capability).
+FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.installation_public_key=$1 AND i.capability=$2 FOR NO KEY UPDATE OF i,n`, []byte(key), c.Capability).
 			Scan(&r.InstallationID, &r.NodeID, &ciphertext, &state, &kind, &id, &oldClaim, &complete, &retired)
 		if e == nil {
 			if state != "active" || retired { // a retired node never starts again
@@ -539,9 +539,9 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 				return nil, "", invalidRegion("This machine is already added in region %s but now reports region %s: remove it from its region first, then add it again.", stored, c.Region)
 			}
 			if c.Capability == "tunnel" {
-				// The key of a claim that was not finished in time was ended (CreateJoin); it goes on under its name, which the node may have already.
-				if e = tx.QueryRowContext(ctx, `UPDATE paperboat.control_usage_verification_keys SET revoked_at=NULL WHERE edge_node_id=$1 AND public_key=$2 AND (revoked_at IS NULL OR NOT $3) RETURNING key_id`,
-					r.NodeID, mustPublicKey(c.UsagePublicKey), complete).Scan(&r.UsageKeyID); e == sql.ErrNoRows {
+				// The key of a claim that is not finished gets the time of one more try.
+				if e = tx.QueryRowContext(ctx, `UPDATE paperboat.control_usage_verification_keys SET expires_at=CASE WHEN $3 THEN expires_at ELSE $4 END WHERE edge_node_id=$1 AND public_key=$2 AND revoked_at IS NULL RETURNING key_id`,
+					r.NodeID, mustPublicKey(c.UsagePublicKey), complete, s.now().UTC().Add(claimWindow)).Scan(&r.UsageKeyID); e == sql.ErrNoRows {
 					return nil, "", ErrRevoked // the node was removed: it joins again as a new one, after pbh uninstall
 				} else if e != nil {
 					return nil, "", e
@@ -582,7 +582,7 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 		if c.Capability == "tunnel" {
 			usage, _ := publicKey(c.UsagePublicKey)
 			r.UsageKeyID = "shu_" + r.NodeID
-			if e = storeUsageKey(ctx, tx, r.UsageKeyID, r.NodeID, usage, now); e != nil {
+			if e = storeUsageKey(ctx, tx, r.UsageKeyID, r.NodeID, usage, now, now.Add(claimWindow)); e != nil {
 				return nil, "", e
 			}
 		}
@@ -617,6 +617,10 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 		return e
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("complete_claim", returnErr, tx.Rollback()) }()
+	// As reserve: a second try of the same machine waits, and does not meet this one halfway.
+	if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, i.InstallationKey); e != nil {
+		return e
+	}
 	if scope.Kind == "global" {
 		if e = lockScope(ctx, tx, scope); e != nil {
 			return e
@@ -631,6 +635,11 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 	}
 	var first string
 	if e = tx.QueryRowContext(ctx, `SELECT coalesce(min(id),'') FROM paperboat.selfhost_installations WHERE claim_id=$1 AND scope_kind=$2 AND scope_id=$3 AND state='active' AND NOT claim_complete`, claimID, scope.Kind, scope.ID).Scan(&first); e != nil {
+		return e
+	}
+	if _, e = tx.ExecContext(ctx, `UPDATE paperboat.control_usage_verification_keys SET expires_at=$4 WHERE revoked_at IS NULL
+ AND edge_node_id IN (SELECT node_id FROM paperboat.selfhost_installations WHERE claim_id=$1 AND scope_kind=$2 AND scope_id=$3 AND state='active' AND NOT claim_complete)`,
+		claimID, scope.Kind, scope.ID, s.now().UTC().Add(usageKeyLifetime)); e != nil {
 		return e
 	}
 	done, e := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET claim_complete=true WHERE claim_id=$1 AND scope_kind=$2 AND scope_id=$3 AND state='active'`, claimID, scope.Kind, scope.ID)
@@ -652,8 +661,12 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 	return tx.Commit()
 }
 
-// claimWindowSQL bounds an enrolment (Enroll's 45 s) with margin: an unclaimed installation older than it is abandoned.
-const claimWindowSQL = `interval '2 minutes'`
+// claimWindow bounds an enrolment (Enroll's 45 s) with margin: an unclaimed installation older than it is abandoned, and its usage key
+// has ended.
+const (
+	claimWindow    = 2 * time.Minute
+	claimWindowSQL = `interval '2 minutes'`
+)
 
 func mustPublicKey(value string) []byte { key, _ := publicKey(value); return []byte(key) }
 
