@@ -562,6 +562,15 @@ export function machineOwner(machine: Machine, me: Me | undefined): "you" | "tea
   return machine.owner_account === me.id ? "you" : "shared"
 }
 
+/** Who the machine belongs to, in words: "You", the team's name or "Shared with you"; nothing until that is known. */
+export function useOwnerName(machine: Machine): string | undefined {
+  const { data: me } = useApiQuery(meQuery)
+  const teams = useApiQuery(workspacesQuery)
+  const owner = machineOwner(machine, me)
+  if (owner === "team") return teams.data?.find((team) => team.id === machine.owner_team_id)?.name ?? "Your team"
+  return owner === "you" ? "You" : owner === "shared" ? "Shared with you" : undefined
+}
+
 /**
  * Whether you may change what the workspace shares (settings.manage in server/internal/teams/roles.go): your personal
  * workspace, or a team you own or administer. True until the workspace is known, so a button does not appear late.

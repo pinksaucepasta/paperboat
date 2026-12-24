@@ -16,7 +16,9 @@ enum MachineAction {
   details('Details'),
   rename('Rename'),
   changeIcon('Change icon'),
-  copyName('Copy name');
+  copyAddress('Copy address'),
+  copyComputerIp('Copy computer IP'),
+  copyPhoneIp('Copy phone IP');
 
   const MachineAction(this.label);
 
@@ -108,7 +110,9 @@ class _MachineRowState extends State<MachineRow> {
       MachineAction.details,
       if (machine.canManage) MachineAction.rename,
       if (machine.canManage && phone == null) MachineAction.changeIcon,
-      if (name != null) MachineAction.copyName,
+      if (machine.dnsName != null) MachineAction.copyAddress,
+      if (machine.localAddress != null) MachineAction.copyComputerIp,
+      if (machine.address != null) MachineAction.copyPhoneIp,
     ];
     final note = _note(machine, cs);
     return TapRow(

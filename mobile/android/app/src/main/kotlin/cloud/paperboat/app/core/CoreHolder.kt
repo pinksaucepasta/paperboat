@@ -85,6 +85,7 @@ object CoreHolder {
         override fun event(json: String) = emit(json)
         override fun terminalOutput(handle: String, data: ByteArray) = TerminalRegistry.model(handle).feed(data)
         override fun terminalReset(handle: String) = TerminalRegistry.model(handle).reset()
+        override fun terminalHistory(handle: String, data: ByteArray) = TerminalRegistry.model(handle).history(data)
 
         /**
          * Android denies Go's interface listing to apps, so the core asks here (cli/mobile/interfaces.go); as

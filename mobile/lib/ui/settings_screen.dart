@@ -9,6 +9,7 @@ import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/settings.dart';
 import '../theme/space.dart';
+import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
 import '../widgets/section_header.dart';
@@ -82,7 +83,13 @@ class SettingsScreen extends StatelessWidget {
                   onTap: () => showRenamePhone(context),
                 ),
               if (models.vpn.state.address != null)
-                CopyRow(label: 'VPN address', value: models.vpn.state.address!),
+                CopyRow(
+                  label: 'Phone IP',
+                  value: models.vpn.state.address!,
+                  marks: [
+                    phoneMark(vpnOn: models.vpn.state.phase == VpnPhase.on),
+                  ],
+                ),
               const SectionHeader('Appearance'),
               _ThemePicker(settings: settings, models: models),
               SwitchListTile(
@@ -100,7 +107,7 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'Text size, theme, bell, volume keys and extra keys',
                 onTap: () => _push(context, const TerminalSettingsScreen()),
               ),
-              const SectionHeader('Files'),
+              const SectionHeader('File transfers'),
               const _SaveFolderRow(),
               if (models.files.transferMode != null)
                 RadioGroup<TransferMode>(

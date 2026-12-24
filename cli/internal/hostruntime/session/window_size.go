@@ -14,8 +14,8 @@ const sizeWindowRetention = 10 * time.Minute
 // windowSizes decides one session's PTY size when several windows are attached (F3-17 terminal plan item 4).
 //
 // The rule is tmux's `window-size latest` (~/ref/tmux/options-table.c, resize.c): the PTY has the size of the controller
-// window that was last active. Activity is typing and focus; attaching and reconnecting do not count, so a reconnect
-// never takes control. A window is its attachment id, which a client keeps across its reconnects. Viewers never take
+// window that was last active. Activity is typing and a click; attaching, reconnecting and what a terminal answers by itself
+// (terminal_reply.go) do not count, so none of them takes control. A window is its attachment id, which a client keeps across its reconnects. Viewers never take
 // part: they neither resize nor count.
 //
 // With no activity yet, the earliest attached controller sets the size (the session's first attachment).
@@ -32,7 +32,7 @@ type sizeWindow struct {
 	detachedAt time.Time
 	size       pty.Dimensions // the window's last reported size
 	order      uint64         // when the window first attached
-	active     time.Time      // host clock of its last typing or focus; zero until then
+	active     time.Time      // host clock of its last typing or click; zero until then
 }
 
 func newWindowSizes() *windowSizes { return &windowSizes{windows: make(map[string]*sizeWindow)} }
@@ -80,7 +80,7 @@ func (w *windowSizes) report(id string, size pty.Dimensions) {
 	}
 }
 
-// touch records activity (typing or focus) at the host's clock and reports whether the controller changed because of
+// touch records activity (typing or a click) at the host's clock and reports whether the controller changed because of
 // it. An attachment that is not an attached controller (a viewer, an unknown id) is ignored.
 func (w *windowSizes) touch(id string, at time.Time) (changed bool) {
 	w.mu.Lock()

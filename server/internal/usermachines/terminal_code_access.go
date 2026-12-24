@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/naming"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -334,6 +335,7 @@ func (s *Service) TerminalBrowserSession(ctx context.Context, accountID, guestID
 	}
 	out.RuntimeState = out.State
 	out.Machine = terminaldetails.Text(out.Target.Name, 128)
+	out.Named = !naming.Automatic(out.Name)
 	current, err := s.resolveTerminalBrowserDecision(ctx, decision)
 	if err != nil || !sameTerminalBrowserDecision(decision, current) {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound

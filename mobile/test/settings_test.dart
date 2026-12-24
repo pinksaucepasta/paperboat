@@ -211,7 +211,7 @@ void main() {
     expect(find.text('Sign in to Paperboat'), findsNothing);
   });
 
-  testWidgets('the VPN address lives under This phone, not on the home', (
+  testWidgets('the phone IP lives under This phone, not on the home', (
     tester,
   ) async {
     final core = FakeCore();
@@ -221,9 +221,9 @@ void main() {
     expect(find.text('100.127.0.1'), findsNothing);
     await openSettings(tester);
     expect(find.text('100.127.0.1'), findsOneWidget);
-    await tester.tap(find.byTooltip('Copy VPN address'));
+    await tester.tap(find.byTooltip('Copy phone IP'));
     await settle(tester);
-    expect(find.text('Copied VPN address'), findsOneWidget);
+    expect(find.text('Phone IP copied'), findsOneWidget);
   });
 
   testWidgets('This phone can be renamed from Settings', (tester) async {

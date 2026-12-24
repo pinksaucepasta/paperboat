@@ -304,6 +304,7 @@ const terminal = (id, name, over = {}) => {
   return named("SharedTerminalSession", {
     id: `term_${id}`,
     name,
+    named: true, // a person chose it
     machine: machineId,
     state: "running",
     role: "owner",
@@ -394,6 +395,7 @@ const recordingShare = (audience, over = {}) =>
     secret_sealed: "c2VhbGVk",
     ...over,
   })
+const preferences = { file_transfer_mode: "automatic", env_names_listable: true, terminal_theme: "automatic" }
 const recordings = [
   recording(1, "terminal", { state: "recording", ended_at: undefined, started_at: ago(6 * minute) }),
   recording(2, "exec"),
@@ -952,7 +954,7 @@ function answer(path, url, scenario, wrote) {
     case "me":
       return me
     case "me/preferences":
-      return { ...answerFor(path), file_transfer_mode: "automatic", display_name: me.display_name }
+      return preferences
     case "workspaces":
       return {
         items: [
@@ -1593,6 +1595,7 @@ function change(method, path, body) {
     const at = new Date().toISOString()
     openTerminals.unshift(
       terminal(`new${openTerminals.length}`, `Terminal ${openTerminals.length + 1}`, {
+        named: false,
         machine_id: m[1],
         state: "unavailable",
         created_at: at,
@@ -1602,6 +1605,7 @@ function change(method, path, body) {
     )
     return openTerminals[0]
   }
+  if (method === "PATCH" && path === "me/preferences") return Object.assign(preferences, body)
   if (method === "PATCH" && (m = path.match(/^previews\/([^/]+)$/)))
     return Object.assign(
       state.previews.find((row) => row.id === m[1]),

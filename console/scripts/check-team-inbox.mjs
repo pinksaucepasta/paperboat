@@ -63,7 +63,7 @@ if (stored.length) {
   log((await encrypted.count()) >= 1, "a stored request's row reads 'Encrypted file(s)' with its size", `${stored.length} stored`)
 }
 const text = (await rowOf(approveFile).innerText().catch(() => "")).replace(/\s+/g, " ")
-log(/A teammate wants to send .* to .* expires/.test(text), "a row names the size, destination machine and expiry", text.slice(0, 120))
+log(/From .* to .* · .* expires/.test(text), "a row names the size, destination machine and expiry", text.slice(0, 120))
 
 await rowOf(approveFile).getByRole("button", { name: "Approve" }).click()
 await rowOf(approveFile).waitFor({ state: "detached", timeout: 30000 }).catch(() => {})

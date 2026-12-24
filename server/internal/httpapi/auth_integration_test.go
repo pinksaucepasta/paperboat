@@ -454,13 +454,20 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 	if code, body := call(http.MethodPatch, `{"file_transfer_mode":"unlimited"}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
 		t.Fatalf("restore unlimited: %d %s", code, body)
 	}
+	// The terminal theme is Automatic until one is chosen, changes alone and keeps the rest.
+	if code, body := call(http.MethodGet, ""); code != http.StatusOK || !strings.Contains(body, `"terminal_theme":"automatic"`) {
+		t.Fatalf("default terminal theme: %d %s", code, body)
+	}
+	if code, body := call(http.MethodPatch, `{"terminal_theme":"solarized-light"}`); code != http.StatusOK || !strings.Contains(body, `"terminal_theme":"solarized-light"`) || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
+		t.Fatalf("set terminal theme: %d %s", code, body)
+	}
 	// A field this route does not have is ignored (a released pb may send one), an invalid value is refused.
-	for _, bad := range []string{`{"file_transfer_mode":"fast"}`, `not json`} {
+	for _, bad := range []string{`{"file_transfer_mode":"fast"}`, `{"terminal_theme":"No Theme"}`, `{"terminal_theme":""}`, `not json`} {
 		if code, body := call(http.MethodPatch, bad); code != http.StatusBadRequest {
 			t.Fatalf("patch %s: %d %s", bad, code, body)
 		}
 	}
-	if code, body := call(http.MethodPatch, `{}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
+	if code, body := call(http.MethodPatch, `{}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) || !strings.Contains(body, `"terminal_theme":"solarized-light"`) {
 		t.Fatalf("empty patch must keep the value: %d %s", code, body)
 	}
 	rec := httptest.NewRecorder()

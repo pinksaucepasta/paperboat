@@ -53,7 +53,7 @@ function Found($path) {
 }
 $paths = @('MARKER', (Join-Path $env:ProgramFiles 'OpenSSH'), (Join-Path $env:ProgramFiles 'Paperboat'),
   (Join-Path $env:ProgramData 'Paperboat'), (Join-Path $env:LOCALAPPDATA 'Paperboat'),
-  (Join-Path $env:USERPROFILE 'Paperboat'))
+  (Join-Path $env:USERPROFILE 'Downloads\Paperboat'))
 foreach ($p in $paths) { if (Found $p) { "used`t$p" } }
 foreach ($e in ([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';')) {
   if ($e.TrimEnd('\') -ieq (Join-Path $env:ProgramFiles 'OpenSSH') -or $e -like '*\Paperboat\*') { "used`tMachine PATH entry $e" }

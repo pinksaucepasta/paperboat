@@ -33,5 +33,5 @@ export async function copyText(text: string): Promise<boolean> {
 /** Copies and confirms with a toast, or says it couldn't (`what` names the thing: "Address"). */
 export async function copyWithToast(text: string, what: string, description?: string) {
   if (await copyText(text)) toast.success(`${what} copied`, { description })
-  else toast.error(`Couldn’t copy the ${what.toLowerCase()}`, { description: "Select it and copy it yourself." })
+  else toast.error(`Couldn’t copy the ${what.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase())}`, { description: "Select it and copy it yourself." })
 }

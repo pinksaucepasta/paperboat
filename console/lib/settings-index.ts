@@ -21,6 +21,7 @@ export const settingsIndex: SettingEntry[] = [
     href: "/account#privacy",
     words: "hide my email share usage statistics analytics",
   },
+  { title: "Terminal", page: "Account", href: "/account#terminal", words: "theme colours colors dark light default" },
   { title: "File transfers", page: "Account", href: "/account#file-transfers", words: "direct relay transfer mode" },
   {
     title: "Where you’re signed in",

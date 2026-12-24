@@ -11,6 +11,7 @@ import { Email } from "@/components/email"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import { TransferModeSection } from "@/components/transfer-mode"
+import { TerminalThemeSection } from "@/components/terminal/terminal-theme-setting"
 import { DangerRow, DangerZone, Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -69,6 +70,7 @@ export function Account() {
           <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
         </SettingRow>
       </Section>
+      <TerminalThemeSection />
       <TransferModeSection />
       <CliSessions />
       {accountDeletionLive && (

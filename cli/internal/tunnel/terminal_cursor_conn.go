@@ -16,6 +16,7 @@ type cursorTerminal struct {
 	produced     uint64
 	boundaries   []outputBoundary
 	sequenceSink func(int)
+	outputSink   func(int, uint64)
 	readMu       sync.Mutex
 	writeMu      sync.Mutex
 	helper       *helperTerminalConn
@@ -25,6 +26,9 @@ type cursorTerminal struct {
 
 func newCursorTerminal(ctx context.Context, helper *helperTerminalConn, sequence *atomic.Int64, sink func(int)) *cursorTerminal {
 	c := &cursorTerminal{helper: helper, sequence: sequence, sequenceSink: sink}
+	if helper.target != nil {
+		c.outputSink = helper.target.OutputSink
+	}
 	c.ReconnectingConn = NewObservedReconnectingConn(ctx, &cursorTerminalSource{helperTerminalConn: helper, owner: c}, 1, 0, nil, nil, nil, TelemetryContext{}, func(options *reconnectingOptions) {
 		options.passive = true
 		options.observer = func(event ReconnectEvent) {

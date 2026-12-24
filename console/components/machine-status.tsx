@@ -5,6 +5,7 @@ import { StatusDot, type Letters } from "@/components/status-dot"
 import { cn } from "@/lib/utils"
 import type { Machine } from "@/lib/api"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { computerTitle } from "@/lib/machine-addresses"
 
 /** A machine in a picker or the palette: name and dot on the left (a long name truncates), its address on the right. */
 export function MachineOptionLabel({ machine }: { machine: Machine }) {
@@ -15,7 +16,9 @@ export function MachineOptionLabel({ machine }: { machine: Machine }) {
         <StatusDot online={machine.online} letters="small" />
       </span>
       {machine.assigned_ip && (
-        <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">{machine.assigned_ip}</span>
+        <span title={computerTitle} className="shrink-0 font-mono text-xs font-normal text-muted-foreground">
+          {machine.assigned_ip}
+        </span>
       )}
     </>
   )

@@ -42,6 +42,10 @@ StateText tunnelState(String state, String status) => switch (state) {
     'region_down' => ('Region is down', Tone.warn),
     'address_pending' => ('Checking the server’s address', Tone.idle),
     'owner_disconnected' => ('Machine disconnected', Tone.warn),
+    // A temporary tunnel's own states.
+    'starting' => ('Starting', Tone.idle),
+    'origin_unavailable' => ('App not responding', Tone.warn),
+    'edge_trouble' => ('Edge trouble', Tone.warn),
     'custom_domain_required' => ('Needs a domain', Tone.warn),
     'expired' || 'tunnel_expired' => ('Ended', Tone.idle),
     _ => ('Not ready', Tone.warn),
@@ -75,7 +79,13 @@ class TerminalsList extends StatelessWidget {
     if (!m.terminalReady) {
       return showWhyBlocked(context, m, files: false);
     }
-    await openTerminal(context, m, sessionId: t.id, name: t.name);
+    await openTerminal(
+      context,
+      m,
+      sessionId: t.id,
+      name: t.name,
+      named: t.named,
+    );
   }
 
   @override
@@ -93,9 +103,8 @@ class TerminalsList extends StatelessWidget {
         (value: 'open', label: 'Open'),
         (value: 'closed', label: 'Closed'),
       ],
-      empty: (filter) => filter == 'closed'
-          ? 'No closed terminals'
-          : 'No terminals are open. Start one with New terminal.',
+      empty: (filter) =>
+          filter == 'closed' ? 'No closed terminals' : 'No open terminals',
       kept: (filter) => core.keptTerminals(
         machineId: machine?.id,
         closed: filter == 'closed',
@@ -114,7 +123,7 @@ class TerminalsList extends StatelessWidget {
           machine ?? models.machines.byId(t.machineId),
         );
         return ListItem(
-          title: t.name,
+          title: t.label,
           subtitle: [
             if (machine == null) t.machine,
             if (t.folder.isNotEmpty)
@@ -125,8 +134,8 @@ class TerminalsList extends StatelessWidget {
           state: state,
           tone: tone,
           note: [
-            ?t.running,
-            if (t.shared) 'Shared with you',
+            ?t.activity,
+            if (t.shared) 'Shared',
             if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
           ].join(' · '),
           onTap: t.state == 'closed' || t.shared
@@ -161,7 +170,7 @@ class TunnelsList extends StatelessWidget {
           ? 'No ended tunnels'
           : machine == null
           ? 'No tunnels yet. Create one from a computer or the console.'
-          : 'This machine has no tunnels.',
+          : 'No tunnels yet',
       kept: (filter) =>
           core.keptTunnels(machineId: machine?.id, ended: filter == 'ended'),
       fetch: (q, filter, next) => core.tunnelsList(

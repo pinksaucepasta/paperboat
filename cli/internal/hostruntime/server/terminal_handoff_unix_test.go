@@ -54,6 +54,9 @@ func TestOldTerminalStreamCannotReadOrDetachReplacement(t *testing.T) {
 		if err == nil && frames < 64 {
 			continue // the old attachment's checkpoint
 		}
+		if event := (*StreamEvent)(nil); errors.As(err, &event) {
+			continue // what the session shows
+		}
 		var end *StreamEnd
 		if !errors.As(err, &end) || string(end.Payload) != `{"event":"terminal_handed_over","session_id":"ses_handoff"}` {
 			t.Fatal("old stream did not end as handed over", err)

@@ -2,16 +2,15 @@
 
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
 import {
-  machineOwner,
+  useOwnerName,
   edgesQuery,
   machineLatencyQuery,
-  meQuery,
   useApiQuery,
-  workspacesQuery,
   type Machine,
 } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 import { MachineAddressDetail } from "@/components/machine-address"
+import { addressTips, phoneAddress } from "@/lib/machine-addresses"
 import { Time } from "@/components/time"
 import { useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
@@ -37,9 +36,9 @@ import {
 
 export function MachineOverview() {
   const machine = useCurrentMachine()
-  const { data: me } = useApiQuery(meQuery)
-  const owner = machineOwner(machine, me)
-  const teams = useApiQuery(workspacesQuery)
+  const owner = useOwnerName(machine)
+  const phone = phoneAddress(machine.assigned_ip)
+  const version = machineVersion(machine)
   if (useMachineLoading()) return <OverviewSkeleton />
 
   return (
@@ -48,42 +47,66 @@ export function MachineOverview() {
       <Section title="Details">
         <dl className={detailsGrid}>
           <Detail label="Name">{machine.alias}</Detail>
-          <Detail label="Owner">
-            {owner === "you"
-              ? "You"
-              : owner === "team"
-                ? (teams.data?.find((team) => team.id === machine.owner_team_id)?.name ?? "Your team")
-                : owner === "shared"
-                  ? "Shared with you"
-                  : undefined}
-          </Detail>
+          {owner && <Detail label="Owner">{owner}</Detail>}
           <Detail label="Address" control>
             <MachineAddressDetail machine={machine} />
           </Detail>
-          <Detail label="IP" copy={machine.assigned_ip} mono>
-            {machine.assigned_ip}
-          </Detail>
-          <Detail label="OS">
-            {formatPlatform(machine.platform)} {machine.architecture}
-          </Detail>
-          <Detail label="Version">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="font-mono text-code">{machineVersion(machine) ?? "—"}</span>
-              <MachineUpdate machine={machine} />
-              <UpdateHealth machine={machine} />
-            </span>
-          </Detail>
-          <Detail label="Keep awake">{machine.availability && <KeepAwake machine={machine} />}</Detail>
+          {machine.assigned_ip && (
+            <Detail label="Computer IP" tip={<IpTip name="Computer IP" />} mono copy={machine.assigned_ip}>
+              {machine.assigned_ip}
+            </Detail>
+          )}
+          {phone && (
+            <Detail label="Phone IP" tip={<IpTip name="Phone IP" />} mono copy={phone}>
+              {phone}
+            </Detail>
+          )}
+          {machine.platform && (
+            <Detail label="OS">
+              {formatPlatform(machine.platform)} {machine.architecture}
+            </Detail>
+          )}
+          {version && (
+            <Detail label="Version">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="font-mono text-code">{version}</span>
+                <MachineUpdate machine={machine} />
+                <UpdateHealth machine={machine} />
+              </span>
+            </Detail>
+          )}
+          {machine.availability && (
+            <Detail label="Keep awake">
+              <KeepAwake machine={machine} />
+            </Detail>
+          )}
           <Detail label="Front desk" tip={<FrontDeskTip />} control>
             <FrontDesk />
           </Detail>
-          <Detail label="Added">{machine.enrolled_at && <Time iso={machine.enrolled_at} />}</Detail>
-          <Detail label="Last seen">
-            {machine.online ? "Connected" : machine.last_seen_at && <Time iso={machine.last_seen_at} relative />}
-          </Detail>
+          {machine.workspace_root && (
+            <Detail label="Home folder" mono copy={machine.workspace_root}>
+              {machine.workspace_root}
+            </Detail>
+          )}
+          {machine.enrolled_at && (
+            <Detail label="Added">
+              <Time iso={machine.enrolled_at} />
+            </Detail>
+          )}
+          {(machine.online || machine.last_seen_at) && (
+            <Detail label="Last seen">
+              {machine.online ? "Connected" : <Time iso={machine.last_seen_at!} relative />}
+            </Detail>
+          )}
+          {machine.tags && machine.tags.length > 0 && <Detail label="Tags">{machine.tags.join(", ")}</Detail>}
           <Detail label="Machine ID" mono copy={machine.id}>
             {machine.id}
           </Detail>
+          {machine.public_identity_key && (
+            <Detail label="Identity key" mono copy={machine.public_identity_key}>
+              {machine.public_identity_key}
+            </Detail>
+          )}
         </dl>
       </Section>
       <Network />
@@ -126,15 +149,22 @@ const detailLabels = [
   "Name",
   "Owner",
   "Address",
-  "IP",
+  "Computer IP",
+  "Phone IP",
   "OS",
   "Version",
   "Keep awake",
   "Front desk",
+  "Home folder",
   "Added",
   "Last seen",
   "Machine ID",
+  "Identity key",
 ]
+
+const IpTip = ({ name }: { name: "Computer IP" | "Phone IP" }) => (
+  <InfoTip label={`About ${name}`}>{name === "Phone IP" ? addressTips.phone : addressTips.computer}</InfoTip>
+)
 
 /**
  * Only says something when an update was rolled back. Recovery is the panel above; "unknown" (the

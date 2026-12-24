@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +11,7 @@ import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/terminal/terminal_prefs.dart';
+import 'package:paperboat/ui/terminal/terminal_themes.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 
 import 'fake_core.dart';
@@ -474,14 +477,14 @@ Future<List<String>> screensFlow(
           name: 'report.pdf',
           size: 1536000,
           receivedAt: DateTime.now().subtract(const Duration(minutes: 5)),
-          fromMachine: 'nas',
+          folder: 'Downloads/Paperboat',
         ),
         InboxFile(
           id: 'f2',
           name: 'backup.tar.gz',
           size: 84000000,
           receivedAt: DateTime.now().subtract(const Duration(hours: 3)),
-          fromMachine: 'nas',
+          folder: 'Downloads/Paperboat',
         ),
       ]);
     await boot(core);
@@ -517,6 +520,28 @@ Future<List<String>> screensFlow(
       ),
     );
     await shot('19b-files-sent-to-phone');
+  });
+
+  await step(() async {
+    core = home()
+      ..onInbox = () async => InboxList(
+        [
+          InboxFile(
+            id: 'report.pdf',
+            name: 'report.pdf',
+            size: 1536000,
+            receivedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+          ),
+        ],
+        unsaved: (
+          count: 1,
+          message: 'Paperboat can no longer write to the folder chosen for received files. Choose a folder again.',
+          fix: 'folder',
+        ),
+      );
+    await boot(core);
+    await goTo('Files');
+    await shot('19c-files-not-saved');
   });
 
   await step(() async {
@@ -622,6 +647,50 @@ Future<List<String>> screensFlow(
     phase(TerminalPhase.attached);
     await tap(find.byTooltip('More'));
     await shot('29b-terminal-menu');
+    await tap(find.text('Search'));
+    await tester.enterText(find.byType(TextField), 'error');
+    await shot('29b2-terminal-search');
+    await tap(find.byTooltip('Close search'));
+    await tap(find.byTooltip('Write a prompt'));
+    await shot('29g-composer-empty');
+    core.onPick = () async => const [
+      LocalFile(uri: 'content://x/1', name: 'screen.png', size: 3),
+      LocalFile(uri: 'content://x/2', name: 'log.png', size: 3),
+    ];
+    core.thumbnails['content://x/1'] = _pixel(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOwylsKAAIzAU6mNwY4AAAAAElFTkSuQmCC',
+    );
+    core.thumbnails['content://x/2'] = _pixel(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOo7Y8CAALzAWciXiYJAAAAAElFTkSuQmCC',
+    );
+    await tester.enterText(
+      find.byType(TextField),
+      'The retry test fails since this morning. These are the screen and the log; find out why.',
+    );
+    await tap(find.byTooltip('Add a picture'));
+    await tap(find.text('Choose photos'));
+    await tap(find.text('Send'));
+    void upload(TransferPhase state, [String? message]) => core.emit(
+      TransferEvent(
+        Transfer(
+          id: 't1',
+          name: '2 files',
+          sent: 4,
+          size: 6,
+          phase: state,
+          message: message,
+        ),
+      ),
+    );
+    upload(TransferPhase.sending);
+    await shot('29h-composer-uploading');
+    upload(TransferPhase.failed, 'The connection to nas dropped.');
+    await shot('29i-composer-failed');
+    await tap(find.byTooltip('Remove screen.png'));
+    await tap(find.byTooltip('Remove log.png'));
+    await tester.enterText(find.byType(TextField), '');
+    await tap(find.byTooltip('Close the composer'));
+    await tap(find.byTooltip('More'));
     await tap(find.text('Close terminal'));
     await shot('29c-terminal-close');
     await tap(find.text('Cancel'));
@@ -671,11 +740,30 @@ Future<List<String>> screensFlow(
   // The list opens on the theme in use, far down: Solarized Light.
   await step(() async {
     core = home();
-    await boot(core, stored: {'terminal.theme': 'solarized-light'});
+    core.accountTheme = 'solarized-light';
+    await boot(core);
     await tap(find.byTooltip('Account and settings'));
     await tap(find.text('Terminal settings'));
     await tap(find.text('Theme'));
     await shot('32c-terminal-theme-picker-selected-visible');
+  });
+
+  // A terminal's own theme menu, after a pick for this phone, and what the settings then say.
+  await step(() async {
+    core = home();
+    await boot(core);
+    await tap(machineNamed('nas'));
+    await tap(find.text('New terminal'));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await tap(find.byTooltip('More'));
+    await tap(find.text('Theme'));
+    await tap(find.text('Paperboat Dark'));
+    await shot('32d-terminal-theme-this-phone');
+    await tester.tapAt(const Offset(200, 150)); // beside the sheet
+    await settle();
+    await tap(find.byTooltip('More'));
+    await tap(find.text('Terminal settings'));
+    await shot('32e-terminal-settings-own-theme');
   });
 
   await step(() async {
@@ -706,8 +794,101 @@ Future<List<String>> screensFlow(
 
 Widget _same(Widget app) => app;
 
-/// The native terminal is not here: a dark surface stands in, with none of the test placeholder's text.
+/// A one-pixel PNG of one colour, stretched over a thumbnail.
+Uint8List _pixel(String base64) => base64Decode(base64);
+
+/// The native terminal is not here: a few rows stand in, drawn as the view draws a search (the marked match on the
+/// selection colour, the other matches underlined), so the pictures of what lies over a terminal can be judged.
 Widget _blankTerminal(BuildContext context, TerminalViewRequest request) {
-  request.onCreated(FakeTerminalController()..request = request);
-  return const ColoredBox(color: Color(0xFF14161B));
+  final controller = _StandInController()..request = request;
+  request.onCreated(controller);
+  return _StandIn(controller, request.theme);
+}
+
+class _StandInController extends FakeTerminalController {
+  final searched = ValueNotifier('');
+
+  @override
+  Future<({int total, int index})> search(String text, int step) async {
+    searched.value = text;
+    return (total: 41, index: 2);
+  }
+}
+
+const _rows = [
+  r'~/api $ go test ./...',
+  'ok    api/auth      0.412s',
+  'ok    api/billing   1.038s',
+  '--- FAIL: TestRetry (0.02s)',
+  '    retry.go:41: error: timeout',
+  '    retry.go:52: error: no route',
+  'FAIL  api/store     2.114s',
+  r'~/api $ grep -c error build.log',
+  '41',
+  r'~/api $ ',
+];
+
+class _StandIn extends StatelessWidget {
+  const _StandIn(this.controller, this.theme);
+
+  final _StandInController controller;
+  final TerminalTheme theme;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontFamily: 'JetBrainsMono',
+      fontSize: 12,
+      height: 1.5,
+      color: theme.foregroundColor,
+    );
+    return ColoredBox(
+      color: theme.backgroundColor,
+      child: ValueListenableBuilder(
+        valueListenable: controller.searched,
+        builder: (context, needle, _) {
+          // The newest match is at the bottom; the third newest is the marked one, as the count says.
+          final total = needle.isEmpty
+              ? 0
+              : _rows.fold(0, (n, row) => n + row.split(needle).length - 1);
+          var seen = 0;
+          TextSpan line(String row) {
+            if (needle.isEmpty) return TextSpan(text: '$row\n');
+            final parts = row.split(needle);
+            return TextSpan(
+              children: [
+                for (var i = 0; i < parts.length; i++) ...[
+                  TextSpan(text: parts[i]),
+                  if (i < parts.length - 1)
+                    TextSpan(
+                      text: needle,
+                      style: ++seen == total - 2
+                          ? TextStyle(
+                              backgroundColor: Color(
+                                0xFF000000 | theme.selection,
+                              ),
+                            )
+                          : const TextStyle(
+                              decoration: TextDecoration.underline,
+                            ),
+                    ),
+                ],
+                const TextSpan(text: '\n'),
+              ],
+            );
+          }
+
+          return Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text.rich(
+              TextSpan(children: [for (final row in _rows) line(row)]),
+              style: style,
+              softWrap: false,
+              overflow: TextOverflow.clip,
+            ),
+          );
+        },
+      ),
+    );
+  }
 }

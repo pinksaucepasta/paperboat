@@ -60,7 +60,7 @@ for (const [name, options] of [["desktop", { viewport: { width: 1280, height: 80
   // A teammate's send: the server has the number of files and their size, the receiving machine names them.
   traffic.length = 0
   await page.goto(`${origin}/files`)
-  const request = page.locator("div.py-3", { hasText: "A teammate wants to send" }).first()
+  const request = page.locator("div.py-3", { hasText: "From " }).first()
   await request.getByText("2 files").waitFor({ timeout: 75_000 }) // the page came with none; it asks again once a minute
   const height = (await request.boundingBox()).height
   if (out) await page.screenshot({ path: `${out}/${name}-send-before.png` })

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/naming"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -46,8 +47,10 @@ type SharedTerminalSharing struct {
 // SharedTerminalSession is what the server knows of a terminal. Its title, current folder, foreground program and the
 // people attached are only the machine's to say, to the viewer itself (terminalDetailGrants).
 type SharedTerminalSession struct {
-	ID           string               `json:"id"`
-	Name         string               `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Named says that a person chose Name; one that was made up gives way to the terminal's title.
+	Named        bool                 `json:"named"`
 	Machine      string               `json:"machine"`
 	State        string               `json:"state"`
 	DesiredState string               `json:"desired_state"`
@@ -194,6 +197,7 @@ func (s *Service) terminalSessionInventory(ctx context.Context, account string, 
 				return err
 			}
 			v.Machine = terminaldetails.Text(v.Target.Name, 128)
+			v.Named = !naming.Automatic(v.Name)
 			v.RuntimeState = runtimeState
 			v.ClosedReason = closedReason.String
 			if closedAt.Valid {

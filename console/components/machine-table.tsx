@@ -156,7 +156,7 @@ export function MachineTable() {
                 <span className="inline-flex items-center gap-1">
                   <span className="trim-cap">Address</span>
                   <InfoTip label="About addresses">
-                    Open it from any of your machines with Paperboat, by name or IP.
+                    The name works everywhere, the IP on computers running pb. The IP for a phone is in the machine’s details.
                   </InfoTip>
                 </span>
               </th>
