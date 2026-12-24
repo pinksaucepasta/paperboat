@@ -91,8 +91,10 @@ type Service struct {
 	PortsChecking bool   `json:"ports_checking"`
 	Address       string `json:"address,omitempty"`
 	// HostCount is how many hosts of a subnet service have an address (GET /v1/services/{service_id}/hosts).
-	HostCount int            `json:"host_count,omitempty"`
-	MAC       string         `json:"mac,omitempty"`
+	HostCount int    `json:"host_count,omitempty"`
+	MAC       string `json:"mac,omitempty"`
+	// Wake is the last Wake-on-LAN request of the past ten minutes and what became of it.
+	Wake      *WakeState     `json:"wake,omitempty"`
 	CreatedBy ServiceCreator `json:"created_by"`
 	CreatedAt time.Time      `json:"created_at"`
 	// Shadowed: a top-level name whose label is also a machine's name; <name>.<domain> opens that machine.
@@ -167,13 +169,15 @@ const (
 
 // DiscoveryReport is what a machine posts to /v1/runtime-discoveries: its neighbours for a discovery, or why the
 // scan failed; or, with Probe set (and nothing else), the result of a host service's common-port check; or, with
-// Learned set (and nothing else), the MAC of a host service that had none.
+// Learned set (and nothing else), the MAC of a host service that had none; or, with Woke set (and nothing else), what
+// became of a wake request.
 type DiscoveryReport struct {
 	RequestedAt time.Time    `json:"requested_at"`
 	Items       []Neighbor   `json:"items"`
 	Error       string       `json:"error,omitempty"`
 	Probe       *ProbeReport `json:"probe,omitempty"`
 	Learned     *LearnedMAC  `json:"learned,omitempty"`
+	Woke        *WakeReport  `json:"woke,omitempty"`
 }
 
 // LearnedMAC is the MAC the publishing machine's neighbour table holds for a host service's target.
@@ -228,9 +232,37 @@ type DiscoveryRequest struct {
 
 // WakeRequest asks the publishing machine to send a Wake-on-LAN magic packet to MAC on the LAN of Target.
 type WakeRequest struct {
-	ServiceID string `json:"service_id"`
-	MAC       string `json:"mac"`
-	Target    string `json:"target"`
+	ServiceID   string    `json:"service_id"`
+	MAC         string    `json:"mac"`
+	Target      string    `json:"target"`
+	RequestedAt time.Time `json:"requested_at"`
+	// Ports are the service's TCP ports, tried besides the common ones to see whether the device came on.
+	Ports []int `json:"ports"`
+}
+
+// MaxWakePorts bounds WakeRequest.Ports.
+const MaxWakePorts = 16
+
+// WakeReport is what became of a WakeRequest: the device answered or not, or why no packet was sent.
+type WakeReport struct {
+	ServiceID   string    `json:"service_id"`
+	RequestedAt time.Time `json:"requested_at"`
+	Answered    bool      `json:"answered"`
+	Error       string    `json:"error,omitempty"`
+}
+
+// The states of a WakeState.
+const (
+	WakeWaiting  = "waiting"
+	WakeOn       = "on"
+	WakeNoAnswer = "no_answer"
+	WakeNotSent  = "not_sent" // Error says why, when the machine could tell
+)
+
+type WakeState struct {
+	RequestedAt time.Time `json:"requested_at"`
+	State       string    `json:"state"`
+	Error       string    `json:"error,omitempty"`
 }
 
 // ExitNode is the body and answer of PUT /v1/machines/{machine_id}/exit-node.
@@ -555,6 +587,21 @@ func SplitPorts(set string) (tcp, udp string) {
 	return strings.Join(parts[0], ","), strings.Join(parts[1], ",")
 }
 
+// FirstTCPPorts lists up to limit TCP ports of a canonical port set, lowest first.
+func FirstTCPPorts(set string, limit int) []int {
+	out := []int{}
+	spans, err := parsePorts(set)
+	if err != nil {
+		return out
+	}
+	for _, s := range spans {
+		for port := s.lo; !s.udp && port <= s.hi && len(out) < limit; port++ {
+			out = append(out, port)
+		}
+	}
+	return out
+}
+
 // UDPPorts writes ports as a UDP port set.
 func UDPPorts(ports []int) string {
 	out := make([]string, len(ports))
@@ -587,12 +634,19 @@ var mdnsType = lazyre.New(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 	if l := in.Learned; l != nil {
 		mac, ok := hostMAC(l.MAC)
-		if !ok || in.Probe != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || l.ServiceID == "" || len(l.ServiceID) > 64 || l.Target == "" || len(l.Target) > maxNameHint {
+		if !ok || in.Probe != nil || in.Woke != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || l.ServiceID == "" || len(l.ServiceID) > 64 || l.Target == "" || len(l.Target) > maxNameHint {
 			return in, ErrInvalid
 		}
 		learned := *l
 		learned.MAC = mac
 		in.Learned = &learned
+		return in, nil
+	}
+	if w := in.Woke; w != nil {
+		if in.Probe != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || w.ServiceID == "" || len(w.ServiceID) > 64 || w.RequestedAt.IsZero() ||
+			len(w.Error) > maxReportError || !printable(w.Error) || (w.Answered && w.Error != "") {
+			return in, ErrInvalid
+		}
 		return in, nil
 	}
 	if in.Probe != nil {

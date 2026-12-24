@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 		if r.Method == http.MethodGet && r.URL.Path == "/v1/runtime-lan-requests" {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
 				"discovery": map[string]any{"requested_at": requestedAt, "warm": true},
-				"wakes":     []map[string]any{{"service_id": "svc_1", "mac": "aa:bb:cc:dd:ee:01", "target": "192.168.1.20"}, {"service_id": "svc_2", "mac": "nope", "target": "192.168.1.21"}},
+				"wakes":     []map[string]any{{"service_id": "svc_1", "mac": "aa:bb:cc:dd:ee:01", "target": "192.168.1.20", "requested_at": requestedAt, "ports": []int{8081}}, {"service_id": "svc_2", "mac": "nope", "target": "192.168.1.21", "requested_at": requestedAt}},
 				"probes":    []map[string]any{{"service_id": "svc_3", "target": "192.168.1.30", "requested_at": requestedAt}},
 				"macs":      []map[string]any{{"service_id": "svc_4", "target": "192.168.1.40"}, {"service_id": "svc_5", "target": "192.168.1.41"}},
 			}})
@@ -77,6 +78,9 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 			woke = append(woke, mac.String()+"@"+target.String())
 			return nil
 		},
+		up: func(_ context.Context, host string, ports []int) (bool, error) {
+			return host == "192.168.1.20" && slices.Equal(ports, []int{8081}), nil
+		},
 		neighbor: func(_ context.Context, target netip.Addr) (string, error) {
 			if target.String() == "192.168.1.41" { // still off
 				return "", nil
@@ -90,7 +94,22 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 	if !slices.Equal(woke, []string{"aa:bb:cc:dd:ee:01@192.168.1.20"}) {
 		t.Fatalf("woke %v", woke)
 	}
-	reports := posted["/v1/runtime-discoveries"]
+	service.watching.Wait()
+	// The packet that could not be sent is reported at once with why; the device that answers, as on.
+	var woken, reports []map[string]any
+	for _, report := range posted["/v1/runtime-discoveries"] {
+		if result, ok := report["woke"].(map[string]any); ok {
+			woken = append(woken, result)
+		} else {
+			reports = append(reports, report)
+		}
+	}
+	slices.SortFunc(woken, func(a, b map[string]any) int {
+		return strings.Compare(fmt.Sprint(a["service_id"]), fmt.Sprint(b["service_id"]))
+	})
+	if len(woken) != 2 || woken[0]["answered"] != true || woken[0]["error"] != nil || woken[1]["answered"] != false || woken[1]["error"] == nil {
+		t.Fatalf("wake reports = %v", woken)
+	}
 	if len(posted) != 1 || len(reports) != 2 {
 		t.Fatalf("posted = %v", posted)
 	}
@@ -107,11 +126,12 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 		t.Fatalf("item = %v", item)
 	}
 	// The host that answers is reported once; the one still off stays on the list.
+	before := len(posted["/v1/runtime-discoveries"])
 	service.learnPass(context.Background())
 	service.learnPass(context.Background())
-	reports = posted["/v1/runtime-discoveries"]
-	if len(reports) != 3 || fmt.Sprint(reports[2]["learned"]) != "map[mac:aa:bb:cc:dd:ee:30 service_id:svc_4 target:192.168.1.40]" {
-		t.Fatalf("learned reports = %v", reports[2:])
+	learned := posted["/v1/runtime-discoveries"][before:]
+	if len(learned) != 1 || fmt.Sprint(learned[0]["learned"]) != "map[mac:aa:bb:cc:dd:ee:30 service_id:svc_4 target:192.168.1.40]" {
+		t.Fatalf("learned reports = %v", learned)
 	}
 }
 

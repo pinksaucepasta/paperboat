@@ -580,8 +580,25 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 		t.Fatalf("waking twice: %v", e)
 	}
 	requests, e = f.s.LANRequests(f.ctx, f.machine)
-	if e != nil || requests.Discovery != nil || !reflect.DeepEqual(requests.Wakes, []wire.WakeRequest{{ServiceID: cam.ID, MAC: "aa:bb:cc:dd:ee:02", Target: "192.168.1.20"}}) {
+	if e != nil || requests.Discovery != nil || len(requests.Wakes) != 1 {
 		t.Fatalf("wake requests %+v %v", requests, e)
+	}
+	woken := requests.Wakes[0]
+	if woken.ServiceID != cam.ID || woken.MAC != "aa:bb:cc:dd:ee:02" || woken.Target != "192.168.1.20" || !reflect.DeepEqual(woken.Ports, []int{8081}) {
+		t.Fatalf("wake request %+v", woken)
+	}
+	if w := f.get(cam.ID).Wake; w == nil || w.State != wire.WakeWaiting || !w.RequestedAt.Equal(woken.RequestedAt) {
+		t.Fatalf("waking %+v", w)
+	}
+	report := wire.WakeReport{ServiceID: cam.ID, RequestedAt: woken.RequestedAt, Answered: true}
+	if e = f.s.RecordWake(f.ctx, f.machine+"-other", report); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("wake result from another machine: %v", e)
+	}
+	if e = f.s.RecordWake(f.ctx, f.machine, report); e != nil {
+		t.Fatal(e)
+	}
+	if w := f.get(cam.ID).Wake; w == nil || w.State != wire.WakeOn {
+		t.Fatalf("woken %+v", w)
 	}
 	if requests, e = f.s.LANRequests(f.ctx, f.machine); e != nil || len(requests.Wakes) != 0 {
 		t.Fatalf("wake handed over twice: %+v %v", requests, e)
@@ -641,6 +658,9 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	f.exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, f.machine)
 	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); !errors.Is(e, machineservices.ErrMachineOffline) {
 		t.Fatalf("offline machine: %v", e)
+	}
+	if e = f.s.WakeService(f.ctx, f.owner, f.personal, nas.ID); !errors.Is(e, machineservices.ErrMachineOffline) {
+		t.Fatalf("wake through an offline machine: %v", e)
 	}
 }
 

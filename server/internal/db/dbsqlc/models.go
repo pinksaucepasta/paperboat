@@ -2129,6 +2129,9 @@ type MachineLanWake struct {
 	MachineID   string
 	RequestedBy string
 	RequestedAt time.Time
+	Taken       bool
+	Answered    sql.NullBool
+	Error       string
 }
 
 type MachineNodeLatency struct {

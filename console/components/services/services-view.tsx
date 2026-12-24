@@ -315,7 +315,7 @@ function Row({
     null,
   )
   const close = () => setDialog(null)
-  const wake = useWake(service)
+  const wake = useWake(service, true)
   const url = browserUrl(service)
   const ssh =
     service.address && connectLines(service.address, service.ports).find((line) => line.port === 22)?.text
@@ -331,7 +331,9 @@ function Row({
     ...(service.kind === "host"
       ? [entry("Open on port…", ArrowSquareOutIcon, () => setDialog("open-port"))]
       : []),
-    ...(service.mac ? [entry("Wake", PowerIcon, () => wake.mutate())] : []),
+    ...(service.mac
+      ? [{ ...entry("Wake", PowerIcon, () => wake.mutate()), disabled: machine?.online === false }]
+      : []),
     ...(service.can_manage
       ? ([
           ...(service.kind === "subnet" ? [] : [{ kind: "separator" as const }]),

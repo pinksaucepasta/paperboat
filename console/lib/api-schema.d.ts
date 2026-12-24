@@ -17401,8 +17401,17 @@ export interface components {
             ports_checking: boolean;
             /** @description host: the server's preferred client address (127.100.128.1-127.100.255.254), unique in the workspace. */
             address?: string;
-            /** @description host: the MAC address discovery saw (Wake-on-LAN). */
+            /** @description host: the MAC address its machine learned (Wake-on-LAN). */
             mac?: string;
+            /** @description host: the last wake request of the past ten minutes and what became of it. */
+            wake?: {
+                /** Format: date-time */
+                requested_at: string;
+                /** @enum {string} */
+                state: "waiting" | "on" | "no_answer" | "not_sent";
+                /** @description not_sent: why the machine could not send the packet, when it could tell. */
+                error?: string;
+            };
             created_by: {
                 id: string;
                 display_name: string;
@@ -17525,6 +17534,10 @@ export interface components {
                 service_id: string;
                 mac: string;
                 target: string;
+                /** Format: date-time */
+                requested_at: string;
+                /** @description The service's TCP ports, tried besides the common ones to see whether the device came on. */
+                ports: number[];
             }[];
             /** @description Host services whose MAC is unknown: report each once the neighbour table holds it. */
             macs: {
@@ -17532,7 +17545,7 @@ export interface components {
                 target: string;
             }[];
         };
-        /** @description A discovery result (requested_at with items, or error), a common-port check result (probe alone), or the MAC of a host service (learned alone). Body at most 256 KiB. */
+        /** @description A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone). Body at most 256 KiB. */
         RuntimeDiscoveryReport: {
             /** Format: date-time */
             requested_at?: string;
@@ -17550,6 +17563,14 @@ export interface components {
                 error?: string;
                 /** @description The target's MAC from the machine's neighbour table, when it holds it. */
                 mac?: string;
+            };
+            woke?: {
+                service_id: string;
+                /** Format: date-time */
+                requested_at: string;
+                answered: boolean;
+                /** @description Why no packet was sent. */
+                error?: string;
             };
             learned?: {
                 service_id: string;

@@ -43,7 +43,7 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(machineservices.DiscoveryInterval.Seconds())))
 		writeError(w, r, 429, "rate_limited", "This machine was scanned less than 30 seconds ago. Wait a moment and scan again.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrMachineOffline):
-		writeError(w, r, 409, "machine_offline", "The machine is offline, and the scan runs on it. Start the machine, then scan again.")
+		writeError(w, r, 409, "machine_offline", "The machine is offline. Start it, then try again.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrNotRequested):
 		writeError(w, r, 409, "not_requested", "This result answers no pending request.")
 	default:
@@ -314,7 +314,8 @@ func runtimeLANRequests(identities machineRequestVerifier, s *machineservices.Se
 }
 
 // runtimeDiscoveries serves POST /v1/runtime-discoveries from the machine itself: a discovery's neighbours (or why
-// it failed), with probe set a host service's common-port check result, or with learned set a host service's MAC.
+// it failed), with probe set a host service's common-port check result, with learned set a host service's MAC, or
+// with woke set what became of a wake request.
 func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
@@ -333,6 +334,8 @@ func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Se
 			e = s.RecordProbe(r.Context(), machine, *in.Probe)
 		} else if e == nil && in.Learned != nil {
 			e = s.RecordMAC(r.Context(), machine, *in.Learned)
+		} else if e == nil && in.Woke != nil {
+			e = s.RecordWake(r.Context(), machine, *in.Woke)
 		} else if e == nil {
 			e = s.RecordDiscovery(r.Context(), machine, in)
 		}

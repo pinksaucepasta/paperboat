@@ -32,11 +32,13 @@ const (
 	lanMACsAtOnce   = 64
 	lanMACEvery     = time.Minute
 	lanMACWait      = 10 * time.Second
+	lanWakeEvery    = 10 * time.Second
+	lanWakeWait     = 2 * time.Minute // how long a woken device has to answer
 )
 
 // lanRequestService runs the LAN work the server queues for this machine (topic lan_requests): discovery (neighbour
-// table + mDNS, optional warm), Wake-on-LAN and the common-port check of a published host. Discovery
-// and check results go back on POST /v1/runtime-discoveries; a wake has no result (nothing answers a magic packet).
+// table + mDNS, optional warm), Wake-on-LAN and the common-port check of a published host. Results go back on
+// POST /v1/runtime-discoveries; nothing answers a magic packet, so a wake's result is whether the device came on.
 // It also learns the MAC of published hosts that have none, so they can be woken later.
 type lanRequestService struct {
 	client      *api.Client
@@ -47,11 +49,15 @@ type lanRequestService struct {
 	wake        func(mac net.HardwareAddr, target netip.Addr) error
 	lookup      func(ctx context.Context, host string) ([]netip.Addr, error)
 	neighbor    func(ctx context.Context, target netip.Addr) (string, error)
+	up          func(ctx context.Context, host string, ports []int) (bool, error)
 
 	mu      sync.Mutex
 	unknown []wire.MACRequest // published hosts whose MAC the server does not have, from the last fetch
 	cancel  context.CancelFunc
 	done    chan struct{}
+
+	watches  map[string]context.CancelFunc // by service: the wakes whose device is being waited for
+	watching sync.WaitGroup
 }
 
 func newLANRequestService(base *url.URL, transport http.RoundTripper, credentials api.MachineAuthSource, operationID func() (string, error), events *machineevents.Hub) *lanRequestService {
@@ -60,7 +66,7 @@ func newLANRequestService(base *url.URL, transport http.RoundTripper, credential
 	client.SetMachineAuth(credentials)
 	prober := lanscan.NewProber()
 	prober.Dial = dialLAN
-	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf,
+	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf, up: prober.Up,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 		}, done: make(chan struct{})}
@@ -77,6 +83,7 @@ func (s *lanRequestService) Start(ctx context.Context) error {
 	go func() {
 		defer safego.Report()
 		defer close(s.done)
+		defer s.stopWatches()
 		var learner sync.WaitGroup
 		defer learner.Wait()
 		learner.Go(func() {
@@ -169,9 +176,12 @@ func (s *lanRequestService) pull(ctx context.Context) (more bool, resultErr erro
 	var failures error
 	for _, wake := range requests.Wakes[:min(len(requests.Wakes), lanWakesPerPull)] {
 		if err := s.runWake(ctx, wake); err != nil {
-			// Taken over by the fetch, so it is not sent again: the person wakes it again.
+			// Taken over by the fetch, so it is not sent again: the person reads why and wakes it again.
 			diagnosticlog.TryWarn("a Wake-on-LAN packet could not be sent")
+			failures = errors.Join(failures, s.reportWake(ctx, wake, false, err))
+			continue
 		}
+		s.watchWake(ctx, wake)
 	}
 	failures = errors.Join(failures, s.runProbes(ctx, requests.Probes))
 	if discovery := requests.Discovery; discovery != nil {
@@ -204,6 +214,63 @@ func (s *lanRequestService) runWake(ctx context.Context, wake wire.WakeRequest) 
 		return err
 	}
 	return s.wake(mac, target)
+}
+
+// watchWake waits for the woken device to answer and reports the outcome, without holding up other LAN work. A new
+// wake of the same service replaces the one being watched.
+func (s *lanRequestService) watchWake(ctx context.Context, wake wire.WakeRequest) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lanWakeWait)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if previous := s.watches[wake.ServiceID]; previous != nil {
+		previous()
+	}
+	if s.watches == nil {
+		s.watches = map[string]context.CancelFunc{}
+	}
+	s.watches[wake.ServiceID] = cancel
+	s.watching.Go(func() {
+		defer safego.Report()
+		defer cancel()
+		up := s.untilUp(ctx, wake)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return // replaced by a newer wake, or shutting down
+		}
+		report, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer stop()
+		if err := s.reportWake(report, wake, up, nil); err != nil {
+			diagnosticlog.TryWarn("the result of a Wake-on-LAN could not be reported")
+		}
+	})
+}
+
+// untilUp checks the device every lanWakeEvery until it answers or ctx ends.
+func (s *lanRequestService) untilUp(ctx context.Context, wake wire.WakeRequest) bool {
+	for {
+		// A check that fails says nothing about the device: the next one asks again.
+		if up, err := s.up(ctx, wake.Target, wake.Ports[:min(len(wake.Ports), wire.MaxWakePorts)]); err == nil && up {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(lanWakeEvery):
+		}
+	}
+}
+
+func (s *lanRequestService) reportWake(ctx context.Context, wake wire.WakeRequest, up bool, sendErr error) error {
+	report := wire.DiscoveryReport{Woke: &wire.WakeReport{ServiceID: wake.ServiceID, RequestedAt: wake.RequestedAt, Answered: up, Error: failureText(sendErr)}}
+	return s.report(ctx, func(operation string) error { return s.client.ReportLANDiscovery(ctx, operation, report) })
+}
+
+func (s *lanRequestService) stopWatches() {
+	s.mu.Lock()
+	for _, cancel := range s.watches {
+		cancel()
+	}
+	s.mu.Unlock()
+	s.watching.Wait()
 }
 
 // targetAddr is the address of a host service's target, a name resolved on this machine.
