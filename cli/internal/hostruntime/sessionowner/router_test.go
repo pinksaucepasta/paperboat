@@ -501,6 +501,12 @@ func TestRouterOpensNewTerminalsBesideASessionTwoOwnersHold(t *testing.T) {
 // An owner that hangs still runs its shells. A create under one of their IDs once started a second, empty shell at the
 // active owner, and the running one was no longer shown.
 func TestRouterHungOwnerKeepsItsTerminal(t *testing.T) {
+	t.Run("listed before", func(t *testing.T) { testRouterHungOwnerKeepsItsTerminal(t, true) })
+	// A worker that has just started never had a list from the owner: its store says what it runs.
+	t.Run("never listed", func(t *testing.T) { testRouterHungOwnerKeepsItsTerminal(t, false) })
+}
+
+func testRouterHungOwnerKeepsItsTerminal(t *testing.T, listed bool) {
 	oldManager, oldWorkspace, shell := newRouterTestManager(t)
 	activeManager, activeWorkspace, _ := newRouterTestManager(t)
 	oldGeneration, activeGeneration := generation(25), generation(26)
@@ -528,8 +534,18 @@ func TestRouterHungOwnerKeepsItsTerminal(t *testing.T) {
 	if _, err := oldManager.Create(t.Context(), request); err != nil {
 		t.Fatal(err)
 	}
-	if listed := remote.List(); len(listed) != 1 {
-		t.Fatalf("listed %#v, %v", listed, remote.LastError())
+	if listed {
+		if got := remote.List(); len(got) != 1 {
+			t.Fatalf("listed %#v, %v", got, remote.LastError())
+		}
+	} else {
+		router.archive = func(_ context.Context, gen string, held bool) (workloadbridge.ArchiveMetadata, error) {
+			metadata := workloadbridge.ArchiveMetadata{Generation: gen}
+			if held {
+				metadata.HeldIDs = []string{"running"}
+			}
+			return metadata, nil
+		}
 	}
 	hangs.Store(true)
 	request.Command = routerShellCommand(shell, activeWorkspace, "exec sleep 60")

@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 // OwnerCall is an authenticated call to one generation's session owner.
@@ -40,13 +41,13 @@ type routedSession struct {
 	state      session.State
 }
 
-// liveSessions counts sessions that can still hold a process. Closed records
+// liveSessions counts sessions that can still hold a process. The others
 // are retained only for display; retired generations cannot always delete
 // them, so they must not consume the live-session limit.
 func liveSessions(sessions map[string]routedSession) int {
 	live := 0
 	for _, routed := range sessions {
-		if routed.state != session.Closed && routed.state != session.Deleted {
+		if routed.state.HoldsProcess() {
 			live++
 		}
 	}
@@ -66,7 +67,7 @@ type Router struct {
 	maxOwners   int
 	unavailable map[string]time.Time
 	ensure      Ensure
-	archive     func(context.Context, string) (workloadbridge.ArchiveMetadata, error)
+	archive     func(ctx context.Context, generation string, held bool) (workloadbridge.ArchiveMetadata, error)
 }
 
 // NewRouter creates a router over a complete, bounded owner catalog. Owners
@@ -231,7 +232,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		var archived bool
 		var counts map[string]uint64
 		if generation != active && r.archive != nil {
-			metadata, err := r.archive(ctx, generation)
+			metadata, err := r.archive(ctx, generation, false)
 			if err != nil {
 				return routerImage{}, err
 			}
@@ -252,10 +253,21 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 			if generation != active && (errors.As(err, &unreachable) || errors.Is(err, context.DeadlineExceeded)) {
 				// A hung owner is temporarily removed from routing, never killed:
 				// its shells may still be running. Retry health after the cooldown.
-				r.mu.Lock()
+				r.mu.RLock()
 				cooling := time.Now().Before(r.unavailable[generation])
+				r.mu.RUnlock()
+				var held []string
+				if !cooling && errors.Is(err, context.DeadlineExceeded) {
+					held = r.heldIDs(ctx, generation)
+				}
+				r.mu.Lock()
 				if !cooling {
 					r.unavailable[generation] = time.Now().Add(ownerRetryInterval)
+				}
+				for _, id := range held {
+					if _, known := r.sessions[id]; !known {
+						r.sessions[id] = routedSession{generation: generation, state: session.Running}
+					}
 				}
 				// Only an owner that could not start has lost its shells; one that hangs keeps its terminals' IDs.
 				if cooling || errors.Is(err, context.DeadlineExceeded) {
@@ -278,8 +290,8 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		if out.V0 == nil {
 			return routerImage{}, ownerUnavailable("owner list missing")
 		}
-		// An owner holds far fewer open sessions than this; closed records are only for display and count towards nothing.
-		if open := slices.DeleteFunc(slices.Clone(out.V0), closedSnapshot); len(open) > session.MaxListedRecords {
+		// An owner runs far fewer sessions than this; the others are only for display and count towards nothing.
+		if live := slices.DeleteFunc(slices.Clone(out.V0), over); len(live) > session.MaxListedRecords {
 			return routerImage{}, session.ErrResourceLimit
 		}
 		own := make(map[string]bool, len(out.V0))
@@ -294,7 +306,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 			// Two owners holding one session, or one name, is that session's trouble: it must not refuse every new
 			// terminal of the machine. The copy with a process stands; of two alike, the active owner's.
 			if other, exists := image.byID[snapshot.ID]; exists {
-				live, otherLive := holdsProcess(snapshot.State), holdsProcess(other.state)
+				live, otherLive := snapshot.State.HoldsProcess(), other.state.HoldsProcess()
 				if otherLive && !live || live == otherLive && generation != active {
 					continue
 				}
@@ -326,14 +338,26 @@ func ownerUnavailable(reason string) error {
 	return fmt.Errorf("%w: %s", session.ErrOwnerUnavailable, reason)
 }
 
-func holdsProcess(state session.State) bool {
-	return state != session.Closed && state != session.Exited && state != session.Deleted
-}
-
 // Bound the whole health/inventory exchange, like derphttp.Client.connect's
 // context deadline (ref/tailscale/derp/derphttp/derphttp_client.go).
 const ownerInspectionTimeout = 2 * time.Second
 const ownerRetryInterval = 30 * time.Second
+const heldIDsTimeout = time.Second
+
+// heldIDs asks the store of an owner that does not answer which sessions it runs: a worker that has just started has
+// never had a list from that owner.
+func (r *Router) heldIDs(ctx context.Context, generation string) []string {
+	if r.archive == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, heldIDsTimeout)
+	defer cancel()
+	metadata, err := r.archive(ctx, generation, true)
+	if err != nil {
+		diagnosticlog.TryWarn("the sessions of an owner that does not answer are unknown", "error", err.Error())
+	}
+	return metadata.HeldIDs
+}
 
 func (r *Router) inspectOwner(
 	ctx context.Context, generation string, expected Owner, includeCounts bool,
@@ -546,7 +570,7 @@ func (r *Router) snapshot(ctx context.Context, op string, body json.RawMessage) 
 	routed, known := r.sessions[id]
 	r.mu.RUnlock()
 	if known && routed.generation != active && r.archive != nil {
-		metadata, err := r.archive(ctx, routed.generation)
+		metadata, err := r.archive(ctx, routed.generation, false)
 		if err != nil {
 			return nil, err
 		}
@@ -757,12 +781,12 @@ func sortedOwnerKeys(owners map[string]Owner) []string {
 	return keys
 }
 
-func closedSnapshot(snapshot session.Snapshot) bool { return snapshot.State == session.Closed }
+func over(snapshot session.Snapshot) bool { return !snapshot.State.HoldsProcess() }
 
-// nameExists reports whether a terminal goes by name; a closed one no longer does.
+// nameExists reports whether a terminal goes by name; one that is over no longer does.
 func nameExists(snapshots []session.Snapshot, name string) bool {
 	for _, snapshot := range snapshots {
-		if snapshot.Name == name && !closedSnapshot(snapshot) {
+		if snapshot.Name == name && !over(snapshot) {
 			return true
 		}
 	}
