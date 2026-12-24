@@ -1,9 +1,7 @@
 // Package problems finds what is wrong with this installation, tells the operators by mail and keeps the list the admin
 // panel shows.
 //
-// This file is the rules of status/lib/problems.ts for a server's own machines: pure functions, no I/O. The two are held
-// equal by shared/testdata/problem-rules.json, which both test suites read: every limit, every rule with its level and
-// waiting time, and the cases they must answer alike. Change a rule there, and in both files.
+// This file is the rules: pure functions, no I/O. testdata/rules.json holds the cases they answer.
 package problems
 
 import (
@@ -33,7 +31,7 @@ type Rule struct {
 	After time.Duration
 }
 
-// Rules is the one table of alerts. The last four are a server's own and have no twin in the status Worker.
+// Rules is the one table of alerts.
 var Rules = map[string]Rule{
 	"region_down":        {Now, 0},
 	"machine_down":       {Now, 0},
@@ -69,7 +67,7 @@ const (
 
 // How long a source may be quiet.
 const (
-	silentMachine = 3 * time.Minute
+	SilentMachine = 3 * time.Minute
 	silentBackup  = 20 * time.Minute
 )
 
@@ -305,7 +303,7 @@ func machineFindings(w World) []Finding {
 	}
 	var out []Finding
 	for _, m := range w.Machines {
-		if w.Now.Sub(m.Seen) <= silentMachine {
+		if w.Now.Sub(m.Seen) <= SilentMachine {
 			out = append(out, usageFindings(w, m)...)
 			out = append(out, certificateFindings(w, m)...)
 			out = append(out, backupFindings(w, m)...)
@@ -450,7 +448,7 @@ func held(p Problem, w World) bool {
 		return false
 	}
 	i := slices.IndexFunc(w.Machines, func(m Machine) bool { return m.ID == id })
-	return i >= 0 && w.Now.Sub(w.Machines[i].Seen) > silentMachine
+	return i >= 0 && w.Now.Sub(w.Machines[i].Seen) > SilentMachine
 }
 
 // Advance compares the open problems with what is found now. A finding that has not lasted long enough is kept but not

@@ -1,16 +1,13 @@
-package app
+package servernodes
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
-	"net"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
@@ -25,7 +22,6 @@ func TestRegionalNodeRefusesToStartWithoutCertificateSecrets(t *testing.T) {
 	keyEnv, _ := tunnelcert.EnvironmentReferenceName("PAPERBOAT_CERT_SECRET_", "secret://acme/account")
 	base := func() config.Config {
 		cfg := config.Default()
-		cfg.RegionalDomain = "regions.example.test"
 		cfg.Certificates.AccountKeyReference = "secret://acme/account"
 		cfg.Certificates.DirectoryURL = "https://acme.example.test/directory"
 		return cfg
@@ -34,7 +30,7 @@ func TestRegionalNodeRefusesToStartWithoutCertificateSecrets(t *testing.T) {
 		return tunnelcert.EnvironmentReferenceSource{Prefix: "PAPERBOAT_CERT_SECRET_", LookupEnv: func(k string) (string, bool) { v, ok := values[k]; return v, ok }}
 	}
 	good := map[string]string{keyEnv: keyPEM}
-	if err := checkRegionalCertificateSecrets(base(), env(good)); err != nil {
+	if err := checkCertificateSecrets(base(), env(good)); err != nil {
 		t.Fatalf("complete settings refused: %v", err)
 	}
 	noKey := base()
@@ -48,29 +44,9 @@ func TestRegionalNodeRefusesToStartWithoutCertificateSecrets(t *testing.T) {
 		"key missing":      {base(), nil, keyEnv},
 		"key not a key":    {base(), map[string]string{keyEnv: "-----BEGIN not a key"}, keyEnv},
 	} {
-		err := checkRegionalCertificateSecrets(tc.cfg, env(tc.env))
+		err := checkCertificateSecrets(tc.cfg, env(tc.env))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%s: want an error naming %s, got %v", name, tc.want, err)
 		}
-	}
-}
-
-// Propagation is asked at the nameservers of the zone that holds the name, also when they are on a private network.
-func TestAuthoritativeResolverAsksTheZonesNameservers(t *testing.T) {
-	var asked []string
-	r := authoritativeResolver{lookupNS: func(_ context.Context, name string) ([]*net.NS, error) {
-		asked = append(asked, name)
-		if name == "example.test." {
-			return []*net.NS{{Host: "127.0.0.1."}}, nil
-		}
-		return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
-	}}
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	if _, err := r.LookupTXT(ctx, "_acme-challenge.regions.example.test"); err == nil {
-		t.Fatal("a nameserver that does not run answered")
-	}
-	if strings.Join(asked, ",") != "_acme-challenge.regions.example.test.,regions.example.test.,example.test." {
-		t.Fatalf("walk %v", asked)
 	}
 }

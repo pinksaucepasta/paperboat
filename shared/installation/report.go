@@ -47,8 +47,8 @@ type Certificate struct {
 // reports it unchanged. A check every few minutes keeps CheckedAt fresh: an old one is itself a problem.
 const BackupStateFile = "/var/lib/paperboat/backup/state.json"
 
-// Backup is the content of BackupStateFile. Problems is {check: what is wrong}, with the checks of deploy/backup_check.py:
-// backup_archiver, backup_wal, backup_fresh.
+// Backup is the content of BackupStateFile. Problems is {check: what is wrong}, with the checks
+// backup_archiver, backup_wal and backup_fresh.
 type Backup struct {
 	CheckedAt  time.Time         `json:"checked_at"`
 	LastGoodAt *time.Time        `json:"last_good_at,omitempty"`

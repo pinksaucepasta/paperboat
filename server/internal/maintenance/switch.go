@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	shared "github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
@@ -136,6 +135,9 @@ func (s *State) Status(ctx context.Context) (Status, error) {
 	return out, err
 }
 
+// ServerHealthyWithin is how recent a server's row must be to count as a running server (the list server/ee keeps).
+const ServerHealthyWithin = 30 * time.Second
+
 // ReadStatus is Status without a server of its own.
 func ReadStatus(ctx context.Context, store *db.DB) (Status, error) {
 	r, err := readRow(ctx, store)
@@ -147,6 +149,6 @@ func ReadStatus(ctx context.Context, store *db.DB) (Status, error) {
 		out.Text, out.ExpectedEnd, out.Since, out.By = r.notice.Text, r.notice.ExpectedEnd, &r.since, r.by
 	}
 	err = store.Pool().QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE maintenance<>''),coalesce(array_agg(id ORDER BY id) FILTER (WHERE maintenance='file'),'{}')
- FROM paperboat.control_server_nodes WHERE state='active' AND last_seen_at>now()-make_interval(secs=>$1)`, servernodes.HealthyWithin.Seconds()).Scan(&out.Servers, &out.ServersOn, &out.ServersOnFiles)
+ FROM paperboat.control_server_nodes WHERE state='active' AND last_seen_at>now()-make_interval(secs=>$1)`, ServerHealthyWithin.Seconds()).Scan(&out.Servers, &out.ServersOn, &out.ServersOnFiles)
 	return out, err
 }

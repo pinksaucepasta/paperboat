@@ -12,12 +12,13 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 )
 
 const (
 	// HeartbeatInterval is how often a node refreshes its row; HealthyWithin is how recent it must be.
 	HeartbeatInterval = 10 * time.Second
-	HealthyWithin     = 30 * time.Second
+	HealthyWithin     = maintenance.ServerHealthyWithin
 )
 
 // Node is this process's identity in the record.

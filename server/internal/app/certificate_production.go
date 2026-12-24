@@ -76,7 +76,7 @@ func newCertificateRuntime(ctx context.Context, database *db.DB, cfg config.Conf
 	if certificateConfig.ChallengeType() == config.CertificateChallengeDNS01 {
 		namesIssuer = issuer
 	}
-	renewals := certificateRenewals(cfg)
+	renewals := CertificateRenewals(cfg)
 	domains, err := workspacedomain.NewWorker(database, workspaceDomainConfig(cfg), workspacedomain.WorkerConfig{
 		Issuer: namesIssuer, CAA: caaInspector, Keys: secrets, MasterKeyReference: certificateConfig.MasterKeyReference,
 		IssuerName: certificateConfig.Issuer, OwnerID: certificateConfig.OwnerID, Renewals: renewals,
@@ -111,8 +111,8 @@ func newCertificateRuntime(ctx context.Context, database *db.DB, cfg config.Conf
 	return runtime, nil
 }
 
-// certificateRenewals asks the configured CA when to renew; renewal information needs no account.
-func certificateRenewals(cfg config.Config) *certrenewal.Schedule {
+// CertificateRenewals asks the configured CA when to renew; renewal information needs no account.
+func CertificateRenewals(cfg config.Config) *certrenewal.Schedule {
 	return certrenewal.New(cfg.Certificates.DirectoryURL, ProviderHTTPClient("acme", cfg.HTTP.RequestTimeout))
 }
 
@@ -182,42 +182,6 @@ func ACMEIssuerConfig(cfg config.Config, secrets tunnelcert.EnvironmentReference
 	}
 }
 
-// newRegionalCertificateIssuer issues the server-node wildcard *.<regional_domain> with DNS-01, also on a node without edges (no
-// preview or runtime domain).
-func newRegionalCertificateIssuer(database *db.DB, cfg config.Config) (*tunnelcert.ACMEIssuer, error) {
-	secrets := tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences)
-	if err := checkRegionalCertificateSecrets(cfg, secrets); err != nil {
-		return nil, err
-	}
-	records, err := NewDNSRecords(database, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("regional DNS company: %w", err)
-	}
-	issuerConfig := ACMEIssuerConfig(cfg, secrets)
-	issuerConfig.DNS = records
-	return tunnelcert.NewACMEIssuer(issuerConfig)
-}
-
-// checkRegionalCertificateSecrets refuses to start a regional node whose ACME account key is not configured
-// or does not resolve, naming the setting, instead of failing every issuance later.
-func checkRegionalCertificateSecrets(cfg config.Config, secrets tunnelcert.EnvironmentReferenceSource) error {
-	c := cfg.Certificates
-	for _, setting := range []struct{ name, reference string }{
-		{"certificates.account_key_reference (PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE)", c.AccountKeyReference},
-		{"certificates.directory_url (PAPERBOAT_CERTIFICATES_DIRECTORY_URL)", c.DirectoryURL},
-	} {
-		if strings.TrimSpace(setting.reference) == "" {
-			return fmt.Errorf("regional_domain is set but %s is not: the regional certificate cannot be issued", setting.name)
-		}
-	}
-	ctx := context.Background()
-	if _, err := (tunnelcert.EnvironmentSignerSource{EnvironmentReferenceSource: secrets}).ResolveSigner(ctx, c.AccountKeyReference); err != nil {
-		name, _ := tunnelcert.EnvironmentReferenceName(secrets.Prefix, c.AccountKeyReference)
-		return fmt.Errorf("regional_domain is set but the ACME account key %s does not resolve to a usable private key: set %s", c.AccountKeyReference, name)
-	}
-	return nil
-}
-
 // authoritativeResolver checks DNS-01 and address propagation at the zone's own nameservers, not a recursive resolver: a
 // recursive resolver caches the first NXDOMAIN for the zone's SOA minimum (up to 30 min), so every attempt in that
 // window looked pending. Prior art: lego checks the authoritative nameservers (challenge/dns01/precheck.go).
@@ -227,8 +191,8 @@ type authoritativeResolver struct {
 	lookupNS dnsrecords.NameServers
 }
 
-// zoneResolver is the one resolver every DNS-01 and address propagation check uses.
-var zoneResolver = authoritativeResolver{lookupNS: net.DefaultResolver.LookupNS}
+// ZoneResolver is the one resolver every DNS-01 and address propagation check uses.
+var ZoneResolver = authoritativeResolver{lookupNS: net.DefaultResolver.LookupNS}
 
 func (r authoritativeResolver) LookupTXT(ctx context.Context, name string) ([]string, error) {
 	return r.ask(ctx, name, (*net.Resolver).LookupTXT)

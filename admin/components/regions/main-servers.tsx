@@ -12,20 +12,17 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { operatorAction, useCan, type Schemas } from "@/lib/api"
 import { useAllPages } from "@/lib/paging"
-import { useProblems } from "@/lib/problems"
 
 type ServerNode = Schemas["ServerNode"]
 type Row = { key: string; name: string; below?: string; version?: string; state: string; ok: boolean; seen?: string; server?: ServerNode }
 
 const states: Record<ServerNode["state"], string> = { registered: "Being added", active: "Running", draining: "Being emptied", removed: "Removed" }
 
-/** What every region depends on: our own servers, the database and the console. */
+/** What every region depends on: our own servers. */
 export function MainServers() {
   const admin = useCan("admin")
   const [adding, setAdding] = useState(false)
   const servers = useAllPages<ServerNode>("/v1/admin/server-nodes", "nodes", (all) => (all?.some((n) => n.state !== "active") ? 5000 : 15_000))
-  const problems = useProblems().data
-  const watched = problems?.configured ? (problems.watched.find((w) => w.id === "machines")?.rows ?? []) : []
   const rows: Row[] | undefined = servers.data && [
     ...servers.data.map((n) => ({
       key: n.id,
@@ -37,7 +34,6 @@ export function MainServers() {
       seen: n.last_seen_at,
       server: n,
     })),
-    ...watched.filter((r) => r.name === "Database" || r.name === "Console").map((r) => ({ key: r.name, name: r.name, below: r.note, state: r.ok ? "Running" : "Has a problem", ok: r.ok, seen: r.seen === null ? undefined : new Date(r.seen).toISOString() })),
   ]
   return (
     <Panel

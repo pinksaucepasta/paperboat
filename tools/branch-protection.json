@@ -4,6 +4,9 @@
     "checks": [
       {
         "context": "CI"
+      },
+      {
+        "context": "CLA"
       }
     ]
   },

@@ -178,7 +178,7 @@ func (s *Service) MainServers(ctx context.Context) (MainServers, error) {
 	now := s.now()
 	for _, m := range machines {
 		r := m.Report
-		view := MainServer{ID: m.ID, Name: m.Name, Parts: m.Parts, Version: m.Version, Address: m.Address, LastReportAt: m.LastReport, Silent: now.Sub(m.seen()) > silentMachine,
+		view := MainServer{ID: m.ID, Name: m.Name, Parts: m.Parts, Version: m.Version, Address: m.Address, LastReportAt: m.LastReport, Silent: now.Sub(m.seen()) > SilentMachine,
 			CPU: r.CPU, MemoryUsed: r.MemoryUsedBytes, Memory: r.MemoryBytes, Disks: []mainDisk{}, Certificates: []mainCertificate{}, Problems: open["machine:"+m.ID]}
 		for _, d := range r.Disks {
 			view.Disks = append(view.Disks, mainDisk(d))

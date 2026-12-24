@@ -12,7 +12,9 @@ import {
   githubErrors,
   githubStatusQuery,
   reviewLink,
+  startedConnect,
   useGitHubConnect,
+  type GitHubAccount,
 } from "@/lib/github"
 import { safeReturnPath } from "@/lib/return-path"
 import { useTimeFormat } from "@/lib/use-time-format"
@@ -155,12 +157,15 @@ function NextStep({
   title,
   label,
   returnTo,
+  account,
   auto,
   children,
 }: {
   title: string
   label: string
   returnTo: string
+  /** The connected account this finishes; none: another one is connected. */
+  account?: string
   auto: boolean
   children: ReactNode
 }) {
@@ -171,8 +176,8 @@ function NextStep({
   useEffect(() => {
     if (!auto || left.current) return
     left.current = true
-    mutate()
-  }, [auto, mutate])
+    mutate(account)
+  }, [auto, account, mutate])
   const leaving = connect.isPending || connect.isSuccess
   return (
     <>
@@ -190,7 +195,7 @@ function NextStep({
         disabled={leaving}
         onClick={() => {
           left.current = true
-          mutate()
+          mutate(account)
         }}
       >
         {leaving ? "Opening GitHub…" : label}
@@ -200,11 +205,16 @@ function NextStep({
 }
 
 /** Connected, but the Paperboat app isn't on the account: its installation (with the repository choice) is next. */
-function InstallApp({ login, returnTo, auto }: { login?: string; returnTo: string; auto: boolean }) {
+function InstallApp({ account, returnTo, auto }: { account: GitHubAccount; returnTo: string; auto: boolean }) {
   return (
-    <NextStep title="Install the Paperboat app" label="Install on GitHub" returnTo={returnTo} auto={auto}>
-      Install it on <span className="font-medium text-white">{login ?? "your GitHub account"}</span> to finish
-      connecting GitHub.
+    <NextStep
+      title="Install the Paperboat app"
+      label="Install on GitHub"
+      returnTo={returnTo}
+      account={account.id}
+      auto={auto}
+    >
+      Install it on <span className="font-medium text-white">{account.login}</span> to finish connecting GitHub.
     </NextStep>
   )
 }
@@ -222,14 +232,19 @@ function InstallReturn({ requested }: { requested: boolean }) {
         An owner of that GitHub account has to approve the Paperboat app. Then connect GitHub again.
       </Outcome>
     )
+  if (status.isPending) return <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
+  const accounts = status.data?.accounts ?? []
+  // The account this tab left to install the app on, else the one connected last.
+  const account = accounts.find((each) => each.id === startedConnect()?.account) ?? accounts.at(-1)
   // Still missing, so it was installed on another account: stay here instead of leaving again by itself.
-  if (status.data?.install_required) return <InstallApp login={status.data.login} returnTo="/config" auto={false} />
+  if (account?.install_required) return <InstallApp account={account} returnTo="/config" auto={false} />
   return (
     <NextStep
       title="Finish connecting GitHub"
       label="Connect GitHub"
       returnTo="/config"
-      auto={Boolean(status.data?.connected)}
+      account={account?.id}
+      auto={Boolean(account)}
     >
       Paperboat finishes this with GitHub.
     </NextStep>
@@ -257,6 +272,7 @@ export function GitHubCallback() {
   })
   const errorCode =
     declined ?? (finish.error instanceof ApiError ? finish.error.code : finish.error ? "provider_unavailable" : "")
+  const account = finish.data?.accounts.find((each) => each.id === finish.data.connected_account_id)
   const returnTo = safeReturnPath(finish.data?.return_to) ?? "/config"
   return (
     <BrandScreen>
@@ -264,12 +280,12 @@ export function GitHubCallback() {
         className="flex flex-col items-center gap-6"
         data-github-callback={finish.data ? "connected" : errorCode ? "error" : "pending"}
       >
-        {finish.data?.install_required ? (
+        {account?.install_required ? (
           // Coming back from an installation (setup_action) it is still missing, so it was put elsewhere: no loop.
-          <InstallApp login={finish.data.login} returnTo={returnTo} auto={!setup} />
+          <InstallApp account={account} returnTo={returnTo} auto={!setup} />
         ) : finish.data ? (
           <Outcome icon={<CheckCircleIcon className="size-8 text-white" />} title="GitHub connected">
-            Connected as <span className="font-medium text-white">{finish.data.login ?? "your GitHub account"}</span>.
+            Connected as <span className="font-medium text-white">{account?.login ?? "your GitHub account"}</span>.
             {!finish.data.return_to && " If you started this from pb, return to your terminal."}
           </Outcome>
         ) : installed ? (

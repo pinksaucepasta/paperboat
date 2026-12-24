@@ -5,12 +5,14 @@ import (
 	"testing"
 )
 
-// pb update asks nothing, so --yes/-y are gone (D5); --force stays and says it only matters with --from.
-func TestUpdateHasNoYesFlag(t *testing.T) {
-	for _, flag := range []string{"--yes", "-y"} {
-		if err := updateCommand().ParseFlags([]string{flag}); err == nil {
-			t.Fatalf("pb update accepted %s", flag)
-		}
+// pb update asks one thing, whether to go to an older version (--to-server-version), which --yes answers. --force says it only
+// matters with --from.
+func TestUpdateFlags(t *testing.T) {
+	if err := updateCommand().ParseFlags([]string{"--to-server-version", "--yes"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateCommand().ParseFlags([]string{"-y"}); err == nil {
+		t.Fatal("pb update accepted -y")
 	}
 	force := updateCommand().Flags().Lookup("force")
 	if force == nil || !strings.Contains(force.Usage, "with --from") || strings.Contains(force.Usage, "interruption") {

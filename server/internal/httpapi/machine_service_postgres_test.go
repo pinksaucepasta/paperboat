@@ -105,6 +105,10 @@ func TestMachineServiceSignedRuntimePostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	var email string // the app behind the port learns the person
+	if e = store.SQL().QueryRowContext(ctx, `SELECT primary_email FROM paperboat.users WHERE id=$1`, owner).Scan(&email); e != nil || email == "" || target.Email != email || target.TokenName != "" {
+		t.Fatalf("the grant names %q, token %q; want %q (%v)", target.Email, target.TokenName, email, e)
+	}
 	expected := map[string]any{"schema": "paperboat.native-private-target/v1", "resource_kind": "machine_service", "resource_id": machine, "resource_generation": target.ResourceGeneration, "route_id": target.RouteID, "route_generation": target.RouteGeneration, "target_generation": target.TargetGeneration, "owner_endpoint_id": machine, "protocol": "tcp", "target_scheme": "tcp", "target_address": target.TargetAddress, "expires_at": now.Add(5 * time.Minute), "installation_generation": target.InstallationGeneration, "boot_id": target.BootID, "policy_generation": target.PolicyGeneration, "announcement_generation": target.AnnouncementGeneration}
 	body, _ = json.Marshal(map[string]any{"environment_id": environment, "resource_id": machine, "user_id": owner, "cli_client_session_id": owner, "access_session_id": target.AccessSessionID, "expected": expected})
 	w = request("/v1/runtime-machine-services/authorize", body)
