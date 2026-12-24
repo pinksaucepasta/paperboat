@@ -1450,6 +1450,7 @@ connect_ms_max
 connect_ms_p50
 connect_ms_p99
 connect_on_apply
+connect_provider_first
 connect_ready_timeout
 connect_status
 connect_timeout
@@ -5306,6 +5307,7 @@ password-file
 password-stdin
 password_ciphertext
 password_common
+password_only
 password_rules
 password_sign_in_off
 password_stored
