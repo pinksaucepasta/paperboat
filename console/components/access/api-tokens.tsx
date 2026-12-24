@@ -45,7 +45,7 @@ export function ApiTokens() {
   const [revoking, setRevoking] = useShellState<APIToken | null>("access/api-tokens.tsx:revoking", null)
   const counts = active.data?.pages[0]
   const create = (
-    <Button size="lg" render={<Link href="/access/tokens/new" />}>
+    <Button size="lg" nativeButton={false} render={<Link href="/access/tokens/new" />}>
       <PlusIcon data-icon="inline-start" />
       Create token
     </Button>

@@ -52,7 +52,7 @@ export function RecipePage({ name }: { name: string }) {
               <Button variant="outline" size="lg" onClick={() => setDialog("rotate")}>
                 Rotate token
               </Button>
-              <Button size="lg" render={<Link href={`${base}/${encodeURIComponent(recipe.name)}/edit`} />}>
+              <Button size="lg" nativeButton={false} render={<Link href={`${base}/${encodeURIComponent(recipe.name)}/edit`} />}>
                 Edit
               </Button>
             </div>

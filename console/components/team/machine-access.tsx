@@ -11,7 +11,6 @@ import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -178,9 +177,6 @@ export function AccessForm({
     >
       <DialogHeader>
         <DialogTitle>Access to {alias}</DialogTitle>
-        <DialogDescription>
-          Members can use only what is ticked. Access for one member is added to what the whole team has.
-        </DialogDescription>
       </DialogHeader>
       <Field className="gap-1.5">
         <FieldLabel htmlFor="machine-access-audience">Who</FieldLabel>
@@ -196,6 +192,7 @@ export function AccessForm({
             </option>
           ))}
         </NativeSelect>
+        {account && <p className="text-xs text-muted-foreground">Added to what the whole team has.</p>}
       </Field>
       <ul className="flex flex-col gap-3">
         {machineCapabilities.map((capability) => (

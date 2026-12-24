@@ -13,7 +13,6 @@ import { Button } from "@/components/button"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -60,10 +59,8 @@ export function EditReplay({ record, onReplay, onClose }: { record: Capture; onR
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Edit and replay</DialogTitle>
-          <DialogDescription>
-            Goes to the same service as the original. It’s a new request, so it can repeat what the first one did.
-          </DialogDescription>
         </DialogHeader>
+        <p className="text-sm text-muted-foreground">It’s a new request, so it can repeat what the first one did.</p>
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {

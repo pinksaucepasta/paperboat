@@ -6,7 +6,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { TextField } from "@/components/fields"
 import { OneTimeSecret, type Secret } from "@/components/one-time-secret"
 import { Button } from "@/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { ApiError, useApiQuery, type ActionHeaders, type Data } from "@/lib/api"
 
 type Props<R> = {
@@ -132,7 +132,6 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
     <>
       <DialogHeader>
         <DialogTitle>{props.title}</DialogTitle>
-        {props.description && <DialogDescription>{props.description}</DialogDescription>}
       </DialogHeader>
       <form
         onSubmit={submit}
@@ -142,6 +141,8 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
         className="flex flex-col gap-4"
         data-action-dialog
       >
+        {/* What the action does: the one sentence a confirm carries. */}
+        {props.description && <p className="text-sm text-muted-foreground">{props.description}</p>}
         {props.children}
         {props.reason && <TextField label={props.reason === "sent" ? (mailOff ? "Reason (shown to them)" : "Reason (sent to them)") : "Reason"} value={reason} onChange={setReason} maxLength={500} hint={props.reason === "sent" ? undefined : "Kept in the audit log."} />}
         {props.reason === "sent" && <TextField label="Internal note" optional value={note} onChange={setNote} maxLength={500} hint="Only operators see it, in the audit log." />}
