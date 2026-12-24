@@ -61,12 +61,39 @@ func TestANodeRenewsItsUsageKeyUntilItIsRemoved(t *testing.T) {
 	if got := check(renewed.ID, next); got == nil || !got.Renew || valid() != "2" {
 		t.Fatalf("a key renewed itself: %+v", got)
 	}
-	for range maxUsageKeys {
-		_, _ = f.service.UsageKeyCheck(ctx, f.credentialOfNodes, renewed.ID, newKey())
+	// A key made while the server's clock was ahead starts in the future: its reports are refused, so it is due.
+	later = time.Now()
+	if got := check(renewed.ID, ""); got == nil || !got.Renew {
+		t.Fatalf("a key that starts in the future is not due: %+v", got)
 	}
-	if _, err := f.service.UsageKeyCheck(ctx, f.credentialOfNodes, renewed.ID, newKey()); !errors.Is(err, ErrLimit) {
-		t.Fatalf("a node made keys without end: %v", err)
+
+	// The node is retired between the check and the transaction: the renewal waits for the retirement, and finds the node gone.
+	retire, err := f.store.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer retire.Rollback()
+	if _, err = retire.ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET state='retired',ready=false WHERE id=$1`, f.edge); err != nil {
+		t.Fatal(err)
+	}
+	refused := make(chan error, 1)
+	late := newKey()
+	go func() {
+		_, err := f.service.UsageKeyCheck(ctx, f.credentialOfNodes, renewed.ID, late)
+		refused <- err
+	}()
+	for end := time.Now().Add(10 * time.Second); f.one(`SELECT count(*)::text FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR NO KEY UPDATE OF i,n%'`) == "0"; time.Sleep(10 * time.Millisecond) {
+		if len(refused) > 0 || time.Now().After(end) {
+			t.Fatal("the renewal does not wait for the retirement")
+		}
+	}
+	if err = retire.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-refused; !errors.Is(err, ErrUnauthorized) || valid() != "2" {
+		t.Fatalf("a node retired meanwhile got a key: %v, %s valid keys", err, valid())
+	}
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready' WHERE id=$1`, f.edge)
 
 	if err := f.service.RemoveScoped(ctx, f.bob, f.one(`SELECT id FROM paperboat.selfhost_installations WHERE node_id=$1`, f.edge), false); err != nil {
 		t.Fatal(err)

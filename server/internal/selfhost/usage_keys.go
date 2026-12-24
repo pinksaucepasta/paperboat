@@ -10,11 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
 )
 
-const (
-	usageKeyLifetime = 365 * 24 * time.Hour
-	// maxUsageKeys bounds a node's valid usage keys: a renewal leaves two, and each new key whose answer never arrived one more.
-	maxUsageKeys = 8
-)
+const usageKeyLifetime = 365 * 24 * time.Hour
 
 // UsageKeyAnswer tells a node about the key it signs usage reports with: Renew asks for a new public key at its next check-in, ID is
 // the name the public key it sent has from now on.
@@ -35,8 +31,9 @@ func (s *Service) UsageKeyCheck(ctx context.Context, credential, current, next s
 		return nil, ErrInvalid
 	}
 	now := s.now().UTC()
+	// A key that starts in the future was made while this clock was wrong: until then every report signed with it is refused.
 	due := func(notBefore, expires time.Time) bool {
-		return !now.Before(expires.Add(-certrenewal.Margin(notBefore, expires)))
+		return notBefore.After(now) || !now.Before(expires.Add(-certrenewal.Margin(notBefore, expires)))
 	}
 	var node string
 	var notBefore, expires sql.NullTime
@@ -66,9 +63,12 @@ WHERE i.runtime_hash=$1 AND i.capability='tunnel' AND i.state='active' AND i.cla
 		return nil, err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("renew_usage_key", returnErr, tx.Rollback()) }()
-	// A removal updates this row before it revokes the node's keys: it either ends first, and refuses this, or revokes the new key too.
+	// Removing the installation and retiring the node update these rows: whichever ends first, a node that is gone gets no new key, and a
+	// removal that ends second revokes it.
 	var active bool
-	err = tx.QueryRowContext(ctx, `SELECT true FROM paperboat.selfhost_installations WHERE runtime_hash=$1 AND state='active' AND claim_complete FOR UPDATE`, digest(credential)).Scan(&active)
+	err = tx.QueryRowContext(ctx, `SELECT true FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+WHERE i.runtime_hash=$1 AND i.state='active' AND i.claim_complete AND (i.expires_at IS NULL OR i.expires_at>$2) AND n.state<>'retired'
+FOR NO KEY UPDATE OF i,n`, digest(credential), now).Scan(&active)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrUnauthorized
 	}
@@ -87,13 +87,6 @@ WHERE edge_node_id=$1 AND public_key=$2 ORDER BY not_before DESC LIMIT 1`, node,
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
-	}
-	var valid int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1 AND revoked_at IS NULL AND expires_at>$2`, node, now).Scan(&valid); err != nil {
-		return nil, err
-	}
-	if valid >= maxUsageKeys {
-		return nil, ErrLimit
 	}
 	id = "shu_" + randomIdentity()
 	if err = storeUsageKey(ctx, tx, id, node, public, now); err != nil {
