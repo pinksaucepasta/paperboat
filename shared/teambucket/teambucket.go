@@ -86,7 +86,7 @@ type ArchivedRequest struct {
 	Segments int `json:"segments"`
 }
 
-// CodePersonal refuses uploads for a personal recording: it is never copied to a bucket.
+// CodePersonal refuses uploads for a personal recording on a server with plans: it is never copied to a bucket.
 const CodePersonal = "recording_is_personal"
 
 // UploadURLsPath and the other path helpers name the machine-credential endpoints.

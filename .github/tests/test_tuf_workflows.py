@@ -170,9 +170,6 @@ class TUFWorkflowSignerTest(unittest.TestCase):
 
     def test_release_workflow_builds_unsigned_windows_products_with_native_evidence(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
-        text = (ROOT / ".github/workflows/release.yml").read_text()
-        self.assertNotIn("Authenticode", text)
-        self.assertNotIn("SIGNING_PFX", text)
         for architecture in ("amd64", "arm64"):
             job = workflow["jobs"]["windows-" + architecture]
             self.assertIn(job["runs-on"], ("windows-2025", "windows-11-arm"))

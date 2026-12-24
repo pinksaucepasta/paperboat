@@ -29,7 +29,7 @@ Public status for Paperboat, built to never show a wrong status.
 
 ## Problems: what is wrong with our own production, seen from outside
 Our tooling only: nothing of it is in the product or in what self-hosters install. The server watches its own installation and
-machines (disks, memory, backups, certificates, stuck work) from what pbh reports, and mails that itself; this Worker watches what
+machines (disks, memory, backups, certificates, stuck work) and our error tracker, and mails that itself; this Worker watches what
 the server cannot say about itself or does not know. Every source reports here, the cron turns the reports into problems once a
 minute, and the list is shown in our admin panel (**Overview**, tab **Problems**) beside the server's own and, for when the server
 or the panel is down, at `/problems` on this site behind Cloudflare Access.
@@ -45,13 +45,11 @@ a provider outage is tried again every minute.
 | Edges and relays | the outside checks above, on the node list this Worker fetches (`GET /v1/operations/status/nodes`). Up to 15 are asked each minute: all while they fit, else one of each role per region, two more of a region before it is called down, and those the server has not heard from | 3 min |
 | The site | the outside checks above | 3 min |
 | GitHub | its webhook, `POST /api/github` (`X-Hub-Signature-256`): `issues` and `workflow_run` of the main branch | 30 h |
-| Error tracker | asked every five minutes with a read-only token: new, came back, 10 times in the last hour | 20 min |
 | Deploys | `deploy/release.py` and `gated-deploy.py` post the outcome with the key `deploy` | never |
 | Probe devices, if any | `POST /api/probe` and its canary's alert lines, `POST /api/probe/alert` (≤20 lines, 120 new lines an hour, stored once by `(vantage, id)`) | 3 min |
 
 A signed post that is refused (wrong key, wrong clock, unknown name) is listed on the page and never mailed, because anyone can send
-one (a refused `deploy` report is also in the deploy's own terminal). While the error tracker does not answer its problems stay as
-they were.
+one (a refused `deploy` report is also in the deploy's own terminal).
 
 `GET /api/alerts?after=<seq>&limit=<n>` (bearer `ALERTS_TOKEN`; no such route without it) is what `tools/probe/alerts_relay.py` reads to wake an agent: one line for each
 opened or solved problem of `now` or `today`, newest 1000 rows and 30 days. A line is our own key, the source, the level and the link, never a title or a probe's text: strangers can

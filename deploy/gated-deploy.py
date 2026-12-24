@@ -13,7 +13,7 @@ Runs on build host. Its verdict is the direct checks (deploy/direct_checks.py) a
   5. runs the direct checks and the server 5xx count since the deploy began for HOLD seconds after the switch;
   6. if the deploy command failed or one of those is red, rolls back everything that changed (server first,
      then each edge) to the noted images and runs the direct checks again to report the result. The server goes back
-     through pbh (`pbh update --server-image <previous> --force`), which refuses a server older than a
+     through pbh (`pbh apply --server-image <previous> --force`), which refuses a server older than a
      post-deployment migration that ran (exit 3) unless the schema-skew check passed for that pair (commit status
      paperboat/schema-skew/<previous> on the new commit, from tools/device-smoke/skew_check.sh; then
      --schema-skew-ok); refused, the new server keeps serving and an alert asks for a roll-forward fix.
@@ -165,7 +165,7 @@ class Gate:
             skew = " --schema-skew-ok" if self.schema_skew_passed(before["server"], now["server"]) else ""
             self.say(f"rollback: server {now['server']} -> {before['server']}")
             # --force: the previous server replaces the red one outright, no traffic steps.
-            rc, out = self.sh(self.a.server_host, f"sudo -n {PBH} update --server-image {shlex.quote(before['server'])} --force{skew}",
+            rc, out = self.sh(self.a.server_host, f"sudo -n {PBH} apply --server-image {shlex.quote(before['server'])} --force{skew}",
                               timeout=ROLLBACK_TIMEOUT)
             if rc == SCHEMA_REFUSED:
                 kept = True
@@ -218,7 +218,7 @@ class Gate:
                 if unreadable:
                     message = (f"DEPLOY HELD: {self.a.what}: {unreadable} after {LABEL_TRIES} tries. Nothing was rolled back; "
                                "check the switched images' org.opencontainers.image.revision labels by hand, then roll back "
-                               "(pbh update --server-image, pbh install) or keep.")
+                               "(pbh apply --server-image, pbh install) or keep.")
                     self.say(message)
                     self.alert(message)
                     self.report("held", self.a.what, "the revision label of a switched image could not be read")

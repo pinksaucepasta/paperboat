@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// One logging rule for the server, edge and relay containers. Their logs must outlive a container, because every
+// One logging rule for every container of pbh's parts. Their logs must outlive a container, because every
 // deploy recreates it, so they go to the host journal through Docker's journald driver. pbh sizes that journal from
 // PAPERBOAT_LOG_MAX_SIZE and PAPERBOAT_LOG_KEEP_FREE: a size cap with the oldest lines dropped first and no age limit,
 // and it never fills the disk past the free-space floor. Docker's json-file logs (NetBird's and Coolify's choice:
@@ -42,7 +42,7 @@ const (
 )
 
 // Components are the names whose logs pbh tags: the journal finds them with `journalctl -t paperboat-<name>`.
-var Components = []string{"server", "edge", "relay"}
+var Components = []string{"server", "console", "admin", "proxy", "storage", "relay", "edge"}
 
 // Logging is a container's Docker logging, in the form compose.yaml takes it.
 type Logging struct {
@@ -189,8 +189,8 @@ func hostCommand(ctx context.Context, name string, args ...string) (string, erro
 	return string(out), err
 }
 
-// SetupJournal sizes the host journal that keeps the server, edge and relay logs, and reports whether their
-// containers log to it. A host without journald, or one that refuses the setting, gets json files and a warning on
+// SetupJournal sizes the host journal that keeps the containers' logs, and reports whether they
+// log to it. A host without journald, or one that refuses the setting, gets json files and a warning on
 // out. Only an invalid limit is an error: it is the operator's explicit setting, so it is never silently replaced.
 func SetupJournal(ctx context.Context, setting func(string) string, out io.Writer) (bool, error) {
 	if info, err := os.Stat(journalSocket); err != nil || info.Mode()&os.ModeSocket == 0 {

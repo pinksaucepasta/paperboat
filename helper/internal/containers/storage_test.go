@@ -105,5 +105,8 @@ func TestStorageIntegration(t *testing.T) {
 	if err != nil || !strings.Contains(strings.ToLower(string(info)), "size") {
 		t.Fatal(string(info), err)
 	}
+	if used, share, err := StorageUse(t.Context(), dir); err != nil || used != 0 || share < 1<<20 {
+		t.Fatal("how full it is", used, share, err)
+	}
 	os.Stdout.WriteString("IT:NAME=" + name + "\nIT:ACCESS=" + keys.AccessKey + "\nIT:SECRET=" + keys.SecretKey + "\nIT:BUCKET=" + keys.Bucket + "\n")
 }

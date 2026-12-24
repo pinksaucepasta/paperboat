@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/installation"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"log/slog"
 	"net/http"
@@ -121,6 +122,10 @@ func New(opts Options) (*App, error) {
 	}
 	if certificateRuntime != nil && (opts.CertificateWorker != nil || opts.CertificateDistribution != nil) {
 		return nil, fmt.Errorf("certificate runtime cannot be combined with legacy certificate options")
+	}
+	// Plan times decide what is deleted: only a server without plans takes them from the settings file.
+	if b := opts.Config.Business; opts.Edition.Parts != nil && (b.AuditLog != 0 || b.NetworkLog != 0) {
+		return nil, errors.New("PAPERBOAT_AUDIT_LOG_DAYS and PAPERBOAT_NETWORK_LOG_DAYS are for a server without plans; this one keeps each plan's own times, so remove them")
 	}
 	store, err := db.Open(opts.Config.Database)
 	if err != nil {
@@ -543,7 +548,7 @@ func New(opts Options) (*App, error) {
 			return nil, repositoryErr
 		}
 		objectContext, cancelObjects := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
-		objectStore, objectErr := diagnosticuploads.NewS3ObjectStore(objectContext, opts.Config.Diagnostics, opts.Config.Secrets.DiagnosticsAccessKey, opts.Config.Secrets.DiagnosticsSecretKey, &http.Client{Timeout: opts.Config.HTTP.RequestTimeout})
+		objectStore, objectErr := diagnosticuploads.NewS3ObjectStore(objectContext, opts.Config.Diagnostics, opts.Config.Secrets.DiagnosticsAccessKey, opts.Config.Secrets.DiagnosticsSecretKey, ownstorage.Client(opts.Config.Diagnostics.ObjectEndpoint, opts.Config.Diagnostics.ObjectInternalAddress, opts.Config.HTTP.RequestTimeout))
 		cancelObjects()
 		if objectErr != nil {
 			_ = store.Close()
@@ -780,6 +785,23 @@ func New(opts Options) (*App, error) {
 	resourceUsageService.Debiter = parts.Billing
 	recordingService := recordings.New(store, opts.Config.Recordings, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	teamBuckets := teambucket.New(store, opts.Config.Secrets.EncryptionKey)
+	if opts.Config.Billing.Limits.NoPlans {
+		diagnostics := opts.Config.Diagnostics
+		var own *teambucket.ServerStorage
+		if diagnostics.ObjectEndpoint != "" {
+			own = &teambucket.ServerStorage{Config: diagnostics, AccessKey: opts.Config.Secrets.DiagnosticsAccessKey, SecretKey: opts.Config.Secrets.DiagnosticsSecretKey,
+				Client: ownstorage.Client(diagnostics.ObjectEndpoint, diagnostics.ObjectInternalAddress, opts.Config.HTTP.RequestTimeout)}
+		}
+		teamBuckets.WithoutPlans(own)
+		if own != nil {
+			// Browsers read recordings straight from the bucket.
+			corsContext, cancelCORS := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
+			if err := own.AllowBrowsers(corsContext, opts.Config.HTTP.AllowedOrigins); err != nil {
+				opts.Logger.Warn("the storage bucket does not allow the console's browser requests yet; recordings will not play in the console until the server starts again with the storage reachable", "error", err)
+			}
+			cancelCORS()
+		}
+	}
 	recordingService.SetBuckets(teamBuckets)
 	teamInboxService.SetBuckets(teamBuckets)
 	browserTerminalGateway := &browserterminal.Gateway{
@@ -852,6 +874,10 @@ func New(opts Options) (*App, error) {
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
 	}
+	errorTracker := operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
+	if errorTracker != nil {
+		installationProblems.Tracker = errorTracker.Latest
+	}
 	installationUpdates := &updates.Service{Store: store, Machines: installationMachines, Audit: auditWriter, Answers: selfhostService.VerifyIngress, Version: buildinfo.Version, Now: time.Now}
 	router := httpapi.NewRouter(httpapi.Options{
 		InstallationHealth:       installationProblems,
@@ -868,7 +894,7 @@ func New(opts Options) (*App, error) {
 		OperatorInfrastructure:   infrastructureService,
 		Middleware:               parts.Middleware,
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
-		OperatorReporting:        operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken}),
+		OperatorReporting:        errorTracker,
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
 		OperatorHealth:           telemetryHealth,
@@ -1052,7 +1078,7 @@ func New(opts Options) (*App, error) {
 			}
 		}
 		// Secrets held for API token create retries never outlive their window (F21-12).
-		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
+		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), teamBuckets.ClearRemoved(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
 		workers.IterationFailure(ctx, "team_retention_cleanup", "team_retention_failed", err)
 		outcome := "success"
 		if err != nil {

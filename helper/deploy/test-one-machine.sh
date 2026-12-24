@@ -279,7 +279,7 @@ pbh maintenance off
 until_state 401 "maintenance off after the file"
 
 step "uninstall leaves nothing"
-pbh uninstall --remove-data --confirm-remove-data
+pbh uninstall --remove-data --yes
 for path in "$state" "$settings" /usr/local/lib/paperboat-selfhost /usr/local/bin/pbh /etc/systemd/system/paperboat-selfhost.service; do
   sudo test ! -e "$path" || fail "$path is still there"
 done
@@ -332,7 +332,7 @@ person test-after
 sql 'select pg_switch_wal()' >/dev/null
 sudo runuser -u postgres -- pgbackrest --stanza=paperboat --log-level-console=error check
 made=$(sudo sha256sum "$state/server/data/session_keys")
-pbh uninstall --remove-data --confirm-remove-data
+pbh uninstall --remove-data --yes
 sudo rm -f /root/registry-token
 install_line
 echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a /root/place.env >/dev/null # the new machine's
@@ -341,7 +341,7 @@ answers || fail "the restored server does not answer"
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"
 [ "$(sudo sha256sum "$state/server/data/session_keys")" = "$made" ] || fail "the server's keys are not the old ones"
 pbh apply # the settings and the file they name came back
-pbh uninstall --remove-data --confirm-remove-data
+pbh uninstall --remove-data --yes
 sudo test ! -e "$state" || fail "$state is still there"
 [ ! -e /etc/paperboat ] && ! pg_lsclusters -h | grep -q paperboat || fail "the settings or the database are still there"
 echo "one machine: PASS"
