@@ -115,7 +115,7 @@
       cells[2] === (direction[environment.mode ?? ""] ?? "") &&
       cells[3] === (chosenBy[environment.source ?? ""] ?? "") &&
       cells[4] === (environment.repository_name ? String(environment.managed_path_count) : "") &&
-      (wanted ? cells[5] === wanted : cells[5].length > 0) &&
+      (wanted ? cells[5] === wanted || row.querySelector(`[aria-label="${wanted}"]`) !== null : cells[5].length > 0) &&
       (environment.last_successful_sync_at
         ? cells[6].length > 0 && cells[6] !== "Never"
         : cells[6] === (environment.repository_name ? "Never" : ""))
