@@ -82,7 +82,7 @@ export function DangerRow({ title, description, action, disabled, onAction }: { 
   )
 }
 
-export function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
+export function Row({ label, htmlFor, children }: { label: React.ReactNode; htmlFor?: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-11 items-center justify-between gap-6 border-b border-divider py-1 text-sm">
       <label htmlFor={htmlFor} className="text-muted-foreground">

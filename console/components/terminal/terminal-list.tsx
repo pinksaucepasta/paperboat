@@ -246,7 +246,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
             {/* Shown only over rows. */}
             <tbody className="[&:not(:has(+tbody>tr))]:hidden">
               <tr>
-                <SpanShown scope={Boolean(scope)} running={running} ended={view === "closed"}>
+                <SpanShown scope={Boolean(scope)} running={running} ended={false}>
                   <GroupLabel label="Offline machines" />
                 </SpanShown>
               </tr>
