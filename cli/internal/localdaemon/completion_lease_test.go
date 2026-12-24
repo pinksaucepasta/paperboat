@@ -12,7 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-func TestCompletionInventoryReadsCanonicalLeasePages(t *testing.T) {
+// Completion offers the live tunnels of both kinds by name, over every page of the one list.
+func TestCompletionOffersLiveTunnelsOfBothKindsByName(t *testing.T) {
 	now := time.Now().UTC()
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,16 +31,18 @@ func TestCompletionInventoryReadsCanonicalLeasePages(t *testing.T) {
 			return
 		}
 		calls++
-		if r.URL.Query().Get("state") != "active" {
-			t.Errorf("completion walked temporary tunnels without state=active: %s", r.URL.RawQuery)
+		// Without a state the list answers live tunnels only; a lifetime would leave one kind out.
+		if query := r.URL.Query(); query.Get("state") != "" || query.Get("lifetime") != "" {
+			t.Errorf("completion filtered the tunnel list: %s", r.URL.RawQuery)
 		}
-		id, next := "tunnel_first", "page-two"
+		lasting := api.Tunnel{Schema: api.TunnelV1Schema, Kind: "tunnel", ID: "tun_lasting", AccountID: "account_owner", Name: "lasting", AccessMode: "private", DesiredState: "active", Generation: 1, ETag: `"tunnel:tun_lasting:1"`, StableEndpointID: "endpoint_123e4567-e89b-42d3-a456-426614174000", StableEndpoint: "https://lasting.example.test", CreatedByHostID: "machine_owner", CreatedByActorID: "account_owner", SummaryCode: "ready", CreatedAt: now, UpdatedAt: now}
+		temporary := api.TunnelLease{ID: "tun_temporary", Name: "quick", AccountID: "account_owner", ActorID: "account_owner", OwnerMachineID: "machine_owner", OwnerSessionID: "session_owner", OwnerSessionKind: "foreground", Target: api.TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:` + base64.RawURLEncoding.EncodeToString([]byte("tun_temporary")) + `:1"`}
+		page := map[string]any{"items": []any{temporary}, "next_cursor": "page-two"}
 		if r.URL.Query().Get("cursor") == "page-two" {
-			id, next = "tunnel_second", ""
+			page = map[string]any{"items": []any{lasting}}
 		}
-		lease := api.TunnelLease{ID: id, AccountID: "account_owner", ActorID: "account_owner", OwnerMachineID: "machine_owner", OwnerSessionID: "session_owner", OwnerSessionKind: "foreground", Target: api.TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:` + base64.RawURLEncoding.EncodeToString([]byte(id)) + `:1"`}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelLeasePage{Items: []api.TunnelLease{lease}, NextCursor: next}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": page})
 	}))
 	defer server.Close()
 	source := AuthenticatedMachineSource{ServerURL: server.URL, Auth: &rotatingAuthSource{}, HTTPClient: server.Client()}
@@ -47,8 +50,8 @@ func TestCompletionInventoryReadsCanonicalLeasePages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 || len(items) != 3 || items[1].Kind != "tunnel" || items[1].Value != "tunnel_first" || items[2].Value != "tunnel_second" || items[1].EnvironmentID != "environment_owner" {
-		t.Fatalf("temporary tunnel completion did not consume canonical pages: calls=%d items=%v", calls, items)
+	if calls != 2 || len(items) != 3 || items[1].Kind != "tunnel" || items[1].Value != "lasting" || items[2].Value != "quick" || items[2].Kind != "tunnel" || items[1].EnvironmentID != "environment_owner" || items[2].EnvironmentID != "environment_owner" {
+		t.Fatalf("tunnel completion: calls=%d items=%v", calls, items)
 	}
 }
 
@@ -59,7 +62,7 @@ func TestCompletionInventoryListsSessionsInOneCatalogRequest(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/tunnels":
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelLeasePage{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelPage{}})
 		case "/v1/terminal-sessions":
 			catalogRequests++
 			if query := r.URL.Query(); query.Get("owner") != "mine" {

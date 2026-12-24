@@ -7,15 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
-	"net/url"
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
 	"github.com/quic-go/quic-go"
-	"github.com/quic-go/quic-go/http3"
 )
 
 func TestStreamRouterServesHealthWithoutConsumingApplicationStream(t *testing.T) {
@@ -73,87 +69,6 @@ func TestStreamRouterServesHealthWithoutConsumingApplicationStream(t *testing.T)
 	}
 	if err := router.WaitHealthExchanges(ctx, 2); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestPrivateLeaseExtendedConnectWaitsForHTTP3Handoff(t *testing.T) {
-	client, server, closePair := routerSessionPairForClass(t, peerquic.ClassLease)
-	defer closePair()
-	router, err := peerquic.NewStreamRouter(server, peerquic.DevelopmentStreamRouterConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	var nonce [16]byte
-	copy(nonce[:], "tunnel-handoff")
-	healthDone := make(chan error, 1)
-	go func() { _, healthErr := client.HealthExchange(ctx, nonce); healthDone <- healthErr }()
-	if err := router.WaitInitialHealth(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-healthDone; err != nil {
-		t.Fatal(err)
-	}
-
-	leaseClient := (&http3.Transport{}).NewClientConn(client.Connection)
-	requestCtx, cancelRequest := context.WithCancel(ctx)
-	defer cancelRequest()
-	request := (&http.Request{
-		Method: http.MethodConnect,
-		URL:    &url.URL{Scheme: "https", Host: "private-tunnel.paperboat", Path: "/"},
-		Proto:  nativeprivate.HTTP3ConnectProtocol,
-		Host:   "private-tunnel.paperboat",
-		Header: make(http.Header),
-	}).WithContext(requestCtx)
-	responseDone := make(chan *http.Response, 1)
-	requestErrors := make(chan error, 1)
-	go func() {
-		response, requestErr := leaseClient.RoundTrip(request)
-		if requestErr != nil {
-			requestErrors <- requestErr
-			return
-		}
-		responseDone <- response
-	}()
-
-	beforeHandoff, cancelBeforeHandoff := context.WithTimeout(ctx, 100*time.Millisecond)
-	defer cancelBeforeHandoff()
-	if stream, acceptErr := router.Accept(beforeHandoff); !errors.Is(acceptErr, context.DeadlineExceeded) {
-		if stream != nil {
-			_ = stream.Close()
-		}
-		t.Fatalf("HTTP/3 request reached Paperboat router before handoff: %v", acceptErr)
-	}
-	if err := router.Handoff(); err != nil {
-		t.Fatal(err)
-	}
-	leaseServer := &http3.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.Method != http.MethodConnect || request.Proto != nativeprivate.HTTP3ConnectProtocol || request.URL.Path != "/" {
-			http.Error(writer, "invalid tunnel request", http.StatusBadRequest)
-			return
-		}
-		writer.WriteHeader(http.StatusOK)
-	})}
-	serveDone := make(chan error, 1)
-	go func() { serveDone <- leaseServer.ServeQUICConn(server.Connection) }()
-	select {
-	case response := <-responseDone:
-		_ = response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			t.Fatalf("status=%s", response.Status)
-		}
-	case err := <-requestErrors:
-		t.Fatal(err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	cancelRequest()
-	_ = client.Connection.CloseWithError(0, "complete")
-	select {
-	case <-serveDone:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
 	}
 }
 

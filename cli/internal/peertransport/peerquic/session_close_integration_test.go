@@ -16,7 +16,7 @@ import (
 func TestOwnedTransportCloseInterruptsBlockedQUICShutdown(t *testing.T) {
 	clientTLS, serverTLS := probeTLSConfigs(t)
 	clientConn, serverConn := net.Pipe()
-	listener, err := peerquic.ListenPacket(pipeSocket(t, serverConn), serverTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassLease))
+	listener, err := peerquic.ListenPacket(pipeSocket(t, serverConn), serverTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestOwnedTransportCloseInterruptsBlockedQUICShutdown(t *testing.T) {
 		}
 		accepted <- session
 	}()
-	client, err := peerquic.DialPacket(ctx, pipeSocket(t, clientConn), clientTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassLease))
+	client, err := peerquic.DialPacket(ctx, pipeSocket(t, clientConn), clientTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive))
 	if err != nil {
 		_ = listener.Close()
 		t.Fatal(err)
