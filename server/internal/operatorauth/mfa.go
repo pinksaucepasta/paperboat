@@ -3,6 +3,7 @@ package operatorauth
 import (
 	"context"
 	"crypto/subtle"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -67,7 +68,7 @@ func (s *Service) loadSession(ctx context.Context, tx *db.Tx, token, csrf string
  FROM paperboat.operator_sessions s JOIN paperboat.operator_accounts a ON a.id=s.operator_id
  WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND `+activeOperator, credentials.Hash(token)).Scan(&p.operatorID, &p.email, &userID, &anyAddress, &p.pending, &csrfHash)
 	if err != nil {
-		if operatorAuthNoRowsOnly(err) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return p, ErrInvalid
 		}
 		return p, err

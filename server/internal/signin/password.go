@@ -64,12 +64,15 @@ func (s *Service) check(ctx context.Context, query, arg, password string) (check
 		return checked{}, err
 	}
 	if err != nil || c.stored == "" {
-		credentials.VerifyPassword(credentials.NoPassword, password)
-		return c, nil
+		_, _, err = credentials.VerifyPassword(ctx, credentials.NoPassword, password)
+		return c, err
 	}
-	ok, outdated := credentials.VerifyPassword(c.stored, password)
+	ok, outdated, err := credentials.VerifyPassword(ctx, c.stored, password)
+	if err != nil {
+		return checked{}, err
+	}
 	if ok && outdated {
-		if c.stronger, err = credentials.Rehash(password); err != nil {
+		if c.stronger, err = credentials.Rehash(ctx, password); err != nil {
 			return checked{}, err
 		}
 	}
@@ -108,7 +111,11 @@ func (s *Service) PasswordSignIn(ctx context.Context, email, password, cookie st
 	if _, err := s.passwordRules(ctx); err != nil {
 		return Outcome{}, err
 	}
-	c, err := s.check(ctx, byEmail, canonicalInput(email), password)
+	email, err := emailpolicy.Check(email)
+	if err != nil {
+		return Outcome{}, ErrWrongCredentials // nobody can have it, so the quick answer tells nothing
+	}
+	c, err := s.check(ctx, byEmail, email, password)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -151,11 +158,14 @@ func (s *Service) SignUp(ctx context.Context, email, name, password string) (out
 	if name, err = cleanName(name); err != nil {
 		return Outcome{}, "", err
 	}
+	if email, err = emailpolicy.Check(email); err != nil {
+		return Outcome{}, "", err
+	}
 	mailed := s.Mail.Enabled()
 	if err = auth.MayRegister(rules, email, mailed, audit.ClientFrom(ctx).IP); err != nil {
 		return Outcome{}, "", err
 	}
-	hash, err := credentials.HashPassword(password)
+	hash, err := credentials.HashPassword(ctx, password)
 	if err != nil {
 		return Outcome{}, "", err
 	}
@@ -188,12 +198,14 @@ func (s *Service) SignUp(ctx context.Context, email, name, password string) (out
 		if may, err := mayMailTx(ctx, tx, canonical); err != nil || !may {
 			return err
 		}
-		var taken bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE canonical_email=$1 OR paperboat.canonical_email_address(primary_email)=$1)`, canonical).Scan(&taken); err != nil {
-			return err
+		// To the address of the account, never to another spelling of it, which may be somebody else's.
+		var account string
+		err = tx.QueryRow(ctx, `SELECT primary_email FROM users WHERE canonical_email=$1 OR paperboat.canonical_email_address(primary_email)=$1`, canonical).Scan(&account)
+		if err == nil {
+			return s.mailTx(ctx, tx, account, accountExistsMail(s.ConsoleOrigin))
 		}
-		if taken {
-			return s.mailTx(ctx, tx, canonicalInput(email), accountExistsMail(s.ConsoleOrigin))
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
 		}
 		token, err := signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.ConfirmEmail, Email: email, Mailed: true, CreatedBy: "registration",
 			ExpiresAt: time.Now().Add(signinlinks.ConfirmLifetime), Name: name, PasswordHash: hash, Browser: credentials.Hash(browser)})
@@ -244,21 +256,32 @@ func mayMailTx(ctx context.Context, tx *db.Tx, email string) (bool, error) {
 	return int(count) <= mailsPerHour, err
 }
 
-// ChangePassword is for a signed-in person: the present password, or none for somebody who has only used a provider so far.
-// Every other sign-in ends.
-func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current, next string) error {
+// ChangePassword is for a signed-in person: the present password, or none for somebody who has only used a provider so far,
+// who proves the second factor instead when one is on. Every other sign-in ends.
+func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current, code, next string) error {
 	c, err := s.check(ctx, byID, userID, current)
 	if err != nil {
 		return err
 	}
-	hash, err := credentials.HashPassword(next)
+	hash, err := credentials.HashPassword(ctx, next)
 	if err != nil {
 		return err
 	}
-	var wrong bool
+	var wrong, wrongCode bool
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		wrong = false
+		wrong, wrongCode = false, false
 		if c.stored == "" {
+			on, err := credentials.People.Enrolled(ctx, tx, userID)
+			if err != nil {
+				return err
+			}
+			if on {
+				right, err := s.spendCodeTx(ctx, tx, userID, code)
+				if err != nil || !right {
+					wrongCode = true
+					return err
+				}
+			}
 			tag, err := tx.Exec(ctx, `UPDATE user_credentials SET password_hash=$2 WHERE user_id=$1 AND password_hash IS NULL`, userID, hash)
 			if err != nil || tag.RowsAffected() == 0 {
 				wrong = true // it has one by now
@@ -282,10 +305,15 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 		}
 		return s.NoticeTx(ctx, tx, userID, "Your password was changed")
 	})
-	if err == nil && wrong {
+	switch {
+	case err != nil:
+		return err
+	case wrongCode:
+		return ErrWrongCode
+	case wrong:
 		return ErrWrongCredentials
 	}
-	return err
+	return nil
 }
 
 func cleanName(name string) (string, error) {

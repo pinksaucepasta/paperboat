@@ -86,7 +86,7 @@ func (s *Service) Register(ctx context.Context, name string, redirects []string)
 }
 
 // refusedSchemes run or show something in the browser that opens them.
-var refusedSchemes = []string{"javascript", "data", "vbscript", "blob", "file", "about", "filesystem", "view-source", "ws", "wss", "ftp"}
+var refusedSchemes = []string{"javascript", "data", "intent", "vbscript", "blob", "file", "about", "filesystem", "view-source", "ws", "wss", "ftp"}
 
 func validRedirect(address string) bool {
 	u, err := url.Parse(address)
@@ -195,8 +195,11 @@ func (s *Service) Request(ctx context.Context, id string) (Request, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Request{}, ErrRequest
 	}
-	if u, parseErr := url.Parse(redirect); parseErr == nil {
+	// An app's own scheme may have no host to name: then the person sees all of it.
+	if u, parseErr := url.Parse(redirect); parseErr == nil && u.Host != "" {
 		out.Address = u.Scheme + "://" + u.Host
+	} else {
+		out.Address = redirect
 	}
 	return out, err
 }

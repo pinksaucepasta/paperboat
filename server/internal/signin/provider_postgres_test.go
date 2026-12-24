@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // fakeIssuer is an OIDC provider: it answers any code with an ID token about claims, for the PKCE challenge and nonce of the
@@ -31,6 +32,7 @@ type fakeIssuer struct {
 	key              *rsa.PrivateKey
 	claims           map[string]any
 	nonce, challenge string
+	userinfo         string
 }
 
 func newIssuer(t *testing.T) *fakeIssuer {
@@ -46,7 +48,7 @@ func newIssuer(t *testing.T) *fakeIssuer {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, map[string]any{"issuer": f.URL, "authorization_endpoint": f.URL + "/authorize", "token_endpoint": f.URL + "/token", "jwks_uri": f.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
+		reply(w, map[string]any{"userinfo_endpoint": f.userinfo, "issuer": f.URL, "authorization_endpoint": f.URL + "/authorize", "token_endpoint": f.URL + "/token", "jwks_uri": f.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key.Public(), KeyID: "k", Algorithm: "RS256", Use: "sig"}}})
@@ -251,10 +253,113 @@ func TestTheAdminLinkOpensThePanelFromAnywhere(t *testing.T) {
 	if again, err := s.PasswordSignIn(ctx, email, testPassword, ""); err != nil || again.State != stepFactor {
 		t.Fatalf("%+v %v", again, err)
 	}
+	if _, err = s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET locked_until=now()+interval '1 hour' WHERE user_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := s.UseLink(ctx, LinkUse{Token: link(false)}); err != nil || again.State != stepFactor {
+		t.Fatalf("while locked: %+v %v", again, err)
+	}
+	var locked bool
+	if err = s.Store.Pool().QueryRow(ctx, `SELECT locked_until IS NOT NULL FROM paperboat.user_credentials WHERE user_id=$1`, id).Scan(&locked); err != nil || locked {
+		t.Fatalf("the link ends the lock: %v %v", locked, err)
+	}
 	if again, err := s.UseLink(ctx, LinkUse{Token: link(true)}); err != nil || again.State != stepFactorSetup {
 		t.Fatalf("a lost second factor: %+v %v", again, err)
 	}
+	if _, err = s.Operators.Authenticate(ctx, out.Operator.Token, "", false); !errors.Is(err, operatorauth.ErrInvalid) {
+		t.Fatalf("a sign-in made with the lost factor: %v", err)
+	}
+	var live int
+	if err = s.Store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.sessions WHERE user_id=$1 AND revoked_at IS NULL`, id).Scan(&live); err != nil || live != 0 {
+		t.Fatalf("sessions of the console after it: %d %v", live, err)
+	}
 	if _, err = s.UseLink(ctx, LinkUse{Token: "nothing"}); !errors.Is(err, signinlinks.ErrInvalid) {
 		t.Fatal(err)
+	}
+}
+
+func TestAProviderNamesOnlySafeAddresses(t *testing.T) {
+	s, ctx := testService(t)
+	for _, address := range []string{"http://id.example.test/userinfo", "https://user@id.example.test/userinfo"} {
+		f := newIssuer(t)
+		f.userinfo = address
+		s.HTTP = f.Client()
+		if _, err := s.issuer(ctx, f.URL); !errors.Is(err, ErrProviderUnreachable) {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+}
+
+func (s *Service) admin(t *testing.T, ctx context.Context) (userID, operatorID string) {
+	t.Helper()
+	userID, _ = s.account(t, ctx)
+	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		operatorID, err = operatorauth.GrantTx(ctx, tx, userID, "admin")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = s.Store.Pool().Exec(context.Background(), `UPDATE paperboat.operator_accounts SET status='disabled' WHERE id=$1`, operatorID)
+	})
+	return userID, operatorID
+}
+
+func TestTheLastAdminWhoCanSignInStays(t *testing.T) {
+	s, ctx := testService(t)
+	_, first := s.admin(t, ctx)
+	other, second := s.admin(t, ctx)
+	f := newIssuer(t)
+	p := s.provider(t, ctx, f, false, false)
+	undo := errors.New("undo")
+	disable := func(password, connected bool) (result error) {
+		t.Helper()
+		err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			if _, err := tx.Exec(ctx, `UPDATE operator_accounts SET status='disabled' WHERE id NOT IN ($1,$2)`, first, second); err != nil {
+				return err
+			}
+			rules := signinrules.Default()
+			rules.Password = password
+			if err := signinrules.Store(ctx, tx, rules, "test"); err != nil {
+				return err
+			}
+			if connected {
+				if _, err := tx.Exec(ctx, `INSERT INTO user_identities(user_id,provider,provider_subject,email) VALUES($1,$2,$1,'')`, other, "oidc:"+p.ID); err != nil {
+					return err
+				}
+			}
+			_, result = operatorauth.SetDisabledTx(ctx, tx, "operator_test", first, true)
+			return undo
+		})
+		if !errors.Is(err, undo) {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if err := disable(true, false); err != nil {
+		t.Errorf("the other has a password: %v", err)
+	}
+	if err := disable(false, false); !errors.Is(err, operatorauth.ErrConflict) {
+		t.Errorf("passwords are off and the other has no provider: %v", err)
+	}
+	if err := disable(false, true); err != nil {
+		t.Errorf("the other has a provider: %v", err)
+	}
+}
+
+func TestAnAdminInvitesIntoATeam(t *testing.T) {
+	s, ctx := testService(t)
+	admin, operator := s.admin(t, ctx)
+	team := "team-" + operator[len(operator)-12:]
+	if _, err := s.Teams.Create(ctx, admin, teams.CreateRequest{TeamID: team, Name: "Team"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.Invite(ctx, operator, address("invited"), team, "member")
+	if err != nil || out.URL == "" {
+		t.Fatalf("%+v %v", out, err)
+	}
+	used, err := s.UseLink(ctx, LinkUse{Token: token(t, out.URL), Name: "Lisa", Password: testPassword})
+	if err != nil || used.JoinedTeam == nil || used.JoinedTeam.ID != team {
+		t.Fatalf("%+v %v", used, err)
 	}
 }

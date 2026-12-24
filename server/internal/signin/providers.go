@@ -94,14 +94,19 @@ func (s *Service) issuer(ctx context.Context, address string) (*oidc.Provider, e
 		return nil, fmt.Errorf("%w: %w", ErrProviderUnreachable, err)
 	}
 	var claims struct {
-		Keys string `json:"jwks_uri"`
+		Keys     string `json:"jwks_uri"`
+		UserInfo string `json:"userinfo_endpoint"`
 	}
 	if err = found.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrProviderUnreachable, err)
 	}
-	for _, endpoint := range []string{found.Endpoint().AuthURL, found.Endpoint().TokenURL, claims.Keys} {
-		if u, err := url.Parse(endpoint); err != nil || u.Scheme != "https" || u.Host == "" {
-			return nil, fmt.Errorf("%w: it names an address without HTTPS", ErrProviderUnreachable)
+	endpoints := []string{found.Endpoint().AuthURL, found.Endpoint().TokenURL, claims.Keys}
+	if claims.UserInfo != "" {
+		endpoints = append(endpoints, claims.UserInfo)
+	}
+	for _, endpoint := range endpoints {
+		if u, err := url.Parse(endpoint); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return nil, fmt.Errorf("%w: it names an address without HTTPS, or with a user name", ErrProviderUnreachable)
 		}
 	}
 	s.mu.Lock()

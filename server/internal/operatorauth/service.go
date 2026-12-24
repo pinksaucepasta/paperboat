@@ -12,7 +12,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
-	"reflect"
 	"strings"
 	"time"
 
@@ -156,7 +155,7 @@ func (s *Service) Discover(ctx context.Context, email string) (string, error) {
 	if err == nil {
 		return "password", nil
 	}
-	if !operatorAuthNoRowsOnly(err) {
+	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
 	var consumed bool
@@ -202,7 +201,7 @@ func (s *Service) Setup(ctx context.Context, email, token, password, name string
 }
 
 func (s *Service) setupFirst(ctx context.Context, email, password, name string) (Session, error) {
-	encoded, err := credentials.HashPassword(password)
+	encoded, err := credentials.HashPassword(ctx, password)
 	if err != nil {
 		return Session{}, err
 	}
@@ -272,20 +271,25 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 	var account Account
 	var userID *string
 	err := s.Store.SQL().QueryRowContext(ctx, read, email).Scan(&account.ID, &account.Email, &account.Name, &account.Role, &userID, &stored)
-	unknown := operatorAuthNoRowsOnly(err)
+	unknown := errors.Is(err, sql.ErrNoRows)
 	if err != nil && !unknown {
 		return Session{}, err
 	}
 	// An unknown email, an invited operator without a password and a locked account take as long as a wrong
 	// password: the time of the answer must not tell which emails are operators.
 	if unknown || stored == unsetPassword {
-		credentials.VerifyPassword(credentials.NoPassword, password)
+		if _, _, err = credentials.VerifyPassword(ctx, credentials.NoPassword, password); err != nil {
+			return Session{}, err
+		}
 		return Session{}, ErrInvalid
 	}
-	passwordOK, outdated := credentials.VerifyPassword(stored, password)
+	passwordOK, outdated, err := credentials.VerifyPassword(ctx, stored, password)
+	if err != nil {
+		return Session{}, err
+	}
 	stronger := ""
 	if passwordOK && outdated {
-		if stronger, err = credentials.Rehash(password); err != nil {
+		if stronger, err = credentials.Rehash(ctx, password); err != nil {
 			return Session{}, err
 		}
 	}
@@ -302,7 +306,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		var encoded string
 		var user *string
 		err := tx.QueryRow(ctx, read, email).Scan(&again.ID, &again.Email, &again.Name, &again.Role, &user, &encoded)
-		if operatorAuthNoRowsOnly(err) || err == nil && (encoded != stored || again.ID != account.ID) {
+		if errors.Is(err, sql.ErrNoRows) || err == nil && (encoded != stored || again.ID != account.ID) {
 			refused = ErrInvalid // disabled, or the password changed meanwhile: this attempt checked the old one
 			return nil
 		}
@@ -337,7 +341,7 @@ func (s *Service) BeginTx(ctx context.Context, tx *db.Tx, operatorID string, any
 	session := Session{Token: credentials.Token(), CSRF: credentials.Token(), ExpiresAt: time.Now().UTC().Add(pendingLifetime), MFA: MFAEnroll}
 	var userID *string
 	err := tx.QueryRow(ctx, `SELECT a.id,a.email,a.display_name,a.role,a.user_id FROM operator_accounts a WHERE a.id=$1 AND `+activeOperator, operatorID).Scan(&session.Account.ID, &session.Account.Email, &session.Account.Name, &session.Account.Role, &userID)
-	if operatorAuthNoRowsOnly(err) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrInvalid
 	}
 	if err != nil {
@@ -384,7 +388,7 @@ func (s *Service) AuthenticatePending(ctx context.Context, token, csrf string, c
  ELSE EXISTS(SELECT 1 FROM paperboat.user_totp t WHERE t.user_id=a.user_id AND t.confirmed_at IS NOT NULL) END
  FROM paperboat.operator_sessions s JOIN paperboat.operator_accounts a ON a.id=s.operator_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND `+activeOperator, credentials.Hash(token)).
 		Scan(&account.ID, &account.Email, &account.Name, &account.Role, &userID, &account.AuthenticatedAt, &csrfHash, &pending, &anyAddress, &enrolled)
-	if operatorAuthNoRowsOnly(err) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return Account{}, "", ErrInvalid
 	}
 	if err != nil {
@@ -410,55 +414,4 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 	}
 	_, err := s.Store.SQL().ExecContext(ctx, `UPDATE paperboat.operator_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL`, credentials.Hash(token))
 	return err
-}
-
-// operatorAuthNoRowsOnly keeps invalid credentials distinct from a database
-// outage. A mixed or incomplete error tree cannot prove that the row was
-// simply absent.
-func operatorAuthNoRowsOnly(err error) bool {
-	seen := make(map[error]struct{}, 8)
-	visited := 0
-	var walk func(error) bool
-	walk = func(current error) bool {
-		if current == nil {
-			return false
-		}
-		value := reflect.ValueOf(current)
-		switch value.Kind() {
-		case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-			if value.IsNil() {
-				return false
-			}
-		}
-		if value.Comparable() {
-			if _, exists := seen[current]; exists {
-				return false
-			}
-			seen[current] = struct{}{}
-		}
-		visited++
-		if visited > 8 {
-			return false
-		}
-		if value.Type() == reflect.TypeOf(sql.ErrNoRows) && value.Interface() == sql.ErrNoRows {
-			return true
-		}
-		if joined, ok := current.(interface{ Unwrap() []error }); ok {
-			children := joined.Unwrap()
-			if len(children) == 0 {
-				return false
-			}
-			for _, child := range children {
-				if !walk(child) {
-					return false
-				}
-			}
-			return true
-		}
-		if wrapped, ok := current.(interface{ Unwrap() error }); ok {
-			return walk(wrapped.Unwrap())
-		}
-		return false
-	}
-	return walk(err)
 }

@@ -195,10 +195,10 @@ func (k Kind) RemoveFactor(ctx context.Context, tx *db.Tx, holder string) error 
 	return k.Clear(ctx, tx, holder)
 }
 
-// ChangePassword stores the hash next when the present one is still before. A changed password starts the count of wrong
-// tries anew.
+// ChangePassword stores the hash next when the present one is still before. The count of wrong tries stays: a hash made
+// stronger at a sign-in must not buy fresh guesses at the code.
 func (k Kind) ChangePassword(ctx context.Context, tx *db.Tx, holder, before, next string) (bool, error) {
-	tag, err := tx.Exec(ctx, `UPDATE `+k.accounts+` SET password_hash=$2,failed_attempts=0 WHERE `+k.id+`=$1 AND password_hash=$3`, holder, next, before)
+	tag, err := tx.Exec(ctx, `UPDATE `+k.accounts+` SET password_hash=$2 WHERE `+k.id+`=$1 AND password_hash=$3`, holder, next, before)
 	return err == nil && tag.RowsAffected() == 1, err
 }
 

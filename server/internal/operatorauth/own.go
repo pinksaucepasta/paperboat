@@ -107,8 +107,11 @@ func (s *Service) ChangePassword(ctx context.Context, token, csrf, present, next
 		return err
 	}
 	// Both hashes are computed with no transaction open, like Login's.
-	proven, _ := credentials.VerifyPassword(stored, present)
-	encoded, err := credentials.HashPassword(next)
+	proven, _, err := credentials.VerifyPassword(ctx, stored, present)
+	if err != nil {
+		return err
+	}
+	encoded, err := credentials.HashPassword(ctx, next)
 	if err != nil {
 		return err
 	}
@@ -119,6 +122,9 @@ func (s *Service) ChangePassword(ctx context.Context, token, csrf, present, next
 		}
 		if !changed {
 			return ErrInvalid // changed in another window meanwhile
+		}
+		if err = p.kind.Clear(ctx, tx, p.holder); err != nil {
+			return err
 		}
 		// A next authenticator somebody else began with the old password goes with it.
 		if err = p.kind.DropNext(ctx, tx, p.holder); err != nil {

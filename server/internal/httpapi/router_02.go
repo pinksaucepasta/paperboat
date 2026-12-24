@@ -392,6 +392,7 @@ var signInRoutes = map[string]bool{
 	"POST /oauth2/register":                      true,
 	"GET /oauth2/authorize":                      true,
 	"POST /oauth2/token":                         true,
+	"POST /oauth2/revoke":                        true,
 	// Each join with a good token makes this server dial an address.
 	"POST /v1/selfhost/join": true, "POST /v1/selfhost/installation/join": true, "POST /v1/selfhost/installation/node": true,
 }

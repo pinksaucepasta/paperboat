@@ -17,7 +17,6 @@ func registerAgentTokens(mux *http.ServeMux, opts Options) {
 	issuer := config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)
 	public := func(pattern string, run http.HandlerFunc) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
 			noStore(w)
 			run(w, r)
 		})
@@ -119,6 +118,23 @@ func registerAgentTokens(mux *http.ServeMux, opts Options) {
 			_ = data(w, map[string]string{"url": address})
 		}))))
 	}
+}
+
+// agentTokenCORS lets a page of any site ask for tokens, as an agent that runs in a browser does. These addresses take no
+// cookie, so the page gets nothing it did not bring.
+func agentTokenCORS(next http.Handler) http.Handler {
+	open := map[string]bool{"/.well-known/oauth-authorization-server": true, "/oauth2/register": true, "/oauth2/token": true, "/oauth2/revoke": true}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !open[r.URL.Path] {
+			next.ServeHTTP(w, r)
+			return
+		}
+		r.Header.Del("Origin") // answered here: the console's own rule, with cookies, does not apply
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, MCP-Protocol-Version")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeAgentRequestError(w http.ResponseWriter, r *http.Request, err error) {

@@ -872,6 +872,9 @@ func NewRouter(opts Options) http.Handler {
 	handler = secureHeaders(handler)
 	handler = compressResponses(handler)
 	handler = cors(opts.Config.HTTP.AllowedOrigins, handler)
+	if opts.AgentTokens != nil {
+		handler = agentTokenCORS(handler)
+	}
 	handler = bodyLimit(opts.Config.HTTP.MaxBodyBytes, handler)
 	handler = signInLimit(ratelimit.New(opts.Config.RateLimits.SignInPerMinute, opts.Config.RateLimits.SignInBurst, opts.Config.RateLimits.MaxClients), handler)
 	handler = markResendable(handler)

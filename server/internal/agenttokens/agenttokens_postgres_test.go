@@ -20,7 +20,7 @@ import (
 func TestRedirectAddresses(t *testing.T) {
 	for address, want := range map[string]bool{
 		"https://agent.example.test/callback": true, "http://127.0.0.1:1234/cb": true, "http://localhost/cb": true, "http://[::1]:9/cb": true, "editor://agent/callback": true,
-		"http://agent.example.test/cb": false, "javascript:alert(1)": false, "javascript://x/%0aalert(1)": false, "data:text/html,x": false, "https://agent.example.test/#x": false,
+		"http://agent.example.test/cb": false, "javascript:alert(1)": false, "javascript://x/%0aalert(1)": false, "data:text/html,x": false, "intent://x/#Intent;end": false, "intent://x/y": false, "https://agent.example.test/#x": false,
 		"https://user@agent.example.test/": false, "/callback": false, "": false, "editor:x": false,
 	} {
 		if got := validRedirect(address); got != want {
@@ -95,6 +95,21 @@ func TestAnAgentGetsTokensOnce(t *testing.T) {
 			t.Fatalf("%q", answer)
 		}
 		return u.Query().Get("code")
+	}
+	const app = "editor:///agent/callback"
+	appClient, err := s.Register(ctx, "An app", []string{app})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromApp := ask
+	fromApp.ClientID, fromApp.RedirectURI = appClient, app
+	page, err := s.Authorize(ctx, fromApp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(page)
+	if r, err := s.Request(ctx, u.Query().Get("request")); err != nil || r.Address != app {
+		t.Fatalf("an address without a host is shown whole: %+v %v", r, err)
 	}
 	refused := func(what string, err error) {
 		t.Helper()

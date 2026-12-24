@@ -37,7 +37,7 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	}
 	stamp := time.Now().UnixNano()
 	email, password := fmt.Sprintf("mfa-%d@example.test", stamp), "a sufficiently long operator password"
-	encoded, err := credentials.HashPassword(password)
+	encoded, err := credentials.HashPassword(context.Background(), password)
 	if err != nil {
 		t.Fatal(err)
 	}

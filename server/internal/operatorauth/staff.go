@@ -2,6 +2,7 @@ package operatorauth
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
 // Operator management. The statements below run inside the caller's transaction (operatoractions.Execute, which
@@ -61,7 +63,7 @@ func InviteTx(ctx context.Context, tx *db.Tx, email, role string) (Invitation, e
 		if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_accounts SET role=$2 WHERE id=$1`, invitation.OperatorID, role); err != nil {
 			return Invitation{}, err
 		}
-	case operatorAuthNoRowsOnly(err):
+	case errors.Is(err, sql.ErrNoRows):
 		id, idErr := uuid.NewRandom()
 		if idErr != nil {
 			return Invitation{}, idErr
@@ -87,7 +89,7 @@ func InviteTx(ctx context.Context, tx *db.Tx, email, role string) (Invitation, e
 // lockOperator returns the target's role and status with its row locked.
 func lockOperator(ctx context.Context, tx *db.Tx, id string) (role, status string, err error) {
 	err = tx.QueryRow(ctx, `SELECT role,status FROM paperboat.operator_accounts WHERE id=$1 FOR UPDATE`, id).Scan(&role, &status)
-	if operatorAuthNoRowsOnly(err) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNotFound
 	}
 	return role, status, err
@@ -130,10 +132,17 @@ func SetDisabledTx(ctx context.Context, tx *db.Tx, actor, target string, disable
 	return "disabled", err
 }
 
-// otherAdminTx answers ErrConflict when target is the last admin who can act. The caller holds adminsLock.
+// otherAdminTx answers ErrConflict when no other admin could still sign in: an active one, who on a server with its own
+// accounts also has a password while passwords are on, or a provider that is on. The caller holds adminsLock.
 func otherAdminTx(ctx context.Context, tx *db.Tx, target string) error {
 	var others bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM operator_accounts a WHERE a.role='admin' AND a.id<>$1 AND `+activeOperator+`)`, target).Scan(&others); err != nil {
+	rules, err := signinrules.Read(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM operator_accounts a WHERE a.role='admin' AND a.id<>$1 AND `+activeOperator+` AND (a.user_id IS NULL
+ OR $2 AND EXISTS(SELECT 1 FROM user_credentials c WHERE c.user_id=a.user_id AND c.password_hash IS NOT NULL)
+ OR EXISTS(SELECT 1 FROM user_identities i JOIN sign_in_providers p ON i.provider='oidc:'||p.id AND p.enabled WHERE i.user_id=a.user_id)))`, target, rules.Password).Scan(&others); err != nil {
 		return err
 	}
 	if !others {
@@ -147,7 +156,7 @@ func otherAdminTx(ctx context.Context, tx *db.Tx, target string) error {
 func AccountEndsTx(ctx context.Context, tx *db.Tx, userID string) error {
 	var id, role, status string
 	err := tx.QueryRow(ctx, `SELECT id,role,status FROM operator_accounts WHERE user_id=$1`, userID).Scan(&id, &role, &status)
-	if operatorAuthNoRowsOnly(err) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
@@ -187,7 +196,7 @@ func AdminWithProviderTx(ctx context.Context, tx *db.Tx, except string) (found b
 // AccountOperatorTx is the operator an account is, if it is an active one.
 func AccountOperatorTx(ctx context.Context, tx *db.Tx, userID string) (id, role string, err error) {
 	err = tx.QueryRow(ctx, `SELECT a.id,a.role FROM operator_accounts a WHERE a.user_id=$1 AND `+activeOperator, userID).Scan(&id, &role)
-	if operatorAuthNoRowsOnly(err) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNotFound
 	}
 	return id, role, err
@@ -206,7 +215,7 @@ func GrantTx(ctx context.Context, tx *db.Tx, userID, role string) (operatorID st
 	err = tx.QueryRow(ctx, `INSERT INTO operator_accounts(id,email,display_name,password_hash,role,user_id)
  SELECT $1,lower(primary_email),left(display_name,80),$3,$4,id FROM users WHERE id=$2 AND status='active'
  ON CONFLICT (user_id) DO UPDATE SET role=EXCLUDED.role,status='active' RETURNING id`, "operator_"+id.String(), userID, unsetPassword, role).Scan(&operatorID)
-	if operatorAuthNoRowsOnly(err) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
 	return operatorID, err
@@ -218,7 +227,7 @@ func InviteAccountTx(ctx context.Context, tx *db.Tx, email, role string) (Invita
 	var userID string
 	var staff bool
 	err := tx.QueryRow(ctx, `SELECT u.id,EXISTS(SELECT 1 FROM operator_accounts a WHERE a.user_id=u.id AND a.status='active') FROM users u WHERE u.status='active' AND lower(u.primary_email)=$1`, canonicalEmail(email)).Scan(&userID, &staff)
-	if operatorAuthNoRowsOnly(err) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return Invitation{}, ErrNotFound
 	}
 	if err != nil {
@@ -293,7 +302,7 @@ func (s *Service) setupInvited(ctx context.Context, email, token, password, name
 	if !valid {
 		return Session{}, ErrInvalid
 	}
-	encoded, err := credentials.HashPassword(password)
+	encoded, err := credentials.HashPassword(ctx, password)
 	if err != nil {
 		return Session{}, err
 	}
@@ -306,7 +315,7 @@ func (s *Service) setupInvited(ctx context.Context, email, token, password, name
 	account := Account{Email: email, Name: name}
 	err = tx.QueryRowContext(ctx, `SELECT a.id,a.role FROM paperboat.operator_accounts a JOIN paperboat.operator_invitations i ON i.operator_id=a.id
  WHERE a.email=$1 AND a.status='active' AND a.password_hash=$2 AND i.token_hash=$3 AND i.expires_at>now() FOR UPDATE OF a,i`, email, unsetPassword, credentials.Hash(token)).Scan(&account.ID, &account.Role)
-	if operatorAuthNoRowsOnly(err) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrInvalid
 	}
 	if err != nil {

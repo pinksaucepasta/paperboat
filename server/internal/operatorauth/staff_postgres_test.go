@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -166,5 +167,25 @@ func TestMFAResetClearsLockoutAndLetsTheOperatorEnrol(t *testing.T) {
 	}
 	if login, err := s.Login(ctx, email, password); err != nil || login.MFA != MFAEnroll {
 		t.Fatalf("after the reset: %+v %v", login, err)
+	}
+}
+
+// Nobody's cookie, and one that has expired, are no sign-in; they are not a failure of the server.
+func TestAnExpiredCookieIsNoSignIn(t *testing.T) {
+	s, ctx := staffTestService(t), context.Background()
+	id := fmt.Sprintf("op_expired_%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		s.Store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.operator_accounts WHERE id=$1`, id)
+	})
+	if _, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_accounts(id,email,role,password_hash,status) VALUES($1,$1||'@test.invalid','support','x','active')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_sessions(token_hash,csrf_hash,operator_id,expires_at,mfa_pending) VALUES($1,$2,$3,now()-interval '1 second',false)`, credentials.Hash(id), credentials.Hash("csrf"), id); err != nil {
+		t.Fatal(err)
+	}
+	for _, cookie := range []string{id, "nobody's"} {
+		if _, err := s.Authenticate(ctx, cookie, "", false); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: %v", cookie, err)
+		}
 	}
 }

@@ -293,10 +293,20 @@ func TestSignUpWithMailSaysTheSameForAnAddressThatHasAnAccount(t *testing.T) {
 	if err := s.Store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.users WHERE primary_email=$1`, fresh).Scan(&accounts); err != nil || accounts != 0 {
 		t.Fatalf("the account comes with the confirmed address: %d %v", accounts, err)
 	}
+	// Another spelling may be another person's mailbox: the notice goes to the address of the account.
+	local, domain, _ := strings.Cut(taken, "@")
+	other := local + "+other@" + domain
+	if _, _, err := s.SignUp(ctx, other, "New", testPassword); err != nil {
+		t.Fatal(err)
+	}
+	var toAccount, toOther int
+	if err := s.Store.Pool().QueryRow(ctx, `SELECT count(*) FILTER (WHERE payload::text LIKE '%'||$1||'%'),count(*) FILTER (WHERE payload::text LIKE '%'||$2||'%') FROM paperboat.transactional_mail_outbox`, taken, other).Scan(&toAccount, &toOther); err != nil || toAccount != 2 || toOther != 0 {
+		t.Fatalf("mails to the account %d, to the other spelling %d: %v", toAccount, toOther, err)
+	}
 	// Whoever holds the link but did not choose the password (somebody else signed up with this address) gets nothing.
 	var link string
 	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		hash, err := credentials.HashPassword(testPassword)
+		hash, err := credentials.HashPassword(context.Background(), testPassword)
 		if err != nil {
 			return err
 		}
@@ -337,5 +347,46 @@ func TestTheAddressRuleHoldsAtSignIn(t *testing.T) {
 	rules.Registrations, rules.JoinTeamID = signinrules.RegistrationsEveryone, "team"
 	if _, err := s.SaveRules(ctx, "operator_test", rules, false); err != ErrEveryoneJoins {
 		t.Fatalf("everyone and a team: %v", err)
+	}
+}
+
+func TestAFirstPasswordNeedsTheSecondFactor(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	secret, _, _ := s.enroll(t, ctx, Person{UserID: id})
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET password_hash=NULL WHERE user_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ChangePassword(ctx, id, "", "", "", testPassword); err != ErrWrongCode {
+		t.Fatalf("without a code: %v", err)
+	}
+	code, _ := credentials.TOTPCode(secret, time.Now())
+	if err := s.ChangePassword(ctx, id, "", "", code, testPassword); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.PasswordSignIn(ctx, email, testPassword, ""); err != nil || out.State != stepFactor {
+		t.Fatalf("%+v %v", out, err)
+	}
+}
+
+// Making the stored hash stronger is no proof of the second factor, so wrong codes stay counted.
+func TestAStrongerHashKeepsTheCountOfWrongTries(t *testing.T) {
+	s, ctx := testService(t)
+	id, _ := s.account(t, ctx)
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET failed_attempts=3 WHERE user_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	var failed int
+	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var stored string
+		if err := tx.QueryRow(ctx, `SELECT password_hash FROM user_credentials WHERE user_id=$1`, id).Scan(&stored); err != nil {
+			return err
+		}
+		if ok, err := credentials.People.ChangePassword(ctx, tx, id, stored, stored+"x"); err != nil || !ok {
+			t.Errorf("%v %v", ok, err)
+		}
+		return tx.QueryRow(ctx, `SELECT failed_attempts FROM user_credentials WHERE user_id=$1`, id).Scan(&failed)
+	}); err != nil || failed != 3 {
+		t.Fatalf("%d %v", failed, err)
 	}
 }

@@ -325,7 +325,12 @@ func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (
 			if err := teams.LockTeam(ctx, tx, team); err != nil {
 				return err
 			}
-			invitation, err := s.Teams.InviteByServerTx(ctx, tx, admin, team, email, role)
+			// The inviter of a team is a person; the admin is one, under their account's id.
+			var inviter string
+			if err := tx.QueryRow(ctx, `SELECT user_id FROM operator_accounts WHERE id=$1 AND user_id IS NOT NULL`, admin).Scan(&inviter); err != nil {
+				return err
+			}
+			invitation, err := s.Teams.InviteByServerTx(ctx, tx, inviter, team, email, role)
 			if errors.Is(err, teams.ErrNotFound) {
 				return ErrTeamNotFound
 			}

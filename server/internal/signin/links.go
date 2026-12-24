@@ -106,12 +106,14 @@ func (s *Service) UseLink(ctx context.Context, in LinkUse) (Outcome, error) {
 		}
 	case info.Kind == signinlinks.ConfirmEmail:
 		if info.NeedsPassword {
-			use.present.ok, _ = credentials.VerifyPassword(info.link.PasswordHash, in.Password)
+			if use.present.ok, _, err = credentials.VerifyPassword(ctx, info.link.PasswordHash, in.Password); err != nil {
+				return Outcome{}, err
+			}
 		} else {
 			use.present.ok = true
 		}
 	case info.Kind != signinlinks.Admin || in.Password != "":
-		if use.hash, err = credentials.HashPassword(in.Password); err != nil {
+		if use.hash, err = credentials.HashPassword(ctx, in.Password); err != nil {
 			return Outcome{}, err
 		}
 	}
@@ -298,12 +300,19 @@ func (s *Service) useAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (Outco
 		if err = credentials.People.RemoveFactor(ctx, tx, use.userID); err != nil {
 			return Outcome{}, err
 		}
+		if err = s.endSignInsTx(ctx, tx, use.userID, ""); err != nil {
+			return Outcome{}, err
+		}
 		if err = s.eventTx(ctx, tx, use.userID, "user.second_factor_off", map[string]any{"by": "admin link"}); err != nil {
 			return Outcome{}, err
 		}
 		if err = s.NoticeTx(ctx, tx, use.userID, "Two-step sign-in was turned off"); err != nil {
 			return Outcome{}, err
 		}
+	}
+	// Wrong passwords that somebody else typed must not keep the admin out of the way back in.
+	if err = credentials.People.Clear(ctx, tx, use.userID); err != nil {
+		return Outcome{}, err
 	}
 	return s.beginAdminTx(ctx, tx, operatorID, true)
 }

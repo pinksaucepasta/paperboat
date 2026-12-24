@@ -6,6 +6,7 @@
 package credentials
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -52,10 +53,18 @@ const (
 // hashing bounds how many hashes run at once: each takes 19 MiB, and anyone may send passwords.
 var hashing = make(chan struct{}, 8)
 
-func derive(password string, salt []byte, time, memory uint32, threads uint8) []byte {
-	hashing <- struct{}{}
+// derive waits for its turn only as long as somebody waits for the answer.
+func derive(ctx context.Context, password string, salt []byte, time, memory uint32, threads uint8) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case hashing <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	defer func() { <-hashing }()
-	return argon2.IDKey([]byte(password), salt, time, memory, threads, 32)
+	return argon2.IDKey([]byte(password), salt, time, memory, threads, 32), nil
 }
 
 // CheckPassword refuses a new password that is too short, too long, or among the common ones.
@@ -70,20 +79,23 @@ func CheckPassword(password string) error {
 }
 
 // HashPassword is CheckPassword and the hash to store.
-func HashPassword(password string) (string, error) {
+func HashPassword(ctx context.Context, password string) (string, error) {
 	if err := CheckPassword(password); err != nil {
 		return "", err
 	}
-	return Rehash(password)
+	return Rehash(ctx, password)
 }
 
 // Rehash is the hash with today's strength of a password that VerifyPassword just accepted.
-func Rehash(password string) (string, error) {
+func Rehash(ctx context.Context, password string) (string, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := derive(password, salt, hashTime, hashMemory, hashThreads)
+	key, err := derive(ctx, password, salt, hashTime, hashMemory, hashThreads)
+	if err != nil {
+		return "", err
+	}
 	return "argon2id$v=19$" + hashParams + "$" + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(key), nil
 }
 
@@ -92,19 +104,22 @@ func Rehash(password string) (string, error) {
 var NoPassword = "argon2id$v=19$" + hashParams + "$" + strings.Repeat("A", 22) + "$" + strings.Repeat("A", 43)
 
 // VerifyPassword compares in constant time. outdated says that the stored hash has another strength than new ones have.
-func VerifyPassword(encoded, password string) (ok, outdated bool) {
+func VerifyPassword(ctx context.Context, encoded, password string) (ok, outdated bool, err error) {
 	fields := strings.Split(encoded, "$")
 	if len(fields) != 5 || fields[0] != "argon2id" || fields[1] != "v=19" || len(password) > MaxPassword {
-		return false, false
+		return false, false, nil
 	}
 	memory, time, threads, valid := parseParams(fields[2])
 	salt, saltErr := base64.RawStdEncoding.DecodeString(fields[3])
 	want, wantErr := base64.RawStdEncoding.DecodeString(fields[4])
 	if !valid || saltErr != nil || wantErr != nil || len(salt) != 16 || len(want) != 32 {
-		return false, false
+		return false, false, nil
 	}
-	same := subtle.ConstantTimeCompare(derive(password, salt, time, memory, threads), want) == 1
-	return same && encoded != NoPassword, fields[2] != hashParams
+	key, err := derive(ctx, password, salt, time, memory, threads)
+	if err != nil {
+		return false, false, err
+	}
+	return subtle.ConstantTimeCompare(key, want) == 1 && encoded != NoPassword, fields[2] != hashParams, nil
 }
 
 // Token is 256 random bits for a cookie or a link. Only its Hash is stored.

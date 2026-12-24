@@ -435,12 +435,13 @@ func registerOwnAccountSettings(mine mineRoute, opts Options) {
 	mine("PUT /v1/auth/password", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		var in struct {
 			Current  string `json:"current_password"`
+			Code     string `json:"code"`
 			Password string `json:"password"`
 		}
-		if !operatorSecretBody(w, r, 4096, &in) {
+		if !operatorSecretBody(w, r, 4096, &in) || len(in.Code) > maxCode {
 			return signin.ErrInvalid
 		}
-		if err := s.ChangePassword(r.Context(), p.User.ID, p.Session.ID, in.Current, in.Password); err != nil {
+		if err := s.ChangePassword(r.Context(), p.User.ID, p.Session.ID, in.Current, in.Code, in.Password); err != nil {
 			return err
 		}
 		return done(w)
