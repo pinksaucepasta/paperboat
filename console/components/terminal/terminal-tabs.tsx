@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ErrorMessage } from "@/components/error-reference"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
-import { PaneArea, useNarrow } from "@/components/terminal/pane-layout"
+import { PaneArea } from "@/components/terminal/pane-layout"
 import { layoutKey, type Pane, type Tab, type Target } from "@/components/terminal/pane-state"
 import { NewTab, TabChip } from "@/components/terminal/tab-strip"
 import { ClosePane, Frame, TabHeader, TerminalPage, TopBar, type PaneControls } from "@/components/terminal/terminal-page"
@@ -27,8 +27,8 @@ type Props = { id?: string; /** Opens with a new terminal on this machine. */ st
 /**
  * Terminals as tabs on one page, like the Paperboat app's: the bar of the pane with the keyboard, a strip of the open
  * terminals and a "+" that starts another on the same machine (the arrow beside it, on any machine). A tab splits into
- * panes, right and down, each its own terminal. A new terminal is there at once and takes keys; the shell joins it when
- * the machine has started it. Every terminal stays connected while another is shown, so switching never reconnects.
+ * panes, right and down, each its own terminal; not on a phone. A new terminal is there at once and takes keys; the
+ * shell joins it when the machine has started it. Every terminal stays connected while another is shown, so switching never reconnects.
  * Closing a tab or a pane only leaves it; the shell keeps running (the power button in its bar ends it).
  */
 export function TerminalTabs(props: Props) {
@@ -51,8 +51,7 @@ export function TerminalTabs(props: Props) {
 
 function Terminals({ id, start, layout }: Props & { layout?: string }) {
   const terminals = useTerminals(id, start, layout)
-  const { open, tab: current, info, here, blocked, target } = terminals
-  const narrow = useNarrow()
+  const { open, tab: current, info, here, blocked, target, narrow } = terminals
   const [header, setHeader] = useState<HTMLElement | null>(null)
 
   if (!current) {
@@ -85,6 +84,7 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
               onClose={(on) => terminals.closeWhere([tab.key], on)}
               onCloseOthers={() => terminals.closeWhere(tabs.filter((one) => one !== tab).map((one) => one.key))}
               onNew={machine && (() => terminals.add(machine, info.get(tab.pane)!.pane.workspace))}
+              splits={!narrow}
               onSplit={machine && !(tab === current && blocked) ? (direction) => terminals.split(tab.key, direction) : undefined}
               onNextPane={paneIds(tab.tree).length > 1 ? () => terminals.nextPane(tab.key) : undefined}
               onStep={(to) => {
@@ -129,7 +129,6 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
           pane={pane}
           tab={tabs.find((tab) => paneIds(tab.tree).includes(pane.key))!}
           current={current}
-          narrow={narrow}
           header={header}
           terminals={terminals}
         />
@@ -142,24 +141,24 @@ function PaneView({
   pane,
   tab,
   current,
-  narrow,
   header,
   terminals,
 }: {
   pane: Pane
   tab: Tab
   current: Tab
-  narrow: boolean
   header: HTMLElement | null
   terminals: ReturnType<typeof useTerminals>
 }) {
+  const { narrow } = terminals
   const several = paneIds(tab.tree).length > 1
   const active = tab === current && tab.pane === pane.key
   const controls: PaneControls = {
-    split: active && !terminals.blocked ? (direction) => terminals.split(tab.key, direction) : undefined,
+    split: active && !narrow && !terminals.blocked ? (direction) => terminals.split(tab.key, direction) : undefined,
     zoom: several && !narrow ? terminals.zoom : undefined,
     zoomed: tab.zoomed,
     close: several ? () => terminals.close(pane.key) : undefined,
+    titled: several && !narrow,
   }
   return createPortal(
     <div

@@ -172,18 +172,20 @@ export type PaneControls = {
   zoom?: () => void
   zoomed?: boolean
   close?: () => void
+  /** The pane has a line of its own with its name and closing it. */
+  titled?: boolean
 }
 
 /** Under the terminal tabs: the place above the strip where the bar of the pane with the keyboard goes. */
 export const TabHeader = createContext<{ slot: HTMLElement | null; shown: boolean; pane: PaneControls } | null>(null)
 
-/** Splitting the shown pane and showing it alone. A narrow screen has no panes side by side; its tab's menu splits. */
+/** Splitting the shown pane and showing it alone. */
 function PaneActions() {
   const pane = useContext(TabHeader)?.pane
   if (!pane?.split && !pane?.zoom) return null
   const names = shortcutNames(/^Mac/i.test(navigator.platform))
   return (
-    <div className="flex items-center gap-1 max-sm:hidden">
+    <div className="flex items-center gap-1">
       {pane.split && (
         <>
           <Action tool={{ label: "Split right", hint: names.row, icon: <SquareSplitHorizontalIcon />, onClick: () => pane.split!("row") }} />
@@ -364,14 +366,14 @@ export function TerminalRoom({
   // cover the terminal, so there it waits to be opened.
   const phone = useIsMobile()
   // In a split tab a pane is small: People waits to be opened there too, and each pane names and closes itself.
-  const closePane = useContext(TabHeader)?.pane.close
+  const pane = useContext(TabHeader)?.pane
   const [peopleChosen, setPeopleOpen] = useState<boolean>()
   const [othersAtStart, setOthersAtStart] = useState<boolean>()
   if (people && othersAtStart === undefined) setOthersAtStart(!guest && (!isOwner || people.length > 1))
   // A closed terminal has nobody in it and nothing to record, share or close.
   const over = connection.phase === "closed"
   const mac = typeof navigator !== "undefined" && /^Mac/i.test(navigator.platform)
-  const peopleOpen = !over && (peopleChosen ?? (othersAtStart && !phone && !closePane))
+  const peopleOpen = !over && (peopleChosen ?? (othersAtStart && !phone && !pane?.close))
   const [shareOpen, setShareOpen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -542,7 +544,9 @@ export function TerminalRoom({
 
       <div className="relative flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {closePane && <PaneTitle name={name} watching={connection.role === "viewer"} theme={theme} onClose={closePane} />}
+          {pane?.titled && pane.close && (
+            <PaneTitle name={name} watching={connection.role === "viewer"} theme={theme} onClose={pane.close} />
+          )}
           <div className="relative flex min-h-0 flex-1 flex-col">
             {searching > 0 && !over && <TerminalSearch search={connection.search} asked={searching} onClose={closeSearch} />}
             {connection.sizedElsewhere && (

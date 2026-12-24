@@ -410,11 +410,36 @@ async function blocked() {
   await context.close()
 }
 
-/** Splits from a tab's menu, which is how a phone does it. */
-async function fromMenu(page, item) {
+/** Opens the menu of the shown tab, as a long press does. */
+async function tabMenu(page) {
   await page.getByRole("tab", { selected: true }).dispatchEvent("contextmenu", { bubbles: true, clientX: 60, clientY: 70 })
-  await page.getByRole("menuitem", { name: item }).click()
-  await page.getByRole("menuitem").first().waitFor({ state: "detached" })
+  await page.getByRole("menuitem").first().waitFor()
+}
+
+/** A window with panes made as narrow as a phone, and wide again. */
+async function resized() {
+  const wide = { width: 1280, height: 800 }
+  const { context, page, seen } = await open({ viewport: wide })
+  await steps("resized", page)("a narrow window shows the pane in use only, whole and without its line; a wide one all of them", async () => {
+    await page.goto(`${origin}/terminals/term_1`)
+    await ready(page, 1)
+    await page.keyboard.press("Control+Shift+O")
+    await ready(page, 2)
+    const before = await panes(page)
+    const lines = page.getByRole("button", { name: /^Close .* pane$/ })
+    expect((await lines.count()) === 2, "each pane has its line")
+    await page.setViewportSize({ width: 390, height: 844 })
+    await ready(page, 2)
+    const seenNow = (await panes(page)).filter((pane) => pane.visible)
+    expect(seenNow.length === 1 && seenNow[0].active && seenNow[0].width >= 389, seenNow)
+    expect((await lines.count()) === 0, "a pane still has its line")
+    expect((await page.getByRole("button", { name: /^(Split|Zoom)/ }).count()) === 0, "the bar still has pane buttons")
+    await page.setViewportSize(wide)
+    await ready(page, 2)
+    expect(same(before, await panes(page)) && seen.tickets.length === 2, { before, now: await panes(page), tickets: seen.tickets })
+    expect(seen.errors.length === 0, seen.errors)
+  })
+  await context.close()
 }
 
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }
@@ -469,21 +494,17 @@ async function narrow() {
     await keyboard(844)
     expect(Math.abs((await bottom()) - 844) < 1, await bottom())
   })
-  await step("a split is not side by side: the new pane is shown big", async () => {
-    await fromMenu(page, "Split right")
-    await page.waitForFunction((shown) => [...document.querySelectorAll(`${shown} [data-pane]`)].filter((pane) => pane.dataset.pane).length === 2, shown)
+  await step("a phone has no panes: neither the tab's menu nor a shortcut splits", async () => {
+    await tabMenu(page)
+    const entries = await page.getByRole("menuitem").allInnerTexts()
+    expect(JSON.stringify(entries) === '["New terminal on homelab","Close tab","Close other tabs"]', entries)
+    expect((await page.locator('[data-slot="context-menu-separator"]').count()) === 1, "one line between the two groups")
+    await page.keyboard.press("Escape")
+    await page.getByRole("menuitem").first().waitFor({ state: "detached" })
+    await page.locator(".terminal-host textarea").focus()
+    await page.keyboard.press("Control+Shift+O")
     await settle(page)
-    const list = await panes(page)
-    const one = list.find((pane) => pane.visible)
-    expect(list.filter((pane) => pane.visible).length === 1 && one.active && one.width >= 389, list)
-    expect(list.every((pane) => pane.width >= 389), list)
-  })
-  await step("Next pane in the tab's menu shows the other one, without reconnecting", async () => {
-    const before = (await active(page)).id
-    await fromMenu(page, "Next pane")
-    await settle(page)
-    const now = await active(page)
-    expect(now.id !== before && now.visible && seen.tickets.length === 2, { now, tickets: seen.tickets })
+    expect((await panes(page)).length === 1 && seen.starts.length === 0, seen.starts)
     expect((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, "wider than the page")
   })
   expect(seen.errors.length === 0, seen.errors)
@@ -502,8 +523,7 @@ async function pictures() {
         await page.screenshot({ path: `${out}/${colorScheme}-${width}-${what}.png` })
       }
       const split = async (item, count) => {
-        if (width === 390) await fromMenu(page, item)
-        else await page.getByRole("button", { name: item, exact: true }).click()
+        await page.getByRole("button", { name: item, exact: true }).click()
         await page.waitForFunction(
           ([shown, count]) =>
             [...document.querySelectorAll(`${shown} [data-pane]`)].filter((pane) => pane.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready")).length === count,
@@ -514,30 +534,29 @@ async function pictures() {
       await page.goto(`${origin}/terminals/term_1`)
       await page.waitForFunction(() => document.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready"))
       await shot("one")
+      if (width === 390) {
+        await tabMenu(page)
+        await shot("menu")
+        await context.close()
+        continue
+      }
       await split("Split right", 2)
       await program(page, (await active(page)).id, "\x1b]2;Fix the retry test\x07")
       await shot("two")
       await split("Split down", 3)
       await shot("three")
-      if (width === 1440) {
-        await page.keyboard.press("Control+Shift+Enter")
-        await settle(page)
-        await shot("big")
-        await page.keyboard.press("Control+Shift+Enter")
-        await page.getByRole("button", { name: "Split right", exact: true }).hover()
-        await settle(page)
-        await shot("tooltip")
-      } else {
-        await page.getByRole("tab", { selected: true }).dispatchEvent("contextmenu", { bubbles: true, clientX: 60, clientY: 70 })
-        await page.getByRole("menuitem").first().waitFor()
-        await settle(page)
-        await shot("menu")
-      }
+      await page.keyboard.press("Control+Shift+Enter")
+      await settle(page)
+      await shot("big")
+      await page.keyboard.press("Control+Shift+Enter")
+      await page.getByRole("button", { name: "Split right", exact: true }).hover()
+      await settle(page)
+      await shot("tooltip")
       await context.close()
     }
 }
 
-for (const run of [desktop, blocked, narrow, pictures]) {
+for (const run of [desktop, blocked, resized, narrow, pictures]) {
   try {
     await run()
   } catch (error) {
