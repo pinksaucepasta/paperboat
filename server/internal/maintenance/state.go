@@ -227,6 +227,9 @@ func (s *State) ListenFor(ctx context.Context, d time.Duration) error {
 	session, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	err := s.listen(session)
+	if ctx.Err() != nil && s.conn != nil {
+		s.hangUp() // no session follows
+	}
 	if session.Err() != nil {
 		return ctx.Err()
 	}
@@ -408,7 +411,9 @@ func (s *State) Watch(ctx context.Context) {
 			told := s.listening && !s.fileEnded // the end of this machine's own file is still to be stored
 			s.mu.Unlock()
 			if told {
-				_ = s.refresh(ctx, false)
+				bounded, cancel := context.WithTimeout(ctx, readLimit) // it may store the end of the file
+				_ = s.refresh(bounded, false)
+				cancel()
 				continue
 			}
 			_ = s.poll(ctx) // the listener reports a database that does not answer
