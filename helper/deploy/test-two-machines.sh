@@ -60,7 +60,7 @@ named() { sql "select string_agg(name, ',') from paperboat.installation_machines
 
 step "a second machine"
 printf 'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus docker.io iptables ca-certificates curl socat iproute2\nCMD ["/sbin/init"]\n' | docker build -q -t pb-test-machine - >/dev/null
-docker run -d --name machine-b --hostname machine-b --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock -v /var/lib/docker --add-host "api.$domain:$here" pb-test-machine >/dev/null
+docker run -d --name machine-b --hostname machine-b --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock -v /var/lib/docker -v /var/lib/containerd --add-host "api.$domain:$here" pb-test-machine >/dev/null
 for _ in $(seq 60); do there docker info >/dev/null 2>&1 && break; sleep 1; done
 there docker info >/dev/null || fail "Docker does not run on the second machine"
 address() { docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' "$1"; }
