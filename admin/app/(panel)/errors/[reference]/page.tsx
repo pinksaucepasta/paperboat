@@ -36,7 +36,7 @@ export default function ErrorPage() {
         <ErrorBlock what="this error" error={query.error} retry={() => query.refetch()} />
       ) : (
         <>
-          <RecordHeader title={title} facts={[<CopyText key="ref" value={reference} title={reference} className={copyShown} />, latest && <>Last seen <Time key="t" iso={latest.group_last_seen ?? latest.at} relative /></>, latest?.release]}>
+          <RecordHeader title={title} facts={[<CopyText key="ref" value={reference} title={reference} className={`max-w-[calc(100%-1.25rem)] ${copyShown}`} />, latest && <>Last seen <Time key="t" iso={latest.group_last_seen ?? latest.at} relative /></>, latest?.release]}>
             {e?.sentry_search_url && (
               <Button variant="outline" size="lg" nativeButton={false} render={<a href={e.sentry_search_url} target="_blank" rel="noopener noreferrer" />}>
                 Open error report
