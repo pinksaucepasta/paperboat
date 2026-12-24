@@ -272,10 +272,7 @@ func (s *Server) handler() http.Handler {
 			}
 		case "owner":
 			if parts[1] == "archive-metadata" && s.SessionOnly && s.ArchiveMetadata != nil {
-				var request struct {
-					Generation string `json:"generation"`
-					Held       bool   `json:"held"`
-				}
+				var request archiveRequest
 				decoder := json.NewDecoder(bytes.NewReader(body))
 				decoder.DisallowUnknownFields()
 				var extra any
