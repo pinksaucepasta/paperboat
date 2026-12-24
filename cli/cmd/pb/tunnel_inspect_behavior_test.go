@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"github.com/spf13/cobra"
 )
 
 func daemonListHandler(t *testing.T, hits *atomic.Int32, grant *string, status int, body string) http.HandlerFunc {
@@ -197,45 +195,6 @@ func TestTunnelReplayShowsSideEffects(t *testing.T) {
 	for _, want := range []string{"replay_abc", "Side effects", "key_01"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("output missing %q: %q", want, output)
-		}
-	}
-}
-
-func TestTemporaryAliasExposesSameInspectorControls(t *testing.T) {
-	client, fixture := newInspectorTestServer(t, http.StatusOK, inspectorTestRouteJSON)
-	var hits atomic.Int32
-	daemon := inspectorTestDaemon(t, func(writer http.ResponseWriter, request *http.Request) {
-		hits.Add(1)
-		query := request.URL.Query()
-		if query.Get("resource") != "tunnel_01" || query.Get("route") != "rte_tunnel_01_default" {
-			t.Errorf("temporary tunnel scope = %v", query)
-		}
-		writer.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(writer, `{"schema":"paperboat.inspector/v1","kind":"capture_page","resource_id":"tunnel_01","records":[],"next_cursor":""}`)
-	})
-	ctx := wireInspectorTestClients(daemon, client)
-	temporary := temporaryCommand()
-	var output strings.Builder
-	temporary.SetOut(&output)
-	temporary.SetErr(&output)
-	temporary.SetArgs([]string{"inspect", "tunnel_01"})
-	if err := temporary.ExecuteContext(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "No captures") {
-		t.Fatalf("alias output = %q", output.String())
-	}
-	if len(fixture.issued) != 1 || fixture.issued[0]["resource_kind"] != "tunnel" || fixture.issued[0]["action"] != "inspect" {
-		t.Fatalf("alias issuance scope = %v", fixture.issued)
-	}
-}
-
-func TestTemporaryAndTunnelCommandTrees(t *testing.T) {
-	for path, root := range map[string]func() *cobra.Command{"tunnel": tunnelCobraCommandV1, "preview": temporaryCommand} {
-		for _, child := range []string{"inspect", "replay"} {
-			if command, _, err := root().Find([]string{child}); err != nil || command == nil {
-				t.Fatalf("%s %s missing: %v", path, child, err)
-			}
 		}
 	}
 }

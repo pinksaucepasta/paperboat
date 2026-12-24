@@ -13,7 +13,7 @@ func (temporaryTestTimeout) Timeout() bool   { return true }
 func (temporaryTestTimeout) Temporary() bool { return true }
 
 // team_two_account.py on a test Mac 2026-11-05: the local daemon did not answer the owner-session lease of
-// `pb preview --background` within its two 5 s attempts while the Mac was overloaded, and the CLI said
+// `pb tunnel <port> --background` within its two 5 s attempts while the Mac was overloaded, and the CLI said
 // only "Paperboat could not finish the command". The message names the local service and what to do.
 func TestTemporaryOwnerSessionFailureNamesTheLocalService(t *testing.T) {
 	err := temporaryFailure(ErrTemporaryOwnerSessionUnavailable.Error(), ErrTemporaryOwnerSessionUnavailable,

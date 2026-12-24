@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -26,7 +25,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
@@ -84,17 +82,11 @@ func TestParseTemporaryTarget(t *testing.T) {
 
 func TestTemporaryCommandSurfaceAndHelp(t *testing.T) {
 	root := newRootCommand()
-	temporaryCommandOf, remaining, err := root.Find([]string{"preview"})
+	temporaryCommandOf, remaining, err := root.Find([]string{"tunnel"})
 	if err != nil || len(remaining) != 0 || temporaryCommandOf == root {
 		t.Fatalf("temporary tunnel lookup command=%v remaining=%v err=%v", temporaryCommandOf, remaining, err)
 	}
-	for _, child := range []string{"list", "stop"} {
-		entry, remaining, err := root.Find([]string{"preview", child})
-		if err != nil || len(remaining) != 0 || entry == root {
-			t.Fatalf("preview %s lookup command=%v remaining=%v err=%v", child, entry, remaining, err)
-		}
-	}
-	for _, removed := range []string{"create", "revoke", "serve", "previews"} {
+	for _, removed := range []string{"create", "revoke", "serve", "preview"} {
 		entry, remaining, err := root.Find(strings.Fields(removed))
 		if err != nil || entry != root || len(remaining) != 1 {
 			t.Fatalf("removed command %q is discoverable: command=%v remaining=%v err=%v", removed, entry, remaining, err)
@@ -115,12 +107,12 @@ func TestTemporaryCommandSurfaceAndHelp(t *testing.T) {
 	helpRoot := newRootCommand()
 	helpRoot.SetOut(&help)
 	helpRoot.SetErr(&help)
-	helpRoot.SetArgs([]string{"preview", "--help"})
+	helpRoot.SetArgs([]string{"tunnel", "--help"})
 	if err := helpRoot.ExecuteContext(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	text := help.String()
-	for _, want := range []string{"pb preview <port|url|path>", "--public", "--private", "--team", "--ttl", "--background", "--domain", "--json", "list", "status", "stop", "delete"} {
+	for _, want := range []string{"pb tunnel [port|url|path]", "--public", "--private", "--team", "--ttl", "--background", "--domain", "--json"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("help missing %q: %s", want, text)
 		}
@@ -129,11 +121,6 @@ func TestTemporaryCommandSurfaceAndHelp(t *testing.T) {
 		if strings.Contains(text, removed) {
 			t.Fatalf("help contains removed %q: %s", removed, text)
 		}
-	}
-
-	stop, _, err := root.Find([]string{"preview", "stop"})
-	if err != nil || stop.ValidArgsFunction == nil {
-		t.Fatalf("preview stop completion missing: command=%v err=%v", stop, err)
 	}
 }
 
@@ -145,7 +132,7 @@ func TestHostHeaderFlagIsValidatedBeforeAnythingStarts(t *testing.T) {
 		"white space": {"3000", "--host-header", "a b"},
 		"tcp target":  {"tcp://127.0.0.1:22", "--host-header", "app.example.test"},
 	} {
-		for _, start := range [][]string{{"preview"}, {"tunnel", "create", "demo"}} {
+		for _, start := range [][]string{{"tunnel"}, {"tunnel", "create", "demo"}} {
 			command := newRootCommand()
 			command.SetOut(io.Discard)
 			command.SetErr(io.Discard)
@@ -169,7 +156,7 @@ func TestTemporaryRefusalsNameTheirLimit(t *testing.T) {
 		{[]string{"70000"}, ErrTemporaryInvalidTarget, "port must be between 1 and 65535"},
 		{[]string{"ftp://localhost:21"}, ErrTemporaryInvalidTarget, "unsupported target scheme"},
 	} {
-		command := temporaryCommand()
+		command := tunnelCobraCommandV1()
 		command.SetOut(io.Discard)
 		command.SetErr(io.Discard)
 		command.SetArgs(test.args)
@@ -205,10 +192,7 @@ func TestTemporaryForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *test
 		case http.MethodGet + " /v1/tunnels/prv_cli_1": // was it made permanent?
 			return nil, "", http.StatusNotFound
 		case http.MethodDelete + " /v1/tunnels/prv_cli_1":
-			value := temporaryCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "stopped")
-			value["allocation_state"] = "released"
-			value["edge_state"] = "down"
-			return value, `"ptv1:tunnel:cHJ2X2NsaV8x:2"`, http.StatusOK
+			return nil, "", http.StatusNoContent
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 			return nil, "", http.StatusNotFound
@@ -227,7 +211,7 @@ func TestTemporaryForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *test
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	var output lockedTemporaryWriter
 	command.SetOut(&output)
 	command.SetErr(io.Discard)
@@ -277,7 +261,6 @@ func TestTemporaryForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *test
 }
 
 func TestTemporaryForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *testing.T) {
-	var leaseOwner string
 	apiServer := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		switch r.Method + " " + r.URL.Path {
 		case http.MethodPost + " /v1/tunnels":
@@ -285,14 +268,11 @@ func TestTemporaryForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *
 			if !ok || !strings.HasPrefix(owner, "session_") || requestLease(body)["owner_session_kind"] != "local_lease" {
 				t.Fatalf("create was not bound to a hostd-minted owner session: %#v", requestLease(body)["owner_session_id"])
 			}
-			leaseOwner = owner
 			return temporaryCommandLease("prv_owner_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X293bmVyXzE:1"`, http.StatusOK
 		case http.MethodGet + " /v1/tunnels/prv_owner_1": // was it made permanent?
 			return nil, "", http.StatusNotFound
 		case http.MethodDelete + " /v1/tunnels/prv_owner_1":
-			value := temporaryCommandLease("prv_owner_1", "machine_cli", leaseOwner, "local_lease", "http", "127.0.0.1:3000", "stopped")
-			value["allocation_state"], value["edge_state"] = "released", "down"
-			return value, `"ptv1:tunnel:cHJ2X293bmVyXzE:2"`, http.StatusOK
+			return nil, "", http.StatusNoContent
 		default:
 			t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
 			return nil, "", http.StatusNotFound
@@ -330,7 +310,7 @@ func TestTemporaryForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 
 	ctx, cancel := context.WithCancel(context.Background())
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	var output lockedTemporaryWriter
 	command.SetOut(&output)
 	command.SetErr(io.Discard)
@@ -410,7 +390,7 @@ func TestTemporaryBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *tes
 		t.Fatal(err)
 	}
 	apiClient := api.New(apiServer.URL, config.Credential{AccessToken: "test-token"}, apiServer.Client())
-	carrier := &backgroundOwnerLeaseCarrier{productionOwnerLeaseCarrier: productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}}
+	carrier := &productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}
 	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
@@ -418,7 +398,7 @@ func TestTemporaryBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *tes
 		return carrier, nil
 	}
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000", "--background"})
@@ -473,7 +453,7 @@ func TestTemporaryBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *t
 		return carrier, nil
 	}
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000", "--background", "--ttl", "30m"})
@@ -485,7 +465,7 @@ func TestTemporaryBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *t
 	}
 }
 
-// An app that is not running yet does not stop pb preview, as the console publishes the same
+// An app that is not running yet does not stop pb tunnel <port>, as the console publishes the same
 // temporary tunnel: the CLI says so in one line and publishes, and the daemon keeps the temporary tunnel.
 func TestTemporaryWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 	apiServer := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
@@ -517,7 +497,7 @@ func TestTemporaryWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	apiClient := api.New(apiServer.URL, config.Credential{AccessToken: "test-token"}, apiServer.Client())
-	carrier := &backgroundOwnerLeaseCarrier{productionOwnerLeaseCarrier: productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1), originErr: errors.New("connection refused")}}
+	carrier := &productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1), originErr: errors.New("connection refused")}
 	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
@@ -525,7 +505,7 @@ func TestTemporaryWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 		return carrier, nil
 	}
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	command.SetOut(io.Discard)
 	var progress bytes.Buffer
 	command.SetErr(&progress)
@@ -548,9 +528,7 @@ func TestTemporaryForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testi
 			owner := requestLease(body)["owner_session_id"].(string)
 			return temporaryCommandLease("prv_owner_2", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X293bmVyXzI:1"`, http.StatusOK
 		case http.MethodDelete + " /v1/tunnels/prv_owner_2":
-			value := temporaryCommandLease("prv_owner_2", "machine_cli", "session_unused", "local_lease", "http", "127.0.0.1:3000", "stopped")
-			value["allocation_state"], value["edge_state"] = "released", "down"
-			return value, `"ptv1:tunnel:cHJ2X293bmVyXzI:2"`, http.StatusOK
+			return nil, "", http.StatusNoContent
 		case http.MethodGet + " /v1/tunnels/prv_owner_2": // was it made permanent?
 			return nil, "", http.StatusNotFound
 		default:
@@ -587,7 +565,7 @@ func TestTemporaryForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testi
 		return carrier, nil
 	}
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000"})
@@ -613,88 +591,6 @@ func TestTemporaryForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testi
 	}
 }
 
-func TestTemporaryListAndStopUseCanonicalLeaseClient(t *testing.T) {
-	server := newTemporaryCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
-		lease := temporaryCommandLease("prv_cli_2", "machine_cli", "session_cli", "foreground", "https", "localhost:8443", "ready")
-		switch r.Method + " " + r.URL.Path {
-		case http.MethodGet + " /v1/tunnels":
-			if r.URL.Query().Get("limit") != "100" {
-				t.Fatalf("list limit = %q", r.URL.Query().Get("limit"))
-			}
-			return map[string]any{"items": []any{lease}, "next_cursor": ""}, "", http.StatusOK
-		case http.MethodGet + " /v1/tunnels/prv_cli_2":
-			return lease, `"ptv1:tunnel:cHJ2X2NsaV8y:1"`, http.StatusOK
-		case http.MethodDelete + " /v1/tunnels/prv_cli_2":
-			lease["state"] = "stopped"
-			lease["allocation_state"] = "released"
-			lease["edge_state"] = "down"
-			return lease, `"ptv1:tunnel:cHJ2X2NsaV8y:2"`, http.StatusOK
-		default:
-			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
-			return nil, "", http.StatusNotFound
-		}
-	})
-	defer server.Close()
-	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
-	deps := defaultTunnelDependencies()
-	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
-
-	list := temporaryCommand()
-	var listOutput bytes.Buffer
-	list.SetOut(&listOutput)
-	list.SetErr(io.Discard)
-	list.SetArgs([]string{"list", "--json"})
-	if err := list.ExecuteContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps)); err != nil {
-		t.Fatal(err)
-	}
-	var page api.TunnelLeasePage
-	if err := json.Unmarshal(listOutput.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != "prv_cli_2" {
-		t.Fatalf("list output=%q page=%#v err=%v", listOutput.String(), page, err)
-	}
-
-	stop := temporaryCommand()
-	var stopOutput bytes.Buffer
-	stop.SetOut(&stopOutput)
-	stop.SetErr(io.Discard)
-	stop.SetArgs([]string{"stop", "prv_cli_2", "--json"})
-	if err := stop.ExecuteContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps)); err != nil {
-		t.Fatal(err)
-	}
-	var stopped api.TunnelLease
-	if err := json.Unmarshal(stopOutput.Bytes(), &stopped); err != nil || stopped.State != "stopped" {
-		t.Fatalf("stop output=%q lease=%#v err=%v", stopOutput.String(), stopped, err)
-	}
-}
-
-// pb preview list shows active temporary tunnels; --all adds the ended ones the server keeps for 30 days; an explicit
-// --state wins.
-func TestTemporaryListShowsActiveUnlessAll(t *testing.T) {
-	var states []string
-	server := newTemporaryCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
-		if r.Method+" "+r.URL.Path != http.MethodGet+" /v1/tunnels" {
-			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
-		}
-		states = append(states, r.URL.Query().Get("state"))
-		return map[string]any{"items": []any{}, "next_cursor": ""}, "", http.StatusOK
-	})
-	defer server.Close()
-	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
-	deps := defaultTunnelDependencies()
-	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
-	for _, args := range [][]string{{"list", "--json"}, {"list", "--all", "--json"}, {"list", "--state", "stopped", "--json"}} {
-		list := temporaryCommand()
-		list.SetOut(io.Discard)
-		list.SetErr(io.Discard)
-		list.SetArgs(args)
-		if err := list.ExecuteContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps)); err != nil {
-			t.Fatal(args, err)
-		}
-	}
-	if strings.Join(states, ",") != "active,,stopped" {
-		t.Fatalf("state filters = %q", states)
-	}
-}
-
 type cliTemporaryCarrier struct {
 	ready chan struct{}
 	once  sync.Once
@@ -705,12 +601,6 @@ type productionOwnerLeaseCarrier struct {
 	ready     chan struct{}
 	owner     chan string
 	once      sync.Once
-}
-
-type backgroundOwnerLeaseCarrier struct{ productionOwnerLeaseCarrier }
-
-func (*backgroundOwnerLeaseCarrier) LeaseLifecycleOwnership() tunnellease.LeaseLifecycleOwnership {
-	return tunnellease.LeaseLifecycleObserved
 }
 
 func (c *productionOwnerLeaseCarrier) CheckOrigin(context.Context, tunnellease.LeaseTarget) error {
@@ -724,7 +614,7 @@ func (c *productionOwnerLeaseCarrier) Run(ctx context.Context, lease tunnellease
 	case c.owner <- lease.OwnerSessionID:
 	default:
 	}
-	lease.State, lease.AllocationState, lease.EdgeState, lease.OriginState = "ready", "ready", "ready", "ready"
+	lease.State = "ready"
 	if err := ready(lease); err != nil {
 		return err
 	}
@@ -789,7 +679,7 @@ func (t *failOwnerHeartbeatTransport) putsCount() int {
 }
 
 func (c *cliTemporaryCarrier) Run(ctx context.Context, lease tunnellease.Lease, ready func(tunnellease.Lease) error) error {
-	lease.State, lease.AllocationState, lease.EdgeState, lease.OriginState = "ready", "ready", "ready", "ready"
+	lease.State = "ready"
 	if err := ready(lease); err != nil {
 		return err
 	}
@@ -866,10 +756,10 @@ func (d leaseDocument) MarshalJSON() ([]byte, error) {
 		}
 		return out
 	}
-	lease := pick("owner_session_id", "owner_session_kind", "last_renewed_at", "state", "allocation_state", "edge_state", "origin_state", "endpoint_state", "permanent")
+	lease := pick("owner_session_id", "owner_session_kind", "last_renewed_at", "state", "endpoint_state")
 	lease["deadline"], lease["route_id"] = d["lease_deadline"], tunnelv1.DefaultRouteID(d["id"].(string))
 	out := pick("id", "account_id", "access_mode", "target", "created_at", "domains")
-	maps.Copy(out, map[string]any{"schema": tunnelv1.Schema, "kind": tunnelv1.Kind, "name": cmp.Or(d["name"], any("quiet-river-7")), "desired_state": "active", "generation": 1,
+	maps.Copy(out, map[string]any{"schema": tunnelv1.Schema, "kind": tunnelv1.Kind, "name": cmp.Or(d["name"], any("quiet-river-7")), "desired_state": cmp.Or(d["desired_state"], any("active")), "generation": 1,
 		"stable_endpoint": d["endpoint"], "created_by_host_id": d["owner_machine_id"], "created_by_actor_id": d["actor_id"], "expires_at": d["user_deadline"],
 		"updated_at": d["created_at"], "lease": lease, "etag": fmt.Sprintf(`"ptv1:tunnel:%s:1"`, base64.RawURLEncoding.EncodeToString([]byte(d["id"].(string))))})
 	return json.Marshal(out)
@@ -888,13 +778,12 @@ func temporaryCommandLease(id, machine, session, ownerSessionKind, scheme, addre
 		"id": id, "account_id": "acct_cli", "actor_id": "actor_cli",
 		"owner_machine_id": machine, "owner_session_id": session, "owner_session_kind": ownerSessionKind, "target": map[string]string{"scheme": scheme, "address": address},
 		"access_mode": "public", "endpoint": "https://quiet-river-7.tunnel.example.test", "endpoint_state": "ready", "lease_deadline": now.Add(time.Hour),
-		"state": state, "allocation_state": map[bool]string{true: "ready", false: "pending"}[state == "ready"], "edge_state": map[bool]string{true: "ready", false: "pending"}[state == "ready"],
-		"origin_state": map[bool]string{true: "ready", false: "unknown"}[state == "ready"], "created_at": now, "last_renewed_at": now,
+		"state": state, "created_at": now, "last_renewed_at": now,
 	}
 }
 
 func TestTeamAndPrivateAudienceFlagsAreMutuallyExclusive(t *testing.T) {
-	for _, args := range [][]string{{"preview", "3000", "--team", "--private"}, {"tunnel", "create", "demo", "--port", "3000", "--team", "--private"}} {
+	for _, args := range [][]string{{"tunnel", "3000", "--team", "--private"}, {"tunnel", "create", "demo", "--port", "3000", "--team", "--private"}} {
 		command := newRootCommand()
 		command.SetArgs(args)
 		command.SetOut(io.Discard)
@@ -969,7 +858,7 @@ func TestTemporaryDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
 				if faults[0].HTTPStatus != firstResponse.wantStatus {
 					t.Fatalf("owned HTTP fault status = %d, want %d", faults[0].HTTPStatus, firstResponse.wantStatus)
 				}
-			} else if faults[0].Operation != "preview" || faults[0].Code != "command_failed" {
+			} else if faults[0].Operation != "tunnel" || faults[0].Code != "command_failed" {
 				t.Fatalf("unowned poll fault = %+v", faults[0])
 			}
 			faultText := faults[0].Cause + faults[0].ErrorType + strings.Join(faults[0].ErrorChain, ",")
@@ -978,8 +867,8 @@ func TestTemporaryDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
 			}
 			foundRecovery := false
 			for _, event := range recorder.Recent() {
-				if event.Category == "preview" && event.Code == "recovered" {
-					foundRecovery = event.SupportReference == reference && event.Fields["operation"] == "preview"
+				if event.Category == "tunnel" && event.Code == "recovered" {
+					foundRecovery = event.SupportReference == reference && event.Fields["operation"] == "tunnel"
 				}
 			}
 			if !foundRecovery {
@@ -1026,7 +915,7 @@ func TestTemporaryReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing
 		return carrier, nil
 	}
 
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	command.SetContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps))
 	command.SetOut(io.Discard)
 	command.SetErr(&temporaryDomainFailWriter{err: progressErr})
@@ -1058,60 +947,5 @@ func TestFormatTemporaryTargetShowsTheHostHeader(t *testing.T) {
 	}
 	if got := formatTemporaryTarget(tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}); got != "http://127.0.0.1:3000" {
 		t.Fatalf("plain target = %q", got)
-	}
-}
-
-type temporaryCompletionSource []localapi.CompletionItem
-
-func (s temporaryCompletionSource) Completions(context.Context) (localapi.CompletionSnapshot, error) {
-	return localapi.CompletionSnapshot{Schema: localapi.CompletionSchemaV1, ObservedAt: time.Now().UTC(), Items: s}, nil
-}
-
-// pb preview stop <TAB> offered nothing: one server list call took ~1.7 s against a 200 ms completion deadline.
-// It reads the daemon's cached live temporary tunnels instead and never calls the server.
-func TestTemporaryStopCompletionReadsTheDaemonCache(t *testing.T) {
-	root := commandRuntimeTestRoot(t)
-	runtimeRoot := filepath.Join(root, "runtime")
-	if err := os.Mkdir(runtimeRoot, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", root)
-	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
-	t.Setenv("XDG_RUNTIME_DIR", runtimeRoot)
-	t.Setenv("TMPDIR", runtimeRoot)
-	deps := defaultTunnelDependencies()
-	deps.client = func(*cobra.Command) (*api.Client, error) { t.Fatal("completion called the server"); return nil, nil }
-	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot := localapi.Snapshot{Schema: localapi.SnapshotSchemaV1, Generation: 1, ObservedAt: time.Now().UTC(), DaemonState: "ready", DaemonVersion: "dev", Machines: []localapi.MachineStatus{}}
-	store, err := localapi.NewSnapshotStore(&snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	config, err := commandLocalAPIServerConfig(paths.SocketPath, store)
-	if err != nil {
-		t.Fatal(err)
-	}
-	config.Completions = temporaryCompletionSource{
-		{Kind: "tunnel", Value: "prv_cli_3", Description: "ready"},
-		{Kind: "tunnel", Value: "prv_other", Description: "ready"},
-		{Kind: "machine", Value: "prv_cli_machine", Description: "online"},
-	}
-	server, err := localapi.NewServer(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- server.Run(ctx) }()
-	t.Cleanup(func() { cancel(); <-done })
-	waitForCommandSocket(t, paths.SocketPath)
-
-	command := &cobra.Command{}
-	command.SetContext(context.WithValue(context.Background(), tunnelDependenciesKey{}, deps))
-	if values, _ := temporaryStopCompletion(command, nil, "prv_cli"); len(values) != 1 || values[0] != "prv_cli_3\tready" {
-		t.Fatalf("completion = %q", values)
 	}
 }

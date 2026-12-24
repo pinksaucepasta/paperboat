@@ -47,12 +47,12 @@ func TestViewerAllowFlagIsCheckedBeforeAnythingIsCreated(t *testing.T) {
 		want string
 		args []string
 	}{
-		{"allow", []string{"preview", "3000", "--allow", "*"}},
-		{"allow", []string{"preview", "3000", "--allow", "*@com"}},
+		{"allow", []string{"tunnel", "3000", "--allow", "*"}},
+		{"allow", []string{"tunnel", "3000", "--allow", "*@com"}},
 		{"allow", []string{"tunnel", "create", "demo", "--port", "3000", "--allow", "*"}},
 		{"allow", []string{"tunnel", "create", "demo", "--from", "tcp://127.0.0.1:22", "--allow", "a@x.com"}},
 		// The two flags cannot be combined; pb words every flag conflict this way.
-		{"arguments are invalid", []string{"preview", "3000", "--team", "--allow", "a@x.com"}},
+		{"arguments are invalid", []string{"tunnel", "3000", "--team", "--allow", "a@x.com"}},
 		{"arguments are invalid", []string{"tunnel", "create", "demo", "--port", "3000", "--team", "--allow", "a@x.com"}},
 	} {
 		command := newRootCommand()
@@ -252,7 +252,7 @@ func allowTemporaryRun(t *testing.T, refuse bool) (requests []string, stderr, st
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	var out, errOut lockedTemporaryWriter
 	command.SetOut(&out)
 	command.SetErr(&errOut)

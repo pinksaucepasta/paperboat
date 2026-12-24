@@ -29,7 +29,7 @@ func TestInspectorDaemonRefusalsAreCodedUserErrors(t *testing.T) {
 
 // X-43: `--body` without `--enable` is a usage error that names the fix, not "could not finish the command".
 func TestInspectBodyWithoutEnableIsAUsageError(t *testing.T) {
-	command := temporaryInspectCommand()
+	command := tunnelInspectCommand()
 	if err := command.Flags().Set("body", "true"); err != nil {
 		t.Fatal(err)
 	}

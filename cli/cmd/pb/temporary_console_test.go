@@ -80,7 +80,7 @@ func TestTemporaryConsoleTransferPreservesURLAndCleansCanceledHandoff(t *testing
 			})
 			defer apiServer.Close()
 			client := api.New(apiServer.URL, config.Credential{AccessToken: "test-token"}, apiServer.Client())
-			carrier := &backgroundOwnerLeaseCarrier{productionOwnerLeaseCarrier: productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}}
+			carrier := &productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}
 			deps := defaultTunnelDependencies()
 			deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 			deps.machineID = func() (string, error) { return "machine_cli", nil }
@@ -121,7 +121,7 @@ func TestTemporaryConsoleTransferPreservesURLAndCleansCanceledHandoff(t *testing
 				}
 				return temporaryConsoleResult{action: "background", output: lease.Endpoint}, nil
 			}
-			command := temporaryCommand()
+			command := tunnelCobraCommandV1()
 			command.SetOut(io.Discard)
 			command.SetErr(io.Discard)
 			command.SetArgs([]string{"3000"})
@@ -191,7 +191,7 @@ func TestTemporaryConsoleControlsAndErrors(t *testing.T) {
 	if cmd != nil || updated.stopped || !strings.Contains(updated.status, "Paperboat could not finish the command.") || strings.Contains(updated.View().Content, privateCause.Error()) {
 		t.Fatal("failure terminated live temporary tunnel")
 	}
-	if len(faults) != 1 || faults[0].Component != "paperboat-cli" || faults[0].Operation != "preview" || faults[0].Stage != "command" || faults[0].Code != "command_failed" {
+	if len(faults) != 1 || faults[0].Component != "paperboat-cli" || faults[0].Operation != "tunnel" || faults[0].Stage != "command" || faults[0].Code != "command_failed" {
 		t.Fatalf("consumed action failure was not observed once at its owner: %+v", faults)
 	}
 	if strings.Contains(strings.Join(faults[0].ErrorChain, " "), "private-token") {

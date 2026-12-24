@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// pb preview reports the server's answer when it is the only cause (team_limit on a full team workspace), keeps a
+// pb tunnel <port> reports the server's answer when it is the only cause (team_limit on a full team workspace), keeps a
 // sibling failure unexpected, and still never echoes an unknown server code or message.
 func TestTemporaryFailureReportsALoneServerRefusal(t *testing.T) {
 	full := &api.APIError{Status: http.StatusConflict, Code: "team_limit", Message: api.PublicMessage("team_limit")}

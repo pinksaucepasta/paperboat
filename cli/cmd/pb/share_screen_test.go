@@ -27,7 +27,7 @@ func shareOutput(t *testing.T) func([]string) (string, error) {
 	return func(args []string) (string, error) {
 		var value any
 		switch {
-		case args[0] == "preview" && slices.Contains(args, "--json"):
+		case args[0] == "tunnel" && args[1] != "create" && slices.Contains(args, "--json"):
 			value = temporaryCommandLease("tunnel_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 			access := "public"
 			for _, mode := range []string{"private", "team"} {
@@ -66,7 +66,7 @@ func TestSharingAPortTakesTheDefaultAccessAndIsCopied(t *testing.T) {
 	if err := shareTarget(script.command(t.Context()), "3000"); !errors.Is(err, selector.ErrCanceled) {
 		t.Fatal(err)
 	}
-	assertRuns(t, script.runs, "preview 3000 --background --json")
+	assertRuns(t, script.runs, "tunnel 3000 --background --json")
 	if !slices.Equal(script.copied, []string{testShareURL}) || !slices.Equal(script.titles, []string{testShareURL}) {
 		t.Fatalf("copied %q, screens %q", script.copied, script.titles)
 	}
@@ -83,12 +83,12 @@ func TestShareOptionsAreOneScreen(t *testing.T) {
 		names map[string]string
 		want  string
 	}{
-		{"defaults", []menuStep{{pick: "submit"}}, nil, "preview 3000 --background --json"},
-		{"team for half an hour", []menuStep{{cycle: []string{"access", "access", "lifetime"}, pick: "submit"}}, nil, "preview 3000 --background --ttl 30m --team --json"},
-		{"only me", []menuStep{{cycle: []string{"access"}, pick: "submit"}}, nil, "preview 3000 --background --private --json"},
-		{"anyone, chosen", []menuStep{{cycle: []string{"access", "access", "access"}, pick: "submit"}}, nil, "preview 3000 --background --public --json"},
-		{"own duration", []menuStep{{typed: "45m", pick: "for:45m"}, {pick: "submit"}}, nil, "preview 3000 --background --ttl 45m --json"},
-		{"live view", []menuStep{{cycle: []string{"lifetime", "lifetime", "lifetime", "lifetime", "lifetime"}, pick: "submit"}}, nil, "preview 3000"},
+		{"defaults", []menuStep{{pick: "submit"}}, nil, "tunnel 3000 --background --json"},
+		{"team for half an hour", []menuStep{{cycle: []string{"access", "access", "lifetime"}, pick: "submit"}}, nil, "tunnel 3000 --background --ttl 30m --team --json"},
+		{"only me", []menuStep{{cycle: []string{"access"}, pick: "submit"}}, nil, "tunnel 3000 --background --private --json"},
+		{"anyone, chosen", []menuStep{{cycle: []string{"access", "access", "access"}, pick: "submit"}}, nil, "tunnel 3000 --background --public --json"},
+		{"own duration", []menuStep{{typed: "45m", pick: "for:45m"}, {pick: "submit"}}, nil, "tunnel 3000 --background --ttl 45m --json"},
+		{"live view", []menuStep{{cycle: []string{"lifetime", "lifetime", "lifetime", "lifetime", "lifetime"}, pick: "submit"}}, nil, "tunnel 3000"},
 		{"permanent", []menuStep{{pick: "name"}, {pick: "submit"}}, map[string]string{"Name of the permanent address": "my-app"}, "tunnel create my-app --from http://127.0.0.1:3000 --json"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -141,7 +141,7 @@ func TestChangingATemporarysLifetimeReplacesItsLink(t *testing.T) {
 	if err := linkMenu(script.command(t.Context()), link); !errors.Is(err, selector.ErrCanceled) {
 		t.Fatal(err)
 	}
-	assertRuns(t, script.runs, "preview http://127.0.0.1:3000 --background --ttl 30m --private --json", "preview stop tunnel_old")
+	assertRuns(t, script.runs, "tunnel http://127.0.0.1:3000 --background --ttl 30m --private --json", "tunnel delete tunnel_old")
 	if last := script.titles[len(script.titles)-1]; last != testShareURL || !slices.Equal(script.copied, []string{testShareURL}) {
 		t.Fatalf("screen %q, copied %q", last, script.copied)
 	}

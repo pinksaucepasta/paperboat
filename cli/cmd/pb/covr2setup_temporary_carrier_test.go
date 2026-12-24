@@ -107,9 +107,6 @@ func TestCovR2SetupProductionTemporaryCarrierBuildsForMatchingRegistration(t *te
 	if !observer.NeedsOwnerSessionLease() {
 		t.Fatal("production carrier does not mark NeedsOwnerSessionLease")
 	}
-	if got := observer.LeaseLifecycleOwnership(); got != tunnellease.LeaseLifecycleObserved {
-		t.Fatalf("LeaseLifecycleOwnership=%v, want LeaseLifecycleObserved", got)
-	}
 	auth, err := observer.MachineAuthSource()
 	if err != nil || auth == nil {
 		t.Fatalf("MachineAuthSource=%v err=%v, want a wired source", auth, err)

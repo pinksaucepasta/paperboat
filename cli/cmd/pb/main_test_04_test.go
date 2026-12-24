@@ -276,7 +276,7 @@ func TestCompatibilityOnlyCommandsAreAbsent(t *testing.T) {
 	for parentName, removed := range map[string][]string{
 		"config":   {"enable", "disable"},
 		"machine":  {"capabilities"}, // the access policy is the one way to turn a service off
-		"preview":  {"create", "revoke"},
+		"tunnel":   {"revoke", "stop"},
 		"session":  {"purge"},
 		"sessions": {"purge"},
 	} {

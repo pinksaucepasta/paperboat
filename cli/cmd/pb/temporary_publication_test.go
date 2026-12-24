@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/base64"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,57 +20,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The authority delays DNS publication, while a real daemon Session renews its
-// lease and the production CLI carrier observes the canonical resource.
+// The authority delays DNS publication while the daemon keeps the lease (its deadline moves on) and the production CLI
+// carrier observes the tunnel.
 type delayedPublicationAuthority struct {
-	mu           sync.Mutex
-	lease        tunnellease.Lease
-	ownerDone    <-chan struct{}
-	host         *tunnellease.Session
-	renewals     int
-	stops        int
-	publishAfter time.Duration
-}
-
-func (a *delayedPublicationAuthority) Create(context.Context, tunnellease.LeaseRequest) (tunnellease.Lease, error) {
-	panic("host must attach to the existing resource")
-}
-func (a *delayedPublicationAuthority) Renew(_ context.Context, _ tunnellease.Lease, _ string) (tunnellease.Lease, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.renewals++
-	a.lease.Generation++
-	a.lease.ETag = fmt.Sprintf(`"ptv1:tunnel:cHJ2X3B1Ymxpc2g:%d"`, a.lease.Generation)
-	a.lease.LastRenewedAt = time.Now().UTC()
-	a.lease.LeaseDeadline = a.lease.LastRenewedAt.Add(30 * time.Second)
-	return a.lease, nil
-}
-func (a *delayedPublicationAuthority) Stop(context.Context, tunnellease.Lease, string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.stops++
-	return nil
-}
-func (a *delayedPublicationAuthority) Close(context.Context) error { return nil }
-func (a *delayedPublicationAuthority) Run(ctx context.Context, _ tunnellease.Lease, ready func(tunnellease.Lease) error) error {
-	timer := time.NewTimer(a.publishAfter)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-	}
-	a.mu.Lock()
-	a.lease.State, a.lease.EdgeState = "ready", "ready"
-	a.lease.Generation++
-	a.lease.ETag = fmt.Sprintf(`"ptv1:tunnel:cHJ2X3B1Ymxpc2g:%d"`, a.lease.Generation)
-	lease := a.lease
-	a.mu.Unlock()
-	if err := ready(lease); err != nil {
-		return err
-	}
-	<-ctx.Done()
-	return ctx.Err()
+	mu        sync.Mutex
+	lease     tunnellease.Lease
+	ownerDone <-chan struct{}
+	stops     int
 }
 
 func TestTemporaryManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) {
@@ -94,7 +49,8 @@ func TestTemporaryManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T
 	}
 	origin := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer origin.Close()
-	authority := &delayedPublicationAuthority{publishAfter: 35 * time.Second}
+	authority := &delayedPublicationAuthority{}
+	publishAt := time.Now().Add(35 * time.Second)
 	apiServer := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels" {
 			owner := requestLease(body)["owner_session_id"].(string)
@@ -104,31 +60,34 @@ func TestTemporaryManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T
 				t.Error(err)
 			}
 			now := time.Now().UTC()
-			authority.lease = tunnellease.Lease{ID: "prv_publish", AccountID: "acct_cli", ActorID: "actor_cli", OwnerMachineID: "machine_cli", OwnerSessionID: owner, OwnerSessionKind: tunnellease.OwnerSessionLocalLease, Target: tunnellease.LeaseTarget{Scheme: target["scheme"].(string), Address: target["address"].(string)}, AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", State: "connecting", AllocationState: "ready", EdgeState: "pending", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, LeaseDeadline: now.Add(30 * time.Second), UserDeadline: &deadline, Generation: 1, ETag: `"ptv1:tunnel:cHJ2X3B1Ymxpc2g:1"`}
+			authority.lease = tunnellease.Lease{ID: "prv_publish", AccountID: "acct_cli", ActorID: "actor_cli", OwnerMachineID: "machine_cli", OwnerSessionID: owner, OwnerSessionKind: tunnellease.OwnerSessionLocalLease, Target: tunnellease.LeaseTarget{Scheme: target["scheme"].(string), Address: target["address"].(string)}, AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", State: "connecting", CreatedAt: now, LastRenewedAt: now, LeaseDeadline: now.Add(30 * time.Second), UserDeadline: &deadline, Generation: 1, ETag: `"ptv1:tunnel:cHJ2X3B1Ymxpc2g:1"`}
 			ownerDone, err := registry.OwnerSessionDoneForTarget("acct_cli", "machine_cli", owner, tunnellease.OwnerSessionLocalLease, authority.lease.Target)
 			if err != nil {
 				t.Error(err)
 			}
 			authority.ownerDone = ownerDone
-			lease := authority.lease
-			host, err := tunnellease.StartExisting(t.Context(), tunnellease.SessionConfig{LeaseClient: authority, Carrier: authority, OwnerMachineID: lease.OwnerMachineID, OwnerSessionID: owner, OwnerSessionKind: lease.OwnerSessionKind, Target: lease.Target, AccessMode: lease.AccessMode, OwnerDone: ownerDone, DisableParentWatch: true}, lease)
-			if err != nil {
-				t.Error(err)
-			}
-			authority.mu.Lock()
-			authority.host = host
-			authority.mu.Unlock()
-			return tunnellease.LeaseToAPI(lease), lease.ETag, http.StatusOK
+			return tunnellease.LeaseToAPI(authority.lease), authority.lease.ETag, http.StatusOK
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/v1/tunnels/prv_publish" {
 			authority.mu.Lock()
 			defer authority.mu.Unlock()
+			authority.lease.LastRenewedAt = time.Now().UTC()
+			authority.lease.LeaseDeadline = authority.lease.LastRenewedAt.Add(30 * time.Second)
+			if time.Now().After(publishAt) {
+				authority.lease.State = "ready"
+			}
 			return tunnellease.LeaseToAPI(authority.lease), authority.lease.ETag, http.StatusOK
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/machines/machine_cli/events/wait" {
 			// A ready lease's observer long-polls its machine's topics (ff03f92a4); no topic moves here.
 			<-r.Context().Done()
 			return nil, "", http.StatusServiceUnavailable
+		}
+		if r.Method == http.MethodDelete {
+			authority.mu.Lock()
+			authority.stops++
+			authority.mu.Unlock()
+			return nil, "", http.StatusNoContent
 		}
 		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		return nil, "", http.StatusNotFound
@@ -137,14 +96,6 @@ func TestTemporaryManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T
 	apiServer = httptest.NewTLSServer(plainServer.Config.Handler)
 	plainServer.Close()
 	defer apiServer.Close()
-	defer func() {
-		authority.mu.Lock()
-		host := authority.host
-		authority.mu.Unlock()
-		if host != nil {
-			_ = host.Stop(context.Background())
-		}
-	}()
 	auth := publicationMachineSource(t, apiServer.URL)
 	carrier, err := tunnellease.NewLeaseObserverCarrier(tunnellease.LeaseObserverCarrierConfig{MachineAuth: auth})
 	if err != nil {
@@ -158,20 +109,20 @@ func TestTemporaryManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T
 		return carrier, nil
 	}
 	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{origin.URL, "--background", "--ttl", "5m", "--json"})
 	started := time.Now()
 	err = command.ExecuteContext(context.WithValue(t.Context(), tunnelDependenciesKey{}, deps))
 	authority.mu.Lock()
-	renewals, stops, lease := authority.renewals, authority.stops, authority.lease
+	stops, lease := authority.stops, authority.lease
 	authority.mu.Unlock()
 	if err != nil {
-		t.Fatalf("legitimate pending publication stopped at %s: %v (renewals=%d stops=%d local_releases=%d)", time.Since(started), err, renewals, stops, ownerHandler.count(http.MethodDelete))
+		t.Fatalf("legitimate pending publication stopped at %s: %v (stops=%d local_releases=%d)", time.Since(started), err, stops, ownerHandler.count(http.MethodDelete))
 	}
-	if renewals < 3 || stops != 0 || ownerHandler.count(http.MethodDelete) != 0 || lease.State != "ready" {
-		t.Fatalf("publication lost ownership: renewals=%d stops=%d local_releases=%d state=%s", renewals, stops, ownerHandler.count(http.MethodDelete), lease.State)
+	if stops != 0 || ownerHandler.count(http.MethodDelete) != 0 || lease.State != "ready" {
+		t.Fatalf("publication lost ownership: stops=%d local_releases=%d state=%s", stops, ownerHandler.count(http.MethodDelete), lease.State)
 	}
 	select {
 	case <-authority.ownerDone:

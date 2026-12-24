@@ -76,7 +76,7 @@ func TestTemporaryCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	var output lockedTemporaryWriter
 	command.SetOut(&output)
 	var errorOutput lockedTemporaryWriter
@@ -315,7 +315,7 @@ func TestTemporaryDomainJSONOutputFailureStopsSession(t *testing.T) {
 	}
 	sentinel := errors.New("domain output failed")
 	output := &temporaryDomainFailWriter{err: sentinel}
-	command := temporaryCommand()
+	command := tunnelCobraCommandV1()
 	command.SetOut(output)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000", "--domain", "app.example.com", "--json"})

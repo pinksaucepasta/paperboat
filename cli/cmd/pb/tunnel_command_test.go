@@ -83,7 +83,7 @@ func TestTunnelCommandSurfaceIsExplicitAndSecretSafe(t *testing.T) {
 			t.Fatalf("missing %v", path)
 		}
 	}
-	wantRoot := []string{"access", "address", "create", "delete", "doctor", "domain", "extend", "inspect", "ip-rules", "key", "list", "logs", "pause", "policy", "rename", "replay", "resume", "route", "show", "status"}
+	wantRoot := []string{"access", "address", "create", "delete", "doctor", "domain", "extend", "inspect", "ip-rules", "key", "list", "logs", "make-permanent", "pause", "policy", "rename", "replay", "resume", "route", "show", "status"}
 	var gotRoot []string
 	for _, child := range root.Commands() {
 		if !child.Hidden {

@@ -182,7 +182,7 @@ func TestShellCompletionIsBoundedSilentAndResourceSpecific(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := newRootCommand()
-	for _, path := range [][]string{{"ping"}, {"wait"}, {"preview", "stop"}, {"session", "attach"}, {"session", "delete"}} {
+	for _, path := range [][]string{{"ping"}, {"wait"}, {"tunnel", "delete"}, {"session", "attach"}, {"session", "delete"}} {
 		command, _, err := root.Find(path)
 		if err != nil || command.ValidArgsFunction == nil {
 			t.Fatalf("completion hook missing for %v: %v", path, err)
