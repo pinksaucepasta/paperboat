@@ -13875,7 +13875,7 @@ export interface components {
                 access_session_id: string;
                 stream_id: string;
                 /** @enum {string} */
-                consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_http" | "private_tcp" | "private_udp" | "inspector" | "config_compare" | "recording";
+                consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "config_compare" | "recording";
                 /** @enum {string} */
                 mode: "direct" | "relay" | "edge";
                 node_id: string;
@@ -15941,7 +15941,7 @@ export interface components {
                 target: string;
             };
             /** @enum {string} */
-            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "unknown";
             path: {
                 /** @enum {string} */
                 mode: "direct" | "relay" | "edge" | "server";
@@ -33978,7 +33978,7 @@ export interface operations {
                 workspace?: string;
                 machine_id?: string;
                 src_account_id?: string;
-                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "unknown";
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;
@@ -34015,7 +34015,7 @@ export interface operations {
                 workspace?: string;
                 machine_id?: string;
                 src_account_id?: string;
-                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "unknown";
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;

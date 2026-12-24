@@ -30,7 +30,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativesession"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/offlineaudit"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
-	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
@@ -55,7 +54,6 @@ type productionNativePeerConfig struct {
 	privateDial                              func(context.Context, nativeprivate.Binding) (net.Conn, error)
 	privateUDP                               server.NativePrivateUDPOpen
 	inspector                                http.Handler
-	inspectorStore                           *inspector.Store
 	usage                                    *bandwidth.Recorder
 	// offlineAudit records sessions started or refused without Paperboat (F21-11); nil refuses them.
 	offlineAudit *offlineaudit.Queue
@@ -365,13 +363,6 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 		appsConfig.Authorize = s.config.dispatch.Authorize
 		appsConfig.ServeAuthorizedTransfer = s.serveStream
 		appsConfig.ServeTransfer = nil
-		appsConfig.ServeHTTP3 = func(serveCtx context.Context, session *native.Session, authorize func(context.Context, streamauth.Header) (string, error)) error {
-			return server.ServeNativePrivateHTTP3WithBindingDial(serveCtx, session, authorize, s.config.dispatch.Current, s.config.dispatch.OpenPrivate, nil)
-		}
-	} else if s.config.privateCurrent != nil && s.config.privateDial != nil {
-		appsConfig.ServeHTTP3 = func(serveCtx context.Context, session *native.Session, authorize func(context.Context, streamauth.Header) (string, error)) error {
-			return server.ServeNativePrivateHTTP3WithBindingDial(serveCtx, session, authorize, s.config.privateCurrent, s.config.privateDial, s.config.inspectorStore)
-		}
 	}
 	apps, err := nativesession.New(appsConfig)
 	if err != nil {

@@ -52,7 +52,6 @@ const kindLabels: Record<string, string> = {
   exec: "Commands",
   ssh: "SSH",
   file: "Files",
-  private_http: "Private access",
   private_tcp: "Private access",
   private_udp: "Private access",
   inspector: "Request inspector",

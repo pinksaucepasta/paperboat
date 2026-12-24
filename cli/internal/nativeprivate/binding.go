@@ -1,5 +1,5 @@
 // Package nativeprivate owns the v1 authorization binding carried by native
-// private temporary tunnel, tunnel, machine-service and LAN streams. It intentionally contains no edge or
+// private machine-service and LAN streams. It intentionally contains no edge or
 // connector identity: those belong to the browser/public trust boundary.
 package nativeprivate
 
@@ -15,8 +15,7 @@ import (
 )
 
 const (
-	SchemaV1             = "paperboat.native-private-target/v1"
-	HTTP3ConnectProtocol = "paperboat-private-http"
+	SchemaV1 = "paperboat.native-private-target/v1"
 )
 
 var ErrInvalid = errors.New("invalid native private target binding")
@@ -69,7 +68,7 @@ func (b Binding) ValidateShape() error {
 	if b.Schema != SchemaV1 || !id(b.ResourceID) || !id(b.RouteID) || !id(b.OwnerEndpointID) || b.ResourceGeneration == 0 || b.RouteGeneration == 0 || b.TargetGeneration == 0 || b.ExpiresAt.IsZero() {
 		return ErrInvalid
 	}
-	if !Fenced(b.ResourceKind) || b.Protocol != "http" && b.Protocol != "tcp" && b.Protocol != "udp" {
+	if !Fenced(b.ResourceKind) || b.Protocol != "tcp" && b.Protocol != "udp" {
 		return ErrInvalid
 	}
 	// Only the LAN kinds leave the machine; every other kind targets its loopback.
@@ -77,14 +76,13 @@ func (b Binding) ValidateShape() error {
 	if LAN(b.ResourceKind) {
 		target = lanTarget(b.TargetAddress)
 	}
-	wantScheme := map[string]map[string]bool{"http": {"http": true, "https": true, "h2c": true}, "tcp": {"tcp": true}, "udp": {"udp": true}}
-	if !wantScheme[b.Protocol][b.TargetScheme] || !target {
+	if b.TargetScheme != b.Protocol || !target {
 		return ErrInvalid
 	}
 
 	if Fenced(b.ResourceKind) {
 		_, port, _ := net.SplitHostPort(b.TargetAddress)
-		if b.ResourceID != b.OwnerEndpointID || b.Protocol == "http" || b.RouteID != b.Protocol+":"+port || !id(b.UserID) || !id(b.CLIClientSessionID) || !id(b.AccessSessionID) || b.InstallationGeneration < 1 || !id(b.BootID) || b.PolicyGeneration < 1 || b.AnnouncementGeneration < 1 {
+		if b.ResourceID != b.OwnerEndpointID || b.RouteID != b.Protocol+":"+port || !id(b.UserID) || !id(b.CLIClientSessionID) || !id(b.AccessSessionID) || b.InstallationGeneration < 1 || !id(b.BootID) || b.PolicyGeneration < 1 || b.AnnouncementGeneration < 1 {
 			return ErrInvalid
 		}
 	} else if b.UserID != "" || b.CLIClientSessionID != "" || b.AccessSessionID != "" || b.InstallationGeneration != 0 || b.BootID != "" || b.PolicyGeneration != 0 || b.AnnouncementGeneration != 0 {
