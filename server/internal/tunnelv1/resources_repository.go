@@ -92,16 +92,6 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if tunnel.DesiredState == DesiredDeleted {
 			return ErrTerminalState
 		}
-		if err := nameRouteTx(ctx, tx, tunnel, input.Protocol, &input); err != nil {
-			return err
-		}
-		candidate := routeCandidate(input)
-		if err := rejectManagedHTTPForSelfhostOnly(ctx, tx, input.AccountID, candidate.Protocol, candidate.MatchType, input.RouteID); err != nil {
-			return err
-		}
-		if err := validateEffectiveRouteCandidate(tunnel, candidate); err != nil {
-			return err
-		}
 		op, replayed, err := beginResourceOperation(ctx, q, resourceOperationInput{
 			ID: input.OperationID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey,
 			RequestHash: input.RequestHash, OperationType: "route.create", ResourceKind: "route",
@@ -124,6 +114,16 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 				return openRules(tx, &result.Route)
 			}
 			return nil
+		}
+		if err := nameRouteTx(ctx, tx, tunnel, input.Protocol, &input); err != nil {
+			return err
+		}
+		candidate := routeCandidate(input)
+		if err := rejectManagedHTTPForSelfhostOnly(ctx, tx, input.AccountID, candidate.Protocol, candidate.MatchType, input.RouteID); err != nil {
+			return err
+		}
+		if err := validateEffectiveRouteCandidate(tunnel, candidate); err != nil {
+			return err
 		}
 		conflict, err := q.HasConflictingTunnelRouteV1(ctx, dbsqlc.HasConflictingTunnelRouteV1Params{
 			TunnelID: input.TunnelID, ExcludeID: input.RouteID, MatchType: candidate.MatchType,

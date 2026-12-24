@@ -115,6 +115,16 @@ func TestScopedTunnelDomainBootstrapOnPostgres(t *testing.T) {
 	if len(rows) != 1 || rows[0].ScopedDomainHostname != hostname || rows[0].ScopedDomainMatchType != "exact" || rows[0].DomainBindings != "[]" {
 		t.Fatalf("pre-TLS bootstrap = %+v", rows)
 	}
+	// Every path at the hostname is served by the workspace's own server, not only the route the hostname is bound to.
+	for name, eligible := range map[string]bool{hostname: true, "other-" + hostname: false} {
+		path := "rte_path_" + f.suffix
+		exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,path_prefix,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES($1,$2,'path','http','exact',$3,'/api','http','127.0.0.1:3001',$4,$4)`, path, f.tunnelID, name, f.accountID)
+		var got bool
+		if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,$3)`, f.nodeID, f.accountID, path).Scan(&got); err != nil || got != eligible {
+			t.Errorf("a path at %s on the workspace's own server = %v, %v, want %v", name, got, err, eligible)
+		}
+		exec(`DELETE FROM paperboat.tunnel_routes WHERE id=$1`, path)
+	}
 	view := tunnelEdgeRouteJSON(rows[0])
 	if view["match_hostname"] != hostname || view["match_type"] != "exact" || view["public_host"] != hostname || view["wildcard_suffix"] != nil {
 		t.Fatalf("custom bootstrap projection = %#v", view)

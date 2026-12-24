@@ -54,6 +54,15 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	return f, tunnel, assignments, repo
 }
 
+// controlSession makes the machine a live one: it has a current control session, and its environment is its own workspace.
+// The edge gets the public authority of no other machine's routes.
+func (f *agentFixture) controlSession(t *testing.T) {
+	t.Helper()
+	f.exec(t, `UPDATE control_environments SET workspace_id=$2 WHERE id=$1`, f.env, f.machine)
+	f.exec(t, `INSERT INTO machine_control_renewals(operation_id,machine_id,installation_generation,credential_jti,issued_at,expires_at,session_generation) VALUES($1,$2,1,$1,now()-interval '1 minute',now()+interval '1 hour',1)`, "renew_"+f.prefix, f.machine)
+	f.exec(t, `INSERT INTO machine_control_sessions(machine_id,installation_generation,session_generation,operation_id,credential_jti,issued_at,expires_at) SELECT machine_id,installation_generation,session_generation,operation_id,credential_jti,issued_at,expires_at FROM machine_control_renewals WHERE operation_id=$1`, "renew_"+f.prefix)
+}
+
 // Pausing and resuming an engine tunnel reaches the engine in the request's own transaction: the
 // pause operation does not wait for the agent's next attachment check (pb tunnel pause --wait).
 func TestTunnelPauseAndResumeReachTheEngineAtOnceOnPostgres(t *testing.T) {

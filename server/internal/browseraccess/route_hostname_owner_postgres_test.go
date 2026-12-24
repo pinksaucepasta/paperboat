@@ -1,8 +1,11 @@
 package browseraccess
 
 import (
+	"context"
 	"errors"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // Sign-in answers at exactly the names the edges publish (ingressprojection): both addresses during an address change, never
@@ -35,7 +38,17 @@ func TestSignInMatchesOnlyPublishedNamesPostgres(t *testing.T) {
 	opens("a name only the route claims", foreign, false)
 	f.exec(`UPDATE paperboat.tunnel_routes SET match_type='managed',match_hostname=$2 WHERE id=$1`, route, host)
 
-	_, custom := f.hostname(id, "ownname")
+	ownRoute, custom := f.hostname(id, "ownname")
+	f.exec(`UPDATE paperboat.tunnel_routes SET priority=1 WHERE id=$1`, ownRoute)
+	if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		found, err := resolveResource(ctx, tx, host, "tunnel", id, "", f.now)
+		if err == nil && found.route != route {
+			t.Errorf("the tunnel's address resolves to route %s, want %s: the other one is only at its own hostname", found.route, route)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	f.exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only',ARRAY['installation_names']::text[])`, f.owner)
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1`, f.owner)

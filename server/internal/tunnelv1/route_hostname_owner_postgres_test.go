@@ -75,6 +75,17 @@ func TestRouteCannotTakeAnotherTunnelsNameOnPostgres(t *testing.T) {
 			t.Errorf("create %s = %v", name, err)
 		}
 	}
+	// A create that is sent again answers with its route, whatever happened to the domain since.
+	lapse := func(state string) {
+		if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.workspace_domains SET ownership_state=$2 WHERE hostname=$1`, myDomain, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lapse("failed")
+	if again, err := f.repository.CreateResourceRoute(ctx, route("mine", "exact", "app."+myDomain)); err != nil || !again.Replayed {
+		t.Errorf("a repeated create = replayed %v, %v", again.Replayed, err)
+	}
+	lapse("verified")
 	moving := "moving-" + dns + ".tunnels.example.test"
 	if _, err := patch("early", "managed", moving); !errors.Is(err, ErrForeignHostname) {
 		t.Errorf("a name nobody holds = %v, want %v", err, ErrForeignHostname)
