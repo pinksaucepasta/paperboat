@@ -110,31 +110,38 @@ func (s *Service) ListAccessKeys(ctx context.Context, actor, kind, id string) ([
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id,name,created_at,last_used_at,created_by FROM access_keys WHERE resource_kind=$1 AND resource_id=$2 ORDER BY created_at,id`, kind, id)
-		if err != nil {
-			return err
-		}
-		if keys, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (AccessKey, error) {
-			var k AccessKey
-			return k, row.Scan(&k.ID, &k.Name, &k.CreatedAt, &k.LastUsedAt, &k.creator)
-		}); err != nil {
-			return err
-		}
-		for i := range keys {
-			if keys[i].creator == actor {
-				continue
-			}
-			switch _, err := applyKeyCreator(ctx, tx, link, keys[i].creator, true, false); err {
-			case nil:
-			case ErrNotAuthorized:
-				keys[i].Stopped = true
-			default:
-				return err
-			}
-		}
-		return nil
+		keys, err = linkKeys(ctx, tx, link, actor)
+		return err
 	})
 	return slices.Clip(append([]AccessKey{}, keys...)), err
+}
+
+// linkKeys reads the link's keys, oldest first, and which of them stopped.
+func linkKeys(ctx context.Context, tx *db.Tx, link authority, actor string) ([]AccessKey, error) {
+	rows, err := tx.Query(ctx, `SELECT id,name,created_at,last_used_at,created_by FROM access_keys WHERE resource_kind=$1 AND resource_id=$2 ORDER BY created_at,id`, link.kind, link.id)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AccessKey, error) {
+		var k AccessKey
+		return k, row.Scan(&k.ID, &k.Name, &k.CreatedAt, &k.LastUsedAt, &k.creator)
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range keys {
+		if keys[i].creator == actor {
+			continue
+		}
+		switch _, err := applyKeyCreator(ctx, tx, link, keys[i].creator, true, false); err {
+		case nil:
+		case ErrNotAuthorized:
+			keys[i].Stopped = true
+		default:
+			return nil, err
+		}
+	}
+	return keys, nil
 }
 
 // CreateAccessKey makes a key for the link. The caller has refused agents and API tokens.
@@ -154,21 +161,35 @@ func (s *Service) CreateAccessKey(ctx context.Context, actor, kind, id, name str
 	now := s.now()
 	hash := digest(token)
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := keyedLink(ctx, tx, actor, kind, id, now, false); err != nil {
+		link, err := keyedLink(ctx, tx, actor, kind, id, now, false)
+		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('access_keys:'||$1))`, id); err != nil {
 			return err
 		}
-		var count int
-		var taken bool
-		if err := tx.QueryRow(ctx, `SELECT count(*),coalesce(bool_or(name=$3),false) FROM access_keys WHERE resource_kind=$1 AND resource_id=$2`, kind, id, name).Scan(&count, &taken); err != nil {
+		keys, err := linkKeys(ctx, tx, link, actor)
+		if err != nil {
 			return err
 		}
-		switch {
-		case taken:
-			return ErrAccessKeyName
-		case count >= limits.Teams().AccessKeysPerTunnel:
+		// A stopped key in the way of the new one is deleted, not just passed over: it works again when its creator
+		// gets the right back, and the link would then have more keys than the limit.
+		count, limit := len(keys), limits.Teams().AccessKeysPerTunnel
+		for _, k := range keys {
+			switch {
+			case k.Stopped && (k.Name == name || count >= limit):
+				if _, err := tx.Exec(ctx, `DELETE FROM access_keys WHERE id=$1`, k.ID); err != nil {
+					return err
+				}
+				if err := s.auditAccessKey(ctx, tx, "access_key.deleted", actor, kind, id, k.ID, k.Name); err != nil {
+					return err
+				}
+				count--
+			case k.Name == name:
+				return ErrAccessKeyName
+			}
+		}
+		if count >= limit {
 			return ErrAccessKeyLimit
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO access_keys(id,token_hash,resource_kind,resource_id,name,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, key, hash[:], kind, id, name, actor, now); err != nil {
