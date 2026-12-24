@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"math/big"
 	"testing"
 	"time"
@@ -106,6 +107,68 @@ func TestRouteWorkerStartsWithoutACertificateThatIsOnItsWay(t *testing.T) {
 	}
 	if _, err := registry.Match(assignment.PublicHost, "/"); err != nil {
 		t.Fatalf("the route does not serve with its certificate: %v", err)
+	}
+}
+
+type heldPort struct{ err error }
+
+func (p *heldPort) PrepareTCPRoutes(context.Context, []route.RouteRule) error { return p.err }
+
+// The only tunnel of an edge waits for its certificate, or for a port another program holds: the edge starts and stays ready.
+// The server gives a node that is not ready no certificate, so the tunnel would wait for ever. It serves once it can.
+func TestAnEdgeIsReadyWhileItsOnlyTunnelWaits(t *testing.T) {
+	public, thumb := durableWorkerIdentity(t)
+	web := durableWorkerAssignment(public, thumb, "route_wait", "assignment_wait", route.TunnelHTTPSWSS)
+	web.MatchType = route.MatchManagedExact
+	web.PublicHost, web.MatchHostname = "test.tunnels.example.test", "test.tunnels.example.test"
+	port := durableWorkerAssignment(public, thumb, "route_wait", "assignment_wait", route.TunnelTCP)
+	port.Protocol, port.OriginScheme, port.PathPrefix, port.MatchType = "tcp", "tcp", "", route.MatchManagedExact
+	port.PublicTCPListenerID, port.PublicTCPPort = "listener_wait", 10000
+	for name, assignment := range map[string]control.RouteAssignment{"certificate": web, "port": port} {
+		t.Run(name, func(t *testing.T) {
+			durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			state := node.New("edge_1")
+			state.MarkReady()
+			binder := &heldPort{err: errors.New("address already in use")}
+			source := &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{assignment}, Complete: true, Canonical: true}}
+			observer := &appendRouteObserver{}
+			worker := &RouteWorker{
+				Registry: route.NewRegistry(""), Observer: observer, State: state, Certificates: &workerCertificateSource{},
+				Ready: func(context.Context, []route.RouteRule) error { return nil }, Carrier: &workerCarrierProbe{}, PublicTCP: binder, Source: source,
+				NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", DurableAdmissions: durable, Pulse: make(chan time.Time), DrainTimeout: time.Second,
+			}
+			pass := func(ready bool) error {
+				t.Helper()
+				err := worker.reconcile(t.Context())
+				worker.recordReconcile(t.Context(), err)
+				if state.Snapshot().Ready != ready {
+					t.Fatalf("ready = %t, want %t: %v", !ready, ready, err)
+				}
+				return err
+			}
+			if err := worker.Start(t.Context()); err != nil {
+				t.Fatalf("the edge does not start: %v", err)
+			}
+			defer func() { _ = worker.Shutdown(context.Background()) }()
+			if err := pass(true); err == nil || len(observer.observations) != 0 {
+				t.Fatalf("a tunnel that waits: %v, reported %v; want its reason and no report", err, observer.observations)
+			}
+			source.err = errors.New("another failure")
+			_ = pass(false)
+			source.err = nil
+			_ = pass(true)
+			binder.err, worker.Certificates = nil, nil
+			if err := pass(true); err != nil || len(observer.observations) == 0 {
+				t.Fatalf("the tunnel can be served: %v, reported %v", err, observer.observations)
+			}
+		})
+	}
+	both := errors.Join(routesWaiting{errors.New("port")}, control.ErrControlUnavailable)
+	if !transientControlUnavailable(both) || transientControlUnavailable(errors.Join(both, errors.New("another"))) {
+		t.Error("only a waiting tunnel and an unavailable control server are no fault of the node")
 	}
 }
 

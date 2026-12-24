@@ -28,7 +28,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
-	"github.com/pinksaucepasta/paperboat/edge/internal/tlscert"
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -551,10 +550,11 @@ func (w *RouteWorker) Start(ctx context.Context) error {
 	w.mu.Unlock()
 
 	err := w.reconcile(workerCtx)
-	if err != nil && (transientControlUnavailable(err) || errors.Is(err, tlscert.ErrCertificateMissing) || errors.Is(err, tlscert.ErrCertificateExpired)) && workerCtx.Err() == nil {
+	if err != nil && transientControlUnavailable(err) && workerCtx.Err() == nil {
 		// A transient control outage is a valid degraded startup. The worker
-		// remains alive and retries on its configured pulse/ticker. So is a route whose certificate is still on its way: a
-		// replacement edge takes no certificate steps before it has taken over (CertificateDistributionWorker.Pause).
+		// remains alive and retries on its configured pulse/ticker. So are tunnels that
+		// wait (routesWaiting), such as for a certificate: a replacement edge takes no certificate steps before it has
+		// taken over (CertificateDistributionWorker.Pause).
 	} else if err != nil {
 		// Invalid local state and canceled startup are terminal. Publish the
 		// result before releasing a concurrent Shutdown waiter, then close the
@@ -697,8 +697,11 @@ func (w *RouteWorker) recordReconcile(ctx context.Context, err error) {
 	// so doing that would turn a short outage into a permanent startup loop.
 	// Non-transient failures still make the node unavailable until a successful
 	// reconcile proves the local state safe again.
-	if err == nil || !transientControlUnavailable(err) {
-		w.State.SetControlAvailable(err == nil)
+	// Tunnels that wait are no fault of the node either, even when nothing else is served: the server gives no certificate
+	// to a node that is not ready, so one that waits for its certificate would wait for ever.
+	_, waiting := err.(routesWaiting) // joined with another failure, that one decides
+	if err == nil || waiting || !transientControlUnavailable(err) {
+		w.State.SetControlAvailable(err == nil || waiting)
 	}
 	// Publish the diagnostic only after the readiness projection has been
 	// updated. Callers use LastError as the completion fence for a reconcile;
@@ -748,7 +751,7 @@ func transientControlUnavailable(err error) bool {
 		if current == nil {
 			return false
 		}
-		if current == control.ErrControlUnavailable {
+		if _, waiting := current.(routesWaiting); waiting || current == control.ErrControlUnavailable {
 			continue
 		}
 		value := reflect.ValueOf(current)
@@ -1583,8 +1586,17 @@ func probeFailure(failures []error) error {
 			failed = append(failed, failure)
 		}
 	}
-	return errors.Join(failed...)
+	if len(failed) == 0 {
+		return nil
+	}
+	return routesWaiting{errors.Join(failed...)}
 }
+
+// routesWaiting is why none of the tunnels here can be served yet: a certificate not here, a port another program holds.
+// It is logged and reported as a failed reconcile, but the edge starts and stays ready for every other tunnel.
+type routesWaiting struct{ error }
+
+func (e routesWaiting) Unwrap() error { return e.error }
 
 func isCanonicalAssignment(assignment control.RouteAssignment) bool {
 	return assignment.Canonical || assignment.AssignmentID != "" || assignment.Kind == string(route.TunnelHTTPSWSS) || assignment.Kind == string(route.TunnelTCP) || assignment.Kind == string(route.TunnelUDP) || assignment.Kind == string(route.TunnelTLS) || assignment.Kind == string(route.TunnelPrivateTCP) || assignment.ConfigContentHash != ""
