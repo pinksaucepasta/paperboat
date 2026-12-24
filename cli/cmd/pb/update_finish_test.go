@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -63,5 +64,37 @@ func TestUpdatePrintsItsStepBeforeTheServiceAnswers(t *testing.T) {
 		if seen != want || progress.String() != want {
 			t.Fatalf("json=%v: before the answer %q, in all %q, want %q", json_, seen, progress.String(), want)
 		}
+	}
+}
+
+// The restart and the minute of watching are two steps, and leaving the second one succeeds: the check is the
+// service's own.
+func TestUpdateStopsWaitingDuringTheCheckWhenThePersonLeaves(t *testing.T) {
+	original := adminCall
+	t.Cleanup(func() { adminCall = original })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var out, progress bytes.Buffer
+	adminCall = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		if request.Op == adminapi.OpStatus {
+			return adminapi.Response{OK: true, Result: json.RawMessage(`{"version":"2","host_ready":true}`)}, nil
+		}
+		if strings.Contains(progress.String(), "Everything works again.") {
+			cancel()
+		}
+		return adminapi.Response{OK: true, Result: json.RawMessage(`{"version":"2","pending":{"from":"1","to":"2"}}`)}, nil
+	}
+	command := &cobra.Command{}
+	command.Flags().Bool("json", false, "")
+	command.SetContext(ctx)
+	command.SetOut(&out)
+	command.SetErr(&progress)
+
+	err := finishUpdate(command, adminapi.OpUpdateNow, adminapi.Response{Result: json.RawMessage(`{"result":"restarting","from":"1","to":"2","at":"2026-12-24T09:59:00Z"}`)})
+
+	want := "Updating Paperboat from 1 to 2... Connections come back in a few seconds. Terminals keep running.\n" +
+		"Everything works again. Checking the new version for a minute... You can close this. If it fails, Paperboat goes back to 1 by itself.\n"
+	if err != nil || progress.String() != want || !strings.Contains(out.String(), "its check goes on") {
+		t.Fatalf("err=%v progress=%q out=%q", err, progress.String(), out.String())
 	}
 }
