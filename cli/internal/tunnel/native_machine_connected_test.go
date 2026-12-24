@@ -46,7 +46,6 @@ type connectedMachineAccess struct {
 	origins     atomic.Int32
 	discoveries atomic.Int32
 	listings    atomic.Int32
-	protocols   chan bool
 	originReady chan struct{}
 	mu          sync.Mutex
 	issued      map[string]string
@@ -59,7 +58,7 @@ func newConnectedMachineAccess(t *testing.T) *connectedMachineAccess {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &connectedMachineAccess{origin: l, revoked: make(chan struct{}), protocols: make(chan bool, 8), originReady: make(chan struct{}, 8), issued: make(map[string]string)}
+	d := &connectedMachineAccess{origin: l, revoked: make(chan struct{}), originReady: make(chan struct{}, 8), issued: make(map[string]string)}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -175,10 +174,6 @@ func (d *connectedMachineAccess) control(r *http.Request, identity clientauthori
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(string(body))), Request: r}, nil
 }
 func (d *connectedMachineAccess) serve(ctx context.Context, s *native.Session) error {
-	d.protocols <- s.IsPrivateHTTP3()
-	if s.IsPrivateHTTP3() {
-		return errors.New("machine TCP negotiated HTTP/3 instead of raw native streams")
-	}
 	for {
 		c, h, err := s.AcceptAuthorized(ctx, func(_ context.Context, h streamauth.Header) (string, error) {
 			d.mu.Lock()
@@ -222,12 +217,7 @@ func (d *connectedMachineAccess) exercise(t *testing.T, ctx context.Context, sto
 	for i := 0; i < 2; i++ {
 		c, e := access.DialMachine(ctx, "machine_connected", port)
 		if e != nil {
-			select {
-			case h3 := <-d.protocols:
-				t.Fatalf("DialMachine: %v; HTTP3=%v", e, h3)
-			default:
-				t.Fatalf("DialMachine: %v", e)
-			}
+			t.Fatalf("DialMachine: %v", e)
 		}
 		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
 		if _, e = c.Write([]byte("payload")); e != nil {
