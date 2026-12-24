@@ -131,13 +131,13 @@ try {
   // A subnet: its hosts, one that was not found yet, and ssh to any of them.
   await button(row("office"), "office").click()
   log(await seen(button(panel, "Copy 127.100.128.64")), "a subnet lists its hosts with their addresses")
-  log(await seen(panel.getByText("ssh user@<ip>.homelab.boats.example.test")), "and says how ssh reaches any host")
+  log(await seen(panel.getByText("ssh user@<ip>.homelab.ssh.example.test")), "and says how ssh reaches any host")
   await panel.getByPlaceholder("Search, or type an IP to add it").fill("192.168.2.9")
   log(await seen(panel.getByText("No devices match")), "an IP outside the range is not offered")
   await panel.getByPlaceholder("Search, or type an IP to add it").fill("192.168.1.90")
   await button(panel, "Add device").click()
   log(await seen(button(panel, "Copy 127.100.128.90")), "a host in the range gets an address and opens")
-  log(await seen(panel.getByText("ssh user@192.168.1.90.homelab.boats.example.test")), "with its own ssh name")
+  log(await seen(panel.getByText("ssh user@192.168.1.90.homelab.ssh.example.test")), "with its own ssh name")
   await closePanel()
 
   // The machine's tab: the same dialog without the machine; a scan, a device from it, its port check.
