@@ -146,6 +146,18 @@ try {
     for (const width of [360, 1440]) {
       await p.setViewportSize({ width, height: 1000 })
       expect(await p.locator("[data-mfa-enroll] button span").evaluate((el) => el.scrollWidth <= el.clientWidth), `the authenticator's key is cut at ${width}`)
+      await p.getByLabel("6-digit code").fill("12345")
+      const boxes = await p.locator("[data-slot=input-otp-slot]").evaluateAll((slots) =>
+        slots.map((slot) => {
+          const box = slot.getBoundingClientRect()
+          const text = document.createRange()
+          text.selectNodeContents(slot)
+          const digit = (slot.querySelector(".animate-caret-blink") ?? text).getBoundingClientRect() // the empty one holds the caret
+          const first = slots[0].getBoundingClientRect()
+          return { same: Math.abs(box.top - first.top) + Math.abs(box.width - first.width), square: Math.abs(box.width - box.height), across: Math.abs(digit.left + digit.right - box.left - box.right) / 2, down: Math.abs(digit.top + digit.bottom - box.top - box.bottom) / 2 }
+        }),
+      )
+      expect(boxes.length === 6 && boxes.every((b) => b.same < 0.1 && b.square < 0.1 && b.across <= 1 && b.down <= 1), `the code's boxes at ${width}: ${JSON.stringify(boxes)}`)
     }
     await p.getByLabel("6-digit code").fill("123456")
     await p.locator("[data-recovery-codes]").waitFor()
