@@ -299,7 +299,7 @@ func adminStaysTx(ctx context.Context, tx *db.Tx, without string) error {
 }
 
 func forgetProviderTx(ctx context.Context, tx *db.Tx, id string) error {
-	for _, query := range []string{`DELETE FROM user_identities WHERE provider='oidc:'||$1`, `DELETE FROM pending_sign_ins WHERE provider_id=$1`, `DELETE FROM sign_in_provider_trips WHERE provider_id=$1`} {
+	for _, query := range []string{`DELETE FROM user_identities WHERE provider='oidc:'||$1`, `DELETE FROM sign_in_provider_trips WHERE provider_id=$1`} {
 		if _, err := tx.Exec(ctx, query, id); err != nil {
 			return err
 		}
