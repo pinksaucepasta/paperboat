@@ -182,6 +182,14 @@ func runAdminLink(args []string, stdout, stderr io.Writer) error {
 		if len(args) != 0 {
 			return errors.New("this server's admins are not accounts of its own; admin link takes no option here")
 		}
+		used, err := setupTokenUsed()
+		if err != nil {
+			return err
+		}
+		if used {
+			_, err = fmt.Fprintln(stdout, "There is an admin already, so the setup token no longer works. Sign in to the admin panel with that account.")
+			return err
+		}
 		if _, err := fmt.Fprintln(stdout, "The first admin signs in to the admin panel with this setup token:"); err != nil {
 			return err
 		}
@@ -231,6 +239,21 @@ func runAdminLink(args []string, stdout, stderr io.Writer) error {
 	}
 	_, err = fmt.Fprintf(stdout, "%s\nIt works once, for one hour, from any address. Give it to nobody else.\n", link)
 	return err
+}
+
+// setupTokenUsed reports whether the first operator is there: their setup uses the token up for good.
+func setupTokenUsed() (used bool, err error) {
+	cfg, err := loadConfig("")
+	if err != nil {
+		return false, err
+	}
+	store, err := db.Open(cfg.Database)
+	if err != nil {
+		return false, err
+	}
+	defer store.Close()
+	err = store.Pool().QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM paperboat.operator_bootstrap)`).Scan(&used)
+	return used, err
 }
 
 // runAdminOperatorSetupToken prints what the first operator enters on the admin panel's sign-in page.

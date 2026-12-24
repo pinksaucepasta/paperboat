@@ -51,7 +51,8 @@ func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 	named(server.id)
 
 	early := line("operator_1", "console")
-	joined, err := other.join(ctx, machines, line("operator_1", "console"))
+	used := line("operator_1", "console")
+	joined, err := other.join(ctx, machines, used)
 	if err != nil || joined.ClientAddressKey != "the-key" || !slices.Equal(joined.Parts, []string{"console"}) {
 		t.Fatalf("%+v %v", joined, err)
 	}
@@ -96,6 +97,16 @@ func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 	named(server.id)
 	if err := other.pages(ctx, machines, PagesRequest{Serve: []string{"console"}}); err != nil { // the server's machine still runs it
 		t.Fatal(err)
+	}
+	// Its line again does not bring back a page it has given away.
+	if _, err := other.join(ctx, machines, line("operator_1", "watcher")); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.pages(ctx, machines, PagesRequest{Leave: []string{"console"}}); err != nil {
+		t.Fatal(err)
+	}
+	if joined, err = other.join(ctx, machines, used); err != nil || !slices.Equal(joined.Parts, []string{"watcher"}) || joined.ClientAddressKey != "" {
+		t.Fatalf("the used line gave %+v %v", joined, err)
 	}
 	if err := machines.Remove(ctx, "operator_1", other.id); err != nil {
 		t.Fatal(err)

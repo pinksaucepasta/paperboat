@@ -260,6 +260,9 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		}
 		code, err := m.code(ctx, tx, in.Code)
 		again := code.user == id
+		if err == nil && again { // the same line again gives back only what the machine still has: a page may have moved away since
+			code.parts, err = stillRuns(ctx, tx, id, code.parts)
+		}
 		whole := code.operator == "" && slices.Contains(code.parts, string(installation.Server)) // set up as one, or restored
 		standby := pagesOf(code.parts)
 		if whole {
@@ -313,6 +316,15 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		return Joined{}, err
 	}
 	return out, nil
+}
+
+// stillRuns are those of parts that machine id has.
+func stillRuns(ctx context.Context, tx *sql.Tx, id string, parts []string) (still []string, err error) {
+	var data []byte
+	if err = tx.QueryRowContext(ctx, `SELECT to_json(ARRAY(SELECT p FROM unnest(parts) p WHERE p=ANY($2::text[]) ORDER BY 1)) FROM paperboat.installation_machines WHERE machine_id=$1`, id, parts).Scan(&data); err == nil {
+		err = json.Unmarshal(data, &still)
+	}
+	return still, err
 }
 
 // sameAddress refuses another address for machine id once its node is claimed: the node is reached at the one it was claimed at.
