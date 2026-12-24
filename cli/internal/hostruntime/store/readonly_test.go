@@ -165,7 +165,7 @@ func TestBoundedSessionMetadataLeavesOutTheOldestClosed(t *testing.T) {
 	}
 	add("old", "closed", 1)
 	add("new", "closed", 3)
-	add("mid", "closed", 2)
+	add("mid", "exited", 2)
 	add("run", "running", 0)
 	read := func(maximum, maximumBytes int) (ids []string) {
 		records, err := state.BoundedSessionMetadata(ctx, maximum, maximumBytes)

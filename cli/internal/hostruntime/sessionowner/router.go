@@ -41,13 +41,13 @@ type routedSession struct {
 	state      session.State
 }
 
-// liveSessions counts sessions that can still hold a process. Closed records
+// liveSessions counts sessions that can still hold a process. The others
 // are retained only for display; retired generations cannot always delete
 // them, so they must not consume the live-session limit.
 func liveSessions(sessions map[string]routedSession) int {
 	live := 0
 	for _, routed := range sessions {
-		if routed.state != session.Closed && routed.state != session.Deleted {
+		if routed.state.HoldsProcess() {
 			live++
 		}
 	}
@@ -290,8 +290,8 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		if out.V0 == nil {
 			return routerImage{}, ownerUnavailable("owner list missing")
 		}
-		// An owner holds far fewer open sessions than this; closed records are only for display and count towards nothing.
-		if open := slices.DeleteFunc(slices.Clone(out.V0), closedSnapshot); len(open) > session.MaxListedRecords {
+		// An owner runs far fewer sessions than this; the others are only for display and count towards nothing.
+		if live := slices.DeleteFunc(slices.Clone(out.V0), over); len(live) > session.MaxListedRecords {
 			return routerImage{}, session.ErrResourceLimit
 		}
 		own := make(map[string]bool, len(out.V0))
@@ -306,7 +306,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 			// Two owners holding one session, or one name, is that session's trouble: it must not refuse every new
 			// terminal of the machine. The copy with a process stands; of two alike, the active owner's.
 			if other, exists := image.byID[snapshot.ID]; exists {
-				live, otherLive := holdsProcess(snapshot.State), holdsProcess(other.state)
+				live, otherLive := snapshot.State.HoldsProcess(), other.state.HoldsProcess()
 				if otherLive && !live || live == otherLive && generation != active {
 					continue
 				}
@@ -336,10 +336,6 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 // ownerUnavailable is session.ErrOwnerUnavailable with the check that refused, for the local diagnostics.
 func ownerUnavailable(reason string) error {
 	return fmt.Errorf("%w: %s", session.ErrOwnerUnavailable, reason)
-}
-
-func holdsProcess(state session.State) bool {
-	return state != session.Closed && state != session.Exited && state != session.Deleted
 }
 
 // Bound the whole health/inventory exchange, like derphttp.Client.connect's
@@ -785,12 +781,12 @@ func sortedOwnerKeys(owners map[string]Owner) []string {
 	return keys
 }
 
-func closedSnapshot(snapshot session.Snapshot) bool { return snapshot.State == session.Closed }
+func over(snapshot session.Snapshot) bool { return !snapshot.State.HoldsProcess() }
 
-// nameExists reports whether a terminal goes by name; a closed one no longer does.
+// nameExists reports whether a terminal goes by name; one that is over no longer does.
 func nameExists(snapshots []session.Snapshot, name string) bool {
 	for _, snapshot := range snapshots {
-		if snapshot.Name == name && !closedSnapshot(snapshot) {
+		if snapshot.Name == name && !over(snapshot) {
 			return true
 		}
 	}

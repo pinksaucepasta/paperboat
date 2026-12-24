@@ -61,8 +61,8 @@ func OpenReadOnly(ctx context.Context, root string) (_ *Store, resultErr error) 
 	return s, nil
 }
 
-// BoundedSessionMetadata reads the records that fit both bounds, in one read transaction. The oldest closed sessions are
-// left out first; only sessions that are not closed can be too many.
+// BoundedSessionMetadata reads the records that fit both bounds, in one read transaction. The oldest sessions that are
+// over (closed or exited) are left out first; only the others can be too many.
 func (s *Store) BoundedSessionMetadata(ctx context.Context, maximum, maximumBytes int) (_ []Session, resultErr error) {
 	defer protectStoreError(&resultErr)
 	if maximum < 1 || maximumBytes < 1 {
@@ -78,9 +78,9 @@ func (s *Store) BoundedSessionMetadata(ctx context.Context, maximum, maximumByte
 		}
 	}()
 	const bounded = ` FROM (SELECT *,ROW_NUMBER() OVER newest AS position,SUM(length(CAST(id AS BLOB))+length(CAST(name AS BLOB))+length(CAST(cwd AS BLOB))+COALESCE(length(CAST(exit_signal AS BLOB)),0)) OVER newest AS bytes
- FROM sessions WINDOW newest AS (ORDER BY state='closed',COALESCE(exited_at,updated_at) DESC,id ROWS UNBOUNDED PRECEDING))`
+ FROM sessions WINDOW newest AS (ORDER BY state IN ('closed','exited'),COALESCE(exited_at,updated_at) DESC,id ROWS UNBOUNDED PRECEDING))`
 	var tooLarge bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+bounded+` WHERE state<>'closed' AND (position>? OR bytes>?))`, maximum, maximumBytes).Scan(&tooLarge); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+bounded+` WHERE state NOT IN ('closed','exited') AND (position>? OR bytes>?))`, maximum, maximumBytes).Scan(&tooLarge); err != nil {
 		return nil, err
 	}
 	if tooLarge {

@@ -88,7 +88,7 @@ func heldIDs(ctx context.Context, root string) []string {
 	}
 	var ids []string
 	for _, record := range records {
-		if holdsProcess(session.State(record.State)) {
+		if session.State(record.State).HoldsProcess() {
 			ids = append(ids, record.ID)
 		}
 	}

@@ -69,8 +69,11 @@ func (m *Manager) List() []Snapshot {
 // (usermachines maxTerminalStateObservations).
 const MaxListedRecords = 1024
 
-// WithoutOldestClosed is a list that fits. Closed terminals stay for 30 days and count towards nothing: the oldest of
-// them are left out, not deleted.
+// HoldsProcess is false for a terminal that is over: closed, or its shell ended by itself, which people see as closed
+// too. Both stay for 30 days or longer and count towards nothing.
+func (s State) HoldsProcess() bool { return s != Closed && s != Exited && s != Deleted }
+
+// WithoutOldestClosed is a list that fits: the oldest terminals that are over are left out, not deleted.
 func WithoutOldestClosed(snapshots []Snapshot) []Snapshot {
 	excess := len(snapshots) - MaxListedRecords
 	if excess <= 0 {
@@ -78,7 +81,7 @@ func WithoutOldestClosed(snapshots []Snapshot) []Snapshot {
 	}
 	var closed []Snapshot
 	for _, snapshot := range snapshots {
-		if snapshot.State == Closed {
+		if !snapshot.State.HoldsProcess() {
 			closed = append(closed, snapshot)
 		}
 	}

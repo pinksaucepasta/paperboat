@@ -285,20 +285,18 @@ func (m *Manager) launch(ctx context.Context, command pty.Command) (PTYProcess, 
 	return process, classifySessionFailure("command", err)
 }
 
-// liveSessionsLocked counts the sessions that can still hold a process. Closed records are
-// retained only for display and must not consume the live-session limit, matching the server
-// (terminal_session_limit_reached) and the session-owner router.
+// liveSessionsLocked counts the sessions that can still hold a process, like the session-owner router.
 func (m *Manager) liveSessionsLocked() int {
 	live := len(m.creating)
 	for _, current := range m.sessions {
-		if state, _ := current.lifecycle.Snapshot(); state != Closed && state != Deleted {
+		if state, _ := current.lifecycle.Snapshot(); state.HoldsProcess() {
 			live++
 		}
 	}
 	return live
 }
 
-// nameTakenLocked reports whether another terminal than id goes by name. A closed one no longer does.
+// nameTakenLocked reports whether another terminal than id goes by name. One that is over no longer does.
 func (m *Manager) nameTakenLocked(name, id string) bool {
 	holder, exists := m.names[name]
 	if !exists || holder == id {
@@ -309,7 +307,7 @@ func (m *Manager) nameTakenLocked(name, id string) bool {
 		return true
 	}
 	state, _ := current.lifecycle.Snapshot()
-	return state != Closed
+	return state.HoldsProcess()
 }
 
 // reserveCreate keeps in-flight launches in the name, ID and capacity checks
