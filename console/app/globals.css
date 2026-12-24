@@ -3,126 +3,56 @@
 @source "../";
 
 /*
- * The sea on the overview (components/paperboat-card.tsx): a quiet sky by the viewer's hour, sun and birds or moon and stars,
- * two smooth waves and the boat crossing slowly. Only transform and opacity move, so nothing jitters.
+ * The sea on the overview (components/paperboat-card.tsx): the sky's colours and the sun or moon follow the viewer's
+ * clock (lib/sky.ts), two smooth waves and the boat crossing slowly. Only transform and opacity move.
  */
 .sky {
   container-type: size;
-  background: var(--sky);
+  background: linear-gradient(var(--t), var(--b));
 }
-.sky[data-sky="dawn"] {
-  --sky: linear-gradient(#59659f, #d6a08f);
-  --wave-a: #ffffff24;
-  --wave-d: #4c5a98;
-}
-.sky[data-sky="day"] {
-  --sky: linear-gradient(#3b78d8, #7fb0ea);
-  --wave-a: #ffffff2e;
-  --wave-d: #3a72cf;
-}
-.sky[data-sky="dusk"] {
-  --sky: linear-gradient(#3a3a72, #b06f7c);
-  --wave-a: #ffffff1f;
-  --wave-d: #453f78;
-}
-.sky[data-sky="night"] {
-  --sky: linear-gradient(#141b33, #26345e);
-  --wave-a: #ffffff12;
-  --wave-d: #1b2747;
-}
-/* High by day, lower at dawn and dusk. */
-.sky-sun {
+.sky-body {
   position: absolute;
-  right: 34px;
-  top: 20px;
-  width: 30px;
-  height: 30px;
+  left: 0;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  margin: -16px;
+}
+.sky-sun {
   border-radius: 50%;
-  background: #fff3c4;
-  box-shadow: 0 0 28px 8px #fff3c466;
-}
-.sky[data-sky="dawn"] .sky-sun,
-.sky[data-sky="dusk"] .sky-sun {
-  right: 48px;
-  top: 58px;
-  width: 36px;
-  height: 36px;
-  background: #ffe0b0;
-  box-shadow: 0 0 36px 12px #ffd9a266;
-}
-.sky[data-sky="dusk"] .sky-sun {
-  top: 62px;
-  background: #ffb98a;
-  box-shadow: 0 0 36px 12px #ff9f6e59;
+  background: radial-gradient(circle, var(--s1) 55%, var(--s2));
+  box-shadow:
+    0 0 14px 2px color-mix(in srgb, var(--s2) 60%, transparent),
+    0 0 46px 14px color-mix(in srgb, var(--s2) 38%, transparent);
 }
 .sky-moon {
-  position: absolute;
-  right: 30px;
-  top: 18px;
-  width: 28px;
-  height: 28px;
-  fill: #f3eed9;
-  filter: drop-shadow(0 0 10px #f3eed955);
+  filter: drop-shadow(0 0 9px #e9e4cf59);
 }
 .sky-star {
   position: absolute;
   border-radius: 50%;
   background: white;
-  animation: sky-twinkle 6s ease-in-out infinite alternate;
+  animation: sky-twinkle ease-in-out infinite alternate;
 }
 @keyframes sky-twinkle {
   from {
-    opacity: 0.25;
+    opacity: var(--lo);
   }
   to {
-    opacity: 0.85;
-  }
-}
-/* Three birds come in right of the words, climb out on the right and stay away about 20 s. */
-.sky-flock {
-  position: absolute;
-  left: 0;
-  top: 64px;
-  width: 100%;
-  height: 32px;
-  color: #ffffffd0;
-  animation: sky-fly 50s linear -11s infinite;
-  will-change: transform;
-}
-@keyframes sky-fly {
-  0% {
-    transform: translate3d(58cqw, 2px, 0);
-    opacity: 0;
-  }
-  8% {
-    opacity: 1;
-  }
-  60% {
-    transform: translate3d(104cqw, -26px, 0);
-    opacity: 1;
-  }
-  to {
-    transform: translate3d(104cqw, -26px, 0);
-    opacity: 0;
+    opacity: var(--hi);
   }
 }
 .sky-bird {
   position: absolute;
-  animation: sky-flap 1.6s ease-in-out infinite alternate;
+  left: 0;
+  top: 0;
+  color: white;
+  will-change: transform;
 }
-@keyframes sky-flap {
-  from {
-    transform: scaleY(1);
-  }
-  to {
-    transform: scaleY(0.6);
-  }
-}
-/* A narrower card has words where the birds would fly. */
-@container (width < 250px) {
-  .sky-flock {
-    display: none;
-  }
+.sky-bird svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
 }
 /* Each wave is wider than the card by one tile and slides back by exactly one, so the loop has no seam. */
 .sky-wave {
@@ -135,7 +65,8 @@
 .sky-wave-a {
   --tile: -180px;
   bottom: -10px;
-  background: var(--wave-a);
+  background: white;
+  opacity: var(--wa);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='40'%3E%3Cpath d='M0 7C32.4 7 57.6 0 90 0S147.6 7 180 7V40H0Z'/%3E%3C/svg%3E") repeat-x;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='40'%3E%3Cpath d='M0 7C32.4 7 57.6 0 90 0S147.6 7 180 7V40H0Z'/%3E%3C/svg%3E") repeat-x;
   animation: sky-wave 16s linear infinite;
@@ -143,7 +74,7 @@
 .sky-wave-d {
   --tile: -130px;
   bottom: -19px;
-  background: var(--wave-d);
+  background: var(--d);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='40'%3E%3Cpath d='M0 6C23.4 6 41.6 0 65 0S106.6 6 130 6V40H0Z'/%3E%3C/svg%3E") repeat-x;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='40'%3E%3Cpath d='M0 6C23.4 6 41.6 0 65 0S106.6 6 130 6V40H0Z'/%3E%3C/svg%3E") repeat-x;
   animation: sky-wave 11s linear infinite;
@@ -160,7 +91,7 @@
   bottom: 15px;
   width: 100%;
   height: 24px;
-  animation: sky-sail 45s linear -30s infinite;
+  animation: sky-sail 45s linear -28s infinite;
   will-change: transform;
 }
 .sky-sail > :last-child {
@@ -175,15 +106,10 @@
 @media (prefers-reduced-motion: reduce) {
   .sky-wave,
   .sky-sail,
-  .sky-star,
-  .sky-flock,
-  .sky-bird {
+  .sky-star {
     animation: none;
   }
-  .sky-flock {
-    transform: translateX(70cqw);
-  }
   .sky-sail {
-    transform: translateX(70cqw);
+    transform: translateX(66cqw);
   }
 }
