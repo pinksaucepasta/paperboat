@@ -109,6 +109,7 @@ done
 command -v nft >/dev/null || sudo apt-get install -y -q nftables >/dev/null
 docker build -q -t "$image:1" "$work/$v1" >/dev/null
 docker build -q -t "$registry/server-ee:1" "$work/hosted" >/dev/null
+trusting "$registry/server-ee:1" "$registry/server-ee:1"
 docker build -q -t "$image:2" --label second=image "$work/$v1" >/dev/null # another image, so another digest
 docker build -q -t "$image:$v3" "$work/$v3" >/dev/null
 printf 'FROM %s\nRUN mv /usr/local/bin/paperboat-server /usr/local/bin/real && printf "#!/bin/sh\\n[ \\$1 = serve ] && { echo this version does not start; exit 1; }\\nexec /usr/local/bin/real \\"\\$@\\"\\n" >/usr/local/bin/paperboat-server && chmod 755 /usr/local/bin/paperboat-server\n' "$image:$v3" |
