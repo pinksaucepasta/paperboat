@@ -9,6 +9,7 @@ import '../../state/composer_model.dart';
 import '../../state/errors.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
+import '../../widgets/sheets.dart';
 
 /// The box for a long prompt, over the terminal above the keyboard: text as in any text field, pictures and files,
 /// and Send. The files go to the machine first; then the text with their paths is pasted in one piece.
@@ -233,8 +234,8 @@ class _TerminalComposerState extends State<TerminalComposer> {
   }
 
   Future<void> _sendMenu(BuildContext context) async {
-    final enter = await showModalBottomSheet<bool>(
-      context: context,
+    final enter = await showSheet<bool>(
+      context,
       builder: (context) => SafeArea(
         child: ListTile(
           title: const Text('Paste without Enter'),

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -57,8 +56,7 @@ class ComposerDraft {
   Transfer? seen;
   final thumbnails = <String, Future<Uint8List?>>{};
 
-  bool get uploading =>
-      transferId != null && paths == null && error == null;
+  bool get uploading => transferId != null && paths == null && error == null;
   bool get empty => text.trim().isEmpty && files.isEmpty;
 }
 
@@ -147,7 +145,11 @@ class ComposerModel extends ChangeNotifier {
 
   /// Uploads the files unless that is done; the draft is ready once [ComposerDraft.paths] is set. A failed upload is
   /// resumed, not started over.
-  Future<void> upload(String key, Machine machine, {required bool enter}) async {
+  Future<void> upload(
+    String key,
+    Machine machine, {
+    required bool enter,
+  }) async {
     final d = draft(key);
     d.wantsEnter = enter;
     if (d.files.isEmpty) d.paths = const [];
