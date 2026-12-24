@@ -1,10 +1,13 @@
 "use client"
 
+import { UserIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { grantMachine, machineCapabilities, moveMachine, teamQuery, type Team } from "@/lib/teams"
 import { NativeSelect } from "@/components/native-select"
 import { ConfirmAction } from "@/components/list-toolbar"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
+import { RowMenus } from "@/components/row-menus"
 import { Section } from "@/components/section"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -68,33 +71,52 @@ export function MachineAccess({
         body: "A machine in the team is not usable by members until you grant it. Grant the whole team, or one member, only what they need.",
       }}
     >
-      <ul className="flex flex-col divide-y divide-divider border-b border-divider">
-        {machines.map((m) => {
-          const labels = grantedLabels(grantFor(team, m.machine_id, everyone))
-          const members = (team.machine_grants ?? []).filter(
-            (g) => g.machine_id === m.machine_id && g.audience === "selected_member" && g.active,
-          ).length
-          return (
-            <li key={m.machine_id} className="flex min-h-12 flex-wrap items-center gap-3 py-2 text-sm">
-              <span className="min-w-0 flex-1 basis-40">
-                <span className="block truncate font-medium">{m.alias}</span>
-                <span className="block truncate text-muted-foreground">
-                  {labels.length ? `Team: ${labels.length} ${labels.length === 1 ? "permission" : "permissions"}` : "No access for the team"}
-                  {members > 0 && ` · ${members} ${members === 1 ? "member" : "members"} with their own access`}
-                </span>
-              </span>
-              <Button variant="outline" onClick={() => setEditing(m.machine_id)}>
-                Manage access
-              </Button>
-              {admin && m.owner_team_id === team.team_id && (
-                <Button variant="outline" onClick={() => setMoving(m.machine_id)}>
-                  Move to Personal
-                </Button>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+      <ListTable data-machine-access>
+        <colgroup>
+          <col className="w-1/2" />
+          <col />
+          <col className="w-12" />
+        </colgroup>
+        <ListHead>
+          <th>Machine</th>
+          <th>Who has access</th>
+          <th aria-label="Actions" />
+        </ListHead>
+        <tbody className="divide-y divide-divider border-b border-divider">
+          {machines.map((m) => {
+            const whole = grantedLabels(grantFor(team, m.machine_id, everyone)).length > 0
+            const people = (team.machine_grants ?? []).filter(
+              (g) => g.machine_id === m.machine_id && g.audience === "selected_member" && g.active,
+            ).length
+            const who = [whole && "Team", people > 0 && `${people} ${people === 1 ? "person" : "people"}`].filter(Boolean).join(", ")
+            const row = (actions: React.ReactNode) => (
+              <ListRow key={m.machine_id}>
+                <td>
+                  <button
+                    type="button"
+                    aria-label={`Manage access to ${m.alias}`}
+                    onClick={() => setEditing(m.machine_id)}
+                    className="block w-full truncate text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                  >
+                    {m.alias}
+                  </button>
+                </td>
+                <td className="truncate text-muted-foreground">{who || "No access"}</td>
+                <td className="text-right">{actions}</td>
+              </ListRow>
+            )
+            if (!admin || m.owner_wholeid !== team.wholeid) return row(null)
+            return (
+              <RowMenus
+                key={m.machine_id}
+                label={`Actions for ${m.alias}`}
+                entries={[{ kind: "item", label: "Move to Personal", icon: UserIcon, onSelect: () => setMoving(m.machine_id) }]}
+                row={row}
+              />
+            )
+          })}
+        </tbody>
+      </ListTable>
       {moving && (
         <ConfirmAction
           open
@@ -106,7 +128,7 @@ export function MachineAccess({
           mutation={{
             mutationFn: () => moveMachine(team, moving, "transfer_to_personal"),
             onSuccess: async () => {
-              await queryClient.invalidateQueries({ queryKey: teamQuery(team.team_id).queryKey })
+              await queryClient.invalidateQueries({ queryKey: teamQuery(team.wholeid).queryKey })
               await queryClient.invalidateQueries({ queryKey: ["machines"] })
             },
           }}
@@ -160,7 +182,7 @@ export function AccessForm({
       return grantMachine(team, machineId, audience, kept, chosen.length > 0)
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: teamQuery(team.team_id).queryKey })
+      await queryClient.invalidateQueries({ queryKey: teamQuery(team.wholeid).queryKey })
       await queryClient.invalidateQueries({ queryKey: ["machines"] })
       onDone()
     },

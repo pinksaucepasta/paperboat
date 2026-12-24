@@ -27,12 +27,14 @@ export function ServerTable({
     <ListTable>
       <colgroup>
         <col className="w-[42%] sm:w-[28%]" />
+        <col className="hidden w-[16%] xl:table-column" />
         <col className="hidden w-[20%] sm:table-column" />
         <col />
         <col className="hidden w-[16%] lg:table-column" />
       </colgroup>
       <ListHead>
         <th>Node</th>
+        <th className="hidden xl:table-cell">ID</th>
         <th className="hidden sm:table-cell">Runs</th>
         <th>Status</th>
         <th className="hidden lg:table-cell">Last seen</th>
@@ -57,12 +59,12 @@ export function ServerTable({
                   <button
                     type="button"
                     onClick={() => onOpen?.(server)}
-                    className="flex w-full min-w-0 flex-col text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                    className="block w-full min-w-0 text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
                   >
-                    <span className="w-full truncate font-medium">{server.name}</span>
-                    <span className="w-full truncate font-mono text-xs text-muted-foreground">{server.id}</span>
+                    <span className="block w-full truncate font-medium">{server.name}</span>
                   </button>
                 </td>
+                <td className="hidden truncate font-mono text-code text-muted-foreground xl:table-cell">{server.id}</td>
                 <td className="hidden truncate text-muted-foreground sm:table-cell">{runsLabel(server)}</td>
                 <td>
                   <span className="flex items-center gap-2 text-muted-foreground">

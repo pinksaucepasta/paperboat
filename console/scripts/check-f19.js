@@ -53,7 +53,7 @@
     // Members: the owner's role menu offers the four roles with their descriptions.
     const members = (await get(`teams/${teamId}/members?limit=200`)).data?.items
     const target = members?.find((m) => m.active && m.role !== "owner")
-    const page = await open("/team", () => /Your role/.test(text()))
+    const page = await open("/team", () => /\d+ members?\b/.test(text()))
     pass("team page opens", Boolean(page))
     if (target) {
       const trigger = await until(() =>

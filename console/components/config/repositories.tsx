@@ -68,17 +68,13 @@ export function ConfigRepositories() {
             key={repository.id}
             className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm"
           >
-            <div className="flex min-w-0 flex-col">
-              <span className="truncate font-medium" title={repository.display_name || repository.external_ref}>
+            <div className="flex min-w-0 flex-1 items-center gap-4">
+              <span className="min-w-0 truncate font-medium sm:flex-1" title={repository.display_name || repository.external_ref}>
                 {repository.display_name || repository.external_ref}
               </span>
-              {repository.provider === "github" ? (
-                <span className="truncate text-xs text-muted-foreground">GitHub</span>
-              ) : (
-                <span className="truncate font-mono text-xs text-muted-foreground">
-                  {repository.display_name ? repository.external_ref : "Git"}
-                </span>
-              )}
+              <span className="min-w-0 flex-1 truncate text-muted-foreground max-sm:hidden">
+                {repository.provider === "github" ? "GitHub" : repository.display_name ? repository.external_ref : "Git"}
+              </span>
             </div>
             <div className="flex shrink-0 items-center gap-4">
               <span className="hidden text-muted-foreground sm:inline">{usedBy(repository.machine_count ?? 0)}</span>

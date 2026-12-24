@@ -46,7 +46,7 @@ const pages = [
   ["config-add-repository", "/config", inDialog("Connect")],
   ["account", "/account"],
   ["account-password", "/account", async (p) => { await p.locator("#sign-in").locator("..").getByRole("button", { name: "Change" }).click(); await p.getByRole("dialog").waitFor() }],
-  ["account-new-codes", "/account", inDialog("Make new ones")],
+  ["account-new-codes", "/account", inDialog("New codes")],
   ["overview", "/", (p) => p.locator("[data-paperboat-card]").waitFor()],
   ["usage", "/usage"],
   ["team", "/team", undefined, false, "acme"],

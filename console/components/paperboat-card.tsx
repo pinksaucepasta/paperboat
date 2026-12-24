@@ -15,6 +15,9 @@ const serverVersionQuery = queryOptions({
 
 const between = (a: number, b: number) => a + Math.random() * (b - a)
 
+/** Where the words end on a card with room beside them: the sun, the moon and the birds stay right of it. */
+const wordsEnd = 214
+
 const wings =
   '<svg viewBox="0 0 24 12"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 7Q7 1 1 4"/><path d="M12 7Q17 1 23 4"/></g></svg>'
 
@@ -22,8 +25,8 @@ const wings =
 function fly(layer: HTMLDivElement) {
   const width = layer.clientWidth
   const hour = hourOf()
-  // By day, and only on a card wide enough to keep them right of the words.
-  if (hour <= 5.5 || hour >= 18.8 || width < 250) return
+  // By day, and only on a card with room right of the words.
+  if (hour <= 5.5 || hour >= 18.8 || width < wordsEnd + 30) return
   const right = Math.random() < 0.5
   const count = Math.random() < 0.3 ? 1 : Math.round(between(2, 6))
   const from = between(26, 74)
@@ -44,7 +47,7 @@ function fly(layer: HTMLDivElement) {
       const p = k / 9
       const x = right ? -30 + (width + 60) * p : width + 30 - (width + 60) * p
       // Seen only past the words.
-      const past = clamp((x - width * 0.56) / (width * 0.1))
+      const past = clamp((x - wordsEnd) / 24)
       return { transform: `translate3d(${x + dx}px,${from + dy + climb * p + between(-3, 3)}px,0)`, opacity: 0.85 * past, easing: "linear" }
     })
     bird.animate(path, { duration: duration * between(0.97, 1.05), fill: "both" }).finished.then(
@@ -145,9 +148,10 @@ function Sea({ at, version }: { at: Date; version: string | undefined }) {
   const birds = useFlights()
   const sky = skyAt(hourOf(at))
   const colours = { "--t": sky.top, "--b": sky.bottom, "--d": sky.front, "--wa": sky.back } as React.CSSProperties
-  const place = (body: { x: number; y: number }) => `translate3d(${body.x}cqw,${body.y}px,0)`
+  // Across the part right of the words; a narrower card draws neither sun nor moon.
+  const place = (body: { t: number; y: number }) => `translate3d(calc(${wordsEnd + 18}px + (100cqw - ${wordsEnd + 38}px) * ${body.t}),${body.y}px,0)`
   return (
-    <div className="sky relative min-h-37.5 min-w-0 overflow-hidden rounded-xl p-4 text-white" style={colours} data-paperboat-card>
+    <div className="sky relative min-h-37.5 min-w-0 overflow-hidden rounded-xl text-white" style={colours} data-paperboat-card>
       <div aria-hidden>
         <div className="absolute inset-0" style={{ opacity: sky.stars }}>
           {stars.map((star, i) => (
@@ -155,23 +159,27 @@ function Sea({ at, version }: { at: Date; version: string | undefined }) {
           ))}
         </div>
         <div
-          className="sky-body sky-sun"
+          className="sky-body sky-sun @max-[260px]:hidden"
+          data-sky-sun
           style={{ transform: place(sky.sun), visibility: sky.sun.up ? "visible" : "hidden", "--s1": sky.sun.core, "--s2": sky.sun.rim } as React.CSSProperties}
         />
-        <svg className="sky-body sky-moon" viewBox="0 0 32 32" style={{ transform: place(sky.moon), opacity: sky.moon.opacity }}>
+        <svg className="sky-body sky-moon @max-[260px]:hidden" viewBox="0 0 32 32" style={{ transform: place(sky.moon), opacity: sky.moon.opacity }} data-sky-moon>
           <Moon phase={moonPhase(at)} />
         </svg>
         <div ref={birds} className="pointer-events-none absolute inset-0" />
       </div>
-      <p className="relative text-xl leading-6 font-semibold tracking-tight">
-        Thank you for
-        <br />
-        choosing Paperboat
-      </p>
-      <p className="relative mt-1.5 h-4.5 truncate text-xs opacity-75">{version && `Version ${version}`}</p>
+      <div className="relative p-3 @min-[260px]:p-4" data-sky-words>
+        {/* Two lines at any width: the type shrinks with a narrow card instead of wrapping onto the boat. */}
+        <p className="text-[length:min(1.25rem,calc((100cqw-1.5rem)/9.8))] leading-tight font-semibold tracking-tight whitespace-nowrap">
+          Thank you for
+          <br />
+          choosing Paperboat
+        </p>
+        <p className="mt-1.5 h-4.5 truncate text-xs opacity-75">{version && `Version ${version}`}</p>
+      </div>
       <div aria-hidden>
         <div className="sky-wave sky-wave-a" />
-        <div className="sky-sail">
+        <div className="sky-sail" data-sky-sail>
           <Logo className="absolute top-0 left-0 h-6 w-10" />
           <Logo className="absolute top-0 left-0 h-6 w-10" />
         </div>

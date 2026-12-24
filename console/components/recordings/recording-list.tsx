@@ -143,7 +143,8 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
           <colgroup>
             <col />
             {!scope && <col className="hidden w-[20%] md:table-column xl:w-[15%]" />}
-            <col className="hidden w-[18%] xl:table-column" />
+            <col className="hidden w-[14%] xl:table-column" />
+            <col className="hidden w-32 xl:table-column" />
             <col className="hidden w-36 sm:table-column" />
             <col className="hidden w-24 md:table-column" />
             <col className="hidden w-24 xl:table-column" />
@@ -153,6 +154,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               <th>Recording</th>
               {!scope && <th className="hidden md:table-cell">Machine</th>}
               {!personal && <th className="hidden xl:table-cell">Person</th>}
+              <th className="hidden xl:table-cell">Result</th>
               <th className="hidden sm:table-cell">Started</th>
               <th className="hidden md:table-cell">Duration</th>
               <th className="hidden text-right xl:table-cell">Size</th>
@@ -163,9 +165,10 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               <TableRowsSkeleton
                 rows={8}
                 columns={[
-                  { bar: "w-40", second: "w-24" },
+                  { bar: "w-40" },
                   !scope && { className: "hidden md:table-cell", bar: "w-24" },
                   !personal && { className: "hidden xl:table-cell", bar: "w-32" },
+                  { className: "hidden xl:table-cell", bar: "w-20" },
                   { className: "hidden sm:table-cell", bar: "w-28" },
                   { className: "hidden md:table-cell", bar: "w-14" },
                   { className: "hidden xl:table-cell", bar: "w-12" },
@@ -241,44 +244,19 @@ function Row({
       <td data-recording-kind={recording.kind}>
         <div className="flex min-w-0 items-center gap-3">
           <KindIcon className="size-4 shrink-0 text-muted-foreground" />
-          <div className="flex min-w-0 flex-col">
-            <span
-              className={cn("truncate font-medium", code && "font-mono text-code", deleted && "text-muted-foreground")}
-              title={title}
-              data-recording-title={names ? "open" : "sealed"}
-            >
-              {deleted ? (
-                title
-              ) : (
-                <Link href={href} className="after:absolute after:inset-0">
-                  {title}
-                </Link>
-              )}
-            </span>
-            <span className="truncate text-xs text-muted-foreground">
-              {/* What the hidden columns would say, on a phone. */}
-              {showMachine && <span className="md:hidden">{recording.machine_name} · </span>}
-              {person && <span className="xl:hidden">{person}</span>}
-              <span className="sm:hidden">
-                {person && " · "}
-                {relative(recording.started_at)}
-              </span>
-              {detail.length > 0 && (
-                <>
-                  <span className={person ? "xl:hidden" : "sm:hidden"}> · </span>
-                  {detail.join(" · ")}
-                </>
-              )}
-              {ran && (
-                <>
-                  <span className={detail.length > 0 ? undefined : person ? "xl:hidden" : "sm:hidden"}> · </span>
-                  <span className="font-mono" title={ran} data-recording-ran>
-                    {ran}
-                  </span>
-                </>
-              )}
-            </span>
-          </div>
+          <span
+            className={cn("min-w-0 truncate font-medium", code && "font-mono text-code", deleted && "text-muted-foreground")}
+            title={ran ?? title}
+            data-recording-title={names ? "open" : "sealed"}
+          >
+            {deleted ? (
+              title
+            ) : (
+              <Link href={href} className="after:absolute after:inset-0">
+                {title}
+              </Link>
+            )}
+          </span>
           {live && (
             <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
               <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
@@ -300,6 +278,7 @@ function Row({
       </td>
       {showMachine && <td className="hidden truncate md:table-cell">{recording.machine_name}</td>}
       {person && <td className="hidden truncate text-muted-foreground xl:table-cell">{person}</td>}
+      <td className="hidden truncate text-muted-foreground xl:table-cell">{detail.join(" · ")}</td>
       <td className="hidden text-muted-foreground sm:table-cell">
         <Time iso={recording.started_at} relative />
       </td>

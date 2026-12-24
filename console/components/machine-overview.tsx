@@ -24,7 +24,6 @@ import { machineVersion } from "@/components/machine-status"
 import { StatusDot } from "@/components/status-dot"
 import { MachineUpdate, UpdateAttention, updateNeedsAttention } from "@/components/machine-update"
 import { useKeepAwake } from "@/components/machine-actions"
-import { InPlaceOf } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DangerRow, DangerZone as DangerZonePanel, SectionHeading } from "@/components/section"
 import {
@@ -230,9 +229,7 @@ function Network() {
             </InfoTip>
           </h3>
           {!isPending && shown.length === 0 && (
-            <InPlaceOf placeholder={<div className="grid gap-3 sm:grid-cols-2">{tilesLoading}</div>}>
-              <p className="text-sm text-muted-foreground">{isError ? "Couldn’t load regions" : "No regions available"}</p>
-            </InPlaceOf>
+            <p className="text-sm text-muted-foreground">{isError ? "Couldn’t load regions" : "No regions available"}</p>
           )}
           <div className="grid gap-3 empty:hidden sm:grid-cols-2">
             {isPending
@@ -258,9 +255,7 @@ function Network() {
           ) : measuring ? (
             <RelayListSkeleton rows={lastRelays} />
           ) : (
-            <InPlaceOf placeholder={<RelayListSkeleton rows={lastRelays} />}>
-              <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
-            </InPlaceOf>
+            <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
           )}
         </div>
       </div>

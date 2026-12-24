@@ -1,10 +1,11 @@
 "use client"
 
-import { CaretDownIcon, CrownSimpleIcon, SignOutIcon, UserMinusIcon } from "@phosphor-icons/react"
+import { CaretDownIcon, CopyIcon, CrownSimpleIcon, DotsThreeVerticalIcon, SignOutIcon, UserMinusIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useState } from "react"
+import { toast } from "sonner"
 import { useFeature } from "@/lib/features"
 import { clientConfigQuery, meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
 import { billingKey, useBilling, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
@@ -29,7 +30,7 @@ import {
 } from "@/lib/teams"
 import { setWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
-import { InfoTip } from "@/components/info-tip"
+import { copyText } from "@/lib/clipboard"
 import { CopyButton } from "@/components/copy-button"
 import { InvitationLinks, InviteDialog } from "@/components/team/invite-dialog"
 import { TeamSecurity } from "@/components/team/team-security"
@@ -51,6 +52,7 @@ import { ListSkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -168,32 +170,31 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex flex-wrap items-center gap-4">
+      <header className="flex items-center gap-3">
         <TeamAvatar name={name} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-1 flex-col">
           <TeamTitle team={team.data} canRename={admin && teamLive.rename} />
-          <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-            <span>
-              {members.length} {members.length === 1 ? "member" : "members"}
+          <p className="flex min-w-0 items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
+            <span className="truncate">
+              {roleLabels[actor]} · {members.length} {members.length === 1 ? "member" : "members"}
             </span>
             {seats ? (
-              <>
-                <span aria-hidden className="max-sm:hidden">·</span>
+              <span className="max-sm:hidden">
+                ·{" "}
                 <Link href="/billing" className="hover:text-foreground hover:underline">
                   {seatsUsedLabel(usedSeats, seats)}
                 </Link>
-              </>
+              </span>
             ) : null}
-            <span aria-hidden className="max-sm:hidden">·</span>
-            <span>Your role: {roleLabels[actor]}</span>
+            <TeamIdLine id={team.data.team_id} />
           </p>
-          <TeamIdLine id={team.data.team_id} />
         </div>
         {admin && (
-          <Button size="lg" disabled={team.data.suspended} onClick={() => setInviting(true)}>
+          <Button disabled={team.data.suspended} onClick={() => setInviting(true)}>
             Invite members
           </Button>
         )}
+        <TeamIdMenu id={team.data.team_id} />
       </header>
 
       {team.data.suspended && <SuspendedNotice billing={actor === "owner" || actor === "billing"} />}
@@ -306,14 +307,29 @@ function TeamTitleEditor({ team, onDone }: { team: Team; onDone: () => void }) {
   )
 }
 
+/** The team's ID, for pb commands and the API: the end of the header's line, on a phone its menu. */
 function TeamIdLine({ id }: { id: string }) {
   return (
-    <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-      <span>Team ID</span>
-      <span className="font-mono text-foreground">{id}</span>
+    <span className="flex items-center gap-1 max-lg:hidden">
+      · Team ID <span className="font-mono text-foreground">{id}</span>
       <CopyButton value={id} label="Copy team ID" />
-      <InfoTip label="About the team ID">For pb commands and the API.</InfoTip>
-    </p>
+    </span>
+  )
+}
+
+function TeamIdMenu({ id }: { id: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" aria-label="Team menu" className="-ml-2 lg:hidden" />}>
+        <DotsThreeVerticalIcon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={async () => (await copyText(id)) && toast.success("Team ID copied")}>
+          <CopyIcon />
+          Copy team ID
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -344,22 +360,16 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
   const admin = role === "owner" || role === "admin"
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex flex-wrap items-center gap-4">
+      <header className="flex items-center gap-3">
         <TeamAvatar name={workspace.name} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-1 flex-col">
           <PageTitle>{workspace.name}</PageTitle>
-          <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-            {/* Members, then seats: two lines on a phone, like the loaded header. */}
-            <Skeleton className="my-1 h-3.5 w-20" />
-            <span aria-hidden className="max-sm:hidden">·</span>
-            <Skeleton className="my-1 h-3.5 w-28" />
-            <span aria-hidden className="max-sm:hidden">·</span>
-            <span>Your role: {roleLabels[role]}</span>
+          <p className="flex items-center gap-x-1.5 text-xs text-muted-foreground">
+            {roleLabels[role]} · <Skeleton className="my-0.5 h-3 w-20" />
           </p>
-          <TeamIdLine id={workspace.id} />
         </div>
         {admin && (
-          <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+          <Button tabIndex={-1} aria-hidden className="pointer-events-none">
             Invite members
           </Button>
         )}
@@ -383,7 +393,8 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
                 <TableRowsSkeleton
                   rows={4}
                   columns={[
-                    { bar: "w-32", second: "w-40" },
+                    { bar: "w-32" },
+                    { className: "hidden lg:table-cell", bar: "w-40" },
                     { bar: "w-16" },
                     { className: "hidden md:table-cell", bar: "w-20" },
                     { empty: true },
@@ -413,23 +424,20 @@ function TeamAvatar({ name }: { name: string }) {
 function Person({ email, name, you }: { email?: string; name?: string; you?: boolean }) {
   const label = name || email || "Pending sign-in"
   return (
-    <div className="flex min-w-0 items-center gap-3">
+    <div className="flex min-w-0 items-center gap-3" title={email}>
       <Avatar className="size-8 max-sm:hidden">
         <AvatarFallback className="bg-muted text-xs font-medium">
           {(name || email || "?").slice(0, 2).toUpperCase()}
         </AvatarFallback>
       </Avatar>
-      <div className="flex min-w-0 flex-col">
-        <span className="flex items-center gap-2 font-medium">
-          <span className="truncate">{label}</span>
-          {you && (
-            <Badge variant="secondary" className="trim-cap">
-              You
-            </Badge>
-          )}
-        </span>
-        {name && email && <span className="truncate text-xs text-muted-foreground">{email}</span>}
-      </div>
+      <span className="flex min-w-0 items-center gap-2 font-medium">
+        <span className="truncate">{label}</span>
+        {you && (
+          <Badge variant="secondary" className="trim-cap">
+            You
+          </Badge>
+        )}
+      </span>
     </div>
   )
 }
@@ -439,12 +447,14 @@ const membersHead = (
   <>
       <colgroup>
         <col />
+        <col className="hidden w-[34%] lg:table-column" />
         <col className="w-32 sm:w-36" />
         <col className="hidden w-36 md:table-column" />
         <col className="w-12" />
       </colgroup>
       <ListHead>
           <th>Member</th>
+          <th className="hidden lg:table-cell">Email</th>
           <th>Role</th>
           <th className="hidden md:table-cell">Joined</th>
           <th aria-label="Actions" />
@@ -581,6 +591,7 @@ function MemberRow({
       <td>
         <Person email={email} name={member.display_name} you={you} />
       </td>
+      <td className="hidden truncate text-muted-foreground lg:table-cell">{member.display_name ? email : ""}</td>
       <td>
         {can.roles.length ? (
           <DropdownMenu>
@@ -657,6 +668,7 @@ function InvitationsTable({
       <ListTable>
         <colgroup>
           <col />
+          <col className="hidden w-40 lg:table-column" />
           <col className="hidden w-28 sm:table-column" />
           <col className="hidden w-28 md:table-column" />
           <col className="hidden w-28 md:table-column" />
@@ -664,6 +676,7 @@ function InvitationsTable({
         </colgroup>
         <ListHead>
             <th>Email</th>
+            <th className="hidden lg:table-cell">Delivery</th>
             <th className="hidden sm:table-cell">Role</th>
             <th className="hidden md:table-cell">Invited by</th>
             <th className="hidden md:table-cell">Expires</th>
@@ -678,10 +691,14 @@ function InvitationsTable({
             return (
               <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
                 <td>
-                  <Person email={invitation.email} />
-                  <span className="block text-xs text-muted-foreground sm:hidden">
-                    {roleLabels[invitation.role] ?? invitation.role}
-                  </span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Person email={invitation.email} />
+                    {teamLive.mail && invitation.delivery_state === "failed" && (
+                      <WarningCircleIcon className="size-4 shrink-0 text-destructive lg:hidden" role="img" aria-label={deliveryLabels.failed} />
+                    )}
+                  </div>
+                </td>
+                <td className="hidden text-muted-foreground lg:table-cell">
                   {teamLive.mail && <Delivery invitation={invitation} />}
                 </td>
                 <td className="hidden text-muted-foreground sm:table-cell">
@@ -734,7 +751,7 @@ function Delivery({ invitation }: { invitation: TeamInvitation }) {
   return (
     <span
       className={cn(
-        "block text-xs sm:pl-11",
+        "block truncate",
         invitation.delivery_state === "failed" ? "text-destructive" : "text-muted-foreground",
       )}
     >

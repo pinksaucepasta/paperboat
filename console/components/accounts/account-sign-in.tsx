@@ -79,7 +79,7 @@ export function SignInMethodsSection() {
           {data.second_factor.on && (
             <SettingRow label="Recovery codes" description={`${data.second_factor.recovery_codes_left} of 10 left`}>
               <Button variant="outline" onClick={() => setOpen("codes")}>
-                Make new ones
+                New codes
               </Button>
             </SettingRow>
           )}
@@ -194,7 +194,7 @@ function PasswordDialog({ has, factor, close }: { has: boolean; factor: boolean;
     >
       {(error) => (
         <>
-          {has && <TextInput label="Present password" type="password" autoComplete="current-password" required value={current} onChange={setCurrent} />}
+          {has && <TextInput label="Current password" type="password" autoComplete="current-password" required value={current} onChange={setCurrent} />}
           <NewPassword label="New password" value={next} onChange={setNext} />
           {!has && factor && <CodeField value={code} onChange={setCode} error={error} />}
         </>
@@ -245,7 +245,7 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!code || make.isPending}>
-                Make new ones
+                New codes
               </Button>
             </DialogFooter>
           </form>

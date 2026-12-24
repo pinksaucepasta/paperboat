@@ -56,9 +56,16 @@ function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: 
         title={title}
         action={
           admin && bucket.data !== undefined ? (
-            <Button size="lg" variant={bucket.data ? "outline" : "default"} onClick={() => setEditing(true)}>
-              {bucket.data ? "Edit" : "Connect"}
-            </Button>
+            <span className="flex gap-2">
+              {bucket.data && (
+                <Button variant="ghost" className="text-destructive" onClick={() => setRemoving(true)}>
+                  Disconnect bucket
+                </Button>
+              )}
+              <Button variant={bucket.data ? "outline" : "default"} onClick={() => setEditing(true)}>
+                {bucket.data ? "Edit" : "Connect"}
+              </Button>
+            </span>
           ) : undefined
         }
       >
@@ -74,11 +81,6 @@ function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: 
           <BucketRows bucket={bucket.data} />
         )}
       </Section>
-      {bucket.data && admin && (
-        <Button variant="ghost" className="self-start text-destructive" onClick={() => setRemoving(true)}>
-          Disconnect bucket
-        </Button>
-      )}
       {editing && <BucketDialog team={team} bucket={bucket.data ?? undefined} onClose={() => setEditing(false)} />}
       <ConfirmAction
         open={removing}

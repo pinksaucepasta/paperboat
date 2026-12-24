@@ -104,6 +104,7 @@ function Replayed({ cast, answer }: Extract<ReplayLoad<OwnReplay>, { phase: "rea
           <Time iso={new Date(cast.started).toISOString()} relative />
           <span aria-hidden>·</span>
           <span>{formatDuration(cast.duration)}</span>
+          {answer.exit_code != null && <span>· exit {answer.exit_code}</span>}
         </p>
         {ran && (
           <p className="font-mono text-code wrap-anywhere text-muted-foreground" data-recording-command="open">
