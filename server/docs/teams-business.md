@@ -75,10 +75,11 @@ turning it on, Paperboat lists the members who would lose access until they sign
 confirm that list.
 
 A member's open connections end at their next check once the sign-in runs out: browser terminals,
-recordings and private access to the team's machines within about 10 seconds; `pb` terminals, exec,
-SSH and file transfers when the machine next renews its list of who may connect, at most 25 minutes
-later while it reaches Paperboat. The team's tunnels and their inspector do not ask for the SSO
-sign-in and keep running.
+recordings, the team's tunnels and their inspector, and private access to the team's machines within
+about 10 seconds; `pb` terminals, exec, SSH and file transfers when the machine next renews its list
+of who may connect, at most 25 minutes later while it reaches Paperboat. People a public link lets in
+by their email, whoever opens a shared recording by its link, and access keys are not asked for the
+team's SSO.
 
 **Break-glass.** The owner, and up to `business.sso_exempt_max` (5) members marked **SSO exempt**,
 keep access without SSO, so a broken provider never locks the team out; the owner can always turn

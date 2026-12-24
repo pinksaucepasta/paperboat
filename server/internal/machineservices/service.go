@@ -227,7 +227,7 @@ const grantedPortsSQL = `WITH pair AS (
  UNION ALL
  SELECT e.machine,e.port,b.team_id FROM explicit e JOIN host h ON h.id=e.machine
  JOIN paperboat.team_resource_bindings b ON b.resource_kind=e.kind AND b.resource_id=e.id AND b.owner_account=h.user_id AND b.active
- JOIN team ON team.team_id=b.team_id
+ JOIN team ON team.team_id=b.team_id AND team.sso_ok
  JOIN paperboat.team_resource_grants g ON g.team_id=b.team_id AND g.account_id=$1 AND g.resource_kind=e.kind AND g.resource_id=e.id
   AND g.active AND g.permission IN ('use','manage')
  WHERE (e.owner_team_id IS NULL OR e.owner_team_id=b.team_id)

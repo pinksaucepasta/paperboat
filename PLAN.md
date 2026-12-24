@@ -959,8 +959,10 @@ and `role:auditor` are added next to `role:owner`, `role:admin`, `role:member`; 
   `sso_verified_at` is within the team's **SSO session length** (setting, default 7 days, 1–30,
   limits in config). It is a guardrail in maintainer's `decide()` step 1 and in the team reads, with
   the typed error `team_sso_required` and the sign-in URL; the CLI prints "Sign in through your
-  company's SSO: pb login". Like every credential gate (1.4c) it gates starting work only; it
-  never cuts an admitted connection. Removal (directory or admin) cuts at once.
+  company's SSO: pb login". Once the sign-in runs out, open connections end at
+  their next check: in the browser and private access within about 10 seconds, native terminals, exec,
+  SSH and transfers when the machine renews its list of who may connect (at most 25 minutes while it
+  reaches Paperboat). Removal (directory or admin) cuts at once.
 - Invitations go only to addresses in verified domains while enforced.
 - **Break-glass:** the owner and up to 5 members marked **SSO exempt** (owners/admins set it;
   for contractors and emergency admins) keep access without SSO, so a broken IdP never locks the
@@ -1063,7 +1065,7 @@ IdP's job), SAML-only Paperboat accounts without email.
 - F19-01: Roles billing and auditor with the permission matrix in one place; every team endpoint and SQL role check uses it; `role:billing`/`role:auditor` policy subjects; change role in API, CLI and console.
 - F19-02: SSO setup: team ↔ WorkOS organization, Admin Portal links for domain verification, SSO and directory sync (owners/admins only); domain, connection and directory state follow WorkOS events.
 - F19-03: SSO sign-in: a verified-domain email signs in through the team's IdP (SP- and IdP-initiated, console and `pb login`); the SSO verification is recorded per team member; JIT provisioning when enabled.
-- F19-04: Require SSO: review of who loses access before turning on; without a recent SSO sign-in the team is refused with `team_sso_required` everywhere (console, API, CLI, API tokens, new connections) while admitted connections continue; invitations limited to verified domains; owner and SSO-exempt members keep access, each bypass recorded; turning it off restores access.
+- F19-04: Require SSO: review of who loses access before turning on; without a recent SSO sign-in the team is refused with `team_sso_required` everywhere (console, API, CLI, API tokens, new connections), and open connections end at their next check (browser and private access about 10 s, native at most 25 min); invitations limited to verified domains; owner and SSO-exempt members keep access, each bypass recorded; turning it off restores access.
 - F19-05: Directory provisioning: directory users become members (or held invitations until first sign-in) with the role from the group mapping; seats added automatically; directory-managed members refuse manual edits; initial and daily reconcile.
 - F19-06: Directory deprovisioning: a deleted or suspended directory user is removed within one event poll; active sessions end immediately, the member's team API tokens are revoked, shared machines leave the team; the owner is never removed; the personal account is untouched.
 - F19-07: Audit log records every access and admin event of 'Recorded' with the documented shape (actor incl. API token and directory, target, result and denial reason, IP, user agent); never contents or secrets; append-only; retention per plan from config.

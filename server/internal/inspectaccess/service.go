@@ -137,6 +137,16 @@ func isExactNoRows(err error) bool {
 	return err == pgx.ErrNoRows || err == sql.ErrNoRows
 }
 
+// authorizeTeamTx is teams.AuthorizeTx for a person who also needs the team's SSO sign-in (teams.ErrSSORequired).
+func authorizeTeamTx(ctx context.Context, tx *db.Tx, account, team, kind, id, action string) (teams.Decision, error) {
+	d, err := teams.AuthorizeTx(ctx, tx, account, team, kind, id, action)
+	if err != nil {
+		return d, normalizeAuthorizationError(err)
+	}
+	_, err = teams.SSOCheckTx(ctx, tx, team, account)
+	return d, err
+}
+
 func normalizeAuthorizationError(err error) error {
 	if err == ErrNotAuthorized || err == teams.ErrForbidden || err == teams.ErrNotFound {
 		return ErrNotAuthorized
@@ -147,7 +157,7 @@ func normalizeAuthorizationError(err error) error {
 // IsExactExpectedRejection reports only direct inspector rejection sentinels;
 // operational errors and joins containing a rejection remain unexpected.
 func IsExactExpectedRejection(err error) bool {
-	return err == ErrNotAuthorized || err == ErrInvalid
+	return err == ErrNotAuthorized || err == ErrInvalid || err == teams.ErrSSORequired
 }
 
 // authority is the currently resolved resource state plus the principal's
@@ -215,11 +225,12 @@ func resolveTeamPrincipal(ctx context.Context, tx *db.Tx, a authority, account, 
 	if err != nil {
 		return a, err
 	}
+	refused := ErrNotAuthorized
 	for _, id := range ids {
 		if err = teams.Lock(ctx, tx); err != nil {
 			return a, err
 		}
-		d, e := teams.AuthorizeTx(ctx, tx, account, id, a.kind, a.id, action)
+		d, e := authorizeTeamTx(ctx, tx, account, id, a.kind, a.id, action)
 		if e == nil {
 			a.team = id
 			a.teamGeneration = d.TeamGeneration
@@ -228,11 +239,13 @@ func resolveTeamPrincipal(ctx context.Context, tx *db.Tx, a authority, account, 
 			a.grantGeneration = d.GrantGeneration
 			return a, nil
 		}
-		if normalizeAuthorizationError(e) != ErrNotAuthorized {
+		if e == teams.ErrSSORequired {
+			refused = e // another team may let them in
+		} else if e != ErrNotAuthorized {
 			return a, e
 		}
 	}
-	return a, ErrNotAuthorized
+	return a, refused
 }
 
 // holdToPin refuses a resource outside the workspace of the API token or recipe the request is made with.
@@ -302,6 +315,11 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 		if e != nil {
 			return e
 		}
+		if a.team != "" {
+			if e = teams.SSOGuardTx(ctx, tx, a.team, in.AccountID); e != nil {
+				return e
+			}
+		}
 		out.ExpiresAt = minTime(out.ExpiresAt, a.expires)
 		if !out.ExpiresAt.After(now) {
 			return ErrNotAuthorized
@@ -362,9 +380,9 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (Decision,
 			if err := teams.Lock(ctx, tx); err != nil {
 				return err
 			}
-			d, e := teams.AuthorizeTx(ctx, tx, account, *team, a.kind, a.id, saction)
+			d, e := authorizeTeamTx(ctx, tx, account, *team, a.kind, a.id, saction)
 			if e != nil {
-				return normalizeAuthorizationError(e)
+				return e
 			}
 			if d.TeamGeneration != uint64(orZero(tg)) || d.MembershipGeneration != uint64(orZero(mg)) || d.BindingGeneration != uint64(orZero(bg)) || d.GrantGeneration != uint64(orZero(gg)) {
 				return ErrNotAuthorized
@@ -483,9 +501,9 @@ func (s *Service) ResolveBrowserCredential(ctx context.Context, account, credent
 			if err := teams.Lock(ctx, tx); err != nil {
 				return err
 			}
-			d, e := teams.AuthorizeTx(ctx, tx, account, *team, a.kind, a.id, action)
+			d, e := authorizeTeamTx(ctx, tx, account, *team, a.kind, a.id, action)
 			if e != nil {
-				return normalizeAuthorizationError(e)
+				return e
 			}
 			if d.TeamGeneration != uint64(orZero(tg)) || d.MembershipGeneration != uint64(orZero(mg)) || d.BindingGeneration != uint64(orZero(bg)) || d.GrantGeneration != uint64(orZero(gg)) {
 				return ErrNotAuthorized

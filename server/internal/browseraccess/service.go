@@ -340,7 +340,7 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 		if kind == "machine_service_pending" {
 			a, err = resolveAuthority(ctx, tx, host, in.Principal.UserID, now, s.MachineServiceDomain)
 		} else {
-			a, err = resolveBrowserBound(ctx, tx, in.Principal.UserID, host, kind, resourceID, routeID, now)
+			a, err = resolveBound(ctx, tx, in.Principal.UserID, host, kind, resourceID, routeID, now)
 		}
 		if err == ErrNotAuthorized { // a joined storage error stays a storage error
 			end := minTime(now.Add(handoffTTL), sessionExpiry)
@@ -368,6 +368,11 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 			// sessions private/team-only also prevents public mode from being
 			// persisted as an authenticated principal's authority.
 			return ErrNotAuthorized
+		}
+		if team := a.ssoTeam(in.Principal.UserID); team != "" {
+			if err := teams.SSOGuardTx(ctx, tx, team, in.Principal.UserID); err != nil {
+				return err
+			}
 		}
 		end := minTime(now.Add(handoffTTL), sessionExpiry, a.expires)
 		result, err := tx.Exec(ctx, `UPDATE browser_access_transactions SET account_id=$2,resource_kind=$3,resource_id=$4,resource_generation=$5,owner_fingerprint=$6,owner_account_id=$7,access_mode=$8,team_id=$9,team_generation=$10,membership_generation=$11,binding_generation=$12,grant_generation=$13,trusted_session_id=$14,trusted_session_version=$15,trusted_session_expires_at=$16,handoff_hash=$17,handoff_expires_at=$18,viewer_policy_generation=$19,issued_at=$20,route_id=$21,viewer_policy_team_id=$25,viewer_policy_team_generation=$26,viewer_policy_membership_generation=$27,viewer_policy_binding_generation=$28,denied=false WHERE transaction_id=$1 AND (issued_at IS NULL OR (redeemed_at IS NULL AND trusted_session_id=$14)) AND resource_kind=$22 AND resource_id=$23 AND route_id=$24`, in.TransactionID, in.Principal.UserID, a.kind, a.id, a.sessionGeneration(), nullString(a.leaseOwnerSession), a.owner, a.mode, nullString(a.team), nullUint(a.td.TeamGeneration), nullUint(a.td.MembershipGeneration), nullUint(a.td.BindingGeneration), nullUint(a.td.GrantGeneration), in.Principal.ID, sessionVersion, sessionExpiry, hh[:], end, a.policyGeneration, now, a.route, kind, resourceID, routeID, nullString(a.policyTeam), nullInt64(a.policyTeamGeneration), nullInt64(a.policyMembershipGeneration), nullInt64(a.policyBindingGeneration))

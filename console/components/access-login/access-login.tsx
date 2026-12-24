@@ -132,7 +132,7 @@ function Handoff({ transaction }: { transaction: string }) {
     if (callback) form.current?.submit()
   }, [callback])
 
-  if (issue.isError) return <Problem error={issue.error} />
+  if (issue.isError) return <Problem error={issue.error} transaction={transaction} />
   if (!issue.data) return <Spinner />
   if (!callback) return <Problem error={new Error("unexpected callback origin")} />
   return (
@@ -158,10 +158,25 @@ function callbackUrl(origin: string): string | undefined {
   }
 }
 
-export function Problem({ error }: { error: Error }) {
+export function Problem({ error, transaction = "" }: { error: Error; transaction?: string }) {
   const status = error instanceof ApiError ? error.status : 0
   // An ended console session is already on its way to sign-in (confirmSession), back to this page.
   if (status === 401) return <Spinner />
+  if (error instanceof ApiError && error.code === "team_sso_required") {
+    // Signs out first: the SSO sign-in is a new one.
+    const again = `/.paperboat/access/login?switch=1&transaction_id=${encodeURIComponent(transaction)}`
+    return (
+      <div className="flex w-full flex-col gap-6">
+        <Heading
+          title="Sign in with your company’s SSO"
+          text="The team this tunnel is shared with requires it. Use your work email."
+        />
+        <Button size="lg" className={brandPrimary} render={<a href={again} />} nativeButton={false}>
+          Sign in
+        </Button>
+      </div>
+    )
+  }
   if (status === 404 || status === 410 || (error instanceof ApiError && /expired/.test(error.code))) return <Expired />
   return (
     <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="Couldn’t sign you in">
