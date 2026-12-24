@@ -360,8 +360,7 @@ func TestAWorkspacesNodeTakesNoNameOfANodeForEveryone(t *testing.T) {
 	}
 }
 
-// Without DNS names a node for everyone is known by its address: only by the one it answers at, and by no other node's, also while that
-// one is still being added.
+// Without DNS names a node for everyone is known by its address: only the one it answers at, and only one node has it.
 func TestANodeForEveryoneHasItsOwnAddress(t *testing.T) {
 	f := newEnrollFixture(t)
 	operator, region := f.operator(), f.globalRegion()
@@ -382,11 +381,7 @@ func TestANodeForEveryoneHasItsOwnAddress(t *testing.T) {
 	if err := f.join(first, token); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(`UPDATE paperboat.selfhost_installations SET claim_complete=false WHERE scope_kind='global' AND node_id IN (SELECT id FROM paperboat.control_tunnel_nodes WHERE region=$1)`, region)
-	other := line(region + "-2")
-	wantJoinError(t, f.join(second, other), "join_refused")
-	f.exec(`UPDATE paperboat.selfhost_installations SET created_at=now()-interval '1 hour' WHERE scope_kind='global' AND node_id IN (SELECT id FROM paperboat.control_tunnel_nodes WHERE region=$1)`, region)
-	if err := f.join(second, other); err != nil {
-		t.Fatalf("a claim that was given up keeps the address: %v", err)
+	if err := f.join(second, line(region+"-2")); !errors.Is(err, errAddressTaken) || f.installationCount(second) != 0 {
+		t.Fatalf("two nodes at one address: %v", err)
 	}
 }

@@ -152,7 +152,7 @@ func (s *Service) stillBound(ctx context.Context, tx *sql.Tx, m *machineNode, ke
 func addressFree(ctx context.Context, tx *sql.Tx, host string, key []byte) error {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce(json_agg(n.endpoint_host),'[]') FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
- WHERE i.scope_kind='global' AND i.state='active' AND (i.claim_complete OR i.created_at>=now()-`+claimWindowSQL+`) AND i.installation_public_key<>$1`, key).Scan(&raw); err != nil {
+ WHERE i.scope_kind='global' AND i.state='active' AND i.claim_complete AND i.installation_public_key<>$1`, key).Scan(&raw); err != nil {
 		return err
 	}
 	var hosts []string

@@ -137,7 +137,7 @@ func TestTheDNSKeyIsAllTheRecordsNeed(t *testing.T) {
 		return server
 	}
 	home, away := "home"+f.stamp[len(f.stamp)-6:], "away"+f.stamp[len(f.stamp)-6:]
-	const first, second, moved = "203.0.113.1", "203.0.113.2", "203.0.113.3"
+	const first, second, moved = "93.184.216.41", "93.184.216.42", "93.184.216.43"
 	pages := machine(first, "server", "console", "admin", "storage", "node")
 	node("one", home, first)
 	want("one machine", map[string]string{"api": first, "app": first, "admin": first, "files": first, "*.tunnel": first, "*.runtime": first, home + "-one": first, home + ".tunnel": first})
