@@ -202,13 +202,14 @@ server_extras() {
       [ -n "$RUN" ] || grep -q "\"Action\":\"pass\".*\"Test\":\"$t\"" "$events/predpool.jsonl" || { echo "the tiny-pool test $t skipped or did not run"; failed=1; }
     done
   fi
-  step "migration tests (each on its own empty database)"
+  step "migration tests (each on its own empty database, as an ordinary user: a migration that needs a superuser fails)"
+  psql -h localhost -U postgres -qc "create role ordinary login password 'ordinary_test'"
   tests=$(grep -l PAPERBOAT_MIGRATION_TEST_DATABASE_DSN internal/db/*_test.go | xargs grep -ho '^func Test[A-Za-z0-9_]*' | sed 's/^func //')
   [ -z "$RUN" ] || tests=$(grep -E -- "$RUN" <<<"$tests" || true)
   for t in $tests; do
     n=$((n + 1))
-    psql -h localhost -U postgres -qc "create database lane_migration_${n}_test"
-    PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
+    psql -h localhost -U postgres -qc "create database lane_migration_${n}_test owner ordinary"
+    PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://ordinary:ordinary_test@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
       check python3 "$wrapper" --save "$events/migrations.jsonl" go test -race -count=1 -run "^${t}\$" ./internal/db
   done
 }
@@ -314,8 +315,9 @@ policy_job() {
   in_dir tools python3 -m unittest test_check_server_deployed test_check_fleet_deployed
   in_dir tools python3 -m unittest test_console_sourcemaps
   check python3 -m unittest discover -s deploy -p 'test_*.py'
-  apt_install shellcheck; check shellcheck helper/internal/database/backup.sh deploy/test_pgbackrest.sh deploy/test_selfhost_restore.sh deploy/test_console_caddy.sh deploy/test_console_swap.sh deploy/console-host/swap.sh
+  apt_install shellcheck; check shellcheck helper/internal/database/backup.sh deploy/test_pgbackrest.sh deploy/test_selfhost_database.sh deploy/test_selfhost_restore.sh deploy/test_console_caddy.sh deploy/test_console_swap.sh deploy/console-host/swap.sh
   check sh deploy/test_pgbackrest.sh # backup.sh round trip: backups, restore tests, a point-in-time restore (postgres:17 container)
+  check sh deploy/test_selfhost_database.sh # pbh's PostgreSQL, backup places and Garage on real software (Ubuntu and Debian containers)
   check sh deploy/test_selfhost_restore.sh # a backup of one machine restored onto an empty one: same rows, keys and settings
   check sh deploy/test_console_caddy.sh # the console host's Caddyfile in release.yml's Caddy: adapts, both logs keep no credential
   check sh deploy/test_console_swap.sh # a console deploy answers every request, and a broken new slot changes nothing
