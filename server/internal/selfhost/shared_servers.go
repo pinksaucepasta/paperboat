@@ -21,7 +21,7 @@ import (
 )
 
 // Whoever added a server may let other accounts and teams use it, each for its own tunnels and relay traffic, with a code that works
-// once. The server stays its owner's: only they see its pairing, update and remove it (serverScope). An added workspace has a row in
+// once. The server is its owner's: only they see its pairing and update it (serverScope); when they remove it, one of the others has it. An added workspace has a row in
 // selfhost_server_accounts with its own two switches, and passes the one check of who may use a node (selfhost_node_usable_v1,
 // migration 960). The machine itself is never told: it runs what any of them needs.
 //
@@ -208,7 +208,7 @@ func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope
 		if used.RowsAffected() != 1 {
 			return ErrShareCode
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,account_ref) VALUES($1,$2,$3,$4)`, o.server, scope.Kind, scope.ID, "acc_"+randomIdentity()); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES($1,$2,$3)`, o.server, scope.Kind, scope.ID); err != nil {
 			return err
 		}
 		for _, capability := range bothRoles {

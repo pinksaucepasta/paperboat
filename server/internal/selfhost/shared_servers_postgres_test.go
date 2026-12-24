@@ -3,6 +3,7 @@ package selfhost
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -417,28 +418,67 @@ func TestAnAccountLeavesWithoutTouchingTheOthers(t *testing.T) {
 	}
 }
 
-func TestRemovingANodeEndsItForEveryone(t *testing.T) {
+// Whoever has the node removes it: it goes on for the others without a break, with their numbers, and one of them has it. The last one
+// takes it away.
+func TestRemovingANodeLeavesItToTheOthers(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := t.Context()
+	everyone := map[string]int{f.bob: 21001, f.lisa: 21002, f.carol: 21003}
 	f.share(f.lisa)
-	f.useOwnRegion(f.lisa)
-	if err := f.tunnel(f.lisa, "web", 21002); err != nil {
-		t.Fatal(err)
+	f.share(f.carol)
+	for account, port := range everyone {
+		f.useOwnRegion(account)
+		if err := f.tunnel(account, strconv.Itoa(port), port); err != nil {
+			t.Fatal(err)
+		}
 	}
+	left := func(what, owner string, gone ...string) {
+		t.Helper()
+		if state, deadline := f.nodeState(f.edge); state != "ready" || deadline != nil || f.runs() != (ServerRun{Tunnels: true, Relay: true}) {
+			t.Errorf("%s: the node is %s %v and runs %+v", what, state, deadline, f.runs())
+		}
+		for account, port := range everyone {
+			uses := !slices.Contains(gone, account)
+			if f.mayUse(account, "tunnel") != uses || f.mayUse(account, "relay") != uses {
+				t.Errorf("%s: %s uses the node: want %v", what, account, uses)
+			}
+			held := f.one(`SELECT count(*)::text FROM paperboat.tunnel_public_ports WHERE pool='account:'||$1||':eu' AND port=$2 AND owner='account:'||$3 AND released_at IS NULL`, owner, port, account)
+			if (held == "1") != uses {
+				t.Errorf("%s: the number of %s is held %s times", what, account, held)
+			}
+			servers, err := f.service.ListServers(ctx, account, Scope{})
+			if err != nil || (len(servers) == 1) != (account == owner) {
+				t.Errorf("%s: %s has %+v %v", what, account, servers, err)
+			}
+			shared, err := f.service.ListSharedServers(ctx, account, Scope{})
+			if err != nil || (len(shared) == 1) != (uses && account != owner) {
+				t.Errorf("%s: %s shares %+v %v", what, account, shared, err)
+			}
+		}
+	}
+	// Lisa comes first, but in her own region somebody else has Carol's number: Carol gets the node.
+	f.exec(`INSERT INTO paperboat.tunnel_public_ports(port,pool,tunnel_id,owner) VALUES(21003,'account:'||$1||':eu','tun_other_'||$2,'account:other_'||$2)`, f.lisa, f.stamp)
+	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:other_'||$1`, f.stamp) })
 	if err := f.service.RemoveServer(ctx, f.bob, f.server); err != nil {
 		t.Fatal(err)
 	}
-	if list, err := f.service.ListSharedServers(ctx, f.lisa, Scope{}); err != nil || len(list) != 0 {
-		t.Fatalf("Lisa still lists it: %+v %v", list, err)
+	left("Bob removed it", f.carol, f.bob)
+	if err := f.service.RemoveServer(ctx, f.bob, f.server); !errors.Is(err, ErrServerNotFound) {
+		t.Errorf("Bob removed it twice: %v", err)
 	}
-	if f.mayUse(f.lisa, "tunnel") || f.mayUse(f.lisa, "relay") {
-		t.Fatal("Lisa still uses a removed node")
+	// Carol deletes her account.
+	f.exec(`DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:other_'||$1`, f.stamp)
+	f.exec(`SELECT paperboat.selfhost_hand_over_v1(server_id) FROM paperboat.selfhost_servers WHERE scope_kind='account' AND scope_id=$1`, f.carol)
+	f.exec(`SELECT paperboat.selfhost_leave_all_v1('account',$1)`, f.carol)
+	left("Carol is deleted", f.lisa, f.bob, f.carol)
+	if n := f.one(`SELECT count(*)::text FROM paperboat.announcements WHERE audience_value=ANY($1)`, []string{f.bob, f.lisa, f.carol}); n != "0" {
+		t.Errorf("%s notices about each other", n)
 	}
-	if n := f.one(`SELECT string_agg(title||'|'||body,';') FROM paperboat.announcements WHERE audience_value=$1`, f.lisa); n != "Node gone|The node Frankfurt eu-1 is gone." {
-		t.Fatalf("her notices: %s", n)
+	if err := f.service.RemoveServer(ctx, f.lisa, f.server); err != nil {
+		t.Fatal(err)
 	}
-	if n := f.one(`SELECT count(*)::text FROM paperboat.tunnels WHERE account_id=$1 AND desired_state='active'`, f.lisa); n != "1" {
-		t.Fatal("removing Bob's node changed Lisa's tunnel")
+	if state, _ := f.nodeState(f.edge); state != "retired" || f.mayUse(f.lisa, "tunnel") {
+		t.Errorf("the last one removed it: %s", state)
 	}
 }
 
