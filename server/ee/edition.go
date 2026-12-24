@@ -1,5 +1,5 @@
 // Package ee is the paid part of the server: company sign-in and directory sync, plans and payments, audit log
-// streaming, and the WorkOS and Stripe clients behind them. It plugs into the core through app.Edition; the core
+// streaming, several server machines for one installation, and the WorkOS and Stripe clients behind them. It plugs into the core through app.Edition; the core
 // builds and runs without this folder. Its licence is server/ee/LICENSE.
 package ee
 
@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/ee/legalconsent"
 	"github.com/pinksaucepasta/paperboat/server/ee/routes"
+	"github.com/pinksaucepasta/paperboat/server/ee/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/ee/settings"
 	"github.com/pinksaucepasta/paperboat/server/ee/teamidentity"
 	"github.com/pinksaucepasta/paperboat/server/ee/workos"
@@ -37,6 +38,7 @@ func Edition() app.Edition {
 		Settings:   func() config.Extension { return settings.New() },
 		CheckServe: checkServe,
 		Parts:      parts,
+		Commands:   []app.Command{{Name: "enroll-node", Usage: "enroll-node -region R -instance slot-NN -host H -config-out PATH", Run: servernodes.Command}},
 	}
 }
 
@@ -84,6 +86,7 @@ func parts(core app.Core) (app.Parts, error) {
 		OperatorBilling:     billing.NewOperatorService(store, catalogue),
 		TeamIdentity:        teamIdentity,
 		AuditStreams:        auditStreams,
+		ServerNodes:         servernodes.NewEnroller(store, cfg),
 		StripeWebhookSecret: own.Secrets.StripeWebhookSecret,
 		WorkOSActionsSecret: own.Secrets.WorkOSActionsSecret,
 	}
@@ -118,6 +121,17 @@ func parts(core app.Core) (app.Parts, error) {
 			Every: own.Business.WorkOSEventPoll, Timeout: 2 * time.Minute, Run: teamIdentity.Sync})
 	}
 
+	regional := servernodes.Regional{Domain: own.RegionalDomain, DNSZoneID: own.RegionalDNSZoneID, HTTPSAddress: own.RegionalHTTPSAddress}
+	names, err := servernodes.NewRegionalDNS(store, cfg, regional)
+	if err != nil {
+		return app.Parts{}, err
+	}
+	if names != nil {
+		// One certificate issuance can take minutes; each publication is bounded inside.
+		workers = append(workers, app.Worker{Name: "worker_server_names", Job: "edge_dns_publication", Code: "edge_dns_reconcile_failed",
+			Every: 10 * time.Second, Timeout: 15 * time.Minute, Run: names.Sync})
+	}
+
 	signIn := newSignIn(cfg)
 	out := app.Parts{
 		SignIn:       signIn,
@@ -134,11 +148,13 @@ func parts(core app.Core) (app.Parts, error) {
 			"workos": own.Secrets.WorkOSClientID != "" && own.Secrets.WorkOSAPIKey != "",
 			"stripe": own.Secrets.StripeAPIKey != "",
 		},
-		Credentials: []breakglass.Provider{
-			{Name: "WorkOS", What: "API key, client id and actions secret", Where: "WorkOS dashboard, API keys and webhooks", Link: "https://dashboard.workos.com"},
-			{Name: "Stripe", What: "API key and webhook signing secret", Where: "Stripe dashboard, Developers, API keys and Webhooks", Link: "https://dashboard.stripe.com/apikeys"},
-		},
-		Workers: workers,
+		Credentials: credentials(cfg),
+		Workers:     workers,
+		Serve:       servernodes.Serve(cfg, store, regional),
+	}
+	if regional.Domain != "" {
+		// Servers in other regions read their local database copy: a client's own writes are waited for.
+		out.Middleware = func(next http.Handler) http.Handler { return servernodes.CommitPosition(store, next) }
 	}
 	out.Features = []string{serverfeature.AuditStreams, serverfeature.ServerNodes}
 	for _, optional := range []struct {
@@ -157,6 +173,23 @@ func parts(core app.Core) (app.Parts, error) {
 	// A nil Stripe client leaves subscription jobs failing until Stripe is configured.
 	out.Subscriptions, _ = stripeClient.(accountdeletion.Subscriptions)
 	return out, nil
+}
+
+// credentials are the hosted service's own entries of the emergency rotation checklist, only those configured.
+func credentials(cfg config.Config) []breakglass.Provider {
+	own := settings.Of(cfg).Secrets
+	var list []breakglass.Provider
+	if own.WorkOSAPIKey != "" {
+		list = append(list, breakglass.Provider{Name: "WorkOS", What: "API key, client id and actions secret", Where: "WorkOS dashboard, API keys and webhooks", Link: "https://dashboard.workos.com"})
+	}
+	if own.StripeAPIKey != "" {
+		list = append(list, breakglass.Provider{Name: "Stripe", What: "API key and webhook signing secret", Where: "Stripe dashboard, Developers, API keys and Webhooks", Link: "https://dashboard.stripe.com/apikeys"})
+	}
+	// Only the server that serves release files publishes them.
+	if cfg.ReleaseDirectory != "" {
+		list = append(list, breakglass.Provider{Name: "Release SSH key", What: "write access to the release host", Where: "GitHub environment paperboat-tuf-published secrets and the release host's authorized_keys"})
+	}
+	return list
 }
 
 const catchUpTimeout, catchUpRetry = 5 * time.Minute, 5 * time.Minute

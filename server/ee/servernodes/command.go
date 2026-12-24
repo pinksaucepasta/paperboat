@@ -1,4 +1,4 @@
-package servercmd
+package servernodes
 
 import (
 	"context"
@@ -15,17 +15,16 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// runEnrollNode is a new server node before it holds any credentials: it prints a one-time claim code,
+// Command is `enroll-node`: a new server node before it holds any credentials: it prints a one-time claim code,
 // waits for an operator to claim it from any node's panel, stores the delivered config and exits 0. The
 // process supervisor then runs `serve --config <config-out>`.
-func runEnrollNode(args []string, stdout, stderr io.Writer) error {
+func Command(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("enroll-node", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	region := fs.String("region", "", "region name, for example mumbai")
@@ -37,7 +36,7 @@ func runEnrollNode(args []string, stdout, stderr io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	u, code, err := servernodes.NewUnenrolled(*region, *instance, *host, *public, buildinfo.Version, buildinfo.Commit, *out)
+	u, code, err := NewUnenrolled(*region, *instance, *host, *public, buildinfo.Version, buildinfo.Commit, *out)
 	if err != nil {
 		return fmt.Errorf("prepare enrollment: %w (need -region, -instance slot-NN, -host, -config-out and a public -public-address)", err)
 	}
@@ -54,14 +53,14 @@ func runEnrollNode(args []string, stdout, stderr io.Writer) error {
 	go func() { defer safego.Report(); served <- srv.ServeTLS(ln, "", "") }()
 	defer srv.Close()
 	fmt.Fprintf(stdout, "Claim code (valid %s): %s\nIn the operator panel of any server node, enroll %s with this code.\n",
-		servernodes.CodeLife, code, net.JoinHostPort(*host, portOf(ln)))
+		CodeLife, code, net.JoinHostPort(*host, portOf(ln)))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	select {
 	case <-u.Claimed():
 		fmt.Fprintf(stdout, "Enrolled. Config stored at %s; start the node with: serve --config %s\n", *out, *out)
 		return nil
-	case <-time.After(servernodes.CodeLife):
+	case <-time.After(CodeLife):
 		return errors.New("the claim code expired before an operator used it; run enroll-node again for a new code")
 	case err := <-served:
 		err = fmt.Errorf("serve the claim endpoint: %w", err)

@@ -137,7 +137,7 @@ type UpdateFromArgs struct {
 	Force bool   `json:"force,omitempty"` // install a build that is not newer, or skip only the native signature (rootupdate logs it)
 }
 
-// ToServerVersionArgs: Agreed is the older version the person said yes to; empty only asks. paperboatd asks the server
+// ToServerVersionArgs goes with OpToServerVersion. Agreed is the older version the person said yes to; empty only asks. paperboatd asks the server
 // itself and refuses another version than the one it names now.
 type ToServerVersionArgs struct {
 	Agreed string `json:"agreed,omitempty"`

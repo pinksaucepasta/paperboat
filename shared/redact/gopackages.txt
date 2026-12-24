@@ -252,6 +252,7 @@ github.com/pinksaucepasta/paperboat/server/ee/cmd/paperboat-server
 github.com/pinksaucepasta/paperboat/server/ee/legalconsent
 github.com/pinksaucepasta/paperboat/server/ee/operatorbilling
 github.com/pinksaucepasta/paperboat/server/ee/routes
+github.com/pinksaucepasta/paperboat/server/ee/servernodes
 github.com/pinksaucepasta/paperboat/server/ee/settings
 github.com/pinksaucepasta/paperboat/server/ee/teamidentity
 github.com/pinksaucepasta/paperboat/server/ee/testfixtures
@@ -350,7 +351,6 @@ github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment
 github.com/pinksaucepasta/paperboat/server/internal/secrets
 github.com/pinksaucepasta/paperboat/server/internal/selfhost
 github.com/pinksaucepasta/paperboat/server/internal/servercmd
-github.com/pinksaucepasta/paperboat/server/internal/servernodes
 github.com/pinksaucepasta/paperboat/server/internal/supportreport
 github.com/pinksaucepasta/paperboat/server/internal/teambucket
 github.com/pinksaucepasta/paperboat/server/internal/teaminbox

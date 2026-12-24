@@ -15,7 +15,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
@@ -31,6 +30,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -188,28 +188,16 @@ func (a *App) Run(ctx context.Context) error {
 			a.logger.Error("per-process listeners stopped", "error", err)
 		}
 	}()
-	// An operator's drain (servernodes.Drain) shuts this node down the way SIGTERM does: not ready, event waits
-	// answered, GOAWAY, held requests finish within the shutdown timeout.
-	nodeDrained := make(chan struct{})
-	if r := a.cfg.Reporting; r.Region != "" {
-		// Every node heartbeats its own row (not a leader job), so the shared record lists all equal nodes.
-		node := servernodes.Node{ID: r.Region + "-" + r.Instance, Region: r.Region, Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: a.telemetryStartedAt,
-			Maintenance: a.maintenance.Mark, MaintenanceChanged: a.maintenance.Changed}
+	// The edition may end the server (an operator's drain of one of several servers): as SIGTERM does, not ready, event
+	// waits answered, GOAWAY, held requests finish within the shutdown timeout.
+	stopped := make(chan struct{})
+	if a.serve != nil {
+		var once sync.Once
+		running := Running{Handler: a.server.Handler, Logger: a.logger, Maintenance: a.maintenance, StartedAt: a.telemetryStartedAt}
 		go func() {
 			defer safego.Report()
-			servernodes.Run(runContext, a.db, node, reportHeartbeat(runContext, a.logger),
-				func() { a.logger.Info("server node draining: shutting down gracefully"); close(nodeDrained) })
+			a.serve(runContext, running, func() { once.Do(func() { close(stopped) }) })
 		}()
-		if a.cfg.RegionalDomain != "" {
-			regional := &servernodes.RegionalTLS{DB: a.db, Node: node, Domain: a.cfg.RegionalDomain, Key: a.cfg.Secrets.EncryptionKey,
-				Address: cmp.Or(a.cfg.RegionalHTTPSAddress, ":443"), Handler: a.server.Handler, Logger: a.logger, ShutdownTimeout: a.cfg.HTTP.ShutdownTimeout}
-			go func() {
-				defer safego.Report()
-				if err := regional.Run(runContext); err != nil && runContext.Err() == nil {
-					a.logger.Error("server node cannot serve its regional name; check that its HTTPS port is free", "name", regional.Name(), "error", err)
-				}
-			}()
-		}
 	}
 	go func() {
 		defer safego.Report()
@@ -230,7 +218,7 @@ func (a *App) Run(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		runErr = ctx.Err()
-	case <-nodeDrained:
+	case <-stopped:
 	case err := <-serverErrors:
 		failureCode = "http_server_failed"
 		if err != nil {
@@ -440,23 +428,5 @@ func setWorkerMode(metrics *sharedmetrics.Metrics, mode string) {
 			value = 1
 		}
 		_ = metrics.SetGauge(telemetry.MetricWorkerMode, sharedmetrics.Labels{"mode": m}, value)
-	}
-}
-
-// reportHeartbeat handles each server node heartbeat. A node whose heartbeat keeps failing looks stale or dead to the
-// orchestrator: one tracker report per streak of failures, which the next recorded beat ends. A removed node is an
-// operator's action, not a failure.
-func reportHeartbeat(ctx context.Context, logger *slog.Logger) func(error) {
-	var streak reporting.Streaks
-	return func(err error) {
-		switch {
-		case err == nil:
-			supportreport.EndStreak(ctx, &streak, "", "service_lifecycle")
-		case errors.Is(err, servernodes.ErrRemoved):
-			logger.Warn("server node removed by an operator; heartbeat stopped")
-		default:
-			supportreport.CaptureStreak(ctx, &streak, "", "service_lifecycle", "service_error", "server_nodes_unavailable", fmt.Errorf("server node heartbeat: %w", err))
-			logger.Warn("server node heartbeat failed", "error", err)
-		}
 	}
 }
