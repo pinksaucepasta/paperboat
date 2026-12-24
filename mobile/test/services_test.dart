@@ -4,10 +4,8 @@ import 'package:paperboat/core/models.dart';
 import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/ui/format.dart';
 import 'package:paperboat/ui/services_list.dart';
-
 import 'package:paperboat/widgets/copy.dart';
 import 'package:paperboat/widgets/nav_row.dart';
-
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -90,8 +88,8 @@ void main() {
   ) async {
     await openList(tester);
     expect(find.text('192.168.1.20 · port 80'), findsOneWidget);
-    expect(find.text('nas.example.test · port 19132'), findsNothing);
     expect(find.text('Port 19132'), findsOneWidget);
+    expect(find.text('100.127.0.5 · port 19132'), findsOneWidget);
     expect(find.byIcon(Icons.chevron_right), findsWidgets);
     expect(find.byType(CopyRow), findsNothing);
     expect(find.byType(OutlinedButton), findsNothing);
