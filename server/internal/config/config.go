@@ -23,7 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
-	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installline"
@@ -1100,7 +1100,7 @@ func (c Config) Validate() error {
 	if c.UsesDNS() || c.Certificates.Enabled && c.Certificates.ChallengeType() == CertificateChallengeDNS01 {
 		if settings, err := c.DNSSettings(); err != nil {
 			errs = append(errs, err)
-		} else if _, err := dnsrecords.Open(c.Certificates.DNSProvider, settings, nil); err != nil {
+		} else if _, _, err := companies.Check(c.Certificates.DNSProvider, settings); err != nil {
 			errs = append(errs, fmt.Errorf("PAPERBOAT_CERTIFICATES_DNS_SETTINGS: %w", err))
 		}
 	}
@@ -1235,7 +1235,7 @@ func (c Certificates) ChallengeType() string {
 // the DNS-01 challenge needs.
 func (c Certificates) validateDNS01() []error {
 	var errs []error
-	if _, ok := dnsrecords.Lookup(c.DNSProvider); !ok {
+	if _, ok := companies.Lookup(c.DNSProvider); !ok {
 		errs = append(errs, fmt.Errorf("certificates.dns_provider (PAPERBOAT_CERTIFICATES_DNS_PROVIDER) %q is not a DNS company Paperboat can use", c.DNSProvider))
 	}
 	if !validEndpointBaseDomain(c.ChallengeZone) {

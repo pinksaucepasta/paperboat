@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
@@ -298,14 +299,14 @@ func (a asker) dns(ctx context.Context, file *settings.File) error {
 		return withMessage("nobody answers for the DNS of "+domain+": check the name, or register the domain first", err)
 	}
 	about, selected := "The name servers of "+zone+" are not known to Paperboat. Choose the company, or move the domain's DNS to one of these.", file.Get(installation.DNSProvider)
-	if found, ok := dnsrecords.Find(servers); ok {
+	if found, ok := companies.Find(servers); ok {
 		about = "Found: " + found.Label + ". Press Enter, or choose another one."
 		if selected == "" {
 			selected = found.Name
 		}
 	}
 	var rows []selector.Item
-	for _, c := range dnsrecords.Companies() {
+	for _, c := range companies.All() {
 		rows = append(rows, selector.Item{ID: c.Name, Title: c.Label})
 	}
 	for {
@@ -313,7 +314,7 @@ func (a asker) dns(ctx context.Context, file *settings.File) error {
 		if err != nil {
 			return err
 		}
-		company, _ := dnsrecords.Lookup(name)
+		company, _ := companies.Lookup(name)
 		fields := map[string]string{}
 		for _, field := range company.Fields {
 			if fields[field.Name], err = a.dnsField(company, field, file); err != nil {
@@ -336,7 +337,7 @@ func (a asker) dns(ctx context.Context, file *settings.File) error {
 
 func dnsSetting(field string) string { return installation.DNSPrefix + strings.ToUpper(field) }
 
-func (a asker) dnsField(company dnsrecords.Company, field dnsrecords.Field, file *settings.File) (string, error) {
+func (a asker) dnsField(company companies.Company, field companies.Field, file *settings.File) (string, error) {
 	now, err := file.Value(dnsSetting(field.Name))
 	if err != nil || file.Get(installation.DNSProvider) != company.Name {
 		now = ""
@@ -389,7 +390,7 @@ func keepDNS(file *settings.File, company string, fields map[string]string) erro
 }
 
 func shownDNS(file *settings.File) string {
-	company, _ := dnsrecords.Lookup(file.Get(installation.DNSProvider))
+	company, _ := companies.Lookup(file.Get(installation.DNSProvider))
 	if on, err := strconv.ParseBool(file.Get("PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS")); err == nil && !on {
 		return company.Label + ", records made by you"
 	}

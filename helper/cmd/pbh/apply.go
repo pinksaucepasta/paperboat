@@ -19,7 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
-	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -307,7 +307,7 @@ func addDNS(file *settings.File, extra map[string]string) error {
 	if name == "" {
 		return nil
 	}
-	company, ok := dnsrecords.Lookup(name)
+	company, ok := companies.Lookup(name)
 	if !ok {
 		return fmt.Errorf("%s: Paperboat does not know the DNS company %q", installation.DNSProvider, name)
 	}
@@ -326,7 +326,7 @@ func addDNS(file *settings.File, extra map[string]string) error {
 	}
 	for _, s := range file.All() { // a mistyped field would only show when the first record fails
 		field, ours := strings.CutPrefix(strings.TrimSuffix(s.Name, "_FILE"), installation.DNSPrefix)
-		if known := slices.ContainsFunc(company.Fields, func(f dnsrecords.Field) bool { return strings.ToUpper(f.Name) == field }); ours && !known && s.Name != installation.DNSProvider {
+		if known := slices.ContainsFunc(company.Fields, func(f companies.Field) bool { return strings.ToUpper(f.Name) == field }); ours && !known && s.Name != installation.DNSProvider {
 			return fmt.Errorf("line %d: %s has no field %s", s.Line, company.Label, s.Name)
 		}
 	}
